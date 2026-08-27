@@ -9,9 +9,11 @@ import { ChainBlockCreatedDto } from "@src/modules/alert/dto/chain-block-created
 import { EventClosedDeploymentDto } from "@src/modules/alert/dto/event-closed-deployment.dto";
 import { EventLeaseClosedDto } from "@src/modules/alert/dto/event-lease-closed.dto";
 import { EventLeaseReclaimStartedDto } from "@src/modules/alert/dto/event-lease-reclaim-started.dto";
+import { EventProviderMaintenanceOpenedDto } from "@src/modules/alert/dto/event-provider-maintenance-opened.dto";
 import { ChainAlertService } from "@src/modules/alert/services/chain-alert/chain-alert.service";
 import { DeploymentBalanceAlertsService } from "@src/modules/alert/services/deployment-balance-alerts/deployment-balance-alerts.service";
 import { LeaseClosedAlertService } from "@src/modules/alert/services/lease-closed-alert/lease-closed-alert.service";
+import { ProviderMaintenanceAlertService } from "@src/modules/alert/services/provider-maintenance-alert/provider-maintenance-alert.service";
 import { ReclaimAlertService } from "@src/modules/alert/services/reclaim-alert/reclaim-alert.service";
 import { WalletBalanceAlertsService } from "@src/modules/alert/services/wallet-balance-alerts/wallet-balance-alerts.service";
 import { ChainEventsHandler } from "./chain-events.handler";
@@ -80,6 +82,20 @@ describe(ChainEventsHandler.name, () => {
     });
   });
 
+  describe("processProviderMaintenanceOpened", () => {
+    it("routes provider maintenance through the notification broker", async () => {
+      const { controller, providerMaintenanceAlertService, brokerService } = await setup();
+      const event = generateMock(EventProviderMaintenanceOpenedDto.schema);
+      const alertMessage = generateAlertMessage({});
+      providerMaintenanceAlertService.alertFor.mockImplementation((_, callback) => callback(alertMessage));
+
+      await controller.processProviderMaintenanceOpened(event);
+
+      expect(providerMaintenanceAlertService.alertFor).toHaveBeenCalledWith(event, expect.any(Function));
+      expect(brokerService.publish).toHaveBeenCalledWith(eventKeyRegistry.createNotification, alertMessage);
+    });
+  });
+
   async function setup() {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -89,7 +105,8 @@ describe(ChainEventsHandler.name, () => {
         MockProvider(DeploymentBalanceAlertsService),
         MockProvider(WalletBalanceAlertsService),
         MockProvider(ReclaimAlertService),
-        MockProvider(LeaseClosedAlertService)
+        MockProvider(LeaseClosedAlertService),
+        MockProvider(ProviderMaintenanceAlertService)
       ]
     }).compile();
 
@@ -100,6 +117,7 @@ describe(ChainEventsHandler.name, () => {
       walletBalanceAlertsService: module.get<MockProxy<WalletBalanceAlertsService>>(WalletBalanceAlertsService),
       reclaimAlertService: module.get<MockProxy<ReclaimAlertService>>(ReclaimAlertService),
       leaseClosedAlertService: module.get<MockProxy<LeaseClosedAlertService>>(LeaseClosedAlertService),
+      providerMaintenanceAlertService: module.get<MockProxy<ProviderMaintenanceAlertService>>(ProviderMaintenanceAlertService),
       brokerService: module.get<MockProxy<BrokerService>>(BrokerService)
     };
   }
