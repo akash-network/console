@@ -4,6 +4,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { PlacementOffer } from "@src/queries/usePlacementOffers";
 import type { GpuVendor } from "@src/types/gpu";
+import type { ProviderVerificationExclusion } from "@src/queries/useScreenedProviders";
 import type { DeploymentFlowPhase } from "../useDeploymentFlow/useDeploymentFlow";
 import { ProviderSearchInput } from "./ProviderSearchInput/ProviderSearchInput";
 import type { DEPENDENCIES } from "./MarketplacePane";
@@ -22,7 +23,8 @@ describe(MarketplacePane.name, () => {
       placementName: "dcloud",
       regions: ["na-us-west", "eu-west"],
       phase: "quoting",
-      dseq: "100"
+      dseq: "100",
+      verificationEnabled: false
     });
   });
 
@@ -37,6 +39,13 @@ describe(MarketplacePane.name, () => {
     const { MarketplaceProvidersTable } = setup({ offers, isLoading: false });
 
     expect(MarketplaceProvidersTable).toHaveBeenCalledWith(expect.objectContaining({ providers: offers, isLoading: false }), expect.anything());
+  });
+
+  it("passes verification exclusions to the table only when the feature is enabled", () => {
+    const exclusions = [mock<ProviderVerificationExclusion>({ owner: "akash1excluded" })];
+    const { MarketplaceProvidersTable } = setup({ providerVerificationEnabled: true, exclusions });
+
+    expect(MarketplaceProvidersTable).toHaveBeenCalledWith(expect.objectContaining({ exclusions, verificationEnabled: true }), expect.anything());
   });
 
   it("passes the spec's GPU count to the table", () => {
@@ -227,7 +236,11 @@ describe(MarketplacePane.name, () => {
     it("names the first bidder for a beat before the table takes over", () => {
       vi.useFakeTimers();
       const bidder = buildOffer({ offerState: "submitted" });
-      const { BidCollecting, MarketplaceProvidersTable, rerender } = setup({ variant: "expanded", phase: "quoting", offers: [buildOffer({ offerState: "searching" })] });
+      const { BidCollecting, MarketplaceProvidersTable, rerender } = setup({
+        variant: "expanded",
+        phase: "quoting",
+        offers: [buildOffer({ offerState: "searching" })]
+      });
 
       rerender({ offers: [buildOffer({ offerState: "unavailable" }), bidder] });
 
@@ -317,6 +330,8 @@ describe(MarketplacePane.name, () => {
       requestedCpuArch?: "amd64" | "arm64";
       isOnboarded?: boolean;
       gpuVendors?: GpuVendor[];
+      providerVerificationEnabled?: boolean;
+      exclusions?: ReturnType<typeof DEPENDENCIES.usePlacementOffers>["exclusions"];
       selectedPlacementId?: string;
       selectedBidId?: string;
       onSelectProvider?: (placementId: string, bidId: string) => void;
@@ -329,6 +344,7 @@ describe(MarketplacePane.name, () => {
     let currentOffers = input.offers ?? [];
     const usePlacementOffers = vi.fn(() => ({
       offers: currentOffers,
+      exclusions: input.exclusions ?? [],
       isLoading: input.isLoading ?? false,
       isError: input.isError ?? false,
       isInvalid: input.isInvalid ?? false
@@ -358,7 +374,8 @@ describe(MarketplacePane.name, () => {
       useDeploymentCpuArch,
       useIsOnboarded: () => input.isOnboarded ?? true,
       useGpuModels: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGpuModels>>(), { data: input.gpuVendors }),
-      InvalidSpecReasons: () => <p>Settings to fix</p>
+      InvalidSpecReasons: () => <p>Settings to fix</p>,
+      useFlag: () => input.providerVerificationEnabled ?? false
     };
     const user = userEvent.setup();
     const onSelectProvider = input.onSelectProvider ?? vi.fn();

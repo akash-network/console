@@ -603,6 +603,7 @@ describe(AvailabilityPane.name, () => {
       isLoading: input.isLoading ?? false,
       isError: input.isError ?? false,
       isInvalid: input.isInvalid ?? false,
+      exclusions: [],
       isRefreshing: input.isRefreshing ?? false
     }));
     const useGpuAvailability = vi.fn(

@@ -2078,7 +2078,7 @@ function EditorProbeWorkspace({ sdl, selectedServiceId, selectedPlacement, onSel
 }
 
 function PlacementFieldsWithoutRegion(props: ComponentProps<typeof PlacementFields>) {
-  return <PlacementFields {...props} dependencies={{ RegionSelect: () => null }} />;
+  return <PlacementFields {...props} dependencies={{ RegionSelect: () => null, useFlag: () => false, PlacementVerificationEditor: () => null }} />;
 }
 
 function ServiceStackWithRegisteringCards(props: ComponentProps<typeof ServiceStack>) {

@@ -340,7 +340,7 @@ describe("ProvidersTable", () => {
         onToggleFavorite={onToggleFavorite}
         onPageChange={onPageChange}
         onRetry={onRetry}
-        dependencies={{ CustomTooltip }}
+        dependencies={{ CustomTooltip, useFlag: () => false, ProviderVerificationListCell: () => null }}
         {...input}
       />,
       { wrapper: TooltipProvider }

@@ -1,5 +1,6 @@
 import type { FC, MouseEvent } from "react";
 import { useMemo, useState } from "react";
+import { AuditorSelectionMode, CapabilityFlag, VerificationTier } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { Badge, Button, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import type { Column, Row, SortingState } from "@tanstack/react-table";
@@ -9,6 +10,7 @@ import { ArrowDown, ArrowUp, CheckIcon, ChevronsUpDown } from "lucide-react";
 import { CostRate } from "@src/components/shared/CostRate";
 import type { OfferedGpu, PlacementOffer } from "@src/queries/usePlacementOffers";
 import type { GpuVendor } from "@src/types/gpu";
+import type { ProviderVerificationExclusion, ProviderVerificationFailure } from "@src/queries/useScreenedProviders";
 import { providerDisplayName } from "@src/utils/providerUtils";
 import type { ProviderUptime } from "./ProviderUptimeCell/deriveProviderUptime";
 import { useProvidersUptime } from "./ProviderUptimeCell/deriveProviderUptime";
@@ -50,6 +52,9 @@ interface Props {
   providers: PlacementOffer[];
   /** Marks the listed candidates as still waiting for their bids. */
   isBusy?: boolean;
+  exclusions?: ProviderVerificationExclusion[];
+  verificationEnabled?: boolean;
+  verificationRequired?: boolean;
   isLoading?: boolean;
   isSearchActive?: boolean;
   onClearSearch?: () => void;
@@ -72,6 +77,9 @@ interface Props {
 export const MarketplaceProvidersTable: FC<Props> = ({
   providers,
   isBusy = false,
+  exclusions = [],
+  verificationEnabled = false,
+  verificationRequired = false,
   isLoading,
   isSearchActive,
   onClearSearch,
@@ -105,9 +113,23 @@ export const MarketplaceProvidersTable: FC<Props> = ({
         gpuCount,
         showProviderLink,
         gpuVendors,
+        verificationEnabled,
         selectOnRowClick
       }),
-    [uptimeByOwner, selectedBidId, onSelect, isSelectable, showCost, showGpu, isMerged, gpuCount, showProviderLink, gpuVendors, selectOnRowClick]
+    [
+      uptimeByOwner,
+      selectedBidId,
+      onSelect,
+      isSelectable,
+      showCost,
+      showGpu,
+      isMerged,
+      gpuCount,
+      showProviderLink,
+      gpuVendors,
+      verificationEnabled,
+      selectOnRowClick
+    ]
   );
 
   const table = useReactTable({
@@ -133,6 +155,25 @@ export const MarketplaceProvidersTable: FC<Props> = ({
               Clear search
             </Button>
           )}
+        </div>
+      );
+    }
+    if (verificationRequired && exclusions.length > 0) {
+      return (
+        <div className="space-y-3">
+          <div role="status" className="space-y-1 p-4">
+            <p className="text-sm font-medium">No providers currently meet this verification policy.</p>
+            <p className="text-sm text-muted-foreground">Review the exclusions below or relax the placement requirements.</p>
+          </div>
+          <VerificationExclusions exclusions={exclusions} />
+        </div>
+      );
+    }
+    if (verificationRequired) {
+      return (
+        <div role="status" className="space-y-1 p-4">
+          <p className="text-sm font-medium">No providers currently meet this verification policy.</p>
+          <p className="text-sm text-muted-foreground">Try a lower tier, fewer required capabilities, or different resource requirements.</p>
         </div>
       );
     }
@@ -184,6 +225,7 @@ export const MarketplaceProvidersTable: FC<Props> = ({
           ))}
         </TableBody>
       </Table>
+      {verificationEnabled && exclusions.length > 0 && <VerificationExclusions exclusions={exclusions} />}
     </div>
   );
 };
@@ -300,6 +342,7 @@ function buildColumns(
     showProviderLink: boolean;
     gpuVendors?: GpuVendor[];
     selectOnRowClick: boolean;
+    verificationEnabled: boolean;
   }
 ) {
   return [
@@ -311,7 +354,11 @@ function buildColumns(
         return (
           <div className="flex min-w-0 items-center gap-2">
             {isSelected && <CheckIcon role="img" aria-label="Selected provider" className="h-4 w-4 shrink-0 text-green-600" />}
-            <MarketplaceProviderCell offer={info.row.original} showProviderLink={selection.showProviderLink} />
+            <MarketplaceProviderCell
+              offer={info.row.original}
+              showProviderLink={selection.showProviderLink}
+              verificationEnabled={selection.verificationEnabled}
+            />
           </div>
         );
       }
@@ -393,4 +440,85 @@ function formatOfferedGpus(gpus: OfferedGpu[], gpuVendors: GpuVendor[] | undefin
 function findGpuDisplayName(gpu: OfferedGpu, gpuVendors: GpuVendor[] | undefined): string | undefined {
   const vendor = gpuVendors?.find(candidate => candidate.name === gpu.vendor);
   return vendor?.models.find(model => model.name === gpu.model)?.displayName;
+}
+
+function VerificationExclusions({ exclusions }: { exclusions: ProviderVerificationExclusion[] }) {
+  return (
+    <section aria-label="Providers excluded by verification policy" className="border-t border-zinc-300 pt-3 dark:border-zinc-700">
+      <h3 className="font-mono text-xs font-medium uppercase text-muted-foreground">Excluded by verification policy ({exclusions.length})</h3>
+      <div className="mt-2 divide-y divide-zinc-200 border-y border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        {exclusions.map(exclusion => (
+          <div key={exclusion.owner} className="py-2 text-sm">
+            <p>
+              <span className="font-medium">{exclusion.owner}</span>
+              <span className="text-muted-foreground">: {formatVerificationFailure(exclusion.firstFailure)}</span>
+            </p>
+            {exclusion.failures.length > 1 && (
+              <details className="mt-1 text-xs text-muted-foreground">
+                <summary className="cursor-pointer">View all {exclusion.failures.length} reasons</summary>
+                <ul className="mt-1 space-y-1 pl-4">
+                  {exclusion.failures.map((failure, index) => (
+                    <li key={`${failure.code}-${index}`}>{formatVerificationFailure(failure)}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function formatVerificationFailure(failure: ProviderVerificationFailure): string {
+  switch (failure.code) {
+    case "snapshot_not_posted":
+      return "No provider-signed inventory snapshot is posted";
+    case "snapshot_suspended":
+      return "Provider-signed inventory snapshot is suspended";
+    case "snapshot_stale":
+      return "Provider-signed inventory snapshot is stale";
+    case "insufficient_tier":
+      return `Auditor-attested tier is ${formatTier(failure.actual)}; ${formatTier(failure.required)} is required`;
+    case "missing_capability":
+      return `Missing auditor-attested capability: ${formatCapability(failure.capability)}`;
+    case "insufficient_auditor_count":
+      return `${failure.actual} qualifying auditors; ${failure.required} required`;
+    case "required_auditor_not_found":
+      return `${formatAuditorMode(failure.mode)} named-auditor policy is not satisfied`;
+  }
+}
+
+function formatTier(tier: number): string {
+  switch (tier) {
+    case VerificationTier.verification_tier_identified:
+      return "L1";
+    case VerificationTier.verification_tier_verified:
+      return "L2";
+    case VerificationTier.verification_tier_established:
+      return "L3";
+    case VerificationTier.verification_tier_trusted:
+      return "L4";
+    default:
+      return "L0";
+  }
+}
+
+function formatCapability(capability: number): string {
+  switch (capability) {
+    case CapabilityFlag.capability_tee_hardware_attestation:
+      return "TEE hardware attestation";
+    case CapabilityFlag.capability_confidential_computing:
+      return "Confidential computing";
+    case CapabilityFlag.capability_persistent_storage:
+      return "Persistent storage";
+    case CapabilityFlag.capability_bare_metal:
+      return "Bare metal";
+    default:
+      return "Unknown capability";
+  }
+}
+
+function formatAuditorMode(mode: number): string {
+  return mode === AuditorSelectionMode.auditor_selection_mode_all ? "All" : "Any";
 }

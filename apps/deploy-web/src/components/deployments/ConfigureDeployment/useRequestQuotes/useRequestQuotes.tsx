@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { useVerificationProviderPreflight } from "./verificationProviderPreflight";
 import type { ReactNode } from "react";
 import type { FieldErrors } from "react-hook-form";
 import { useFormContext } from "react-hook-form";
@@ -32,6 +34,7 @@ import type { TrialGpuBlockSummary } from "./trialGpuFit";
 import { describeTrialGpuBlocks, listFreeTrialGpus, moveServicesToTrialGpus, nameTrialGpu, summarizeTrialGpuBlocks } from "./trialGpuFit";
 
 export const DEPENDENCIES = {
+  useVerificationProviderPreflight,
   useSnackbar,
   useAddCredits,
   useGpuModels,
@@ -87,6 +90,8 @@ export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dep
   const d = dependencies;
   const { handleSubmit, getValues, setValue } = useFormContext<SdlBuilderFormValuesType>();
   const { enqueueSnackbar, closeSnackbar } = d.useSnackbar();
+  const checkProviders = d.useVerificationProviderPreflight();
+  const checkingProviders = useRef(false);
   const openAddCredits = d.useAddCredits();
   const { analyticsService } = d.useServices();
   const { isRestricted, isGpuLocked } = d.useTrialGate();
@@ -239,7 +244,8 @@ export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dep
   }
 
   return handleSubmit(
-    values => {
+    async values => {
+      if (checkingProviders.current) return;
       const sdl = d.generateSdl(values, { sealSecrets: true });
       const secrets = d.resolveSdlSecrets(values, { sealSecrets: true, heldNames: inheritedSecrets?.names });
       const blocks: SubmitBlock[] = [
@@ -255,6 +261,22 @@ export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dep
         );
         return;
       }
+      if (values.placements.some(placement => placement.verification !== undefined)) {
+        checkingProviders.current = true;
+        try {
+          const unavailable = await checkProviders({ sdl, placements: values.placements });
+          if (unavailable.length) {
+            explainWhySubmitIsBlocked(unavailable.map(name => `${name}: No providers currently meet its resources and verification requirements.`));
+            return;
+          }
+        } catch {
+          explainWhySubmitIsBlocked(["Provider availability couldn't be checked. Try again before requesting quotes."]);
+          return;
+        } finally {
+          checkingProviders.current = false;
+        }
+      }
+
       flow.actions.requestQuotes(sdl, {
         name: deploymentName,
         screening: {

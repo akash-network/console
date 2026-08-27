@@ -19,6 +19,8 @@ import { OperatorCard } from "./OperatorCard";
 import { RawAttributesCard } from "./RawAttributesCard";
 import { formatReclamationWindow } from "./reclamationWindow";
 import { LeaseTrendCard, UptimeCard } from "./TrendCards";
+import { useFlag } from "@src/hooks/useFlag";
+import { ProviderVerificationDetails } from "../ProviderVerificationDetails";
 import { useProviderProfileModel } from "./useProviderProfileModel";
 import { YourLeasesCard } from "./YourLeasesCard";
 
@@ -26,6 +28,8 @@ export const DEPENDENCIES = {
   Layout,
   CustomNextSeo,
   useProviderProfileModel,
+  useFlag,
+  ProviderVerificationDetails,
   GpuInventoryCard,
   CpuModelsCard,
   LeaseTrendCard,
@@ -45,6 +49,7 @@ type Props = {
 };
 
 export const ProviderProfile: FC<Props> = ({ owner, initialProvider, dependencies: d = DEPENDENCIES }) => {
+  const verificationEnabled = d.useFlag("provider_verification");
   const model = d.useProviderProfileModel(owner, initialProvider);
   const { provider } = model;
   const name = getProviderName(provider);
@@ -112,6 +117,8 @@ export const ProviderProfile: FC<Props> = ({ owner, initialProvider, dependencie
           />
           <ReclamationWindowCard reclamationWindow={provider.reclamationWindow} />
         </div>
+
+        {verificationEnabled && <d.ProviderVerificationDetails providerDeclaredTier={provider.tier} verification={provider.verification} />}
 
         <d.GpuInventoryCard
           models={model.gpuModels}
