@@ -1,6 +1,7 @@
 import type { ProviderGpuDriver } from "@src/provider/services/provider-gpu-driver/provider-gpu-driver.service";
 import type { CpuArchAgreement } from "@src/utils/cpu-arch/cpu-arch";
 import type { CpuProfile, ProviderCpuModel } from "@src/utils/cpu-model/cpu-model";
+import type { ProviderVerificationView } from "@src/provider/provider-verification/provider-verification.schema";
 
 export interface ProviderList {
   owner: string;
@@ -69,6 +70,7 @@ export interface ProviderList {
   workloadSupportChia: boolean;
   workloadSupportChiaCapabilities: string[] | null;
   featEndpointIp: boolean;
+  verification: ProviderVerificationView | null;
 }
 
 export interface ProviderCapacityStats {
