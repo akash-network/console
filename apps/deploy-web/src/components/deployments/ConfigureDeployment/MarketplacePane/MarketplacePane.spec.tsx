@@ -6,6 +6,7 @@ import type { ReservationDeploy } from "@src/components/reservations/Reservation
 import type { PlacementOffer } from "@src/queries/usePlacementOffers";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { GpuVendor } from "@src/types/gpu";
+import type { ProviderVerificationExclusion } from "@src/queries/useScreenedProviders";
 import type { DeploymentFlowPhase } from "../useDeploymentFlow/useDeploymentFlow";
 import { ProviderSearchInput } from "./ProviderSearchInput/ProviderSearchInput";
 import type { DEPENDENCIES } from "./MarketplacePane";
@@ -24,7 +25,8 @@ describe(MarketplacePane.name, () => {
       placementName: "dcloud",
       regions: ["na-us-west", "eu-west"],
       phase: "quoting",
-      dseq: "100"
+      dseq: "100",
+      verificationEnabled: false
     });
   });
 
@@ -39,6 +41,13 @@ describe(MarketplacePane.name, () => {
     const { MarketplaceProvidersTable } = setup({ offers, isLoading: false });
 
     expect(MarketplaceProvidersTable).toHaveBeenCalledWith(expect.objectContaining({ providers: offers, isLoading: false }), expect.anything());
+  });
+
+  it("passes verification exclusions to the table only when the feature is enabled", () => {
+    const exclusions = [mock<ProviderVerificationExclusion>({ owner: "akash1excluded" })];
+    const { MarketplaceProvidersTable } = setup({ providerVerificationEnabled: true, exclusions });
+
+    expect(MarketplaceProvidersTable).toHaveBeenCalledWith(expect.objectContaining({ exclusions, verificationEnabled: true }), expect.anything());
   });
 
   it("passes the spec's GPU count to the table", () => {
@@ -358,6 +367,8 @@ describe(MarketplacePane.name, () => {
       requestedCpuArch?: "amd64" | "arm64";
       isOnboarded?: boolean;
       gpuVendors?: GpuVendor[];
+      providerVerificationEnabled?: boolean;
+      exclusions?: ReturnType<typeof DEPENDENCIES.usePlacementOffers>["exclusions"];
       selectedPlacementId?: string;
       selectedBidId?: string;
       recommendedBidIds?: string[];
@@ -373,6 +384,7 @@ describe(MarketplacePane.name, () => {
     let currentOffers = input.offers ?? [];
     const usePlacementOffers = vi.fn(() => ({
       offers: currentOffers,
+      exclusions: input.exclusions ?? [],
       isLoading: input.isLoading ?? false,
       isError: input.isError ?? false,
       isInvalid: input.isInvalid ?? false
@@ -404,7 +416,8 @@ describe(MarketplacePane.name, () => {
       useGpuModels: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGpuModels>>(), { data: input.gpuVendors }),
       useReservationDeploy: () =>
         input.reservedProvider ? mock<ReservationDeploy>({ reservation: mock<TeamReservation>({ providerAddress: input.reservedProvider }) }) : null,
-      InvalidSpecReasons: () => <p>Settings to fix</p>
+      InvalidSpecReasons: () => <p>Settings to fix</p>,
+      useFlag: () => input.providerVerificationEnabled ?? false
     };
     const user = userEvent.setup();
     const onSelectProvider = input.onSelectProvider ?? vi.fn();

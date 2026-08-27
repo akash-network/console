@@ -48,7 +48,7 @@ describe(PlacementFields.name, () => {
     const second = defaultPlacement({ name: "placement-2" });
     const values: SdlBuilderFormValuesType = { placements: [first, second], services: [defaultService(first.id)], endpoints: [] };
     const RegionSelect = vi.fn(() => null);
-    const dependencies: typeof DEPENDENCIES = { RegionSelect };
+    const dependencies: typeof DEPENDENCIES = { RegionSelect, useFlag: () => false, PlacementVerificationEditor: () => null };
     let getValues: () => SdlBuilderFormValuesType = () => values;
     const Wrapper = ({ children }: PropsWithChildren) => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values });
