@@ -25,6 +25,7 @@ export const envSchema = z.object({
     .nonnegative()
     .int()
     .default(10 * ONE_MINUTE),
+  VERIFICATION_QUERY_CONCURRENCY: z.coerce.number().int().positive().default(20),
   MAX_CONCURRENT_STREAM_CONNECTIONS: z.coerce.number().positive().default(100),
   STREAM_RECONNECT_INITIAL_DELAY_MS: z.coerce.number().nonnegative().default(60_000),
   STREAM_RECONNECT_MAX_DELAY_MS: z.coerce
