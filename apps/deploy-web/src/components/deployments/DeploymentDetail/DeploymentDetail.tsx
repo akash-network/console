@@ -15,7 +15,7 @@ import { DeploymentOutcomePrompt } from "@src/components/feedback/DeploymentOutc
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useCanManageDeployment } from "@src/hooks/useCanManageDeployment/useCanManageDeployment";
-import { isUsableDeploymentDefinition, sdlToRedeploy, useDeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
+import { isUsableDeploymentDefinition, useDeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import { useDeploymentOutcomes } from "@src/hooks/useDeploymentOutcomes/useDeploymentOutcomes";
 import { deploymentLaunchOf, useDeploymentActivity } from "@src/hooks/useDeploymentStatus/useDeploymentStatus";
 import { useDeploymentTemplate } from "@src/hooks/useDeploymentTemplate/useDeploymentTemplate";
@@ -176,22 +176,10 @@ export const DeploymentDetail: FC<DeploymentDetailProps> = ({ dseq, dependencies
     function redirectWhenInProgressWithoutLease() {
       if (definition.source === "resolving" || !isAwaitingLease || !canManage || isResolvingActivity || leaseCreation) return;
 
-      const draftId = isUsableDeploymentDefinition(definition) ? d.createConfigureDraft(sdlToRedeploy(definition), { name: definition.name }) : undefined;
+      const draftId = isUsableDeploymentDefinition(definition) ? d.createConfigureDraft(definition.sdl, { name: definition.name }) : undefined;
       router.replace(UrlService.configureDeployment({ dseq, draftId }));
     },
-    [
-      isAwaitingLease,
-      canManage,
-      definition.source,
-      definition.sdl,
-      definition.restoredSdl,
-      definition.name,
-      dseq,
-      isResolvingActivity,
-      leaseCreation,
-      router,
-      d
-    ]
+    [isAwaitingLease, canManage, definition.source, definition.sdl, definition.name, dseq, isResolvingActivity, leaseCreation, router, d]
   );
 
   const tabQuery = searchParams?.get("tab");
@@ -218,12 +206,12 @@ export const DeploymentDetail: FC<DeploymentDetailProps> = ({ dseq, dependencies
   }
 
   function redeployFromResolvedDefinition() {
-    redeploy({ sdl: sdlToRedeploy(definition), name: definition.name, sourceDseq: dseq, projectId: location?.projectId, templateId });
+    redeploy({ sdl: definition.sdl, name: definition.name, sourceDseq: dseq, projectId: location?.projectId, templateId });
     analyticsService.track("redeploy_btn_clk", "Amplitude");
   }
 
   function redeployWithNewSecrets() {
-    redeploy({ sdl: sdlToRedeploy(definition), name: definition.name, projectId: location?.projectId, templateId });
+    redeploy({ sdl: definition.sdl, name: definition.name, projectId: location?.projectId, templateId });
     analyticsService.track("redeploy_btn_clk", "Amplitude");
   }
 
