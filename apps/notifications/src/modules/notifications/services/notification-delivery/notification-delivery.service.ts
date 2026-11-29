@@ -31,11 +31,10 @@ export class NotificationDeliveryService {
       return "delivered";
     }
 
+    await this.notificationDeliveryRepository.deleteClaimedBefore(subHours(new Date(), DELIVERY_DEDUPE_HOURS));
     const claim = { notificationChannelId, notificationId, claimedAt: new Date() };
-    const expiredBefore = subHours(claim.claimedAt, DELIVERY_DEDUPE_HOURS);
-    await this.notificationDeliveryRepository.deleteClaimedBefore(expiredBefore);
     const isClaimed = await this.notificationDeliveryRepository.claim(claim, {
-      expiredBefore,
+      expiredBefore: subHours(claim.claimedAt, DELIVERY_DEDUPE_HOURS),
       abandonedBefore: subSeconds(claim.claimedAt, ABANDONED_CLAIM_SECONDS)
     });
 
@@ -44,7 +43,7 @@ export class NotificationDeliveryService {
     }
 
     await this.#deliverOrRelease(claim, deliver);
-    await this.notificationDeliveryRepository.markSent(claim, new Date());
+    await this.#markSent(claim);
 
     return "delivered";
   }
@@ -55,6 +54,20 @@ export class NotificationDeliveryService {
     } catch (error) {
       await this.#release(claim);
       throw error;
+    }
+  }
+
+  /** Best-effort, because failing the job after the email went out would have its retry send the email again. */
+  async #markSent(claim: NotificationDeliveryClaim): Promise<void> {
+    try {
+      await this.notificationDeliveryRepository.markSent(claim, new Date());
+    } catch (error) {
+      this.loggerService.warn({
+        event: "NOTIFICATION_DELIVERY_MARK_SENT_FAILED",
+        notificationChannelId: claim.notificationChannelId,
+        notificationId: claim.notificationId,
+        error
+      });
     }
   }
 

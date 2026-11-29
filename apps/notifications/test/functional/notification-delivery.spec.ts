@@ -121,17 +121,19 @@ describe("notification delivery", () => {
       response.end();
     });
     await new Promise<void>(resolve => sendgridServer.listen(0, "127.0.0.1", resolve));
-    vi.stubEnv("SENDGRID_API_BASE_URL", `http://127.0.0.1:${(sendgridServer.address() as AddressInfo).port}`);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const module = await Test.createTestingModule({ imports: [NotificationsEventsModule] }).compile();
-    const db = module.get<NodePgDatabase<typeof schema>>(DRIZZLE_PROVIDER_TOKEN);
     onTestFinished(async () => {
-      vi.unstubAllEnvs();
-      vi.useRealTimers();
-      await module.close();
       sendgridServer.closeAllConnections();
       await new Promise<void>(resolve => sendgridServer.close(() => resolve()));
     });
+    vi.stubEnv("SENDGRID_API_BASE_URL", `http://127.0.0.1:${(sendgridServer.address() as AddressInfo).port}`);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    });
+    const module = await Test.createTestingModule({ imports: [NotificationsEventsModule] }).compile();
+    onTestFinished(() => module.close());
+    const db = module.get<NodePgDatabase<typeof schema>>(DRIZZLE_PROVIDER_TOKEN);
 
     async function seedNotification(): Promise<NotificationCommandDto> {
       const [channel] = await db

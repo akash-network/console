@@ -49,6 +49,21 @@ describe(NotificationDeliveryService.name, () => {
       expect(repository.deleteClaimedBefore.mock.invocationCallOrder[0]).toBeLessThan(repository.claim.mock.invocationCallOrder[0]);
     });
 
+    it("starts its claim once the expired deliveries are cleared, so a slow clearing eats none of the claim's time", async () => {
+      const { service, repository, delivery, deliver } = await setup();
+      const clearedAt = new Date("2026-11-28T12:03:00.000Z");
+      repository.deleteClaimedBefore.mockImplementation(async () => {
+        vi.setSystemTime(clearedAt);
+      });
+
+      await service.deliverOnce(delivery, deliver);
+
+      expect(repository.claim).toHaveBeenCalledWith(
+        { ...delivery, claimedAt: clearedAt },
+        { expiredBefore: new Date("2026-11-27T12:03:00.000Z"), abandonedBefore: new Date("2026-11-28T12:01:00.000Z") }
+      );
+    });
+
     it("delivers nothing when the channel already got the notification", async () => {
       const { service, repository, delivery, deliver } = await setup({ isClaimed: false, isSent: true });
 
@@ -89,6 +104,18 @@ describe(NotificationDeliveryService.name, () => {
       await expect(service.deliverOnce(delivery, deliver)).rejects.toBe(error);
 
       expect(loggerService.warn).toHaveBeenCalledWith({ event: "NOTIFICATION_DELIVERY_RELEASE_FAILED", ...delivery, error: releaseError });
+    });
+
+    it("answers delivered and keeps its claim when recording the delivered notification fails, so the job is not retried into a second email", async () => {
+      const { service, repository, loggerService, delivery, deliver } = await setup();
+      const markSentError = new Error("connection terminated");
+      repository.markSent.mockRejectedValue(markSentError);
+
+      expect(await service.deliverOnce(delivery, deliver)).toBe("delivered");
+
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(repository.release).not.toHaveBeenCalled();
+      expect(loggerService.warn).toHaveBeenCalledWith({ event: "NOTIFICATION_DELIVERY_MARK_SENT_FAILED", ...delivery, error: markSentError });
     });
 
     it("always delivers a notification without an id and keeps no record of it", async () => {
