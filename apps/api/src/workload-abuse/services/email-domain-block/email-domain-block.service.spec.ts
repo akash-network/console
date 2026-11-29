@@ -13,7 +13,7 @@ import type { EmailDomainMailProfileService } from "@src/workload-abuse/services
 import { LockBlockedDomainWallet } from "@src/workload-abuse/services/lock-blocked-domain-wallet/lock-blocked-domain-wallet.handler";
 import type { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
 import type { WorkloadAbuseInstrumentationService } from "@src/workload-abuse/services/workload-abuse-instrumentation/workload-abuse-instrumentation.service";
-import { DOMAIN_BLOCK_REASON, EmailDomainBlockService, HELD_SIGNUP_BLOCK_REASON, TERMINATED_ACCOUNT_BLOCK_REASON } from "./email-domain-block.service";
+import { DOMAIN_BLOCK_REASON, EmailDomainBlockService, HELD_SIGNUP_BLOCK_REASON } from "./email-domain-block.service";
 
 import { mockConfigService } from "@test/mocks/config-service.mock";
 import { createBlockedEmailDomain } from "@test/seeders/blocked-email-domain.seeder";
@@ -705,7 +705,7 @@ describe(EmailDomainBlockService.name, () => {
 
       expect(blockedEmailDomainRepository.blockIfAbsent).toHaveBeenCalledWith({
         domain: "attacker.com",
-        reason: TERMINATED_ACCOUNT_BLOCK_REASON,
+        reason: "account_terminated",
         triggeredByUserId: user.id
       });
       expect(detectionRepository.hasEnforcedSignatureMatchByAnotherMailbox).not.toHaveBeenCalled();

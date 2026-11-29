@@ -191,8 +191,6 @@ export const envSchema = z.object({
   WORKLOAD_ABUSE_EMAIL_DOMAIN_HOLD_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
   /** `report` logs the block a held sign-up would have placed on its domain; only a hold tied to an already blocked domain blocks. */
   WORKLOAD_ABUSE_HELD_SIGNUP_DOMAIN_BLOCK_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
-  /** `report` logs the block a staff termination would have placed on the account's email domain, under the same guardrails as every automatic block. */
-  WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
   WORKLOAD_ABUSE_EMAIL_DOMAIN_BURST_MIN_SIGNUPS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(5)),
   WORKLOAD_ABUSE_EMAIL_DOMAIN_BURST_WINDOW_HOURS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(24)),
   /** `report` grants the trial and only logs the hold a further sign-up from a new email domain would have met. */
@@ -202,7 +200,9 @@ export const envSchema = z.object({
   WORKLOAD_ABUSE_NEW_EMAIL_DOMAIN_WINDOW_HOURS: z.preprocess(
     blankToUndefined,
     z.number({ coerce: true }).int().positive().max(MAX_SIGNUP_REVIEW_WINDOW_HOURS).default(24)
-  )
+  ),
+  /** `report` logs the block a staff termination would have placed on the account's email domain, under the same guardrails as every automatic block. */
+  WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report"))
 });
 
 export type WorkloadAbuseConfig = z.infer<typeof envSchema>;

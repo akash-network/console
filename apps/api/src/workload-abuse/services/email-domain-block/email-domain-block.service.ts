@@ -25,8 +25,6 @@ export const DOMAIN_BLOCK_REASON = "workload_abuse";
 
 export const HELD_SIGNUP_BLOCK_REASON = "held_signup";
 
-export const TERMINATED_ACCOUNT_BLOCK_REASON = "account_terminated";
-
 export type HeldSignupBlockEvidence = Extract<EmailDomainSignal, { blockedDomain: string }>;
 
 export type HeldSignup = {
@@ -34,6 +32,8 @@ export type HeldSignup = {
   emailDomain: string;
   evidence: HeldSignupBlockEvidence;
 };
+
+export const TERMINATED_ACCOUNT_BLOCK_REASON = "account_terminated";
 
 type BlockRequest = {
   userId: UserOutput["id"];
