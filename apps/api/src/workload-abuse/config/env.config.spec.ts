@@ -319,6 +319,44 @@ describe("workload abuse env config", () => {
     expect(() => setup({ WORKLOAD_ABUSE_EMAIL_DOMAIN_BURST_WINDOW_HOURS: "1.5" })).toThrow(/WORKLOAD_ABUSE_EMAIL_DOMAIN_BURST_WINDOW_HOURS/);
   });
 
+  it("reports a sign-up on a mail provider that is at least half blocked unless told otherwise", () => {
+    const blank = setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: " ", WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE: "" });
+
+    expect([
+      setup().WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE,
+      setup().WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE,
+      blank.WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE,
+      blank.WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE
+    ]).toEqual(["report", 0.5, "report", 0.5]);
+  });
+
+  it("asks for two blocked domains on a shared mail provider unless told otherwise", () => {
+    expect(setup().WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS).toBe(2);
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS: " " }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS).toBe(2);
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS: "1" }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS).toBe(1);
+  });
+
+  it.each(["off", "report", "enforce"])("reads the shared mail provider hold mode %s", mode => {
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: mode }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE).toBe(mode);
+  });
+
+  it.each([
+    ["0.25", 0.25],
+    ["1", 1]
+  ])("reads a minimum blocked share of %s", (value, expected) => {
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE: value }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE).toBe(expected);
+  });
+
+  it.each([
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE", "on"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE", "0"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE", "1.1"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS", "0"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS", "1.5"]
+  ])("rejects %s set to %s", (name, value) => {
+    expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
+  });
+
   it("reports a second sign-up from a new email domain within 24 hours unless told otherwise", () => {
     const blank = setup({
       WORKLOAD_ABUSE_NEW_EMAIL_DOMAIN_HOLD_MODE: " ",
