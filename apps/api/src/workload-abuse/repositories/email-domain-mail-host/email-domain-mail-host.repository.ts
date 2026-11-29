@@ -55,7 +55,11 @@ export class EmailDomainMailHostRepository extends BaseRepository<Table, EmailDo
       .select({ domain: this.table.domain })
       .from(this.table)
       .where(
-        and(arrayOverlaps(this.table.selfHostedMxIps, mxIps), ne(this.table.domain, excludeDomain), sql`${this.#nearestRule(BlockedEmailDomains.status)} = 'blocked'`)
+        and(
+          arrayOverlaps(this.table.selfHostedMxIps, mxIps),
+          ne(this.table.domain, excludeDomain),
+          sql`${this.#nearestRule(BlockedEmailDomains.status)} = 'blocked'`
+        )
       )
       .limit(1);
 
@@ -63,7 +67,10 @@ export class EmailDomainMailHostRepository extends BaseRepository<Table, EmailDo
   }
 
   /** Counts every other profiled domain whose mail goes through the provider, leaving blocks placed for the ignored reason out of the blocked ones so a signal that blocks cannot count its own blocks. */
-  async measureMailProviderUsage(provider: string, { excludeDomain, ignoredBlockReason }: { excludeDomain: string; ignoredBlockReason: string }): Promise<MailProviderUsage> {
+  async measureMailProviderUsage(
+    provider: string,
+    { excludeDomain, ignoredBlockReason }: { excludeDomain: string; ignoredBlockReason: string }
+  ): Promise<MailProviderUsage> {
     const isBlocked = sql`${this.#nearestRule(BlockedEmailDomains.status)} = 'blocked' AND ${this.#nearestRule(BlockedEmailDomains.reason)} IS DISTINCT FROM ${ignoredBlockReason}`;
     const usesProvider = sql`EXISTS (
       SELECT 1 FROM unnest(${this.table.mxHosts}) AS mx_host
@@ -82,10 +89,16 @@ export class EmailDomainMailHostRepository extends BaseRepository<Table, EmailDo
     return { profiledDomains: usage.profiledDomains, blockedDomains: usage.blockedDomains, blockedDomain: usage.blockedDomain ?? undefined };
   }
 
+  /** Matches the domain and each parent by equality, so every profile costs an index probe instead of a scan of the whole blocklist. */
   #nearestRule(column: typeof BlockedEmailDomains.status | typeof BlockedEmailDomains.reason) {
+    const domainAndParents = sql`ARRAY(
+      SELECT array_to_string(labels[label_index:], '.')
+      FROM string_to_array(${this.table.domain}, '.') AS labels, generate_subscripts(labels, 1) AS label_index
+    )`;
+
     return sql`(
       SELECT ${column} FROM ${BlockedEmailDomains}
-      WHERE ${this.table.domain} = ${BlockedEmailDomains.domain} OR ${this.table.domain} LIKE '%.' || ${BlockedEmailDomains.domain}
+      WHERE ${BlockedEmailDomains.domain} = ANY(${domainAndParents})
       ORDER BY length(${BlockedEmailDomains.domain}) DESC
       LIMIT 1
     )`;
