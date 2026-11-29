@@ -1,6 +1,7 @@
 import { inject, singleton } from "tsyringe";
 
 import { type PersonalWallet, UserWalletRepository, type WalletInitialized } from "@src/billing/repositories";
+import { TrialGrantClaimService } from "@src/billing/services/trial-grant-claim/trial-grant-claim.service";
 import { WalletGrantRevokerService } from "@src/billing/services/wallet-grant-revoker/wallet-grant-revoker.service";
 import { type CreateLogger, LOGGER_FACTORY, TxService } from "@src/core";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
@@ -35,6 +36,7 @@ export class TrialAbuseEnforcementService {
     private readonly instrumentation: WorkloadAbuseInstrumentationService,
     private readonly txService: TxService,
     private readonly analyticsService: AnalyticsService,
+    private readonly trialGrantClaimService: TrialGrantClaimService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: TrialAbuseEnforcementService.name });
@@ -112,6 +114,8 @@ export class TrialAbuseEnforcementService {
     const lockedWallet = await this.userWalletRepository.findOneByAndLock({ id: wallet.id });
 
     if (!lockedWallet?.isTrialing) return null;
+
+    this.trialGrantClaimService.assertNoGrantInFlight(lockedWallet);
 
     return await this.#wipe(wallet, reason);
   }

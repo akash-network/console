@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { BillingConfig } from "@src/billing/providers";
+import { TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import type { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { ManagedSignerService } from "../managed-signer/managed-signer.service";
@@ -14,6 +15,8 @@ import type { RpcMessageService } from "../rpc-message-service/rpc-message.servi
 import { ManagedUserWalletService } from "./managed-user-wallet.service";
 
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
+
+type FundingTx = Awaited<ReturnType<ManagedSignerService["executeFundingTx"]>>;
 
 describe(ManagedUserWalletService.name, () => {
   describe("createAndAuthorizeTrialSpending", () => {
@@ -299,6 +302,59 @@ describe(ManagedUserWalletService.name, () => {
       });
 
       expect(rpcMessageService.getFeesAllowanceGrantMsg).toHaveBeenCalledWith(expect.objectContaining({ limit: config.FEE_ALLOWANCE_REFILL_AMOUNT }));
+    });
+  });
+
+  describe("when a grant fails", () => {
+    it("waits for the fee grant to settle before reporting a refused deployment grant", async () => {
+      const { service, signer, logger } = setup();
+      const refusal = new Error("deployment grant refused");
+      const feeGrant = Promise.withResolvers<FundingTx>();
+      const reported = vi.fn();
+      signer.executeFundingTx.mockImplementation(async messages => {
+        if (messages[0].typeUrl === "/deposit-grant") throw refusal;
+        return await feeGrant.promise;
+      });
+
+      const authorization = service.authorizeSpending(signer, {
+        address: createAkashAddress(),
+        derivationIndex: 3,
+        limits: { deployment: 5_000_000, fees: 1_000 }
+      });
+      authorization.catch(reported);
+      await vi.waitFor(() => expect(signer.executeFundingTx).toHaveBeenCalledTimes(2));
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(reported).not.toHaveBeenCalled();
+
+      feeGrant.resolve(mock<FundingTx>());
+
+      await expect(authorization).rejects.toBe(refusal);
+      expect(logger.debug).not.toHaveBeenCalledWith(expect.objectContaining({ event: "SPENDING_AUTHORIZED" }));
+    });
+
+    it("reports the grant the signer could not decide over the one it refused", async () => {
+      const { service, signer } = setup();
+      const undecided = new TxOutcomeUnknownError("PENDING_FEE_GRANT");
+      signer.executeFundingTx.mockImplementation(async messages => {
+        throw messages[0].typeUrl === "/deposit-grant" ? new Error("deployment grant refused") : undecided;
+      });
+
+      await expect(
+        service.authorizeSpending(signer, { address: createAkashAddress(), derivationIndex: 3, limits: { deployment: 5_000_000, fees: 1_000 } })
+      ).rejects.toBe(undecided);
+    });
+
+    it("reports the first refusal when the signer decided both grants", async () => {
+      const { service, signer } = setup();
+      const deploymentRefusal = new Error("deployment grant refused");
+      signer.executeFundingTx.mockImplementation(async messages => {
+        throw messages[0].typeUrl === "/deposit-grant" ? deploymentRefusal : new Error("fee grant refused");
+      });
+
+      await expect(
+        service.authorizeSpending(signer, { address: createAkashAddress(), derivationIndex: 3, limits: { deployment: 5_000_000, fees: 1_000 } })
+      ).rejects.toBe(deploymentRefusal);
     });
   });
 

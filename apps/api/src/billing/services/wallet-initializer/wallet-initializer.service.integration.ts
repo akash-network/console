@@ -1,13 +1,22 @@
 import { faker } from "@faker-js/faker";
-import { and, count, eq, inArray, isNull, max, min, type SQL } from "drizzle-orm";
+import { addMinutes, subHours } from "date-fns";
+import { count, eq, inArray, max, min, type SQL } from "drizzle-orm";
 import { container } from "tsyringe";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ReferralService } from "@src/affiliate/services/referral/referral.service";
 import { TrialStarted } from "@src/billing/events/trial-started";
+import { BalancesService } from "@src/billing/services/balances/balances.service";
+import { TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import { ManagedUserWalletService } from "@src/billing/services/managed-user-wallet/managed-user-wallet.service";
+import { PaymentCreditService } from "@src/billing/services/payment-credit/payment-credit.service";
+import { RefillService } from "@src/billing/services/refill/refill.service";
+import { TRIAL_GRANT_CLAIM_LAPSED_ERROR_CODE, TRIAL_GRANT_IN_FLIGHT_ERROR_CODE } from "@src/billing/services/trial-grant-claim/trial-grant-claim.service";
 import { type ApiPgDatabase, POSTGRES_DB, resolveTable } from "@src/core";
+import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import { TxService } from "@src/core/services/tx/tx.service";
 import { PersonalOrganizationService } from "@src/organization/services/personal-organization/personal-organization.service";
 import { UserRepository } from "@src/user/repositories";
 import { WalletInitializerService } from "./wallet-initializer.service";
@@ -20,6 +29,7 @@ import { createOrganizationContext } from "@test/seeders/organization-context.se
 const TRIAL_DEPLOYMENT_LIMIT = 7_000_000;
 const TRIAL_FEE_LIMIT = 3_000_000;
 const STORED_TRIAL_DEPLOYMENT_LIMIT = "7000000.00";
+const STORED_TRIAL_FEE_LIMIT = "3000000.00";
 
 describe(WalletInitializerService.name, () => {
   afterEach(() => {
@@ -123,43 +133,156 @@ describe(WalletInitializerService.name, () => {
       const { service, findWallets, grantTrial, publish, seedTrialCandidate } = setup({ grantDelayMs: 200 });
       const { user, wallet } = await seedTrialCandidate();
 
-      const activations = await Promise.all([service.initializeAndGrantTrialLimits(user.id), service.initializeAndGrantTrialLimits(user.id)]);
+      const activations = await Promise.allSettled([service.initializeAndGrantTrialLimits(user.id), service.initializeAndGrantTrialLimits(user.id)]);
 
+      expect(activations).toContainEqual({ status: "fulfilled", value: expect.objectContaining({ id: wallet.id }) });
+      expect(activations).toContainEqual({ status: "rejected", reason: expect.objectContaining({ status: 409, errorCode: TRIAL_GRANT_IN_FLIGHT_ERROR_CODE }) });
       expect(grantTrial).toHaveBeenCalledTimes(1);
       expect(publish).toHaveBeenCalledTimes(1);
       expect(publish).toHaveBeenCalledWith(new TrialStarted({ userId: user.id }));
-      expect(activations.map(activation => activation.id)).toEqual([wallet.id, wallet.id]);
+      expect(await findWallets(eq(resolveTable("UserWallets").id, wallet.id))).toEqual([
+        expect.objectContaining({ activatedAt: expect.any(Date), deploymentAllowance: STORED_TRIAL_DEPLOYMENT_LIMIT, trialGrantClaimedAt: null })
+      ]);
+    });
+
+    it("holds neither the wallet row nor a transaction while the grants are sent, with the claim already saved", async () => {
+      const { service, db, grantTrial, grantedTrialOf, seedTrialCandidate } = setup();
+      const wallets = resolveTable("UserWallets");
+      const { user, wallet } = await seedTrialCandidate();
+      const lockedDuringGrant: unknown[] = [];
+      grantTrial.mockImplementationOnce(async (_signer, { addressIndex }) => {
+        lockedDuringGrant.push(
+          ...(await db.transaction(async tx => await tx.select().from(wallets).where(eq(wallets.id, addressIndex)).for("update", { noWait: true })))
+        );
+        return grantedTrialOf(addressIndex);
+      });
+
+      await service.initializeAndGrantTrialLimits(user.id);
+
+      expect(lockedDuringGrant).toEqual([expect.objectContaining({ id: wallet.id, activatedAt: null, trialGrantClaimedAt: expect.any(Date) })]);
+    });
+
+    it("refuses a payment's credit while the grant is in flight and leaves the wallet for the trial to activate", async () => {
+      const { service, findWallets, grantTrial, grantedTrialOf, creditPayment, seedTrialCandidate, topUp } = setup();
+      const { user, wallet } = await seedTrialCandidate();
+      const paymentsDuringGrant: PromiseSettledResult<unknown>[] = [];
+      grantTrial.mockImplementationOnce(async (_signer, { addressIndex }) => {
+        paymentsDuringGrant.push(...(await Promise.allSettled([topUp(user.id)])));
+        return grantedTrialOf(addressIndex);
+      });
+
+      await service.initializeAndGrantTrialLimits(user.id);
+
+      expect(paymentsDuringGrant).toEqual([
+        { status: "rejected", reason: expect.objectContaining({ status: 409, errorCode: TRIAL_GRANT_IN_FLIGHT_ERROR_CODE }) }
+      ]);
+      expect(creditPayment).not.toHaveBeenCalled();
+      expect(await findWallets(eq(resolveTable("UserWallets").id, wallet.id))).toEqual([
+        expect.objectContaining({ isTrialing: true, activatedAt: expect.any(Date), deploymentAllowance: STORED_TRIAL_DEPLOYMENT_LIMIT })
+      ]);
+    });
+
+    it("credits a payment once the trial is saved", async () => {
+      const { service, creditPayment, seedTrialCandidate, topUp } = setup();
+      const { user, wallet } = await seedTrialCandidate();
+      await service.initializeAndGrantTrialLimits(user.id);
+
+      await topUp(user.id);
+
+      expect(creditPayment).toHaveBeenCalledWith(expect.objectContaining({ wallet: { id: wallet.id, address: wallet.address } }));
+    });
+
+    it("activates on the next attempt and announces the trial once when saving fails after the grants landed", async () => {
+      const { service, findWallets, grantTrial, publish, seedTrialCandidate } = setup();
+      const { user, wallet } = await seedTrialCandidate();
+      const referralService = container.resolve(ReferralService);
+      vi.spyOn(referralService, "getTrialDeploymentLimit").mockResolvedValue(TRIAL_DEPLOYMENT_LIMIT);
+      vi.spyOn(referralService, "recordTrialGranted").mockRejectedValueOnce(new Error("connection terminated"));
+
+      await expect(service.initializeAndGrantTrialLimits(user.id)).rejects.toThrow("connection terminated");
+
+      expect(await findWallets(eq(resolveTable("UserWallets").id, wallet.id))).toEqual([
+        expect.objectContaining({ activatedAt: null, deploymentAllowance: "0.00", feeAllowance: "0.00", trialGrantClaimedAt: null })
+      ]);
+      expect(publish).not.toHaveBeenCalled();
+
+      await service.initializeAndGrantTrialLimits(user.id);
+
+      expect(grantTrial).toHaveBeenCalledTimes(2);
+      expect(grantTrial).toHaveBeenNthCalledWith(1, expect.anything(), { addressIndex: wallet.id, deploymentLimit: TRIAL_DEPLOYMENT_LIMIT });
+      expect(grantTrial).toHaveBeenNthCalledWith(2, expect.anything(), { addressIndex: wallet.id, deploymentLimit: TRIAL_DEPLOYMENT_LIMIT });
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(await findWallets(eq(resolveTable("UserWallets").id, wallet.id))).toEqual([
+        expect.objectContaining({
+          activatedAt: expect.any(Date),
+          deploymentAllowance: STORED_TRIAL_DEPLOYMENT_LIMIT,
+          feeAllowance: STORED_TRIAL_FEE_LIMIT,
+          trialGrantClaimedAt: null
+        })
+      ]);
+    });
+
+    it("grants again at once after a grant the signer refused", async () => {
+      const { service, findWallets, grantTrial, publish, seedTrialCandidate } = setup();
+      const { user, wallet } = await seedTrialCandidate();
+      grantTrial.mockRejectedValueOnce(new Error("insufficient fees"));
+
+      await expect(service.initializeAndGrantTrialLimits(user.id)).rejects.toThrow("insufficient fees");
+
+      expect(await findWallets(eq(resolveTable("UserWallets").id, wallet.id))).toEqual([
+        expect.objectContaining({ activatedAt: null, trialGrantClaimedAt: null })
+      ]);
+
+      await service.initializeAndGrantTrialLimits(user.id);
+
+      expect(grantTrial).toHaveBeenCalledTimes(2);
+      expect(publish).toHaveBeenCalledTimes(1);
       expect(await findWallets(eq(resolveTable("UserWallets").id, wallet.id))).toEqual([
         expect.objectContaining({ activatedAt: expect.any(Date), deploymentAllowance: STORED_TRIAL_DEPLOYMENT_LIMIT })
       ]);
     });
 
-    it("holds a payment that activates the wallet while the grant is in flight until the grant is saved", async () => {
-      const events: string[] = [];
-      let paymentClaim: Promise<unknown[]> | undefined;
-      const { service, publish, seedTrialCandidate } = setup({
-        duringGrant: async (db, walletId) => {
-          const wallets = resolveTable("UserWallets");
-          paymentClaim = db
-            .update(wallets)
-            .set({ activatedAt: new Date() })
-            .where(and(eq(wallets.id, walletId), isNull(wallets.activatedAt)))
-            .returning()
-            .then(claimed => {
-              events.push("payment claimed");
-              return claimed;
-            });
-          await new Promise(resolve => setTimeout(resolve, 100));
-          events.push("grant landed");
-        }
-      });
-      const { user } = await seedTrialCandidate();
+    it("grants nothing more while a grant the signer could not decide may still land, then grants again once it no longer can", async () => {
+      const { service, db, findWallets, grantTrial, publish, seedTrialCandidate } = setup();
+      const wallets = resolveTable("UserWallets");
+      const { user, wallet } = await seedTrialCandidate();
+      grantTrial.mockRejectedValueOnce(new TxOutcomeUnknownError("PENDING_TRIAL_GRANT"));
 
+      await expect(service.initializeAndGrantTrialLimits(user.id)).rejects.toMatchObject({ errorCode: "tx_outcome_unknown" });
+      await expect(service.initializeAndGrantTrialLimits(user.id)).rejects.toMatchObject({ status: 409, errorCode: TRIAL_GRANT_IN_FLIGHT_ERROR_CODE });
+
+      expect(grantTrial).toHaveBeenCalledTimes(1);
+      expect(await findWallets(eq(wallets.id, wallet.id))).toEqual([expect.objectContaining({ activatedAt: null, trialGrantClaimedAt: expect.any(Date) })]);
+
+      await db
+        .update(wallets)
+        .set({ trialGrantClaimedAt: subHours(new Date(), 1) })
+        .where(eq(wallets.id, wallet.id));
       await service.initializeAndGrantTrialLimits(user.id);
 
-      expect(await paymentClaim).toEqual([]);
-      expect(events).toEqual(["grant landed", "payment claimed"]);
-      expect(publish).toHaveBeenCalledWith(new TrialStarted({ userId: user.id }));
+      expect(grantTrial).toHaveBeenCalledTimes(2);
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(await findWallets(eq(wallets.id, wallet.id))).toEqual([
+        expect.objectContaining({ activatedAt: expect.any(Date), deploymentAllowance: STORED_TRIAL_DEPLOYMENT_LIMIT, trialGrantClaimedAt: null })
+      ]);
+    });
+
+    it("saves nothing and keeps the other activation's claim when its own was taken over while the grants were sent", async () => {
+      const { service, db, findWallets, grantTrial, grantedTrialOf, publish, seedTrialCandidate } = setup();
+      const wallets = resolveTable("UserWallets");
+      const { user, wallet } = await seedTrialCandidate();
+      const takenOverAt = addMinutes(new Date(), 1);
+      grantTrial.mockImplementationOnce(async (_signer, { addressIndex }) => {
+        await db.update(wallets).set({ trialGrantClaimedAt: takenOverAt }).where(eq(wallets.id, addressIndex));
+        return grantedTrialOf(addressIndex);
+      });
+
+      await expect(service.initializeAndGrantTrialLimits(user.id)).rejects.toMatchObject({ status: 409, errorCode: TRIAL_GRANT_CLAIM_LAPSED_ERROR_CODE });
+
+      expect(publish).not.toHaveBeenCalled();
+      expect(await findWallets(eq(wallets.id, wallet.id))).toEqual([
+        expect.objectContaining({ activatedAt: null, deploymentAllowance: "0.00", trialGrantClaimedAt: takenOverAt })
+      ]);
     });
 
     it("grants no new trial to a user who used theirs before organizations existed, after they create a team", async () => {
@@ -224,23 +347,37 @@ describe(WalletInitializerService.name, () => {
     return team;
   }
 
-  function setup(input: { grantDelayMs?: number; duringGrant?: (db: ApiPgDatabase, walletId: number) => Promise<unknown> } = {}) {
+  function setup(input: { grantDelayMs?: number } = {}) {
     const db = container.resolve<ApiPgDatabase>(POSTGRES_DB);
     const wallets = resolveTable("UserWallets");
     const service = container.resolve(WalletInitializerService);
+    const grantedTrialOf = (addressIndex: number) => ({
+      address: `granted-${addressIndex}`,
+      limits: { deployment: TRIAL_DEPLOYMENT_LIMIT, fees: TRIAL_FEE_LIMIT }
+    });
     const grantTrial = vi
       .spyOn(container.resolve(ManagedUserWalletService), "createAndAuthorizeTrialSpending")
       .mockImplementation(async (_signer, { addressIndex }) => {
         await new Promise(resolve => setTimeout(resolve, input.grantDelayMs ?? 0));
-        await input.duringGrant?.(db, addressIndex);
-        return { address: `granted-${addressIndex}`, limits: { deployment: TRIAL_DEPLOYMENT_LIMIT, fees: TRIAL_FEE_LIMIT } };
+        return grantedTrialOf(addressIndex);
       });
     const publish = vi.spyOn(container.resolve(DomainEventsService), "publish").mockResolvedValue(null);
+    const creditPayment = vi.spyOn(container.resolve(PaymentCreditService), "creditOnce").mockResolvedValue();
+    vi.spyOn(container.resolve(ManagedUserWalletService), "authorizeSpending").mockResolvedValue();
+    vi.spyOn(container.resolve(BalancesService), "refreshUserWalletLimits").mockResolvedValue();
+    vi.spyOn(container.resolve(AnalyticsService), "track").mockReturnValue(undefined);
 
     return {
       service,
+      db,
       grantTrial,
+      grantedTrialOf,
       publish,
+      creditPayment,
+      topUp: async (userId: string) =>
+        await container
+          .resolve(TxService)
+          .transaction(() => container.resolve(RefillService).topUpWallet(1000, { userId }, { payment: { transactionId: faker.string.uuid() } })),
       executionContextService: container.resolve(ExecutionContextService),
       findWallets: async (where: SQL | undefined) => await db.select().from(wallets).where(where).orderBy(wallets.id),
       walletIdRange: async () => {

@@ -8,6 +8,7 @@ import type { BalancesService } from "@src/billing/services/balances/balances.se
 import type { PaymentCreditService } from "@src/billing/services/payment-credit/payment-credit.service";
 import { CREDIT_IN_FLIGHT_ERROR_CODE, RefillService } from "@src/billing/services/refill/refill.service";
 import type { RefundDebitService } from "@src/billing/services/refund-debit/refund-debit.service";
+import type { TrialGrantClaimService } from "@src/billing/services/trial-grant-claim/trial-grant-claim.service";
 import type { WalletInitializerService } from "@src/billing/services/wallet-initializer/wallet-initializer.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
@@ -170,6 +171,25 @@ describe(RefillService.name, () => {
       expect(userWalletRepository.findOneByAndLock.mock.invocationCallOrder[0]).toBeLessThan(
         managedUserWalletService.authorizeSpending.mock.invocationCallOrder[0]
       );
+    });
+
+    it("credits nothing while the trial grant of the wallet it locked is in flight, so that grant cannot overwrite the credit", async () => {
+      const { service, userWalletRepository, managedUserWalletService, walletInitializerService, paymentCreditService, trialGrantClaimService } = setup();
+      const wallet = createInitializedUserWallet({ userId, activatedAt: null });
+      const lockedWallet = { ...wallet, trialGrantClaimedAt: new Date() };
+      const grantInFlight = new Error("grant in flight");
+      walletInitializerService.ensureWallet.mockResolvedValue(wallet);
+      userWalletRepository.claimActivation.mockResolvedValue(undefined);
+      userWalletRepository.findOneByAndLock.mockResolvedValue(lockedWallet);
+      trialGrantClaimService.assertNoGrantInFlight.mockImplementation(() => {
+        throw grantInFlight;
+      });
+
+      await expect(service.topUpWallet(amountUsd, { userId }, { payment })).rejects.toBe(grantInFlight);
+
+      expect(trialGrantClaimService.assertNoGrantInFlight).toHaveBeenCalledWith(lockedWallet);
+      expect(paymentCreditService.creditOnce).not.toHaveBeenCalled();
+      expect(managedUserWalletService.authorizeSpending).not.toHaveBeenCalled();
     });
 
     it("refuses to credit a team that was deleted while the payment settled, reading the team only once the wallet is locked", async () => {
@@ -373,6 +393,7 @@ describe(RefillService.name, () => {
       const walletInitializerService = mock<WalletInitializerService>();
       const analyticsService = mock<AnalyticsService>();
       const organizationRepository = mock<OrganizationRepository>();
+      const trialGrantClaimService = mock<TrialGrantClaimService>();
       const logger = mock<ReturnType<CreateLogger>>();
       const createLogger = vi.fn<CreateLogger>(() => logger);
 
@@ -389,6 +410,7 @@ describe(RefillService.name, () => {
         walletInitializerService,
         analyticsService,
         organizationRepository,
+        trialGrantClaimService,
         createLogger
       );
 
@@ -403,6 +425,7 @@ describe(RefillService.name, () => {
         walletInitializerService,
         analyticsService,
         organizationRepository,
+        trialGrantClaimService,
         logger
       };
     }
@@ -642,6 +665,7 @@ describe(RefillService.name, () => {
       const walletInitializerService = mock<WalletInitializerService>();
       const analyticsService = mock<AnalyticsService>();
       const organizationRepository = mock<OrganizationRepository>();
+      const trialGrantClaimService = mock<TrialGrantClaimService>();
       const logger = mock<ReturnType<CreateLogger>>();
       const createLogger = vi.fn<CreateLogger>(() => logger);
 
@@ -660,6 +684,7 @@ describe(RefillService.name, () => {
         walletInitializerService,
         analyticsService,
         organizationRepository,
+        trialGrantClaimService,
         createLogger
       );
 
@@ -675,6 +700,7 @@ describe(RefillService.name, () => {
         walletInitializerService,
         analyticsService,
         organizationRepository,
+        trialGrantClaimService,
         logger
       };
     }

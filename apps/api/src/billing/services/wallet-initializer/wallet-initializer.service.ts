@@ -13,6 +13,7 @@ import {
 import { TrialActivationInstrumentationService } from "@src/billing/services/activate-trial/trial-activation-instrumentation.service";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { TrialEligibilityService } from "@src/billing/services/trial-eligibility/trial-eligibility.service";
+import { type TrialGrantClaim, TrialGrantClaimService } from "@src/billing/services/trial-grant-claim/trial-grant-claim.service";
 import { TrialValidationService } from "@src/billing/services/trial-validation/trial-validation.service";
 import { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
 import { TxService } from "@src/core/services/tx/tx.service";
@@ -25,6 +26,10 @@ import { DeletedTrialAccountService } from "@src/workload-abuse/services/deleted
 import { ManagedUserWalletService } from "../managed-user-wallet/managed-user-wallet.service";
 
 const MICRO_DENOM_PER_UNIT = 1_000_000;
+
+type ClaimedTrialGrant = { claim: TrialGrantClaim; deploymentLimit: number | undefined };
+
+type TrialLimits = Awaited<ReturnType<ManagedUserWalletService["createAndAuthorizeTrialSpending"]>>["limits"];
 
 @singleton()
 export class WalletInitializerService {
@@ -41,7 +46,8 @@ export class WalletInitializerService {
     private readonly txService: TxService,
     private readonly accountStatusGuard: AccountStatusGuard,
     private readonly referralService: ReferralService,
-    private readonly trialEligibilityService: TrialEligibilityService
+    private readonly trialEligibilityService: TrialEligibilityService,
+    private readonly trialGrantClaimService: TrialGrantClaimService
   ) {}
 
   /** Grants the trial to the user's own wallet whatever organization is active, and sets `activatedAt` only once the grants land since the spend gate reads it as ready. */
@@ -58,51 +64,88 @@ export class WalletInitializerService {
     await this.accountStatusGuard.assertMaySpend(user);
     await this.trialEligibilityService.assertNotHeld(user);
 
-    const activation = await this.txService.transaction(async () => await this.#grantTrialLimitsOnce(userWallet, user));
-    const activatedWallet = this.#toPublic({ ...activation.wallet, userId, address: userWallet.address });
-    if (!activation.isNew) return activatedWallet;
+    const claimed = await this.txService.transaction(async () => await this.#claimTrialGrant(userWallet, user));
+    if ("settledWallet" in claimed) return this.#toPublic({ ...claimed.settledWallet, userId, address: userWallet.address });
+
+    const limits = await this.#grantClaimedTrial(userWallet, claimed);
+    const activatedWallet = await this.#activateOrReleaseClaim(userWallet, user, claimed, limits);
+    const isReferral = claimed.deploymentLimit !== undefined;
 
     await this.domainEvents.publish(new TrialStarted({ userId }));
-    this.trialActivationInstrumentation.recordActivated(userId, Date.now() - new Date(activation.wallet.createdAt).getTime(), {
-      isReferral: activation.isReferral,
-      trialCreditsUsd: activation.wallet.deploymentAllowance / MICRO_DENOM_PER_UNIT
+    this.trialActivationInstrumentation.recordActivated(userId, Date.now() - new Date(activatedWallet.createdAt).getTime(), {
+      isReferral,
+      trialCreditsUsd: activatedWallet.deploymentAllowance / MICRO_DENOM_PER_UNIT
     });
 
-    return activatedWallet;
+    return this.#toPublic({ ...activatedWallet, userId, address: userWallet.address });
   }
 
-  /** Holds the wallet row until the grant is saved, so an activation running alongside for the same user finds it activated and grants nothing. */
-  async #grantTrialLimitsOnce(
-    userWallet: WalletInitialized,
-    user: UserOutput
-  ): Promise<{ wallet: UserWalletOutput; isNew: false } | { wallet: UserWalletOutput; isNew: true; isReferral: boolean }> {
+  /** Holds the wallet row only until the claim is saved, so an activation running alongside for the same user finds the wallet claimed or activated and grants nothing. */
+  async #claimTrialGrant(userWallet: WalletInitialized, user: UserOutput): Promise<{ settledWallet: UserWalletOutput } | ClaimedTrialGrant> {
     const wallets = this.userWalletRepository.unscoped("wallet-provisioning");
     const lockedWallet = await wallets.findOneByAndLock({ id: userWallet.id }, { strength: "no key update" });
 
     assert(lockedWallet, 404, "UserWallet Not Found");
-    if (lockedWallet.activatedAt) return { wallet: lockedWallet, isNew: false };
+    if (lockedWallet.activatedAt) return { settledWallet: lockedWallet };
+
+    this.trialGrantClaimService.assertNoGrantInFlight(lockedWallet);
 
     const lockReason = await this.#findLockReasonOf(user);
-    if (lockReason) return { wallet: await wallets.activateLockedForAbuse(userWallet.id, lockReason), isNew: false };
+    if (lockReason) return { settledWallet: await wallets.activateLockedForAbuse(userWallet.id, lockReason) };
 
     const deploymentLimit = await this.referralService.getTrialDeploymentLimit(user.id);
-    const chainWallet = await this.walletManager.createAndAuthorizeTrialSpending(this.managedSignerService, { addressIndex: userWallet.id, deploymentLimit });
+
+    return { claim: await this.trialGrantClaimService.claim(lockedWallet), deploymentLimit };
+  }
+
+  /** Sent outside any transaction, so the signer's latency holds neither a database connection nor the wallet row. */
+  async #grantClaimedTrial(userWallet: WalletInitialized, { claim, deploymentLimit }: ClaimedTrialGrant): Promise<TrialLimits> {
+    try {
+      const chainWallet = await this.walletManager.createAndAuthorizeTrialSpending(this.managedSignerService, { addressIndex: userWallet.id, deploymentLimit });
+
+      return chainWallet.limits;
+    } catch (error) {
+      await this.trialGrantClaimService.releaseAfterFailedGrant(claim, error);
+      throw error;
+    }
+  }
+
+  /** The grants have landed by now, so a failure to save them frees the wallet for a retry that grants the same limits again. */
+  async #activateOrReleaseClaim(userWallet: WalletInitialized, user: UserOutput, claimed: ClaimedTrialGrant, limits: TrialLimits): Promise<UserWalletOutput> {
+    try {
+      return await this.txService.transaction(async () => await this.#activateClaimedWallet(userWallet, user, claimed, limits));
+    } catch (error) {
+      await this.trialGrantClaimService.release(claimed.claim);
+      throw error;
+    }
+  }
+
+  async #activateClaimedWallet(
+    userWallet: WalletInitialized,
+    user: UserOutput,
+    { claim, deploymentLimit }: ClaimedTrialGrant,
+    limits: TrialLimits
+  ): Promise<UserWalletOutput> {
+    const wallets = this.userWalletRepository.unscoped("wallet-provisioning");
+    const lockedWallet = await wallets.findOneByAndLock({ id: userWallet.id }, { strength: "no key update" });
+
+    assert(lockedWallet, 404, "UserWallet Not Found");
+    this.trialGrantClaimService.assertHeld(lockedWallet, claim);
 
     if (deploymentLimit !== undefined) {
       await this.referralService.recordTrialGranted(user.id, deploymentLimit);
     }
 
-    const activatedWallet = await wallets.updateById(
+    return await wallets.updateById(
       userWallet.id,
       {
-        deploymentAllowance: chainWallet.limits.deployment,
-        feeAllowance: chainWallet.limits.fees,
-        activatedAt: new Date()
+        deploymentAllowance: limits.deployment,
+        feeAllowance: limits.fees,
+        activatedAt: new Date(),
+        trialGrantClaimedAt: null
       },
       { returning: true }
     );
-
-    return { wallet: activatedWallet, isNew: true, isReferral: deploymentLimit !== undefined };
   }
 
   async #findLockReasonOf(user: UserOutput): Promise<string | undefined> {

@@ -28,12 +28,15 @@ import { TrialActivationInstrumentationService } from "../activate-trial/trial-a
 import { ManagedSignerService } from "../managed-signer/managed-signer.service";
 import { ManagedUserWalletService } from "../managed-user-wallet/managed-user-wallet.service";
 import { StripeService } from "../stripe/stripe.service";
+import { type TrialGrantClaim, TrialGrantClaimService } from "../trial-grant-claim/trial-grant-claim.service";
 import { TrialValidationService } from "../trial-validation/trial-validation.service";
 import { WalletInitializerService } from "./wallet-initializer.service";
 
 import { createChainWallet } from "@test/seeders/chain-wallet.seeder";
 import { createUser } from "@test/seeders/user.seeder";
 import { createOrganizationWallet, createUserWallet } from "@test/seeders/user-wallet.seeder";
+
+const TRIAL_GRANT_CLAIMED_AT = new Date("2026-11-28T10:00:00.000Z");
 
 describe(WalletInitializerService.name, () => {
   describe("initializeAndGrantTrialLimits", () => {
@@ -206,10 +209,13 @@ describe(WalletInitializerService.name, () => {
         {
           deploymentAllowance: chainWallet.limits.deployment,
           feeAllowance: chainWallet.limits.fees,
-          activatedAt: expect.any(Date)
+          activatedAt: expect.any(Date),
+          trialGrantClaimedAt: null
         },
         { returning: true }
       );
+      expect(di.resolve(TrialGrantClaimService).release).not.toHaveBeenCalled();
+      expect(di.resolve(TrialGrantClaimService).releaseAfterFailedGrant).not.toHaveBeenCalled();
     });
 
     it("throws and leaves the wallet unactivated when authorization fails", async () => {
@@ -226,6 +232,21 @@ describe(WalletInitializerService.name, () => {
 
       expect(updateWalletById).not.toHaveBeenCalled();
       expect(di.resolve(DomainEventsService).publish).not.toHaveBeenCalled();
+    });
+
+    it("leaves it to the failure whether the claim is freed when authorization fails", async () => {
+      const userId = "test-user-id";
+      const wallet = createUserWallet({ userId, activatedAt: null });
+      const grantFailure = new Error("Failed to authorize trial");
+      const di = setup({ userId, getOrCreateWallet: vi.fn().mockResolvedValue({ wallet, isNew: false }), updateWalletById: vi.fn() });
+      vi.mocked(di.resolve(ManagedUserWalletService).createAndAuthorizeTrialSpending).mockRejectedValue(grantFailure);
+
+      await expect(di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(userId)).rejects.toBe(grantFailure);
+
+      const trialGrantClaimService = di.resolve(TrialGrantClaimService);
+      expect(trialGrantClaimService.releaseAfterFailedGrant).toHaveBeenCalledWith({ walletId: wallet.id, claimedAt: TRIAL_GRANT_CLAIMED_AT }, grantFailure);
+      expect(trialGrantClaimService.release).not.toHaveBeenCalled();
+      expect(di.resolve(TxService).transaction).toHaveBeenCalledTimes(1);
     });
 
     it(`publishes "TrialStarted" event on successful activation`, async () => {
@@ -259,7 +280,154 @@ describe(WalletInitializerService.name, () => {
       expect(di.resolve(UserWalletRepository).unscoped).toHaveBeenCalledWith("wallet-provisioning");
       expect(findWalletAndLock).toHaveBeenCalledWith({ id: wallet.id }, { strength: "no key update" });
       expect(findWalletAndLock.mock.invocationCallOrder[0]).toBeLessThan(managedUserWalletService.createAndAuthorizeTrialSpending.mock.invocationCallOrder[0]);
-      expect(di.resolve(TxService).transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it("claims the locked wallet in one transaction, grants with none open and saves the trial in a second one", async () => {
+      const userId = "test-user-id";
+      const wallet = createUserWallet({ userId, activatedAt: null });
+      const steps: string[] = [];
+      const findWalletAndLock = vi.fn(async () => {
+        steps.push("lock");
+        return wallet;
+      });
+      const updateWalletById = vi.fn().mockImplementation(async (id, patch) => {
+        steps.push("save");
+        return { ...wallet, ...patch };
+      });
+      const di = setup({ userId, getOrCreateWallet: vi.fn().mockResolvedValue({ wallet, isNew: false }), findWalletAndLock, updateWalletById });
+      vi.mocked(di.resolve(TxService).transaction).mockImplementation(async cb => {
+        steps.push("begin");
+        const result = await cb();
+        steps.push("commit");
+        return result;
+      });
+      vi.mocked(di.resolve(TrialGrantClaimService).claim).mockImplementation(async claimable => {
+        steps.push("claim");
+        return { walletId: claimable.id, claimedAt: TRIAL_GRANT_CLAIMED_AT };
+      });
+      vi.mocked(di.resolve(ManagedUserWalletService).createAndAuthorizeTrialSpending).mockImplementation(async () => {
+        steps.push("grant");
+        return createChainWallet();
+      });
+
+      await di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(userId);
+
+      expect(steps).toEqual(["begin", "lock", "claim", "commit", "grant", "begin", "lock", "save", "commit"]);
+      expect(di.resolve(TrialGrantClaimService).claim).toHaveBeenCalledWith(wallet);
+      expect(findWalletAndLock).toHaveBeenNthCalledWith(2, { id: wallet.id }, { strength: "no key update" });
+    });
+
+    it("grants nothing and claims nothing while another activation's grants are in flight", async () => {
+      const userId = "test-user-id";
+      const wallet = createUserWallet({ userId, activatedAt: null });
+      const grantInFlight = new Error("grant in flight");
+      const assertNoGrantInFlight = vi.fn(() => {
+        throw grantInFlight;
+      });
+      const activateLockedForAbuse = vi.fn();
+      const di = setup({
+        userId,
+        getOrCreateWallet: vi.fn().mockResolvedValue({ wallet, isNew: false }),
+        assertNoGrantInFlight,
+        activateLockedForAbuse,
+        deletedAccountLockReason: "mining"
+      });
+
+      await expect(di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(userId)).rejects.toBe(grantInFlight);
+
+      expect(assertNoGrantInFlight).toHaveBeenCalledWith(wallet);
+      expect(activateLockedForAbuse).not.toHaveBeenCalled();
+      expect(di.resolve(TrialGrantClaimService).claim).not.toHaveBeenCalled();
+      expect(di.resolve(ManagedUserWalletService).createAndAuthorizeTrialSpending).not.toHaveBeenCalled();
+    });
+
+    it("leaves a wallet activated alongside out of the grant in flight check", async () => {
+      const userId = "test-user-id";
+      const wallet = createUserWallet({ userId, activatedAt: null });
+      const assertNoGrantInFlight = vi.fn();
+      const di = setup({
+        userId,
+        getOrCreateWallet: vi.fn().mockResolvedValue({ wallet, isNew: false }),
+        findWalletAndLock: vi.fn().mockResolvedValue({ ...wallet, activatedAt: new Date() }),
+        assertNoGrantInFlight
+      });
+
+      await di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(userId);
+
+      expect(assertNoGrantInFlight).not.toHaveBeenCalled();
+    });
+
+    it("saves nothing, frees the claim and announces nothing when the claim was lost while the grants were sent", async () => {
+      const userId = "test-user-id";
+      const wallet = createUserWallet({ userId, activatedAt: null });
+      const claimedWallet = { ...wallet, trialGrantClaimedAt: TRIAL_GRANT_CLAIMED_AT };
+      const claimLapsed = new Error("claim lapsed");
+      const assertClaimHeld = vi.fn(() => {
+        throw claimLapsed;
+      });
+      const updateWalletById = vi.fn();
+      const di = setup({
+        userId,
+        getOrCreateWallet: vi.fn().mockResolvedValue({ wallet, isNew: false }),
+        findWalletAndLock: vi.fn().mockResolvedValueOnce(wallet).mockResolvedValueOnce(claimedWallet),
+        updateWalletById,
+        assertClaimHeld,
+        referralTrialDeploymentLimit: 5_000_000
+      });
+      vi.mocked(di.resolve(ManagedUserWalletService).createAndAuthorizeTrialSpending).mockResolvedValue(createChainWallet());
+
+      await expect(di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(userId)).rejects.toBe(claimLapsed);
+
+      const claim = { walletId: wallet.id, claimedAt: TRIAL_GRANT_CLAIMED_AT };
+      expect(assertClaimHeld).toHaveBeenCalledWith(claimedWallet, claim);
+      expect(di.resolve(ReferralService).recordTrialGranted).not.toHaveBeenCalled();
+      expect(updateWalletById).not.toHaveBeenCalled();
+      expect(di.resolve(TrialGrantClaimService).release).toHaveBeenCalledWith(claim);
+      expect(di.resolve(DomainEventsService).publish).not.toHaveBeenCalled();
+    });
+
+    it("answers 404 and frees the claim when the wallet is gone by the time the granted trial is saved", async () => {
+      const userId = "test-user-id";
+      const wallet = createUserWallet({ userId, activatedAt: null });
+      const assertClaimHeld = vi.fn();
+      const updateWalletById = vi.fn();
+      const di = setup({
+        userId,
+        getOrCreateWallet: vi.fn().mockResolvedValue({ wallet, isNew: false }),
+        findWalletAndLock: vi.fn().mockResolvedValueOnce(wallet).mockResolvedValueOnce(undefined),
+        updateWalletById,
+        assertClaimHeld
+      });
+      vi.mocked(di.resolve(ManagedUserWalletService).createAndAuthorizeTrialSpending).mockResolvedValue(createChainWallet());
+
+      await expect(di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(userId)).rejects.toMatchObject({
+        status: 404,
+        message: "UserWallet Not Found"
+      });
+
+      expect(assertClaimHeld).not.toHaveBeenCalled();
+      expect(updateWalletById).not.toHaveBeenCalled();
+      expect(di.resolve(TrialGrantClaimService).release).toHaveBeenCalledWith({ walletId: wallet.id, claimedAt: TRIAL_GRANT_CLAIMED_AT });
+    });
+
+    it("frees the claim and announces nothing when the granted trial cannot be saved", async () => {
+      const userId = "test-user-id";
+      const wallet = createUserWallet({ userId, activatedAt: null });
+      const saveFailure = new Error("connection terminated");
+      const di = setup({
+        userId,
+        getOrCreateWallet: vi.fn().mockResolvedValue({ wallet, isNew: false }),
+        updateWalletById: vi.fn().mockRejectedValue(saveFailure)
+      });
+      vi.mocked(di.resolve(ManagedUserWalletService).createAndAuthorizeTrialSpending).mockResolvedValue(createChainWallet());
+
+      await expect(di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(userId)).rejects.toBe(saveFailure);
+
+      const trialGrantClaimService = di.resolve(TrialGrantClaimService);
+      expect(trialGrantClaimService.release).toHaveBeenCalledWith({ walletId: wallet.id, claimedAt: TRIAL_GRANT_CLAIMED_AT });
+      expect(trialGrantClaimService.releaseAfterFailedGrant).not.toHaveBeenCalled();
+      expect(di.resolve(DomainEventsService).publish).not.toHaveBeenCalled();
+      expect(di.resolve(TrialActivationInstrumentationService).recordActivated).not.toHaveBeenCalled();
     });
 
     it("answers 404 and grants nothing when the wallet is gone by the time it is locked", async () => {
@@ -477,6 +645,7 @@ describe(WalletInitializerService.name, () => {
       await expect(di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(userId)).rejects.toThrow("referral record failed");
 
       expect(updateWalletById).not.toHaveBeenCalled();
+      expect(di.resolve(TrialGrantClaimService).release).toHaveBeenCalledWith({ walletId: wallet.id, claimedAt: TRIAL_GRANT_CLAIMED_AT });
       expect(di.resolve(DomainEventsService).publish).not.toHaveBeenCalled();
       expect(di.resolve(TrialActivationInstrumentationService).recordActivated).not.toHaveBeenCalled();
     });
@@ -700,6 +869,8 @@ describe(WalletInitializerService.name, () => {
     isRefusedAfterDeletion?: boolean;
     referralTrialDeploymentLimit?: number;
     isTrialHeld?: boolean;
+    assertNoGrantInFlight?: TrialGrantClaimService["assertNoGrantInFlight"];
+    assertClaimHeld?: TrialGrantClaimService["assertHeld"];
   }) {
     const di = container.createChildContainer();
     di.registerInstance(TYPE_REGISTRY, new Registry());
@@ -785,6 +956,14 @@ describe(WalletInitializerService.name, () => {
       })
     );
     di.registerInstance(TrialSignupHoldService, mock<TrialSignupHoldService>({ isHeld: vi.fn().mockResolvedValue(input?.isTrialHeld ?? false) }));
+    di.registerInstance(
+      TrialGrantClaimService,
+      mock<TrialGrantClaimService>({
+        claim: vi.fn(async (wallet): Promise<TrialGrantClaim> => ({ walletId: wallet.id, claimedAt: TRIAL_GRANT_CLAIMED_AT })),
+        assertNoGrantInFlight: input?.assertNoGrantInFlight ?? vi.fn(),
+        assertHeld: input?.assertClaimHeld ?? vi.fn()
+      })
+    );
 
     container.clearInstances();
 

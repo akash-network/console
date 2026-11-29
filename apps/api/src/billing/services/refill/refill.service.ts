@@ -13,6 +13,7 @@ import { ManagedUserWalletService } from "@src/billing/services/managed-user-wal
 import { type PaymentCredit, PaymentCreditService } from "@src/billing/services/payment-credit/payment-credit.service";
 import type { AllowanceWallet } from "@src/billing/services/reconcile-deployment-allowance/reconcile-deployment-allowance.job";
 import { type RefundDebit, RefundDebitService } from "@src/billing/services/refund-debit/refund-debit.service";
+import { TrialGrantClaimService } from "@src/billing/services/trial-grant-claim/trial-grant-claim.service";
 import { WalletInitializerService } from "@src/billing/services/wallet-initializer/wallet-initializer.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
@@ -72,6 +73,7 @@ export class RefillService {
     private readonly walletInitializerService: WalletInitializerService,
     private readonly analyticsService: AnalyticsService,
     private readonly organizationRepository: OrganizationRepository,
+    private readonly trialGrantClaimService: TrialGrantClaimService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: RefillService.name });
@@ -244,6 +246,8 @@ export class RefillService {
   private async lockActivatedWallet(payer: WalletPayer) {
     const userWallet = await this.ensureActivatedWallet(payer);
     const lockedWallet = (await this.userWalletRepository.findOneByAndLock({ id: userWallet.id })) ?? userWallet;
+
+    this.trialGrantClaimService.assertNoGrantInFlight(lockedWallet);
 
     if (payer.team) await this.#assertTeamNotDeleted(payer.team.id);
 

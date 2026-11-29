@@ -6,6 +6,7 @@ import type { UserWalletRepository } from "@src/billing/repositories";
 import type { ChainErrorService } from "@src/billing/services/chain-error/chain-error.service";
 import type { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import type { RpcMessageService } from "@src/billing/services/rpc-message-service/rpc-message.service";
+import type { TrialGrantClaimService } from "@src/billing/services/trial-grant-claim/trial-grant-claim.service";
 import type { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import { WalletGrantRevokerService } from "@src/billing/services/wallet-grant-revoker/wallet-grant-revoker.service";
 import type { CreateLogger, TxService } from "@src/core";
@@ -165,10 +166,26 @@ describe(TrialAbuseEnforcementService.name, () => {
     });
 
     it("leaves a wallet that paid under the row lock alone", async () => {
-      const { service, wallet, userWalletRepository, analyticsService } = setup({ openDseqs: [], paidUnderLock: true });
+      const { service, wallet, userWalletRepository, analyticsService, trialGrantClaimService } = setup({ openDseqs: [], paidUnderLock: true });
 
       await expect(service.wipeTrialWallet(wallet, BLOCKED_DOMAIN_LOCK_REASON)).resolves.toBeNull();
 
+      expect(userWalletRepository.lockForAbuse).not.toHaveBeenCalled();
+      expect(analyticsService.track).not.toHaveBeenCalled();
+      expect(trialGrantClaimService.assertNoGrantInFlight).not.toHaveBeenCalled();
+    });
+
+    it("revokes and locks nothing while the trial grant of the wallet it locked is in flight, so that grant cannot land after the wipe", async () => {
+      const { service, wallet, calls, userWalletRepository, analyticsService, trialGrantClaimService } = setup({ openDseqs: ["11"] });
+      const grantInFlight = new Error("grant in flight");
+      trialGrantClaimService.assertNoGrantInFlight.mockImplementation(() => {
+        throw grantInFlight;
+      });
+
+      await expect(service.wipeTrialWallet(wallet, BLOCKED_DOMAIN_LOCK_REASON)).rejects.toBe(grantInFlight);
+
+      expect(trialGrantClaimService.assertNoGrantInFlight).toHaveBeenCalledWith({ ...wallet, isTrialing: true });
+      expect(calls).toEqual(["tx:begin", "lockRow"]);
       expect(userWalletRepository.lockForAbuse).not.toHaveBeenCalled();
       expect(analyticsService.track).not.toHaveBeenCalled();
     });
@@ -237,6 +254,7 @@ describe(TrialAbuseEnforcementService.name, () => {
     });
     const instrumentation = mock<WorkloadAbuseInstrumentationService>();
     const analyticsService = mock<AnalyticsService>();
+    const trialGrantClaimService = mock<TrialGrantClaimService>();
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
 
@@ -249,6 +267,7 @@ describe(TrialAbuseEnforcementService.name, () => {
       instrumentation,
       txService,
       analyticsService,
+      trialGrantClaimService,
       createLogger
     );
 
@@ -265,6 +284,7 @@ describe(TrialAbuseEnforcementService.name, () => {
       probeJobService,
       instrumentation,
       analyticsService,
+      trialGrantClaimService,
       logger
     };
   }

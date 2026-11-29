@@ -31,6 +31,40 @@ describe(UserWalletRepository.name, () => {
     });
   });
 
+  describe("releaseTrialGrantClaim", () => {
+    it("clears the claim it is given", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const claimedAt = new Date("2026-11-28T10:00:00.123Z");
+      await userWalletRepository.updateById(wallet.id, { trialGrantClaimedAt: claimedAt });
+
+      await userWalletRepository.releaseTrialGrantClaim(wallet.id, claimedAt);
+
+      expect(await userWalletRepository.findById(wallet.id)).toMatchObject({ trialGrantClaimedAt: null });
+    });
+
+    it("leaves a claim made at another moment, which a later activation took over", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const takenOverAt = new Date("2026-11-28T10:05:00.000Z");
+      await userWalletRepository.updateById(wallet.id, { trialGrantClaimedAt: takenOverAt });
+
+      await userWalletRepository.releaseTrialGrantClaim(wallet.id, new Date("2026-11-28T10:00:00.000Z"));
+
+      expect(await userWalletRepository.findById(wallet.id)).toMatchObject({ trialGrantClaimedAt: takenOverAt });
+    });
+
+    it("leaves another wallet's claim made at the same moment", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const { wallet: otherWallet } = await setup();
+      const claimedAt = new Date("2026-11-28T10:00:00.000Z");
+      await userWalletRepository.updateById(wallet.id, { trialGrantClaimedAt: claimedAt });
+      await userWalletRepository.updateById(otherWallet.id, { trialGrantClaimedAt: claimedAt });
+
+      await userWalletRepository.releaseTrialGrantClaim(wallet.id, claimedAt);
+
+      expect(await userWalletRepository.findById(otherWallet.id)).toMatchObject({ trialGrantClaimedAt: claimedAt });
+    });
+  });
+
   describe("claimActivation", () => {
     it("claims activation exactly once across concurrent attempts", async () => {
       const { userWalletRepository, wallet } = await setup();

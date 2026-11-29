@@ -1121,6 +1121,13 @@
       "when": 1795832820934,
       "tag": "0159_organization_activities_dseq_index",
       "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1795910381153,
+      "tag": "0160_user_wallet_trial_grant_claim",
+      "breakpoints": true
     }
   ]
 }

@@ -13,6 +13,7 @@ import { getTrialEndsAt, getTrialStartedAt } from "@src/billing/lib/trial-window
 import { type BillingConfig, InjectBillingConfig } from "@src/billing/providers";
 import type { UserWalletOutput } from "@src/billing/repositories";
 import type { SignAndBroadcastFundingOptions } from "@src/billing/services/external-signer-http-sdk/external-signer-http-sdk.service";
+import { isUnknownTxOutcome } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import type { ManagedSignerService } from "../managed-signer/managed-signer.service";
@@ -78,6 +79,7 @@ export class ManagedUserWalletService {
     return { address };
   }
 
+  /** Waits for both grants before failing and reports an undecided one over a refused one, so a caller told of a refusal knows nothing is still on its way. */
   @Trace()
   async authorizeSpending(signer: ManagedSignerService, options: SpendingAuthorizationOptions) {
     const fundingWalletAddress = await this.txManagerService.getFundingWalletAddress();
@@ -88,7 +90,7 @@ export class ManagedUserWalletService {
     };
     const fundingTxOptions = { granteeDerivationIndex: options.derivationIndex };
 
-    await Promise.all([
+    const grants = await Promise.allSettled([
       "deployment" in options.limits &&
         this.authorizeDeploymentSpending(
           signer,
@@ -108,6 +110,9 @@ export class ManagedUserWalletService {
         fundingTxOptions
       )
     ]);
+    const failures = grants.filter((grant): grant is PromiseRejectedResult => grant.status === "rejected").map(grant => grant.reason);
+
+    if (failures.length) throw failures.find(isUnknownTxOutcome) ?? failures[0];
 
     this.logger.debug({ event: "SPENDING_AUTHORIZED", address: options.address });
   }

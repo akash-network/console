@@ -157,6 +157,14 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
     return this.toOutput(claimed);
   }
 
+  /** Clears the claim only while it is still the one given, so a claim a later activation took over once this one lapsed is left to it. */
+  async releaseTrialGrantClaim(id: UserWalletOutput["id"], claimedAt: Date): Promise<void> {
+    await this.cursor
+      .update(this.table)
+      .set({ trialGrantClaimedAt: null })
+      .where(this.whereAccessibleBy(and(eq(this.table.id, id), eq(this.table.trialGrantClaimedAt, claimedAt))));
+  }
+
   /** Re-checks both windows in SQL so a concurrent check that read the credits low still wins by clearing `creditsSufficientSince`. */
   async clearCreditsLowNotifiedIfRecoveryConfirmed(
     id: UserWalletOutput["id"],

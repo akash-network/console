@@ -20,6 +20,8 @@ export const UserWallets = pgTable(
     feeAllowance: allowance("fee_allowance"),
     isTrialing: boolean("trial").default(true),
     activatedAt: timestamp("activated_at", { withTimezone: true }),
+    /** Set while the trial's chain grants are being sent and cleared with the activation, so a wallet whose grants may still land is not granted to or activated by anything else. */
+    trialGrantClaimedAt: timestamp("trial_grant_claimed_at", { withTimezone: true }),
     creditsLowNotifiedAt: timestamp("credits_low_notified_at", { withTimezone: true }),
     creditsSufficientSince: timestamp("credits_sufficient_since", { withTimezone: true }),
     creditsLowSince: timestamp("credits_low_since", { withTimezone: true }),
