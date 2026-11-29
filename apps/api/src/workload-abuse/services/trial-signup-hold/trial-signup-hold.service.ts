@@ -10,6 +10,7 @@ import {
   type EmailDomainAssessment,
   EmailDomainReputationService,
   type EmailDomainSignal,
+  type SharedMailProvider,
   type SignupBurst
 } from "@src/workload-abuse/services/email-domain-reputation/email-domain-reputation.service";
 import { RefusedSignupService } from "@src/workload-abuse/services/refused-signup/refused-signup.service";
@@ -52,6 +53,7 @@ export class TrialSignupHoldService {
     if (await this.#isHeldForGeneratedEmailTag(user)) return true;
     if (await this.#isHeldForRefusedSignup(user)) return true;
     if (await this.#isHeldForEmailDomainReputation(user)) return true;
+    if (await this.#isHeldForSharedMailProvider(user)) return true;
 
     return await this.#isHeldForNewEmailDomain(user);
   }
@@ -154,6 +156,40 @@ export class TrialSignupHoldService {
     await this.#requestDomainBlock(user.id, assessment);
 
     return true;
+  }
+
+  async #isHeldForSharedMailProvider(user: HeldUser): Promise<boolean> {
+    const mode = this.config.get("WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE");
+    if (mode === "off") return false;
+
+    const shared = await this.#findSharedMailProvider(user);
+    if (!shared) return false;
+
+    const { signal, domain, mailProvider, blockedDomain, profiledDomains, blockedDomains } = shared;
+    const context = { userId: user.id, domain, mailProvider, blockedDomain, profiledDomains, blockedDomains };
+
+    if (mode === "report") {
+      this.logger.info({ event: "TRIAL_SIGNUP_SHARED_MAIL_PROVIDER_HOLD_DRY_RUN", ...context });
+      return false;
+    }
+
+    this.logger.warn({ event: "TRIAL_SIGNUP_HELD_FOR_SHARED_MAIL_PROVIDER", ...context });
+    await this.#reportHeldIfLinked(user);
+    await this.#requestDomainBlock(user.id, { domain, signals: [{ signal, blockedDomain, mailProvider }] });
+
+    return true;
+  }
+
+  /** Fails open, for the same reason as the email domain signals. */
+  async #findSharedMailProvider(user: HeldUser): Promise<SharedMailProvider | null> {
+    try {
+      return await this.emailDomainReputationService.findSharedMailProvider(user, {
+        minBlockedShare: this.config.get("WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE")
+      });
+    } catch (error) {
+      this.logger.error({ event: "TRIAL_SIGNUP_SHARED_MAIL_PROVIDER_CHECK_FAILED", userId: user.id, error });
+      return null;
+    }
   }
 
   /** Holds every sign-up after a domain's first inside the window, which the larger burst of the reputation rule lets through on domains rotated a few accounts at a time. */

@@ -91,6 +91,46 @@ describe(EmailDomainMailHostRepository.name, () => {
     });
   });
 
+  describe("measureMailProviderUsage", () => {
+    it("counts the other domains whose mail goes through the provider and names a blocked one", async () => {
+      const { repository, blockedEmailDomainRepository, domain, provider, saveMailHosts } = setup();
+      const [blocked, open] = [`${faker.string.alphanumeric(12).toLowerCase()}.help`, `${faker.string.alphanumeric(12).toLowerCase()}.help`];
+      await saveMailHosts(blocked, [`${faker.string.alpha(10).toLowerCase()}.${provider}`]);
+      await saveMailHosts(open, [provider]);
+      await saveMailHosts(domain, [`mx.${provider}`]);
+      await blockedEmailDomainRepository.create({ domain: blocked, status: "blocked" });
+
+      await expect(repository.measureMailProviderUsage(provider, domain)).resolves.toEqual({ profiledDomains: 2, blockedDomains: 1, blockedDomain: blocked });
+    });
+
+    it("ignores domains on another provider or on a lookalike of it", async () => {
+      const { repository, blockedEmailDomainRepository, domain, provider, saveMailHosts } = setup();
+      const [elsewhere, lookalike] = [`${faker.string.alphanumeric(12).toLowerCase()}.help`, `${faker.string.alphanumeric(12).toLowerCase()}.help`];
+      await saveMailHosts(elsewhere, ["aspmx.l.google.com"]);
+      await saveMailHosts(lookalike, [`mx.x${provider}`]);
+      await blockedEmailDomainRepository.create({ domain: elsewhere, status: "blocked" });
+      await blockedEmailDomainRepository.create({ domain: lookalike, status: "blocked" });
+
+      await expect(repository.measureMailProviderUsage(provider, domain)).resolves.toEqual({ profiledDomains: 0, blockedDomains: 0, blockedDomain: undefined });
+    });
+
+    it("follows a block on a parent and lets an operator's allow on a subdomain outrank it", async () => {
+      const { repository, blockedEmailDomainRepository, domain, provider, saveMailHosts } = setup();
+      const [parent, allowedParent] = [`${faker.string.alphanumeric(12).toLowerCase()}.mom`, `${faker.string.alphanumeric(12).toLowerCase()}.mom`];
+      await saveMailHosts(`eu.${parent}`, [`mx.${provider}`]);
+      await saveMailHosts(`eu.${allowedParent}`, [`mx.${provider}`]);
+      await blockedEmailDomainRepository.create({ domain: parent, status: "blocked" });
+      await blockedEmailDomainRepository.create({ domain: allowedParent, status: "blocked" });
+      await blockedEmailDomainRepository.create({ domain: `eu.${allowedParent}`, status: "allowed" });
+
+      await expect(repository.measureMailProviderUsage(provider, domain)).resolves.toEqual({
+        profiledDomains: 2,
+        blockedDomains: 1,
+        blockedDomain: `eu.${parent}`
+      });
+    });
+  });
+
   describe("findBlockedDomainsWithoutProfile", () => {
     it("returns blocked domains with no stored mail servers, newest block first", async () => {
       const { repository, blockedEmailDomainRepository, saveProfile } = setup();
@@ -125,11 +165,16 @@ describe(EmailDomainMailHostRepository.name, () => {
     const blockedEmailDomainRepository = container.resolve(BlockedEmailDomainRepository);
     const domain = `${faker.string.alphanumeric(16).toLowerCase()}.com`;
     const mxIp = faker.internet.ipv6();
+    const provider = `${faker.string.alphanumeric(12).toLowerCase()}.org`;
 
     async function saveProfile(profileDomain: string, selfHostedMxIps: string[]) {
       await repository.upsertProfile({ domain: profileDomain, mxHosts: [`mail.${profileDomain}`], selfHostedMxIps, hasWebsite: true });
     }
 
-    return { repository, blockedEmailDomainRepository, domain, mxIp, saveProfile };
+    async function saveMailHosts(profileDomain: string, mxHosts: string[]) {
+      await repository.upsertProfile({ domain: profileDomain, mxHosts, selfHostedMxIps: [], hasWebsite: true });
+    }
+
+    return { repository, blockedEmailDomainRepository, domain, mxIp, provider, saveProfile, saveMailHosts };
   }
 });

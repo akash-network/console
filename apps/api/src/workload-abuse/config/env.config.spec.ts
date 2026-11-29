@@ -386,6 +386,36 @@ describe("workload abuse env config", () => {
     expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
   });
 
+  it("reports a sign-up on a mail provider that is at least half blocked unless told otherwise", () => {
+    const blank = setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: " ", WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE: "" });
+
+    expect([
+      setup().WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE,
+      setup().WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE,
+      blank.WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE,
+      blank.WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE
+    ]).toEqual(["report", 0.5, "report", 0.5]);
+  });
+
+  it.each(["off", "report", "enforce"])("reads the shared mail provider hold mode %s", mode => {
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: mode }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE).toBe(mode);
+  });
+
+  it.each([
+    ["0.25", 0.25],
+    ["1", 1]
+  ])("reads a minimum blocked share of %s", (value, expected) => {
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE: value }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE).toBe(expected);
+  });
+
+  it.each([
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE", "on"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE", "0"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE", "1.1"]
+  ])("rejects %s set to %s", (name, value) => {
+    expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
+  });
+
   it("requires an account hash secret of at least 32 characters", () => {
     const secret = "s".repeat(32);
 

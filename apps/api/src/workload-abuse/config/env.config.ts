@@ -191,6 +191,10 @@ export const envSchema = z.object({
   WORKLOAD_ABUSE_EMAIL_DOMAIN_HOLD_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
   /** `report` logs the block a held sign-up would have placed on its domain; only a hold tied to an already blocked domain blocks. */
   WORKLOAD_ABUSE_HELD_SIGNUP_DOMAIN_BLOCK_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
+  /** `report` grants the trial and only logs a sign-up whose third-party mail provider mostly serves blocked domains. */
+  WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
+  /** Share of the other profiled domains on a mail provider that must be blocked, so a mainstream host missing from the exclusion list cannot link its customers. */
+  WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE: z.preprocess(blankToUndefined, z.number({ coerce: true }).gt(0).max(1).default(0.5)),
   WORKLOAD_ABUSE_EMAIL_DOMAIN_BURST_MIN_SIGNUPS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(5)),
   WORKLOAD_ABUSE_EMAIL_DOMAIN_BURST_WINDOW_HOURS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(24)),
   /** `report` grants the trial and only logs the hold a further sign-up from a new email domain would have met. */

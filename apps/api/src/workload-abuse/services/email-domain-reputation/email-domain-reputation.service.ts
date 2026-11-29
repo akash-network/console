@@ -5,6 +5,7 @@ import { type UserOutput, UserRepository } from "@src/user/repositories";
 import { extractEmailDomain, getRegistrableDomain } from "@src/workload-abuse/lib/email-domain/email-domain";
 import { isPublicEmailProvider } from "@src/workload-abuse/lib/email-domain/public-email-providers";
 import { isForwardingOnly } from "@src/workload-abuse/lib/mail-forwarding/mail-forwarding";
+import { findThirdPartyMailProviders } from "@src/workload-abuse/lib/mail-provider/mail-provider";
 import { BlockedEmailDomainRepository } from "@src/workload-abuse/repositories/blocked-email-domain/blocked-email-domain.repository";
 import { EmailDomainMailHostRepository } from "@src/workload-abuse/repositories/email-domain-mail-host/email-domain-mail-host.repository";
 import { EmailDomainMailProfileService } from "@src/workload-abuse/services/email-domain-mail-profile/email-domain-mail-profile.service";
@@ -14,7 +15,14 @@ export type EmailDomainSignal =
   | { signal: "mail_server_shared_with_blocked_domain"; blockedDomain: string }
   | { signal: "device_shared_with_blocked_domain"; linkedUserId: string; blockedDomain: string }
   | { signal: "signup_burst"; burstDomain: string; signups: number }
-  | { signal: "forwarding_only_without_website" };
+  | { signal: "forwarding_only_without_website" }
+  | { signal: "mail_provider_shared_with_blocked_domain"; blockedDomain: string; mailProvider: string };
+
+export type SharedMailProvider = Extract<EmailDomainSignal, { signal: "mail_provider_shared_with_blocked_domain" }> & {
+  domain: string;
+  profiledDomains: number;
+  blockedDomains: number;
+};
 
 type AssessedUser = Pick<UserOutput, "id" | "email" | "lastFingerprint">;
 
@@ -50,6 +58,32 @@ export class EmailDomainReputationService {
     if (!domain || !(await this.#isAssessed(domain))) return null;
 
     return await this.#findBurst(domain, user.id, limits);
+  }
+
+  /** Kept apart from the other signals so a provider-wide link can be rolled out on its own switch; a provider counts only when blocked domains make up enough of it. */
+  async findSharedMailProvider(user: AssessedUser, { minBlockedShare }: { minBlockedShare: number }): Promise<SharedMailProvider | null> {
+    const domain = extractEmailDomain(user.email);
+    if (!domain || !(await this.#isAssessed(domain))) return null;
+
+    const profile = await this.emailDomainMailProfileService.findProfile(domain);
+    if (!profile) return null;
+
+    for (const mailProvider of findThirdPartyMailProviders(domain, profile.mxHosts)) {
+      const usage = await this.emailDomainMailHostRepository.measureMailProviderUsage(mailProvider, domain);
+
+      if (usage.blockedDomain && usage.blockedDomains >= usage.profiledDomains * minBlockedShare) {
+        return {
+          signal: "mail_provider_shared_with_blocked_domain",
+          domain,
+          mailProvider,
+          blockedDomain: usage.blockedDomain,
+          profiledDomains: usage.profiledDomains,
+          blockedDomains: usage.blockedDomains
+        };
+      }
+    }
+
+    return null;
   }
 
   async #findDomainSignals(domain: string, userId: UserOutput["id"]): Promise<EmailDomainSignal[]> {
