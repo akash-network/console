@@ -141,6 +141,10 @@ export const envSchema = z.object({
   WORKLOAD_ABUSE_BEHAVIOURAL_AGREEMENT_PROBES: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(3)),
   /** Back-to-back probes can land minutes apart, so a streak also has to span real time before it counts. */
   WORKLOAD_ABUSE_BEHAVIOURAL_MIN_WINDOW_MINUTES: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(120)),
+  /** `report` only logs a gpu service the shell could not open on enough probes in a row; `enforce` wipes the trial as a confirmed shape. */
+  WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
+  /** A provider can fail one shell session for its own reasons, so a single unreadable probe never counts. */
+  WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().min(2).default(2)),
   /** Lives in Doppler only, and trial sign-ups go unreviewed while it is unset. */
   WORKLOAD_ABUSE_SIGNUP_REVIEW_WINDOW_MINUTES: z.preprocess(
     blankToUndefined,
