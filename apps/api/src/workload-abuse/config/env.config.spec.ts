@@ -407,6 +407,19 @@ describe("workload abuse env config", () => {
     ]).toEqual(["report", 60, "report", 60]);
   });
 
+  it("reports the domain block of a terminated account unless told otherwise", () => {
+    expect(setup().WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE).toBe("report");
+    expect(setup({ WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: " " }).WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE).toBe("report");
+  });
+
+  it.each(["off", "report", "enforce"])("reads the terminated account domain block mode %s", mode => {
+    expect(setup({ WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: mode }).WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE).toBe(mode);
+  });
+
+  it("rejects an unknown terminated account domain block mode", () => {
+    expect(() => setup({ WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: "on" })).toThrow(/WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE/);
+  });
+
   it.each(["off", "report", "enforce"])("reads the refused sign-up hold mode %s", mode => {
     expect(setup({ WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_MODE: mode }).WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_MODE).toBe(mode);
   });

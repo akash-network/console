@@ -698,7 +698,167 @@ describe(EmailDomainBlockService.name, () => {
     });
   });
 
+  describe("blockDomainOfTerminatedAccount", () => {
+    it("blocks the terminated user's registrable domain without waiting for a second caught account", async () => {
+      const { service, user, blockedEmailDomainRepository, detectionRepository, instrumentation, logger } = setup({
+        accountStatus: "terminated",
+        email: "farmer@eu.attacker.com"
+      });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(blockedEmailDomainRepository.blockIfAbsent).toHaveBeenCalledWith({
+        domain: "attacker.com",
+        reason: "account_terminated",
+        triggeredByUserId: user.id
+      });
+      expect(detectionRepository.hasEnforcedSignatureMatchByAnotherMailbox).not.toHaveBeenCalled();
+      expect(instrumentation.recordDomainBlock).toHaveBeenCalledWith("blocked");
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "EMAIL_DOMAIN_AUTO_BLOCKED",
+        trigger: "account_terminated",
+        userId: user.id,
+        domain: "attacker.com",
+        emailDomain: "eu.attacker.com"
+      });
+    });
+
+    it("locks the domain's other trial wallets but leaves the terminated user's own to the termination's credit choice", async () => {
+      const { service, user, wallet, userWalletRepository, jobQueueService } = setup({
+        accountStatus: "terminated",
+        email: "farmer@attacker.com",
+        siblings: [{ walletId: 7, userId: "user-7" }]
+      });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(userWalletRepository.findOneByUserId).toHaveBeenCalledWith(user.id);
+      expect(userWalletRepository.findLockableTrialWalletsByEmailDomain).toHaveBeenCalledWith("attacker.com", { excludeWalletId: wallet.id, limit: 201 });
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new LockBlockedDomainWallet({ walletId: 7, domain: "attacker.com" }), {
+        singletonKey: "lockBlockedDomainWallet.7"
+      });
+    });
+
+    it("still locks the domain's trial wallets when the terminated user has no wallet", async () => {
+      const { service, user, userWalletRepository } = setup({ accountStatus: "terminated", email: "farmer@attacker.com", ownWalletMissing: true });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(userWalletRepository.findLockableTrialWalletsByEmailDomain).toHaveBeenCalledWith("attacker.com", { excludeWalletId: undefined, limit: 201 });
+    });
+
+    it("follows its own mode rather than the other blocks'", async () => {
+      const { service, user, blockedEmailDomainRepository } = setup({
+        accountStatus: "terminated",
+        email: "farmer@attacker.com",
+        mode: "detect",
+        heldSignupMode: "off",
+        terminatedAccountMode: "enforce"
+      });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(blockedEmailDomainRepository.blockIfAbsent).toHaveBeenCalled();
+    });
+
+    it("logs the block it would have placed in report mode and writes or locks nothing", async () => {
+      const { service, user, blockedEmailDomainRepository, jobQueueService, instrumentation, logger } = setup({
+        accountStatus: "terminated",
+        email: "farmer@attacker.com",
+        terminatedAccountMode: "report",
+        siblings: [{ walletId: 7, userId: "user-7" }]
+      });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(blockedEmailDomainRepository.blockIfAbsent).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(instrumentation.recordDomainBlock).toHaveBeenCalledWith("dry_run");
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "EMAIL_DOMAIN_AUTO_BLOCK_DRY_RUN",
+        trigger: "account_terminated",
+        userId: user.id,
+        domain: "attacker.com",
+        emailDomain: "attacker.com"
+      });
+    });
+
+    it("does nothing at all when switched off", async () => {
+      const { service, user, userRepository, userWalletRepository, instrumentation } = setup({
+        accountStatus: "terminated",
+        email: "farmer@attacker.com",
+        terminatedAccountMode: "off"
+      });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(userRepository.findById).not.toHaveBeenCalled();
+      expect(userWalletRepository.findOneByUserId).not.toHaveBeenCalled();
+      expect(instrumentation.recordDomainBlock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the guardrails that protect a real organisation's domain", async () => {
+      const paid = setup({ accountStatus: "terminated", email: "farmer@attacker.com", hasPaidUser: true });
+      const established = setup({ accountStatus: "terminated", email: "farmer@attacker.com", hasEstablishedUser: true });
+      const publicProvider = setup({ accountStatus: "terminated", email: "farmer@gmail.com" });
+
+      await paid.service.blockDomainOfTerminatedAccount(paid.user.id);
+      await established.service.blockDomainOfTerminatedAccount(established.user.id);
+      await publicProvider.service.blockDomainOfTerminatedAccount(publicProvider.user.id);
+
+      expect(paid.instrumentation.recordDomainBlock).toHaveBeenCalledWith("skipped", "domain_has_paid_user");
+      expect(established.instrumentation.recordDomainBlock).toHaveBeenCalledWith("skipped", "domain_predates_attack");
+      expect(publicProvider.instrumentation.recordDomainBlock).toHaveBeenCalledWith("skipped", "public_provider");
+      for (const { blockedEmailDomainRepository } of [paid, established, publicProvider]) {
+        expect(blockedEmailDomainRepository.blockIfAbsent).not.toHaveBeenCalled();
+      }
+    });
+
+    it("leaves the domain alone when staff reinstated the account before the job ran", async () => {
+      const { service, user, blockedEmailDomainRepository, jobQueueService, instrumentation, logger } = setup({
+        accountStatus: "active",
+        email: "farmer@attacker.com",
+        siblings: [{ walletId: 7, userId: "user-7" }]
+      });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(blockedEmailDomainRepository.findNearestRule).not.toHaveBeenCalled();
+      expect(blockedEmailDomainRepository.blockIfAbsent).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(instrumentation.recordDomainBlock).toHaveBeenCalledWith("skipped", "account_status_changed");
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "EMAIL_DOMAIN_AUTO_BLOCK_SKIPPED",
+        reason: "account_status_changed",
+        trigger: "account_terminated",
+        userId: user.id,
+        accountStatus: "active"
+      });
+    });
+
+    it("logs a reinstated account in report mode too, so withdrawn terminations stay visible before enforcing", async () => {
+      const { service, user, instrumentation } = setup({ accountStatus: "suspended", email: "farmer@attacker.com", terminatedAccountMode: "report" });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(instrumentation.recordDomainBlock).toHaveBeenCalledWith("skipped", "account_status_changed");
+      expect(instrumentation.recordDomainBlock).not.toHaveBeenCalledWith("dry_run");
+    });
+
+    it("skips a terminated user that no longer exists", async () => {
+      const { service, user, instrumentation, logger } = setup({ userMissing: true });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(instrumentation.recordDomainBlock).toHaveBeenCalledWith("skipped", "account_status_changed");
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "EMAIL_DOMAIN_AUTO_BLOCK_SKIPPED", reason: "account_status_changed", userId: user.id, accountStatus: undefined })
+      );
+    });
+  });
+
   function setup(input?: {
+    accountStatus?: UserOutput["accountStatus"];
     email?: string | null;
     existing?: ReturnType<typeof createBlockedEmailDomain>;
     registrableRule?: ReturnType<typeof createBlockedEmailDomain>;
@@ -709,22 +869,29 @@ describe(EmailDomainBlockService.name, () => {
     pendingKeys?: string[];
     mode?: "detect" | "enforce";
     heldSignupMode?: "off" | "report" | "enforce";
+    terminatedAccountMode?: "off" | "report" | "enforce";
     maxSiblings?: number;
     minAccountAgeDays?: number;
     raceWinner?: "blocked" | "allowed" | "gone";
     lookupError?: Error;
     userMissing?: boolean;
+    ownWalletMissing?: boolean;
   }) {
     const raceWinner =
       input?.raceWinner && input.raceWinner !== "gone" ? createBlockedEmailDomain({ domain: "attacker.com", status: input.raceWinner }) : undefined;
     const wallet = createInitializedUserWallet({ isTrialing: true });
-    const user = createUser({ id: wallet.userId, email: input?.email === undefined ? "miner@attacker.com" : (input.email as string) });
+    const user = createUser({
+      id: wallet.userId,
+      accountStatus: input?.accountStatus,
+      email: input?.email === undefined ? "miner@attacker.com" : (input.email as string)
+    });
 
     const userRepository = mock<UserRepository>({
       findById: input?.lookupError ? vi.fn().mockRejectedValue(input.lookupError) : vi.fn().mockResolvedValue(input?.userMissing ? undefined : user),
       hasEstablishedUserWithEmailDomain: vi.fn().mockResolvedValue(input?.hasEstablishedUser ?? false)
     });
     const userWalletRepository = mock<UserWalletRepository>({
+      findOneByUserId: vi.fn().mockResolvedValue(input?.ownWalletMissing ? undefined : wallet),
       findLockableTrialWalletsByEmailDomain: vi.fn().mockResolvedValue(input?.siblings ?? [])
     });
     const stripeTransactionRepository = mock<StripeTransactionRepository>({
@@ -747,6 +914,7 @@ describe(EmailDomainBlockService.name, () => {
     const config = mockConfigService<WorkloadAbuseConfigService>({
       WORKLOAD_ABUSE_DOMAIN_BLOCK_MODE: input?.mode ?? "enforce",
       WORKLOAD_ABUSE_HELD_SIGNUP_DOMAIN_BLOCK_MODE: input?.heldSignupMode ?? "enforce",
+      WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: input?.terminatedAccountMode ?? "enforce",
       WORKLOAD_ABUSE_DOMAIN_BLOCK_MAX_SIBLINGS: input?.maxSiblings ?? 200,
       WORKLOAD_ABUSE_DOMAIN_BLOCK_MIN_ACCOUNT_AGE_DAYS: input?.minAccountAgeDays ?? 30
     });

@@ -210,7 +210,9 @@ export const envSchema = z.object({
   WORKLOAD_ABUSE_NEW_EMAIL_DOMAIN_WINDOW_HOURS: z.preprocess(
     blankToUndefined,
     z.number({ coerce: true }).int().positive().max(MAX_SIGNUP_REVIEW_WINDOW_HOURS).default(24)
-  )
+  ),
+  /** `report` logs the block a staff termination would have placed on the account's email domain, under the same guardrails as every automatic block. */
+  WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report"))
 });
 
 export type WorkloadAbuseConfig = z.infer<typeof envSchema>;
