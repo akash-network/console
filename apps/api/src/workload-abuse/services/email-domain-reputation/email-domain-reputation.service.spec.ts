@@ -276,6 +276,16 @@ describe(EmailDomainReputationService.name, () => {
       expect(await service.findSharedMailProvider(user, LIMITS)).toMatchObject({ mailProvider: "dispoemail.org" });
     });
 
+    it("names a provider at a minimum share that binary floating point cannot represent exactly", async () => {
+      const { service, user } = setup({
+        email: "a@vibe-hub.de5.net",
+        profile: { mxHosts: ["mx.dispoemail.org"] },
+        providerUsage: { "dispoemail.org": { profiledDomains: 25, blockedDomains: 7, blockedDomain: "farm.de5.net" } }
+      });
+
+      expect(await service.findSharedMailProvider(user, { minBlockedDomains: 2, minBlockedShare: 0.28 })).toMatchObject({ mailProvider: "dispoemail.org" });
+    });
+
     it("names nothing when blocked domains are too small a share of the provider", async () => {
       const { service, user } = setup({
         email: "a@vibe-hub.de5.net",

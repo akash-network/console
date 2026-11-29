@@ -71,7 +71,7 @@ export class EmailDomainReputationService {
         excludeDomain: domain,
         ignoredBlockReason: HELD_SIGNUP_BLOCK_REASON
       });
-      const isMostlyBlocked = usage.blockedDomains >= minBlockedDomains && usage.blockedDomains >= usage.profiledDomains * minBlockedShare;
+      const isMostlyBlocked = usage.blockedDomains >= minBlockedDomains && usage.blockedDomains / usage.profiledDomains >= minBlockedShare;
 
       if (usage.blockedDomain && isMostlyBlocked) {
         return {
