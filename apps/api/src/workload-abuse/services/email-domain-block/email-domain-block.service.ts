@@ -25,6 +25,8 @@ export const DOMAIN_BLOCK_REASON = "workload_abuse";
 
 export const HELD_SIGNUP_BLOCK_REASON = "held_signup";
 
+export const TERMINATED_ACCOUNT_BLOCK_REASON = "account_terminated";
+
 export type HeldSignupBlockEvidence = Extract<EmailDomainSignal, { blockedDomain: string }>;
 
 export type HeldSignup = {
@@ -102,6 +104,20 @@ export class EmailDomainBlockService {
       context: { trigger: "held_signup", signal: evidence.signal, blockedDomain: evidence.blockedDomain },
       assessedEmailDomain: emailDomain,
       reason: HELD_SIGNUP_BLOCK_REASON,
+      isEnforcing: mode === "enforce",
+      hasSecondAccount: async () => true
+    });
+  }
+
+  /** Staff already judged the account abusive, which stands in for the second mining mailbox the workload path waits for. */
+  async blockDomainOfTerminatedAccount(userId: UserOutput["id"]): Promise<void> {
+    const mode = this.config.get("WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE");
+    if (mode === "off") return;
+
+    await this.#block({
+      userId,
+      context: { trigger: "account_terminated" },
+      reason: TERMINATED_ACCOUNT_BLOCK_REASON,
       isEnforcing: mode === "enforce",
       hasSecondAccount: async () => true
     });
