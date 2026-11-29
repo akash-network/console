@@ -699,7 +699,10 @@ describe(EmailDomainBlockService.name, () => {
 
   describe("blockDomainOfTerminatedAccount", () => {
     it("blocks the terminated user's registrable domain without waiting for a second caught account", async () => {
-      const { service, user, blockedEmailDomainRepository, detectionRepository, instrumentation, logger } = setup({ email: "farmer@eu.attacker.com" });
+      const { service, user, blockedEmailDomainRepository, detectionRepository, instrumentation, logger } = setup({
+        accountStatus: "terminated",
+        email: "farmer@eu.attacker.com"
+      });
 
       await service.blockDomainOfTerminatedAccount(user.id);
 
@@ -720,7 +723,11 @@ describe(EmailDomainBlockService.name, () => {
     });
 
     it("locks every trial wallet on the domain, including the terminated user's own", async () => {
-      const { service, user, userWalletRepository, jobQueueService } = setup({ email: "farmer@attacker.com", siblings: [{ walletId: 7, userId: "user-7" }] });
+      const { service, user, userWalletRepository, jobQueueService } = setup({
+        accountStatus: "terminated",
+        email: "farmer@attacker.com",
+        siblings: [{ walletId: 7, userId: "user-7" }]
+      });
 
       await service.blockDomainOfTerminatedAccount(user.id);
 
@@ -732,6 +739,7 @@ describe(EmailDomainBlockService.name, () => {
 
     it("follows its own mode rather than the other blocks'", async () => {
       const { service, user, blockedEmailDomainRepository } = setup({
+        accountStatus: "terminated",
         email: "farmer@attacker.com",
         mode: "detect",
         heldSignupMode: "off",
@@ -745,6 +753,7 @@ describe(EmailDomainBlockService.name, () => {
 
     it("logs the block it would have placed in report mode and writes or locks nothing", async () => {
       const { service, user, blockedEmailDomainRepository, jobQueueService, instrumentation, logger } = setup({
+        accountStatus: "terminated",
         email: "farmer@attacker.com",
         terminatedAccountMode: "report",
         siblings: [{ walletId: 7, userId: "user-7" }]
@@ -765,7 +774,11 @@ describe(EmailDomainBlockService.name, () => {
     });
 
     it("does nothing at all when switched off", async () => {
-      const { service, user, userRepository, instrumentation } = setup({ email: "farmer@attacker.com", terminatedAccountMode: "off" });
+      const { service, user, userRepository, instrumentation } = setup({
+        accountStatus: "terminated",
+        email: "farmer@attacker.com",
+        terminatedAccountMode: "off"
+      });
 
       await service.blockDomainOfTerminatedAccount(user.id);
 
@@ -774,9 +787,9 @@ describe(EmailDomainBlockService.name, () => {
     });
 
     it("keeps the guardrails that protect a real organisation's domain", async () => {
-      const paid = setup({ email: "farmer@attacker.com", hasPaidUser: true });
-      const established = setup({ email: "farmer@attacker.com", hasEstablishedUser: true });
-      const publicProvider = setup({ email: "farmer@gmail.com" });
+      const paid = setup({ accountStatus: "terminated", email: "farmer@attacker.com", hasPaidUser: true });
+      const established = setup({ accountStatus: "terminated", email: "farmer@attacker.com", hasEstablishedUser: true });
+      const publicProvider = setup({ accountStatus: "terminated", email: "farmer@gmail.com" });
 
       await paid.service.blockDomainOfTerminatedAccount(paid.user.id);
       await established.service.blockDomainOfTerminatedAccount(established.user.id);
@@ -789,9 +802,52 @@ describe(EmailDomainBlockService.name, () => {
         expect(blockedEmailDomainRepository.blockIfAbsent).not.toHaveBeenCalled();
       }
     });
+
+    it("leaves the domain alone when staff reinstated the account before the job ran", async () => {
+      const { service, user, blockedEmailDomainRepository, jobQueueService, instrumentation, logger } = setup({
+        accountStatus: "active",
+        email: "farmer@attacker.com",
+        siblings: [{ walletId: 7, userId: "user-7" }]
+      });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(blockedEmailDomainRepository.findNearestRule).not.toHaveBeenCalled();
+      expect(blockedEmailDomainRepository.blockIfAbsent).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(instrumentation.recordDomainBlock).toHaveBeenCalledWith("skipped", "account_status_changed");
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "EMAIL_DOMAIN_AUTO_BLOCK_SKIPPED",
+        reason: "account_status_changed",
+        trigger: "account_terminated",
+        userId: user.id,
+        accountStatus: "active"
+      });
+    });
+
+    it("logs a reinstated account in report mode too, so withdrawn terminations stay visible before enforcing", async () => {
+      const { service, user, instrumentation } = setup({ accountStatus: "suspended", email: "farmer@attacker.com", terminatedAccountMode: "report" });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(instrumentation.recordDomainBlock).toHaveBeenCalledWith("skipped", "account_status_changed");
+      expect(instrumentation.recordDomainBlock).not.toHaveBeenCalledWith("dry_run");
+    });
+
+    it("skips a terminated user that no longer exists", async () => {
+      const { service, user, instrumentation, logger } = setup({ userMissing: true });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(instrumentation.recordDomainBlock).toHaveBeenCalledWith("skipped", "account_status_changed");
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "EMAIL_DOMAIN_AUTO_BLOCK_SKIPPED", reason: "account_status_changed", userId: user.id, accountStatus: undefined })
+      );
+    });
   });
 
   function setup(input?: {
+    accountStatus?: UserOutput["accountStatus"];
     email?: string | null;
     existing?: ReturnType<typeof createBlockedEmailDomain>;
     registrableRule?: ReturnType<typeof createBlockedEmailDomain>;
@@ -812,7 +868,11 @@ describe(EmailDomainBlockService.name, () => {
     const raceWinner =
       input?.raceWinner && input.raceWinner !== "gone" ? createBlockedEmailDomain({ domain: "attacker.com", status: input.raceWinner }) : undefined;
     const wallet = createInitializedUserWallet({ isTrialing: true });
-    const user = createUser({ id: wallet.userId, email: input?.email === undefined ? "miner@attacker.com" : (input.email as string) });
+    const user = createUser({
+      id: wallet.userId,
+      accountStatus: input?.accountStatus,
+      email: input?.email === undefined ? "miner@attacker.com" : (input.email as string)
+    });
 
     const userRepository = mock<UserRepository>({
       findById: input?.lookupError ? vi.fn().mockRejectedValue(input.lookupError) : vi.fn().mockResolvedValue(input?.userMissing ? undefined : user),

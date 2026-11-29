@@ -8,6 +8,7 @@ import { UserWalletRepository } from "@src/billing/repositories";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import { JOB_NAME } from "@src/core";
+import type { UserInput } from "@src/user/repositories";
 import {
   BlockEmailDomainOfTerminatedAccount,
   blockEmailDomainOfTerminatedAccountKeyFor
@@ -38,7 +39,7 @@ describe(BlockEmailDomainOfTerminatedAccountHandler.name, () => {
   it("blocks the terminated account's domain and locks the other trials on it", async () => {
     const { domain, seedTrial, runDomainBlock, findDomain, findWallet } = await setup({ mode: "enforce" });
     const sibling = await seedTrial(`first@${domain}`);
-    const terminated = await seedTrial(`second@${domain}`);
+    const terminated = await seedTrial(`second@${domain}`, { accountStatus: "terminated" });
 
     await runDomainBlock(terminated.user.id);
 
@@ -55,7 +56,7 @@ describe(BlockEmailDomainOfTerminatedAccountHandler.name, () => {
   it("writes nothing and locks nothing in report mode", async () => {
     const { domain, seedTrial, runDomainBlock, findDomain, findSiblingLocks } = await setup({ mode: "report" });
     const sibling = await seedTrial(`first@${domain}`);
-    const terminated = await seedTrial(`second@${domain}`);
+    const terminated = await seedTrial(`second@${domain}`, { accountStatus: "terminated" });
 
     await runDomainBlock(terminated.user.id);
 
@@ -68,12 +69,23 @@ describe(BlockEmailDomainOfTerminatedAccountHandler.name, () => {
     const established = await seedTrial(`founder@${domain}`, {
       createdAt: faker.date.past({ years: 1, refDate: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000) })
     });
-    const terminated = await seedTrial(`second@${domain}`);
+    const terminated = await seedTrial(`second@${domain}`, { accountStatus: "terminated" });
 
     await runDomainBlock(terminated.user.id);
 
     expect(await findDomain()).toBeUndefined();
     expect(await findSiblingLocks(established.wallet.id)).toEqual([]);
+  });
+
+  it("leaves the domain and its other trials alone when staff reinstated the account before the job ran", async () => {
+    const { domain, seedTrial, runDomainBlock, findDomain, findSiblingLocks } = await setup({ mode: "enforce" });
+    const sibling = await seedTrial(`first@${domain}`);
+    const reinstated = await seedTrial(`second@${domain}`, { accountStatus: "active" });
+
+    await runDomainBlock(reinstated.user.id);
+
+    expect(await findDomain()).toBeUndefined();
+    expect(await findSiblingLocks(sibling.wallet.id)).toEqual([]);
   });
 
   async function setup(input: { mode: "report" | "enforce" }) {
@@ -96,7 +108,7 @@ describe(BlockEmailDomainOfTerminatedAccountHandler.name, () => {
       mock<Awaited<ReturnType<ManagedSignerService["executeFundingTx"]>>>()
     );
 
-    async function seedTrial(email: string, user: { createdAt?: Date } = {}) {
+    async function seedTrial(email: string, user: Pick<UserInput, "createdAt" | "accountStatus"> = {}) {
       return await seedUserWithWallet({ user: { email, ...user }, isTrialing: true, activatedAt: new Date() });
     }
 

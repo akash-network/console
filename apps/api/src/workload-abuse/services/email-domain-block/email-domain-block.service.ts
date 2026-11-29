@@ -40,12 +40,14 @@ type BlockRequest = {
   context: Record<string, unknown>;
   excludeWalletId?: number;
   assessedEmailDomain?: string;
+  requiredAccountStatus?: UserOutput["accountStatus"];
   reason: string;
   isEnforcing: boolean;
   hasSecondAccount: (domain: string) => Promise<boolean>;
 };
 
 type SkipReason =
+  | "account_status_changed"
   | "no_domain"
   | "email_changed"
   | "public_suffix"
@@ -109,7 +111,7 @@ export class EmailDomainBlockService {
     });
   }
 
-  /** Staff already judged the account abusive, which stands in for the second mining mailbox the workload path waits for. */
+  /** Staff already judged the account abusive, which stands in for the second mining mailbox the workload path waits for, so a reinstatement before the job runs withdraws it. */
   async blockDomainOfTerminatedAccount(userId: UserOutput["id"]): Promise<void> {
     const mode = this.config.get("WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE");
     if (mode === "off") return;
@@ -117,6 +119,7 @@ export class EmailDomainBlockService {
     await this.#block({
       userId,
       context: { trigger: "account_terminated" },
+      requiredAccountStatus: "terminated",
       reason: TERMINATED_ACCOUNT_BLOCK_REASON,
       isEnforcing: mode === "enforce",
       hasSecondAccount: async () => true
@@ -126,6 +129,11 @@ export class EmailDomainBlockService {
   async #block(request: BlockRequest): Promise<void> {
     const { userId } = request;
     const user = await this.userRepository.findById(userId);
+
+    if (request.requiredAccountStatus && user?.accountStatus !== request.requiredAccountStatus) {
+      return this.#skip("account_status_changed", { ...request.context, userId, accountStatus: user?.accountStatus });
+    }
+
     const emailDomain = extractEmailDomain(user?.email);
 
     if (!emailDomain) return this.#skip("no_domain", { ...request.context, userId });
