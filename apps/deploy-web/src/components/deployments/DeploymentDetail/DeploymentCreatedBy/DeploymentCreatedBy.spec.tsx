@@ -9,7 +9,7 @@ import { DeploymentCreatedBy } from "./DeploymentCreatedBy";
 
 import { render, screen } from "@testing-library/react";
 
-describe("DeploymentCreatedBy", () => {
+describe(DeploymentCreatedBy.name, () => {
   it("names the member who deployed it in a team, with when", () => {
     const createdAt = "2026-11-20T10:00:00.000Z";
     const { container } = setup({ creation: { actor: { id: "u1", username: "lena" }, createdAt } });

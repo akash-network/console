@@ -7,7 +7,7 @@ import { DeploymentActivityFeed } from "./DeploymentActivityFeed";
 
 import { render, screen } from "@testing-library/react";
 
-describe("DeploymentActivityFeed", () => {
+describe(DeploymentActivityFeed.name, () => {
   it("reads the activity of its deployment only", () => {
     const { useOrganizationActivitiesQuery } = setup();
 
