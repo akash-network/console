@@ -2,13 +2,13 @@ import { singleton } from "tsyringe";
 
 import { StripeTransactionRepository } from "@src/billing/repositories";
 import { type UserOutput, UserRepository } from "@src/user/repositories";
+import { HELD_SIGNUP_BLOCK_REASON } from "@src/workload-abuse/lib/domain-block-reason/domain-block-reason";
 import { extractEmailDomain, getRegistrableDomain } from "@src/workload-abuse/lib/email-domain/email-domain";
 import { isPublicEmailProvider } from "@src/workload-abuse/lib/email-domain/public-email-providers";
 import { isForwardingOnly } from "@src/workload-abuse/lib/mail-forwarding/mail-forwarding";
 import { findThirdPartyMailProviders } from "@src/workload-abuse/lib/mail-provider/mail-provider";
 import { BlockedEmailDomainRepository } from "@src/workload-abuse/repositories/blocked-email-domain/blocked-email-domain.repository";
 import { EmailDomainMailHostRepository } from "@src/workload-abuse/repositories/email-domain-mail-host/email-domain-mail-host.repository";
-import { HELD_SIGNUP_BLOCK_REASON } from "@src/workload-abuse/services/email-domain-block/email-domain-block.service";
 import { EmailDomainMailProfileService } from "@src/workload-abuse/services/email-domain-mail-profile/email-domain-mail-profile.service";
 import { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
 

@@ -4,6 +4,7 @@ import { type PersonalWallet, UserWalletRepository } from "@src/billing/reposito
 import { StripeTransactionRepository } from "@src/billing/repositories/stripe-transaction/stripe-transaction.repository";
 import { type CreateLogger, JOB_NAME, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { type UserOutput, UserRepository } from "@src/user/repositories";
+import { HELD_SIGNUP_BLOCK_REASON } from "@src/workload-abuse/lib/domain-block-reason/domain-block-reason";
 import { extractEmailDomain, getRegistrableDomain } from "@src/workload-abuse/lib/email-domain/email-domain";
 import { isPublicEmailProvider } from "@src/workload-abuse/lib/email-domain/public-email-providers";
 import {
@@ -22,8 +23,6 @@ import { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workloa
 import { WorkloadAbuseInstrumentationService } from "@src/workload-abuse/services/workload-abuse-instrumentation/workload-abuse-instrumentation.service";
 
 export const DOMAIN_BLOCK_REASON = "workload_abuse";
-
-export const HELD_SIGNUP_BLOCK_REASON = "held_signup";
 
 export type HeldSignupBlockEvidence = Extract<EmailDomainSignal, { blockedDomain: string }>;
 

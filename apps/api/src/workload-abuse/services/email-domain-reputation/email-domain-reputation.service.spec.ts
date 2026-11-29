@@ -4,6 +4,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { StripeTransactionRepository } from "@src/billing/repositories";
 import type { UserOutput, UserRepository } from "@src/user/repositories";
+import { HELD_SIGNUP_BLOCK_REASON } from "@src/workload-abuse/lib/domain-block-reason/domain-block-reason";
 import type {
   BlockedEmailDomainOutput,
   BlockedEmailDomainRepository
@@ -15,7 +16,6 @@ import type {
 } from "@src/workload-abuse/repositories/email-domain-mail-host/email-domain-mail-host.repository";
 import type { EmailDomainMailProfileService } from "@src/workload-abuse/services/email-domain-mail-profile/email-domain-mail-profile.service";
 import type { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
-import { HELD_SIGNUP_BLOCK_REASON } from "@src/workload-abuse/services/email-domain-block/email-domain-block.service";
 import { EmailDomainReputationService } from "./email-domain-reputation.service";
 
 import { createUser } from "@test/seeders/user.seeder";

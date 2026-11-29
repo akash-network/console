@@ -6,6 +6,7 @@ import type { StripeTransactionRepository } from "@src/billing/repositories/stri
 import type { CreateLogger } from "@src/core";
 import type { JobQueueService } from "@src/core";
 import type { UserOutput, UserRepository } from "@src/user/repositories";
+import { HELD_SIGNUP_BLOCK_REASON } from "@src/workload-abuse/lib/domain-block-reason/domain-block-reason";
 import type { BlockedEmailDomainRepository } from "@src/workload-abuse/repositories/blocked-email-domain/blocked-email-domain.repository";
 import type { WorkloadAbuseDetectionRepository } from "@src/workload-abuse/repositories/workload-abuse-detection/workload-abuse-detection.repository";
 import type { BlockedEmailDomainService } from "@src/workload-abuse/services/blocked-email-domain/blocked-email-domain.service";
@@ -13,7 +14,7 @@ import type { EmailDomainMailProfileService } from "@src/workload-abuse/services
 import { LockBlockedDomainWallet } from "@src/workload-abuse/services/lock-blocked-domain-wallet/lock-blocked-domain-wallet.handler";
 import type { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
 import type { WorkloadAbuseInstrumentationService } from "@src/workload-abuse/services/workload-abuse-instrumentation/workload-abuse-instrumentation.service";
-import { DOMAIN_BLOCK_REASON, EmailDomainBlockService, HELD_SIGNUP_BLOCK_REASON } from "./email-domain-block.service";
+import { DOMAIN_BLOCK_REASON, EmailDomainBlockService } from "./email-domain-block.service";
 
 import { mockConfigService } from "@test/mocks/config-service.mock";
 import { createBlockedEmailDomain } from "@test/seeders/blocked-email-domain.seeder";
