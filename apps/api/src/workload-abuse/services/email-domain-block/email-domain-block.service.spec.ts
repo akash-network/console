@@ -722,8 +722,8 @@ describe(EmailDomainBlockService.name, () => {
       });
     });
 
-    it("locks every trial wallet on the domain, including the terminated user's own", async () => {
-      const { service, user, userWalletRepository, jobQueueService } = setup({
+    it("locks the domain's other trial wallets but leaves the terminated user's own to the termination's credit choice", async () => {
+      const { service, user, wallet, userWalletRepository, jobQueueService } = setup({
         accountStatus: "terminated",
         email: "farmer@attacker.com",
         siblings: [{ walletId: 7, userId: "user-7" }]
@@ -731,10 +731,19 @@ describe(EmailDomainBlockService.name, () => {
 
       await service.blockDomainOfTerminatedAccount(user.id);
 
-      expect(userWalletRepository.findLockableTrialWalletsByEmailDomain).toHaveBeenCalledWith("attacker.com", { excludeWalletId: undefined, limit: 201 });
+      expect(userWalletRepository.findOneByUserId).toHaveBeenCalledWith(user.id);
+      expect(userWalletRepository.findLockableTrialWalletsByEmailDomain).toHaveBeenCalledWith("attacker.com", { excludeWalletId: wallet.id, limit: 201 });
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(new LockBlockedDomainWallet({ walletId: 7, domain: "attacker.com" }), {
         singletonKey: "lockBlockedDomainWallet.7"
       });
+    });
+
+    it("still locks the domain's trial wallets when the terminated user has no wallet", async () => {
+      const { service, user, userWalletRepository } = setup({ accountStatus: "terminated", email: "farmer@attacker.com", ownWalletMissing: true });
+
+      await service.blockDomainOfTerminatedAccount(user.id);
+
+      expect(userWalletRepository.findLockableTrialWalletsByEmailDomain).toHaveBeenCalledWith("attacker.com", { excludeWalletId: undefined, limit: 201 });
     });
 
     it("follows its own mode rather than the other blocks'", async () => {
@@ -774,7 +783,7 @@ describe(EmailDomainBlockService.name, () => {
     });
 
     it("does nothing at all when switched off", async () => {
-      const { service, user, userRepository, instrumentation } = setup({
+      const { service, user, userRepository, userWalletRepository, instrumentation } = setup({
         accountStatus: "terminated",
         email: "farmer@attacker.com",
         terminatedAccountMode: "off"
@@ -783,6 +792,7 @@ describe(EmailDomainBlockService.name, () => {
       await service.blockDomainOfTerminatedAccount(user.id);
 
       expect(userRepository.findById).not.toHaveBeenCalled();
+      expect(userWalletRepository.findOneByUserId).not.toHaveBeenCalled();
       expect(instrumentation.recordDomainBlock).not.toHaveBeenCalled();
     });
 
@@ -864,6 +874,7 @@ describe(EmailDomainBlockService.name, () => {
     raceWinner?: "blocked" | "allowed" | "gone";
     lookupError?: Error;
     userMissing?: boolean;
+    ownWalletMissing?: boolean;
   }) {
     const raceWinner =
       input?.raceWinner && input.raceWinner !== "gone" ? createBlockedEmailDomain({ domain: "attacker.com", status: input.raceWinner }) : undefined;
@@ -879,6 +890,7 @@ describe(EmailDomainBlockService.name, () => {
       hasEstablishedUserWithEmailDomain: vi.fn().mockResolvedValue(input?.hasEstablishedUser ?? false)
     });
     const userWalletRepository = mock<UserWalletRepository>({
+      findOneByUserId: vi.fn().mockResolvedValue(input?.ownWalletMissing ? undefined : wallet),
       findLockableTrialWalletsByEmailDomain: vi.fn().mockResolvedValue(input?.siblings ?? [])
     });
     const stripeTransactionRepository = mock<StripeTransactionRepository>({

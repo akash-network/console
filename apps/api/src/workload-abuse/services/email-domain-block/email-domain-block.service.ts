@@ -111,14 +111,17 @@ export class EmailDomainBlockService {
     });
   }
 
-  /** Staff already judged the account abusive, which stands in for the second mining mailbox the workload path waits for, so a reinstatement before the job runs withdraws it. */
+  /** Staff judging the account abusive stands in for the second caught mailbox only while it stays terminated, and its own wallet is left to the staff's credit choice in ApplyAccountTermination. */
   async blockDomainOfTerminatedAccount(userId: UserOutput["id"]): Promise<void> {
     const mode = this.config.get("WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE");
     if (mode === "off") return;
 
+    const ownWallet = await this.userWalletRepository.findOneByUserId(userId);
+
     await this.#block({
       userId,
       context: { trigger: "account_terminated" },
+      excludeWalletId: ownWallet?.id,
       requiredAccountStatus: "terminated",
       reason: TERMINATED_ACCOUNT_BLOCK_REASON,
       isEnforcing: mode === "enforce",

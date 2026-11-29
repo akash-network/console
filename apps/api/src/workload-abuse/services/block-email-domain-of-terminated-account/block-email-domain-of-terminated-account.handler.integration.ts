@@ -36,8 +36,8 @@ describe(BlockEmailDomainOfTerminatedAccountHandler.name, () => {
     vi.restoreAllMocks();
   });
 
-  it("blocks the terminated account's domain and locks the other trials on it", async () => {
-    const { domain, seedTrial, runDomainBlock, findDomain, findWallet } = await setup({ mode: "enforce" });
+  it("blocks the terminated account's domain and locks the other trials on it, but not its own", async () => {
+    const { domain, seedTrial, runDomainBlock, findDomain, findWallet, findSiblingLocks } = await setup({ mode: "enforce" });
     const sibling = await seedTrial(`first@${domain}`);
     const terminated = await seedTrial(`second@${domain}`, { accountStatus: "terminated" });
 
@@ -51,6 +51,8 @@ describe(BlockEmailDomainOfTerminatedAccountHandler.name, () => {
     });
     await expectJobCompleted(LockBlockedDomainWallet[JOB_NAME], { singletonKey: lockBlockedDomainWalletKeyFor(sibling.wallet.id) });
     expect(await findWallet(sibling.wallet.id)).toMatchObject({ isTrialing: false, abuseLockedReason: BLOCKED_DOMAIN_LOCK_REASON });
+    expect(await findSiblingLocks(terminated.wallet.id)).toEqual([]);
+    expect(await findWallet(terminated.wallet.id)).toMatchObject({ isTrialing: true, abuseLockedReason: null });
   });
 
   it("writes nothing and locks nothing in report mode", async () => {
