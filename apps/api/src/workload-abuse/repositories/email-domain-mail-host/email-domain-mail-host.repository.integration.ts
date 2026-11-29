@@ -100,7 +100,7 @@ describe(EmailDomainMailHostRepository.name, () => {
       await saveMailHosts(domain, [`mx.${provider}`]);
       await blockedEmailDomainRepository.create({ domain: blocked, status: "blocked" });
 
-      await expect(repository.measureMailProviderUsage(provider, domain)).resolves.toEqual({ profiledDomains: 2, blockedDomains: 1, blockedDomain: blocked });
+      await expect(repository.measureMailProviderUsage(provider, { excludeDomain: domain, ignoredBlockReason: "held_signup" })).resolves.toEqual({ profiledDomains: 2, blockedDomains: 1, blockedDomain: blocked });
     });
 
     it("ignores domains on another provider or on a lookalike of it", async () => {
@@ -111,7 +111,7 @@ describe(EmailDomainMailHostRepository.name, () => {
       await blockedEmailDomainRepository.create({ domain: elsewhere, status: "blocked" });
       await blockedEmailDomainRepository.create({ domain: lookalike, status: "blocked" });
 
-      await expect(repository.measureMailProviderUsage(provider, domain)).resolves.toEqual({ profiledDomains: 0, blockedDomains: 0, blockedDomain: undefined });
+      await expect(repository.measureMailProviderUsage(provider, { excludeDomain: domain, ignoredBlockReason: "held_signup" })).resolves.toEqual({ profiledDomains: 0, blockedDomains: 0, blockedDomain: undefined });
     });
 
     it("follows a block on a parent and lets an operator's allow on a subdomain outrank it", async () => {
@@ -123,10 +123,27 @@ describe(EmailDomainMailHostRepository.name, () => {
       await blockedEmailDomainRepository.create({ domain: allowedParent, status: "blocked" });
       await blockedEmailDomainRepository.create({ domain: `eu.${allowedParent}`, status: "allowed" });
 
-      await expect(repository.measureMailProviderUsage(provider, domain)).resolves.toEqual({
+      await expect(repository.measureMailProviderUsage(provider, { excludeDomain: domain, ignoredBlockReason: "held_signup" })).resolves.toEqual({
         profiledDomains: 2,
         blockedDomains: 1,
         blockedDomain: `eu.${parent}`
+      });
+    });
+  });
+
+  describe("measureMailProviderUsage ignoring a block reason", () => {
+    it("counts a domain blocked for the ignored reason as profiled but not blocked", async () => {
+      const { repository, blockedEmailDomainRepository, domain, provider, saveMailHosts } = setup();
+      const [heldBlock, workloadBlock] = [`${faker.string.alphanumeric(12).toLowerCase()}.help`, `${faker.string.alphanumeric(12).toLowerCase()}.help`];
+      await saveMailHosts(heldBlock, [`mx.${provider}`]);
+      await saveMailHosts(workloadBlock, [`mx.${provider}`]);
+      await blockedEmailDomainRepository.create({ domain: heldBlock, status: "blocked", reason: "held_signup" });
+      await blockedEmailDomainRepository.create({ domain: workloadBlock, status: "blocked", reason: "workload_abuse" });
+
+      await expect(repository.measureMailProviderUsage(provider, { excludeDomain: domain, ignoredBlockReason: "held_signup" })).resolves.toEqual({
+        profiledDomains: 2,
+        blockedDomains: 1,
+        blockedDomain: workloadBlock
       });
     });
   });

@@ -397,6 +397,12 @@ describe("workload abuse env config", () => {
     ]).toEqual(["report", 0.5, "report", 0.5]);
   });
 
+  it("asks for two blocked domains on a shared mail provider unless told otherwise", () => {
+    expect(setup().WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS).toBe(2);
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS: " " }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS).toBe(2);
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS: "1" }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS).toBe(1);
+  });
+
   it.each(["off", "report", "enforce"])("reads the shared mail provider hold mode %s", mode => {
     expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: mode }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE).toBe(mode);
   });
@@ -411,7 +417,9 @@ describe("workload abuse env config", () => {
   it.each([
     ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE", "on"],
     ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE", "0"],
-    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE", "1.1"]
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE", "1.1"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS", "0"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS", "1.5"]
   ])("rejects %s set to %s", (name, value) => {
     expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
   });

@@ -495,7 +495,6 @@ describe(TrialSignupHoldService.name, () => {
 
   describe("shared mail provider", () => {
     const shared: SharedMailProvider = {
-      signal: "mail_provider_shared_with_blocked_domain",
       domain: "vibe-hub.de5.net",
       mailProvider: "dispoemail.org",
       blockedDomain: "farm.de5.net",
@@ -511,26 +510,19 @@ describe(TrialSignupHoldService.name, () => {
     };
     const otherRulesOff = { mode: "off", tagMode: "off", domainMode: "off" } as const;
 
-    it("holds the sign-up and asks for its domain to be blocked outside the transaction", async () => {
-      const { service, user, emailDomainReputationService, jobQueueService, txService, logger } = setup({
+    it("holds the sign-up without asking for its domain to be blocked", async () => {
+      const { service, user, emailDomainReputationService, jobQueueService, logger } = setup({
         ...otherRulesOff,
         sharedMailProviderMode: "enforce",
         sharedMailProvider: shared,
-        minBlockedShare: 0.75
+        minBlockedShare: 0.75,
+        minBlockedDomains: 3
       });
 
       expect(await service.isHeld(user)).toBe(true);
-      expect(emailDomainReputationService.findSharedMailProvider).toHaveBeenCalledWith(user, { minBlockedShare: 0.75 });
+      expect(emailDomainReputationService.findSharedMailProvider).toHaveBeenCalledWith(user, { minBlockedDomains: 3, minBlockedShare: 0.75 });
       expect(logger.warn).toHaveBeenCalledWith({ event: "TRIAL_SIGNUP_HELD_FOR_SHARED_MAIL_PROVIDER", userId: user.id, ...context });
-      expect(txService.outsideTransaction).toHaveBeenCalledTimes(1);
-      expect(jobQueueService.enqueue).toHaveBeenCalledWith(
-        new BlockEmailDomainOfHeldSignup({
-          userId: user.id,
-          emailDomain: "vibe-hub.de5.net",
-          evidence: { signal: "mail_provider_shared_with_blocked_domain", blockedDomain: "farm.de5.net", mailProvider: "dispoemail.org" }
-        }),
-        { singletonKey: blockEmailDomainOfHeldSignupKeyFor(user.id) }
-      );
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
     });
 
     it("reports the hold for review when the device has linked accounts", async () => {
@@ -620,6 +612,7 @@ describe(TrialSignupHoldService.name, () => {
       sharedMailProviderMode?: "off" | "report" | "enforce";
       sharedMailProvider?: SharedMailProvider | null;
       minBlockedShare?: number;
+      minBlockedDomains?: number;
       refusedSignupMode?: "off" | "report" | "enforce";
       wasRecentlyRefused?: boolean;
       refusedSignupWindowMinutes?: number;
@@ -650,6 +643,7 @@ describe(TrialSignupHoldService.name, () => {
       WORKLOAD_ABUSE_NEW_EMAIL_DOMAIN_HOLD_MODE: input.newDomainMode ?? "off",
       WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: input.sharedMailProviderMode ?? "off",
       WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE: input.minBlockedShare ?? 0.5,
+      WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS: input.minBlockedDomains ?? 2,
       WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_MODE: input.refusedSignupMode ?? "off",
       WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_WINDOW_MINUTES: input.refusedSignupWindowMinutes ?? 60,
       WORKLOAD_ABUSE_NEW_EMAIL_DOMAIN_MIN_SIGNUPS: input.newDomainMinSignups ?? 2,

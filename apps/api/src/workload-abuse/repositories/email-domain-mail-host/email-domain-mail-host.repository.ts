@@ -54,15 +54,17 @@ export class EmailDomainMailHostRepository extends BaseRepository<Table, EmailDo
     const [match] = await this.cursor
       .select({ domain: this.table.domain })
       .from(this.table)
-      .where(and(arrayOverlaps(this.table.selfHostedMxIps, mxIps), ne(this.table.domain, excludeDomain), sql`${this.#nearestRuleStatus()} = 'blocked'`))
+      .where(
+        and(arrayOverlaps(this.table.selfHostedMxIps, mxIps), ne(this.table.domain, excludeDomain), sql`${this.#nearestRule(BlockedEmailDomains.status)} = 'blocked'`)
+      )
       .limit(1);
 
     return match?.domain;
   }
 
-  /** Counts every other profiled domain whose mail goes through the provider, so a caller can weigh how many of them are blocked. */
-  async measureMailProviderUsage(provider: string, excludeDomain: string): Promise<MailProviderUsage> {
-    const isBlocked = sql`${this.#nearestRuleStatus()} = 'blocked'`;
+  /** Counts every other profiled domain whose mail goes through the provider, leaving blocks placed for the ignored reason out of the blocked ones so a signal that blocks cannot count its own blocks. */
+  async measureMailProviderUsage(provider: string, { excludeDomain, ignoredBlockReason }: { excludeDomain: string; ignoredBlockReason: string }): Promise<MailProviderUsage> {
+    const isBlocked = sql`${this.#nearestRule(BlockedEmailDomains.status)} = 'blocked' AND ${this.#nearestRule(BlockedEmailDomains.reason)} IS DISTINCT FROM ${ignoredBlockReason}`;
     const usesProvider = sql`EXISTS (
       SELECT 1 FROM unnest(${this.table.mxHosts}) AS mx_host
       WHERE mx_host = ${provider} OR right(mx_host, length(${provider}) + 1) = '.' || ${provider}
@@ -80,9 +82,9 @@ export class EmailDomainMailHostRepository extends BaseRepository<Table, EmailDo
     return { profiledDomains: usage.profiledDomains, blockedDomains: usage.blockedDomains, blockedDomain: usage.blockedDomain ?? undefined };
   }
 
-  #nearestRuleStatus() {
+  #nearestRule(column: typeof BlockedEmailDomains.status | typeof BlockedEmailDomains.reason) {
     return sql`(
-      SELECT ${BlockedEmailDomains.status} FROM ${BlockedEmailDomains}
+      SELECT ${column} FROM ${BlockedEmailDomains}
       WHERE ${this.table.domain} = ${BlockedEmailDomains.domain} OR ${this.table.domain} LIKE '%.' || ${BlockedEmailDomains.domain}
       ORDER BY length(${BlockedEmailDomains.domain}) DESC
       LIMIT 1

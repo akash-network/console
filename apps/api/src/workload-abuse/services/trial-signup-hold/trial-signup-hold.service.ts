@@ -165,8 +165,7 @@ export class TrialSignupHoldService {
     const shared = await this.#findSharedMailProvider(user);
     if (!shared) return false;
 
-    const { signal, domain, mailProvider, blockedDomain, profiledDomains, blockedDomains } = shared;
-    const context = { userId: user.id, domain, mailProvider, blockedDomain, profiledDomains, blockedDomains };
+    const context = { userId: user.id, ...shared };
 
     if (mode === "report") {
       this.logger.info({ event: "TRIAL_SIGNUP_SHARED_MAIL_PROVIDER_HOLD_DRY_RUN", ...context });
@@ -175,15 +174,15 @@ export class TrialSignupHoldService {
 
     this.logger.warn({ event: "TRIAL_SIGNUP_HELD_FOR_SHARED_MAIL_PROVIDER", ...context });
     await this.#reportHeldIfLinked(user);
-    await this.#requestDomainBlock(user.id, { domain, signals: [{ signal, blockedDomain, mailProvider }] });
 
     return true;
   }
 
-  /** Fails open, for the same reason as the email domain signals. */
+  /** Fails open, for the same reason as the email domain signals; holds without blocking, so one poisoned provider cannot block its customers' domains in a cascade. */
   async #findSharedMailProvider(user: HeldUser): Promise<SharedMailProvider | null> {
     try {
       return await this.emailDomainReputationService.findSharedMailProvider(user, {
+        minBlockedDomains: this.config.get("WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS"),
         minBlockedShare: this.config.get("WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE")
       });
     } catch (error) {

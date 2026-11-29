@@ -8,6 +8,7 @@ import { isForwardingOnly } from "@src/workload-abuse/lib/mail-forwarding/mail-f
 import { findThirdPartyMailProviders } from "@src/workload-abuse/lib/mail-provider/mail-provider";
 import { BlockedEmailDomainRepository } from "@src/workload-abuse/repositories/blocked-email-domain/blocked-email-domain.repository";
 import { EmailDomainMailHostRepository } from "@src/workload-abuse/repositories/email-domain-mail-host/email-domain-mail-host.repository";
+import { HELD_SIGNUP_BLOCK_REASON } from "@src/workload-abuse/services/email-domain-block/email-domain-block.service";
 import { EmailDomainMailProfileService } from "@src/workload-abuse/services/email-domain-mail-profile/email-domain-mail-profile.service";
 import { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
 
@@ -15,14 +16,11 @@ export type EmailDomainSignal =
   | { signal: "mail_server_shared_with_blocked_domain"; blockedDomain: string }
   | { signal: "device_shared_with_blocked_domain"; linkedUserId: string; blockedDomain: string }
   | { signal: "signup_burst"; burstDomain: string; signups: number }
-  | { signal: "forwarding_only_without_website" }
-  | { signal: "mail_provider_shared_with_blocked_domain"; blockedDomain: string; mailProvider: string };
+  | { signal: "forwarding_only_without_website" };
 
-export type SharedMailProvider = Extract<EmailDomainSignal, { signal: "mail_provider_shared_with_blocked_domain" }> & {
-  domain: string;
-  profiledDomains: number;
-  blockedDomains: number;
-};
+export type SharedMailProvider = { domain: string; mailProvider: string; blockedDomain: string; profiledDomains: number; blockedDomains: number };
+
+type SharedMailProviderLimits = { minBlockedDomains: number; minBlockedShare: number };
 
 type AssessedUser = Pick<UserOutput, "id" | "email" | "lastFingerprint">;
 
@@ -60,8 +58,8 @@ export class EmailDomainReputationService {
     return await this.#findBurst(domain, user.id, limits);
   }
 
-  /** Kept apart from the other signals so a provider-wide link can be rolled out on its own switch; a provider counts only when blocked domains make up enough of it. */
-  async findSharedMailProvider(user: AssessedUser, { minBlockedShare }: { minBlockedShare: number }): Promise<SharedMailProvider | null> {
+  /** Blocks the held-sign-up path placed are left out of the count, since a provider link that counted its own consequences could spread across a provider's honest customers. */
+  async findSharedMailProvider(user: AssessedUser, { minBlockedDomains, minBlockedShare }: SharedMailProviderLimits): Promise<SharedMailProvider | null> {
     const domain = extractEmailDomain(user.email);
     if (!domain || !(await this.#isAssessed(domain))) return null;
 
@@ -69,11 +67,14 @@ export class EmailDomainReputationService {
     if (!profile) return null;
 
     for (const mailProvider of findThirdPartyMailProviders(domain, profile.mxHosts)) {
-      const usage = await this.emailDomainMailHostRepository.measureMailProviderUsage(mailProvider, domain);
+      const usage = await this.emailDomainMailHostRepository.measureMailProviderUsage(mailProvider, {
+        excludeDomain: domain,
+        ignoredBlockReason: HELD_SIGNUP_BLOCK_REASON
+      });
+      const isMostlyBlocked = usage.blockedDomains >= minBlockedDomains && usage.blockedDomains >= usage.profiledDomains * minBlockedShare;
 
-      if (usage.blockedDomain && usage.blockedDomains >= usage.profiledDomains * minBlockedShare) {
+      if (usage.blockedDomain && isMostlyBlocked) {
         return {
-          signal: "mail_provider_shared_with_blocked_domain",
           domain,
           mailProvider,
           blockedDomain: usage.blockedDomain,
