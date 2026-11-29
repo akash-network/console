@@ -6,7 +6,10 @@ import { type BehaviouralAgreement, findBehaviouralAgreement } from "@src/worklo
 import { withoutFileContents } from "@src/workload-abuse/lib/evidence-scanner/evidence-scanner";
 import { findUnreadableGpuServiceStreak, type UnreadableGpuServiceStreak } from "@src/workload-abuse/lib/unreadable-gpu-service/unreadable-gpu-service";
 import { truncateToUtf8Bytes } from "@src/workload-abuse/lib/utf8-text/utf8-text";
-import { WorkloadAbuseDetectionRepository } from "@src/workload-abuse/repositories/workload-abuse-detection/workload-abuse-detection.repository";
+import {
+  type WorkloadAbuseDetectionOutput,
+  WorkloadAbuseDetectionRepository
+} from "@src/workload-abuse/repositories/workload-abuse-detection/workload-abuse-detection.repository";
 import { WorkloadProbeEvidenceRepository } from "@src/workload-abuse/repositories/workload-probe-evidence/workload-probe-evidence.repository";
 import { EnforceTrialAbuse, enforceTrialAbuseKeyFor } from "@src/workload-abuse/services/enforce-trial-abuse/enforce-trial-abuse.handler";
 import { ProbeEvidenceService } from "@src/workload-abuse/services/probe-evidence/probe-evidence.service";
@@ -86,7 +89,7 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
       return;
     }
 
-    const existingDetection = await this.detectionRepository.findOneBy({ walletId, dseq, verdict: "hard" });
+    const existingDetection = await this.#findConfirmedDetection(walletId, dseq);
 
     if (existingDetection) {
       this.logger.info({
@@ -214,13 +217,6 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
 
     if (!agreement.agreed) return false;
 
-    const existing = await this.detectionRepository.findOneBy({ walletId: wallet.id, dseq, verdict: "behavioural" });
-
-    if (existing) {
-      await this.#enforce(wallet, existing.id, context);
-      return true;
-    }
-
     const detection = await this.detectionRepository.create({
       userId: wallet.userId,
       walletId: wallet.id,
@@ -264,8 +260,7 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
       return false;
     }
 
-    const existing = await this.detectionRepository.findOneBy({ walletId: wallet.id, dseq, verdict: "behavioural" });
-    const detectionId = existing?.id ?? (await this.#recordUnreadableGpuServiceDetection(wallet, dseq, report, streak));
+    const detectionId = await this.#recordUnreadableGpuServiceDetection(wallet, dseq, report, streak);
 
     this.logger.warn({ event: "TRIAL_WORKLOAD_UNREADABLE_GPU_SERVICE_CONFIRMED", ...streakContext, detectionId });
     await this.#enforce(wallet, detectionId, context);
@@ -287,6 +282,14 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
     this.instrumentation.recordDetection("behavioural");
 
     return detection.id;
+  }
+
+  /** A confirmed detection whose wipe failed to enqueue is otherwise stranded, since the next probe may no longer see what confirmed it and the reconcile sweep skips the deployment. */
+  async #findConfirmedDetection(walletId: number, dseq: string): Promise<WorkloadAbuseDetectionOutput | undefined> {
+    return (
+      (await this.detectionRepository.findOneBy({ walletId, dseq, verdict: "hard" })) ??
+      (await this.detectionRepository.findOneBy({ walletId, dseq, verdict: "behavioural" }))
+    );
   }
 
   /** Reading back less far than the window agreement has to span would put agreement out of reach whatever the workload does. */

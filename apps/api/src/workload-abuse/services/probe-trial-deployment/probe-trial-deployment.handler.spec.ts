@@ -288,25 +288,6 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     });
   });
 
-  it("queues the wipe against the detection a confirmed shape already has instead of recording a second one", async () => {
-    const { handler, wallet, detectionRepository, jobQueueService, probeJobService } = setup({
-      report: createReport({ verdict: "clean" }),
-      behaviouralEnforcement: true,
-      enforcementMode: "enforce",
-      existingBehaviouralDetection: true,
-      deploymentEvidence: createShapeHistory([10, 130, 250])
-    });
-
-    await handler.handle(PAYLOAD);
-
-    expect(detectionRepository.findOneBy).toHaveBeenCalledWith({ walletId: wallet.id, dseq: PAYLOAD.dseq, verdict: "behavioural" });
-    expect(detectionRepository.create).not.toHaveBeenCalled();
-    expect(probeJobService.scheduleNext).not.toHaveBeenCalled();
-    expect(jobQueueService.enqueue).toHaveBeenCalledWith(new EnforceTrialAbuse({ walletId: wallet.id, detectionId: "detection-2" }), {
-      singletonKey: `enforceTrialAbuse.${wallet.id}`
-    });
-  });
-
   it("names every provider the shape was seen on and stops probing once it is recorded", async () => {
     const { handler, detectionRepository, probeJobService } = setup({
       report: createReport({
@@ -445,6 +426,37 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     });
   });
 
+  it("re-queues the wipe for a behavioural detection whose wipe never queued, whatever the next probe would see", async () => {
+    const { handler, wallet, probeService, probeJobService, detectionRepository, jobQueueService, logger } = setup({
+      existingBehaviouralDetection: true,
+      enforcementMode: "enforce",
+      unreadableGpuServiceMode: "enforce",
+      report: createReport({})
+    });
+
+    await handler.handle(PAYLOAD);
+
+    expect(probeService.probe).not.toHaveBeenCalled();
+    expect(detectionRepository.create).not.toHaveBeenCalled();
+    expect(probeJobService.scheduleNext).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "TRIAL_WORKLOAD_PROBE_FINISHED", reason: "ALREADY_DETECTED", detectionId: "detection-2" })
+    );
+    expect(jobQueueService.enqueue).toHaveBeenCalledWith(new EnforceTrialAbuse({ walletId: wallet.id, detectionId: "detection-2" }), {
+      singletonKey: `enforceTrialAbuse.${wallet.id}`
+    });
+  });
+
+  it("resumes the hard detection when the deployment carries both kinds", async () => {
+    const { handler, wallet, jobQueueService } = setup({ existingDetection: true, existingBehaviouralDetection: true, enforcementMode: "enforce" });
+
+    await handler.handle(PAYLOAD);
+
+    expect(jobQueueService.enqueue).toHaveBeenCalledWith(new EnforceTrialAbuse({ walletId: wallet.id, detectionId: "detection-0" }), {
+      singletonKey: `enforceTrialAbuse.${wallet.id}`
+    });
+  });
+
   describe("a gpu service the probe cannot open", () => {
     it("only logs the would-be detection in report mode and keeps probing", async () => {
       const { handler, wallet, detectionRepository, jobQueueService, probeJobService, logger } = setup({
@@ -508,24 +520,6 @@ describe(ProbeTrialDeploymentHandler.name, () => {
         singletonKey: `enforceTrialAbuse.${wallet.id}`
       });
       expect(probeJobService.scheduleNext).not.toHaveBeenCalled();
-    });
-
-    it("queues the wipe against the detection the deployment already has instead of recording a second one", async () => {
-      const { handler, wallet, detectionRepository, jobQueueService } = setup({
-        report: createReport({ unreadableGpuServices: ["llmt"] }),
-        enforcementMode: "enforce",
-        unreadableGpuServiceMode: "enforce",
-        existingBehaviouralDetection: true,
-        deploymentEvidence: createUnreadableHistory([5, 20])
-      });
-
-      await handler.handle(PAYLOAD);
-
-      expect(detectionRepository.findOneBy).toHaveBeenCalledWith({ walletId: wallet.id, dseq: PAYLOAD.dseq, verdict: "behavioural" });
-      expect(detectionRepository.create).not.toHaveBeenCalled();
-      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new EnforceTrialAbuse({ walletId: wallet.id, detectionId: "detection-2" }), {
-        singletonKey: `enforceTrialAbuse.${wallet.id}`
-      });
     });
 
     it("names every provider the deployment was probed on in the detection", async () => {

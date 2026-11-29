@@ -224,9 +224,24 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     expect((await findNextProbe())?.data).toMatchObject({ attempt: 2 });
   });
 
-  it("records nothing more for a deployment already judged abusive", async () => {
-    const { probeDeployment, findDetections, probe, seedExistingDetection } = await setup({ verdict: "hard" });
-    await seedExistingDetection();
+  it("keeps probing a gpu service whose only earlier unreadable row came from a retry minutes before", async () => {
+    const { probeDeployment, findDetections, findNextProbe, seedUnreadableHistory } = await setup({
+      verdict: "clean",
+      unreadableGpuServiceMode: "enforce",
+      unreadableGpuServices: ["llmt"],
+      shellEvidence: [{ service: "llmt", provider: "akash1provider", status: "shell_unavailable", evidence: "" }]
+    });
+    await seedUnreadableHistory([1]);
+
+    await probeDeployment();
+
+    expect(await findDetections()).toHaveLength(0);
+    expect((await findNextProbe())?.data).toMatchObject({ attempt: 2 });
+  });
+
+  it.each(["hard", "behavioural"] as const)("records nothing more for a deployment already confirmed with a %s detection", async verdict => {
+    const { probeDeployment, findDetections, probe, seedExistingDetection } = await setup({ verdict: "clean" });
+    await seedExistingDetection(verdict);
 
     await probeDeployment();
 
@@ -306,13 +321,13 @@ describe(ProbeTrialDeploymentHandler.name, () => {
             createdAt: new Date(Date.now() - minutes * 60_000)
           }))
         ),
-      seedExistingDetection: () =>
+      seedExistingDetection: (verdict: "hard" | "behavioural") =>
         detectionRepository.create({
           userId: user.id,
           walletId: wallet.id,
           dseq,
           provider: address,
-          verdict: "hard",
+          verdict,
           probeStatus: "probed",
           signals: [],
           evidenceExcerpt: "denied"

@@ -1,5 +1,8 @@
 export const UNREADABLE_SHELL_STATUS = "shell_unavailable";
 
+/** Above the gap between pg-boss retries of one attempt and below the 15 minutes between the first two scheduled probes. */
+const MIN_MS_BETWEEN_PROBES = 10 * 60_000;
+
 export type UnreadableGpuServiceRow = {
   service: string;
   provider: string;
@@ -32,11 +35,26 @@ function groupByServiceAndProvider(rows: UnreadableGpuServiceRow[]): Map<string,
   return grouped;
 }
 
-/** A service placed in two groups on one provider gets a row per lease, and a probe writes all its rows in one insert, so rows sharing a timestamp count as one probe. */
+/** A service placed in two groups on one provider gets a row per lease, and a probe writes all its rows in one insert, so rows sharing a timestamp are one probe that any readable row makes readable. */
 function measureStreak(rows: UnreadableGpuServiceRow[]): UnreadableGpuServiceStreak {
-  const newestFirst = [...rows].sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
-  const firstReadable = newestFirst.findIndex(row => row.shellStatus !== UNREADABLE_SHELL_STATUS);
-  const streak = firstReadable === -1 ? newestFirst : newestFirst.slice(0, firstReadable);
+  const readableProbes = new Set(rows.filter(row => row.shellStatus !== UNREADABLE_SHELL_STATUS).map(row => row.createdAt.getTime()));
+  const probesNewestFirst = [...new Set(rows.map(row => row.createdAt.getTime()))].sort((left, right) => right - left);
+  const firstReadable = probesNewestFirst.findIndex(probe => readableProbes.has(probe));
+  const streak = firstReadable === -1 ? probesNewestFirst : probesNewestFirst.slice(0, firstReadable);
 
-  return { service: newestFirst[0].service, provider: newestFirst[0].provider, probes: new Set(streak.map(row => row.createdAt.getTime())).size };
+  return { service: rows[0].service, provider: rows[0].provider, probes: countSpacedProbes(streak) };
+}
+
+/** pg-boss reruns a failed attempt within minutes, and the rows of those reruns must not pass for later probes. */
+function countSpacedProbes(probesNewestFirst: number[]): number {
+  let counted = 0;
+  let lastCounted = Infinity;
+
+  for (const probe of probesNewestFirst) {
+    if (lastCounted - probe < MIN_MS_BETWEEN_PROBES) continue;
+    counted++;
+    lastCounted = probe;
+  }
+
+  return counted;
 }

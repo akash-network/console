@@ -58,6 +58,42 @@ describe(findUnreadableGpuServiceStreak.name, () => {
     expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 1)).toEqual({ service: "llmt", provider: "akash1provider", probes: 1 });
   });
 
+  it.each([
+    ["unreadable row first", ["shell_unavailable", "completed"]],
+    ["readable row first", ["completed", "shell_unavailable"]]
+  ])("breaks the streak at a probe that read the service on any of its leases, %s", (_order, statuses) => {
+    const rows = setup([
+      { minute: 5, status: "shell_unavailable" },
+      { minute: 20, status: statuses[0] },
+      { minute: 20, status: statuses[1] },
+      { minute: 60, status: "shell_unavailable" }
+    ]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toBeNull();
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 1)).toEqual({ service: "llmt", provider: "akash1provider", probes: 1 });
+  });
+
+  it("counts the reruns of one attempt that pg-boss retried within minutes as a single probe", () => {
+    const rows = setup([
+      { minute: 5, status: "shell_unavailable" },
+      { minute: 6, status: "shell_unavailable" },
+      { minute: 14, status: "shell_unavailable" }
+    ]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toBeNull();
+  });
+
+  it("counts probes ten minutes apart as separate probes", () => {
+    const rows = setup([
+      { minute: 5, status: "shell_unavailable" },
+      { minute: 6, status: "shell_unavailable" },
+      { minute: 15, status: "shell_unavailable" }
+    ]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 3)).toBeNull();
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toEqual({ service: "llmt", provider: "akash1provider", probes: 2 });
+  });
+
   it("counts each provider of a service separately and keeps the longest streak", () => {
     const rows = setup([
       { minute: 20, status: "shell_unavailable" },
