@@ -528,6 +528,19 @@ describe(ProbeTrialDeploymentHandler.name, () => {
       });
     });
 
+    it("names every provider the deployment was probed on in the detection", async () => {
+      const report = createReport({ unreadableGpuServices: ["llmt"] });
+      const { handler, detectionRepository } = setup({
+        report: { ...report, leases: [report.leases[0], { ...report.leases[0], provider: "akash1second" }] },
+        unreadableGpuServiceMode: "enforce",
+        deploymentEvidence: createUnreadableHistory([5, 20])
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(detectionRepository.create).toHaveBeenCalledWith(expect.objectContaining({ provider: "akash1provider,akash1second" }));
+    });
+
     it("only records the detection while enforcement is in detect mode", async () => {
       const { handler, detectionRepository, jobQueueService, probeJobService, logger } = setup({
         report: createReport({ unreadableGpuServices: ["llmt"] }),

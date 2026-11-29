@@ -296,6 +296,39 @@ describe(TrialWorkloadProbeService.name, () => {
     expect(report.unreadableGpuServices).toEqual([]);
   });
 
+  it("probes a deployment whose setting is gone without reading any sdl", async () => {
+    const { service, wallet, deploymentSettingRepository, sdlService } = setup({ leases: [createRpcLease()], services: { llmt: 1 } });
+    deploymentSettingRepository.findOneOfWallet.mockResolvedValue(undefined);
+
+    const report = await service.probe({ wallet, dseq: DSEQ });
+
+    expect(sdlService.parse).not.toHaveBeenCalled();
+    expect(report.probeStatus).toBe("probed");
+    expect(report.signals).toEqual([]);
+  });
+
+  it("keeps an empty shell session out of the excerpt", async () => {
+    const { service, wallet } = setup({ leases: [createRpcLease()], services: { web: 1 }, shell: { status: "shell_unavailable", output: "" } });
+
+    const report = await service.probe({ wallet, dseq: DSEQ });
+
+    expect(report.excerpt).toBe("");
+  });
+
+  it("scans the log tail line by line", async () => {
+    const { service, wallet } = setup({
+      leases: [createRpcLease()],
+      services: { web: 1 },
+      logs: ["[web]: starting", "[web]: connecting to stratum+tcp://pool.example:4444"]
+    });
+
+    const report = await service.probe({ wallet, dseq: DSEQ });
+
+    expect(report.signals).toEqual([
+      { bucket: "hard", category: "stratum-url", source: "logs", service: undefined, snippet: "[web]: connecting to stratum+tcp://pool.example:4444" }
+    ]);
+  });
+
   function createGpuSdl(gpuServices: string[]): SDLInput {
     return mock<SDLInput>({
       deployment: Object.fromEntries(gpuServices.map(name => [name, { dcloud: { profile: "gpu", count: 1 } }])),

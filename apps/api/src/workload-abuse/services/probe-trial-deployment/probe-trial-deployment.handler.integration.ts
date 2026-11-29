@@ -195,6 +195,21 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     expect(await findNextProbe()).toBeUndefined();
   });
 
+  it("counts the rows of a gpu service placed in two groups on one provider as one probe", async () => {
+    const unreadableRow = { service: "llmt", provider: "akash1provider", status: "shell_unavailable" as const, evidence: "" };
+    const { probeDeployment, findDetections, findEvidence } = await setup({
+      verdict: "clean",
+      unreadableGpuServiceMode: "enforce",
+      unreadableGpuServices: ["llmt"],
+      shellEvidence: [unreadableRow, unreadableRow]
+    });
+
+    await probeDeployment();
+
+    expect(await findEvidence()).toHaveLength(2);
+    expect(await findDetections()).toHaveLength(0);
+  });
+
   it("keeps probing a gpu service the shell could not open only once", async () => {
     const { probeDeployment, findDetections, findNextProbe } = await setup({
       verdict: "clean",

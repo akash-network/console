@@ -120,11 +120,9 @@ export class TrialWorkloadProbeService {
   }
 
   #findGpuServices(sdl: string | null | undefined): string[] {
-    if (!sdl) return [];
+    const parsed = sdl ? this.sdlService.parse(sdl) : undefined;
 
-    const parsed = this.sdlService.parse(sdl);
-
-    return parsed.ok ? findGpuServicesInAnyPlacement(parsed.value) : [];
+    return findGpuServicesInAnyPlacement(parsed?.ok ? parsed.value : undefined);
   }
 
   async #findLiveLeases(owner: string, dseq: string): Promise<RpcLease[]> {

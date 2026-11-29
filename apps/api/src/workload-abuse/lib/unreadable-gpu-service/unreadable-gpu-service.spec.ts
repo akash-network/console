@@ -48,16 +48,36 @@ describe(findUnreadableGpuServiceStreak.name, () => {
     expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toBeNull();
   });
 
+  it("counts the rows one probe wrote together as a single probe", () => {
+    const rows = setup([
+      { minute: 20, status: "shell_unavailable" },
+      { minute: 20, status: "shell_unavailable" }
+    ]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toBeNull();
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 1)).toEqual({ service: "llmt", provider: "akash1provider", probes: 1 });
+  });
+
   it("counts each provider of a service separately and keeps the longest streak", () => {
     const rows = setup([
-      { minute: 5, status: "shell_unavailable", provider: "akash1old" },
       { minute: 20, status: "shell_unavailable" },
       { minute: 60, status: "shell_unavailable" },
+      { minute: 5, status: "shell_unavailable", provider: "akash1old" },
       { minute: 61, status: "shell_unavailable", provider: "akash1old" },
-      { minute: 62, status: "completed", provider: "akash1old" }
+      { minute: 62, status: "completed", provider: "akash1old" },
+      { minute: 63, status: "shell_unavailable", provider: "akash1other" }
     ]);
 
     expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toEqual({ service: "llmt", provider: "akash1provider", probes: 2 });
+  });
+
+  it("keeps the first of two equally long streaks", () => {
+    const rows = setup([
+      { minute: 5, status: "shell_unavailable", provider: "akash1first" },
+      { minute: 6, status: "shell_unavailable", provider: "akash1second" }
+    ]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 1)).toEqual({ service: "llmt", provider: "akash1first", probes: 1 });
   });
 
   it("confirms nothing without rows", () => {

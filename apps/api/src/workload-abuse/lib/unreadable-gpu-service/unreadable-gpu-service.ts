@@ -32,9 +32,11 @@ function groupByServiceAndProvider(rows: UnreadableGpuServiceRow[]): Map<string,
   return grouped;
 }
 
+/** A service placed in two groups on one provider gets a row per lease, and a probe writes all its rows in one insert, so rows sharing a timestamp count as one probe. */
 function measureStreak(rows: UnreadableGpuServiceRow[]): UnreadableGpuServiceStreak {
   const newestFirst = [...rows].sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
   const firstReadable = newestFirst.findIndex(row => row.shellStatus !== UNREADABLE_SHELL_STATUS);
+  const streak = firstReadable === -1 ? newestFirst : newestFirst.slice(0, firstReadable);
 
-  return { service: newestFirst[0].service, provider: newestFirst[0].provider, probes: firstReadable === -1 ? newestFirst.length : firstReadable };
+  return { service: newestFirst[0].service, provider: newestFirst[0].provider, probes: new Set(streak.map(row => row.createdAt.getTime())).size };
 }
