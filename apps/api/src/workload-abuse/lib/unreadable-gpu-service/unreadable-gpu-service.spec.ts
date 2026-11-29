@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+
+import { findUnreadableGpuServiceStreak, type UnreadableGpuServiceRow } from "./unreadable-gpu-service";
+
+describe(findUnreadableGpuServiceStreak.name, () => {
+  it("confirms a service the shell could not open on the minimum number of probes in a row", () => {
+    const rows = setup([
+      { minute: 5, status: "shell_unavailable" },
+      { minute: 20, status: "shell_unavailable" }
+    ]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toEqual({ service: "llmt", provider: "akash1provider", probes: 2 });
+  });
+
+  it("does not confirm a streak shorter than the minimum", () => {
+    const rows = setup([{ minute: 5, status: "shell_unavailable" }]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toBeNull();
+  });
+
+  it("counts only the probes since the shell last read the service", () => {
+    const rows = setup([
+      { minute: 5, status: "shell_unavailable" },
+      { minute: 20, status: "completed" },
+      { minute: 60, status: "shell_unavailable" }
+    ]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toBeNull();
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 1)).toEqual({ service: "llmt", provider: "akash1provider", probes: 1 });
+  });
+
+  it("reads the rows newest first whatever order they arrive in", () => {
+    const rows = setup([
+      { minute: 60, status: "shell_unavailable" },
+      { minute: 5, status: "completed" },
+      { minute: 20, status: "shell_unavailable" }
+    ]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toEqual({ service: "llmt", provider: "akash1provider", probes: 2 });
+  });
+
+  it("ignores rows of services that are not unreadable now", () => {
+    const rows = setup([
+      { minute: 5, status: "shell_unavailable", service: "chat" },
+      { minute: 20, status: "shell_unavailable", service: "chat" }
+    ]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toBeNull();
+  });
+
+  it("counts each provider of a service separately and keeps the longest streak", () => {
+    const rows = setup([
+      { minute: 5, status: "shell_unavailable", provider: "akash1old" },
+      { minute: 20, status: "shell_unavailable" },
+      { minute: 60, status: "shell_unavailable" },
+      { minute: 61, status: "shell_unavailable", provider: "akash1old" },
+      { minute: 62, status: "completed", provider: "akash1old" }
+    ]);
+
+    expect(findUnreadableGpuServiceStreak(rows, ["llmt"], 2)).toEqual({ service: "llmt", provider: "akash1provider", probes: 2 });
+  });
+
+  it("confirms nothing without rows", () => {
+    expect(findUnreadableGpuServiceStreak([], ["llmt"], 1)).toBeNull();
+  });
+
+  function setup(rows: Array<{ minute: number; status: string; service?: string; provider?: string }>): UnreadableGpuServiceRow[] {
+    const start = new Date("2026-11-29T02:38:00Z").getTime();
+
+    return rows.map(row => ({
+      service: row.service ?? "llmt",
+      provider: row.provider ?? "akash1provider",
+      createdAt: new Date(start + row.minute * 60_000),
+      shellStatus: row.status
+    }));
+  }
+});

@@ -386,6 +386,33 @@ describe("workload abuse env config", () => {
     expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
   });
 
+  it("reports a gpu service unreadable on two probes in a row unless told otherwise", () => {
+    const blank = setup({ WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: " ", WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES: "" });
+
+    expect([
+      setup().WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE,
+      setup().WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES,
+      blank.WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE,
+      blank.WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES
+    ]).toEqual(["report", 2, "report", 2]);
+  });
+
+  it.each(["off", "report", "enforce"])("reads the unreadable gpu service mode %s", mode => {
+    expect(setup({ WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: mode }).WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE).toBe(mode);
+  });
+
+  it("reads the minimum number of unreadable probes", () => {
+    expect(setup({ WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES: "4" }).WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES).toBe(4);
+  });
+
+  it.each([
+    ["WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE", "on"],
+    ["WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES", "1"],
+    ["WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES", "2.5"]
+  ])("rejects %s set to %s", (name, value) => {
+    expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
+  });
+
   it("requires an account hash secret of at least 32 characters", () => {
     const secret = "s".repeat(32);
 

@@ -1,3 +1,4 @@
+import type { SDLInput } from "@akashnetwork/chain-sdk";
 import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
 import type { LeaseHttpService, RpcLease } from "@akashnetwork/http-sdk";
 import { describe, expect, it, vi } from "vitest";
@@ -5,6 +6,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core";
 import type { DeploymentSettingRepository, DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
+import type { SdlService } from "@src/deployment/services/sdl/sdl.service";
 import type { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
 import type { ProviderService } from "@src/provider/services/provider/provider.service";
 import type { CompiledSignature } from "@src/workload-abuse/config/env.config";
@@ -31,7 +33,15 @@ describe(TrialWorkloadProbeService.name, () => {
 
     const report = await service.probe({ wallet, dseq: DSEQ });
 
-    expect(report).toEqual({ verdict: "clean", signals: [], excerpt: "", probeStatus: "no_live_lease", leases: [], shellEvidence: [] });
+    expect(report).toEqual({
+      verdict: "clean",
+      signals: [],
+      excerpt: "",
+      probeStatus: "no_live_lease",
+      leases: [],
+      shellEvidence: [],
+      unreadableGpuServices: []
+    });
     expect(providerService.toProviderAuth).not.toHaveBeenCalled();
   });
 
@@ -203,6 +213,96 @@ describe(TrialWorkloadProbeService.name, () => {
     expect(report.shellEvidence).toEqual([{ service: "web", provider: PROVIDER, status: "completed", evidence }]);
   });
 
+  it("reports a gpu service the shell cannot open and keeps a row for it", async () => {
+    const { service, wallet, shellProbeService, sdlService } = setup({
+      leases: [createRpcLease()],
+      services: { chat: 1, llmt: 1 },
+      sdl: "raw sdl",
+      gpuServices: ["llmt"]
+    });
+    shellProbeService.run.mockImplementation(async ({ service: name }) =>
+      name === "llmt" ? { status: "shell_unavailable", output: "", evidence: "" } : { status: "completed", output: "--loadavg\n6.50", evidence: "" }
+    );
+
+    const report = await service.probe({ wallet, dseq: DSEQ });
+
+    expect(sdlService.parse).toHaveBeenCalledWith("raw sdl");
+    expect(report.unreadableGpuServices).toEqual(["llmt"]);
+    expect(report.shellEvidence).toEqual([
+      { service: "chat", provider: PROVIDER, status: "completed", evidence: "" },
+      { service: "llmt", provider: PROVIDER, status: "shell_unavailable", evidence: "" }
+    ]);
+  });
+
+  it("reports a gpu service once however many of its leases the shell cannot open", async () => {
+    const { service, wallet } = setup({
+      leases: [createRpcLease({ gseq: 1 }), createRpcLease({ gseq: 2 })],
+      services: { llmt: 1 },
+      sdl: "raw sdl",
+      gpuServices: ["llmt"],
+      shell: { status: "shell_unavailable", output: "" }
+    });
+
+    const report = await service.probe({ wallet, dseq: DSEQ });
+
+    expect(report.unreadableGpuServices).toEqual(["llmt"]);
+    expect(report.shellEvidence).toHaveLength(2);
+  });
+
+  it("does not report a gpu service whose shell opens", async () => {
+    const { service, wallet } = setup({ leases: [createRpcLease()], services: { llmt: 1 }, sdl: "raw sdl", gpuServices: ["llmt"] });
+
+    const report = await service.probe({ wallet, dseq: DSEQ });
+
+    expect(report.unreadableGpuServices).toEqual([]);
+  });
+
+  it("does not report a service without a gpu that has no shell", async () => {
+    const { service, wallet } = setup({
+      leases: [createRpcLease()],
+      services: { web: 1 },
+      sdl: "raw sdl",
+      gpuServices: ["llmt"],
+      shell: { status: "shell_unavailable", output: "" }
+    });
+
+    const report = await service.probe({ wallet, dseq: DSEQ });
+
+    expect(report.unreadableGpuServices).toEqual([]);
+    expect(report.shellEvidence).toEqual([]);
+  });
+
+  it("reports no gpu service when the stored sdl does not parse", async () => {
+    const { service, wallet, sdlService } = setup({
+      leases: [createRpcLease()],
+      services: { llmt: 1 },
+      sdl: "raw sdl",
+      gpuServices: ["llmt"],
+      shell: { status: "shell_unavailable", output: "" }
+    });
+    sdlService.parse.mockReturnValue({ ok: false, value: [] });
+
+    const report = await service.probe({ wallet, dseq: DSEQ });
+
+    expect(report.unreadableGpuServices).toEqual([]);
+  });
+
+  it("does not parse an sdl the deployment has none of", async () => {
+    const { service, wallet, sdlService } = setup({ leases: [createRpcLease()], services: { llmt: 1 }, shell: { status: "shell_unavailable", output: "" } });
+
+    const report = await service.probe({ wallet, dseq: DSEQ });
+
+    expect(sdlService.parse).not.toHaveBeenCalled();
+    expect(report.unreadableGpuServices).toEqual([]);
+  });
+
+  function createGpuSdl(gpuServices: string[]): SDLInput {
+    return mock<SDLInput>({
+      deployment: Object.fromEntries(gpuServices.map(name => [name, { dcloud: { profile: "gpu", count: 1 } }])),
+      profiles: { compute: { gpu: { resources: { gpu: { units: 1 } } } } }
+    });
+  }
+
   function createRpcLease(overrides: Partial<RpcLease["lease"]["id"]> = {}): RpcLease {
     return mock<RpcLease>({
       lease: { id: { owner: "akash1owner", dseq: DSEQ, gseq: 1, oseq: 1, provider: PROVIDER, bseq: 1, ...overrides }, state: "active" }
@@ -214,6 +314,7 @@ describe(TrialWorkloadProbeService.name, () => {
     provider?: Provider | null;
     services?: Record<string, number>;
     sdl?: string | null;
+    gpuServices?: string[];
     shell?: { status: ShellProbeResult["status"]; output: string; evidence?: string };
     logs?: string[];
   }) {
@@ -236,6 +337,8 @@ describe(TrialWorkloadProbeService.name, () => {
     providerService.getLeaseStatus.mockResolvedValue(leaseStatus);
     const deploymentSettingRepository = mock<DeploymentSettingRepository>();
     deploymentSettingRepository.findOneOfWallet.mockResolvedValue(mock<DeploymentSettingsOutput>({ sdl: input.sdl ?? null }));
+    const sdlService = mock<SdlService>();
+    sdlService.parse.mockReturnValue({ ok: true, value: createGpuSdl(input.gpuServices ?? []) });
     const shellProbeService = mock<ProviderShellProbeService>();
     shellProbeService.run.mockResolvedValue({ evidence: "", ...(input.shell ?? { status: "completed", output: "--loadavg\n0.10" }) });
     const logTailService = mock<ProviderLogTailService>();
@@ -252,12 +355,24 @@ describe(TrialWorkloadProbeService.name, () => {
       providerRepository,
       providerService,
       deploymentSettingRepository,
+      sdlService,
       shellProbeService,
       logTailService,
       config,
       createLogger
     );
 
-    return { service, wallet, leaseHttpService, providerRepository, providerService, deploymentSettingRepository, shellProbeService, logTailService, logger };
+    return {
+      service,
+      wallet,
+      leaseHttpService,
+      providerRepository,
+      providerService,
+      deploymentSettingRepository,
+      sdlService,
+      shellProbeService,
+      logTailService,
+      logger
+    };
   }
 });

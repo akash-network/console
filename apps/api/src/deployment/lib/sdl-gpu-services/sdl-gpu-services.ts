@@ -18,6 +18,13 @@ export function findGpuServices(sdl: SDLInput | null | undefined, placement: str
   return services;
 }
 
+/** For a caller that cannot tell which placement a lease was bid on, so a service asking for a gpu in any of them counts. */
+export function findGpuServicesInAnyPlacement(sdl: SDLInput | null | undefined): string[] {
+  const placements = new Set(Object.values(sdl?.deployment ?? {}).flatMap(servicePlacements => Object.keys(servicePlacements ?? {})));
+
+  return [...new Set([...placements].flatMap(placement => findGpuServices(sdl, placement)))];
+}
+
 function toUnits(units: unknown): number {
   const value = Number(units);
   return Number.isFinite(value) ? value : 0;

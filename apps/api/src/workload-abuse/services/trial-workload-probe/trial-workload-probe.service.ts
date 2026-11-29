@@ -3,7 +3,9 @@ import { inject, singleton } from "tsyringe";
 
 import type { WalletInitialized } from "@src/billing/repositories";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
+import { findGpuServicesInAnyPlacement } from "@src/deployment/lib/sdl-gpu-services/sdl-gpu-services";
 import { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
+import { SdlService } from "@src/deployment/services/sdl/sdl.service";
 import { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
 import type { ProviderAuth } from "@src/provider/services/provider/provider-proxy.service";
@@ -38,9 +40,12 @@ export type ProbeReport = {
   probeStatus: ProbeStatus;
   leases: ProbedLease[];
   shellEvidence: ShellEvidence[];
+  unreadableGpuServices: string[];
 };
 
 export type ShellEvidence = { service: string; provider: string; status: ShellProbeStatus; evidence: string };
+
+type ProbeCollection = { sources: EvidenceSource[]; shellEvidence: ShellEvidence[]; unreadableGpuServices: Set<string> };
 
 const PROVIDER_SCOPES = ["status", "logs", "shell"] as const;
 /** The probed provider reports its own service list, so a hostile one must not be able to stretch a run past this many shell sessions. */
@@ -60,6 +65,7 @@ export class TrialWorkloadProbeService {
     private readonly providerRepository: ProviderRepository,
     private readonly providerService: ProviderService,
     private readonly deploymentSettingRepository: DeploymentSettingRepository,
+    private readonly sdlService: SdlService,
     private readonly shellProbeService: ProviderShellProbeService,
     private readonly logTailService: ProviderLogTailService,
     private readonly config: WorkloadAbuseConfigService,
@@ -72,13 +78,13 @@ export class TrialWorkloadProbeService {
     const leases = await this.#findLiveLeases(input.wallet.address, input.dseq);
 
     if (leases.length === 0) {
-      return { verdict: "clean", signals: [], excerpt: "", probeStatus: "no_live_lease", leases: [], shellEvidence: [] };
+      return { verdict: "clean", signals: [], excerpt: "", probeStatus: "no_live_lease", leases: [], shellEvidence: [], unreadableGpuServices: [] };
     }
 
-    const sources: EvidenceSource[] = [];
-    const shellEvidence: ShellEvidence[] = [];
+    const collection: ProbeCollection = { sources: [], shellEvidence: [], unreadableGpuServices: new Set() };
     const setting = await this.deploymentSettingRepository.findOneOfWallet(input.wallet, input.dseq);
-    if (setting?.sdl) sources.push({ kind: "sdl", text: setting.sdl });
+    if (setting?.sdl) collection.sources.push({ kind: "sdl", text: setting.sdl });
+    const gpuServices = this.#findGpuServices(setting?.sdl);
 
     const probedLeases: ProbedLease[] = [];
     const statuses: ProbeStatus[] = [];
@@ -95,21 +101,30 @@ export class TrialWorkloadProbeService {
     }
 
     for (const lease of leasesToProbe) {
-      const probed = await this.#probeLease(input.wallet, lease, sources, shellEvidence);
+      const probed = await this.#probeLease(input.wallet, lease, gpuServices, collection);
       statuses.push(probed.status);
       if (probed.lease) probedLeases.push(probed.lease);
     }
 
-    const signals = scanForSignals(sources, this.config.get("WORKLOAD_ABUSE_SIGNATURES"));
+    const signals = scanForSignals(collection.sources, this.config.get("WORKLOAD_ABUSE_SIGNATURES"));
 
     return {
       verdict: toVerdict(signals),
       signals,
-      excerpt: buildExcerpt(sources, signals),
+      excerpt: buildExcerpt(collection.sources, signals),
       probeStatus: statuses.includes("probed") ? "probed" : statuses[0] ?? "stream_failed",
       leases: probedLeases,
-      shellEvidence
+      shellEvidence: collection.shellEvidence,
+      unreadableGpuServices: [...collection.unreadableGpuServices]
     };
+  }
+
+  #findGpuServices(sdl: string | null | undefined): string[] {
+    if (!sdl) return [];
+
+    const parsed = this.sdlService.parse(sdl);
+
+    return parsed.ok ? findGpuServicesInAnyPlacement(parsed.value) : [];
   }
 
   async #findLiveLeases(owner: string, dseq: string): Promise<RpcLease[]> {
@@ -121,8 +136,8 @@ export class TrialWorkloadProbeService {
   async #probeLease(
     wallet: WalletInitialized,
     lease: RpcLease,
-    sources: EvidenceSource[],
-    shellEvidence: ShellEvidence[]
+    gpuServices: string[],
+    collection: ProbeCollection
   ): Promise<{ status: ProbeStatus; lease?: ProbedLease }> {
     const { provider: providerAddress, dseq, gseq, oseq } = lease.lease.id;
     const provider = await this.providerRepository.findActiveByAddress(providerAddress);
@@ -156,16 +171,18 @@ export class TrialWorkloadProbeService {
 
     for (const service of probedServices) {
       const shell = await this.shellProbeService.run({ ...target, service });
+      const isUnreadableGpuService = shell.status === "shell_unavailable" && gpuServices.includes(service);
       probedLease.shellStatuses.push(shell.status);
-      if (shell.output) sources.push({ kind: "shell", service, text: shell.output });
-      if (shell.output || shell.evidence) {
-        shellEvidence.push({ service, provider: providerAddress, status: shell.status, evidence: shell.evidence });
+      if (shell.output) collection.sources.push({ kind: "shell", service, text: shell.output });
+      if (isUnreadableGpuService) collection.unreadableGpuServices.add(service);
+      if (shell.output || shell.evidence || isUnreadableGpuService) {
+        collection.shellEvidence.push({ service, provider: providerAddress, status: shell.status, evidence: shell.evidence });
       }
     }
 
     const logs = await this.logTailService.collect({ ...target, services: probedServices });
     probedLease.logStatus = logs.status;
-    if (logs.lines.length > 0) sources.push({ kind: "logs", text: logs.lines.join("\n") });
+    if (logs.lines.length > 0) collection.sources.push({ kind: "logs", text: logs.lines.join("\n") });
 
     return { status: toLeaseProbeStatus(probedLease.shellStatuses), lease: probedLease };
   }
