@@ -39,6 +39,10 @@ export const Users = pgTable(
     getStartedDismissedAt: timestamp("get_started_dismissed_at", { withTimezone: true }),
     agentSetupCopiedAt: timestamp("agent_setup_copied_at", { withTimezone: true }),
     githubStarPromptedAt: timestamp("github_star_prompted_at", { withTimezone: true }),
+    whatsNewSeenReleaseIds: text("whats_new_seen_release_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     timezone: varchar("timezone", { length: 64 }),
     /** Set once the user picks a timezone in their profile, after which sign-in detection leaves it alone. */
     timezonePickedAt: timestamp("timezone_picked_at", { withTimezone: true }),

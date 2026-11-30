@@ -32736,6 +32736,70 @@ services:
         ],
       },
     },
+    "/v1/user/markWhatsNewReleasesSeen": {
+      "post": {
+        "operationId": "markWhatsNewReleasesSeen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader",
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader",
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "releaseIds": {
+                    "description": "What's New release ids to add to the ones the user has seen",
+                    "example": [
+                      "sidekick",
+                    ],
+                    "items": {
+                      "pattern": "^[a-z0-9-]{1,64}$",
+                      "type": "string",
+                    },
+                    "maxItems": 20,
+                    "minItems": 1,
+                    "type": "array",
+                  },
+                },
+                "required": [
+                  "releaseIds",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "204": {
+            "description": "Releases recorded as seen",
+          },
+          "400": {
+            "description": "Invalid input",
+          },
+          "401": {
+            "description": "Unauthorized",
+          },
+        },
+        "security": [
+          {
+            "BearerAuth": [],
+          },
+          {
+            "ApiKeyAuth": [],
+          },
+        ],
+        "summary": "Record the What's New releases the user has seen",
+        "tags": [
+          "Users",
+        ],
+      },
+    },
     "/v1/user/me": {
       "get": {
         "parameters": [
@@ -32841,6 +32905,13 @@ services:
                         "username": {
                           "type": "string",
                         },
+                        "whatsNewSeenReleaseIds": {
+                          "description": "Ids of the What's New releases the user has seen, on any browser",
+                          "items": {
+                            "type": "string",
+                          },
+                          "type": "array",
+                        },
                         "youtubeUsername": {
                           "nullable": true,
                           "type": "string",
@@ -32855,6 +32926,7 @@ services:
                         "subscribedToNewsletter",
                         "createdAt",
                         "accountStatus",
+                        "whatsNewSeenReleaseIds",
                         "accountStatusReason",
                       ],
                       "type": "object",

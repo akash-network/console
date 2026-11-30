@@ -146,6 +146,14 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    markWhatsNewReleasesSeen: {
+      path: "/v1/user/markWhatsNewReleasesSeen",
+      method: "post",
+      operationId: "markWhatsNewReleasesSeen",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
     createAccountDeletionRequest: {
       path: "/v1/user/me/initiate-deletion",
       method: "post",
