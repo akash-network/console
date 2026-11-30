@@ -33,8 +33,16 @@ export function nextReleaseToAnnounce<Id extends string>(
   );
 }
 
-export function markSeenThrough(releaseId: string, seenReleaseIds: string[], newestFirst: readonly string[] = WHATS_NEW_RELEASE_IDS): string[] {
+export function releasesNewlySeenThrough(
+  releaseId: string,
+  seenReleaseIds: readonly string[],
+  newestFirst: readonly string[] = WHATS_NEW_RELEASE_IDS
+): string[] {
   const retired = newestFirst.slice(newestFirst.indexOf(releaseId));
-  const newlySeen = retired.filter(id => !seenReleaseIds.includes(id));
+  return retired.filter(id => !seenReleaseIds.includes(id));
+}
+
+export function markSeenThrough(releaseId: string, seenReleaseIds: string[], newestFirst: readonly string[] = WHATS_NEW_RELEASE_IDS): string[] {
+  const newlySeen = releasesNewlySeenThrough(releaseId, seenReleaseIds, newestFirst);
   return newlySeen.length > 0 ? [...seenReleaseIds, ...newlySeen] : seenReleaseIds;
 }

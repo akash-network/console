@@ -10,6 +10,7 @@ import type { DEPENDENCIES } from "./WhatsNewAutoOpen";
 import { WhatsNewAutoOpen } from "./WhatsNewAutoOpen";
 
 import { act, render } from "@testing-library/react";
+import { buildUser } from "@tests/seeders/user";
 
 type OtherDialog = { role: string; state: string } | null;
 
@@ -26,6 +27,30 @@ describe(WhatsNewAutoOpen.name, () => {
 
   it("stays quiet once this browser has seen the release", () => {
     const { openWhatsNew } = setup({ seenReleases: [ORGANIZATIONS_RELEASE_ID] });
+
+    act(() => vi.advanceTimersByTime(5000));
+
+    expect(openWhatsNew).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet when the account saw the release on another browser", () => {
+    const { openWhatsNew } = setup({ seenOnAccount: [ORGANIZATIONS_RELEASE_ID] });
+
+    act(() => vi.advanceTimersByTime(5000));
+
+    expect(openWhatsNew).not.toHaveBeenCalled();
+  });
+
+  it("still announces when the account saw only other releases on another browser", () => {
+    const { openWhatsNew } = setup({ seenOnAccount: ["older-release"] });
+
+    act(() => vi.advanceTimersByTime(1100));
+
+    expect(openWhatsNew).toHaveBeenCalledExactlyOnceWith("first_visit", ORGANIZATIONS_RELEASE_ID);
+  });
+
+  it("waits while the user is still loading", () => {
+    const { openWhatsNew } = setup({ isUserLoading: true, news: null });
 
     act(() => vi.advanceTimersByTime(5000));
 
@@ -196,6 +221,8 @@ describe(WhatsNewAutoOpen.name, () => {
   function setup(
     input: {
       seenReleases?: string[];
+      seenOnAccount?: string[];
+      isUserLoading?: boolean;
       view?: WhatsNewView;
       pathname?: string | null;
       isProjectsHome?: boolean;
@@ -228,7 +255,12 @@ describe(WhatsNewAutoOpen.name, () => {
         mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ isLoading: state.isOrganizationLoading, isError: state.hasOrganizationFailedToLoad }),
       useIsOnboarded: () => state.isOnboarded,
       useWhatsNewAudience: () => ({ available: [ORGANIZATIONS_RELEASE_ID], news: state.news }),
-      useOpenWhatsNew: () => openWhatsNew
+      useOpenWhatsNew: () => openWhatsNew,
+      useUser: () =>
+        mock<ReturnType<typeof DEPENDENCIES.useUser>>({
+          user: input.isUserLoading ? undefined : buildUser({ whatsNewSeenReleaseIds: input.seenOnAccount }),
+          isLoading: !!input.isUserLoading
+        })
     });
     const renderWith = (state: PageState) => (
       <JotaiProvider store={store}>

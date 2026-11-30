@@ -6,13 +6,14 @@ import { usePathname } from "next/navigation";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useFlag } from "@src/hooks/useFlag";
 import { useIsOnboarded } from "@src/hooks/useIsOnboarded";
+import { useUser } from "@src/hooks/useUser";
 import { seenWhatsNewReleasesAtom, whatsNewViewAtom } from "@src/store/whatsNewStore";
 import { UrlService } from "@src/utils/urlUtils";
 import { nextReleaseToAnnounce } from "../releases";
 import { useOpenWhatsNew } from "../useOpenWhatsNew";
 import { useWhatsNewAudience } from "../useWhatsNewAudience";
 
-export const DEPENDENCIES = { usePathname, useFlag, useActiveOrganization, useIsOnboarded, useWhatsNewAudience, useOpenWhatsNew };
+export const DEPENDENCIES = { usePathname, useFlag, useActiveOrganization, useIsOnboarded, useWhatsNewAudience, useOpenWhatsNew, useUser };
 
 const ANNOUNCE_AFTER_MS = 1100;
 
@@ -25,7 +26,9 @@ export function WhatsNewAutoOpen({ dependencies: d = DEPENDENCIES }: { dependenc
   const { isLoading: isOrganizationLoading, isError: hasOrganizationFailedToLoad } = d.useActiveOrganization();
   const isOnboarded = d.useIsOnboarded();
   const { news } = d.useWhatsNewAudience();
-  const seenReleases = useAtomValue(seenWhatsNewReleasesAtom);
+  const seenInThisBrowser = useAtomValue(seenWhatsNewReleasesAtom);
+  const { user } = d.useUser();
+  const seenReleases = [...seenInThisBrowser, ...(user?.whatsNewSeenReleaseIds ?? [])];
   const view = useAtomValue(whatsNewViewAtom);
   const openWhatsNew = d.useOpenWhatsNew();
   const isOrganizationKnown = !isOrganizationLoading && !hasOrganizationFailedToLoad;

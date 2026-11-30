@@ -5,7 +5,7 @@ import type { WhatsNewReleaseId } from "@src/components/whats-new/releases";
 
 export type WhatsNewView = "announcement" | "tour";
 
-/** Kept per browser, so each release announces itself once without a round trip to the API. */
+/** The instant per-browser copy of what the account has seen, so retiring a release never waits on the API. */
 export const seenWhatsNewReleasesAtom = atomWithStorage<string[]>("console.whatsNew.seen", [], undefined, { getOnInit: true });
 
 export const whatsNewViewAtom = atom<WhatsNewView | null>(null);
