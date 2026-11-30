@@ -18,7 +18,7 @@ export const COLOR = {
   ring: "hsl(var(--ring))"
 };
 
-const MONO = "var(--font-geist-mono)";
+export const MONO = "var(--font-geist-mono)";
 
 const ICON_STYLE: CSSProperties = { display: "block", flexShrink: 0 };
 
@@ -49,7 +49,7 @@ function hueOf(name: string) {
   return (hash >>> 0) % 360;
 }
 
-function SceneLogo({ height, style }: { height: number; style?: CSSProperties }) {
+export function SceneLogo({ height, style }: { height: number; style?: CSSProperties }) {
   return (
     <span aria-hidden="true" style={style}>
       <AkashConsoleLogo size={{ width: Math.round((height * 1497) / 164), height }} />
@@ -57,7 +57,7 @@ function SceneLogo({ height, style }: { height: number; style?: CSSProperties })
   );
 }
 
-function ProfileAvatar({ size = 28 }: { size?: number }) {
+export function ProfileAvatar({ size = 28 }: { size?: number }) {
   return (
     <span
       style={{
@@ -140,7 +140,7 @@ function OrganizationBadge({ organization, size = 22 }: { organization: SceneOrg
   );
 }
 
-function SwitcherPill({ organization, highlight }: { organization: SceneOrganization; highlight: number }) {
+export function SwitcherPill({ organization, highlight }: { organization: SceneOrganization; highlight: number }) {
   return (
     <span
       style={{
@@ -366,6 +366,7 @@ export function ScenePage({
 type SceneFolderProps = {
   x: number;
   y: number;
+  width?: number;
   project: SceneProject;
   state?: FolderState;
   hoveredDepth?: number;
@@ -374,7 +375,7 @@ type SceneFolderProps = {
   appear?: number;
 };
 
-export function SceneFolder({ x, y, project, state = SHUT_FOLDER, hoveredDepth = -1, hover = 0, ghost = 0, appear = 1 }: SceneFolderProps) {
+export function SceneFolder({ x, y, width = 366, project, state = SHUT_FOLDER, hoveredDepth = -1, hover = 0, ghost = 0, appear = 1 }: SceneFolderProps) {
   const sheetCount = project.deployments.length;
   const openness = state.base;
   return (
@@ -383,7 +384,7 @@ export function SceneFolder({ x, y, project, state = SHUT_FOLDER, hoveredDepth =
         position: "absolute",
         left: x,
         top: y,
-        width: 366,
+        width,
         height: 226,
         opacity: clamp(appear),
         transform: `scale(${0.95 + 0.05 * appear})`,
@@ -1033,7 +1034,7 @@ export const SceneCanvas = forwardRef<HTMLDivElement, { camera: SceneCamera; vei
 type AnchorBox = { centerX: number; centerY: number };
 
 /** Offsets ignore the camera and entrance transforms, so the cursor lands on the laid-out control. */
-export function useSceneAnchors() {
+export function useSceneAnchors(remeasureKey?: unknown) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [anchors, setAnchors] = useState<Record<string, AnchorBox>>({});
 
@@ -1069,7 +1070,7 @@ export function useSceneAnchors() {
         clearTimeout(remeasureTimeout);
       };
     },
-    [measure]
+    [measure, remeasureKey]
   );
 
   const anchorAt = (name: string, fallbackX: number, fallbackY: number, offsetX = 0, offsetY = 0): [number, number] => {
