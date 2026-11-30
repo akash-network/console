@@ -8,6 +8,9 @@ export type LeaseWalletRef = {
   organizationId?: string;
 };
 
+/** Who picked the providers of a lease that settles a one-click deploy's match: Console's match itself, or the member choosing from its bids. */
+export type OneClickPick = "console" | "user";
+
 /** Creates the leases a user accepted in the background, sends their manifest, and settles the activity the request opened for them. */
 export class CreateLease implements Job {
   static readonly [JOB_NAME] = "CreateLease";
@@ -20,6 +23,8 @@ export class CreateLease implements Job {
       userId: string;
       leases: LeasePlacement[];
       activityId: string;
+      /** Absent for a lease that does not settle a one-click deploy's match. */
+      oneClickPick?: OneClickPick;
     }
   ) {}
 

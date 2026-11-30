@@ -50,7 +50,10 @@ export class CloseDeploymentHandler implements JobHandler<CloseDeployment> {
 
   /** A close is safe to repeat, so a failure is retried and settles the activity only on the last attempt, except for access the member lost, which no retry gives back. */
   async #settleFailure(activityId: string, close: CloseKey, error: unknown, job?: JobMeta): Promise<void> {
-    if (isAccessRevoked(error)) return await this.activityService.settle(activityId, failedCloseActivityOf(close, error));
+    if (isAccessRevoked(error)) {
+      await this.activityService.settle(activityId, failedCloseActivityOf(close, error));
+      return;
+    }
     if (isLastAttempt(job)) await this.activityService.settle(activityId, failedCloseActivityOf(close, error));
 
     throw error;
