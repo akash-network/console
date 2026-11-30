@@ -33,6 +33,7 @@ describe(buildAssistantSystemPrompt.name, () => {
     expect(prompt).toContain(
       "When the user wants something neither Console nor you can do today, such as a missing feature, setting or integration, say so in one sentence and propose request_feature in the same turn instead of suggest_live_help"
     );
+    expect(prompt).toContain("Say you drafted it in a card they can edit and send, never that you sent it or that it was sent.");
     expect(prompt).toContain(
       "Never propose one for something Console already does on one of its pages, for a problem with a deployment, or for anything outside Console"
     );
