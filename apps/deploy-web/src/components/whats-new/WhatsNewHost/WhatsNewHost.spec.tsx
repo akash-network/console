@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
-import { whatsNewViewAtom } from "@src/store/whatsNewStore";
+import { shownWhatsNewReleaseAtom, whatsNewViewAtom } from "@src/store/whatsNewStore";
 import type { OrganizationOutput, OrganizationRole, OrganizationType } from "@src/types/organization";
 import { ORGANIZATIONS_RELEASE_ID } from "../organizationsRelease";
 import type { DEPENDENCIES } from "./WhatsNewHost";
@@ -13,6 +13,21 @@ import { act, render } from "@testing-library/react";
 import { TestContainerProvider } from "@tests/unit/TestContainerProvider";
 
 describe(WhatsNewHost.name, () => {
+  it("draws nothing until a release has been chosen", () => {
+    const { WhatsNewModal, SpotlightTour } = setup({ releaseId: null });
+
+    expect(WhatsNewModal).not.toHaveBeenCalled();
+    expect(SpotlightTour).not.toHaveBeenCalled();
+  });
+
+  it("keeps the shown release after the announcement closes, so the card fades out with its copy", () => {
+    const { store, modalProps } = setup({ view: "announcement" });
+
+    act(() => store.set(whatsNewViewAtom, null));
+
+    expect(modalProps()).toMatchObject({ isOpen: false, release: expect.objectContaining({ id: ORGANIZATIONS_RELEASE_ID }) });
+  });
+
   it("keeps the announcement and the tour closed until something opens them", () => {
     const { modalProps, tourProps } = setup();
 
@@ -107,10 +122,12 @@ describe(WhatsNewHost.name, () => {
       role?: OrganizationRole;
       pathname?: string;
       view?: "announcement" | "tour";
+      releaseId?: typeof ORGANIZATIONS_RELEASE_ID | null;
     } = {}
   ) {
     const store = createStore();
     store.set(whatsNewViewAtom, input.view ?? null);
+    store.set(shownWhatsNewReleaseAtom, input.releaseId === undefined ? ORGANIZATIONS_RELEASE_ID : input.releaseId);
     const analyticsService = mock<AnalyticsService>();
     const push = vi.fn();
     const WhatsNewModal = vi.fn<typeof DEPENDENCIES.WhatsNewModal>(() => <></>);

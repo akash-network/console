@@ -3,22 +3,31 @@ import { useCallback } from "react";
 import { useSetAtom } from "jotai";
 
 import { useServices } from "@src/context/ServicesProvider";
-import { seenWhatsNewReleasesAtom, whatsNewViewAtom } from "@src/store/whatsNewStore";
-import { ORGANIZATIONS_RELEASE_ID } from "./organizationsRelease";
+import { seenWhatsNewReleasesAtom, shownWhatsNewReleaseAtom, whatsNewViewAtom } from "@src/store/whatsNewStore";
+import type { WhatsNewReleaseId } from "./releases";
+import { markSeenThrough, newestReleaseOf } from "./releases";
+import { useWhatsNewAudience } from "./useWhatsNewAudience";
 
 export type WhatsNewTrigger = "first_visit" | "account_menu";
 
-export function useOpenWhatsNew() {
+export const DEPENDENCIES = { useWhatsNewAudience };
+
+/** Opens the given release, or the newest one this account can see, and retires every older release with it. */
+export function useOpenWhatsNew(d: typeof DEPENDENCIES = DEPENDENCIES) {
   const setView = useSetAtom(whatsNewViewAtom);
+  const setShownRelease = useSetAtom(shownWhatsNewReleaseAtom);
   const setSeenReleases = useSetAtom(seenWhatsNewReleasesAtom);
   const { analyticsService } = useServices();
+  const { available } = d.useWhatsNewAudience();
 
   return useCallback(
-    (trigger: WhatsNewTrigger) => {
-      setSeenReleases(seen => (seen.includes(ORGANIZATIONS_RELEASE_ID) ? seen : [...seen, ORGANIZATIONS_RELEASE_ID]));
+    (trigger: WhatsNewTrigger, releaseId: WhatsNewReleaseId | null = newestReleaseOf(available)) => {
+      if (!releaseId) return;
+      setSeenReleases(seen => markSeenThrough(releaseId, seen));
+      setShownRelease(releaseId);
       setView("announcement");
-      analyticsService.track("whats_new_opened", { category: "user", release: ORGANIZATIONS_RELEASE_ID, trigger });
+      analyticsService.track("whats_new_opened", { category: "user", release: releaseId, trigger });
     },
-    [setSeenReleases, setView, analyticsService]
+    [available, setSeenReleases, setShownRelease, setView, analyticsService]
   );
 }

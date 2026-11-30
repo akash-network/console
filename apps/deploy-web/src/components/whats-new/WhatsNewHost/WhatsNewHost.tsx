@@ -1,14 +1,15 @@
 "use client";
 import { useCallback, useMemo, useState } from "react";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import { usePathname, useRouter } from "next/navigation";
 
 import { canManageProjects } from "@src/components/organizations/organizationAccess";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useServices } from "@src/context/ServicesProvider";
-import { whatsNewViewAtom } from "@src/store/whatsNewStore";
+import { shownWhatsNewReleaseAtom, whatsNewViewAtom } from "@src/store/whatsNewStore";
 import { UrlService } from "@src/utils/urlUtils";
-import { organizationsRelease } from "../organizationsRelease";
+import { ORGANIZATIONS_RELEASE_ID, organizationsRelease } from "../organizationsRelease";
+import type { WhatsNewRelease, WhatsNewReleaseId } from "../releases";
 import type { Box } from "../SpotlightTour/placeCoachCard";
 import type { TourOutcome } from "../SpotlightTour/SpotlightTour";
 import { SpotlightTour } from "../SpotlightTour/SpotlightTour";
@@ -20,24 +21,33 @@ type Props = { dependencies?: typeof DEPENDENCIES };
 
 /** Mounted above the pages so the tour survives the navigation its steps trigger. */
 export function WhatsNewHost({ dependencies: d = DEPENDENCIES }: Props) {
-  const [view, setView] = useAtom(whatsNewViewAtom);
-  const [tourOrigin, setTourOrigin] = useState<Box | null>(null);
+  const releaseId = useAtomValue(shownWhatsNewReleaseAtom);
+  const release = useRelease(releaseId, d);
+
+  return release ? <ShownRelease release={release} dependencies={d} /> : null;
+}
+
+function useRelease(releaseId: WhatsNewReleaseId | null, d: typeof DEPENDENCIES): WhatsNewRelease | null {
   const { activeOrganization } = d.useActiveOrganization();
   const router = d.useRouter();
   const pathname = d.usePathname();
-  const { analyticsService } = useServices();
   const role = activeOrganization?.role;
 
-  const release = useMemo(
-    () =>
-      organizationsRelease({
-        canManageProjects: !!role && canManageProjects(role),
-        showProjects: () => {
-          if (pathname !== UrlService.projects()) router.push(UrlService.projects());
-        }
-      }),
-    [role, pathname, router]
-  );
+  return useMemo(() => {
+    if (releaseId !== ORGANIZATIONS_RELEASE_ID) return null;
+    return organizationsRelease({
+      canManageProjects: !!role && canManageProjects(role),
+      showProjects: () => {
+        if (pathname !== UrlService.projects()) router.push(UrlService.projects());
+      }
+    });
+  }, [releaseId, role, pathname, router]);
+}
+
+function ShownRelease({ release, dependencies: d }: { release: WhatsNewRelease; dependencies: typeof DEPENDENCIES }) {
+  const [view, setView] = useAtom(whatsNewViewAtom);
+  const [tourOrigin, setTourOrigin] = useState<Box | null>(null);
+  const { analyticsService } = useServices();
 
   const closeAnnouncement = useCallback(() => setView(null), [setView]);
 

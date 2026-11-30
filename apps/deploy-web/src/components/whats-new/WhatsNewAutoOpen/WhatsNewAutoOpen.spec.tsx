@@ -4,7 +4,8 @@ import { mock } from "vitest-mock-extended";
 
 import type { WhatsNewView } from "@src/store/whatsNewStore";
 import { seenWhatsNewReleasesAtom, whatsNewViewAtom } from "@src/store/whatsNewStore";
-import { ORGANIZATIONS_RELEASE_ID, ORGANIZATIONS_RELEASED_AT } from "../organizationsRelease";
+import { ORGANIZATIONS_RELEASE_ID } from "../organizationsRelease";
+import type { WhatsNewReleaseId } from "../releases";
 import type { DEPENDENCIES } from "./WhatsNewAutoOpen";
 import { WhatsNewAutoOpen } from "./WhatsNewAutoOpen";
 
@@ -13,14 +14,14 @@ import { act, render } from "@testing-library/react";
 type OtherDialog = { role: string; state: string } | null;
 
 describe(WhatsNewAutoOpen.name, () => {
-  it("announces the release a moment after the page settles", () => {
+  it("announces the newest unseen release a moment after the home page settles", () => {
     const { openWhatsNew } = setup();
 
     act(() => vi.advanceTimersByTime(1099));
     expect(openWhatsNew).not.toHaveBeenCalled();
 
     act(() => vi.advanceTimersByTime(1));
-    expect(openWhatsNew).toHaveBeenCalledExactlyOnceWith("first_visit");
+    expect(openWhatsNew).toHaveBeenCalledExactlyOnceWith("first_visit", ORGANIZATIONS_RELEASE_ID);
   });
 
   it("stays quiet once this browser has seen the release", () => {
@@ -31,11 +32,93 @@ describe(WhatsNewAutoOpen.name, () => {
     expect(openWhatsNew).not.toHaveBeenCalled();
   });
 
-  it("still announces when only older releases were seen", () => {
+  it("still announces when only other releases were seen", () => {
     const { openWhatsNew } = setup({ seenReleases: ["older-release"] });
 
     act(() => vi.advanceTimersByTime(1100));
 
+    expect(openWhatsNew).toHaveBeenCalledOnce();
+  });
+
+  it("stays quiet when no release is news to this account", () => {
+    const { openWhatsNew } = setup({ news: [] });
+
+    act(() => vi.advanceTimersByTime(5000));
+
+    expect(openWhatsNew).not.toHaveBeenCalled();
+  });
+
+  it("waits until every release rule is decided, so an older release never jumps ahead of a newer one", () => {
+    const { openWhatsNew, rerenderWith } = setup({ news: null });
+
+    act(() => vi.advanceTimersByTime(5000));
+    expect(openWhatsNew).not.toHaveBeenCalled();
+
+    rerenderWith({ news: [ORGANIZATIONS_RELEASE_ID] });
+    act(() => vi.advanceTimersByTime(1100));
+    expect(openWhatsNew).toHaveBeenCalledOnce();
+  });
+
+  describe("when the user is not on the home page", () => {
+    it.each(["/templates", "/deployments/123", "/new-deployment/configure", "/onboarding", "/invitations/abc"])(
+      "stays quiet on %s, then announces once they land on home",
+      pathname => {
+        const { openWhatsNew, rerenderWith } = setup({ pathname });
+
+        act(() => vi.advanceTimersByTime(5000));
+        expect(openWhatsNew).not.toHaveBeenCalled();
+
+        rerenderWith({ pathname: "/deployments" });
+        act(() => vi.advanceTimersByTime(1100));
+        expect(openWhatsNew).toHaveBeenCalledOnce();
+      }
+    );
+
+    it("waits until the router knows the page", () => {
+      const { openWhatsNew } = setup({ pathname: null });
+
+      act(() => vi.advanceTimersByTime(5000));
+
+      expect(openWhatsNew).not.toHaveBeenCalled();
+    });
+
+    it("cancels a pending announcement when the user leaves home first", () => {
+      const { openWhatsNew, rerenderWith } = setup();
+
+      act(() => vi.advanceTimersByTime(500));
+      rerenderWith({ pathname: "/templates" });
+      act(() => vi.advanceTimersByTime(5000));
+
+      expect(openWhatsNew).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when Projects is the home page", () => {
+    it("announces on Projects", () => {
+      const { openWhatsNew } = setup({ isProjectsHome: true, pathname: "/projects" });
+
+      act(() => vi.advanceTimersByTime(1100));
+
+      expect(openWhatsNew).toHaveBeenCalledOnce();
+    });
+
+    it("stays quiet on the deployment list, which is no longer home", () => {
+      const { openWhatsNew } = setup({ isProjectsHome: true, pathname: "/deployments" });
+
+      act(() => vi.advanceTimersByTime(5000));
+
+      expect(openWhatsNew).not.toHaveBeenCalled();
+    });
+  });
+
+  it("stays quiet until the user has finished onboarding, then announces on their next look at home", () => {
+    const { openWhatsNew, rerenderWith } = setup({ isOnboarded: false });
+
+    act(() => vi.advanceTimersByTime(5000));
+    expect(openWhatsNew).not.toHaveBeenCalled();
+
+    rerenderWith({ isOnboarded: true });
+    act(() => vi.advanceTimersByTime(1100));
     expect(openWhatsNew).toHaveBeenCalledOnce();
   });
 
@@ -69,31 +152,7 @@ describe(WhatsNewAutoOpen.name, () => {
     expect(openWhatsNew).not.toHaveBeenCalled();
   });
 
-  it.each(["/new-deployment/configure", "/invitations/abc", "/onboarding"])("stays quiet on %s, where the user is mid-task", pathname => {
-    const { openWhatsNew } = setup({ pathname });
-
-    act(() => vi.advanceTimersByTime(5000));
-
-    expect(openWhatsNew).not.toHaveBeenCalled();
-  });
-
-  it("announces on a page whose path only contains a mid-task path", () => {
-    const { openWhatsNew } = setup({ pathname: "/templates/onboarding" });
-
-    act(() => vi.advanceTimersByTime(1100));
-
-    expect(openWhatsNew).toHaveBeenCalledOnce();
-  });
-
-  it("waits until the router knows the page, which may turn out to be mid-task", () => {
-    const { openWhatsNew } = setup({ pathname: null });
-
-    act(() => vi.advanceTimersByTime(5000));
-
-    expect(openWhatsNew).not.toHaveBeenCalled();
-  });
-
-  it("cancels a pending announcement when the user leaves the page first", () => {
+  it("cancels a pending announcement when the page goes away", () => {
     const { openWhatsNew, unmount } = setup();
 
     act(() => vi.advanceTimersByTime(500));
@@ -112,7 +171,7 @@ describe(WhatsNewAutoOpen.name, () => {
 
       rerenderWith({ otherDialog: null });
       act(() => vi.advanceTimersByTime(1100));
-      expect(openWhatsNew).toHaveBeenCalledExactlyOnceWith("first_visit");
+      expect(openWhatsNew).toHaveBeenCalledExactlyOnceWith("first_visit", ORGANIZATIONS_RELEASE_ID);
     });
 
     it("does not wait for a dialog that is closing", () => {
@@ -123,7 +182,7 @@ describe(WhatsNewAutoOpen.name, () => {
       expect(openWhatsNew).toHaveBeenCalledOnce();
     });
 
-    it("cancels a held announcement when the user leaves the page", () => {
+    it("cancels a held announcement when the page goes away", () => {
       const { openWhatsNew, unmount } = setup({ otherDialog: { role: "dialog", state: "open" } });
 
       act(() => vi.advanceTimersByTime(1500));
@@ -134,56 +193,17 @@ describe(WhatsNewAutoOpen.name, () => {
     });
   });
 
-  describe("when the account was created around the release", () => {
-    it("stays quiet for an account created after the release, which never knew Console without organizations", () => {
-      const { openWhatsNew } = setup({ accountCreatedAt: "2026-11-01T09:30:00Z" });
-
-      act(() => vi.advanceTimersByTime(5000));
-
-      expect(openWhatsNew).not.toHaveBeenCalled();
-    });
-
-    it("stays quiet for an account created the moment the release went out", () => {
-      const { openWhatsNew } = setup({ accountCreatedAt: ORGANIZATIONS_RELEASED_AT.toISOString() });
-
-      act(() => vi.advanceTimersByTime(5000));
-
-      expect(openWhatsNew).not.toHaveBeenCalled();
-    });
-
-    it("announces to an account created just before the release", () => {
-      const { openWhatsNew } = setup({ accountCreatedAt: new Date(ORGANIZATIONS_RELEASED_AT.getTime() - 1).toISOString() });
-
-      act(() => vi.advanceTimersByTime(1100));
-
-      expect(openWhatsNew).toHaveBeenCalledOnce();
-    });
-
-    it.each([
-      ["the user is still loading", { isUserLoading: true }],
-      ["the profile has no creation date", { accountCreatedAt: null }]
-    ])("waits while %s, until the account's creation date is known", (_, unknownAccount) => {
-      const { openWhatsNew, rerenderWith } = setup(unknownAccount);
-
-      act(() => vi.advanceTimersByTime(5000));
-      expect(openWhatsNew).not.toHaveBeenCalled();
-
-      rerenderWith({ isUserLoading: false, accountCreatedAt: "2026-09-01T00:00:00Z" });
-      act(() => vi.advanceTimersByTime(1100));
-      expect(openWhatsNew).toHaveBeenCalledOnce();
-    });
-  });
-
   function setup(
     input: {
       seenReleases?: string[];
       view?: WhatsNewView;
       pathname?: string | null;
+      isProjectsHome?: boolean;
+      isOnboarded?: boolean;
       isOrganizationLoading?: boolean;
       hasOrganizationFailedToLoad?: boolean;
       otherDialog?: OtherDialog;
-      accountCreatedAt?: string | null;
-      isUserLoading?: boolean;
+      news?: WhatsNewReleaseId[] | null;
     } = {}
   ) {
     vi.useFakeTimers();
@@ -194,21 +214,20 @@ describe(WhatsNewAutoOpen.name, () => {
     const openWhatsNew = vi.fn<ReturnType<typeof DEPENDENCIES.useOpenWhatsNew>>();
 
     type PageState = {
+      pathname: string | null;
+      isOnboarded: boolean;
       isOrganizationLoading: boolean;
       hasOrganizationFailedToLoad: boolean;
       otherDialog: OtherDialog;
-      accountCreatedAt: string | null;
-      isUserLoading: boolean;
+      news: WhatsNewReleaseId[] | null;
     };
     const dependenciesFor = (state: PageState): typeof DEPENDENCIES => ({
-      usePathname: () => (input.pathname === undefined ? "/deployments" : input.pathname) as string,
+      usePathname: () => state.pathname as string,
+      useFlag: flag => flag === "onboarding_intent_first" && !!input.isProjectsHome,
       useActiveOrganization: () =>
         mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ isLoading: state.isOrganizationLoading, isError: state.hasOrganizationFailedToLoad }),
-      useUser: () =>
-        mock<ReturnType<typeof DEPENDENCIES.useUser>>({
-          user: state.isUserLoading ? undefined : { createdAt: state.accountCreatedAt },
-          isLoading: state.isUserLoading
-        }),
+      useIsOnboarded: () => state.isOnboarded,
+      useWhatsNewAudience: () => ({ available: [ORGANIZATIONS_RELEASE_ID], news: state.news }),
       useOpenWhatsNew: () => openWhatsNew
     });
     const renderWith = (state: PageState) => (
@@ -217,12 +236,13 @@ describe(WhatsNewAutoOpen.name, () => {
         <WhatsNewAutoOpen dependencies={dependenciesFor(state)} />
       </JotaiProvider>
     );
-    const initialState = {
+    const initialState: PageState = {
+      pathname: input.pathname === undefined ? "/deployments" : input.pathname,
+      isOnboarded: input.isOnboarded ?? true,
       isOrganizationLoading: input.isOrganizationLoading ?? false,
       hasOrganizationFailedToLoad: input.hasOrganizationFailedToLoad ?? false,
       otherDialog: input.otherDialog ?? null,
-      accountCreatedAt: input.accountCreatedAt === undefined ? "2026-09-01T00:00:00Z" : input.accountCreatedAt,
-      isUserLoading: input.isUserLoading ?? false
+      news: input.news === undefined ? [ORGANIZATIONS_RELEASE_ID] : input.news
     };
 
     const { rerender, unmount } = render(renderWith(initialState));
