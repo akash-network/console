@@ -23,6 +23,21 @@ export function needsFundsVariantOf({ isTrialing, isTrialUnavailable, availableA
   return { name: "not_enough_balance" };
 }
 
+type FundsRefusal = { shortfall?: DepositShortfall; isTrialUnavailable?: true };
+
+type DeployFunds = { isTrialing: boolean; deployBalanceUsd?: number; minimumDepositUsd?: number };
+
+export function needsFundsVariantOfRefusal(
+  { shortfall, isTrialUnavailable }: FundsRefusal,
+  { isTrialing, deployBalanceUsd, minimumDepositUsd }: DeployFunds
+): NeedsFundsVariant {
+  return needsFundsVariantOf({ isTrialing, isTrialUnavailable, availableAmountUsd: shortfall?.availableAmountUsd ?? deployBalanceUsd, minimumDepositUsd });
+}
+
+export function shortfallPropertiesOf({ shortfall }: FundsRefusal) {
+  return shortfall ? { requiredAmountUsd: shortfall.requiredAmountUsd, availableAmountUsd: shortfall.availableAmountUsd } : {};
+}
+
 function hasCredit(amountUsd: number | undefined): boolean {
   return amountUsd !== undefined && !displaysAsNoCredit(amountUsd);
 }

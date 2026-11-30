@@ -1,16 +1,21 @@
 "use client";
 import type { FC } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 import Layout from "@src/components/layout/Layout";
 import { budgetAccessFor } from "@src/components/projects/projectSpend";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useServices } from "@src/context/ServicesProvider";
+import { useWallet } from "@src/context/WalletProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
 import type { DeployProgressState } from "@src/hooks/useAutoDeploymentFlow/deployPhases";
 import { useAutoDeploymentFlow } from "@src/hooks/useAutoDeploymentFlow/useAutoDeploymentFlow";
+import { useWalletBalance } from "@src/hooks/useWalletBalance";
+import { useDeploymentFundingConfigQuery } from "@src/queries/useDeploymentFundingConfigQuery";
 import { UrlService } from "@src/utils/urlUtils";
 import { PhasedDeployProgressScene } from "../DeployProgressOverlay/PhasedDeployProgressScene";
+import { canRetryRefusedDeploy, needsFundsVariantOfRefusal, shortfallPropertiesOf } from "../needsFundsVariant/needsFundsVariant";
 import type { ResumeResolution } from "../ResumeDeploymentGuard/ResumeDeploymentGuard";
 import type { DeploymentFlow } from "../useDeploymentFlow/useDeploymentFlow";
 import { useResumeAfterCredits } from "../useResumeAfterCredits/useResumeAfterCredits";
@@ -22,7 +27,10 @@ export const DEPENDENCIES = {
   useServices,
   useAddCredits,
   useActiveOrganization,
-  useRouter
+  useRouter,
+  useWallet,
+  useWalletBalance,
+  useDeploymentFundingConfigQuery
 };
 
 const NEEDS_FUNDS_CONTEXT = "auto_deploy_needs_funds";
@@ -65,13 +73,37 @@ export const AutoDeployFlow: FC<Props> = ({ templateName, sdl, resume, flow, dep
   });
   const refusingProjectId = budgetRefusingProjectIdOf(state);
   const canOpenProjectBudget = projectsEnabled && budgetAccessFor(activeOrganization?.role, undefined).canManage;
+  const refusedForFunds = state.kind === "error" && state.reason === "needs-funds" ? state : undefined;
+  const { isTrialing } = d.useWallet();
+  const deployBalanceUsd = d.useWalletBalance().balance?.totalDeploymentGrantsUSD;
+  const minimumDepositUsd = d.useDeploymentFundingConfigQuery().data?.defaultDepositUsd;
+  const isRetryRefusedAgain = !!refusedForFunds && !canRetryRefusedDeploy({ shortfall: refusedForFunds.shortfall, balanceUsd: deployBalanceUsd });
+  const isFundsRefusalTracked = useRef(false);
   const tryAgainAfterCredits = useResumeAfterCredits({
-    isRefusedForFunds: state.kind === "error" && state.reason === "needs-funds",
+    isRefusedForFunds: !!refusedForFunds,
     resume: () => {
       analyticsService.track("add_credits_resumed_deploy", { category: "billing", context: NEEDS_FUNDS_CONTEXT });
       tryAgain();
     }
   });
+
+  useEffect(
+    function trackFundsRefusalShown() {
+      if (!refusedForFunds) {
+        isFundsRefusalTracked.current = false;
+        return;
+      }
+      if (isFundsRefusalTracked.current) return;
+      isFundsRefusalTracked.current = true;
+      analyticsService.track("configure_needs_funds_shown", {
+        category: "deployments",
+        context: NEEDS_FUNDS_CONTEXT,
+        variant: needsFundsVariantOfRefusal(refusedForFunds, { isTrialing, deployBalanceUsd, minimumDepositUsd }).name,
+        ...shortfallPropertiesOf(refusedForFunds)
+      });
+    },
+    [refusedForFunds, analyticsService, isTrialing, deployBalanceUsd, minimumDepositUsd]
+  );
 
   /** Halts the autopilot first, since the bid-strategy change only unmounts this flow once the URL propagates. */
   function handOffToManualPick(bidIdsToSelect: string[]) {
@@ -87,7 +119,7 @@ export const AutoDeployFlow: FC<Props> = ({ templateName, sdl, resume, flow, dep
         progressPercent={progressPercent}
         phases={phases}
         focusedProviderAddress={matchedProviderAddress}
-        onTryAgain={tryAgain}
+        onTryAgain={isRetryRefusedAgain ? undefined : tryAgain}
         onTryAnotherProvider={() => handOffToManualPick([])}
         onAddFunds={() => {
           openAddCredits({
