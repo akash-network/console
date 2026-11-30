@@ -76,14 +76,24 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
         credentials: svc.credentials
       };
 
-      const compute = yamlJson.profiles.compute[svcName];
+      const depl = yamlJson.deployment[svcName];
+      const sortedPlacementNames = Object.keys(depl).sort();
+      const placementName = sortedPlacementNames[0];
+      const deployment = depl[placementName];
+      const profileName = deployment.profile;
+      const compute = yamlJson.profiles.compute[profileName];
+
+      if (!compute) {
+        throw new CustomValidationError(`Unable to find compute profile "${profileName}" for service "${svcName}"`);
+      }
+
       const storages = compute.resources.storage.map ? compute.resources.storage : [compute.resources.storage];
 
       service.profile = {
         cpu: compute.resources.cpu.units,
         arch: getCpuArch(compute.resources.cpu.attributes),
         gpu: compute.resources.gpu ? compute.resources.gpu.units : 0,
-        gpuModels: compute.resources.gpu ? getGpuModels(compute.resources.gpu.attributes.vendor) : [],
+        gpuModels: compute.resources.gpu ? getGpuModels(compute.resources.gpu.attributes?.vendor ?? {}) : [],
         interconnect: compute.resources.gpu ? getGpuInterconnect(compute.resources.gpu.attributes) : undefined,
         hasGpu: !!compute.resources.gpu,
         ram: getResourceDigit(compute.resources.memory.size),
@@ -135,7 +145,8 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
 
       service.expose = [];
       svc.expose?.forEach((expose: any) => {
-        const isGlobal = expose.to.find((t: any) => t.global);
+        const targets = expose.to ?? [];
+        const isGlobal = targets.find((t: any) => t.global);
 
         const _expose: ExposeType = {
           id: nanoid(),
@@ -143,7 +154,7 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
           as: expose.as || expose.port,
           proto: protoOf(expose.proto),
           global: !!isGlobal,
-          to: expose.to.filter((t: any) => t.global === undefined).map((t: any) => ({ id: nanoid(), value: t.service })),
+          to: targets.filter((t: any) => t.global === undefined).map((t: any) => ({ id: nanoid(), value: t.service })),
           accept: expose.accept?.map((a: string) => ({ id: nanoid(), value: a })) || [],
           ipName: isGlobal?.ip ? isGlobal.ip : "",
           hasCustomHttpOptions: !!expose.http_options,
@@ -161,9 +172,6 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
         service.expose?.push(_expose);
       });
 
-      const depl = yamlJson.deployment[svcName];
-      const sortedPlacementNames = Object.keys(depl).sort();
-      const placementName = sortedPlacementNames[0];
       const placementProfile = yamlJson.profiles.placement[placementName];
 
       if (!placementProfile) {
@@ -185,11 +193,10 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
         }
       }
 
-      const placementPricing = placementProfile.pricing?.[svcName];
+      const placementPricing = placementProfile.pricing?.[profileName];
       if (!placementPricing) {
         throw new CustomValidationError(`Unable to find pricing for service "${svcName}" in placement "${placementName}"`);
       }
-      const deployment = depl[placementName];
 
       service.placementId = placementId;
       service.pricing = {

@@ -265,6 +265,32 @@ describe(ConfigureDeploymentForm.name, () => {
     );
   });
 
+  it("flags a carried-in image that cannot be deployed as soon as the form opens", async () => {
+    setup({ initialSdl: VALID_SDL.replace("image: nginx:1.0", "image: ghcr.io/Acme/App:1.0"), Panes: ImageErrorProbePanes });
+
+    expect(await screen.findByText("Invalid docker image name.")).toBeInTheDocument();
+  });
+
+  it("flags the missing image as soon as the form opens when the carried-in SDL cannot be loaded", async () => {
+    setup({ initialSdl: "services: [unclosed", Panes: ImageErrorProbePanes });
+
+    expect(await screen.findByText("Docker image name is required.")).toBeInTheDocument();
+  });
+
+  it("opens a carried-in SDL with a deployable image without flagging it", async () => {
+    setup({ initialSdl: VALID_SDL, Panes: ImageErrorProbePanes });
+    await act(() => Promise.resolve());
+
+    expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
+  });
+
+  it("leaves the empty image of a fresh deployment unflagged until it is touched", async () => {
+    setup({ initialSdl: undefined, Panes: ImageErrorProbePanes });
+    await act(() => Promise.resolve());
+
+    expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
+  });
+
   it("starts with a default service selected when no SDL was provided", () => {
     const { ConfigureDeploymentPanes } = setup({ initialSdl: undefined });
 
@@ -2234,6 +2260,11 @@ function FieldRegisteringSection({ serviceIndex }: { serviceIndex: number }) {
   useController<SdlBuilderFormValuesType>({ name: `services.${serviceIndex}.image` as never });
   useController<SdlBuilderFormValuesType>({ name: `services.${serviceIndex}.title` as never });
   return null;
+}
+
+function ImageErrorProbePanes() {
+  const { fieldState } = useController<SdlBuilderFormValuesType>({ name: "services.0.image" });
+  return <div data-testid="image-error">{fieldState.error?.message}</div>;
 }
 
 /** Panes stand-in that types a secret into the first service before offering the provider pick. */
