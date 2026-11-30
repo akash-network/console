@@ -1079,6 +1079,30 @@ describe("importSimpleSdl shapes the sdl allows", () => {
     );
   });
 
+  it("keeps the services a port is exposed to beside its global exposure", () => {
+    const imported = importSimpleSdl(handWrittenSdl({ exposeToLines: ["        to:", "          - global: true", "          - service: api"] }));
+
+    expect(imported.services[0].expose[0]).toMatchObject({ global: true });
+    expect(imported.services[0].expose[0].to).toEqual([{ id: expect.any(String), value: "api" }]);
+  });
+
+  it("reads a service deployed to several placements from the first one by name", () => {
+    const sdl = handWrittenSdl({ profile: "web-profile" })
+      .replace("  placement:\n", "  placement:\n    west:\n      pricing:\n        web-profile:\n          denom: uakt\n          amount: 99\n")
+      .replace("deployment:\n  web:\n", "deployment:\n  web:\n    west:\n      profile: web-profile\n      count: 5\n");
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.placements.map(placement => placement.name)).toEqual(["dcloud"]);
+    expect(imported.services[0]).toMatchObject({ pricing: { amount: 1234 }, count: 2 });
+  });
+
+  it("rejects a placement that prices nothing", () => {
+    const sdl = handWrittenSdl({}).replace(/ {6}pricing:\n {8}web:\n {10}denom: uakt\n {10}amount: 1234\n/, "      attributes:\n        tier: community\n");
+
+    expect(() => importSimpleSdl(sdl)).toThrow(expect.objectContaining({ name: "CustomValidationError" }));
+  });
+
   function handWrittenSdl(input: { profile?: string; gpuLines?: string[]; exposeToLines?: string[] }): string {
     const profile = input.profile ?? "web";
     return [
