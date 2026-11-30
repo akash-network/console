@@ -127,6 +127,11 @@ export class ConfigureDeploymentPage {
     await this.requestQuotesButton().click();
   }
 
+  /** Forced because Playwright waits for an `aria-disabled` button to become enabled, while a held press must still reach the app. */
+  async pressHeldRequestQuotes() {
+    await this.requestQuotesButton().click({ force: true });
+  }
+
   async cancelAndEdit() {
     await this.page
       .getByRole("button", { name: "Cancel and edit" })

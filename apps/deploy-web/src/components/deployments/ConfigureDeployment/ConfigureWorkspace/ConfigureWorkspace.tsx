@@ -155,6 +155,7 @@ export const ConfigureWorkspace: FC<Props> = ({
   const requestQuotes = d.useRequestQuotes({ flow, deploymentName: typedDeploymentName, onInvalid: revealFirstInvalidService });
   const { data: gpuCatalog } = d.useGpuModels();
   const hasPlacementWithoutProviders = d.useHasPlacementWithoutProviders(sdl, placements);
+  const isChooseProviderDisabled = isSubmitting || hasPlacementWithoutProviders;
   const isQuoteFlowEnabled = d.useFlag("gpu_quote_requests");
   const [hardwareRequest, setHardwareRequest] = useState<HardwareRequest | null>(null);
   const [quoteSource, setQuoteSource] = useState<QuoteRequestSource | null>(null);
@@ -213,7 +214,7 @@ export const ConfigureWorkspace: FC<Props> = ({
 
   function continueAfterSshKey() {
     setSshKeyStep(null);
-    if (sshKeyStep?.source !== "setup") void requestQuotes();
+    if (sshKeyStep?.source !== "setup" && !isChooseProviderDisabled) void requestQuotes();
   }
 
   function dismissSshKeyStep() {
@@ -404,7 +405,7 @@ export const ConfigureWorkspace: FC<Props> = ({
             isSheetOpen={isProvidersSheetOpen}
             onSheetOpenChange={setIsProvidersSheetOpen}
             sheet={availabilityPane}
-            isChooseProviderDisabled={isSubmitting || hasPlacementWithoutProviders}
+            isChooseProviderDisabled={isChooseProviderDisabled}
             onChooseProvider={chooseProvider}
             blockedReason={chooseProviderBlockedReason}
             blockedAction={chooseProviderBlockedAction}

@@ -45,8 +45,9 @@ test.describe("Configure deployment — Container-VM (SSH)", () => {
       await configure.skipSshKeyStep();
 
       await expect(configure.sshKeyRequiredReason()).toBeVisible();
+      await expect(configure.requestQuotesButton()).toBeDisabled();
 
-      await configure.requestQuotes();
+      await configure.pressHeldRequestQuotes();
 
       await expect(configure.sshKeyStep()).toHaveCount(0);
       expect(createAttempts).toHaveLength(0);

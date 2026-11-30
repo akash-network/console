@@ -482,6 +482,19 @@ describe(ConfigureWorkspace.name, () => {
       expect(requestQuotes).toHaveBeenCalledTimes(1);
     });
 
+    it("does not request bids after the key step from the blocked notice when no provider can host the configuration", () => {
+      const { availabilityProps, sshKeyStepProps, requestQuotes } = setup({ vmSshPubKey: "", hasPlacementWithoutProviders: true });
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().onChooseProvider());
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().blockedAction?.onClick());
+
+      act(() => sshKeyStepProps().onContinue());
+
+      expect(screen.queryByText("SSH key step")).not.toBeInTheDocument();
+      expect(requestQuotes).not.toHaveBeenCalled();
+    });
+
     it("closes the providers sheet when the key step is opened from the bottom bar's notice", () => {
       const { availabilityProps, sheetBarProps, sshKeyStepProps } = setup({ vmSshPubKey: "" });
       act(() => sshKeyStepProps().onDismiss());
