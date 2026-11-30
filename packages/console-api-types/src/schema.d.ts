@@ -11558,7 +11558,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Releases recorded as seen */
+      /** @description Releases recorded as seen, or the whole batch ignored when it would take the stored ids past 200 */
       204: {
         headers: {
           [name: string]: unknown;
