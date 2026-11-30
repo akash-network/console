@@ -4555,7 +4555,7 @@ describe(useDeploymentFlow.name, () => {
     const services = mockServices({ createDeployment, closeDeployment, getDeployment, getSdlSecretsContext });
     services.api.v1.getActivity.useQuery.mockImplementation(({ id }) => {
       const activity = api.activities.find(candidate => candidate.id === id);
-      return mock<ReturnType<typeof services.api.v1.getActivity.useQuery>>({ data: activity && { data: activity } });
+      return Object.assign(mock<ReturnType<typeof services.api.v1.getActivity.useQuery>>(), { data: activity && { data: activity } });
     });
     const dependencies: typeof DEPENDENCIES = {
       useServices: (() => services) as never,
