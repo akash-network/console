@@ -82,7 +82,7 @@ export function SidekickAskScene({ time }: SceneProps) {
           launcherHighlight={tween(time, 1.25, 1.45) * (1 - tween(time, 2.2, 2.5))}
           launcherPress={pressAmount(time, 1.7)}
         />
-        <SidekickPanel openness={dock} hasNewChat={hasAsked} isScrolledToEnd={false}>
+        <SidekickPanel openness={dock} hasNewChat={hasAsked} isScrolledToEnd={time >= TEMPLATE_CARD_AT}>
           {hasAsked ? (
             <>
               <SidekickQuestion appear={tween(time, 3.25, 3.45, EASE.ui)}>Deploy a web app</SidekickQuestion>
