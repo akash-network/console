@@ -178,7 +178,10 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   useEffect(
     function revealCarriedInImagesToFix() {
       if (!initialSdl) return;
-      void form.trigger(initialState.values.services.map((_service, index) => `services.${index}.image` as const));
+      const imageFieldsToReveal = initialState.values.services.flatMap((service, index) =>
+        service.image || initialState.importError ? [`services.${index}.image` as const] : []
+      );
+      void form.trigger(imageFieldsToReveal);
     },
     [form, initialSdl, initialState]
   );

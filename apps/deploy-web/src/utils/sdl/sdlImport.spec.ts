@@ -1086,6 +1086,33 @@ describe("importSimpleSdl shapes the sdl allows", () => {
     expect(imported.services[0].expose[0].to).toEqual([{ id: expect.any(String), value: "api" }]);
   });
 
+  it("keeps a service a port is exposed to when the sdl marks it explicitly not global", () => {
+    const sdl = handWrittenSdl({ exposeToLines: ["        to:", "          - service: api", "            global: false"] });
+    expect(validateGeneratedSdl(sdl)).toEqual([]);
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.services[0].expose[0]).toMatchObject({ global: false });
+    expect(imported.services[0].expose[0].to).toEqual([{ id: expect.any(String), value: "api" }]);
+  });
+
+  it("drops a target that names no service from the services a port is exposed to", () => {
+    const imported = importSimpleSdl(handWrittenSdl({ exposeToLines: ["        to:", "          - global: false"] }));
+
+    expect(imported.services[0].expose[0]).toMatchObject({ global: false, to: [] });
+  });
+
+  it("names the compute profile it could not find pricing for", () => {
+    const sdl = handWrittenSdl({ profile: "web-profile" }).replace("        web-profile:\n          denom", "        other:\n          denom");
+
+    expect(() => importSimpleSdl(sdl)).toThrow(
+      expect.objectContaining({
+        name: "CustomValidationError",
+        message: 'Unable to find pricing for compute profile "web-profile" (used by service "web") in placement "dcloud"'
+      })
+    );
+  });
+
   it("reads a service deployed to several placements from the first one by name", () => {
     const sdl = handWrittenSdl({ profile: "web-profile" })
       .replace("  placement:\n", "  placement:\n    west:\n      pricing:\n        web-profile:\n          denom: uakt\n          amount: 99\n")

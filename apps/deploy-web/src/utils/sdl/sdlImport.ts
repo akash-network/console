@@ -154,7 +154,7 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
           as: expose.as || expose.port,
           proto: protoOf(expose.proto),
           global: !!isGlobal,
-          to: targets.filter((t: any) => t.global === undefined).map((t: any) => ({ id: nanoid(), value: t.service })),
+          to: targets.filter((t: any) => t.service && !t.global).map((t: any) => ({ id: nanoid(), value: t.service })),
           accept: expose.accept?.map((a: string) => ({ id: nanoid(), value: a })) || [],
           ipName: isGlobal?.ip ? isGlobal.ip : "",
           hasCustomHttpOptions: !!expose.http_options,
@@ -195,7 +195,9 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
 
       const placementPricing = placementProfile.pricing?.[profileName];
       if (!placementPricing) {
-        throw new CustomValidationError(`Unable to find pricing for service "${svcName}" in placement "${placementName}"`);
+        throw new CustomValidationError(
+          `Unable to find pricing for compute profile "${profileName}" (used by service "${svcName}") in placement "${placementName}"`
+        );
       }
 
       service.placementId = placementId;

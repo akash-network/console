@@ -291,6 +291,21 @@ describe(ConfigureDeploymentForm.name, () => {
     expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
   });
 
+  it("leaves the empty image of a restored fresh-deployment draft unflagged until it is touched", async () => {
+    const freshDraftSdl = VALID_SDL.replace("image: nginx:1.0", 'image: ""');
+    setup({ initialSdl: freshDraftSdl, persistedSdl: freshDraftSdl, Panes: ImageErrorProbePanes });
+    await act(() => Promise.resolve());
+
+    expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
+  });
+
+  it("leaves the empty image unflagged when the carried-in SDL has no services to load", async () => {
+    setup({ initialSdl: 'version: "2.0"', Panes: ImageErrorProbePanes });
+    await act(() => Promise.resolve());
+
+    expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
+  });
+
   it("starts with a default service selected when no SDL was provided", () => {
     const { ConfigureDeploymentPanes } = setup({ initialSdl: undefined });
 
