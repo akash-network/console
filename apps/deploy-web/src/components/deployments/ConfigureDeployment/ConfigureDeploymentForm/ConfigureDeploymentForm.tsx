@@ -176,6 +176,17 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   );
 
   useEffect(
+    function revealCarriedInImagesToFix() {
+      if (!initialSdl) return;
+      const imageFieldsToReveal = initialState.values.services.flatMap((service, index) =>
+        service.image || initialState.importError ? [`services.${index}.image` as const] : []
+      );
+      void form.trigger(imageFieldsToReveal);
+    },
+    [form, initialSdl, initialState]
+  );
+
+  useEffect(
     function syncLiveSdl() {
       const subscription = form.watch(values => setLiveSdl(previous => regenerateSdl(values as SdlBuilderFormValuesType, previous)));
       return function teardownLiveSync() {

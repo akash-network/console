@@ -52,7 +52,7 @@ describe(assertOpensInEditor.name, () => {
     const withoutPricing = PROPOSED_SDL.replace(/ {6}pricing:\n.*\n.*\n.*\n/, "      attributes: {}\n");
 
     expect(() => assertOpensInEditor(withoutPricing)).toThrow(
-      `The editor can't open this SDL. Unable to find pricing for service "nginx-api" in placement "dcloud"`
+      `The editor can't open this SDL. Unable to find pricing for compute profile "nginx-api" (used by service "nginx-api") in placement "dcloud"`
     );
   });
 
