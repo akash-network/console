@@ -23858,6 +23858,14 @@ export interface operations {
                     }
                   | {
                       /** @enum {string} */
+                      type: "request_feature";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      /** @description Prefills the card, where the user can edit it before sending it as feature request feedback. */
+                      request: string;
+                    }
+                  | {
+                      /** @enum {string} */
                       type: "buy_credits";
                       /** @enum {string} */
                       tier: "deep_link";
@@ -24397,6 +24405,14 @@ export interface operations {
                     }
                   | {
                       /** @enum {string} */
+                      type: "request_feature";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      /** @description Prefills the card, where the user can edit it before sending it as feature request feedback. */
+                      request: string;
+                    }
+                  | {
+                      /** @enum {string} */
                       type: "buy_credits";
                       /** @enum {string} */
                       tier: "deep_link";
@@ -24662,6 +24678,7 @@ export interface operations {
               | "save_as_template"
               | "favorite_provider"
               | "request_hardware"
+              | "request_feature"
               | "buy_credits"
               | "configure_auto_recharge"
               | "open_in_editor"
