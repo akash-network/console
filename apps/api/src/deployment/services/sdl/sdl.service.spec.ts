@@ -300,6 +300,9 @@ deployment:
       count: 1
 `;
 
+const SDL_WITH_NVIDIA_GPUS = (...models: string[]) =>
+  SDL_WITH_GPU("nvidia", models[0]).replace(`                - model: ${models[0]}\n`, models.map(model => `                - ${model}\n`).join(""));
+
 const SDL_WITH_GPU_INTERCONNECT = (interconnect: string) => `
 version: "2.0"
 services:
@@ -788,6 +791,29 @@ describe(SdlService.name, () => {
 
     it("does not enforce GPU block when the configured set is empty", async () => {
       const { result } = await setup({ sdl: SDL_WITH_GPU("nvidia", "h100"), blockedGpuModels: [], isTrialing: true });
+
+      expect(result.ok).toBe(true);
+    });
+
+    it("rejects an sdl whose gpu lists one model twice, which the chain refuses only once the create is broadcast", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_NVIDIA_GPUS("model: rtx3090", "model: rtx5090", "model: rtx5090") });
+
+      expect(result).toEqual({
+        ok: false,
+        value: [
+          {
+            schemaPath: "",
+            instancePath: "/profiles/compute",
+            keyword: "gpu",
+            params: { attribute: "vendor/nvidia/model/rtx5090" },
+            message: 'GPU "vendor/nvidia/model/rtx5090" is listed more than once for the same service in group "westcoast"; list each GPU model once'
+          }
+        ]
+      });
+    });
+
+    it("accepts an sdl listing one gpu model both on its own and pinned to a memory size", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_NVIDIA_GPUS("model: rtx5090", "model: rtx5090\n                  ram: 32Gi") });
 
       expect(result.ok).toBe(true);
     });
