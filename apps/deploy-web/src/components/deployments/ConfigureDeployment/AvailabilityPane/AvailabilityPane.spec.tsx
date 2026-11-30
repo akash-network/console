@@ -7,7 +7,7 @@ import { defaultPlacement } from "@src/utils/sdl/data";
 import type { GpuAvailability } from "./useGpuAvailability/useGpuAvailability";
 import type { GpuQuantityAvailability } from "./useGpuQuantityAvailability/useGpuQuantityAvailability";
 import type { GpuSelectionActions } from "./useGpuSelection/useGpuSelection";
-import type { DEPENDENCIES } from "./AvailabilityPane";
+import type { BlockedAction, DEPENDENCIES } from "./AvailabilityPane";
 import { AvailabilityPane } from "./AvailabilityPane";
 
 import { render, screen, within } from "@testing-library/react";
@@ -280,6 +280,21 @@ describe(AvailabilityPane.name, () => {
     expect(onChooseProvider).toHaveBeenCalled();
   });
 
+  it("offers the way past a block beside its reason", async () => {
+    const onAddKey = vi.fn();
+    setup({ blockedReason: "Your VM needs an SSH key before you can choose a provider.", blockedAction: { label: "Add SSH key", onClick: onAddKey } });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add SSH key" }));
+
+    expect(onAddKey).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no way past a block that has none", () => {
+    setup({ blockedReason: "1 required field is empty" });
+
+    expect(screen.queryByRole("button", { name: "Add SSH key" })).not.toBeInTheDocument();
+  });
+
   it("offers the provider choice as before while nothing blocks it", () => {
     setup({ isReady: true });
     const choose = screen.getByRole("button", { name: "Choose a provider" });
@@ -438,6 +453,7 @@ describe(AvailabilityPane.name, () => {
     isQuoteFlowEnabled?: boolean;
     accountStatus?: AccountStatus;
     blockedReason?: string;
+    blockedAction?: BlockedAction;
   }) {
     const onChooseProvider = vi.fn();
     const onRequestCompute = vi.fn();
@@ -498,6 +514,7 @@ describe(AvailabilityPane.name, () => {
         onRequestComputeForUnlikelyBids={onRequestComputeForUnlikelyBids}
         onRequestComputeForNoFit={onRequestComputeForNoFit}
         blockedReason={input.blockedReason}
+        blockedAction={input.blockedAction}
         dependencies={dependencies}
       />
     );
