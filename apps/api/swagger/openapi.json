@@ -41250,6 +41250,32 @@
                                 "type": {
                                   "type": "string",
                                   "enum": [
+                                    "request_feature"
+                                  ]
+                                },
+                                "tier": {
+                                  "type": "string",
+                                  "enum": [
+                                    "confirm"
+                                  ]
+                                },
+                                "request": {
+                                  "type": "string",
+                                  "description": "Prefills the card, where the user can edit it before sending it as feature request feedback."
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "tier",
+                                "request"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
                                     "buy_credits"
                                   ]
                                 },
@@ -43035,6 +43061,32 @@
                                 "type": {
                                   "type": "string",
                                   "enum": [
+                                    "request_feature"
+                                  ]
+                                },
+                                "tier": {
+                                  "type": "string",
+                                  "enum": [
+                                    "confirm"
+                                  ]
+                                },
+                                "request": {
+                                  "type": "string",
+                                  "description": "Prefills the card, where the user can edit it before sending it as feature request feedback."
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "tier",
+                                "request"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
                                     "buy_credits"
                                   ]
                                 },
@@ -43662,6 +43714,7 @@
                           "save_as_template",
                           "favorite_provider",
                           "request_hardware",
+                          "request_feature",
                           "buy_credits",
                           "configure_auto_recharge",
                           "open_in_editor",
