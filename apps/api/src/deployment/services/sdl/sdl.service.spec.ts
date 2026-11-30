@@ -812,8 +812,29 @@ describe(SdlService.name, () => {
       });
     });
 
-    it("accepts an sdl listing one gpu model both on its own and pinned to a memory size", async () => {
-      const { result } = await setup({ sdl: SDL_WITH_NVIDIA_GPUS("model: rtx5090", "model: rtx5090\n                  ram: 32Gi") });
+    it("rejects an sdl whose gpu lists one model with the same memory and interface twice", async () => {
+      const pinnedModel = "model: a100\n                  ram: 80Gi\n                  interface: sxm";
+      const { result } = await setup({ sdl: SDL_WITH_NVIDIA_GPUS(pinnedModel, pinnedModel) });
+
+      expect(result).toMatchObject({
+        ok: false,
+        value: [{ keyword: "gpu", params: { attribute: "vendor/nvidia/model/a100/ram/80Gi/interface/sxm" } }]
+      });
+    });
+
+    it.each([
+      { case: "both on its own and pinned to a memory size", models: ["model: rtx5090", "model: rtx5090\n                  ram: 32Gi"] },
+      { case: "pinned to two memory sizes", models: ["model: rtx4090\n                  ram: 24Gi", "model: rtx4090\n                  ram: 48Gi"] },
+      { case: "pinned to two interfaces", models: ["model: a100\n                  interface: pcie", "model: a100\n                  interface: sxm"] },
+      {
+        case: "with one memory size pinned to two interfaces",
+        models: [
+          "model: a100\n                  ram: 80Gi\n                  interface: pcie",
+          "model: a100\n                  ram: 80Gi\n                  interface: sxm"
+        ]
+      }
+    ])("accepts an sdl listing one gpu model $case", async ({ models }) => {
+      const { result } = await setup({ sdl: SDL_WITH_NVIDIA_GPUS(...models) });
 
       expect(result.ok).toBe(true);
     });
