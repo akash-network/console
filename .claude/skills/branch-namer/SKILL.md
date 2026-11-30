@@ -39,7 +39,7 @@ Branch names like `fix/dx` or `feature/billing` are technically valid but practi
   *Auto-approve requires `experienced-contributor` label, small PR size, and restricted file scope.
 
   Use `chore`/`test`/`docs` for changes that don't affect the shipped artifact (CI config, `.helm` charts, `package.json` scripts, test-only changes, README updates). These don't trigger a release even though they may affect production deployments. Use `refactor` only when you're restructuring code that ends up in the built/deployed application — it triggers a patch release even though nothing user-facing changed.
-- **scope**: A category from the project's `.commitlintrc.json` `scope-enum` list. Read this file to get the current allowed scopes. If nothing fits, use a short reasonable name. For app-specific changes, you can use a sub-path like `fix/provider-console/min-balance-issue`.
+- **scope**: A category from the project's `.commitlintrc.json` `scope-enum` list. Read this file to get the current allowed scopes. If nothing fits, use a short reasonable name. For app-specific changes, you can use a sub-path like `fix/stats-web/min-balance-issue`.
 - **descriptive-slug**: 3–6 words in kebab-case that describe *what* the change does. This is the part that matters most.
 
 ## How to Write the Slug
