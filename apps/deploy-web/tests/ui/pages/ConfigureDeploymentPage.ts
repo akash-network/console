@@ -161,6 +161,14 @@ export class ConfigureDeploymentPage {
     await this.sshKeyStep().getByRole("button", { name: "Not now" }).click();
   }
 
+  sshKeyRequiredReason() {
+    return this.page.getByText("Your VM needs an SSH key before you can choose a provider.", { exact: true }).filter({ visible: true });
+  }
+
+  async addSshKeyFromBlockedNotice() {
+    await this.page.getByRole("button", { name: "Add SSH key" }).click();
+  }
+
   /** Exact so it skips the blocked-submit snackbar, which repeats the message prefixed with the service name. */
   sshKeyRequiredError() {
     return this.page.getByText("SSH Public key is required.", { exact: true });

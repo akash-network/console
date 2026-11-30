@@ -1,6 +1,6 @@
 import type { ComponentProps, PropsWithChildren, ReactElement, ReactNode } from "react";
 import type { FieldErrors } from "react-hook-form";
-import { FormProvider, useForm } from "react-hook-form";
+import { FormProvider, useForm, useFormContext } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -22,6 +22,7 @@ import type { NoBidsNotice } from "./NoBidsNotice/NoBidsNotice";
 import type { PlacementProviderChips } from "./PlacementProviderChips/PlacementProviderChips";
 import type { ProvidersSheetBar } from "./ProvidersSheetBar/ProvidersSheetBar";
 import type { SshKeyStepDialog } from "./SshKeyStepDialog/SshKeyStepDialog";
+import { SSH_KEY_REQUIRED_REASON } from "./SshKeyStepDialog/SshKeyStepDialog";
 import { ConfigureWorkspace, DEPENDENCIES } from "./ConfigureWorkspace";
 
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -427,6 +428,114 @@ describe(ConfigureWorkspace.name, () => {
       expect(sshKeyStepProps().source).toBe("choose_provider");
       expect(requestQuotes).not.toHaveBeenCalled();
     });
+
+    it("leaves Choose provider unblocked when only the step up front was skipped", () => {
+      const { availabilityProps, sheetBarProps, sshKeyStepProps } = setup({ vmSshPubKey: "" });
+
+      act(() => sshKeyStepProps().onDismiss());
+
+      expect(availabilityProps().blockedReason).toBeUndefined();
+      expect(availabilityProps().blockedAction).toBeUndefined();
+      expect(sheetBarProps().blockedReason).toBeUndefined();
+    });
+
+    it("shows why Choose provider is held, with a way to add the key, once the step from Choose provider is declined", () => {
+      const { availabilityProps, sheetBarProps, sheetPaneProps, sshKeyStepProps } = setup({ vmSshPubKey: "" });
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().onChooseProvider());
+
+      act(() => sshKeyStepProps().onDismiss());
+
+      expect(availabilityProps().blockedReason).toBe(SSH_KEY_REQUIRED_REASON);
+      expect(availabilityProps().blockedAction?.label).toBe("Add SSH key");
+      expect(sheetBarProps().blockedReason).toBe(SSH_KEY_REQUIRED_REASON);
+      expect(sheetBarProps().blockedAction?.label).toBe("Add SSH key");
+      expect(sheetPaneProps().blockedReason).toBe(SSH_KEY_REQUIRED_REASON);
+    });
+
+    it("reports a later Choose provider press as blocked instead of reopening the declined step", () => {
+      const { availabilityProps, sshKeyStepProps, requestQuotes, analyticsService } = setup({ vmSshPubKey: "" });
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().onChooseProvider());
+      act(() => sshKeyStepProps().onDismiss());
+
+      act(() => availabilityProps().onChooseProvider());
+
+      expect(screen.queryByText("SSH key step")).not.toBeInTheDocument();
+      expect(requestQuotes).not.toHaveBeenCalled();
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_choose_provider_blocked", { category: "deployments", reasons: ["ssh_key_missing"] });
+    });
+
+    it("opens the key step from the blocked notice and goes straight on to bids once the key is added", () => {
+      const { availabilityProps, sshKeyStepProps, requestQuotes } = setup({ vmSshPubKey: "" });
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().onChooseProvider());
+      act(() => sshKeyStepProps().onDismiss());
+
+      act(() => availabilityProps().blockedAction?.onClick());
+
+      expect(sshKeyStepProps()).toMatchObject({ source: "blocked_notice", serviceIndex: 1 });
+
+      act(() => sshKeyStepProps().onContinue());
+
+      expect(screen.queryByText("SSH key step")).not.toBeInTheDocument();
+      expect(requestQuotes).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes the providers sheet when the key step is opened from the bottom bar's notice", () => {
+      const { availabilityProps, sheetBarProps, sshKeyStepProps } = setup({ vmSshPubKey: "" });
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().onChooseProvider());
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => sheetBarProps().onSheetOpenChange(true));
+
+      act(() => sheetBarProps().blockedAction?.onClick());
+
+      expect(sheetBarProps().isSheetOpen).toBe(false);
+      expect(sshKeyStepProps().source).toBe("blocked_notice");
+    });
+
+    it("keeps Choose provider held when the key step from the blocked notice is declined again", () => {
+      const { availabilityProps, sshKeyStepProps } = setup({ vmSshPubKey: "" });
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().onChooseProvider());
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().blockedAction?.onClick());
+
+      act(() => sshKeyStepProps().onDismiss());
+
+      expect(screen.queryByText("SSH key step")).not.toBeInTheDocument();
+      expect(availabilityProps().blockedReason).toBe(SSH_KEY_REQUIRED_REASON);
+    });
+
+    it("lifts the hold once the VM has a key", async () => {
+      const { availabilityProps, sshKeyStepProps, requestQuotes } = setup({ vmSshPubKey: "" });
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().onChooseProvider());
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().blockedAction?.onClick());
+      act(() => screen.getByRole("button", { name: "Paste key" }).click());
+      act(() => sshKeyStepProps().onDismiss());
+
+      await waitFor(() => expect(availabilityProps().blockedReason).toBeUndefined());
+      expect(availabilityProps().blockedAction).toBeUndefined();
+
+      act(() => availabilityProps().onChooseProvider());
+
+      expect(requestQuotes).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the reason given by the page over the missing key", () => {
+      const { availabilityProps, sshKeyStepProps, rerender } = setup({ vmSshPubKey: "" });
+      act(() => sshKeyStepProps().onDismiss());
+      act(() => availabilityProps().onChooseProvider());
+      act(() => sshKeyStepProps().onDismiss());
+
+      rerender({ phase: "configuring", blockedReason: "1 required field is empty" });
+
+      expect(availabilityProps().blockedReason).toBe("1 required field is empty");
+      expect(availabilityProps().blockedAction).toBeUndefined();
+    });
   });
 
   describe("when every VM service has an SSH key", () => {
@@ -760,7 +869,7 @@ describe(ConfigureWorkspace.name, () => {
       HardwareRequestDialog: vi.fn(() => <div>Hardware request dialog</div>),
       GpuQuoteRequestFlow: vi.fn(() => <div>GPU quote request</div>),
       useFlag: flag => flag === "gpu_quote_requests" && !!input.isQuoteFlowEnabled,
-      SshKeyStepDialog: vi.fn(() => <div>SSH key step</div>),
+      SshKeyStepDialog: vi.fn(SshKeyStepDialogStub),
       useSdlPreviewPanel: () => ({ isEnabled: input.sdlPreviewEnabled ?? false, isOpen: false, open: vi.fn(), close: vi.fn() }),
       useGpuModels: () => mock<ReturnType<typeof DEPENDENCIES.useGpuModels>>({ data: [] }),
       useQuoteExpiry: () => (input.expired ? { secondsLeft: 0, isExpired: true } : null),
@@ -795,7 +904,7 @@ describe(ConfigureWorkspace.name, () => {
       return <FormProvider {...form}>{children}</FormProvider>;
     };
     const intent: DeploymentIntent = { templateId: "akash-network-awesome-akash-comfyui", sdlStrategy: "edit", bidStrategy: "select", vm: false };
-    const workspace = (currentFlow: DeploymentFlow) => (
+    const workspace = (currentFlow: DeploymentFlow, blockedReason = input.blockedReason) => (
       <ConfigureWorkspace
         intent={intent}
         flow={currentFlow}
@@ -814,7 +923,7 @@ describe(ConfigureWorkspace.name, () => {
         onReset={onReset}
         onDiscard={onDiscard}
         editorHeader={input.editorHeader}
-        blockedReason={input.blockedReason}
+        blockedReason={blockedReason}
         onBlockedAttempt={input.onBlockedAttempt}
         dependencies={dependencies}
       />
@@ -841,7 +950,8 @@ describe(ConfigureWorkspace.name, () => {
         const header = dependencies.ConfigureWorkspaceHeader.mock.calls.at(-1)?.[0] as ComponentProps<typeof ConfigureWorkspaceHeader>;
         return (header.backButton as ReactElement).props as ComponentProps<typeof LeaveConfigureButton>;
       },
-      rerender: (next: { phase: DeploymentFlow["phase"] }) => rendered.rerender(workspace(flowIn(next.phase))),
+      rerender: (next: { phase: DeploymentFlow["phase"]; blockedReason?: string }) =>
+        rendered.rerender(workspace(flowIn(next.phase), next.blockedReason ?? input.blockedReason)),
       headerProps: () => dependencies.ConfigureWorkspaceHeader.mock.calls.at(-1)?.[0] as ComponentProps<typeof ConfigureWorkspaceHeader>,
       editorProps: () => dependencies.ConfigureEditor.mock.calls.at(-1)?.[0] as ComponentProps<typeof ConfigureEditor>,
       availabilityProps: () => dependencies.AvailabilityPane.mock.calls.at(-1)?.[0] as ComponentProps<typeof AvailabilityPane>,
@@ -867,5 +977,17 @@ describe(ConfigureWorkspace.name, () => {
       ...service,
       profile: { ...service.profile, hasGpu: true, gpu: 1, gpuModels: models.map(name => ({ vendor: "nvidia", name, memory: "", interface: "" })) }
     };
+  }
+
+  function SshKeyStepDialogStub({ serviceIndex }: ComponentProps<typeof SshKeyStepDialog>) {
+    const { setValue } = useFormContext<SdlBuilderFormValuesType>();
+    return (
+      <div>
+        <span>SSH key step</span>
+        <button type="button" onClick={() => setValue(`services.${serviceIndex}.sshPubKey`, "ssh-ed25519 AAAA")}>
+          Paste key
+        </button>
+      </div>
+    );
   }
 });

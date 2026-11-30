@@ -44,7 +44,7 @@ import { NoBidsNotice } from "./NoBidsNotice/NoBidsNotice";
 import { PlacementProviderChips } from "./PlacementProviderChips/PlacementProviderChips";
 import { ProvidersSheetBar } from "./ProvidersSheetBar/ProvidersSheetBar";
 import type { SshKeyStepSource } from "./SshKeyStepDialog/SshKeyStepDialog";
-import { SshKeyStepDialog } from "./SshKeyStepDialog/SshKeyStepDialog";
+import { SSH_KEY_REQUIRED_REASON, SshKeyStepDialog } from "./SshKeyStepDialog/SshKeyStepDialog";
 
 export const DEPENDENCIES = {
   LeaveConfigureButton,
@@ -160,6 +160,10 @@ export const ConfigureWorkspace: FC<Props> = ({
   const [quoteSource, setQuoteSource] = useState<QuoteRequestSource | null>(null);
   const [isProvidersSheetOpen, setIsProvidersSheetOpen] = useState(false);
   const [sshKeyStep, setSshKeyStep] = useState<SshKeyStep | null>(() => (flow.phase === "configuring" ? sshKeyStepFor("setup", getValues("services")) : null));
+  const [hasDeclinedSshKeyStep, setHasDeclinedSshKeyStep] = useState(false);
+  const isHeldForSshKey = !blockedReason && hasDeclinedSshKeyStep && services.some(lacksRequiredSshKey);
+  const chooseProviderBlockedReason = isHeldForSshKey ? SSH_KEY_REQUIRED_REASON : blockedReason;
+  const chooseProviderBlockedAction = isHeldForSshKey ? { label: "Add SSH key", onClick: addSshKeyFromBlockedNotice } : undefined;
   const panelsRef = useRef<HTMLDivElement>(null);
   const isEditable = flow.phase === "configuring" || flow.phase === "error";
   const view: View = isEditable ? "configure" : "pick";
@@ -191,16 +195,30 @@ export const ConfigureWorkspace: FC<Props> = ({
       usesExampleImage: getValues("services").some(service => service.image === HELLO_WORLD_IMAGE)
     });
     const missingKeyStep = sshKeyStepFor("choose_provider", getValues("services"));
-    if (missingKeyStep) {
-      setSshKeyStep(missingKeyStep);
+    if (!missingKeyStep) {
+      void requestQuotes();
       return;
     }
-    void requestQuotes();
+    if (hasDeclinedSshKeyStep) {
+      analyticsService.track("configure_choose_provider_blocked", { category: "deployments", reasons: ["ssh_key_missing"] });
+      return;
+    }
+    setSshKeyStep(missingKeyStep);
+  }
+
+  function addSshKeyFromBlockedNotice() {
+    setIsProvidersSheetOpen(false);
+    setSshKeyStep(sshKeyStepFor("blocked_notice", getValues("services")));
   }
 
   function continueAfterSshKey() {
     setSshKeyStep(null);
-    if (sshKeyStep?.source === "choose_provider") void requestQuotes();
+    if (sshKeyStep?.source !== "setup") void requestQuotes();
+  }
+
+  function dismissSshKeyStep() {
+    if (sshKeyStep?.source !== "setup") setHasDeclinedSshKeyStep(true);
+    setSshKeyStep(null);
   }
 
   function requestCompute(source: ComputeRequestSource, category: HardwareRequestCategory) {
@@ -244,7 +262,8 @@ export const ConfigureWorkspace: FC<Props> = ({
       onRequestCompute={() => requestCompute("footer", "gpu_model")}
       onRequestComputeForUnlikelyBids={() => requestCompute("not_bidding_notice", "capacity")}
       onRequestComputeForNoFit={() => requestCompute("no_fit_notice", "capacity")}
-      blockedReason={blockedReason}
+      blockedReason={chooseProviderBlockedReason}
+      blockedAction={chooseProviderBlockedAction}
     />
   );
 
@@ -387,7 +406,8 @@ export const ConfigureWorkspace: FC<Props> = ({
             sheet={availabilityPane}
             isChooseProviderDisabled={isSubmitting || hasPlacementWithoutProviders}
             onChooseProvider={chooseProvider}
-            blockedReason={blockedReason}
+            blockedReason={chooseProviderBlockedReason}
+            blockedAction={chooseProviderBlockedAction}
           />
         ) : (
           <d.DeploymentCostBar
@@ -422,12 +442,7 @@ export const ConfigureWorkspace: FC<Props> = ({
         />
       )}
       {sshKeyStep && (
-        <d.SshKeyStepDialog
-          source={sshKeyStep.source}
-          serviceIndex={sshKeyStep.serviceIndex}
-          onContinue={continueAfterSshKey}
-          onDismiss={() => setSshKeyStep(null)}
-        />
+        <d.SshKeyStepDialog source={sshKeyStep.source} serviceIndex={sshKeyStep.serviceIndex} onContinue={continueAfterSshKey} onDismiss={dismissSshKeyStep} />
       )}
     </div>
   );
