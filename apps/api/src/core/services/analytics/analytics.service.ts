@@ -22,6 +22,7 @@ type AnalyticsEvent =
   | "account_deletion_failed"
   | "bids_received"
   | "onboarding_match_failed"
+  | "onboarding_lease_created"
   | "gpu_request_created"
   | "gpu_request_first_reply"
   | "gpu_request_offer_published"

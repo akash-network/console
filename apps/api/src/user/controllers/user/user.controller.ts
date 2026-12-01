@@ -113,4 +113,10 @@ export class UserController {
     const userId = this.authService.currentUser.id;
     await this.userService.markGithubStarPrompted(userId);
   }
+
+  async markWhatsNewReleasesSeen(releaseIds: string[]) {
+    assert(this.authService.currentUser?.id, 401);
+    const userId = this.authService.currentUser.id;
+    await this.userService.markWhatsNewReleasesSeen(userId, releaseIds);
+  }
 }

@@ -2805,6 +2805,13 @@
                             "terminated"
                           ]
                         },
+                        "whatsNewSeenReleaseIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Ids of the What's New releases the user has seen, on any browser"
+                        },
                         "accountStatusReason": {
                           "type": "string",
                           "nullable": true,
@@ -2820,6 +2827,7 @@
                         "subscribedToNewsletter",
                         "createdAt",
                         "accountStatus",
+                        "whatsNewSeenReleaseIds",
                         "accountStatusReason"
                       ]
                     }
@@ -3193,6 +3201,70 @@
         "responses": {
           "204": {
             "description": "Prompt answer recorded"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/user/markWhatsNewReleasesSeen": {
+      "post": {
+        "operationId": "markWhatsNewReleasesSeen",
+        "summary": "Record the What's New releases the user has seen",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "releaseIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9-]{1,64}$"
+                    },
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "description": "What's New release ids to add to the ones the user has seen",
+                    "example": [
+                      "sidekick"
+                    ]
+                  }
+                },
+                "required": [
+                  "releaseIds"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Releases recorded as seen, or the whole batch ignored when it would take the stored ids past 200"
+          },
+          "400": {
+            "description": "Invalid input"
           },
           "401": {
             "description": "Unauthorized"
@@ -33735,6 +33807,41 @@
           },
           {
             "schema": {
+              "type": "string",
+              "pattern": "^0*[1-9]\\d*$",
+              "description": "Only the activities of the deployment with this sequence number."
+            },
+            "required": false,
+            "name": "dseq",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "organization_created",
+                "project_created",
+                "member_invited",
+                "member_joined",
+                "deployment_created",
+                "deployment_closed",
+                "deployment_moved",
+                "member_granted",
+                "member_revoked",
+                "member_updated",
+                "organization_renamed",
+                "deployment_updated",
+                "deployment_renamed",
+                "invitation_declined"
+              ],
+              "description": "Only the activities of this type."
+            },
+            "required": false,
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 1,
               "maximum": 100,
@@ -41215,6 +41322,32 @@
                                 "type": {
                                   "type": "string",
                                   "enum": [
+                                    "request_feature"
+                                  ]
+                                },
+                                "tier": {
+                                  "type": "string",
+                                  "enum": [
+                                    "confirm"
+                                  ]
+                                },
+                                "request": {
+                                  "type": "string",
+                                  "description": "Prefills the card, where the user can edit it before sending it as feature request feedback."
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "tier",
+                                "request"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
                                     "buy_credits"
                                   ]
                                 },
@@ -43000,6 +43133,32 @@
                                 "type": {
                                   "type": "string",
                                   "enum": [
+                                    "request_feature"
+                                  ]
+                                },
+                                "tier": {
+                                  "type": "string",
+                                  "enum": [
+                                    "confirm"
+                                  ]
+                                },
+                                "request": {
+                                  "type": "string",
+                                  "description": "Prefills the card, where the user can edit it before sending it as feature request feedback."
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "tier",
+                                "request"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
                                     "buy_credits"
                                   ]
                                 },
@@ -43627,6 +43786,7 @@
                           "save_as_template",
                           "favorite_provider",
                           "request_hardware",
+                          "request_feature",
                           "buy_credits",
                           "configure_auto_recharge",
                           "open_in_editor",

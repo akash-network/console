@@ -5,6 +5,7 @@ import { cn } from "@akashnetwork/ui/utils";
 import { ChevronUpIcon, CircleAlertIcon, PanelsTopLeftIcon } from "lucide-react";
 
 import { AccountSpendGate } from "@src/components/user/AccountActionGate/AccountActionGate";
+import type { BlockedAction } from "../../AvailabilityPane/AvailabilityPane";
 import { useDeploymentResourceSummary } from "../../DeploymentResourceSummary/useDeploymentResourceSummary";
 
 export const DEPENDENCIES = { useDeploymentResourceSummary, AccountSpendGate };
@@ -17,6 +18,7 @@ type Props = {
   onChooseProvider: () => void;
   /** Holds the provider choice back while set and shows why; a click still reaches `onChooseProvider`, which reports the attempt. */
   blockedReason?: string;
+  blockedAction?: BlockedAction;
   dependencies?: typeof DEPENDENCIES;
 };
 
@@ -27,6 +29,7 @@ export const ProvidersSheetBar: FC<Props> = ({
   isChooseProviderDisabled,
   onChooseProvider,
   blockedReason,
+  blockedAction,
   dependencies: d = DEPENDENCIES
 }) => {
   const segments = d.useDeploymentResourceSummary();
@@ -66,10 +69,17 @@ export const ProvidersSheetBar: FC<Props> = ({
         </d.AccountSpendGate>
       </div>
       {blockedReason && (
-        <p id={blockedReasonId} className="mt-2 flex items-center gap-1.5 text-xs text-destructive">
-          <CircleAlertIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          {blockedReason}
-        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p id={blockedReasonId} className="flex items-center gap-1.5 text-xs text-destructive">
+            <CircleAlertIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {blockedReason}
+          </p>
+          {blockedAction && (
+            <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={blockedAction.onClick}>
+              {blockedAction.label}
+            </Button>
+          )}
+        </div>
       )}
       <SheetContent
         side="bottom"

@@ -30,7 +30,6 @@
     "update-apps-local-deps": "turbo update-apps-local-deps --filter=\"./packages/*\""
   },
   "dependencies": {
-    "@interchain-ui/react": "^1.23.31",
     "drizzle-orm": "^0.45.2",
     "next": "^15.5.28",
     "nock": "^14.0.4",
@@ -47,6 +46,7 @@
     "eslint": "^9.39.5",
     "eslint-plugin-import-x": "^4.17.1",
     "husky": "^9.1.6",
+    "jsdom": "^20.0.3",
     "knip": "^6.4.1",
     "lint-staged": "^16.2.7",
     "picomatch": "^4.0.4",

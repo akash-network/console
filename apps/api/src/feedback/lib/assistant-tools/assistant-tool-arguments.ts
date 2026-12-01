@@ -22,6 +22,7 @@ const MAX_NAME_LENGTH = 100;
 const MAX_TEMPLATE_ID_LENGTH = 255;
 const MAX_API_PATH_LENGTH = 300;
 const MAX_QUERY_PARAMETERS = 10;
+export const MAX_FEATURE_REQUEST_LENGTH = 500;
 
 const Dseq = AssistantDseqSchema.openapi({ description: "Deployment sequence number" });
 const ServiceName = z.string().min(1).max(MAX_NAME_LENGTH).openapi({ description: "A service name the deployment's SDL declares" });
@@ -176,6 +177,12 @@ export const PROPOSAL_TOOL_ARGUMENTS = {
     gpuCount: z.number().int().min(1).max(1000),
     interconnect: z.enum(ASSISTANT_HARDWARE_INTERCONNECTS).default("none"),
     notes: ShortText.optional()
+  }),
+  request_feature: z.object({
+    request: z.string().trim().min(1).max(MAX_FEATURE_REQUEST_LENGTH).openapi({
+      description:
+        "One or two sentences, written for the Akash team, on what Console or Sidekick should be able to do and what it would let the user do, such as: Console should let me schedule a deployment to stop at night so I only pay for the hours I use."
+    })
   }),
   buy_credits: z.object({ amountUsd: z.number().positive().max(100_000).optional() }),
   configure_auto_recharge: z.object({ thresholdUsd: z.number().positive().max(100_000).optional(), amountUsd: z.number().positive().max(100_000).optional() }),

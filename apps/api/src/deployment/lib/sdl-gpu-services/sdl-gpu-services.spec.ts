@@ -1,7 +1,7 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import { describe, expect, it } from "vitest";
 
-import { findGpuServices } from "./sdl-gpu-services";
+import { findGpuServices, findGpuServicesInAnyPlacement } from "./sdl-gpu-services";
 
 describe("findGpuServices", () => {
   it("names the services of the placement whose profile asks for a gpu", () => {
@@ -53,6 +53,27 @@ describe("findGpuServices", () => {
     expect(findGpuServices(null, "dcloud")).toEqual([]);
     expect(findGpuServices(undefined, "dcloud")).toEqual([]);
     expect(findGpuServices(setup({ deployment: {}, compute: {} }), "dcloud")).toEqual([]);
+  });
+
+  describe("findGpuServicesInAnyPlacement", () => {
+    it("names the gpu services of every placement once each", () => {
+      const sdl = setup({
+        deployment: {
+          web: { dcloud: { profile: "plain" } },
+          trainer: { dcloud: { profile: "gpu" }, westcoast: { profile: "gpu" } },
+          worker: { westcoast: { profile: "gpu" } }
+        },
+        compute: { gpu: { gpu: 1 }, plain: {} }
+      });
+
+      expect(findGpuServicesInAnyPlacement(sdl)).toEqual(["trainer", "worker"]);
+    });
+
+    it("names nothing for an sdl it was given none of", () => {
+      expect(findGpuServicesInAnyPlacement(null)).toEqual([]);
+      expect(findGpuServicesInAnyPlacement(undefined)).toEqual([]);
+      expect(findGpuServicesInAnyPlacement(setup({ deployment: {}, compute: {} }))).toEqual([]);
+    });
   });
 
   function setup(input: { deployment: Record<string, Record<string, { profile: string }>>; compute: Record<string, { gpu?: number }> }) {

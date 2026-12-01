@@ -11,12 +11,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { type ApiPgDatabase, type EnqueueOptions, JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
+import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE } from "@src/deployment/services/lease/lease.service";
 import { ACCESS_REVOKED_ERROR_CODE } from "@src/deployment/services/member-deployment-access/member-deployment-access.service";
 import { pendingLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
 import { CreateLeaseHandler } from "./create-lease.handler";
-import { CREATE_LEASE_RETRY_OPTIONS, CreateLease, createLeaseKeyFor, leaseWalletRefOf } from "./create-lease.job";
+import { CREATE_LEASE_RETRY_OPTIONS, CreateLease, createLeaseKeyFor, leaseWalletRefOf, type OneClickPick } from "./create-lease.job";
 
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 import { createBid } from "@test/seeders/bid.seeder";
@@ -53,6 +54,18 @@ describe(CreateLeaseHandler.name, () => {
     );
     expect(providerService.toProviderAuth).toHaveBeenCalledWith({ walletId: wallet.id, provider: expect.any(String) });
     expect(await findActivity()).toMatchObject({ status: "succeeded" });
+  });
+
+  it("reports a one-click deploy's lease created once, for the member who deployed, run the way a worker runs it", async () => {
+    const { createInBackground, awaitCompleted, analyticsService, actorId, leases } = await setup({ oneClickPick: "console" });
+
+    await createInBackground();
+
+    await awaitCompleted();
+    const leaseReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "onboarding_lease_created");
+    expect(leaseReports).toEqual([
+      [actorId, "onboarding_lease_created", { category: "onboarding", dseq: leases[0].dseq, providers: [leases[0].provider], pickedBy: "console" }]
+    ]);
   });
 
   it("creates a team wallet's leases with that wallet for a member who still has access to its project, from the definition another member filed", async () => {
@@ -176,7 +189,7 @@ describe(CreateLeaseHandler.name, () => {
     expect(await findActivity()).toMatchObject({ status: "pending" });
   });
 
-  async function setup(input: { inTeam?: boolean; revoke?: Revocation; leaseOnChain?: "active" | "closed" } = {}) {
+  async function setup(input: { inTeam?: boolean; revoke?: Revocation; leaseOnChain?: "active" | "closed"; oneClickPick?: OneClickPick } = {}) {
     const { enqueue, startWorkers } = await jobWorkers();
     const activityRepository = container.resolve(ActivityRepository);
     const team = input.inTeam ? await seedTeamDeployment() : undefined;
@@ -200,6 +213,8 @@ describe(CreateLeaseHandler.name, () => {
     vi.spyOn(providerService, "assertReachable").mockResolvedValue(undefined);
     vi.spyOn(providerService, "toProviderAuth").mockResolvedValue({ type: "jwt", token: "jwt-token" });
     vi.spyOn(providerService, "sendManifest").mockResolvedValue(true);
+    const analyticsService = container.resolve(AnalyticsService);
+    vi.spyOn(analyticsService, "track").mockReturnValue(undefined);
 
     return {
       wallet,
@@ -208,9 +223,10 @@ describe(CreateLeaseHandler.name, () => {
       bidHttpService: vi.mocked(bidHttpService),
       signerService: vi.mocked(signerService),
       providerService: vi.mocked(providerService),
+      analyticsService: vi.mocked(analyticsService),
       awaitCompleted: () => expectJobCompleted(CreateLease[JOB_NAME], { singletonKey }),
       createInBackground: async (retryOverrides: EnqueueOptions = {}) => {
-        await enqueue(new CreateLease({ userId: actorId, ...leaseWalletRefOf(wallet), leases, activityId: activity.id }), {
+        await enqueue(new CreateLease({ userId: actorId, ...leaseWalletRefOf(wallet), leases, activityId: activity.id, oneClickPick: input.oneClickPick }), {
           singletonKey,
           ...CREATE_LEASE_RETRY_OPTIONS,
           ...retryOverrides

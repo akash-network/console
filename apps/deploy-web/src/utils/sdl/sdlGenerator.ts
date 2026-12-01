@@ -191,27 +191,7 @@ export const generateSdl = (formValues: SdlBuilderFormValuesType, options: Gener
         }, {}) || {};
 
       for (const [vendor, models] of Object.entries(vendors)) {
-        const mappedModels = models
-          .map(x => {
-            let model: { model?: string; ram?: string; interface?: string } | null = null;
-
-            if (x.name) {
-              model = {
-                model: x.name
-              };
-            }
-
-            if (model && x.memory) {
-              model.ram = x.memory;
-            }
-
-            if (model && x.interface) {
-              model.interface = x.interface;
-            }
-
-            return model;
-          })
-          .filter(x => x);
+        const mappedModels = uniqueGpuModelsOf(models);
 
         sdl.profiles.compute[service.title].resources.gpu.attributes.vendor[vendor] = mappedModels.length > 0 ? mappedModels : null;
       }
@@ -341,3 +321,19 @@ const getProto = (expose: ExposeType) => {
     return expose.proto;
   }
 };
+
+type SdlGpuModel = { model: string; ram?: string; interface?: string };
+
+/** The chain refuses a deployment whose GPU lists one model twice, so two rows picking the same GPU are written once. */
+function uniqueGpuModelsOf(models: ProfileGpuModelType[]): SdlGpuModel[] {
+  const unique = new Map<string, SdlGpuModel>();
+
+  for (const { name, memory, interface: gpuInterface } of models) {
+    if (!name) continue;
+
+    const model: SdlGpuModel = { model: name, ...(memory && { ram: memory }), ...(gpuInterface && { interface: gpuInterface }) };
+    unique.set(JSON.stringify(model), model);
+  }
+
+  return [...unique.values()];
+}

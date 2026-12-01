@@ -112,13 +112,58 @@ describe(WhatsNewModal.name, () => {
     expect(WhatsNewScene.mock.calls.map(([props]) => props)).toContainEqual(expect.objectContaining({ sceneId: "projects", time: 7.5 }));
   });
 
-  it("loops the last slide's scene instead of moving on", async () => {
-    const { WhatsNewScene } = setup({ elapsedBySlide: [0, 0, 0, 12] });
+  it("goes back to the first slide once the last slide's scene ends", async () => {
+    const { WhatsNewScene } = setup({ elapsedBySlide: [0, 0, 0, 10] });
+
+    await clickNextSlide(3);
+
+    expect(screen.getByRole("dialog", { name: FIRST_TITLE })).toBeInTheDocument();
+    expect(WhatsNewScene.mock.lastCall?.[0]).toMatchObject({ sceneId: "projects", time: 0 });
+  });
+
+  it("restarts the progress bars when the slideshow wraps", async () => {
+    setup({ elapsedBySlide: [0, 0, 0, 10] });
+
+    await clickNextSlide(3);
+
+    expect(progressFills()).toEqual(["scaleX(0)", "scaleX(0)", "scaleX(0)", "scaleX(0)"]);
+  });
+
+  it("fills the bars of the slides already shown", async () => {
+    setup({ elapsedBySlide: [0, 0, 4] });
+
+    await clickNextSlide(2);
+
+    expect(progressFills()).toEqual(["scaleX(1)", "scaleX(1)", "scaleX(0.5)", "scaleX(0)"]);
+  });
+
+  it("keeps the last slide on screen while its scene is still playing", async () => {
+    setup({ elapsedBySlide: [0, 0, 0, 9.99] });
 
     await clickNextSlide(3);
 
     expect(screen.getByRole("dialog", { name: LAST_TITLE })).toBeInTheDocument();
-    expect(WhatsNewScene.mock.lastCall?.[0]).toMatchObject({ sceneId: "createOrganization", time: 2 });
+  });
+
+  describe("when the release has a single slide", () => {
+    it("replays its scene from the start instead of moving on", () => {
+      const { WhatsNewScene } = setup({ elapsedBySlide: [10], slideCount: 1 });
+
+      expect(screen.getByRole("dialog", { name: FIRST_TITLE })).toBeInTheDocument();
+      expect(WhatsNewScene.mock.lastCall?.[0]).toMatchObject({ sceneId: "projects", time: 2.5 });
+    });
+  });
+
+  it("shows the release's badge beside its name", () => {
+    setup({ badge: "Beta" });
+
+    expect(screen.getByText("Beta")).toBeInTheDocument();
+  });
+
+  it("shows no badge when the release has none", () => {
+    setup();
+
+    expect(screen.queryByText("Beta")).not.toBeInTheDocument();
   });
 
   it("pauses the scene while the pointer rests on it", () => {
@@ -205,13 +250,19 @@ describe(WhatsNewModal.name, () => {
     expect(onTryIt).toHaveBeenCalledWith({ x: 10, y: 20, width: 300, height: 400 });
   });
 
+  function progressFills() {
+    return Array.from(document.querySelectorAll<HTMLElement>("[data-whats-new] i")).map(fill => fill.style.transform);
+  }
+
   async function clickNextSlide(times: number) {
     for (let click = 0; click < times; click++) {
       await userEvent.click(screen.getByRole("button", { name: "Next slide" }));
     }
   }
 
-  function setup(input: { isOpen?: boolean; elapsedBySlide?: number[]; stageWidth?: number; prefersReducedMotion?: boolean } = {}) {
+  function setup(
+    input: { isOpen?: boolean; elapsedBySlide?: number[]; stageWidth?: number; prefersReducedMotion?: boolean; slideCount?: number; badge?: string } = {}
+  ) {
     const onClose = vi.fn();
     const onTryIt = vi.fn();
     const useSceneClock = vi.fn<typeof DEPENDENCIES.useSceneClock>((_isRunning, restartKey) => input.elapsedBySlide?.[Number(restartKey)] ?? 0);
@@ -222,7 +273,8 @@ describe(WhatsNewModal.name, () => {
       useElementWidth: () => ({ measureRef: vi.fn(), width: input.stageWidth ?? 640 }),
       WhatsNewScene
     };
-    const release = organizationsRelease({ canManageProjects: true, showProjects: vi.fn() });
+    const organizations = organizationsRelease({ canManageProjects: true, showProjects: vi.fn() });
+    const release = { ...organizations, badge: input.badge, slides: organizations.slides.slice(0, input.slideCount) };
 
     render(
       <WhatsNewModal
