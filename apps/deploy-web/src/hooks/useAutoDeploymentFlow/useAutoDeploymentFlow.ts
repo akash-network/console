@@ -393,7 +393,9 @@ export function useAutoDeploymentFlow({ sdl, resumeLeases = [], flow }: Options,
 
   return {
     state:
-      projected === "error" ? { kind: "error", ...failureOf(flow, autoLease) } : { kind: projected, isWaitingForLateBids, hasBids: recommendedBidIds.length > 0 },
+      projected === "error"
+        ? { kind: "error", ...failureOf(flow, autoLease) }
+        : { kind: projected, isWaitingForLateBids, hasBids: recommendedBidIds.length > 0 },
     progressPercent,
     phases,
     matchedProviderAddress: autoLease ? autoLease.providers[0] ?? null : matchedProviderAddress,
@@ -410,9 +412,9 @@ function failureOf(flow: DeploymentFlow, autoLease: AutoLeaseProgress | null): D
   if (autoLease?.phase === "error") return { message: autoLease.message };
   if (flow.deployError) return { message: flow.deployError.message, reason: flow.deployError.canLeaseElsewhere ? "lease-failed" : undefined };
 
-  const { message, kind, shortfall, projectId } = flow.error ?? {};
+  const { message, kind, shortfall, projectId, isTrialUnavailable } = flow.error ?? {};
   const reason = kind === "needs-funds" || kind === "top-up-pending" || kind === "budget-exceeded" ? kind : undefined;
-  return { message, reason, shortfall, projectId };
+  return { message, reason, shortfall, projectId, isTrialUnavailable };
 }
 
 /** Projects the manual flow's phase onto the three-step auto progress UI (create → match → prepare) plus success/error. */

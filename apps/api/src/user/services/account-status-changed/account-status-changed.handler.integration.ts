@@ -21,6 +21,11 @@ import {
 } from "@src/user/services/close-account-deployments/close-account-deployments.job";
 import { NotifyAccountStatusChangeHandler } from "@src/user/services/notify-account-status-change/notify-account-status-change.handler";
 import { NotifyAccountStatusChange, notifyAccountStatusChangeKeyFor } from "@src/user/services/notify-account-status-change/notify-account-status-change.job";
+import {
+  BlockEmailDomainOfTerminatedAccount,
+  blockEmailDomainOfTerminatedAccountKeyFor
+} from "@src/workload-abuse/events/block-email-domain-of-terminated-account";
+import { BlockEmailDomainOfTerminatedAccountHandler } from "@src/workload-abuse/services/block-email-domain-of-terminated-account/block-email-domain-of-terminated-account.handler";
 import { AccountStatusChangedHandler } from "./account-status-changed.handler";
 import { AccountStatusChanged, accountStatusChangedKeyFor } from "./account-status-changed.job";
 
@@ -33,7 +38,8 @@ const jobWorkers = useJobWorkers(() => [
   container.resolve(CloseAccountDeploymentsHandler),
   container.resolve(ApplyAccountTerminationHandler),
   container.resolve(WalletBalanceReloadCheckHandler),
-  container.resolve(NotifyAccountStatusChangeHandler)
+  container.resolve(NotifyAccountStatusChangeHandler),
+  container.resolve(BlockEmailDomainOfTerminatedAccountHandler)
 ]);
 
 describe(AccountStatusChangedHandler.name, () => {
@@ -74,6 +80,9 @@ describe(AccountStatusChangedHandler.name, () => {
 
     expect(await findJobRows(ApplyAccountTermination[JOB_NAME], { singletonKey: applyAccountTerminationKeyFor(user.id) })).toEqual([
       expect.objectContaining({ state: "created", data: { userId: user.id, forfeitCredits: true, version: 1 } })
+    ]);
+    expect(await findJobRows(BlockEmailDomainOfTerminatedAccount[JOB_NAME], { singletonKey: blockEmailDomainOfTerminatedAccountKeyFor(user.id) })).toEqual([
+      expect.objectContaining({ state: "created", data: { userId: user.id, version: 1 } })
     ]);
   });
 

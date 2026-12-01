@@ -1,7 +1,7 @@
 "use client";
 import type { ComponentType } from "react";
 
-import type { SceneCamera, SceneOrganization, SceneProject } from "./SceneKit";
+import type { SceneCamera } from "./SceneKit";
 import {
   COLOR,
   SceneButton,
@@ -21,48 +21,8 @@ import {
   useSceneAnchors
 } from "./SceneKit";
 import { caretOpacity, EASE, folderSlot, folderState, keyframes, mix, pressAmount, SHUT_FOLDER, tween, typedText, veilOpacity } from "./sceneMath";
-
-const PERSONAL: SceneOrganization = { id: "personal", name: "Joshua Meyer", isPersonal: true };
-const ACME: SceneOrganization = { id: "acme", name: "Acme Corp", hue: 252, role: "Admin" };
-const NORTHWIND: SceneOrganization = { id: "northwind", name: "Northwind Labs", hue: 160, role: "Member" };
-const HARBORLINE: SceneOrganization = { id: "harbor", name: "Harborline" };
-const TEAMS = [ACME, NORTHWIND];
-
-const PROJECT = {
-  storefront: {
-    name: "storefront",
-    description: "Customer-facing shop: the Next.js web tier, its API, and the Postgres database behind it.",
-    meta: "3 active · Created Oct 28, 2025",
-    deployments: [{ name: "session-cache", status: "reclaiming" }, { name: "acme-storefront" }, { name: "storefront-api" }]
-  },
-  ai: {
-    name: "ai-inference",
-    description: "Self-hosted model endpoints for image generation and chat.",
-    meta: "2 active · Created Dec 1, 2025",
-    deployments: [{ name: "sdxl-image-api" }, { name: "support-bot" }]
-  },
-  media: {
-    name: "media-pipeline",
-    description: "GPU transcoding workers that pull render jobs off a NATS queue.",
-    meta: "1 active · Created Apr 29, 2026",
-    deployments: [{ name: "transcode-workers" }]
-  },
-  marketing: {
-    name: "marketing",
-    description: "acmecorp.com, the static marketing site.",
-    meta: "1 active · Created May 6, 2026",
-    deployments: [{ name: "acme-site" }]
-  },
-  playground: {
-    name: "playground",
-    description: "Notebooks and throwaway experiments.",
-    meta: "2 active · Created Jan 30, 2026",
-    deployments: [{ name: "jupyter-lab" }, { name: "hello-world" }]
-  },
-  checkout: { name: "checkout-api", description: "Payments API and its workers.", meta: "Empty · Created Oct 22, 2026", deployments: [] }
-} satisfies Record<string, SceneProject>;
-
-const ACME_PROJECTS: SceneProject[] = [PROJECT.storefront, PROJECT.ai, PROJECT.media, PROJECT.marketing];
+import { ACME, ACME_PROJECTS, HARBORLINE, PERSONAL, PROJECT, TEAMS } from "./sceneSamples";
+import { SIDEKICK_SCENE_SECONDS, SidekickAskScene, SidekickConfirmScene, SidekickDiagnoseScene } from "./sidekickScenes";
 
 type SceneProps = { time: number };
 
@@ -398,12 +358,15 @@ function typedEmailAt(time: number, firstEmail: string, secondEmail: string) {
   return "";
 }
 
-export type SceneId = "projects" | "newProject" | "switcher" | "createOrganization";
+export type SceneId = "projects" | "newProject" | "switcher" | "createOrganization" | "sidekickAsk" | "sidekickDiagnose" | "sidekickConfirm";
 
 /** `posterAt` is the frame shown instead of the animation when motion is reduced. */
 export const SCENES: Record<SceneId, { Scene: ComponentType<SceneProps>; durationSeconds: number; posterAt: number }> = {
   projects: { Scene: ProjectsScene, durationSeconds: 7.5, posterAt: 2.9 },
   newProject: { Scene: NewProjectScene, durationSeconds: 8.5, posterAt: 4.7 },
   switcher: { Scene: SwitcherScene, durationSeconds: 8, posterAt: 2.1 },
-  createOrganization: { Scene: CreateOrganizationScene, durationSeconds: 10, posterAt: 5.9 }
+  createOrganization: { Scene: CreateOrganizationScene, durationSeconds: 10, posterAt: 5.9 },
+  sidekickAsk: { Scene: SidekickAskScene, durationSeconds: SIDEKICK_SCENE_SECONDS, posterAt: 7 },
+  sidekickDiagnose: { Scene: SidekickDiagnoseScene, durationSeconds: SIDEKICK_SCENE_SECONDS, posterAt: 6.2 },
+  sidekickConfirm: { Scene: SidekickConfirmScene, durationSeconds: SIDEKICK_SCENE_SECONDS, posterAt: 5.4 }
 };

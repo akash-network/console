@@ -63,7 +63,8 @@ export function SpotlightTour({ isOpen, ...props }: Props) {
 
 function OpenSpotlightTour({ steps, origin, onEnd, dependencies: d = DEPENDENCIES }: Omit<Props, "isOpen">) {
   const prefersReducedMotion = d.useMediaQuery("(prefers-reduced-motion: reduce)");
-  const [stepIndex, setStepIndex] = useState(0);
+  const [requestedStepIndex, setStepIndex] = useState(0);
+  const stepIndex = Math.min(requestedStepIndex, steps.length - 1);
   const [hole, setHole] = useState<Hole | null>(() => (origin ? { ...origin, radius: 16 } : null));
   const [holdOriginUntil] = useState(() => (origin ? performance.now() + ORIGIN_HOLD_MS : 0));
   const [isBehindAnotherDialog, setIsBehindAnotherDialog] = useState(false);
@@ -76,7 +77,7 @@ function OpenSpotlightTour({ steps, origin, onEnd, dependencies: d = DEPENDENCIE
   const stepIndexRef = useRef(stepIndex);
   const cardRef = useRef<HTMLDivElement>(null);
   const bodyId = useId();
-  const step = steps[Math.min(stepIndex, steps.length - 1)];
+  const step = steps[stepIndex];
 
   useEffect(
     function trackCurrentStepForListeners() {

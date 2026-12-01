@@ -3,7 +3,9 @@ export const TOUR_TARGET = {
   projectsEmpty: "projects-empty",
   newProject: "new-project",
   organizationSwitcher: "organization-switcher",
-  createOrganization: "create-organization"
+  createOrganization: "create-organization",
+  assistantLauncher: "assistant-launcher",
+  assistantPanel: "assistant-panel"
 } as const;
 
 export type TourTargetName = (typeof TOUR_TARGET)[keyof typeof TOUR_TARGET];

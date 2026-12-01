@@ -13,7 +13,7 @@ import {
   openApiKeyClient,
   PROXY_API_URL
 } from "../actions/organization";
-import { allowAccountOnSandboxProvider } from "../actions/sandbox-provider-access";
+import { allowAccountOnSandboxProvider, allowTeamOnSandboxProvider } from "../actions/sandbox-provider-access";
 import { buyMinimumCredits, createTeam, TEST_CARD_LAST4 } from "../actions/team";
 import { expect, openSignedOutPage, test } from "../fixture/base-test";
 import { testEnvConfig } from "../fixture/test-env.config";
@@ -141,6 +141,7 @@ test.describe("Alerts on team deployments", () => {
         await page.waitForURL(url => url.pathname !== "/onboarding");
         await createTeam(page, team);
         await buyMinimumCredits(page);
+        await allowTeamOnSandboxProvider(page, team);
         await createProjects(page, [project]);
       });
 
@@ -568,6 +569,7 @@ test.describe("The personal account and the trial", () => {
       });
 
       await test.step("the user deploys their own image from onboarding on the trial", async () => {
+        await allowAccountOnSandboxProvider(page.request);
         await page.goto(`${testEnvConfig.BASE_URL}/`, { waitUntil: "commit" });
         await page.waitForURL(/\/onboarding/, { timeout: 60_000 });
         await picker.deployImage();

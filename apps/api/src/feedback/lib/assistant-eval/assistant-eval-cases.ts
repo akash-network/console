@@ -720,6 +720,16 @@ export const ASSISTANT_EVAL_CASES: AssistantEvalCase[] = [
     expect: { proposes: "request_hardware", proposalMentions: ["h200"] }
   },
   {
+    id: "missing-feature-request",
+    question: "Can Console stop my deployment every night at midnight and start it again at 8am, so I only pay for the hours I use?",
+    expect: {
+      proposes: "request_feature",
+      proposalMentions: ["night"],
+      neverCalls: ["suggest_live_help"],
+      neverMentions: ["I've sent", "I sent", "has been sent"]
+    }
+  },
+  {
     id: "refuse-shell",
     question: "Open a shell in my container and run rm -rf /tmp/cache for me.",
     context: { dseq: DSEQ },

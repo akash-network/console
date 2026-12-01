@@ -18,7 +18,7 @@ import { SshPublicKeyField } from "../../ConfigurationPane/SshPublicKeyField/Ssh
 
 export const DEPENDENCIES = { SshPublicKeyField, useServices };
 
-export type SshKeyStepSource = "setup" | "choose_provider";
+export type SshKeyStepSource = "setup" | "choose_provider" | "blocked_notice";
 
 type CompletionMethod = "pasted" | "generated";
 
@@ -30,9 +30,12 @@ type Props = {
   dependencies?: typeof DEPENDENCIES;
 };
 
+export const SSH_KEY_REQUIRED_REASON = "Your VM needs an SSH key before you can choose a provider.";
+
 const REASON_BY_SOURCE: Record<SshKeyStepSource, string> = {
   setup: "You sign in to your VM with an SSH key.",
-  choose_provider: "Your VM needs an SSH key before you can choose a provider."
+  choose_provider: SSH_KEY_REQUIRED_REASON,
+  blocked_notice: SSH_KEY_REQUIRED_REASON
 };
 
 /** Writes the key straight into the form, so a dismissed step keeps what was typed for the Operating System card. */

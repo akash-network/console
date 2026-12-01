@@ -1,10 +1,6 @@
 import type { TourStep } from "./SpotlightTour/SpotlightTour";
-import type { SceneId } from "./WhatsNewScenes/scenes";
+import type { WhatsNewRelease } from "./releases";
 import { findTourTarget, openOrganizationMenu, TOUR_TARGET } from "./tourTargets";
-
-export type WhatsNewSlide = { sceneId: SceneId; title: string; body: string };
-
-export type WhatsNewRelease = { id: string; name: string; slides: WhatsNewSlide[]; tour: TourStep[] };
 
 export const ORGANIZATIONS_RELEASE_ID = "orgs-projects-2026-10";
 
