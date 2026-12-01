@@ -4,13 +4,15 @@ import { mock } from "vitest-mock-extended";
 
 import type { StripeTransactionRepository } from "@src/billing/repositories";
 import type { UserOutput, UserRepository } from "@src/user/repositories";
+import { HELD_SIGNUP_BLOCK_REASON } from "@src/workload-abuse/lib/domain-block-reason/domain-block-reason";
 import type {
   BlockedEmailDomainOutput,
   BlockedEmailDomainRepository
 } from "@src/workload-abuse/repositories/blocked-email-domain/blocked-email-domain.repository";
 import type {
   EmailDomainMailHostRepository,
-  EmailDomainMailProfile
+  EmailDomainMailProfile,
+  MailProviderUsage
 } from "@src/workload-abuse/repositories/email-domain-mail-host/email-domain-mail-host.repository";
 import type { EmailDomainMailProfileService } from "@src/workload-abuse/services/email-domain-mail-profile/email-domain-mail-profile.service";
 import type { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
@@ -241,6 +243,121 @@ describe(EmailDomainReputationService.name, () => {
     });
   });
 
+  describe("findSharedMailProvider", () => {
+    const LIMITS = { minBlockedDomains: 2, minBlockedShare: 0.5 };
+
+    it("names a third-party mail provider whose domains are mostly blocked", async () => {
+      const { service, user, mailHostRepository } = setup({
+        email: "m5v6a1i3w1y3d@vibe-hub.de5.net",
+        profile: { mxHosts: ["chuhaixinagmu.dispoemail.org"] },
+        providerUsage: { "dispoemail.org": { profiledDomains: 4, blockedDomains: 3, blockedDomain: "farm.de5.net" } }
+      });
+
+      expect(await service.findSharedMailProvider(user, LIMITS)).toEqual({
+        domain: "vibe-hub.de5.net",
+        mailProvider: "dispoemail.org",
+        blockedDomain: "farm.de5.net",
+        profiledDomains: 4,
+        blockedDomains: 3
+      });
+      expect(mailHostRepository.measureMailProviderUsage).toHaveBeenCalledWith("dispoemail.org", {
+        excludeDomain: "vibe-hub.de5.net",
+        ignoredBlockReason: HELD_SIGNUP_BLOCK_REASON
+      });
+    });
+
+    it("names a provider whose blocked share sits exactly at the minimum", async () => {
+      const { service, user } = setup({
+        email: "a@vibe-hub.de5.net",
+        profile: { mxHosts: ["mx.dispoemail.org"] },
+        providerUsage: { "dispoemail.org": { profiledDomains: 4, blockedDomains: 2, blockedDomain: "farm.de5.net" } }
+      });
+
+      expect(await service.findSharedMailProvider(user, LIMITS)).toMatchObject({ mailProvider: "dispoemail.org" });
+    });
+
+    it("names a provider at a minimum share that binary floating point cannot represent exactly", async () => {
+      const { service, user } = setup({
+        email: "a@vibe-hub.de5.net",
+        profile: { mxHosts: ["mx.dispoemail.org"] },
+        providerUsage: { "dispoemail.org": { profiledDomains: 25, blockedDomains: 7, blockedDomain: "farm.de5.net" } }
+      });
+
+      expect(await service.findSharedMailProvider(user, { minBlockedDomains: 2, minBlockedShare: 0.28 })).toMatchObject({ mailProvider: "dispoemail.org" });
+    });
+
+    it("names nothing when blocked domains are too small a share of the provider", async () => {
+      const { service, user } = setup({
+        email: "a@vibe-hub.de5.net",
+        profile: { mxHosts: ["mx.smallhost.net"] },
+        providerUsage: { "smallhost.net": { profiledDomains: 10, blockedDomains: 4, blockedDomain: "farm.de5.net" } }
+      });
+
+      expect(await service.findSharedMailProvider(user, LIMITS)).toBeNull();
+    });
+
+    it("names nothing while fewer domains on the provider are blocked than the minimum, whatever their share", async () => {
+      const { service, user } = setup({
+        email: "a@vibe-hub.de5.net",
+        profile: { mxHosts: ["mx.smallhost.net"] },
+        providerUsage: { "smallhost.net": { profiledDomains: 1, blockedDomains: 1, blockedDomain: "farm.de5.net" } }
+      });
+
+      expect(await service.findSharedMailProvider(user, LIMITS)).toBeNull();
+      expect(await service.findSharedMailProvider(user, { minBlockedDomains: 1, minBlockedShare: 0.5 })).toMatchObject({ mailProvider: "smallhost.net" });
+    });
+
+    it("names nothing when no domain on the provider is blocked", async () => {
+      const { service, user } = setup({
+        email: "a@vibe-hub.de5.net",
+        profile: { mxHosts: ["mx.dispoemail.org"] },
+        providerUsage: { "dispoemail.org": { profiledDomains: 0, blockedDomains: 0 } }
+      });
+
+      expect(await service.findSharedMailProvider(user, { minBlockedDomains: 1, minBlockedShare: 0 })).toBeNull();
+    });
+
+    it("moves on to the next provider when the first does not qualify", async () => {
+      const { service, user } = setup({
+        email: "a@vibe-hub.de5.net",
+        profile: { mxHosts: ["mx.smallhost.net", "mx2.dispoemail.org"] },
+        providerUsage: {
+          "smallhost.net": { profiledDomains: 10, blockedDomains: 0 },
+          "dispoemail.org": { profiledDomains: 2, blockedDomains: 2, blockedDomain: "farm.de5.net" }
+        }
+      });
+
+      expect(await service.findSharedMailProvider(user, LIMITS)).toMatchObject({ mailProvider: "dispoemail.org" });
+    });
+
+    it("never weighs a mainstream provider or the domain's own mail servers", async () => {
+      const { service, user, mailHostRepository } = setup({
+        email: "a@startup.dev",
+        profile: { mxHosts: ["aspmx.l.google.com", "mail.startup.dev"] }
+      });
+
+      expect(await service.findSharedMailProvider(user, LIMITS)).toBeNull();
+      expect(mailHostRepository.measureMailProviderUsage).not.toHaveBeenCalled();
+    });
+
+    it("names nothing for a domain without a profile", async () => {
+      const { service, user } = setup({ email: "a@vibe-hub.de5.net", profile: null });
+
+      expect(await service.findSharedMailProvider(user, LIMITS)).toBeNull();
+    });
+
+    it("looks up nothing for a public provider, an operator-allowed domain or an address without a domain", async () => {
+      const publicProvider = setup({ email: "someone@outlook.com" });
+      const allowed = setup({ email: "team@startup.dev", allowedDomains: ["startup.dev"] });
+      const noDomain = setup({ user: createUser({ email: null }) });
+
+      for (const { service, user, profileService } of [publicProvider, allowed, noDomain]) {
+        expect(await service.findSharedMailProvider(user, LIMITS)).toBeNull();
+        expect(profileService.findProfile).not.toHaveBeenCalled();
+      }
+    });
+  });
+
   it("checks only the device of a domain an operator allowed", async () => {
     const { service, user, profileService, userRepository, blockedEmailDomainRepository } = setup({
       email: "team@forwarding-startup.dev",
@@ -304,6 +421,7 @@ describe(EmailDomainReputationService.name, () => {
       hasPaidUser?: boolean;
       hasEstablishedUser?: boolean;
       minAccountAgeDays?: number;
+      providerUsage?: Record<string, MailProviderUsage>;
     } = {}
   ) {
     const user = input.user ?? createUser({ email: input.email, lastFingerprint: faker.string.hexadecimal({ length: 64 }) });
@@ -311,7 +429,8 @@ describe(EmailDomainReputationService.name, () => {
     const profile = input.profile === null ? null : { domain, mxHosts: [`mail.${domain}`], selfHostedMxIps: ["10.0.0.1"], hasWebsite: true, ...input.profile };
     const profileService = mock<EmailDomainMailProfileService>({ findProfile: vi.fn().mockResolvedValue(profile) });
     const mailHostRepository = mock<EmailDomainMailHostRepository>({
-      findBlockedDomainSharingMxIps: vi.fn().mockResolvedValue(input.blockedDomainSharingMxIps)
+      findBlockedDomainSharingMxIps: vi.fn().mockResolvedValue(input.blockedDomainSharingMxIps),
+      measureMailProviderUsage: vi.fn(async (provider: string) => input.providerUsage?.[provider] ?? { profiledDomains: 0, blockedDomains: 0 })
     });
     const blockedEmailDomainRepository = mock<BlockedEmailDomainRepository>({
       findNearestRule: vi.fn(async (ruleDomain: string) => findRule(ruleDomain, input.blockedDomains, input.allowedDomains))

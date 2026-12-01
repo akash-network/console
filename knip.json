@@ -24,7 +24,6 @@
     ".": {
       "entry": [".eslintrc.js", ".prettierrc.js", "script/*.mjs"],
       "ignoreDependencies": [
-        "@interchain-ui/react",
         "drizzle-orm",
         "nock",
         "pg",
@@ -78,12 +77,6 @@
     "apps/tx-signer": {
       "project": ["src/**/*.ts", "test/**/*.ts"],
       "ignoreDependencies": ["@akashnetwork/env-loader"]
-    },
-    "apps/provider-console": {
-      "ignore": ["**/*"],
-      "ignoreDependencies": [".*"],
-      "jest": false,
-      "next": false
     },
     "packages/database": {
       "project": ["dbSchemas/**/*.ts", "*.ts"],

@@ -410,9 +410,9 @@ function failureOf(flow: DeploymentFlow, autoLease: AutoLeaseProgress | null): D
   if (autoLease?.phase === "error") return { message: autoLease.message };
   if (flow.deployError) return { message: flow.deployError.message, reason: flow.deployError.canLeaseElsewhere ? "lease-failed" : undefined };
 
-  const { message, kind, shortfall, projectId } = flow.error ?? {};
+  const { message, kind, shortfall, projectId, isTrialUnavailable } = flow.error ?? {};
   const reason = kind === "needs-funds" || kind === "top-up-pending" || kind === "budget-exceeded" ? kind : undefined;
-  return { message, reason, shortfall, projectId };
+  return { message, reason, shortfall, projectId, isTrialUnavailable };
 }
 
 /** Projects the manual flow's phase onto the three-step auto progress UI (create → match → prepare) plus success/error. */

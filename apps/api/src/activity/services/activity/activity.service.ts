@@ -155,9 +155,12 @@ export class ActivityService {
   }
 
   /** Guarded on `pending` unless told otherwise, so a late or repeated settle never overwrites an outcome already recorded nor deletes an alert for nothing; when another close already holds the dedupe key, the row still settles without it. */
-  async settle(id: string, outcome: ActivityOutcome, { from = ["pending"] }: { from?: ActivityStatus[] } = {}): Promise<void> {
+  async settle(id: string, outcome: ActivityOutcome, { from = ["pending"] }: { from?: ActivityStatus[] } = {}): Promise<boolean> {
     const settled = await this.#writeOutcome(id, outcome, from);
-    if (settled) this.activityInstrumentation.trackSettled(settled);
+    if (!settled) return false;
+
+    this.activityInstrumentation.trackSettled(settled);
+    return true;
   }
 
   async #writeOutcome(id: string, { userId, status, meta, dedupeKey }: ActivityOutcome, from: ActivityStatus[]): Promise<ActivityOutput | undefined> {

@@ -1029,3 +1029,142 @@ function serviceSdl(input: { serviceLines?: string[]; storageLines?: string[]; m
     ""
   ].join("\n");
 }
+
+describe("importSimpleSdl shapes the sdl allows", () => {
+  it("imports a service whose compute profile is named apart from it", () => {
+    const sdl = handWrittenSdl({ profile: "web-profile" });
+    expect(validateGeneratedSdl(sdl)).toEqual([]);
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.services[0]).toMatchObject({
+      title: "web",
+      image: "ghcr.io/acme/app:1.2.3",
+      profile: { cpu: 2, ram: 3, ramUnit: "Gi" },
+      pricing: { amount: 1234, denom: "uakt" },
+      count: 2
+    });
+  });
+
+  it("regenerates a service whose compute profile is named apart from it as a valid sdl", () => {
+    const regenerated = generateSdl(importSimpleSdl(handWrittenSdl({ profile: "web-profile" })));
+
+    expect(validateGeneratedSdl(regenerated)).toEqual([]);
+  });
+
+  it("imports a gpu section that asks for no units and names no attributes", () => {
+    const sdl = handWrittenSdl({ gpuLines: ["        gpu:", "          units: 0"] });
+    expect(validateGeneratedSdl(sdl)).toEqual([]);
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.services[0]).toMatchObject({ image: "ghcr.io/acme/app:1.2.3", profile: { gpu: 0, gpuModels: [] } });
+  });
+
+  it("imports a port exposed to nothing as private", () => {
+    const sdl = handWrittenSdl({ exposeToLines: [] });
+    expect(validateGeneratedSdl(sdl)).toEqual([]);
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.services[0].image).toBe("ghcr.io/acme/app:1.2.3");
+    expect(imported.services[0].expose[0]).toMatchObject({ port: 80, global: false, to: [] });
+  });
+
+  it("rejects a deployment naming a compute profile the sdl does not define", () => {
+    const sdl = handWrittenSdl({ profile: "web-profile" }).replace("      profile: web-profile", "      profile: missing");
+
+    expect(() => importSimpleSdl(sdl)).toThrow(
+      expect.objectContaining({ name: "CustomValidationError", message: 'Unable to find compute profile "missing" for service "web"' })
+    );
+  });
+
+  it("keeps the services a port is exposed to beside its global exposure", () => {
+    const imported = importSimpleSdl(handWrittenSdl({ exposeToLines: ["        to:", "          - global: true", "          - service: api"] }));
+
+    expect(imported.services[0].expose[0]).toMatchObject({ global: true });
+    expect(imported.services[0].expose[0].to).toEqual([{ id: expect.any(String), value: "api" }]);
+  });
+
+  it("keeps a service a port is exposed to when the sdl marks it explicitly not global", () => {
+    const sdl = handWrittenSdl({ exposeToLines: ["        to:", "          - service: api", "            global: false"] });
+    expect(validateGeneratedSdl(sdl)).toEqual([]);
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.services[0].expose[0]).toMatchObject({ global: false });
+    expect(imported.services[0].expose[0].to).toEqual([{ id: expect.any(String), value: "api" }]);
+  });
+
+  it("drops a target that names no service from the services a port is exposed to", () => {
+    const imported = importSimpleSdl(handWrittenSdl({ exposeToLines: ["        to:", "          - global: false"] }));
+
+    expect(imported.services[0].expose[0]).toMatchObject({ global: false, to: [] });
+  });
+
+  it("names the compute profile it could not find pricing for", () => {
+    const sdl = handWrittenSdl({ profile: "web-profile" }).replace("        web-profile:\n          denom", "        other:\n          denom");
+
+    expect(() => importSimpleSdl(sdl)).toThrow(
+      expect.objectContaining({
+        name: "CustomValidationError",
+        message: 'Unable to find pricing for compute profile "web-profile" (used by service "web") in placement "dcloud"'
+      })
+    );
+  });
+
+  it("reads a service deployed to several placements from the first one by name", () => {
+    const sdl = handWrittenSdl({ profile: "web-profile" })
+      .replace("  placement:\n", "  placement:\n    west:\n      pricing:\n        web-profile:\n          denom: uakt\n          amount: 99\n")
+      .replace("deployment:\n  web:\n", "deployment:\n  web:\n    west:\n      profile: web-profile\n      count: 5\n");
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.placements.map(placement => placement.name)).toEqual(["dcloud"]);
+    expect(imported.services[0]).toMatchObject({ pricing: { amount: 1234 }, count: 2 });
+  });
+
+  it("rejects a placement that prices nothing", () => {
+    const sdl = handWrittenSdl({}).replace(/ {6}pricing:\n {8}web:\n {10}denom: uakt\n {10}amount: 1234\n/, "      attributes:\n        tier: community\n");
+
+    expect(() => importSimpleSdl(sdl)).toThrow(expect.objectContaining({ name: "CustomValidationError" }));
+  });
+
+  function handWrittenSdl(input: { profile?: string; gpuLines?: string[]; exposeToLines?: string[] }): string {
+    const profile = input.profile ?? "web";
+    return [
+      "---",
+      'version: "2.0"',
+      "services:",
+      "  web:",
+      "    image: ghcr.io/acme/app:1.2.3",
+      "    expose:",
+      "      - port: 80",
+      "        as: 80",
+      ...(input.exposeToLines ?? ["        to:", "          - global: true"]),
+      "profiles:",
+      "  compute:",
+      `    ${profile}:`,
+      "      resources:",
+      "        cpu:",
+      "          units: 2",
+      "        memory:",
+      "          size: 3Gi",
+      "        storage:",
+      "          - size: 1Gi",
+      ...(input.gpuLines ?? []),
+      "  placement:",
+      "    dcloud:",
+      "      pricing:",
+      `        ${profile}:`,
+      "          denom: uakt",
+      "          amount: 1234",
+      "deployment:",
+      "  web:",
+      "    dcloud:",
+      `      profile: ${profile}`,
+      "      count: 2",
+      ""
+    ].join("\n");
+  }
+});

@@ -18,6 +18,10 @@ import {
   NotifyAccountStatusChange,
   notifyAccountStatusChangeKeyFor
 } from "@src/user/services/notify-account-status-change/notify-account-status-change.job";
+import {
+  BlockEmailDomainOfTerminatedAccount,
+  blockEmailDomainOfTerminatedAccountKeyFor
+} from "@src/workload-abuse/events/block-email-domain-of-terminated-account";
 import { AccountStatusChanged } from "./account-status-changed.job";
 
 type UserAccountStatusEvent = AccountStatusEventOutput & { userId: string };
@@ -59,6 +63,7 @@ export class AccountStatusChangedHandler implements JobHandler<AccountStatusChan
     if (event.action === "suspend" && event.options.closeDeployments) await this.#closeDeploymentsOf(event.userId);
     if (event.action === "reinstate") await this.walletReloadJobService.scheduleImmediate({ userId: event.userId });
     if (event.action === "terminate") await this.#applyTerminationOf(event.userId, event.options.forfeitCredits ?? false);
+    if (event.action === "terminate") await this.#blockEmailDomainOf(event.userId);
     await this.#notifyUserOf(event.id);
   }
 
@@ -73,6 +78,12 @@ export class AccountStatusChangedHandler implements JobHandler<AccountStatusChan
     await this.jobQueueService.enqueue(new ApplyAccountTermination({ userId, forfeitCredits }), {
       singletonKey: applyAccountTerminationKeyFor(userId),
       ...APPLY_ACCOUNT_TERMINATION_RETRY_OPTIONS
+    });
+  }
+
+  async #blockEmailDomainOf(userId: string): Promise<void> {
+    await this.jobQueueService.enqueue(new BlockEmailDomainOfTerminatedAccount({ userId }), {
+      singletonKey: blockEmailDomainOfTerminatedAccountKeyFor(userId)
     });
   }
 
