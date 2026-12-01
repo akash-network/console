@@ -2805,6 +2805,13 @@
                             "terminated"
                           ]
                         },
+                        "whatsNewSeenReleaseIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Ids of the What's New releases the user has seen, on any browser"
+                        },
                         "accountStatusReason": {
                           "type": "string",
                           "nullable": true,
@@ -2820,6 +2827,7 @@
                         "subscribedToNewsletter",
                         "createdAt",
                         "accountStatus",
+                        "whatsNewSeenReleaseIds",
                         "accountStatusReason"
                       ]
                     }
@@ -3193,6 +3201,70 @@
         "responses": {
           "204": {
             "description": "Prompt answer recorded"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/user/markWhatsNewReleasesSeen": {
+      "post": {
+        "operationId": "markWhatsNewReleasesSeen",
+        "summary": "Record the What's New releases the user has seen",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "releaseIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9-]{1,64}$"
+                    },
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "description": "What's New release ids to add to the ones the user has seen",
+                    "example": [
+                      "sidekick"
+                    ]
+                  }
+                },
+                "required": [
+                  "releaseIds"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Releases recorded as seen, or the whole batch ignored when it would take the stored ids past 200"
+          },
+          "400": {
+            "description": "Invalid input"
           },
           "401": {
             "description": "Unauthorized"
