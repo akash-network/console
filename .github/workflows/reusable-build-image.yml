@@ -84,7 +84,7 @@ jobs:
           app="${tag%/*}"
           DEFAULT_REGISTRY_PREFIX="ghcr.io/akash-network/"
 
-          if echo "$app" | grep -qvE '^(provider-proxy|provider-console|notifications|indexer)$'; then
+          if echo "$app" | grep -qvE '^(provider-proxy|notifications|indexer)$'; then
             # if not an old app add prefix console- to the registry
             DEFAULT_REGISTRY_PREFIX="${DEFAULT_REGISTRY_PREFIX}console-"
           fi
