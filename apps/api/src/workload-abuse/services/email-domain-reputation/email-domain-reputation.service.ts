@@ -2,9 +2,11 @@ import { singleton } from "tsyringe";
 
 import { StripeTransactionRepository } from "@src/billing/repositories";
 import { type UserOutput, UserRepository } from "@src/user/repositories";
+import { HELD_SIGNUP_BLOCK_REASON } from "@src/workload-abuse/lib/domain-block-reason/domain-block-reason";
 import { extractEmailDomain, getRegistrableDomain } from "@src/workload-abuse/lib/email-domain/email-domain";
 import { isPublicEmailProvider } from "@src/workload-abuse/lib/email-domain/public-email-providers";
 import { isForwardingOnly } from "@src/workload-abuse/lib/mail-forwarding/mail-forwarding";
+import { findThirdPartyMailProviders } from "@src/workload-abuse/lib/mail-provider/mail-provider";
 import { BlockedEmailDomainRepository } from "@src/workload-abuse/repositories/blocked-email-domain/blocked-email-domain.repository";
 import { EmailDomainMailHostRepository } from "@src/workload-abuse/repositories/email-domain-mail-host/email-domain-mail-host.repository";
 import { EmailDomainMailProfileService } from "@src/workload-abuse/services/email-domain-mail-profile/email-domain-mail-profile.service";
@@ -15,6 +17,10 @@ export type EmailDomainSignal =
   | { signal: "device_shared_with_blocked_domain"; linkedUserId: string; blockedDomain: string }
   | { signal: "signup_burst"; burstDomain: string; signups: number }
   | { signal: "forwarding_only_without_website" };
+
+export type SharedMailProvider = { domain: string; mailProvider: string; blockedDomain: string; profiledDomains: number; blockedDomains: number };
+
+type SharedMailProviderLimits = { minBlockedDomains: number; minBlockedShare: number };
 
 type AssessedUser = Pick<UserOutput, "id" | "email" | "lastFingerprint">;
 
@@ -50,6 +56,35 @@ export class EmailDomainReputationService {
     if (!domain || !(await this.#isAssessed(domain))) return null;
 
     return await this.#findBurst(domain, user.id, limits);
+  }
+
+  /** Blocks the held-sign-up path placed are left out of the count, since a provider link that counted its own consequences could spread across a provider's honest customers. */
+  async findSharedMailProvider(user: AssessedUser, { minBlockedDomains, minBlockedShare }: SharedMailProviderLimits): Promise<SharedMailProvider | null> {
+    const domain = extractEmailDomain(user.email);
+    if (!domain || !(await this.#isAssessed(domain))) return null;
+
+    const profile = await this.emailDomainMailProfileService.findProfile(domain);
+    if (!profile) return null;
+
+    for (const mailProvider of findThirdPartyMailProviders(domain, profile.mxHosts)) {
+      const usage = await this.emailDomainMailHostRepository.measureMailProviderUsage(mailProvider, {
+        excludeDomain: domain,
+        ignoredBlockReason: HELD_SIGNUP_BLOCK_REASON
+      });
+      const isMostlyBlocked = usage.blockedDomains >= minBlockedDomains && usage.blockedDomains / usage.profiledDomains >= minBlockedShare;
+
+      if (usage.blockedDomain && isMostlyBlocked) {
+        return {
+          domain,
+          mailProvider,
+          blockedDomain: usage.blockedDomain,
+          profiledDomains: usage.profiledDomains,
+          blockedDomains: usage.blockedDomains
+        };
+      }
+    }
+
+    return null;
   }
 
   async #findDomainSignals(domain: string, userId: UserOutput["id"]): Promise<EmailDomainSignal[]> {

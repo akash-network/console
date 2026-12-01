@@ -111,9 +111,11 @@ function DeployErrorPanel({ templateName, failure, onTryAgain, onTryAnotherProvi
           {failure.reason === "needs-funds" ? (
             <>
               <Button onClick={onAddFunds}>Add funds</Button>
-              <Button variant="outline" onClick={onTryAgain}>
-                Try again
-              </Button>
+              {onTryAgain && (
+                <Button variant="outline" onClick={onTryAgain}>
+                  Try again
+                </Button>
+              )}
             </>
           ) : failure.reason === "budget-exceeded" && onViewProject ? (
             <>

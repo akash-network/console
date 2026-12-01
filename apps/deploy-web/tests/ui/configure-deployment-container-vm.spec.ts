@@ -41,6 +41,24 @@ test.describe("Configure deployment — Container-VM (SSH)", () => {
       expect(createAttempts).toHaveLength(0);
     });
 
+    await test.step("declining that step holds Choose provider with the reason instead of reopening it", async () => {
+      await configure.skipSshKeyStep();
+
+      await expect(configure.sshKeyRequiredReason()).toBeVisible();
+      await expect(configure.requestQuotesButton()).toBeDisabled();
+
+      await configure.pressHeldRequestQuotes();
+
+      await expect(configure.sshKeyStep()).toHaveCount(0);
+      expect(createAttempts).toHaveLength(0);
+    });
+
+    await test.step("the Add SSH key action beside the reason reopens the step", async () => {
+      await configure.addSshKeyFromBlockedNotice();
+
+      await expect(configure.sshKeyStep()).toBeVisible();
+    });
+
     await test.step("generating a key pair in the step downloads it and goes straight on to bids with the VM kept", async () => {
       const download = await configure.generateSshKeys();
 

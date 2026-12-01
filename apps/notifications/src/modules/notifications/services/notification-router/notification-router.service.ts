@@ -7,6 +7,7 @@ import { NotificationCommandDto } from "../../dto/NotificationCommand.dto";
 import { NotificationChannelRepository } from "../../repositories/notification-channel/notification-channel.repository";
 import { ActivityFeedService, toAlertActivity } from "../activity-feed/activity-feed.service";
 import { EmailSenderService } from "../email-sender/email-sender.service";
+import { NotificationDeliveryService } from "../notification-delivery/notification-delivery.service";
 
 @Injectable()
 export class NotificationRouterService {
@@ -14,6 +15,7 @@ export class NotificationRouterService {
     private readonly emailSenderService: EmailSenderService,
     private notificationChannelRepository: NotificationChannelRepository,
     private readonly activityFeedService: ActivityFeedService,
+    private readonly notificationDeliveryService: NotificationDeliveryService,
     private readonly loggerService: LoggerService
   ) {
     this.loggerService.setContext(NotificationRouterService.name);
@@ -37,17 +39,28 @@ export class NotificationRouterService {
     const addresses = notificationCommand.recipient ? [notificationCommand.recipient] : notificationChannel.config.addresses;
 
     if (addresses.length) {
-      await this.emailSenderService.send({
-        userId: notificationChannel.userId,
-        addresses,
-        subject: notificationCommand.payload.summary,
-        content: notificationCommand.payload.description,
-        actions: notificationCommand.payload.actions,
-        code: notificationCommand.payload.code,
-        notificationId: notificationCommand.notificationId,
-        category: emailCategoryOf(notificationCommand),
-        unsubscribe: notificationCommand.unsubscribe
-      });
+      const delivery = { notificationChannelId: notificationChannel.id, notificationId: notificationCommand.notificationId };
+      const outcome = await this.notificationDeliveryService.deliverOnce(delivery, () =>
+        this.emailSenderService.send({
+          userId: notificationChannel.userId,
+          addresses,
+          subject: notificationCommand.payload.summary,
+          content: notificationCommand.payload.description,
+          actions: notificationCommand.payload.actions,
+          code: notificationCommand.payload.code,
+          notificationId: notificationCommand.notificationId,
+          category: emailCategoryOf(notificationCommand),
+          unsubscribe: notificationCommand.unsubscribe
+        })
+      );
+
+      if (outcome === "in_flight") {
+        return Err(new RichError("Notification is being delivered by another attempt", "NOTIFICATION_DELIVERY_IN_FLIGHT", delivery));
+      }
+
+      if (outcome === "already_delivered") {
+        this.loggerService.info({ event: "EMAIL_SKIPPED", reason: "Notification already delivered to the channel", ...delivery });
+      }
     } else {
       this.loggerService.info({ event: "EMAIL_SKIPPED", reason: "No confirmed address on the channel", notificationChannelId: notificationChannel.id });
     }

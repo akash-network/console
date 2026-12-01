@@ -1,4 +1,5 @@
 import { createProxy } from "@akashnetwork/react-query-proxy";
+import type { Query, QueryState } from "@tanstack/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { mock, mockDeep } from "vitest-mock-extended";
@@ -35,10 +36,58 @@ describe(ActivityHost.name, () => {
   });
 
   it("announces nothing for the actions that had already finished when it first heard of them", () => {
-    const { enqueueSnackbar, queryClient } = setup({ activities: [buildActivity({ status: "succeeded" }), buildActivity({ status: "failed" })] });
+    const { enqueueSnackbar } = setup({ activities: [buildActivity({ status: "succeeded" }), buildActivity({ status: "failed" })] });
 
     expect(enqueueSnackbar).not.toHaveBeenCalled();
+  });
+
+  it("refreshes only the organization activities fetched before the latest finish it first heard of", () => {
+    const { queryClient, api } = setup({
+      activities: [
+        buildActivity({ status: "pending", updatedAt: "2026-11-29T11:00:00.000Z" }),
+        buildActivity({ status: "succeeded", updatedAt: "2026-11-29T10:00:00.000Z" }),
+        buildActivity({ status: "failed", updatedAt: "2026-11-29T09:00:00.000Z" })
+      ]
+    });
+
+    expect(invalidatedKeysOf(queryClient)).toEqual([api.v1.listOrganizationActivities.getKey()]);
+    expect(
+      refreshedFetchTimesOf(queryClient, [
+        0,
+        Date.parse("2026-11-29T09:30:00.000Z"),
+        Date.parse("2026-11-29T10:00:00.000Z"),
+        Date.parse("2026-11-29T10:30:00.000Z")
+      ])
+    ).toEqual([Date.parse("2026-11-29T09:30:00.000Z")]);
+  });
+
+  it("refreshes the organization activities fetched before an action finished while the names of the deployments loaded at first", () => {
+    const finished = buildActivity({ status: "succeeded", updatedAt: "2026-11-29T10:00:00.000Z" });
+    const { queryClient, receive, api } = setup({ activities: undefined });
+
+    receive([finished], { isLoadingNames: true });
+    receive([finished]);
+
+    expect(invalidatedKeysOf(queryClient)).toEqual([api.v1.listOrganizationActivities.getKey()]);
+    expect(refreshedFetchTimesOf(queryClient, [Date.parse("2026-11-29T09:59:59.000Z")])).toEqual([Date.parse("2026-11-29T09:59:59.000Z")]);
+  });
+
+  it("refreshes nothing when it first hears only of actions still running", () => {
+    const { queryClient } = setup({ activities: [buildActivity({ status: "pending" })] });
+
     expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the organization activities once an action finishes while the names of the deployments load", () => {
+    const pending = buildActivity({ status: "pending" });
+    const { queryClient, receive, api } = setup({ activities: [pending] });
+
+    receive([{ ...pending, status: "succeeded" }], { isLoadingNames: true });
+    const refreshedWhileLoading = vi.mocked(queryClient.invalidateQueries).mock.calls.length;
+    receive([{ ...pending, status: "succeeded" }]);
+
+    expect(refreshedWhileLoading).toBe(0);
+    expect(invalidatedKeysOf(queryClient)).toContainEqual(api.v1.listOrganizationActivities.getKey());
   });
 
   it("announces a close that finishes and refreshes the data it changed", () => {
@@ -65,7 +114,8 @@ describe(ActivityHost.name, () => {
         QueryKeys.getBalancesKey(OWNER),
         QueryKeys.getManagedWalletKey(user.id),
         QueryKeys.getWeeklyDeploymentCostKey(),
-        api.v1.getSpendRate.getKey()
+        api.v1.getSpendRate.getKey(),
+        api.v1.listOrganizationActivities.getKey()
       ])
     );
   });
@@ -859,6 +909,7 @@ describe(ActivityHost.name, () => {
       api.v1.listDeployments.getKey(),
       QueryKeys.getWeeklyDeploymentCostKey(),
       api.v1.getSpendRate.getKey(),
+      api.v1.listOrganizationActivities.getKey(),
       api.v1.getDeployment.getKey({ dseq: "1234" }),
       QueryKeys.getDeploymentSettingKey("1234"),
       QueryKeys.getManagedWalletKey(user.id)
@@ -1117,6 +1168,12 @@ describe(ActivityHost.name, () => {
     return vi.mocked(queryClient.invalidateQueries).mock.calls.map(([filters]) => filters?.queryKey);
   }
 
+  function refreshedFetchTimesOf(queryClient: ReturnType<typeof DEPENDENCIES.useQueryClient>, fetchTimes: number[]) {
+    const predicate = vi.mocked(queryClient.invalidateQueries).mock.lastCall?.[0]?.predicate ?? (() => false);
+
+    return fetchTimes.filter(dataUpdatedAt => predicate(mock<Query<unknown, unknown>>({ state: mock<QueryState<unknown, unknown>>({ dataUpdatedAt }) })));
+  }
+
   function setup(
     input: {
       isSignedIn?: boolean;
@@ -1157,6 +1214,7 @@ describe(ActivityHost.name, () => {
     const api = mockDeep<AppDIContainer["api"]>();
     api.v1.listDeployments.getKey.mockReturnValue(["listDeployments"]);
     api.v1.getSpendRate.getKey.mockReturnValue(["getSpendRate"]);
+    api.v1.listOrganizationActivities.getKey.mockReturnValue(["listOrganizationActivities"]);
     api.v1.getDeployment.getKey.mockImplementation(request => ["getDeployment", request?.dseq ?? ""]);
 
     const dependencies: typeof DEPENDENCIES = {

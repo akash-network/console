@@ -1107,6 +1107,27 @@
       "when": 1795752971559,
       "tag": "0157_refused_signups",
       "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1795814772596,
+      "tag": "0158_template_view_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1795832820934,
+      "tag": "0159_organization_activities_dseq_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1796077750250,
+      "tag": "0160_user_whats_new_seen_release_ids",
+      "breakpoints": true
     }
   ]
 }

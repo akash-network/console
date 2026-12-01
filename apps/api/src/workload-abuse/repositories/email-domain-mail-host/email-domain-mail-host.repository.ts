@@ -10,6 +10,7 @@ type Table = ApiPgTables["EmailDomainMailHosts"];
 export type EmailDomainMailHostInput = Partial<Table["$inferInsert"]>;
 export type EmailDomainMailHostOutput = Table["$inferSelect"];
 export type EmailDomainMailProfile = Pick<EmailDomainMailHostOutput, "domain" | "mxHosts" | "selfHostedMxIps" | "hasWebsite">;
+export type MailProviderUsage = { profiledDomains: number; blockedDomains: number; blockedDomain?: string };
 
 @singleton()
 export class EmailDomainMailHostRepository extends BaseRepository<Table, EmailDomainMailHostInput, EmailDomainMailHostOutput> {
@@ -50,19 +51,56 @@ export class EmailDomainMailHostRepository extends BaseRepository<Table, EmailDo
   async findBlockedDomainSharingMxIps(mxIps: string[], excludeDomain: string): Promise<string | undefined> {
     if (!mxIps.length) return undefined;
 
-    const nearestRuleStatus = sql`(
-      SELECT ${BlockedEmailDomains.status} FROM ${BlockedEmailDomains}
-      WHERE ${this.table.domain} = ${BlockedEmailDomains.domain} OR ${this.table.domain} LIKE '%.' || ${BlockedEmailDomains.domain}
-      ORDER BY length(${BlockedEmailDomains.domain}) DESC
-      LIMIT 1
-    )`;
-
     const [match] = await this.cursor
       .select({ domain: this.table.domain })
       .from(this.table)
-      .where(and(arrayOverlaps(this.table.selfHostedMxIps, mxIps), ne(this.table.domain, excludeDomain), sql`${nearestRuleStatus} = 'blocked'`))
+      .where(
+        and(
+          arrayOverlaps(this.table.selfHostedMxIps, mxIps),
+          ne(this.table.domain, excludeDomain),
+          sql`${this.#nearestRule(BlockedEmailDomains.status)} = 'blocked'`
+        )
+      )
       .limit(1);
 
     return match?.domain;
+  }
+
+  /** Counts every other profiled domain whose mail goes through the provider, leaving blocks placed for the ignored reason out of the blocked ones so a signal that blocks cannot count its own blocks. */
+  async measureMailProviderUsage(
+    provider: string,
+    { excludeDomain, ignoredBlockReason }: { excludeDomain: string; ignoredBlockReason: string }
+  ): Promise<MailProviderUsage> {
+    const isBlocked = sql`${this.#nearestRule(BlockedEmailDomains.status)} = 'blocked' AND ${this.#nearestRule(BlockedEmailDomains.reason)} IS DISTINCT FROM ${ignoredBlockReason}`;
+    const usesProvider = sql`EXISTS (
+      SELECT 1 FROM unnest(${this.table.mxHosts}) AS mx_host
+      WHERE mx_host = ${provider} OR right(mx_host, length(${provider}) + 1) = '.' || ${provider}
+    )`;
+
+    const [usage] = await this.cursor
+      .select({
+        profiledDomains: sql<number>`count(*)::int`,
+        blockedDomains: sql<number>`(count(*) FILTER (WHERE ${isBlocked}))::int`,
+        blockedDomain: sql<string | null>`min(${this.table.domain}) FILTER (WHERE ${isBlocked})`
+      })
+      .from(this.table)
+      .where(and(ne(this.table.domain, excludeDomain), usesProvider));
+
+    return { profiledDomains: usage.profiledDomains, blockedDomains: usage.blockedDomains, blockedDomain: usage.blockedDomain ?? undefined };
+  }
+
+  /** Matches the domain and each parent by equality, so every profile costs an index probe instead of a scan of the whole blocklist. */
+  #nearestRule(column: typeof BlockedEmailDomains.status | typeof BlockedEmailDomains.reason) {
+    const domainAndParents = sql`ARRAY(
+      SELECT array_to_string(labels[label_index:], '.')
+      FROM string_to_array(${this.table.domain}, '.') AS labels, generate_subscripts(labels, 1) AS label_index
+    )`;
+
+    return sql`(
+      SELECT ${column} FROM ${BlockedEmailDomains}
+      WHERE ${BlockedEmailDomains.domain} = ANY(${domainAndParents})
+      ORDER BY length(${BlockedEmailDomains.domain}) DESC
+      LIMIT 1
+    )`;
   }
 }

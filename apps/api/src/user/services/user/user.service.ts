@@ -306,6 +306,10 @@ export class UserService {
   async markGithubStarPrompted(userId: string) {
     await this.userRepository.updateBy({ id: userId, githubStarPromptedAt: null }, { githubStarPromptedAt: new Date() });
   }
+
+  async markWhatsNewReleasesSeen(userId: string, releaseIds: string[]) {
+    await this.userRepository.addWhatsNewSeenReleaseIds(userId, releaseIds);
+  }
 }
 
 function adjustUsername(wantedUsername: string) {

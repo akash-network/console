@@ -58,6 +58,9 @@ const DEFAULT_PROBE_INITIAL_DELAYS_MIN = "5,20,60";
 const MAX_SIGNUP_REVIEW_WINDOW_MINUTES = 7 * 24 * 60;
 const MAX_SIGNUP_REVIEW_WINDOW_HOURS = MAX_SIGNUP_REVIEW_WINDOW_MINUTES / 60;
 
+const MAX_DELETED_TRIAL_MEMORY_DAYS = 365;
+const MAX_DELETED_TRIAL_COOLDOWN_HOURS = MAX_DELETED_TRIAL_MEMORY_DAYS * 24;
+
 function parseMinutesList(raw: string, ctx: z.RefinementCtx): number[] {
   const entries = raw.split(",").map(entry => entry.trim());
 
@@ -138,16 +141,36 @@ export const envSchema = z.object({
   WORKLOAD_ABUSE_BEHAVIOURAL_AGREEMENT_PROBES: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(3)),
   /** Back-to-back probes can land minutes apart, so a streak also has to span real time before it counts. */
   WORKLOAD_ABUSE_BEHAVIOURAL_MIN_WINDOW_MINUTES: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(120)),
+  /** `report` only logs a gpu service the shell could not open on enough probes in a row; `enforce` wipes the trial as a confirmed shape. */
+  WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
+  /** A provider can fail one shell session for its own reasons, so a single unreadable probe never counts. */
+  WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().min(2).default(2)),
   /** Lives in Doppler only, and trial sign-ups go unreviewed while it is unset. */
   WORKLOAD_ABUSE_SIGNUP_REVIEW_WINDOW_MINUTES: z.preprocess(
     blankToUndefined,
     z.number({ coerce: true }).int().positive().max(MAX_SIGNUP_REVIEW_WINDOW_MINUTES).optional()
   ),
   WORKLOAD_ABUSE_SIGNUP_REVIEW_SLACK_WEBHOOK_URL: z.preprocess(blankToUndefined, z.string().url().optional()),
-  /** Lives in Doppler only, as do the two values after it. */
-  WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().optional()),
-  WORKLOAD_ABUSE_DELETED_TRIAL_COOLDOWN_HOURS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().optional()),
-  WORKLOAD_ABUSE_DELETED_TRIAL_MAX_RETURNS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().nonnegative().optional()),
+  /** 0 keeps no record of a deleted trial account, which is the only way to switch its refusal off. */
+  WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS: z.preprocess(
+    blankToUndefined,
+    z.number({ coerce: true }).int().nonnegative().max(MAX_DELETED_TRIAL_MEMORY_DAYS).default(30)
+  ),
+  WORKLOAD_ABUSE_DELETED_TRIAL_COOLDOWN_HOURS: z.preprocess(
+    blankToUndefined,
+    z.number({ coerce: true }).int().positive().max(MAX_DELETED_TRIAL_COOLDOWN_HOURS).default(24)
+  ),
+  /** The e2e suite deletes trial accounts on its own inbox domain and signs up again from the same browser, so those deletions are not recorded. */
+  WORKLOAD_ABUSE_E2E_EMAIL_DOMAIN: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/)
+      .optional()
+  ),
+  WORKLOAD_ABUSE_DELETED_TRIAL_MAX_RETURNS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().nonnegative().default(1)),
   /** A browser fingerprint is shared by everyone behind one address with the same browser, so this switches that match off without touching the others. */
   WORKLOAD_ABUSE_DELETED_TRIAL_MATCH_FINGERPRINT: z.preprocess(
     blankToUndefined,
@@ -172,6 +195,12 @@ export const envSchema = z.object({
   WORKLOAD_ABUSE_EMAIL_DOMAIN_HOLD_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
   /** `report` logs the block a held sign-up would have placed on its domain; only a hold tied to an already blocked domain blocks. */
   WORKLOAD_ABUSE_HELD_SIGNUP_DOMAIN_BLOCK_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
+  /** `report` grants the trial and only logs a sign-up whose third-party mail provider mostly serves blocked domains. */
+  WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
+  /** Share of the other profiled domains on a mail provider that must be blocked, so a mainstream host missing from the exclusion list cannot link its customers. */
+  WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE: z.preprocess(blankToUndefined, z.number({ coerce: true }).gt(0).max(1).default(0.5)),
+  /** A single blocked domain pointed at a small honest provider must not be enough to hold that provider's customers. */
+  WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(2)),
   WORKLOAD_ABUSE_EMAIL_DOMAIN_BURST_MIN_SIGNUPS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(5)),
   WORKLOAD_ABUSE_EMAIL_DOMAIN_BURST_WINDOW_HOURS: z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(24)),
   /** `report` grants the trial and only logs the hold a further sign-up from a new email domain would have met. */
@@ -181,7 +210,9 @@ export const envSchema = z.object({
   WORKLOAD_ABUSE_NEW_EMAIL_DOMAIN_WINDOW_HOURS: z.preprocess(
     blankToUndefined,
     z.number({ coerce: true }).int().positive().max(MAX_SIGNUP_REVIEW_WINDOW_HOURS).default(24)
-  )
+  ),
+  /** `report` logs the block a staff termination would have placed on the account's email domain, under the same guardrails as every automatic block. */
+  WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report"))
 });
 
 export type WorkloadAbuseConfig = z.infer<typeof envSchema>;

@@ -85,6 +85,13 @@
       "when": 1794850339807,
       "tag": "0011_closure_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795909327953,
+      "tag": "0012_notification_deliveries",
+      "breakpoints": true
     }
   ]
 }

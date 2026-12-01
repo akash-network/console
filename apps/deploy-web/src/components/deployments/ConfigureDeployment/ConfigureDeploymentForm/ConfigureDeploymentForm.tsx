@@ -39,7 +39,7 @@ import type { InheritedSecrets } from "../InheritedSecretsProvider/InheritedSecr
 import { InheritedSecretsProvider } from "../InheritedSecretsProvider/InheritedSecretsProvider";
 import { NeedsFundsAlert } from "../NeedsFundsAlert/NeedsFundsAlert";
 import type { NeedsFundsVariant } from "../needsFundsVariant/needsFundsVariant";
-import { canRetryRefusedDeploy, isHeldForTrialCredit, needsFundsVariantOf } from "../needsFundsVariant/needsFundsVariant";
+import { canRetryRefusedDeploy, isHeldForTrialCredit, needsFundsVariantOfRefusal, shortfallPropertiesOf } from "../needsFundsVariant/needsFundsVariant";
 import { PlacementManagerProvider } from "../PlacementManagerProvider/PlacementManagerProvider";
 import { ReviewAndDeployModal } from "../ReviewAndDeployModal/ReviewAndDeployModal";
 import type { FundingImpactState } from "../ReviewAndDeployModal/useFundingImpact";
@@ -176,6 +176,17 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   );
 
   useEffect(
+    function revealCarriedInImagesToFix() {
+      if (!initialSdl) return;
+      const imageFieldsToReveal = initialState.values.services.flatMap((service, index) =>
+        service.image || initialState.importError ? [`services.${index}.image` as const] : []
+      );
+      void form.trigger(imageFieldsToReveal);
+    },
+    [form, initialSdl, initialState]
+  );
+
+  useEffect(
     function syncLiveSdl() {
       const subscription = form.watch(values => setLiveSdl(previous => regenerateSdl(values as SdlBuilderFormValuesType, previous)));
       return function teardownLiveSync() {
@@ -289,6 +300,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
           setFundsRefusal({ error: flow.error, deploymentName: typedDeploymentName });
           analyticsService.track("configure_needs_funds_shown", {
             category: "deployments",
+            context: NEEDS_FUNDS_CONTEXT,
             variant: needsFundsVariantOfRefusal(flow.error, { isTrialing, deployBalanceUsd, minimumDepositUsd }).name,
             ...shortfallPropertiesOf(flow.error)
           });
@@ -649,8 +661,6 @@ type FundsRefusal = { error: FlowError; deploymentName: string };
 
 type ShownFundsRefusal = { error: FlowError; variant: NeedsFundsVariant };
 
-type DeployFunds = { isTrialing: boolean; deployBalanceUsd?: number; minimumDepositUsd?: number };
-
 /**
  * Title and subtitle-fallback for the flow-error toast. A failed close gets its own copy that reassures the user the
  * stranded deployment is not lost: requesting new bids closes it first, so no manual recovery is needed.
@@ -669,17 +679,6 @@ function flowErrorToastCopy(kind: FlowErrorKind | undefined): { title: string; f
     };
   }
   return { title: "Couldn't get bids from providers", fallback: "Something went wrong. Please adjust your deployment and try again." };
-}
-
-function needsFundsVariantOfRefusal(
-  { shortfall, isTrialUnavailable }: FlowError,
-  { isTrialing, deployBalanceUsd, minimumDepositUsd }: DeployFunds
-): NeedsFundsVariant {
-  return needsFundsVariantOf({ isTrialing, isTrialUnavailable, availableAmountUsd: shortfall?.availableAmountUsd ?? deployBalanceUsd, minimumDepositUsd });
-}
-
-function shortfallPropertiesOf({ shortfall }: FlowError) {
-  return shortfall ? { requiredAmountUsd: shortfall.requiredAmountUsd, availableAmountUsd: shortfall.availableAmountUsd } : {};
 }
 
 /** The variables card shows an unset yes/no as No, so the form starts from that No and the SDL carries what the deployer saw. */
