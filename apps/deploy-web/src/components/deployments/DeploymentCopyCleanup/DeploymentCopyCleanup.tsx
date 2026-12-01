@@ -35,6 +35,9 @@ interface CheckedCopy {
 
 const MISSING = "missing";
 
+/** Kept apart from the deployment page's read, which turns any refusal into nothing, so a lookup never shares its request. */
+const COPY_CLEANUP_QUERY_KEY = ["deployment-copy-cleanup"];
+
 /** A check the api did not answer for, or that failed in any other way, keeps its copy without stopping the copies after it. */
 const UNCHECKED_COPY: CheckedCopy = { outcome: "unchecked", isNameSent: false };
 
@@ -82,7 +85,10 @@ export function DeploymentCopyCleanup({ dependencies: d = DEPENDENCIES }: { depe
         lookUp: dseq =>
           queryClient
             .fetchQuery({
-              ...api.v1.getDeployment.queryOptions({ dseq }, { catchError: nullWhenNotFound, meta: SKIP_REPORTING_BELOW_SERVER_ERROR }),
+              ...api.v1.getDeployment.queryOptions(
+                { dseq },
+                { queryKey: COPY_CLEANUP_QUERY_KEY, catchError: nullWhenNotFound, meta: SKIP_REPORTING_BELOW_SERVER_ERROR }
+              ),
               staleTime: 0
             })
             .then(response => response?.data ?? MISSING),
@@ -153,25 +159,34 @@ function forgotten(dseq: string, copies: CopyAccess, checked: CheckedCopy): Chec
   return checked;
 }
 
+interface SettledDefinition {
+  keptAs?: "kept-running" | "record-failed";
+  recording?: Recording;
+}
+
 /** A copy referring to a secret this browser holds no value for can't be recorded on its own, so it waits for the user to save it from the update tab. */
-async function settleDefinition(
-  dseq: string,
-  copy: DeploymentCopy,
-  record: DeploymentRecord,
-  copies: CopyAccess
-): Promise<{ keptAs?: "kept-running" | "record-failed"; recording?: Recording }> {
+async function settleDefinition(dseq: string, copy: DeploymentCopy, record: DeploymentRecord, copies: CopyAccess): Promise<SettledDefinition> {
   const fate = await copies.definitionFateOf(copy, record);
   if (fate === "forget" || !copy.manifest) return {};
   if (fate === "keep" || refersToMissingSecrets(copy.manifest)) return { keptAs: "kept-running" };
 
-  const recording = await copies.recordDefinition(dseq, copy.manifest).then(() => "recorded" as const, recordingOutcomeOf);
-  return recording === "failed" ? { keptAs: "record-failed" } : { recording };
+  try {
+    await copies.recordDefinition(dseq, copy.manifest);
+    return { recording: "recorded" };
+  } catch (error) {
+    if (isDefinitionAlreadyRecorded(error)) return settleHeldDefinition(dseq, copy, copies);
+    return isDefinitionMismatch(error) ? { recording: "refused" } : { keptAs: "record-failed" };
+  }
 }
 
-/** A copy the console finds does not match what runs is not the deployment's definition, so it goes; any other refusal is tried again on the next visit. */
-function recordingOutcomeOf(error: unknown): Recording | "failed" {
-  if (isDefinitionAlreadyRecorded(error)) return "recorded";
-  return isDefinitionMismatch(error) ? "refused" : "failed";
+/** A conflict says only that the console holds a definition, not that it is the one that runs, so the copy goes only once the held one passes the same check. */
+async function settleHeldDefinition(dseq: string, copy: DeploymentCopy, copies: CopyAccess): Promise<SettledDefinition> {
+  const record = await copies.lookUp(dseq);
+  if (record === MISSING) return { keptAs: "record-failed" };
+
+  const fate = await copies.definitionFateOf(copy, record);
+  if (fate === "forget") return { recording: "recorded" };
+  return { keptAs: fate === "keep" ? "kept-running" : "record-failed" };
 }
 
 /** Undefined when the copy holds no name the console lacks. */

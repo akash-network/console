@@ -6,6 +6,7 @@ import yaml from "js-yaml";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { catchDeploymentReadError } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import { DeploymentNameBackfillService } from "@src/services/deployment-name-backfill/deployment-name-backfill.service";
 import { DeploymentStorageService } from "@src/services/deployment-storage/deployment-storage.service";
@@ -148,6 +149,44 @@ describe(DeploymentCopyCleanup.name, () => {
 
       await waitFor(() => expect(track).toHaveBeenCalledWith("deployment_copies_checked", reportOf({ copies: 1, forgotten: 1, recorded: 1 })));
       expect(storage.getItem(copyKey(ADDRESS, "100"))).toBeNull();
+    });
+
+    it("keeps it when the definition the console recorded meanwhile is not the one that runs", async () => {
+      const browserSdl = helloWorldWithEnv("TOKEN=from-this-browser");
+      const chainHash = await deploymentData.getManifestVersion(yaml.load(browserSdl));
+      const { storage, track } = setup({
+        copies: { "100": { manifest: browserSdl } },
+        records: { "100": recordOf({ deployment: { state: "active", hash: chainHash }, consoleSettings: null }) },
+        createOutcomes: [ALREADY_RECORDED],
+        conflictLeaves: { consoleSettings: { sdl: helloWorldWithEnv("TOKEN=from-a-pending-update"), manifestVersion: "pending-update-hash" } }
+      });
+
+      await waitFor(() => expect(track).toHaveBeenCalledWith("deployment_copies_checked", reportOf({ copies: 1, keptRunning: 1 })));
+      expect(storage.getItem(copyKey(ADDRESS, "100"))).not.toBeNull();
+    });
+
+    it("keeps it for the next visit when the console refuses it as recorded yet reports no definition", async () => {
+      const { storage, track } = setup({
+        copies: { "100": { manifest: PLAIN_SDL } },
+        records: { "100": recordOf({ consoleSettings: null }) },
+        createOutcomes: [ALREADY_RECORDED],
+        conflictLeaves: { consoleSettings: null }
+      });
+
+      await waitFor(() => expect(track).toHaveBeenCalledWith("deployment_copies_checked", reportOf({ copies: 1, recordFailed: 1 })));
+      expect(storage.getItem(copyKey(ADDRESS, "100"))).not.toBeNull();
+    });
+
+    it("keeps it for the next visit when the console no longer knows its deployment after refusing it as recorded", async () => {
+      const { storage, track } = setup({
+        copies: { "100": { manifest: PLAIN_SDL } },
+        records: { "100": recordOf({ consoleSettings: null }) },
+        createOutcomes: [ALREADY_RECORDED],
+        conflictLeaves: "no-deployment"
+      });
+
+      await waitFor(() => expect(track).toHaveBeenCalledWith("deployment_copies_checked", reportOf({ copies: 1, recordFailed: 1 })));
+      expect(storage.getItem(copyKey(ADDRESS, "100"))).not.toBeNull();
     });
 
     it("reseals once when the api refuses a seal made against a retired key", async () => {
@@ -317,11 +356,29 @@ describe(DeploymentCopyCleanup.name, () => {
     expect(storage.getItem(copyKey(ADDRESS, "100"))).not.toBeNull();
   });
 
+  it("asks the api itself rather than sharing the deployment page's read, which answers a refusal with nothing", async () => {
+    const { storage, track, getDeployment, answer } = setup({
+      copies: { "100": { manifest: PLAIN_SDL } },
+      records: {},
+      failure: new ApiError(401, undefined, "GET /v1/deployments/100 → 401"),
+      isAnsweredByHand: true,
+      isReadByPage: true
+    });
+
+    await waitFor(() => expect(getDeployment).toHaveBeenCalledTimes(2));
+    answer("100");
+
+    await waitFor(() => expect(track).toHaveBeenCalledWith("deployment_copies_checked", reportOf({ copies: 1, unchecked: 1 })));
+    expect(storage.getItem(copyKey(ADDRESS, "100"))).not.toBeNull();
+  });
+
   it("asks the query cache not to report a refusal it expects, while leaving a server fault reported", async () => {
     const { queryClient, track, api } = setup({ copies: { "100": { manifest: PLAIN_SDL } }, records: { "100": recordOf() } });
 
     await waitFor(() => expect(track).toHaveBeenCalled());
-    expect(queryClient.getQueryCache().find({ queryKey: api.v1.getDeployment.getKey({ dseq: "100" }) })?.meta).toBe(SKIP_REPORTING_BELOW_SERVER_ERROR);
+    expect(queryClient.getQueryCache().find({ queryKey: api.v1.getDeployment.getKey({ dseq: "100" }), exact: false })?.meta).toBe(
+      SKIP_REPORTING_BELOW_SERVER_ERROR
+    );
   });
 
   it("asks the api rather than trusting an answer it cached earlier", async () => {
@@ -539,7 +596,9 @@ describe(DeploymentCopyCleanup.name, () => {
     address?: string;
     isAnsweredByHand?: boolean;
     isRecordedByHand?: boolean;
+    isReadByPage?: boolean;
     createOutcomes?: Array<ApiError | "success">;
+    conflictLeaves?: Pick<DeploymentRecord, "consoleSettings"> | "no-deployment";
     sealFailure?: Error;
     nameRefusal?: Error;
     isNameAlreadyBackfilled?: boolean;
@@ -575,14 +634,22 @@ describe(DeploymentCopyCleanup.name, () => {
       records.set(dseq, { ...record, consoleSettings: { sdl, manifestVersion: record.deployment.hash } });
     };
 
-    const pendingAnswers = new Map<string, () => void>();
+    const holdDefinitionMeanwhile = (dseq: string, sdl: string) => {
+      if (input.conflictLeaves === "no-deployment") return records.delete(dseq);
+      if (input.conflictLeaves) return records.set(dseq, { ...(records.get(dseq) as DeploymentRecord), ...input.conflictLeaves });
+      recordTheDefinition(dseq, sdl);
+    };
+
+    const pendingAnswers = new Map<string, Array<() => void>>();
     const answerFor = (dseq: string) => {
       if (input.failure) return Promise.reject(input.failure);
       const record = records.get(dseq);
       return record ? Promise.resolve({ data: record }) : Promise.reject(new ApiError(404, undefined, `GET /v1/deployments/${dseq} → 404`));
     };
     const getDeployment = vi.fn(({ dseq }: { dseq: string }) =>
-      input.isAnsweredByHand ? new Promise(resolve => pendingAnswers.set(dseq, () => resolve(answerFor(dseq)))) : answerFor(dseq)
+      input.isAnsweredByHand
+        ? new Promise(resolve => pendingAnswers.set(dseq, [...(pendingAnswers.get(dseq) ?? []), () => resolve(answerFor(dseq))]))
+        : answerFor(dseq)
     );
 
     const getSDLSecretsContext = vi.fn(async () => ({ data: SEALING_CONTEXT }));
@@ -596,7 +663,8 @@ describe(DeploymentCopyCleanup.name, () => {
     const pendingRecordings = new Map<string, () => void>();
     const recordingOf = ({ dseq, data }: { dseq: string; data: { sdl: string; sealedSecrets: string } }) => {
       const outcome = createOutcomes.shift() ?? "success";
-      if (outcome === "success" || outcome === ALREADY_RECORDED) recordTheDefinition(dseq, data.sdl);
+      if (outcome === "success") recordTheDefinition(dseq, data.sdl);
+      if (outcome === ALREADY_RECORDED) holdDefinitionMeanwhile(dseq, data.sdl);
       return outcome === "success" ? Promise.resolve({ data: {} }) : Promise.reject(outcome);
     };
     const createDeploymentDefinition = vi.fn((variables: { dseq: string; data: { sdl: string; sealedSecrets: string } }) =>
@@ -629,6 +697,11 @@ describe(DeploymentCopyCleanup.name, () => {
     Object.entries(input.cached ?? {}).forEach(([dseq, record]) =>
       queryClient.setQueryData<{ data: DeploymentRecord }>(api.v1.getDeployment.getKey({ dseq }), { data: record })
     );
+    if (input.isReadByPage) {
+      Object.keys(input.copies).forEach(
+        dseq => void queryClient.fetchQuery(api.v1.getDeployment.queryOptions({ dseq }, { catchError: catchDeploymentReadError })).catch(() => undefined)
+      );
+    }
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
     const useQueryClient: typeof DEPENDENCIES.useQueryClient = () => queryClient;
     let address = input.address ?? ADDRESS;
@@ -645,7 +718,7 @@ describe(DeploymentCopyCleanup.name, () => {
       address = nextAddress;
       rerender(cleanup());
     };
-    const answer = (dseq: string) => pendingAnswers.get(dseq)?.();
+    const answer = (dseq: string) => pendingAnswers.get(dseq)?.forEach(resolve => resolve());
     const finishRecording = (dseq: string) => pendingRecordings.get(dseq)?.();
 
     return {
