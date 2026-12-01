@@ -167,6 +167,8 @@ ${Array.from({ length: 40 }, () => `      - FILLER=${"z".repeat(4096)}`).join("\
 /** A valid SDL with nothing in it worth sealing, so a write that must state a token has null to state. */
 const SDL_WITHOUT_SECRETS = sdlAround("");
 
+const SDL_PRICED_IN_USDC = SDL_WITHOUT_SECRETS.replace("denom: uakt", "denom: ibc/170C677610AC31DF0904FFE09CD3B5C657492170E7E52372E48756B71E56F2F1");
+
 /** `js-yaml` trims the end of the line it quotes and never the start, so it is the variable name below that carries the leak assertion: this value survives untruncated at ten characters but would not at thirty-two. */
 const MALFORMED_SDL_VALUE = faker.string.alphanumeric(10);
 
@@ -5697,6 +5699,38 @@ describe(DeploymentWriterService.name, () => {
 
       expect(sdlSecretsService.receive).toHaveBeenCalledWith(expect.objectContaining({ rawSdl: SDL_REFERENCING_A_SUPPLIED_VALUE, sealedSecrets: CLIENT_SEAL }));
       expect(sdlService.generateResolvedManifest).toHaveBeenCalledWith({ sdl: SDL_REFERENCING_A_SUPPLIED_VALUE, secrets: supplied });
+    });
+
+    it("compares the version of a usdc-priced sdl restated in uact, opening the seal against the sdl as submitted", async () => {
+      const { service, sdlSecretsService, sdlService, ability } = setup({ sourceSetting: undefined, manifestVersion: COMMITTED_VERSION });
+
+      await service.recordDefinitionByUserIdAndDseq("user-1", "100", { sdl: SDL_PRICED_IN_USDC, sealedSecrets: CLIENT_SEAL }, ability);
+
+      expect(sdlSecretsService.receive).toHaveBeenCalledWith(expect.objectContaining({ rawSdl: SDL_PRICED_IN_USDC }));
+      const { sdl: resolvedSdl } = sdlService.generateResolvedManifest.mock.calls[0][0];
+      expect(yaml.raw<SDLInput>(resolvedSdl).profiles.placement.dcloud.pricing.web).toEqual({ denom: "uact", amount: 1000 });
+    });
+
+    it("stores a usdc-priced sdl restated in uact", async () => {
+      const { service, scopedSettingRepository, ability } = setup({ sourceSetting: undefined, manifestVersion: COMMITTED_VERSION });
+
+      const result = await service.recordDefinitionByUserIdAndDseq("user-1", "100", { sdl: SDL_PRICED_IN_USDC }, ability);
+
+      const { sdl } = scopedSettingRepository.recordDefinitionIfAbsent.mock.calls[0][0];
+      expect(yaml.raw<SDLInput>(sdl).profiles.placement.dcloud.pricing.web).toEqual({ denom: "uact", amount: 1000 });
+      expect(result.sdl).toBe(sdl);
+    });
+
+    it.each([
+      ["priced in neither usdc denom", SDL_WITH_SECRETS],
+      ["without profiles", 'version: "2.0"'],
+      ["without a document", ""]
+    ])("resolves an sdl %s as submitted", async (_, submittedSdl) => {
+      const { service, sdlService, ability } = setup({ sourceSetting: undefined, manifestVersion: COMMITTED_VERSION });
+
+      await service.recordDefinitionByUserIdAndDseq("user-1", "100", { sdl: submittedSdl }, ability);
+
+      expect(sdlService.generateResolvedManifest).toHaveBeenCalledWith(expect.objectContaining({ sdl: submittedSdl }));
     });
 
     it("holds a trialing wallet to no trial limit, since recording creates nothing", async () => {

@@ -8,6 +8,7 @@ import type { AccountStatusEventOutput, AccountStatusEventRepository } from "@sr
 import { ApplyAccountTermination } from "@src/user/services/apply-account-termination/apply-account-termination.job";
 import { CloseAccountDeployments } from "@src/user/services/close-account-deployments/close-account-deployments.job";
 import { NotifyAccountStatusChange } from "@src/user/services/notify-account-status-change/notify-account-status-change.job";
+import { BlockEmailDomainOfTerminatedAccount } from "@src/workload-abuse/events/block-email-domain-of-terminated-account";
 import { AccountStatusChangedHandler } from "./account-status-changed.handler";
 
 type EventOverrides = Pick<AccountStatusEventOutput, "userId" | "action" | "options"> & Partial<AccountStatusEventOutput>;
@@ -74,6 +75,26 @@ describe(AccountStatusChangedHandler.name, () => {
     });
     expect(jobQueueService.enqueue).toHaveBeenLastCalledWith(new NotifyAccountStatusChange({ eventId }), expect.anything());
     expect(walletReloadJobService.scheduleImmediate).not.toHaveBeenCalled();
+  });
+
+  it("queues the block of the terminated account's email domain inside the same transaction", async () => {
+    const userId = faker.string.uuid();
+    const { handler, jobQueueService, calls } = setup({ event: { userId, action: "terminate", options: {} } });
+
+    await handler.handle({ eventId: faker.string.uuid(), version: 1 });
+
+    expect(calls).toEqual(["tx:begin", "enqueue", "enqueue", "enqueue", "tx:commit"]);
+    expect(jobQueueService.enqueue).toHaveBeenCalledWith(new BlockEmailDomainOfTerminatedAccount({ userId }), {
+      singletonKey: `blockEmailDomainOfTerminatedAccount.${userId}`
+    });
+  });
+
+  it.each(["suspend", "reinstate"] as const)("queues no email domain block for a %s", async action => {
+    const { handler, jobQueueService } = setup({ event: { userId: faker.string.uuid(), action, options: { closeDeployments: true } } });
+
+    await handler.handle({ eventId: faker.string.uuid(), version: 1 });
+
+    expect(jobQueueService.enqueue).not.toHaveBeenCalledWith(expect.any(BlockEmailDomainOfTerminatedAccount), expect.anything());
   });
 
   it("keeps the credits of a termination that recorded no credit choice", async () => {

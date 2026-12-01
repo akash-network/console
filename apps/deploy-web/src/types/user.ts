@@ -22,6 +22,7 @@ export interface UserSettings {
   getStartedDismissedAt?: string | null;
   agentSetupCopiedAt?: string | null;
   githubStarPromptedAt?: string | null;
+  whatsNewSeenReleaseIds?: string[];
   timezone?: string | null;
   createdAt?: string | null;
   accountStatus?: AccountStatus;

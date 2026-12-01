@@ -193,7 +193,10 @@ export function ActivityHost({ dependencies: d = DEPENDENCIES }: { dependencies?
 
       const lastSeen = lastSeenStatuses.current;
       lastSeenStatuses.current = new Map(activities.map(activity => [activity.id, activity.status]));
-      if (!lastSeen) return;
+      if (!lastSeen) {
+        refreshOrganizationActivitiesFetchedBefore(lastFinishOf(activities));
+        return;
+      }
 
       for (const activity of findFinishedSince(lastSeen, activities)) {
         for (const queryKey of queryKeysChangedBy(activity)) {
@@ -253,11 +256,22 @@ export function ActivityHost({ dependencies: d = DEPENDENCIES }: { dependencies?
         }
       }
 
+      /** Only a feed whose data predates the finish is refetched, so a page load that already read the outcome fetches nothing again. */
+      function refreshOrganizationActivitiesFetchedBefore(finishedAt: number | undefined) {
+        if (finishedAt === undefined) return;
+
+        queryClient.invalidateQueries({
+          queryKey: api.v1.listOrganizationActivities.getKey(),
+          predicate: ({ state: { dataUpdatedAt } }) => dataUpdatedAt > 0 && dataUpdatedAt < finishedAt
+        });
+      }
+
       function queryKeysChangedBy({ meta: { dseq } }: Activity): QueryKey[] {
         return [
           api.v1.listDeployments.getKey(),
           QueryKeys.getWeeklyDeploymentCostKey(),
           api.v1.getSpendRate.getKey(),
+          api.v1.listOrganizationActivities.getKey(),
           ...(dseq ? [api.v1.getDeployment.getKey({ dseq }), QueryKeys.getDeploymentSettingKey(dseq)] : []),
           ...(address ? [QueryKeys.getDeploymentListKey(address), QueryKeys.getAllLeasesKey(address), QueryKeys.getBalancesKey(address)] : []),
           ...(address && dseq ? [QueryKeys.getDeploymentDetailKey(address, dseq), QueryKeys.getLeasesKey(address, dseq)] : []),
@@ -306,6 +320,12 @@ function toastDestinationOf(activity: Activity, oneClickDeploys: OneClickDeploys
     href: UrlService.configureDeployment({ templateId, sdlStrategy: "default", bidStrategy: "auto" }),
     autoDeployTemplateId: templateId
   };
+}
+
+/** Read off `updatedAt`, which marking an action seen also moves, so it is the finish or later and never misses one. */
+function lastFinishOf(activities: Activity[]): number | undefined {
+  const finishTimes = activities.filter(isFinished).map(({ updatedAt }) => Date.parse(updatedAt));
+  return finishTimes.length ? Math.max(...finishTimes) : undefined;
 }
 
 /** The code alone, since the message of a failure can echo what the user typed. */

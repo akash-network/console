@@ -16,7 +16,6 @@ const SELF_CONFIGURED_WORKSPACES = [
   "apps/indexer/**",
   "apps/log-collector/**",
   "apps/notifications/**",
-  "apps/provider-console/**",
   "apps/provider-inventory/**",
   "apps/provider-proxy/**",
   "apps/stats-web/**",
