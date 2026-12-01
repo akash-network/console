@@ -1,6 +1,6 @@
 "use client";
 import { useCallback } from "react";
-import { useAtom, useSetAtom } from "jotai";
+import { useSetAtom } from "jotai";
 
 import { useServices } from "@src/context/ServicesProvider";
 import { useUser } from "@src/hooks/useUser";
@@ -17,23 +17,26 @@ export const DEPENDENCIES = { useWhatsNewAudience, useUser };
 export function useOpenWhatsNew(d: typeof DEPENDENCIES = DEPENDENCIES) {
   const setView = useSetAtom(whatsNewViewAtom);
   const setShownRelease = useSetAtom(shownWhatsNewReleaseAtom);
-  const [seenReleases, setSeenReleases] = useAtom(seenWhatsNewReleasesAtom);
+  const setSeenReleases = useSetAtom(seenWhatsNewReleasesAtom);
   const { analyticsService, api } = useServices();
   const { available } = d.useWhatsNewAudience();
-  const { user } = d.useUser();
+  const { user, checkSession } = d.useUser();
   const isSignedIn = !!user?.userId;
-  const { mutate: markSeenOnAccount } = api.v1.markWhatsNewReleasesSeen.useMutation();
+  const seenOnAccount = user?.whatsNewSeenReleaseIds;
+  const { mutate: markSeenOnAccount } = api.v1.markWhatsNewReleasesSeen.useMutation({
+    onSuccess: () => checkSession()
+  });
 
   return useCallback(
     (trigger: WhatsNewTrigger, releaseId: WhatsNewReleaseId | null = newestReleaseOf(available)) => {
       if (!releaseId) return;
-      const newlySeenReleaseIds = releasesNewlySeenThrough(releaseId, seenReleases);
+      const unseenOnAccount = releasesNewlySeenThrough(releaseId, seenOnAccount ?? []);
       setSeenReleases(seen => markSeenThrough(releaseId, seen));
       setShownRelease(releaseId);
       setView("announcement");
       analyticsService.track("whats_new_opened", { category: "user", release: releaseId, trigger });
-      if (isSignedIn && newlySeenReleaseIds.length > 0) markSeenOnAccount({ releaseIds: newlySeenReleaseIds });
+      if (isSignedIn && unseenOnAccount.length > 0) markSeenOnAccount({ releaseIds: unseenOnAccount });
     },
-    [available, seenReleases, isSignedIn, setSeenReleases, setShownRelease, setView, analyticsService, markSeenOnAccount]
+    [available, seenOnAccount, isSignedIn, setSeenReleases, setShownRelease, setView, analyticsService, markSeenOnAccount]
   );
 }

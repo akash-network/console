@@ -62,32 +62,57 @@ describe(useOpenWhatsNew.name, () => {
     expect(store.get(seenWhatsNewReleasesAtom)).toEqual([ORGANIZATIONS_RELEASE_ID]);
   });
 
-  it("records on the account the releases newly seen in this browser", async () => {
-    const { result, accountWrites } = setup({ seenReleases: ["older-release"] });
+  it("records on the account the releases the account has not seen yet", async () => {
+    const { result, accountWrites } = setup({ seenOnAccount: ["older-release"] });
 
     act(() => result.current("first_visit", ORGANIZATIONS_RELEASE_ID));
 
     await waitFor(() => expect(accountWrites()).toEqual([{ releaseIds: [ORGANIZATIONS_RELEASE_ID] }]));
   });
 
-  it("records a release on the account once when it is opened again", async () => {
-    const { result, accountWrites } = setup();
-
-    act(() => result.current("first_visit", ORGANIZATIONS_RELEASE_ID));
-    await waitFor(() => expect(accountWrites()).toHaveLength(1));
-    act(() => result.current("account_menu"));
-    await act(() => Promise.resolve());
-
-    expect(accountWrites()).toHaveLength(1);
-  });
-
-  it("does not record on the account a release this browser has already seen", async () => {
-    const { result, accountWrites } = setup({ seenReleases: [ORGANIZATIONS_RELEASE_ID] });
+  it("does not record on the account a release the account has already seen", async () => {
+    const { result, accountWrites } = setup({ seenOnAccount: [ORGANIZATIONS_RELEASE_ID] });
 
     act(() => result.current("account_menu"));
     await act(() => Promise.resolve());
 
     expect(accountWrites()).toEqual([]);
+  });
+
+  it("records on the account a release this browser saw before the account did", async () => {
+    const { result, accountWrites } = setup({ seenReleases: [ORGANIZATIONS_RELEASE_ID], seenOnAccount: [] });
+
+    act(() => result.current("account_menu"));
+
+    await waitFor(() => expect(accountWrites()).toEqual([{ releaseIds: [ORGANIZATIONS_RELEASE_ID] }]));
+  });
+
+  it("retries recording on the account when the release is opened again after a failed write", async () => {
+    const { result, accountWrites } = setup({ accountWriteStatus: 500 });
+
+    act(() => result.current("first_visit", ORGANIZATIONS_RELEASE_ID));
+    await waitFor(() => expect(accountWrites()).toHaveLength(1));
+    act(() => result.current("account_menu"));
+
+    await waitFor(() => expect(accountWrites()).toHaveLength(2));
+  });
+
+  it("refreshes the session once the account has recorded the release", async () => {
+    const { result, checkSession } = setup();
+
+    act(() => result.current("first_visit", ORGANIZATIONS_RELEASE_ID));
+
+    await waitFor(() => expect(checkSession).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps the session as is when recording on the account fails", async () => {
+    const { result, accountWrites, checkSession } = setup({ accountWriteStatus: 500 });
+
+    act(() => result.current("first_visit", ORGANIZATIONS_RELEASE_ID));
+    await waitFor(() => expect(accountWrites()).toHaveLength(1));
+    await act(() => Promise.resolve());
+
+    expect(checkSession).not.toHaveBeenCalled();
   });
 
   it("keeps the release in this browser only when no user is signed in", async () => {
@@ -119,7 +144,9 @@ describe(useOpenWhatsNew.name, () => {
     expect(analyticsService.track).toHaveBeenCalledWith("whats_new_opened", { category: "user", release: ORGANIZATIONS_RELEASE_ID, trigger: "first_visit" });
   });
 
-  function setup(input: { seenReleases?: string[]; available?: WhatsNewReleaseId[]; isSignedIn?: boolean; accountWriteStatus?: number } = {}) {
+  function setup(
+    input: { seenReleases?: string[]; seenOnAccount?: string[]; available?: WhatsNewReleaseId[]; isSignedIn?: boolean; accountWriteStatus?: number } = {}
+  ) {
     localStorage.removeItem("console.whatsNew.seen");
     const store = createStore();
     store.set(seenWhatsNewReleasesAtom, input.seenReleases ?? []);
@@ -129,9 +156,11 @@ describe(useOpenWhatsNew.name, () => {
     );
     const api = createProxy(createApiSdk({ baseUrl: "", fetch }));
     const audience = { available: input.available ?? [ORGANIZATIONS_RELEASE_ID], news: null };
+    const user = input.isSignedIn === false ? undefined : buildUser({ whatsNewSeenReleaseIds: input.seenOnAccount });
+    const checkSession = vi.fn(async () => {});
     const dependencies: typeof DEPENDENCIES = {
       useWhatsNewAudience: () => audience,
-      useUser: () => mock<ReturnType<typeof DEPENDENCIES.useUser>>({ user: input.isSignedIn === false ? undefined : buildUser() })
+      useUser: () => mock<ReturnType<typeof DEPENDENCIES.useUser>>({ user, checkSession })
     };
     const wrapper = ({ children }: { children: ReactNode }) => (
       <JotaiProvider store={store}>
@@ -146,6 +175,6 @@ describe(useOpenWhatsNew.name, () => {
         .filter(([url, init]) => String(url).endsWith("/v1/user/markWhatsNewReleasesSeen") && init?.method?.toUpperCase() === "POST")
         .map(([, init]) => JSON.parse(String(init?.body)));
 
-    return { result, store, analyticsService, accountWrites };
+    return { result, store, analyticsService, accountWrites, checkSession };
   }
 });
