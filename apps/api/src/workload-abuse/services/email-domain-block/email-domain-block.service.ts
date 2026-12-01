@@ -4,6 +4,7 @@ import { type PersonalWallet, UserWalletRepository } from "@src/billing/reposito
 import { StripeTransactionRepository } from "@src/billing/repositories/stripe-transaction/stripe-transaction.repository";
 import { type CreateLogger, JOB_NAME, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { type UserOutput, UserRepository } from "@src/user/repositories";
+import { HELD_SIGNUP_BLOCK_REASON } from "@src/workload-abuse/lib/domain-block-reason/domain-block-reason";
 import { extractEmailDomain, getRegistrableDomain } from "@src/workload-abuse/lib/email-domain/email-domain";
 import { isPublicEmailProvider } from "@src/workload-abuse/lib/email-domain/public-email-providers";
 import {
@@ -23,8 +24,6 @@ import { WorkloadAbuseInstrumentationService } from "@src/workload-abuse/service
 
 export const DOMAIN_BLOCK_REASON = "workload_abuse";
 
-export const HELD_SIGNUP_BLOCK_REASON = "held_signup";
-
 export type HeldSignupBlockEvidence = Extract<EmailDomainSignal, { blockedDomain: string }>;
 
 export type HeldSignup = {
@@ -33,17 +32,21 @@ export type HeldSignup = {
   evidence: HeldSignupBlockEvidence;
 };
 
+export const TERMINATED_ACCOUNT_BLOCK_REASON = "account_terminated";
+
 type BlockRequest = {
   userId: UserOutput["id"];
   context: Record<string, unknown>;
   excludeWalletId?: number;
   assessedEmailDomain?: string;
+  requiredAccountStatus?: UserOutput["accountStatus"];
   reason: string;
   isEnforcing: boolean;
   hasSecondAccount: (domain: string) => Promise<boolean>;
 };
 
 type SkipReason =
+  | "account_status_changed"
   | "no_domain"
   | "email_changed"
   | "public_suffix"
@@ -107,9 +110,32 @@ export class EmailDomainBlockService {
     });
   }
 
+  /** Staff judging the account abusive stands in for the second caught mailbox only while it stays terminated, and its own wallet is left to the staff's credit choice in ApplyAccountTermination. */
+  async blockDomainOfTerminatedAccount(userId: UserOutput["id"]): Promise<void> {
+    const mode = this.config.get("WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE");
+    if (mode === "off") return;
+
+    const ownWallet = await this.userWalletRepository.findOneByUserId(userId);
+
+    await this.#block({
+      userId,
+      context: { trigger: "account_terminated" },
+      excludeWalletId: ownWallet?.id,
+      requiredAccountStatus: "terminated",
+      reason: TERMINATED_ACCOUNT_BLOCK_REASON,
+      isEnforcing: mode === "enforce",
+      hasSecondAccount: async () => true
+    });
+  }
+
   async #block(request: BlockRequest): Promise<void> {
     const { userId } = request;
     const user = await this.userRepository.findById(userId);
+
+    if (request.requiredAccountStatus && user?.accountStatus !== request.requiredAccountStatus) {
+      return this.#skip("account_status_changed", { ...request.context, userId, accountStatus: user?.accountStatus });
+    }
+
     const emailDomain = extractEmailDomain(user?.email);
 
     if (!emailDomain) return this.#skip("no_domain", { ...request.context, userId });

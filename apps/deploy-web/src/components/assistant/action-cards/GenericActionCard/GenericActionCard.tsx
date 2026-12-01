@@ -48,6 +48,8 @@ export function actionTitleOf(type: AssistantActionType): string {
       return "Favorite a provider";
     case "request_hardware":
       return "Request hardware";
+    case "request_feature":
+      return "Send a feature request";
     case "buy_credits":
       return "Buy credits";
     case "configure_auto_recharge":

@@ -85,16 +85,6 @@ services:
       secrets:
         - sentry_auth_token
 
-  provider-console:
-    image: ${PROVIDER_CONSOLE_REPO:-console-provider}:${PROVIDER_CONSOLE_TAG:-latest}
-    build:
-      context: ../..
-      dockerfile: packages/docker/Dockerfile.nextjs
-      target: production
-      args:
-        WORKSPACE: apps/provider-console
-        DEPLOYMENT_ENV: ${DEPLOYMENT_ENV}
-
 secrets:
   github_pat:
     environment: GITHUB_PAT

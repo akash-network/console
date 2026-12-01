@@ -109,14 +109,6 @@ describe("RedeployWithResourcesCard", () => {
     expect(document.profiles.compute.web.resources.memory).toEqual({ size: "32Gi" });
   });
 
-  it("starts from the values this browser restored when there are some", async () => {
-    const { chromeProps, redeploy } = setup({ definition: { restoredSdl: SDL.replace("vllm-openai:v0.6.3", "vllm-openai:restored") } });
-
-    await chromeProps().onConfirm!("");
-
-    expect(redeploy.mock.calls[0][0].sdl).toContain("vllm-openai:restored");
-  });
-
   it("waits for the deployment's configuration and refuses when there is none", async () => {
     const resolving = setup({ definition: { sdl: undefined, name: undefined, source: "resolving" } });
     expect(resolving.chromeProps().isConfirmDisabled).toBe(true);

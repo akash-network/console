@@ -5,6 +5,7 @@ import { Badge, Spinner } from "@akashnetwork/ui/components";
 import { MessageSquareText, SquarePen, X } from "lucide-react";
 
 import { SendFeedbackDialog } from "@src/components/feedback/SendFeedbackDialog/SendFeedbackDialog";
+import { TOUR_TARGET } from "@src/components/whats-new/tourTargets";
 import { useAssistantPrivacyQuery, useUpdateAssistantConsentMutation } from "@src/queries/useAssistantQueries";
 import { useDeploymentName } from "../action-cards/useDeploymentName/useDeploymentName";
 import { AssistantComposer } from "../AssistantComposer/AssistantComposer";
@@ -158,6 +159,7 @@ export const AssistantPanel: FC<Props> = ({ isOpen, onOpenChange, conversation, 
       ref={panelRef}
       tabIndex={-1}
       aria-labelledby={titleId}
+      data-tour-target={TOUR_TARGET.assistantPanel}
       className="fixed bottom-0 right-0 top-[var(--app-header-height,57px)] z-40 flex w-full flex-col border-l border-border bg-background shadow-lg outline-none duration-300 animate-in slide-in-from-right-8 motion-reduce:animate-none sm:w-[440px] lg:shadow-none"
     >
       <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b px-4">

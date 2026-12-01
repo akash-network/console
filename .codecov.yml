@@ -64,10 +64,6 @@ flags:
     carryforward: true
     paths:
       - apps/notifications/
-  provider-console:
-    carryforward: true
-    paths:
-      - apps/provider-console/
   provider-proxy:
     carryforward: true
     paths:

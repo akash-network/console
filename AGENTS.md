@@ -19,7 +19,6 @@ The monorepo contains multiple applications and shared packages:
 - `apps/log-collector` - Standalone log collector (vanilla Node.js + tsyringe)
 - `apps/provider-inventory` - Provider inventory service for bid screening (read-side pre-filter fed by a streamer)
 - `apps/provider-proxy` - Hono service for proxying requests to providers (manual factory DI)
-- `apps/provider-console` - Provider console application
 - `apps/tx-signer` - Internal transaction signing service (Hono + tsyringe)
 
 **Shared Packages:**
