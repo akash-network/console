@@ -9,6 +9,7 @@ import type { WalletReaderService } from "@src/billing/services/wallet-reader/wa
 import type { CreateLogger, JobPayload, JobQueueService } from "@src/core";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import type { DeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
+import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
 import { CreateLease, createLeaseKeyFor } from "@src/deployment/services/create-lease/create-lease.job";
 import type { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import type { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
@@ -260,11 +261,18 @@ describe(AutoLeaseHandler.name, () => {
   });
 
   it("reports the match unmatched without a close when the deployment was closed meanwhile", async () => {
-    const { handler, payload, deploymentWriterService, activityService, bidService, jobQueueService } = setup({ deploymentState: "closed" });
+    const { handler, payload, deploymentWriterService, activityService, analyticsService, bidService, jobQueueService } = setup({
+      deploymentState: "closed"
+    });
 
     await handler.handle(payload, FIRST_ATTEMPT);
 
     expect(activityService.settle).toHaveBeenCalledWith(payload.activityId, unmatchedLeaseActivityOf(payload, "deploymentClosed"));
+    expect(analyticsService.track).toHaveBeenCalledWith(payload.userId, "onboarding_match_failed", {
+      category: "onboarding",
+      reason: "deployment_closed",
+      dseq: payload.dseq
+    });
     expect(deploymentWriterService.close).not.toHaveBeenCalled();
     expect(bidService.listForWallet).not.toHaveBeenCalled();
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
@@ -272,7 +280,7 @@ describe(AutoLeaseHandler.name, () => {
 
   it("records the deployment as leased, never closing it, when a provider was picked outside the match", async () => {
     const provider = createAkashAddress();
-    const { handler, payload, deploymentWriterService, activityService, bidService } = setup({
+    const { handler, payload, deploymentWriterService, activityService, analyticsService, bidService } = setup({
       now: new Date(STARTED_AT.getTime() + FIRST_BID_CEILING_MS),
       leases: [
         { id: { dseq: "1000", gseq: 1, oseq: 1, provider }, state: "active" },
@@ -286,6 +294,12 @@ describe(AutoLeaseHandler.name, () => {
       payload.activityId,
       createdLeaseActivityOf({ userId: payload.userId, leases: [{ dseq: "1000", gseq: 1, oseq: 1, provider }] })
     );
+    expect(analyticsService.track).toHaveBeenCalledWith(payload.userId, "onboarding_lease_created", {
+      category: "onboarding",
+      dseq: "1000",
+      providers: [provider],
+      pickedBy: "user"
+    });
     expect(deploymentWriterService.close).not.toHaveBeenCalled();
     expect(bidService.listForWallet).not.toHaveBeenCalled();
   });
@@ -340,12 +354,38 @@ describe(AutoLeaseHandler.name, () => {
     ["a run without retry metadata", undefined]
   ])("reports the match failed when %s fails", async (_label, job) => {
     const readFailure = new Error("rpc unavailable");
-    const { handler, payload, deploymentReaderService, activityService } = setup();
+    const { handler, payload, deploymentReaderService, activityService, analyticsService } = setup();
     deploymentReaderService.findWithGroupSpecsByWalletAndDseq.mockRejectedValue(readFailure);
 
     await expect(handler.handle(payload, job)).rejects.toBe(readFailure);
 
     expect(activityService.settle).toHaveBeenCalledWith(payload.activityId, unmatchedLeaseActivityOf(payload, "failed"));
+    expect(analyticsService.track).toHaveBeenCalledWith(payload.userId, "onboarding_match_failed", {
+      category: "onboarding",
+      reason: "error",
+      dseq: payload.dseq
+    });
+  });
+
+  it("reports nothing when the match settled elsewhere between the check and the settle", async () => {
+    const { handler, payload, activityService, analyticsService } = setup({ now: new Date(STARTED_AT.getTime() + FIRST_BID_CEILING_MS) });
+    activityService.settle.mockResolvedValue(false);
+
+    await handler.handle(payload, FIRST_ATTEMPT);
+
+    expect(activityService.settle).toHaveBeenCalledWith(payload.activityId, unmatchedLeaseActivityOf(payload, "noBids"));
+    expect(analyticsService.track).not.toHaveBeenCalled();
+  });
+
+  it("reports no lease when a lease picked outside the match settled the activity first", async () => {
+    const { handler, payload, activityService, analyticsService } = setup({
+      leases: [{ id: { dseq: "1000", gseq: 1, oseq: 1, provider: createAkashAddress() }, state: "active" }]
+    });
+    activityService.settle.mockResolvedValue(false);
+
+    await handler.handle(payload, FIRST_ATTEMPT);
+
+    expect(analyticsService.track).not.toHaveBeenCalled();
   });
 
   function bidFrom(input: { provider: string; gseq?: number; oseq?: number }, state: Bid["bid"]["state"] = "open"): Bid {
@@ -410,6 +450,7 @@ describe(AutoLeaseHandler.name, () => {
 
     const activityService = mock<ActivityService>();
     activityService.isPending.mockResolvedValue(input?.pending ?? true);
+    activityService.settle.mockResolvedValue(true);
 
     const jobQueueService = mock<JobQueueService>();
     jobQueueService.findPendingJobData.mockResolvedValue(undefined);
@@ -431,7 +472,7 @@ describe(AutoLeaseHandler.name, () => {
       activityService,
       jobQueueService,
       memberDeploymentAccessService,
-      analyticsService,
+      new AutoDeployAnalyticsService(analyticsService),
       createLogger
     );
 

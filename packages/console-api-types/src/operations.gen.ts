@@ -146,6 +146,14 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    markWhatsNewReleasesSeen: {
+      path: "/v1/user/markWhatsNewReleasesSeen",
+      method: "post",
+      operationId: "markWhatsNewReleasesSeen",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
     createAccountDeletionRequest: {
       path: "/v1/user/me/initiate-deletion",
       method: "post",
@@ -539,7 +547,7 @@ export const operations = {
       method: "get",
       operationId: "listOrganizationActivities",
       pathParams: [],
-      queryParams: ["projectId", "limit", "cursor"],
+      queryParams: ["projectId", "dseq", "type", "limit", "cursor"],
       hasBody: false
     },
     listOrganizationMembers: {

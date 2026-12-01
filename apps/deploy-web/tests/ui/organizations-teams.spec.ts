@@ -3,6 +3,7 @@ import type { APIRequestContext } from "@playwright/test";
 import { signInPasswordless } from "./actions/auth";
 import { acceptFairUsePolicyIfPrompted } from "./actions/fair-use-policy";
 import { createNames, createProjects, deleteTeam, deleteTeamsLeftBehind, listProjects, type OrganizationList } from "./actions/organization";
+import { allowTeamOnSandboxProvider } from "./actions/sandbox-provider-access";
 import { buyMinimumCredits, createTeam } from "./actions/team";
 import { expect, getUserAgent, openSignedOutPage, test } from "./fixture/base-test";
 import { testEnvConfig } from "./fixture/test-env.config";
@@ -250,6 +251,7 @@ test.describe("Team organizations", () => {
       await test.step("the owner creates a team and buys it the smallest amount of credits with a card", async () => {
         await createTeam(page, team);
         await buyMinimumCredits(page);
+        await allowTeamOnSandboxProvider(page, team);
       });
 
       await test.step("the owner starts a deployment from a new project, which the deployment is headed for", async () => {
