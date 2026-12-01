@@ -1,0 +1,1 @@
+ALTER TABLE "userSetting" ADD COLUMN "whats_new_seen_release_ids" text[] DEFAULT '{}'::text[] NOT NULL;

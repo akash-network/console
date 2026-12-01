@@ -2,7 +2,7 @@
 import type { FC } from "react";
 import isEqual from "lodash/isEqual";
 
-import { isUsableDeploymentDefinition, sdlToRedeploy, useDeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
+import { isUsableDeploymentDefinition, useDeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import { useRedeploy } from "@src/hooks/useRedeploy/useRedeploy";
 import type { AssistantActionOf } from "@src/types/assistant";
 import type { ActionCardDiff } from "../ActionCardChrome/ActionCardChrome";
@@ -31,7 +31,7 @@ export const RedeployWithResourcesCard: FC<ActionCardProps<"redeploy_with_resour
 
   const openInEditor = async () => {
     if (!isUsableDeploymentDefinition(definition)) throw new Error(DEFINITION_UNAVAILABLE_MESSAGE);
-    const sourceSdl = sdlToRedeploy(definition);
+    const sourceSdl = definition.sdl;
     const sdl = withServiceResources(sourceSdl, action.services);
     if (!keepsPricing(sourceSdl, sdl)) throw new Error(PRICING_CHANGE_MESSAGE);
     assertOpensInEditor(sdl);

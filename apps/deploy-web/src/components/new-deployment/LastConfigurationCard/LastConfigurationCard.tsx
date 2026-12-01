@@ -13,7 +13,6 @@ import { DeploymentSpecSummary } from "@src/components/deployments/DeploymentsLi
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
-import { sdlToRedeploy } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import { useIsOutOfDeployCredit } from "@src/hooks/useIsOutOfDeployCredit/useIsOutOfDeployCredit";
 import { useRedeploy } from "@src/hooks/useRedeploy/useRedeploy";
 import { useWalletBalance } from "@src/hooks/useWalletBalance";
@@ -70,7 +69,7 @@ export const LastConfigurationCard: FC<Props> = ({ deployment, definition, targe
 
   const redeployConfiguration = () => {
     redeploy({
-      sdl: sdlToRedeploy(definition),
+      sdl: definition.sdl,
       name: definition.name ?? deployment.name ?? undefined,
       sourceDseq: deployment.dseq,
       projectId: targetProjectId ?? deployment.projectId

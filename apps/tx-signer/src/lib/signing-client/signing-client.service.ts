@@ -34,12 +34,13 @@ const UNSEEN_TX_RESEND_INTERVAL_MS = 12_000;
 const TX_RECOVERY_WINDOW_FACTOR = 1.2;
 
 /**
- * How many times a tx that lands out of gas is re-signed with a higher gas limit and rebroadcast. Gas for some messages
- * (e.g. an escrow deposit settling accrued rent) grows with the block height they land in, so simulation structurally
- * under-counts and the first attempt can land short. Each retry learns the actual on-chain `gasUsed`, so the limit climbs
- * monotonically and converges within a couple of attempts.
+ * How many times a tx that lands out of gas, or expires without being included, is re-signed and rebroadcast. Gas for
+ * some messages (e.g. an escrow deposit settling accrued rent) grows with the block height they land in, so simulation
+ * structurally under-counts and the first attempt can land short. Each retry learns the actual on-chain `gasUsed`, so the
+ * limit climbs monotonically and converges within a couple of attempts. An expired tx can never land, so a fresh one is
+ * safe to send, and the signing deadline usually allows only one.
  */
-const OUT_OF_GAS_RETRY_LIMIT = 3;
+const RE_SIGN_LIMIT = 3;
 
 /** What an attempt can spend before polling even starts: a gas estimation that exhausts its retries, then one broadcast. */
 function attemptOverheadMs(rpcRequestTimeoutMs: number): number {
@@ -86,9 +87,13 @@ export class SigningClientService {
 
     try {
       let prevResult: unknown;
-      const tx = await this.#outOfGasRecoveryExecutor(deadline).execute(async context => {
+      const tx = await this.#reSignExecutor(deadline).execute(async context => {
         const prevOutOfGasContext = this.#getOutOfGasContext(prevResult);
         let gas: number | undefined;
+
+        if (prevResult instanceof TxNotIncludedError) {
+          this.#logger.warn({ event: "SIGN_AND_BROADCAST_NOT_INCLUDED_RETRY", attempt: context.attempt, expiredTxHash: prevResult.data.txHash });
+        }
 
         if (prevOutOfGasContext) {
           gas = this.#nextGasLimit(prevOutOfGasContext.gasUsed);
@@ -126,14 +131,14 @@ export class SigningClientService {
     }
   }
 
-  #outOfGasRecoveryExecutor(deadline: number) {
+  #reSignExecutor(deadline: number) {
     return retry(
       new Policy({
-        errorFilter: error => this.#canRetryOutOfGasWithinBudget(error, deadline),
-        resultFilter: result => this.#canRetryOutOfGasWithinBudget(result, deadline)
+        errorFilter: error => this.#canReSignWithinBudget(error, deadline),
+        resultFilter: result => this.#canReSignWithinBudget(result, deadline)
       }),
       {
-        maxAttempts: OUT_OF_GAS_RETRY_LIMIT,
+        maxAttempts: RE_SIGN_LIMIT,
         backoff: new ConstantBackoff(0)
       }
     );
@@ -194,13 +199,13 @@ export class SigningClientService {
     return undefined;
   }
 
-  #canRecoverFromOutOfGas(outcome: unknown): boolean {
-    return this.#getOutOfGasContext(outcome) !== undefined;
+  #canReSign(outcome: unknown): boolean {
+    return outcome instanceof TxNotIncludedError || this.#getOutOfGasContext(outcome) !== undefined;
   }
 
-  /** A retry that cannot outlast the new tx's TTL would trade the definite out-of-gas failure already in hand for an undecided one. */
-  #canRetryOutOfGasWithinBudget(outcome: unknown, deadline: number): boolean {
-    if (!this.#canRecoverFromOutOfGas(outcome)) {
+  /** A retry that cannot outlast the new tx's TTL would trade the definite failure already in hand for an undecided one. */
+  #canReSignWithinBudget(outcome: unknown, deadline: number): boolean {
+    if (!this.#canReSign(outcome)) {
       return false;
     }
 
@@ -210,7 +215,7 @@ export class SigningClientService {
       return true;
     }
 
-    this.#logger.warn({ event: "SIGN_AND_BROADCAST_OUT_OF_GAS_RETRY_BUDGET_EXHAUSTED", remainingMs });
+    this.#logger.warn({ event: "SIGN_AND_BROADCAST_RE_SIGN_BUDGET_EXHAUSTED", remainingMs });
 
     return false;
   }

@@ -258,3 +258,45 @@ userSettingsRouter.openapi(markGithubStarPromptedRoute, async function markGithu
   await container.resolve(UserController).markGithubStarPrompted();
   return c.body(null, 204);
 });
+
+const markWhatsNewReleasesSeenRoute = createRoute({
+  method: "post",
+  path: "/v1/user/markWhatsNewReleasesSeen",
+  operationId: "markWhatsNewReleasesSeen",
+  summary: "Record the What's New releases the user has seen",
+  tags: ["Users"],
+  security: SECURITY_BEARER_OR_API_KEY,
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({
+            releaseIds: z
+              .array(z.string().regex(/^[a-z0-9-]{1,64}$/, "Release ids are 1 to 64 lowercase letters, digits or dashes"))
+              .min(1)
+              .max(20)
+              .openapi({ description: "What's New release ids to add to the ones the user has seen", example: ["sidekick"] })
+          })
+        }
+      }
+    }
+  },
+  responses: {
+    204: {
+      description: "Releases recorded as seen, or the whole batch ignored when it would take the stored ids past 200"
+    },
+    400: {
+      description: "Invalid input"
+    },
+    401: {
+      description: "Unauthorized"
+    }
+  }
+});
+
+userSettingsRouter.openapi(markWhatsNewReleasesSeenRoute, async function markWhatsNewReleasesSeen(c) {
+  const { releaseIds } = c.req.valid("json");
+  await container.resolve(UserController).markWhatsNewReleasesSeen(releaseIds);
+  return c.body(null, 204);
+});

@@ -34,6 +34,8 @@ export const DEPENDENCIES = {
   AccountSpendGate
 };
 
+export type BlockedAction = { label: string; onClick: () => void };
+
 type Props = {
   sdl: string;
   placement: PlacementType;
@@ -47,6 +49,7 @@ type Props = {
   onRequestComputeForNoFit: () => void;
   /** Holds the provider choice back while set and shows why; a click still reaches `onChooseProvider`, which reports the attempt. */
   blockedReason?: string;
+  blockedAction?: BlockedAction;
   dependencies?: typeof DEPENDENCIES;
 };
 
@@ -62,6 +65,7 @@ export const AvailabilityPane: FC<Props> = ({
   onRequestComputeForUnlikelyBids,
   onRequestComputeForNoFit,
   blockedReason,
+  blockedAction,
   dependencies: d = DEPENDENCIES
 }) => {
   const isQuoteFlowEnabled = d.useFlag("gpu_quote_requests");
@@ -116,10 +120,17 @@ export const AvailabilityPane: FC<Props> = ({
         <div className="mx-auto max-w-[720px] space-y-3">
           {!isReady && <p className="text-sm text-muted-foreground">Add a container image and hardware to every service to deploy.</p>}
           {blockedReason && (
-            <p id={blockedReasonId} className="flex items-center gap-1.5 text-sm text-destructive">
-              <CircleAlertIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {blockedReason}
-            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p id={blockedReasonId} className="flex items-center gap-1.5 text-sm text-destructive">
+                <CircleAlertIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {blockedReason}
+              </p>
+              {blockedAction && (
+                <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={blockedAction.onClick}>
+                  {blockedAction.label}
+                </Button>
+              )}
+            </div>
           )}
           {hasPlacementWithoutProviders && canSourceNoFit && <NoFitCard placementCount={placementCount} onRequest={onRequestComputeForNoFit} />}
           {hasPlacementWithoutProviders && !canSourceNoFit && (
