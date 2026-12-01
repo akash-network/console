@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AccountStatus } from "@src/types/user";
+import type { BlockedAction } from "../../AvailabilityPane/AvailabilityPane";
 import type { DeploymentResourceSegment } from "../../DeploymentResourceSummary/deploymentResources";
 import { ProvidersSheetBar } from "./ProvidersSheetBar";
 
@@ -73,6 +74,21 @@ describe(ProvidersSheetBar.name, () => {
     expect(onChooseProvider).toHaveBeenCalled();
   });
 
+  it("offers the way past a block beside its reason", async () => {
+    const onAddKey = vi.fn();
+    setup({ blockedReason: "Your VM needs an SSH key before you can choose a provider.", blockedAction: { label: "Add SSH key", onClick: onAddKey } });
+
+    await userEvent.click(screen.getByRole("button", { name: "Add SSH key" }));
+
+    expect(onAddKey).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no way past a block that has none", () => {
+    setup({ blockedReason: "1 required field is empty" });
+
+    expect(screen.queryByRole("button", { name: "Add SSH key" })).not.toBeInTheDocument();
+  });
+
   it("offers the provider choice as before while nothing blocks it", () => {
     setup({});
     const choose = screen.getByRole("button", { name: "Choose a provider" });
@@ -107,6 +123,7 @@ describe(ProvidersSheetBar.name, () => {
     isSheetOpen?: boolean;
     isChooseProviderDisabled?: boolean;
     blockedReason?: string;
+    blockedAction?: BlockedAction;
     accountStatus?: AccountStatus;
   }) {
     const onSheetOpenChange = vi.fn();
@@ -119,6 +136,7 @@ describe(ProvidersSheetBar.name, () => {
         isChooseProviderDisabled={input.isChooseProviderDisabled ?? false}
         onChooseProvider={onChooseProvider}
         blockedReason={input.blockedReason}
+        blockedAction={input.blockedAction}
         dependencies={{
           useDeploymentResourceSummary: () => input.segments ?? [{ kind: "cpu", label: "1 vCPU" }],
           AccountSpendGate: accountActionGatesFor(input.accountStatus ?? "active").AccountSpendGate

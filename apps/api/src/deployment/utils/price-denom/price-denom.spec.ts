@@ -1,7 +1,10 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import { describe, expect, it, vi } from "vitest";
 
-import { restatePricesInGrantDenom } from "./price-denom";
+import { restatePricesInGrantDenom, restateUsdcPricesInUact } from "./price-denom";
+
+const MAINNET_USDC_IBC_DENOM = "ibc/170C677610AC31DF0904FFE09CD3B5C657492170E7E52372E48756B71E56F2F1";
+const SANDBOX_USDC_IBC_DENOM = "ibc/028CD1864059EEFB48A6048376165318E3E82C234390AE5A6D7B22001725B06E";
 
 describe("restatePricesInGrantDenom", () => {
   it("converts a uakt ceiling into the grant denom at the akt price", async () => {
@@ -149,8 +152,41 @@ describe("restatePricesInGrantDenom", () => {
 
     expect(result).toEqual({ ok: true });
   });
-
-  function placementWith(pricing: Record<string, { denom: string; amount: string | number }>) {
-    return { westcoast: { pricing } } as unknown as SDLInput["profiles"]["placement"];
-  }
 });
+
+describe("restateUsdcPricesInUact", () => {
+  it.each(["uusdc", MAINNET_USDC_IBC_DENOM, SANDBOX_USDC_IBC_DENOM])("restates a %s price in uact at the same amount", denom => {
+    const placement = placementWith({ web: { denom, amount: 26 } });
+
+    const isRestated = restateUsdcPricesInUact(placement);
+
+    expect(isRestated).toBe(true);
+    expect(placement.westcoast.pricing.web).toEqual({ denom: "uact", amount: 26 });
+  });
+
+  it("restates every usdc price and leaves the others as they are", () => {
+    const placement = placementWith({ web: { denom: MAINNET_USDC_IBC_DENOM, amount: 26 }, api: { denom: "uakt", amount: 100 } });
+
+    restateUsdcPricesInUact(placement);
+
+    expect(placement.westcoast.pricing.web).toEqual({ denom: "uact", amount: 26 });
+    expect(placement.westcoast.pricing.api).toEqual({ denom: "uakt", amount: 100 });
+  });
+
+  it.each(["uact", "uakt", "uatom"])("reports nothing restated for a placement priced only in %s", denom => {
+    const placement = placementWith({ web: { denom, amount: 100 } });
+
+    const isRestated = restateUsdcPricesInUact(placement);
+
+    expect(isRestated).toBe(false);
+    expect(placement.westcoast.pricing.web).toEqual({ denom, amount: 100 });
+  });
+
+  it("reports nothing restated for a missing placement", () => {
+    expect(restateUsdcPricesInUact(undefined)).toBe(false);
+  });
+});
+
+function placementWith(pricing: Record<string, { denom: string; amount: string | number }>) {
+  return { westcoast: { pricing } } as unknown as SDLInput["profiles"]["placement"];
+}

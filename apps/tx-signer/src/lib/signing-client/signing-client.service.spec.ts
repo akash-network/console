@@ -9,7 +9,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { AppConfigService } from "../../services/app-config/app-config.service";
 import type { SigningStargateWithUnorderedSupportClient } from "../signing-stargate-client-factory/signing-stargate-client.factory";
-import { SigningClientService } from "./signing-client.service";
+import { minSignAndBroadcastDeadlineMs, SigningClientService } from "./signing-client.service";
 import { TxNotIncludedError, TxOutcomeUnknownError } from "./tx-outcome.error";
 
 const DEFAULT_TTL_MS = 180_000;
@@ -210,7 +210,7 @@ describe(SigningClientService.name, () => {
   it("keeps sending an unseen transaction every two blocks while the node still holds it", async () => {
     vi.useFakeTimers();
     try {
-      const { service, client } = setup({ ttlMs: 40_000 });
+      const { service, client } = setup({ ttlMs: 40_000, singleAttempt: true });
       client.broadcastTxSync
         .mockResolvedValueOnce("broadcast-hash")
         .mockResolvedValueOnce("broadcast-hash")
@@ -269,7 +269,7 @@ describe(SigningClientService.name, () => {
   it("does not send a copy once the transaction has expired, even while the poll window is still open", async () => {
     vi.useFakeTimers();
     try {
-      const { service, client } = setup({ ttlMs: 24_000 });
+      const { service, client } = setup({ ttlMs: 24_000, singleAttempt: true });
       client.broadcastTxSync.mockImplementationOnce(bytes => answerAfter(2_000, () => toHex(sha256(bytes))));
       client.getTx.mockResolvedValue(null);
 
@@ -287,7 +287,7 @@ describe(SigningClientService.name, () => {
   it("does not send a copy past expiry while the node stays unreachable", async () => {
     vi.useFakeTimers();
     try {
-      const { service, client } = setup({ ttlMs: 10_000 });
+      const { service, client } = setup({ ttlMs: 10_000, singleAttempt: true });
       client.broadcastTxSync.mockImplementation(() =>
         answerAfter(4_000, () => {
           throw new Error("Bad status on response: 500");
@@ -333,7 +333,7 @@ describe(SigningClientService.name, () => {
   it("stops sending an unseen transaction once the node refuses the copy, and logs why", async () => {
     vi.useFakeTimers();
     try {
-      const { service, client } = setup({ ttlMs: 30_000 });
+      const { service, client } = setup({ ttlMs: 30_000, singleAttempt: true });
       const refusal = new BroadcastTxError(13, "sdk", "insufficient fee");
       client.broadcastTxSync.mockResolvedValueOnce("broadcast-hash").mockRejectedValue(refusal);
       client.getTx.mockResolvedValue(null);
@@ -397,7 +397,7 @@ describe(SigningClientService.name, () => {
     vi.useFakeTimers();
     try {
       // ceil(10_000ms TTL × 1.2 window / 2_000ms poll interval) = 6 retries, so 1 initial + 6 = 7 getTx polls, then one read once the chain is past the expiry.
-      const { service, client } = setup({ ttlMs: 10_000 });
+      const { service, client } = setup({ ttlMs: 10_000, singleAttempt: true });
       client.broadcastTxSync.mockResolvedValue("broadcast-hash");
       client.getTx.mockResolvedValue(null);
 
@@ -409,6 +409,67 @@ describe(SigningClientService.name, () => {
       await expect(promise).rejects.toMatchObject({ status: 502, data: { outcome: "not_included", txHash: "broadcast-hash" } });
       expect(client.getTx).toHaveBeenCalledTimes(8);
       expect(client.broadcastTxSync).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("re-signs a fresh transaction with a new gas estimate when the first expires without being included", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, client } = setup({ ttlMs: 10_000, deadlineMs: 150_000 });
+      client.getTx.mockImplementation(async hash => (client.signUnordered.mock.calls.length > 1 ? mock<IndexedTx>({ hash, code: 0, height: 100 }) : null));
+      const logWarn = vi.spyOn(LoggerService.prototype, "warn");
+
+      const promise = service.signAndBroadcast(createMessages(1), { fee: { granter: "akash1granter" } });
+      promise.catch(() => {});
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      const [[firstTxBytes], [reSignedTxBytes]] = client.broadcastTxSync.mock.calls;
+      const expiredTxHash = toHex(sha256(firstTxBytes));
+      await expect(promise).resolves.toMatchObject({ hash: toHex(sha256(reSignedTxBytes)), code: 0 });
+      expect(reSignedTxBytes).not.toEqual(firstTxBytes);
+      expect(client.signUnordered).toHaveBeenCalledTimes(2);
+      expect(client.signUnordered).toHaveBeenLastCalledWith(expect.anything(), { granter: "akash1granter", gas: undefined });
+      expect(logWarn).toHaveBeenCalledWith({ event: "SIGN_AND_BROADCAST_NOT_INCLUDED_RETRY", attempt: 1, expiredTxHash });
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("keeps re-signing expired transactions until the deadline cannot fit another attempt", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, client } = setup({ ttlMs: 10_000, deadlineMs: minSignAndBroadcastDeadlineMs(10_000, DEFAULT_RPC_REQUEST_TIMEOUT_MS) + 20_000 });
+      client.getTx.mockResolvedValue(null);
+      const logWarn = vi.spyOn(LoggerService.prototype, "warn");
+
+      const promise = service.signAndBroadcast(createMessages(1));
+      promise.catch(() => {});
+      await vi.advanceTimersByTimeAsync(120_000);
+
+      await expect(promise).rejects.toBeInstanceOf(TxNotIncludedError);
+      expect(client.signUnordered).toHaveBeenCalledTimes(2);
+      expect(logWarn).toHaveBeenCalledWith({ event: "SIGN_AND_BROADCAST_RE_SIGN_BUDGET_EXHAUSTED", remainingMs: expect.any(Number) });
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("does not re-sign an expired transaction when the deadline cannot fit another attempt", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, client } = setup({ ttlMs: 10_000, singleAttempt: true });
+      client.getTx.mockResolvedValue(null);
+
+      const promise = service.signAndBroadcast(createMessages(1));
+      promise.catch(() => {});
+      await vi.advanceTimersByTimeAsync(120_000);
+
+      await expect(promise).rejects.toBeInstanceOf(TxNotIncludedError);
+      expect(client.signUnordered).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
@@ -600,7 +661,7 @@ describe(SigningClientService.name, () => {
     it("waits for the node to commit a block past the expiry before reporting the transaction not included", async () => {
       vi.useFakeTimers();
       try {
-        const { service, client } = setup({ ttlMs: 10_000 });
+        const { service, client } = setup({ ttlMs: 10_000, singleAttempt: true });
         const expiresAt = new Date(Date.now() + 10_000);
         client.broadcastTxSync.mockResolvedValue("broadcast-hash");
         client.getTx.mockResolvedValue(null);
@@ -715,15 +776,17 @@ describe(SigningClientService.name, () => {
     return mock<IndexedTx>({ hash: "out-of-gas", code: 11, gasUsed: input.gasUsed, gasWanted: input.gasWanted, height: 100 });
   }
 
-  function setup(input?: { ttlMs?: number; deadlineMs?: number; gasRecoveryMultiplier?: number; rpcRequestTimeoutMs?: number }) {
+  function setup(input?: { ttlMs?: number; deadlineMs?: number; singleAttempt?: boolean; gasRecoveryMultiplier?: number; rpcRequestTimeoutMs?: number }) {
     const ttlMs = input?.ttlMs ?? DEFAULT_TTL_MS;
+    const rpcRequestTimeoutMs = input?.rpcRequestTimeoutMs ?? DEFAULT_RPC_REQUEST_TIMEOUT_MS;
+    const deadlineMs = input?.singleAttempt ? minSignAndBroadcastDeadlineMs(ttlMs, rpcRequestTimeoutMs) : input?.deadlineMs ?? 600_000;
     const config = mock<AppConfigService>({
       get: vi.fn().mockImplementation(key => {
         const values = {
           UNORDERED_TX_TTL_MS: ttlMs,
-          SIGN_AND_BROADCAST_DEADLINE_MS: input?.deadlineMs ?? 600_000,
+          SIGN_AND_BROADCAST_DEADLINE_MS: deadlineMs,
           GAS_RECOVERY_MULTIPLIER: input?.gasRecoveryMultiplier ?? 1.3,
-          RPC_REQUEST_TIMEOUT_MS: input?.rpcRequestTimeoutMs ?? DEFAULT_RPC_REQUEST_TIMEOUT_MS
+          RPC_REQUEST_TIMEOUT_MS: rpcRequestTimeoutMs
         };
         return values[key as keyof typeof values];
       })
