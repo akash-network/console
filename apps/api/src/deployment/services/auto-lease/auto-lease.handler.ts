@@ -7,8 +7,8 @@ import { BidService } from "@src/bid/services/bid/bid.service";
 import type { WalletInitialized } from "@src/billing/repositories";
 import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import { type CreateLogger, type JobHandler, type JobMeta, type JobPayload, type JobPermissions, JobQueueService, LOGGER_FACTORY } from "@src/core";
-import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import type { DeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
+import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
 import { CreateLease, createLeaseKeyFor } from "@src/deployment/services/create-lease/create-lease.job";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
@@ -54,7 +54,7 @@ export class AutoLeaseHandler implements JobHandler<AutoLease> {
     private readonly activityService: ActivityService,
     private readonly jobQueueService: JobQueueService,
     private readonly memberDeploymentAccessService: MemberDeploymentAccessService,
-    private readonly analyticsService: AnalyticsService,
+    private readonly autoDeployAnalyticsService: AutoDeployAnalyticsService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: AutoLeaseHandler.name });
@@ -71,7 +71,7 @@ export class AutoLeaseHandler implements JobHandler<AutoLease> {
     try {
       await this.#matchOrWait(data);
     } catch (error) {
-      if (isLastAttempt(job)) await this.#settleUnmatched(data, "failed", { error });
+      if (isLastAttempt(job)) await this.#settleUnmatched(data, "failed", {}, error);
       throw error;
     }
   }
@@ -151,28 +151,25 @@ export class AutoLeaseHandler implements JobHandler<AutoLease> {
     }
 
     await this.#settleUnmatched(data, reason, counts);
-    this.analyticsService.track(userId, "onboarding_match_failed", {
-      category: "onboarding",
-      reason: reason === "noBids" ? "no_bids" : "deadline",
-      dseq,
-      ...counts
-    });
   }
 
-  async #settleUnmatched({ userId, dseq, activityId }: AutoLeaseData, reason: UnmatchedLeaseReason, details: Partial<MatchCounts> & { error?: unknown } = {}) {
-    this.#logger.warn({ event: "AUTO_LEASE_UNMATCHED", dseq, activityId, reason, ...details });
-    await this.activityService.settle(activityId, unmatchedLeaseActivityOf({ userId, dseq }, reason));
+  /** Reported only by the call that settled the match, so a retried tick never reports an outcome twice. */
+  async #settleUnmatched({ userId, dseq, activityId }: AutoLeaseData, reason: UnmatchedLeaseReason, counts: Partial<MatchCounts> = {}, error?: unknown) {
+    this.#logger.warn({ event: "AUTO_LEASE_UNMATCHED", dseq, activityId, reason, ...counts, error });
+    const isSettled = await this.activityService.settle(activityId, unmatchedLeaseActivityOf({ userId, dseq }, reason));
+    if (isSettled) this.autoDeployAnalyticsService.trackUnmatched({ userId, dseq }, reason, counts);
   }
 
   /** A provider picked outside the background lease, such as by a lease created during the request, ends the match without the close a missed deadline would bring. */
   async #settleLeasedElsewhere({ userId, dseq, activityId }: AutoLeaseData, activeLeases: DeploymentResponse["leases"]): Promise<void> {
     const leases = activeLeases.map(({ id }) => ({ dseq: id.dseq, gseq: id.gseq, oseq: id.oseq, provider: id.provider }));
     this.#logger.info({ event: "AUTO_LEASE_LEASED_ELSEWHERE", dseq, activityId, providers: leases.map(lease => lease.provider) });
-    await this.activityService.settle(activityId, createdLeaseActivityOf({ userId, leases }));
+    const outcome = createdLeaseActivityOf({ userId, leases });
+    if (await this.activityService.settle(activityId, outcome)) this.autoDeployAnalyticsService.trackLeaseOutcome("user", outcome);
   }
 
   #trackFirstBids({ userId, dseq }: AutoLeaseData, numberOfBids: number): void {
-    this.analyticsService.track(userId, "bids_received", { category: "deployments", numberOfBids, dseq, isAutoDeploy: true });
+    this.autoDeployAnalyticsService.trackBidsReceived({ userId, dseq }, numberOfBids);
   }
 }
 

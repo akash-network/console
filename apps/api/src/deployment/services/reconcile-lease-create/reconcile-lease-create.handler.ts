@@ -3,6 +3,7 @@ import { singleton } from "tsyringe";
 
 import { ActivityService } from "@src/activity/services/activity/activity.service";
 import { type JobHandler, type JobPayload, type JobPermissions, JobQueueService } from "@src/core";
+import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
 import { CREATE_LEASE_RETRY_OPTIONS, CreateLease, createLeaseKeyFor } from "@src/deployment/services/create-lease/create-lease.job";
 import { LeaseService } from "@src/deployment/services/lease/lease.service";
 import { createdLeaseActivityOf, notCreatedLeaseActivityOf, undeliveredManifestActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
@@ -21,7 +22,8 @@ export class ReconcileLeaseCreateHandler implements JobHandler<ReconcileLeaseCre
   constructor(
     private readonly activityService: ActivityService,
     private readonly jobQueueService: JobQueueService,
-    private readonly leaseService: LeaseService
+    private readonly leaseService: LeaseService,
+    private readonly autoDeployAnalyticsService: AutoDeployAnalyticsService
   ) {}
 
   requiresPermission(): JobPermissions {
@@ -37,7 +39,7 @@ export class ReconcileLeaseCreateHandler implements JobHandler<ReconcileLeaseCre
     }
 
     if (!(await this.leaseService.leasesExist(data.owner, data.leases))) {
-      return await this.activityService.settle(data.activityId, notCreatedLeaseActivityOf(data));
+      return await this.#settleNotCreated(data);
     }
 
     if (!data.createLeaseJobId) {
@@ -62,14 +64,20 @@ export class ReconcileLeaseCreateHandler implements JobHandler<ReconcileLeaseCre
     await this.activityService.settle(data.activityId, isFinishedLater ? createdLeaseActivityOf(data) : undeliveredManifestActivityOf(data));
   }
 
+  async #settleNotCreated(data: ReconcileLeaseCreate["data"]): Promise<void> {
+    const outcome = notCreatedLeaseActivityOf(data);
+    const isSettled = await this.activityService.settle(data.activityId, outcome);
+    if (isSettled && data.oneClickPick) this.autoDeployAnalyticsService.trackLeaseOutcome(data.oneClickPick, outcome);
+  }
+
   async #checkAgainLater(data: ReconcileLeaseCreate["data"]): Promise<void> {
     await this.jobQueueService.enqueue(new ReconcileLeaseCreate(data), reconcileLeaseCreateOptionsFor(data.activityId, new Date()));
   }
 
   /** While another lease job holds the deployment, the next check queues this one again. */
   async #finishInBackground(data: ReconcileLeaseCreate["data"]): Promise<void> {
-    const { userId, walletId, organizationId, owner, leases, activityId } = data;
-    const jobId = await this.jobQueueService.enqueue(new CreateLease({ userId, walletId, organizationId, leases, activityId }), {
+    const { userId, walletId, organizationId, owner, leases, activityId, oneClickPick } = data;
+    const jobId = await this.jobQueueService.enqueue(new CreateLease({ userId, walletId, organizationId, leases, activityId, oneClickPick }), {
       singletonKey: createLeaseKeyFor({ owner, dseq: leases[0].dseq }),
       ...CREATE_LEASE_RETRY_OPTIONS
     });
