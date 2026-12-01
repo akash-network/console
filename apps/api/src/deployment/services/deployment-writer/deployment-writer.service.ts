@@ -6,6 +6,7 @@ import type { AnyAbility } from "@casl/ability";
 import { addMinutes } from "date-fns";
 import { HTTPException } from "hono/http-exception";
 import createError from "http-errors";
+import { dump } from "js-yaml";
 import { randomUUID } from "node:crypto";
 import { inject, singleton } from "tsyringe";
 
@@ -99,6 +100,7 @@ import {
 } from "@src/deployment/utils/create-deployment-message/create-deployment-message";
 import { deploymentChangesOf } from "@src/deployment/utils/deployment-changes/deployment-changes";
 import { deriveDeploymentName } from "@src/deployment/utils/deployment-name/deployment-name";
+import { restateUsdcPricesInUact } from "@src/deployment/utils/price-denom/price-denom";
 import type { StorableSdl, StoredSdlPosition, StoredSdlRefusal } from "@src/deployment/utils/sdl-for-storage/sdl-for-storage";
 import {
   exceedsSubmittableLength,
@@ -1288,7 +1290,8 @@ export class DeploymentWriterService {
     input: CreateDeploymentDefinitionInput,
     ability: AnyAbility
   ): Promise<CreateDeploymentDefinitionResponse["data"]> {
-    const { sdl, storedDocument, derived } = this.#storedSdlOf(input.sdl, sealedEnvOf(input), dseq);
+    const sdlAsItRuns = this.#withUsdcPricesInUact(input.sdl, dseq);
+    const { sdl, storedDocument, derived } = this.#storedSdlOf(sdlAsItRuns, sealedEnvOf(input), dseq);
     const wallet = await this.walletReaderService.getWalletByUserId(userId);
     const filedUserId = await this.signerService.filedUserIdOf(wallet, userId, dseq);
     await this.#assertNoDefinitionRecorded({ userId: filedUserId, dseq }, ability);
@@ -1297,7 +1300,7 @@ export class DeploymentWriterService {
     const runningVersion = this.#runningVersionOf(deployment);
     const supplied = await this.#receiveSecrets(input, {});
     const stored = this.#storedSecretsOf({ inherited: {}, supplied, derived }, storedDocument);
-    const { manifestVersion } = await this.#resolveSdl(input.sdl, { secrets: supplied });
+    const { manifestVersion } = await this.#resolveSdl(sdlAsItRuns, { secrets: supplied });
     const recordedVersion = Buffer.from(manifestVersion).toString("base64");
     this.#assertIsRunningVersion(recordedVersion, runningVersion, { userId, dseq });
 
@@ -1316,6 +1319,13 @@ export class DeploymentWriterService {
     this.logger.info({ event: "DEPLOYMENT_DEFINITION_RECORDED", userId, dseq, secretCount: Object.keys(stored).length, closed });
 
     return { sdl, manifestVersion: recordedVersion };
+  }
+
+  /** No price is part of the manifest version, so restating one leaves the version a recorded definition must match as it was. */
+  #withUsdcPricesInUact(submittedSdl: string, dseq: string): string {
+    const { document } = this.#parseSubmitted(submittedSdl, dseq);
+
+    return restateUsdcPricesInUact(document?.profiles?.placement) ? dump(document) : submittedSdl;
   }
 
   async #assertNoDefinitionRecorded(key: { userId: string; dseq: string }, ability: AnyAbility): Promise<void> {
