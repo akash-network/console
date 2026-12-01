@@ -1,9 +1,11 @@
 import { isHttpError } from "http-errors";
 import { inject, singleton } from "tsyringe";
 
+import type { NewActivity } from "@src/activity/model-schemas";
 import { ActivityService } from "@src/activity/services/activity/activity.service";
 import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import { type CreateLogger, type JobHandler, type JobMeta, type JobPayload, type JobPermissions, LOGGER_FACTORY } from "@src/core";
+import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
 import { LeaseService, type QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
 import { isAccessRevoked, MemberDeploymentAccessService } from "@src/deployment/services/member-deployment-access/member-deployment-access.service";
 import { createdLeaseActivityOf, failedLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
@@ -27,6 +29,7 @@ export class CreateLeaseHandler implements JobHandler<CreateLease> {
     private readonly leaseService: LeaseService,
     private readonly activityService: ActivityService,
     private readonly memberDeploymentAccessService: MemberDeploymentAccessService,
+    private readonly autoDeployAnalyticsService: AutoDeployAnalyticsService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: CreateLeaseHandler.name });
@@ -50,12 +53,12 @@ export class CreateLeaseHandler implements JobHandler<CreateLease> {
       await this.leaseService.createQueuedLeases(await this.#signerOf(data), data.leases);
     } catch (error) {
       if (isFinal(error, job)) return await this.#refuse(data, error);
-      if (isLastAttempt(job)) await this.activityService.settle(data.activityId, failedLeaseActivityOf(data, error));
+      if (isLastAttempt(job)) await this.#settle(data, failedLeaseActivityOf(data, error));
 
       throw error;
     }
 
-    await this.activityService.settle(data.activityId, createdLeaseActivityOf(data));
+    await this.#settle(data, createdLeaseActivityOf(data));
   }
 
   async #signerOf({ userId, walletId, leases }: JobPayload<CreateLease>): Promise<QueuedLeaseSigner> {
@@ -68,7 +71,13 @@ export class CreateLeaseHandler implements JobHandler<CreateLease> {
 
   async #refuse(data: JobPayload<CreateLease>, error: unknown): Promise<void> {
     this.#logger.warn({ event: "BACKGROUND_LEASE_REFUSED", activityId: data.activityId, dseq: data.leases[0].dseq, error });
-    await this.activityService.settle(data.activityId, failedLeaseActivityOf(data, error));
+    await this.#settle(data, failedLeaseActivityOf(data, error));
+  }
+
+  /** Reported only by the call that settled the activity, so a retried or re-queued job never reports a lease twice. */
+  async #settle({ activityId, oneClickPick }: JobPayload<CreateLease>, outcome: NewActivity): Promise<void> {
+    const isSettled = await this.activityService.settle(activityId, outcome);
+    if (isSettled && oneClickPick) this.autoDeployAnalyticsService.trackLeaseOutcome(oneClickPick, outcome);
   }
 }
 

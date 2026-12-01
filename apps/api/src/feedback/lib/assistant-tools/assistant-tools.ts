@@ -71,6 +71,8 @@ const PROPOSAL_TOOL_DESCRIPTIONS: Record<ProposalActionType, string> = {
   save_as_template: "Proposes saving a deployment's SDL as a personal template.",
   favorite_provider: "Proposes adding a provider to the user's favorites.",
   request_hardware: "Proposes a request for GPUs Console cannot offer today.",
+  request_feature:
+    "Proposes sending the Akash team a feature request for something neither Console nor you can do today. The user can edit it in the card before sending.",
   buy_credits: "Proposes opening the billing page to buy credits.",
   configure_auto_recharge: "Proposes opening the auto recharge settings.",
   open_in_editor: "Proposes opening a deployment, template or SDL in the deployment editor.",
@@ -104,6 +106,7 @@ const FIXES_A_DIAGNOSED_PROBLEM: Record<ProposalActionType, FixesADiagnosedProbl
   save_as_template: false,
   favorite_provider: false,
   request_hardware: false,
+  request_feature: false,
   buy_credits: false,
   configure_auto_recharge: false,
   open_in_editor: opensAnExistingDeployment,

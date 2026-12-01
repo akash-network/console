@@ -10,6 +10,7 @@ import type { HeldSignupBlockEvidence } from "@src/workload-abuse/services/email
 import type {
   EmailDomainReputationService,
   EmailDomainSignal,
+  SharedMailProvider,
   SignupBurst
 } from "@src/workload-abuse/services/email-domain-reputation/email-domain-reputation.service";
 import type { RefusedSignupService } from "@src/workload-abuse/services/refused-signup/refused-signup.service";
@@ -492,6 +493,115 @@ describe(TrialSignupHoldService.name, () => {
     });
   });
 
+  describe("shared mail provider", () => {
+    const shared: SharedMailProvider = {
+      domain: "vibe-hub.de5.net",
+      mailProvider: "dispoemail.org",
+      blockedDomain: "farm.de5.net",
+      profiledDomains: 4,
+      blockedDomains: 3
+    };
+    const context = {
+      domain: "vibe-hub.de5.net",
+      mailProvider: "dispoemail.org",
+      blockedDomain: "farm.de5.net",
+      profiledDomains: 4,
+      blockedDomains: 3
+    };
+    const otherRulesOff = { mode: "off", tagMode: "off", domainMode: "off" } as const;
+
+    it("holds the sign-up without asking for its domain to be blocked", async () => {
+      const { service, user, emailDomainReputationService, jobQueueService, logger } = setup({
+        ...otherRulesOff,
+        sharedMailProviderMode: "enforce",
+        sharedMailProvider: shared,
+        minBlockedShare: 0.75,
+        minBlockedDomains: 3
+      });
+
+      expect(await service.isHeld(user)).toBe(true);
+      expect(emailDomainReputationService.findSharedMailProvider).toHaveBeenCalledWith(user, { minBlockedDomains: 3, minBlockedShare: 0.75 });
+      expect(logger.warn).toHaveBeenCalledWith({ event: "TRIAL_SIGNUP_HELD_FOR_SHARED_MAIL_PROVIDER", userId: user.id, ...context });
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("reports the hold for review when the device has linked accounts", async () => {
+      const { service, user, fingerprint, jobQueueService } = setup({
+        ...otherRulesOff,
+        sharedMailProviderMode: "enforce",
+        sharedMailProvider: shared,
+        linkedCount: 1
+      });
+
+      expect(await service.isHeld(user)).toBe(true);
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new ReviewTrialSignup({ userId: user.id, held: true }), {
+        singletonKey: reviewHeldTrialSignupKeyFor(fingerprint),
+        singletonSeconds: 45 * 60
+      });
+    });
+
+    it("only logs the hold it would have placed in report mode", async () => {
+      const { service, user, jobQueueService, logger } = setup({ ...otherRulesOff, sharedMailProviderMode: "report", sharedMailProvider: shared });
+
+      expect(await service.isHeld(user)).toBe(false);
+      expect(logger.info).toHaveBeenCalledWith({ event: "TRIAL_SIGNUP_SHARED_MAIL_PROVIDER_HOLD_DRY_RUN", userId: user.id, ...context });
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("does not hold a sign-up whose mail provider serves no blocked domain", async () => {
+      const { service, user, jobQueueService, logger } = setup({ ...otherRulesOff, sharedMailProviderMode: "enforce", sharedMailProvider: null });
+
+      expect(await service.isHeld(user)).toBe(false);
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(logger.info).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("looks nothing up when off", async () => {
+      const { service, user, emailDomainReputationService } = setup({ ...otherRulesOff, sharedMailProviderMode: "off", sharedMailProvider: shared });
+
+      expect(await service.isHeld(user)).toBe(false);
+      expect(emailDomainReputationService.findSharedMailProvider).not.toHaveBeenCalled();
+    });
+
+    it("grants the trial and logs the failure when the lookup fails", async () => {
+      const { service, user, emailDomainReputationService, logger } = setup({ ...otherRulesOff, sharedMailProviderMode: "enforce" });
+      const error = new Error("dns unavailable");
+      emailDomainReputationService.findSharedMailProvider.mockRejectedValue(error);
+
+      expect(await service.isHeld(user)).toBe(false);
+      expect(logger.error).toHaveBeenCalledWith({ event: "TRIAL_SIGNUP_SHARED_MAIL_PROVIDER_CHECK_FAILED", userId: user.id, error });
+    });
+
+    it("skips the lookup once the email domain signals hold the trial", async () => {
+      const { service, user, emailDomainReputationService } = setup({
+        mode: "off",
+        tagMode: "off",
+        domainMode: "enforce",
+        domainSignals: [{ signal: "forwarding_only_without_website" }],
+        sharedMailProviderMode: "enforce",
+        sharedMailProvider: shared
+      });
+
+      expect(await service.isHeld(user)).toBe(true);
+      expect(emailDomainReputationService.findSharedMailProvider).not.toHaveBeenCalled();
+    });
+
+    it("holds before the new email domain rule is asked", async () => {
+      const { service, user, emailDomainReputationService } = setup({
+        ...otherRulesOff,
+        sharedMailProviderMode: "enforce",
+        sharedMailProvider: shared,
+        newDomainMode: "enforce",
+        newDomainBurst: { burstDomain: "vibe-hub.de5.net", signups: 2 }
+      });
+
+      expect(await service.isHeld(user)).toBe(true);
+      expect(emailDomainReputationService.findSignupBurst).not.toHaveBeenCalled();
+    });
+  });
+
   function setup(
     input: {
       mode?: "off" | "report" | "enforce";
@@ -499,6 +609,10 @@ describe(TrialSignupHoldService.name, () => {
       domainMode?: "off" | "report" | "enforce";
       blockMode?: "off" | "report" | "enforce";
       newDomainMode?: "off" | "report" | "enforce";
+      sharedMailProviderMode?: "off" | "report" | "enforce";
+      sharedMailProvider?: SharedMailProvider | null;
+      minBlockedShare?: number;
+      minBlockedDomains?: number;
       refusedSignupMode?: "off" | "report" | "enforce";
       wasRecentlyRefused?: boolean;
       refusedSignupWindowMinutes?: number;
@@ -527,6 +641,9 @@ describe(TrialSignupHoldService.name, () => {
       WORKLOAD_ABUSE_EMAIL_DOMAIN_HOLD_MODE: input.domainMode ?? "report",
       WORKLOAD_ABUSE_HELD_SIGNUP_DOMAIN_BLOCK_MODE: input.blockMode ?? "report",
       WORKLOAD_ABUSE_NEW_EMAIL_DOMAIN_HOLD_MODE: input.newDomainMode ?? "off",
+      WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: input.sharedMailProviderMode ?? "off",
+      WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE: input.minBlockedShare ?? 0.5,
+      WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS: input.minBlockedDomains ?? 2,
       WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_MODE: input.refusedSignupMode ?? "off",
       WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_WINDOW_MINUTES: input.refusedSignupWindowMinutes ?? 60,
       WORKLOAD_ABUSE_NEW_EMAIL_DOMAIN_MIN_SIGNUPS: input.newDomainMinSignups ?? 2,
@@ -537,7 +654,8 @@ describe(TrialSignupHoldService.name, () => {
     const createLogger = vi.fn<CreateLogger>(() => logger);
     const emailDomainReputationService = mock<EmailDomainReputationService>({
       findSignals: vi.fn().mockResolvedValue({ domain: "assessedDomain" in input ? input.assessedDomain : DOMAIN, signals: input.domainSignals ?? [] }),
-      findSignupBurst: vi.fn().mockResolvedValue(input.newDomainBurst ?? null)
+      findSignupBurst: vi.fn().mockResolvedValue(input.newDomainBurst ?? null),
+      findSharedMailProvider: vi.fn().mockResolvedValue(input.sharedMailProvider ?? null)
     });
     const refusedSignupService = mock<RefusedSignupService>({ wasRecentlyRefused: vi.fn().mockResolvedValue(input.wasRecentlyRefused ?? false) });
     const service = new TrialSignupHoldService(

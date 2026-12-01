@@ -15,7 +15,13 @@ import { type CreateLogger, JobQueueService, LOGGER_FACTORY, TxService } from "@
 import { type DeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
 import { type CreateLeaseRequest } from "@src/deployment/http-schemas/lease.schema";
 import { AutoLease, autoLeaseKeyFor } from "@src/deployment/services/auto-lease/auto-lease.job";
-import { CREATE_LEASE_RETRY_OPTIONS, CreateLease, createLeaseKeyFor, leaseWalletRefOf } from "@src/deployment/services/create-lease/create-lease.job";
+import {
+  CREATE_LEASE_RETRY_OPTIONS,
+  CreateLease,
+  createLeaseKeyFor,
+  leaseWalletRefOf,
+  type OneClickPick
+} from "@src/deployment/services/create-lease/create-lease.job";
 import { LeaseManifestService } from "@src/deployment/services/lease-manifest/lease-manifest.service";
 import { isAccessRevoked } from "@src/deployment/services/member-deployment-access/member-deployment-access.service";
 import { ReconcileLeaseCreate, reconcileLeaseCreateOptionsFor } from "@src/deployment/services/reconcile-lease-create/reconcile-lease-create.job";
@@ -38,6 +44,8 @@ export type LeaseSigner = { wallet: WalletInitialized; userId: string };
 
 /** A queued request's signer, whose access is checked again only once the chain shows no lease an earlier attempt landed, so a landed lease still settles as created. */
 export type QueuedLeaseSigner = LeaseSigner & { assertMayStillSign: () => Promise<void> };
+
+type MatchSettledByLease = { activityId: string; pickedBy: OneClickPick };
 
 @singleton()
 export class LeaseService {
@@ -152,7 +160,7 @@ export class LeaseService {
   async #queueLeases(signer: LeaseSigner, leases: Leases): Promise<{ activityId: string }> {
     const { wallet, userId } = signer;
     const match = await this.jobQueueService.findPendingJobData(AutoLease, autoLeaseKeyFor({ owner: wallet.address, dseq: leases[0].dseq }));
-    const queued = await this.#queueUnder(signer, leases, match?.activityId);
+    const queued = await this.#queueUnder(signer, leases, match && { activityId: match.activityId, pickedBy: "user" });
 
     return queued ?? { activityId: await this.#leaseInFlight({ owner: wallet.address, userId }, leases) };
   }
@@ -160,25 +168,26 @@ export class LeaseService {
   /** False when a lease is already being created for the deployment, which then carries on in place of this one. */
   @Trace()
   public async queueAutoLeases(signer: LeaseSigner, leases: LeasePlacement[], matchActivityId: string): Promise<boolean> {
-    return await this.txService.transaction(async () => !!(await this.#queueUnder(signer, leases, matchActivityId)));
+    return await this.txService.transaction(async () => !!(await this.#queueUnder(signer, leases, { activityId: matchActivityId, pickedBy: "console" })));
   }
 
   /** A match's activity moves on to the providers it picked rather than opening a second entry for the same deploy. */
-  async #queueUnder({ wallet, userId }: LeaseSigner, leases: Leases, matchActivityId?: string): Promise<{ activityId: string } | undefined> {
-    const activityId = matchActivityId ?? randomUUID();
+  async #queueUnder({ wallet, userId }: LeaseSigner, leases: Leases, match?: MatchSettledByLease): Promise<{ activityId: string } | undefined> {
+    const activityId = match?.activityId ?? randomUUID();
     const walletRef = leaseWalletRefOf(wallet);
-    const jobId = await this.jobQueueService.enqueue(new CreateLease({ userId, ...walletRef, leases, activityId }), {
+    const oneClickPick = match?.pickedBy;
+    const jobId = await this.jobQueueService.enqueue(new CreateLease({ userId, ...walletRef, leases, activityId, oneClickPick }), {
       singletonKey: createLeaseKeyFor({ owner: wallet.address, dseq: leases[0].dseq }),
       ...CREATE_LEASE_RETRY_OPTIONS
     });
     if (!jobId) return undefined;
 
     const pending = pendingLeaseActivityOf({ userId, leases });
-    if (matchActivityId) await this.activityService.settle(activityId, pending);
+    if (match) await this.activityService.settle(activityId, pending);
     else await this.activityService.open({ id: activityId, ...pending, organizationId: wallet.organizationId });
 
     await this.jobQueueService.enqueue(
-      new ReconcileLeaseCreate({ userId, ...walletRef, owner: wallet.address, leases, activityId, createLeaseJobId: jobId }),
+      new ReconcileLeaseCreate({ userId, ...walletRef, owner: wallet.address, leases, activityId, createLeaseJobId: jobId, oneClickPick }),
       reconcileLeaseCreateOptionsFor(activityId, new Date())
     );
 

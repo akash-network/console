@@ -1118,36 +1118,50 @@
     {
       "idx": 159,
       "version": "7",
-      "when": 1795822142491,
-      "tag": "0159_funding_wallets",
+      "when": 1795832820934,
+      "tag": "0159_organization_activities_dseq_index",
       "breakpoints": true
     },
     {
       "idx": 160,
       "version": "7",
-      "when": 1795822220363,
-      "tag": "0160_funding_wallet_moves",
+      "when": 1796077750250,
+      "tag": "0160_user_whats_new_seen_release_ids",
       "breakpoints": true
     },
     {
       "idx": 161,
       "version": "7",
-      "when": 1795822701295,
-      "tag": "0161_funding_wallet_refunds",
+      "when": 1796158824515,
+      "tag": "0161_funding_wallets",
       "breakpoints": true
     },
     {
       "idx": 162,
       "version": "7",
-      "when": 1795825590521,
-      "tag": "0162_balance_snapshots",
+      "when": 1796158924240,
+      "tag": "0162_funding_wallet_moves",
       "breakpoints": true
     },
     {
       "idx": 163,
       "version": "7",
-      "when": 1795832944943,
-      "tag": "0163_user_wallet_seed_version",
+      "when": 1796159019967,
+      "tag": "0163_funding_wallet_refunds",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1796159096300,
+      "tag": "0164_balance_snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1796159190503,
+      "tag": "0165_user_wallet_seed_version",
       "breakpoints": true
     }
   ]

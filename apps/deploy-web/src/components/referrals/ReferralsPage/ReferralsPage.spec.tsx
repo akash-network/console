@@ -182,7 +182,7 @@ describe(ReferralsPage.name, () => {
     expect(mockRouter.replace).not.toHaveBeenCalled();
     expect(SettingsLayout.mock.lastCall?.[0].title).toBe("Referrals");
     expect(screen.getByText("Approved affiliate")).toBeInTheDocument();
-    expect(screen.getByLabelText("Referral link")).toHaveValue(`${getBaseUrl()}/?ref=friendcode`);
+    expect(screen.getByLabelText("Referral link")).toHaveValue(`${getBaseUrl()}?ref=friendcode`);
     expect(screen.getByText("Works on any Console page: add ?ref=friendcode to a template or deployment link.")).toBeInTheDocument();
   });
 
@@ -202,7 +202,7 @@ describe(ReferralsPage.name, () => {
 
     await user.click(screen.getByRole("button", { name: "Copy referral link" }));
 
-    expect(copyTextToClipboard).toHaveBeenCalledWith(`${getBaseUrl()}/?ref=friendcode`);
+    expect(copyTextToClipboard).toHaveBeenCalledWith(`${getBaseUrl()}?ref=friendcode`);
     expect(enqueueSnackbar).toHaveBeenCalledWith(expect.objectContaining({ props: expect.objectContaining({ title: "Referral link copied to clipboard" }) }), {
       variant: "success",
       autoHideDuration: 1500
@@ -222,7 +222,7 @@ describe(ReferralsPage.name, () => {
 
   it("offers to share the referral link on X, LinkedIn and by email", async () => {
     const { user } = setup({ profile: buildProfile({ code: "friendcode", terms: buildTerms({ referralTrialCreditsUsd: 5 }) }) });
-    const link = encodeURIComponent(`${getBaseUrl()}/?ref=friendcode`);
+    const link = encodeURIComponent(`${getBaseUrl()}?ref=friendcode`);
     const message = encodeURIComponent("Deploy on Akash Console and start with $5 in free credits");
 
     await user.click(screen.getByRole("button", { name: "Share" }));

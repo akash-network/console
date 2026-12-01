@@ -1,5 +1,5 @@
 {
-  "id": "3b05adeb-279e-41db-98f1-bd1cc38362e3",
+  "id": "6e2178c6-dc33-4c9b-846e-169d6d59886f",
   "prevId": "1eecbe5e-2795-4b1f-a98d-fc0ef5ec8a96",
   "version": "7",
   "dialect": "postgresql",
@@ -1526,180 +1526,6 @@
           "columns": [
             "transaction_id",
             "amount_refunded"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.funding_wallets": {
-      "name": "funding_wallets",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v4()"
-        },
-        "network": {
-          "name": "network",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "address": {
-          "name": "address",
-          "type": "varchar(128)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "funding_wallet_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "funding_wallets_network_address_unique": {
-          "name": "funding_wallets_network_address_unique",
-          "columns": [
-            {
-              "expression": "network",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "address",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "funding_wallets_one_active_per_network": {
-          "name": "funding_wallets_one_active_per_network",
-          "columns": [
-            {
-              "expression": "network",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"funding_wallets\".\"status\" = 'active'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.user_wallet_granters": {
-      "name": "user_wallet_granters",
-      "schema": "",
-      "columns": {
-        "user_wallet_id": {
-          "name": "user_wallet_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "network": {
-          "name": "network",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "funding_wallet_id": {
-          "name": "funding_wallet_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "user_wallet_granters_funding_wallet_id_idx": {
-          "name": "user_wallet_granters_funding_wallet_id_idx",
-          "columns": [
-            {
-              "expression": "funding_wallet_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "user_wallet_granters_funding_wallet_id_funding_wallets_id_fk": {
-          "name": "user_wallet_granters_funding_wallet_id_funding_wallets_id_fk",
-          "tableFrom": "user_wallet_granters",
-          "tableTo": "funding_wallets",
-          "columnsFrom": [
-            "funding_wallet_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "user_wallet_granters_pk": {
-          "name": "user_wallet_granters_pk",
-          "columns": [
-            "user_wallet_id",
-            "network"
           ]
         }
       },
@@ -6173,6 +5999,39 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "organization_activities_organization_id_dseq_created_at_id_idx": {
+          "name": "organization_activities_organization_id_dseq_created_at_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(\"payload\" ->> 'dseq')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -10080,16 +9939,6 @@
       "values": [
         "pending",
         "landed"
-      ]
-    },
-    "public.funding_wallet_status": {
-      "name": "funding_wallet_status",
-      "schema": "public",
-      "values": [
-        "standby",
-        "active",
-        "draining",
-        "retired"
       ]
     },
     "public.account_status": {

@@ -6,7 +6,7 @@ import { useMediaQuery } from "@akashnetwork/ui/hooks";
 import { cn } from "@akashnetwork/ui/utils";
 import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 
-import type { WhatsNewRelease } from "../organizationsRelease";
+import type { WhatsNewRelease } from "../releases";
 import type { Box } from "../SpotlightTour/placeCoachCard";
 import { SCENES } from "../WhatsNewScenes/scenes";
 import { WhatsNewScene } from "../WhatsNewScenes/WhatsNewScene";
@@ -69,17 +69,18 @@ function Slides({ release, cardRef, slidesRef, onClose, onTryIt, dependencies: d
   const slide = release.slides[slideIndex];
   const isFirstSlide = slideIndex === 0;
   const isLastSlide = slideIndex === slideCount - 1;
+  const isSingleSlide = slideCount === 1;
   const { durationSeconds, posterAt } = SCENES[slide.sceneId];
   const elapsedSeconds = d.useSceneClock(!isPointerOnStage && !isPausedByReader && !prefersReducedMotion, String(slideIndex));
   const hasSceneEnded = elapsedSeconds >= durationSeconds;
   const isShowingPoster = prefersReducedMotion || (isPausedByReader && elapsedSeconds === 0);
-  const sceneTime = isShowingPoster ? posterAt : isLastSlide ? elapsedSeconds % durationSeconds : Math.min(elapsedSeconds, durationSeconds);
+  const sceneTime = isShowingPoster ? posterAt : isSingleSlide ? elapsedSeconds % durationSeconds : Math.min(elapsedSeconds, durationSeconds);
 
   useEffect(
-    function advanceOnceTheSceneEnds() {
-      if (hasSceneEnded && !isLastSlide && !prefersReducedMotion) setSlideIndex(index => index + 1);
+    function advanceOnceTheSceneEndsAndWrapAfterTheLast() {
+      if (hasSceneEnded && !isSingleSlide && !prefersReducedMotion) setSlideIndex(index => (index + 1) % slideCount);
     },
-    [hasSceneEnded, isLastSlide, prefersReducedMotion]
+    [hasSceneEnded, isSingleSlide, prefersReducedMotion, slideCount]
   );
 
   const showPreviousSlide = () => setSlideIndex(index => Math.max(0, index - 1));
@@ -125,6 +126,9 @@ function Slides({ release, cardRef, slidesRef, onClose, onTryIt, dependencies: d
               New
             </span>
             {release.name}
+            {release.badge && (
+              <span className="inline-flex h-[18px] items-center rounded-[5px] border px-1.5 text-[10px] font-semibold tracking-[0.06em]">{release.badge}</span>
+            )}
           </div>
           <DialogTitle className="text-balance pr-7 text-[22px] font-semibold leading-[1.2] tracking-[-0.02em]">{slide.title}</DialogTitle>
           <DialogDescription className="text-pretty text-sm leading-[21px] text-muted-foreground">{slide.body}</DialogDescription>
@@ -137,7 +141,7 @@ function Slides({ release, cardRef, slidesRef, onClose, onTryIt, dependencies: d
         </DialogClose>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 px-6 pb-5 pt-4">
+      <div className="flex flex-wrap items-center gap-2 px-6 pb-5 pt-4 max-[480px]:px-4 max-[480px]:pb-4 max-[480px]:pt-3.5">
         <div className="flex gap-1.5">
           <Button
             variant="outline"
@@ -164,15 +168,13 @@ function Slides({ release, cardRef, slidesRef, onClose, onTryIt, dependencies: d
             </Button>
           )}
         </div>
-        <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
-          <Button variant="ghost" className="h-9 rounded-[9px] px-4 text-muted-foreground max-sm:flex-1" onClick={onClose}>
-            Maybe later
-          </Button>
-          <Button className="h-9 gap-1.5 rounded-[9px] px-4 max-sm:flex-1" onClick={startTour}>
-            Try it now
-            <ArrowRight className="h-[15px] w-[15px]" />
-          </Button>
-        </div>
+        <Button variant="ghost" className="ml-auto h-9 rounded-[9px] px-4 text-muted-foreground" onClick={onClose}>
+          Maybe later
+        </Button>
+        <Button className="h-9 gap-1.5 rounded-[9px] px-4 max-[480px]:order-3 max-[480px]:basis-full" onClick={startTour}>
+          Try it now
+          <ArrowRight className="h-[15px] w-[15px]" />
+        </Button>
       </div>
     </div>
   );
