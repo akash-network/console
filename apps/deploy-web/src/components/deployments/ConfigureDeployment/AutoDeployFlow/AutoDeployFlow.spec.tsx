@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { WalletBalance } from "@src/hooks/useWalletBalance";
 import type { OrganizationRole } from "@src/types/organization";
 import { UrlService } from "@src/utils/urlUtils";
 import type { ResumeResolution } from "../ResumeDeploymentGuard/ResumeDeploymentGuard";
@@ -93,6 +94,107 @@ describe(AutoDeployFlow.name, () => {
     sceneProps().onTryAgain?.();
 
     expect(tryAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no Try again to an account given no free trial, since a retry is refused the same way", () => {
+    const message = "A free trial isn't available for this account, so deploying needs credits.";
+    const { sceneProps } = setup({
+      autopilot: { state: { kind: "error", reason: "needs-funds", message, isTrialUnavailable: true } },
+      isTrialing: true,
+      deployBalanceUsd: 0
+    });
+
+    expect(sceneProps().onTryAgain).toBeUndefined();
+    expect(sceneProps().onAddFunds).toEqual(expect.any(Function));
+  });
+
+  it("offers no Try again while the balance still falls short of the refused deploy", () => {
+    const { sceneProps } = setup({
+      autopilot: { state: { kind: "error", reason: "needs-funds", shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0.12 } } },
+      deployBalanceUsd: 0.49
+    });
+
+    expect(sceneProps().onTryAgain).toBeUndefined();
+  });
+
+  it("offers Try again once the balance covers the refused deploy", () => {
+    const tryAgain = vi.fn();
+    const { sceneProps } = setup({
+      autopilot: { tryAgain, state: { kind: "error", reason: "needs-funds", shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0.12 } } },
+      deployBalanceUsd: 0.5
+    });
+
+    sceneProps().onTryAgain?.();
+
+    expect(tryAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Try again for a failure that is not about funds", () => {
+    const { sceneProps } = setup({ autopilot: { state: { kind: "error", reason: "lease-failed" } }, deployBalanceUsd: 0 });
+
+    expect(sceneProps().onTryAgain).toEqual(expect.any(Function));
+  });
+
+  it("tracks the needs funds view of an account given no free trial the way the configure page does", () => {
+    const { analyticsService } = setup({
+      autopilot: { state: { kind: "error", reason: "needs-funds", isTrialUnavailable: true } },
+      isTrialing: true,
+      deployBalanceUsd: 0,
+      minimumDepositUsd: 0.5
+    });
+
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "auto_deploy_needs_funds",
+      variant: "trial_unavailable"
+    });
+  });
+
+  it("tracks the needs funds view with how far the balance falls short", () => {
+    const { analyticsService } = setup({
+      autopilot: { state: { kind: "error", reason: "needs-funds", shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0.12 } } },
+      deployBalanceUsd: 0.12,
+      minimumDepositUsd: 0.5
+    });
+
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "auto_deploy_needs_funds",
+      variant: "not_enough_balance",
+      requiredAmountUsd: 0.5,
+      availableAmountUsd: 0.12
+    });
+  });
+
+  it("tracks a trial whose credit is used up from the wallet when the refusal reports no amounts", () => {
+    const { analyticsService } = setup({
+      autopilot: { state: { kind: "error", reason: "needs-funds" } },
+      isTrialing: true,
+      deployBalanceUsd: 0,
+      minimumDepositUsd: 0.5
+    });
+
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", expect.objectContaining({ variant: "trial_credit_used_up" }));
+  });
+
+  it("tracks the needs funds view once per refusal", () => {
+    const refusal: FlowResult["state"] = { kind: "error", reason: "needs-funds", isTrialUnavailable: true };
+    const useAutoDeploymentFlow = vi.fn(() => buildAutopilot({ state: refusal }));
+    const { analyticsService, rerender } = setup({ useAutoDeploymentFlow, deployBalanceUsd: 0 });
+
+    rerender();
+    useAutoDeploymentFlow.mockReturnValue(buildAutopilot({ state: { kind: "creating" } }));
+    rerender();
+    useAutoDeploymentFlow.mockReturnValue(buildAutopilot({ state: refusal }));
+    rerender();
+
+    expect(analyticsService.track.mock.calls.filter(([event]) => event === "configure_needs_funds_shown")).toHaveLength(2);
+  });
+
+  it("tracks no needs funds view for a failure that is not about funds", () => {
+    const { analyticsService } = setup({ autopilot: { state: { kind: "error", reason: "top-up-pending" } }, deployBalanceUsd: 0 });
+
+    expect(analyticsService.track).not.toHaveBeenCalledWith("configure_needs_funds_shown", expect.anything());
   });
 
   it("opens add credits in place when the scene asks to add funds", () => {
@@ -254,6 +356,9 @@ describe(AutoDeployFlow.name, () => {
       useAutoDeploymentFlow?: typeof DEPENDENCIES.useAutoDeploymentFlow;
       organizationRole?: OrganizationRole;
       projectsEnabled?: boolean;
+      isTrialing?: boolean;
+      deployBalanceUsd?: number;
+      minimumDepositUsd?: number;
       dependencies?: Partial<typeof DEPENDENCIES>;
     } = {}
   ) {
@@ -283,7 +388,17 @@ describe(AutoDeployFlow.name, () => {
         analyticsService
       });
 
-    render(
+    const useWallet: typeof DEPENDENCIES.useWallet = () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? false });
+    const useWalletBalance: typeof DEPENDENCIES.useWalletBalance = () =>
+      Object.assign(mock<ReturnType<typeof DEPENDENCIES.useWalletBalance>>(), {
+        balance: input.deployBalanceUsd === undefined ? null : mock<WalletBalance>({ totalDeploymentGrantsUSD: input.deployBalanceUsd })
+      });
+    const useDeploymentFundingConfigQuery: typeof DEPENDENCIES.useDeploymentFundingConfigQuery = () =>
+      Object.assign(mock<ReturnType<typeof DEPENDENCIES.useDeploymentFundingConfigQuery>>(), {
+        data: input.minimumDepositUsd === undefined ? undefined : { targetRunwayHours: 48, balanceHeadroomUsd: 5, defaultDepositUsd: input.minimumDepositUsd }
+      });
+
+    const renderFlow = () => (
       <AutoDeployFlow
         templateName={input.templateName ?? "Hello World"}
         sdl={input.sdl ?? "sdl-content"}
@@ -297,12 +412,17 @@ describe(AutoDeployFlow.name, () => {
           useAddCredits,
           useActiveOrganization,
           useRouter,
+          useWallet,
+          useWalletBalance,
+          useDeploymentFundingConfigQuery,
           ...input.dependencies
         }}
       />
     );
+    const { rerender } = render(renderFlow());
 
     return {
+      rerender: () => rerender(renderFlow()),
       push,
       analyticsService,
       openAddCredits,

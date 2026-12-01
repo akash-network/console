@@ -146,6 +146,14 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    markWhatsNewReleasesSeen: {
+      path: "/v1/user/markWhatsNewReleasesSeen",
+      method: "post",
+      operationId: "markWhatsNewReleasesSeen",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
     createAccountDeletionRequest: {
       path: "/v1/user/me/initiate-deletion",
       method: "post",
@@ -539,7 +547,7 @@ export const operations = {
       method: "get",
       operationId: "listOrganizationActivities",
       pathParams: [],
-      queryParams: ["projectId", "limit", "cursor"],
+      queryParams: ["projectId", "dseq", "type", "limit", "cursor"],
       hasBody: false
     },
     listOrganizationMembers: {
@@ -746,6 +754,22 @@ export const operations = {
       pathParams: ["id"],
       queryParams: [],
       hasBody: true
+    },
+    createUserTemplateView: {
+      path: "/v1/user-templates/{id}/views",
+      method: "post",
+      operationId: "createUserTemplateView",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    getUserTemplateInsights: {
+      path: "/v1/user-templates/{id}/insights",
+      method: "get",
+      operationId: "getUserTemplateInsights",
+      pathParams: ["id"],
+      queryParams: ["days"],
+      hasBody: false
     },
     listCommunityTemplates: {
       path: "/v1/community-templates",

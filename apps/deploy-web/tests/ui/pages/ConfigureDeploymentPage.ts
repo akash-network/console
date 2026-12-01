@@ -127,6 +127,11 @@ export class ConfigureDeploymentPage {
     await this.requestQuotesButton().click();
   }
 
+  /** Forced because Playwright waits for an `aria-disabled` button to become enabled, while a held press must still reach the app. */
+  async pressHeldRequestQuotes() {
+    await this.requestQuotesButton().click({ force: true });
+  }
+
   async cancelAndEdit() {
     await this.page
       .getByRole("button", { name: "Cancel and edit" })
@@ -159,6 +164,14 @@ export class ConfigureDeploymentPage {
 
   async skipSshKeyStep() {
     await this.sshKeyStep().getByRole("button", { name: "Not now" }).click();
+  }
+
+  sshKeyRequiredReason() {
+    return this.page.getByText("Your VM needs an SSH key before you can choose a provider.", { exact: true }).filter({ visible: true });
+  }
+
+  async addSshKeyFromBlockedNotice() {
+    await this.page.getByRole("button", { name: "Add SSH key" }).click();
   }
 
   /** Exact so it skips the blocked-submit snackbar, which repeats the message prefixed with the service name. */
