@@ -95,12 +95,3 @@ services:
     depends_on:
       - api
       - provider-proxy
-
-  provider-console:
-    restart: always
-    env_file:
-      - .env.sandbox.docker-compose-dev
-      - path: ../../.env.local
-        required: false
-    ports:
-      - '3003:3000'

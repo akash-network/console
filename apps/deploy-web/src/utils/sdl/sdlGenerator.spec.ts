@@ -134,6 +134,41 @@ describe("sdlGenerator", () => {
       expect(Object.keys(gpuAttributesOf(result))).toEqual(["interconnect", "vendor"]);
     });
 
+    it("writes a gpu model picked in two rows once, since the chain refuses one listed twice", () => {
+      const gpuModels = [
+        { vendor: "nvidia", name: "rtx3090" },
+        { vendor: "nvidia", name: "rtx5090" },
+        { vendor: "nvidia", name: "rtx5090" }
+      ];
+
+      const result = generateSdl(buildFormValues(buildGpuService({ gpuModels })));
+
+      expect(gpuAttributesOf(result).vendor).toEqual({ nvidia: [{ model: "rtx3090" }, { model: "rtx5090" }] });
+    });
+
+    it("keeps one gpu model in every distinct memory and interface pin, and drops rows that name no model", () => {
+      const gpuModels = [
+        { vendor: "nvidia", name: "a100" },
+        { vendor: "nvidia", name: "a100", memory: "80Gi" },
+        { vendor: "nvidia", name: "a100", memory: "80Gi", interface: "sxm" },
+        { vendor: "nvidia", name: "a100", memory: "80Gi", interface: "sxm" },
+        { vendor: "nvidia", name: "a100", interface: "pcie" },
+        { vendor: "nvidia" }
+      ];
+
+      const result = generateSdl(buildFormValues(buildGpuService({ gpuModels })));
+
+      expect(gpuAttributesOf(result).vendor).toEqual({
+        nvidia: [{ model: "a100" }, { model: "a100", ram: "80Gi" }, { model: "a100", ram: "80Gi", interface: "sxm" }, { model: "a100", interface: "pcie" }]
+      });
+    });
+
+    it("leaves a vendor open to any model when none of its rows names one", () => {
+      const result = generateSdl(buildFormValues(buildGpuService({ gpuModels: [{ vendor: "nvidia" }] })));
+
+      expect(gpuAttributesOf(result).vendor).toEqual({ nvidia: null });
+    });
+
     it("injects the location-region attribute, lowercased, when the placement picks a single region", () => {
       const formValues = buildFormValues(buildLogCollectorService({ title: "web", image: "nginx:latest" }));
       formValues.placements[0].regions = ["US-West"];
@@ -391,7 +426,7 @@ describe("sdlGenerator", () => {
       } as SdlBuilderFormValuesType;
     }
 
-    function buildGpuService(opts: { interconnect?: { group?: string } }): ServiceType {
+    function buildGpuService(opts: { interconnect?: { group?: string }; gpuModels?: ServiceType["profile"]["gpuModels"] }): ServiceType {
       return {
         id: "web-id",
         title: "web",
@@ -403,7 +438,7 @@ describe("sdlGenerator", () => {
           storage: [{ size: 10, unit: "Gi", isPersistent: false }],
           hasGpu: true,
           gpu: 1,
-          gpuModels: [{ vendor: "nvidia", name: "a100", memory: "80Gi", interface: "sxm" }],
+          gpuModels: opts.gpuModels ?? [{ vendor: "nvidia", name: "a100", memory: "80Gi", interface: "sxm" }],
           interconnect: opts.interconnect
         },
         expose: [{ port: 8080, as: 80, global: true, to: [] }],

@@ -4199,14 +4199,22 @@ describe(useDeploymentFlow.name, () => {
       expect(replace).toHaveBeenLastCalledWith(UrlService.configureDeployment({ bidStrategy: "select" }), undefined, { shallow: true });
     });
 
-    it("tracks create_deployment_failed once its activity reports the create failed", async () => {
+    it.each([
+      { meta: { dseq: "1000", error: { code: "create_failed", message: "invalid GPU attributes" } }, errorCode: "create_failed" },
+      { meta: { dseq: "1000" }, errorCode: undefined }
+    ])("tracks create_deployment_failed with its activity's error code ($errorCode) once the create fails", async ({ meta, errorCode }) => {
       const { api, rerender, analyticsService, accept } = await setupBackgroundCreate({});
       act(() => accept());
 
-      api.activities = [createActivity("failed")];
+      api.activities = [buildActivity({ id: "activity-1", type: "deployment_create", status: "failed", meta })];
       rerender();
 
-      expect(analyticsService.track).toHaveBeenCalledWith("create_deployment_failed", { category: "deployments", kind: "create", inBackground: true });
+      expect(analyticsService.track).toHaveBeenCalledWith("create_deployment_failed", {
+        category: "deployments",
+        kind: "create",
+        inBackground: true,
+        errorCode
+      });
     });
 
     it("does not track create_deployment_failed once its activity reports the deployment created", async () => {
@@ -4547,7 +4555,7 @@ describe(useDeploymentFlow.name, () => {
     const services = mockServices({ createDeployment, closeDeployment, getDeployment, getSdlSecretsContext });
     services.api.v1.getActivity.useQuery.mockImplementation(({ id }) => {
       const activity = api.activities.find(candidate => candidate.id === id);
-      return mock<ReturnType<typeof services.api.v1.getActivity.useQuery>>({ data: activity && { data: activity } });
+      return Object.assign(mock<ReturnType<typeof services.api.v1.getActivity.useQuery>>(), { data: activity && { data: activity } });
     });
     const dependencies: typeof DEPENDENCIES = {
       useServices: (() => services) as never,

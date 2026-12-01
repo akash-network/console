@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canRetryRefusedDeploy, isHeldForTrialCredit, needsFundsVariantOf } from "./needsFundsVariant";
+import { canRetryRefusedDeploy, isHeldForTrialCredit, needsFundsVariantOf, needsFundsVariantOfRefusal, shortfallPropertiesOf } from "./needsFundsVariant";
 
 describe(needsFundsVariantOf.name, () => {
   it("says the free trial credit is used up when a trial has nothing left", () => {
@@ -111,5 +111,37 @@ describe(isHeldForTrialCredit.name, () => {
 
   it("never holds a balance that merely falls short, since a smaller deployment can still fit it", () => {
     expect(isHeldForTrialCredit({ variant: { name: "not_enough_balance" }, shortfall, balanceUsd: 0.12 })).toBe(false);
+  });
+});
+
+describe(needsFundsVariantOfRefusal.name, () => {
+  it("reads the trial credit from the amounts the refusal reported", () => {
+    expect(
+      needsFundsVariantOfRefusal(
+        { shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0.43 } },
+        { isTrialing: true, deployBalanceUsd: 20, minimumDepositUsd: 0.5 }
+      )
+    ).toEqual({ name: "trial_credit_below_minimum", availableAmountUsd: 0.43, minimumDepositUsd: 0.5 });
+  });
+
+  it("reads the trial credit from the deploy balance when the refusal reports no amounts", () => {
+    expect(needsFundsVariantOfRefusal({}, { isTrialing: true, deployBalanceUsd: 0, minimumDepositUsd: 0.5 })).toEqual({ name: "trial_credit_used_up" });
+  });
+
+  it("says no free trial is available when the refusal says so", () => {
+    expect(needsFundsVariantOfRefusal({ isTrialUnavailable: true }, { isTrialing: true, deployBalanceUsd: 0 })).toEqual({ name: "trial_unavailable" });
+  });
+});
+
+describe(shortfallPropertiesOf.name, () => {
+  it("reports the amounts a refusal carried", () => {
+    expect(shortfallPropertiesOf({ shortfall: { requiredAmountUsd: 0.5, availableAmountUsd: 0.12 } })).toEqual({
+      requiredAmountUsd: 0.5,
+      availableAmountUsd: 0.12
+    });
+  });
+
+  it("reports nothing for a refusal without amounts", () => {
+    expect(shortfallPropertiesOf({})).toEqual({});
   });
 });

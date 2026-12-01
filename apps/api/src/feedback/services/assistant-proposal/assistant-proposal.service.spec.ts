@@ -907,6 +907,11 @@ describe(AssistantProposalService.name, () => {
         { gpuModel: "h200", gpuCount: 8, interconnect: "none", notes: "training" },
         { type: "request_hardware", tier: "confirm", gpuModel: "h200", gpuCount: 8, interconnect: "none", notes: "training" }
       ],
+      [
+        "request_feature",
+        { request: "Console should stop my deployment at night." },
+        { type: "request_feature", tier: "confirm", request: "Console should stop my deployment at night." }
+      ],
       ["buy_credits", {}, { type: "buy_credits", tier: "deep_link", amountUsd: null }],
       ["buy_credits", { amountUsd: 20 }, { type: "buy_credits", tier: "deep_link", amountUsd: 20 }],
       ["configure_auto_recharge", {}, { type: "configure_auto_recharge", tier: "deep_link", thresholdUsd: null, amountUsd: null }],

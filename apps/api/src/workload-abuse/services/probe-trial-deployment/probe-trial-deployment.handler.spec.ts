@@ -288,25 +288,6 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     });
   });
 
-  it("queues the wipe against the detection a confirmed shape already has instead of recording a second one", async () => {
-    const { handler, wallet, detectionRepository, jobQueueService, probeJobService } = setup({
-      report: createReport({ verdict: "clean" }),
-      behaviouralEnforcement: true,
-      enforcementMode: "enforce",
-      existingBehaviouralDetection: true,
-      deploymentEvidence: createShapeHistory([10, 130, 250])
-    });
-
-    await handler.handle(PAYLOAD);
-
-    expect(detectionRepository.findOneBy).toHaveBeenCalledWith({ walletId: wallet.id, dseq: PAYLOAD.dseq, verdict: "behavioural" });
-    expect(detectionRepository.create).not.toHaveBeenCalled();
-    expect(probeJobService.scheduleNext).not.toHaveBeenCalled();
-    expect(jobQueueService.enqueue).toHaveBeenCalledWith(new EnforceTrialAbuse({ walletId: wallet.id, detectionId: "detection-2" }), {
-      singletonKey: `enforceTrialAbuse.${wallet.id}`
-    });
-  });
-
   it("names every provider the shape was seen on and stops probing once it is recorded", async () => {
     const { handler, detectionRepository, probeJobService } = setup({
       report: createReport({
@@ -411,6 +392,7 @@ describe(ProbeTrialDeploymentHandler.name, () => {
         }
       ],
       shellEvidence: [{ service: "ssh", provider: "akash1provider", status: "completed", evidence: "--accel\naccel: unavailable" }],
+      unreadableGpuServices: [],
       ...overrides
     };
   }
@@ -444,6 +426,185 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     });
   });
 
+  it("re-queues the wipe for a behavioural detection whose wipe never queued, whatever the next probe would see", async () => {
+    const { handler, wallet, probeService, probeJobService, detectionRepository, jobQueueService, logger } = setup({
+      existingBehaviouralDetection: true,
+      enforcementMode: "enforce",
+      unreadableGpuServiceMode: "enforce",
+      report: createReport({})
+    });
+
+    await handler.handle(PAYLOAD);
+
+    expect(probeService.probe).not.toHaveBeenCalled();
+    expect(detectionRepository.create).not.toHaveBeenCalled();
+    expect(probeJobService.scheduleNext).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "TRIAL_WORKLOAD_PROBE_FINISHED", reason: "ALREADY_DETECTED", detectionId: "detection-2" })
+    );
+    expect(jobQueueService.enqueue).toHaveBeenCalledWith(new EnforceTrialAbuse({ walletId: wallet.id, detectionId: "detection-2" }), {
+      singletonKey: `enforceTrialAbuse.${wallet.id}`
+    });
+  });
+
+  it("resumes the hard detection when the deployment carries both kinds", async () => {
+    const { handler, wallet, jobQueueService } = setup({ existingDetection: true, existingBehaviouralDetection: true, enforcementMode: "enforce" });
+
+    await handler.handle(PAYLOAD);
+
+    expect(jobQueueService.enqueue).toHaveBeenCalledWith(new EnforceTrialAbuse({ walletId: wallet.id, detectionId: "detection-0" }), {
+      singletonKey: `enforceTrialAbuse.${wallet.id}`
+    });
+  });
+
+  describe("a gpu service the probe cannot open", () => {
+    it("only logs the would-be detection in report mode and keeps probing", async () => {
+      const { handler, wallet, detectionRepository, jobQueueService, probeJobService, logger } = setup({
+        report: createReport({ unreadableGpuServices: ["llmt"] }),
+        enforcementMode: "enforce",
+        deploymentEvidence: createUnreadableHistory([5, 20])
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "TRIAL_WORKLOAD_UNREADABLE_GPU_SERVICE_DRY_RUN",
+        job: "ProbeTrialDeployment",
+        walletId: PAYLOAD.walletId,
+        dseq: PAYLOAD.dseq,
+        attempt: PAYLOAD.attempt,
+        userId: wallet.userId,
+        service: "llmt",
+        provider: "akash1provider",
+        probes: 2
+      });
+      expect(detectionRepository.create).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(probeJobService.scheduleNext).toHaveBeenCalledWith(PAYLOAD);
+    });
+
+    it("records a detection and queues the wipe in enforce mode", async () => {
+      const { handler, wallet, detectionRepository, jobQueueService, probeJobService, instrumentation, logger } = setup({
+        report: createReport({ unreadableGpuServices: ["llmt"] }),
+        enforcementMode: "enforce",
+        unreadableGpuServiceMode: "enforce",
+        deploymentEvidence: createUnreadableHistory([5, 20])
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(detectionRepository.create).toHaveBeenCalledWith({
+        userId: wallet.userId,
+        walletId: wallet.id,
+        dseq: PAYLOAD.dseq,
+        provider: "akash1provider",
+        verdict: "behavioural",
+        probeStatus: "probed",
+        signals: createReport({}).signals,
+        evidenceExcerpt: "[unreadable-gpu-service] service:llmt provider:akash1provider probes:2\n[soft/pool-port] shell:ssh: pool:3333"
+      });
+      expect(instrumentation.recordDetection).toHaveBeenCalledWith("behavioural");
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "TRIAL_WORKLOAD_UNREADABLE_GPU_SERVICE_CONFIRMED",
+        job: "ProbeTrialDeployment",
+        walletId: PAYLOAD.walletId,
+        dseq: PAYLOAD.dseq,
+        attempt: PAYLOAD.attempt,
+        userId: wallet.userId,
+        service: "llmt",
+        provider: "akash1provider",
+        probes: 2,
+        detectionId: "detection-1"
+      });
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new EnforceTrialAbuse({ walletId: wallet.id, detectionId: "detection-1" }), {
+        singletonKey: `enforceTrialAbuse.${wallet.id}`
+      });
+      expect(probeJobService.scheduleNext).not.toHaveBeenCalled();
+    });
+
+    it("names every provider the deployment was probed on in the detection", async () => {
+      const report = createReport({ unreadableGpuServices: ["llmt"] });
+      const { handler, detectionRepository } = setup({
+        report: { ...report, leases: [report.leases[0], { ...report.leases[0], provider: "akash1second" }] },
+        unreadableGpuServiceMode: "enforce",
+        deploymentEvidence: createUnreadableHistory([5, 20])
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(detectionRepository.create).toHaveBeenCalledWith(expect.objectContaining({ provider: "akash1provider,akash1second" }));
+    });
+
+    it("only records the detection while enforcement is in detect mode", async () => {
+      const { handler, detectionRepository, jobQueueService, probeJobService, logger } = setup({
+        report: createReport({ unreadableGpuServices: ["llmt"] }),
+        unreadableGpuServiceMode: "enforce",
+        deploymentEvidence: createUnreadableHistory([5, 20])
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(detectionRepository.create).toHaveBeenCalledWith(expect.objectContaining({ verdict: "behavioural" }));
+      expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "TRIAL_WORKLOAD_ABUSE_ENFORCEMENT_DEFERRED", detectionId: "detection-1" }));
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(probeJobService.scheduleNext).not.toHaveBeenCalled();
+    });
+
+    it("keeps probing while the service has been unreadable on fewer probes than required", async () => {
+      const { handler, detectionRepository, probeJobService, logger } = setup({
+        report: createReport({ unreadableGpuServices: ["llmt"] }),
+        unreadableGpuServiceMode: "enforce",
+        unreadableGpuServiceMinProbes: 3,
+        deploymentEvidence: createUnreadableHistory([5, 20])
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(detectionRepository.create).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalledWith(expect.objectContaining({ event: "TRIAL_WORKLOAD_UNREADABLE_GPU_SERVICE_CONFIRMED" }));
+      expect(probeJobService.scheduleNext).toHaveBeenCalledWith(PAYLOAD);
+    });
+
+    it("reads back the deployment's evidence from the start of the probe schedule", async () => {
+      const { handler, wallet, evidenceRepository } = setup({
+        report: createReport({ unreadableGpuServices: ["llmt"] }),
+        probeIntervalMinutes: 60,
+        maxAttempts: 5,
+        now: new Date("2026-11-29T12:00:00.000Z")
+      });
+
+      await handler.handle(PAYLOAD);
+
+      expect(evidenceRepository.findRecentForDeployment).toHaveBeenCalledWith({
+        walletId: wallet.id,
+        dseq: PAYLOAD.dseq,
+        since: new Date("2026-11-29T07:00:00.000Z")
+      });
+    });
+
+    it("reads no evidence when every gpu service opened or the rule is off", async () => {
+      const readable = setup({ report: createReport({}), unreadableGpuServiceMode: "enforce" });
+      const off = setup({ report: createReport({ unreadableGpuServices: ["llmt"] }), unreadableGpuServiceMode: "off" });
+
+      await readable.handler.handle(PAYLOAD);
+      await off.handler.handle(PAYLOAD);
+
+      expect(readable.evidenceRepository.findRecentForDeployment).not.toHaveBeenCalled();
+      expect(off.evidenceRepository.findRecentForDeployment).not.toHaveBeenCalled();
+    });
+  });
+
+  function createUnreadableHistory(minutesAgo: number[]) {
+    return minutesAgo.map(minutes =>
+      mock<WorkloadProbeEvidenceOutput>({
+        service: "llmt",
+        provider: "akash1provider",
+        shellStatus: "shell_unavailable",
+        createdAt: new Date(Date.now() - minutes * 60_000)
+      })
+    );
+  }
+
   function createShapeHistory(minutesAgo: number[]) {
     return minutesAgo.map(minutes =>
       mock<WorkloadProbeEvidenceOutput>({
@@ -475,6 +636,8 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     agreementProbes?: number;
     minWindowMinutes?: number;
     probeIntervalMinutes?: number;
+    unreadableGpuServiceMode?: "off" | "report" | "enforce";
+    unreadableGpuServiceMinProbes?: number;
   }) {
     if (input.now) vi.useFakeTimers({ now: input.now, toFake: ["Date"] });
     else vi.useRealTimers();
@@ -509,7 +672,9 @@ describe(ProbeTrialDeploymentHandler.name, () => {
       WORKLOAD_ABUSE_BEHAVIOURAL_ENFORCEMENT_ENABLED: input.behaviouralEnforcement ?? false,
       WORKLOAD_ABUSE_BEHAVIOURAL_AGREEMENT_PROBES: input.agreementProbes ?? 3,
       WORKLOAD_ABUSE_BEHAVIOURAL_MIN_WINDOW_MINUTES: input.minWindowMinutes ?? 120,
-      WORKLOAD_ABUSE_PROBE_INTERVAL_MIN: input.probeIntervalMinutes ?? 60
+      WORKLOAD_ABUSE_PROBE_INTERVAL_MIN: input.probeIntervalMinutes ?? 60,
+      WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: input.unreadableGpuServiceMode ?? "report",
+      WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES: input.unreadableGpuServiceMinProbes ?? 2
     });
     const jobQueueService = mock<JobQueueService>();
     const logger = mock<ReturnType<CreateLogger>>();

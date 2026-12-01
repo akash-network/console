@@ -426,6 +426,7 @@ test.describe("Team money", () => {
       const { me, projectIds } = await test.step("the owner creates a funded team with two projects", async () => {
         await createTeam(page, team);
         await buyMinimumCredits(page);
+        await allowTeamOnSandboxProvider(page, team);
         await createProjects(page, [budgeted, unbudgeted]);
 
         return { me: (await getJson<Me>(session, "v1/user/me")).data, projectIds: await projectIdsByName(session) };

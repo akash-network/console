@@ -1025,6 +1025,19 @@ describe(JobQueueService.name, () => {
       expect(ability.can("read", subject("PaymentMethod", { userId: "user-2" }))).toBe(false);
     });
 
+    it("runs the handler as the background job user, who has seen no What's New release", async () => {
+      const { service, pgBoss, executionContextService } = setup();
+      deliverOneJob(pgBoss, { message: "Job 1", userId: "user-1" });
+
+      await service.registerHandlers([new TestHandler(vi.fn().mockResolvedValue(undefined))]);
+      await service.startWorkers({ concurrency: 1 });
+
+      expect(executionContextService.set).toHaveBeenCalledWith(
+        "CURRENT_USER",
+        expect.objectContaining({ userId: "system:bg-job-user", whatsNewSeenReleaseIds: [] })
+      );
+    });
+
     it("installs the declared permissions before running the handler", async () => {
       const { service, pgBoss, executionContextService } = setup();
       deliverOneJob(pgBoss, { message: "Job 1", userId: "user-1" });

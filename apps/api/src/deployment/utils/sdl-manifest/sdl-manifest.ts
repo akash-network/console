@@ -19,6 +19,30 @@ export function findMissingGlobalExposure(manifest: Manifest): ValidationError |
   };
 }
 
+type BuiltGroupSpec = Extract<GenerateManifestResult, { ok: true }>["value"]["groupSpecs"][number];
+
+/** The chain refuses a deployment whose GPU lists one model twice, but only once the create is broadcast, while chain-sdk builds it without complaint. */
+export function findRepeatedGpuAttribute(groupSpecs: BuiltGroupSpec[]): ValidationError | undefined {
+  for (const group of groupSpecs) {
+    for (const { resource } of group.resources) {
+      const keys = resource?.gpu?.attributes.map(attribute => attribute.key) ?? [];
+      const repeatedKey = keys.find((key, index) => keys.indexOf(key) !== index);
+
+      if (repeatedKey) {
+        return {
+          schemaPath: "",
+          instancePath: "/profiles/compute",
+          keyword: "gpu",
+          params: { attribute: repeatedKey },
+          message: `GPU "${repeatedKey}" is listed more than once for the same service in group "${group.name}"; list each GPU model once`
+        };
+      }
+    }
+  }
+
+  return undefined;
+}
+
 /** The generator reads nothing but the document, so whatever it throws is something about the document that only the caller can change. */
 export function generateManifestReportingBuildFailures(sdl: SDLInput, generate: typeof generateManifest = generateManifest): GenerateManifestResult {
   try {
