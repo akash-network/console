@@ -4,8 +4,12 @@ import { isPersonalWallet, isWalletInitialized, UserWalletRepository } from "@sr
 import { type CreateLogger, JOB_NAME, type JobHandler, type JobPayload, type JobPermissions, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { type BehaviouralAgreement, findBehaviouralAgreement } from "@src/workload-abuse/lib/behavioural-signals/agreement";
 import { withoutFileContents } from "@src/workload-abuse/lib/evidence-scanner/evidence-scanner";
+import { findUnreadableGpuServiceStreak, type UnreadableGpuServiceStreak } from "@src/workload-abuse/lib/unreadable-gpu-service/unreadable-gpu-service";
 import { truncateToUtf8Bytes } from "@src/workload-abuse/lib/utf8-text/utf8-text";
-import { WorkloadAbuseDetectionRepository } from "@src/workload-abuse/repositories/workload-abuse-detection/workload-abuse-detection.repository";
+import {
+  type WorkloadAbuseDetectionOutput,
+  WorkloadAbuseDetectionRepository
+} from "@src/workload-abuse/repositories/workload-abuse-detection/workload-abuse-detection.repository";
 import { WorkloadProbeEvidenceRepository } from "@src/workload-abuse/repositories/workload-probe-evidence/workload-probe-evidence.repository";
 import { EnforceTrialAbuse, enforceTrialAbuseKeyFor } from "@src/workload-abuse/services/enforce-trial-abuse/enforce-trial-abuse.handler";
 import { ProbeEvidenceService } from "@src/workload-abuse/services/probe-evidence/probe-evidence.service";
@@ -21,6 +25,12 @@ const MAX_LOGGED_EXCERPT_BYTES = 4_096;
 function toShapeExcerpt(agreement: BehaviouralAgreement, excerpt: string): string {
   return [`[behavioural] service:${agreement.service} probes:${agreement.streak} spanMinutes:${agreement.spanMinutes}`, excerpt].join("\n");
 }
+
+function toUnreadableGpuServiceExcerpt(streak: UnreadableGpuServiceStreak, excerpt: string): string {
+  return [`[unreadable-gpu-service] service:${streak.service} provider:${streak.provider} probes:${streak.probes}`, excerpt].join("\n");
+}
+
+type ProbedWallet = { id: number; userId: string; address: string };
 
 /** Re-reads the wallet and the chain on every run, so a probe that waited an hour decides on what is true when it runs, not when it was queued. */
 @singleton()
@@ -79,7 +89,7 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
       return;
     }
 
-    const existingDetection = await this.detectionRepository.findOneBy({ walletId, dseq, verdict: "hard" });
+    const existingDetection = await this.#findConfirmedDetection(walletId, dseq);
 
     if (existingDetection) {
       this.logger.info({
@@ -153,6 +163,7 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
     }
 
     if (await this.#enforceOnRepeatedShape(wallet, dseq, report, context)) return;
+    if (await this.#enforceOnUnreadableGpuService(wallet, dseq, report, context)) return;
 
     if (attempt >= this.config.get("WORKLOAD_ABUSE_PROBE_MAX_PER_DEPLOYMENT")) {
       this.logger.info({ event: "TRIAL_WORKLOAD_PROBE_FINISHED", reason: "MAX_ATTEMPTS", ...context, userId: wallet.userId });
@@ -206,13 +217,6 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
 
     if (!agreement.agreed) return false;
 
-    const existing = await this.detectionRepository.findOneBy({ walletId: wallet.id, dseq, verdict: "behavioural" });
-
-    if (existing) {
-      await this.#enforce(wallet, existing.id, context);
-      return true;
-    }
-
     const detection = await this.detectionRepository.create({
       userId: wallet.userId,
       walletId: wallet.id,
@@ -238,6 +242,54 @@ export class ProbeTrialDeploymentHandler implements JobHandler<ProbeTrialDeploym
     await this.#enforce(wallet, detection.id, context);
 
     return true;
+  }
+
+  /** A gpu image the probe cannot open hides whatever it runs, so it has to stay unreadable across probes before it counts as a shape of its own. */
+  async #enforceOnUnreadableGpuService(wallet: ProbedWallet, dseq: string, report: ProbeReport, context: Record<string, unknown>): Promise<boolean> {
+    const mode = this.config.get("WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE");
+    if (mode === "off" || !report.unreadableGpuServices.length) return false;
+
+    const rows = await this.evidenceRepository.findRecentForDeployment({ walletId: wallet.id, dseq, since: this.#evidenceLookbackStart() });
+    const streak = findUnreadableGpuServiceStreak(rows, report.unreadableGpuServices, this.config.get("WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES"));
+    if (!streak) return false;
+
+    const streakContext = { ...context, userId: wallet.userId, service: streak.service, provider: streak.provider, probes: streak.probes };
+
+    if (mode === "report") {
+      this.logger.info({ event: "TRIAL_WORKLOAD_UNREADABLE_GPU_SERVICE_DRY_RUN", ...streakContext });
+      return false;
+    }
+
+    const detectionId = await this.#recordUnreadableGpuServiceDetection(wallet, dseq, report, streak);
+
+    this.logger.warn({ event: "TRIAL_WORKLOAD_UNREADABLE_GPU_SERVICE_CONFIRMED", ...streakContext, detectionId });
+    await this.#enforce(wallet, detectionId, context);
+
+    return true;
+  }
+
+  async #recordUnreadableGpuServiceDetection(wallet: ProbedWallet, dseq: string, report: ProbeReport, streak: UnreadableGpuServiceStreak): Promise<string> {
+    const detection = await this.detectionRepository.create({
+      userId: wallet.userId,
+      walletId: wallet.id,
+      dseq,
+      provider: report.leases.map(lease => lease.provider).join(","),
+      verdict: "behavioural",
+      probeStatus: report.probeStatus,
+      signals: report.signals,
+      evidenceExcerpt: withoutFileContents(toUnreadableGpuServiceExcerpt(streak, report.excerpt))
+    });
+    this.instrumentation.recordDetection("behavioural");
+
+    return detection.id;
+  }
+
+  /** A confirmed detection whose wipe failed to enqueue is otherwise stranded, since the next probe may no longer see what confirmed it and the reconcile sweep skips the deployment. */
+  async #findConfirmedDetection(walletId: number, dseq: string): Promise<WorkloadAbuseDetectionOutput | undefined> {
+    return (
+      (await this.detectionRepository.findOneBy({ walletId, dseq, verdict: "hard" })) ??
+      (await this.detectionRepository.findOneBy({ walletId, dseq, verdict: "behavioural" }))
+    );
   }
 
   /** Reading back less far than the window agreement has to span would put agreement out of reach whatever the workload does. */

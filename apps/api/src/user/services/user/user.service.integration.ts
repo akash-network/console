@@ -632,6 +632,85 @@ describe(UserService.name, () => {
     });
   });
 
+  describe("markWhatsNewReleasesSeen", () => {
+    it("stores the release ids on the first write", async () => {
+      const { service, userRepository } = setup();
+      const user = await userRepository.create({ userId: faker.string.uuid(), username: `test-user-${faker.string.uuid()}` });
+
+      await service.markWhatsNewReleasesSeen(user.id, ["templates", "sidekick"]);
+
+      const updatedUser = await userRepository.findById(user.id);
+      expect(updatedUser?.whatsNewSeenReleaseIds).toEqual(["sidekick", "templates"]);
+    });
+
+    it("keeps the ids already seen when adding new ones", async () => {
+      const { service, userRepository } = setup();
+      const user = await userRepository.create({ userId: faker.string.uuid(), username: `test-user-${faker.string.uuid()}` });
+      await service.markWhatsNewReleasesSeen(user.id, ["sidekick", "templates"]);
+
+      await service.markWhatsNewReleasesSeen(user.id, ["affiliates", "templates"]);
+
+      const updatedUser = await userRepository.findById(user.id);
+      expect(updatedUser?.whatsNewSeenReleaseIds).toEqual(["affiliates", "sidekick", "templates"]);
+    });
+
+    it("leaves the ids unchanged when the same ids are posted again", async () => {
+      const { service, userRepository } = setup();
+      const user = await userRepository.create({ userId: faker.string.uuid(), username: `test-user-${faker.string.uuid()}` });
+      await service.markWhatsNewReleasesSeen(user.id, ["sidekick"]);
+
+      await service.markWhatsNewReleasesSeen(user.id, ["sidekick", "sidekick"]);
+
+      const updatedUser = await userRepository.findById(user.id);
+      expect(updatedUser?.whatsNewSeenReleaseIds).toEqual(["sidekick"]);
+    });
+
+    it("keeps every id when two writes race", async () => {
+      const { service, userRepository } = setup();
+      const user = await userRepository.create({ userId: faker.string.uuid(), username: `test-user-${faker.string.uuid()}` });
+
+      await Promise.all([service.markWhatsNewReleasesSeen(user.id, ["sidekick"]), service.markWhatsNewReleasesSeen(user.id, ["templates"])]);
+
+      const updatedUser = await userRepository.findById(user.id);
+      expect(updatedUser?.whatsNewSeenReleaseIds).toEqual(["sidekick", "templates"]);
+    });
+
+    it("drops a write that would store more than 200 release ids", async () => {
+      const { service, userRepository } = setup();
+      const user = await userRepository.create({ userId: faker.string.uuid(), username: `test-user-${faker.string.uuid()}` });
+      const storedReleaseIds = Array.from({ length: 199 }, (_, index) => `release-${String(index).padStart(3, "0")}`);
+      await userRepository.updateById(user.id, { whatsNewSeenReleaseIds: storedReleaseIds });
+
+      await service.markWhatsNewReleasesSeen(user.id, ["sidekick", "templates"]);
+
+      const updatedUser = await userRepository.findById(user.id);
+      expect(updatedUser?.whatsNewSeenReleaseIds).toEqual(storedReleaseIds);
+    });
+
+    it("stores exactly 200 release ids", async () => {
+      const { service, userRepository } = setup();
+      const user = await userRepository.create({ userId: faker.string.uuid(), username: `test-user-${faker.string.uuid()}` });
+      const storedReleaseIds = Array.from({ length: 199 }, (_, index) => `release-${String(index).padStart(3, "0")}`);
+      await userRepository.updateById(user.id, { whatsNewSeenReleaseIds: storedReleaseIds });
+
+      await service.markWhatsNewReleasesSeen(user.id, ["sidekick"]);
+
+      const updatedUser = await userRepository.findById(user.id);
+      expect(updatedUser?.whatsNewSeenReleaseIds).toEqual([...storedReleaseIds, "sidekick"]);
+    });
+
+    it("leaves other users untouched", async () => {
+      const { service, userRepository } = setup();
+      const user = await userRepository.create({ userId: faker.string.uuid(), username: `test-user-${faker.string.uuid()}` });
+      const otherUser = await userRepository.create({ userId: faker.string.uuid(), username: `test-user-${faker.string.uuid()}` });
+
+      await service.markWhatsNewReleasesSeen(user.id, ["sidekick"]);
+
+      const untouchedUser = await userRepository.findById(otherUser.id);
+      expect(untouchedUser?.whatsNewSeenReleaseIds).toEqual([]);
+    });
+  });
+
   function createRegisterInput(overrides: Partial<RegisterUserInput> = {}): RegisterUserInput {
     return {
       userId: faker.string.uuid(),

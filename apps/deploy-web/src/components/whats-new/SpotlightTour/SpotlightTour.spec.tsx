@@ -132,6 +132,34 @@ describe(SpotlightTour.name, () => {
     expect(onEnd).toHaveBeenCalledExactlyOnceWith({ stepId: "first", isCompleted: false });
   });
 
+  describe("when the tour loses the step it is on", () => {
+    it("falls back to the last remaining step and ends there on Escape", async () => {
+      const { onEnd, rerenderWith } = setup();
+      await userEvent.click(await screen.findByRole("button", { name: "Next" }));
+      await screen.findByRole("dialog", { name: "Second step" });
+
+      rerenderWith({ stepCount: 1 });
+      const card = await screen.findByRole("dialog", { name: "First step" });
+      expect(card).toHaveTextContent("What's new · 1 of 1");
+      expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+
+      await userEvent.keyboard("{Escape}");
+      expect(onEnd).toHaveBeenCalledExactlyOnceWith({ stepId: "first", isCompleted: false });
+    });
+
+    it("completes the tour once the remaining step's control is clicked", async () => {
+      const { onEnd, rerenderWith } = setup();
+      await userEvent.click(await screen.findByRole("button", { name: "Next" }));
+      await screen.findByRole("dialog", { name: "Second step" });
+
+      rerenderWith({ stepCount: 1 });
+      await screen.findByRole("dialog", { name: "First step" });
+      await userEvent.click(screen.getByRole("button", { name: "First control" }));
+
+      await waitFor(() => expect(onEnd).toHaveBeenCalledExactlyOnceWith({ stepId: "first", isCompleted: true }));
+    });
+  });
+
   it("completes the tour when the arrow key moves past the last step", async () => {
     const { onEnd } = setup();
     await screen.findByRole("dialog", { name: "First step" });
@@ -373,7 +401,7 @@ describe(SpotlightTour.name, () => {
       vi.unstubAllGlobals();
     });
 
-    const page = (state: { isOpen: boolean; isOtherDialogOpen: boolean; otherDialogState: string; otherDialogRole: string }) => (
+    const page = (state: { isOpen: boolean; isOtherDialogOpen: boolean; otherDialogState: string; otherDialogRole: string; stepCount: number }) => (
       <>
         <button type="button" onClick={onFirstControlClick}>
           First control
@@ -389,7 +417,7 @@ describe(SpotlightTour.name, () => {
         )}
         {state.isOtherDialogOpen && <div role={state.otherDialogRole} data-state={state.otherDialogState} aria-label="Other dialog" />}
         <SpotlightTour
-          steps={steps}
+          steps={steps.slice(0, state.stepCount)}
           isOpen={state.isOpen}
           origin={input.origin ?? null}
           onEnd={onEnd}
@@ -397,7 +425,13 @@ describe(SpotlightTour.name, () => {
         />
       </>
     );
-    const initialState = { isOpen: input.isOpen ?? true, isOtherDialogOpen: false, otherDialogState: "open", otherDialogRole: "dialog" };
+    const initialState = {
+      isOpen: input.isOpen ?? true,
+      isOtherDialogOpen: false,
+      otherDialogState: "open",
+      otherDialogRole: "dialog",
+      stepCount: steps.length
+    };
     const { rerender } = render(page(initialState));
 
     const rerenderWith = (state: Partial<typeof initialState>) => rerender(page({ ...initialState, ...state }));

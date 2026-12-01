@@ -42,6 +42,8 @@ const { publicKey } = registerFakeSdlSecretsKms();
 
 const DSEQ = "4321";
 
+const MAINNET_USDC_IBC_DENOM = "ibc/170C677610AC31DF0904FFE09CD3B5C657492170E7E52372E48756B71E56F2F1";
+
 function sdlWithEnv(env: string[]) {
   return [
     'version: "2.0"',
@@ -163,6 +165,21 @@ describe("Deployment definitions", () => {
       expect(setting?.sdl).toContain("LOG_LEVEL=debug");
       expect(setting?.sdl).toContain("API_TOKEN=ac-secret://API_TOKEN");
       expect(setting?.sdl).not.toContain(token);
+      await expect(openStored(user)).resolves.toEqual({ API_TOKEN: token });
+    });
+
+    it("records an sdl priced in usdc before BME with its price restated in uact, keeping its sealed value", async () => {
+      const token = randomUUID();
+      const sdl = sdlWithEnv(["API_TOKEN=ac-secret://API_TOKEN"]);
+      const pricedInUsdc = sdl.replace("denom: uakt", `denom: ${MAINNET_USDC_IBC_DENOM}`);
+      const { apiKey, user } = await setup({ runs: { sdl, secrets: { API_TOKEN: token } } });
+
+      const response = await record(apiKey, { sdl: pricedInUsdc, sealedSecrets: await sealFor(user, { API_TOKEN: token }, pricedInUsdc) });
+
+      expect(response.status).toBe(201);
+      const setting = await settingOf(user);
+      expect(yaml.raw<SDLInput>(setting!.sdl!).profiles.placement.dcloud.pricing.web).toEqual({ denom: "uact", amount: 1000 });
+      expect(setting?.manifestVersion).toBe(await versionOf(sdl, { API_TOKEN: token }));
       await expect(openStored(user)).resolves.toEqual({ API_TOKEN: token });
     });
 

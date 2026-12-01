@@ -722,6 +722,17 @@ describe(UserService.name, () => {
     });
   });
 
+  describe("markWhatsNewReleasesSeen", () => {
+    it("adds the release ids to the ones the user has seen", async () => {
+      const userId = faker.string.uuid();
+      const { service, userRepository } = setup();
+
+      await service.markWhatsNewReleasesSeen(userId, ["sidekick", "templates"]);
+
+      expect(userRepository.addWhatsNewSeenReleaseIds).toHaveBeenCalledWith(userId, ["sidekick", "templates"]);
+    });
+  });
+
   it("creates the logger with the service context", () => {
     const { createLogger } = setup();
 

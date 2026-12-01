@@ -2,14 +2,17 @@ import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
+import type { Err } from "ts-results";
 import { describe, expect, it } from "vitest";
 import type { MockProxy } from "vitest-mock-extended";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
+import type { RichError } from "@src/lib/rich-error/rich-error";
 import { NotificationCommandDto } from "@src/modules/notifications/dto/NotificationCommand.dto";
 import { NotificationChannelRepository } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";
 import { ActivityFeedService } from "../activity-feed/activity-feed.service";
 import { EmailSenderService } from "../email-sender/email-sender.service";
+import { type NotificationDeliveryOutcome, NotificationDeliveryService } from "../notification-delivery/notification-delivery.service";
 import { NotificationRouterService } from "./notification-router.service";
 
 import { MockProvider } from "@test/mocks/provider.mock";
@@ -224,6 +227,87 @@ describe(NotificationRouterService.name, () => {
       expect(emailSenderService.send).not.toHaveBeenCalled();
     });
 
+    it("delivers the email once per channel and notification id", async () => {
+      const { service, notificationDeliveryService, notificationChannelRepository } = await setup();
+      const notificationCommand = { ...createAlertCommand(), notificationId: `creditsRunningLow.${faker.string.uuid()}` };
+      notificationChannelRepository.findById.mockResolvedValue(generateNotificationChannel({ id: notificationCommand.notificationChannelId }));
+
+      await service.send(notificationCommand);
+
+      expect(notificationDeliveryService.deliverOnce).toHaveBeenCalledWith(
+        { notificationChannelId: notificationCommand.notificationChannelId, notificationId: notificationCommand.notificationId },
+        expect.any(Function)
+      );
+    });
+
+    it("sends no second email for a notification its channel already got, and still files its alert in the feed", async () => {
+      const { service, emailSenderService, notificationChannelRepository, activityFeedService, loggerService } = await setup({
+        deliveryOutcome: "already_delivered"
+      });
+      const notificationCommand = {
+        ...createAlertCommand({
+          type: "wallet_balance_alert",
+          alertId: faker.string.uuid(),
+          userId: faker.string.uuid(),
+          organizationId: null,
+          projectId: null,
+          dedupeKey: "wallet_balance_alert.1"
+        }),
+        notificationId: `creditsRunningLow.${faker.string.uuid()}`
+      };
+      notificationChannelRepository.findById.mockResolvedValue(generateNotificationChannel({ id: notificationCommand.notificationChannelId }));
+
+      const result = await service.send(notificationCommand);
+
+      expect(result.ok).toBe(true);
+      expect(emailSenderService.send).not.toHaveBeenCalled();
+      expect(loggerService.info).toHaveBeenCalledWith({
+        event: "EMAIL_SKIPPED",
+        reason: "Notification already delivered to the channel",
+        notificationChannelId: notificationCommand.notificationChannelId,
+        notificationId: notificationCommand.notificationId
+      });
+      expect(activityFeedService.addToFeed).toHaveBeenCalled();
+    });
+
+    it("answers an error, so the job is retried, while another attempt is delivering the notification", async () => {
+      const { service, emailSenderService, notificationChannelRepository, activityFeedService, loggerService } = await setup({ deliveryOutcome: "in_flight" });
+      const notificationCommand = {
+        ...createAlertCommand({
+          type: "wallet_balance_alert",
+          alertId: faker.string.uuid(),
+          userId: faker.string.uuid(),
+          organizationId: null,
+          projectId: null,
+          dedupeKey: "wallet_balance_alert.1"
+        }),
+        notificationId: `creditsRunningLow.${faker.string.uuid()}`
+      };
+      notificationChannelRepository.findById.mockResolvedValue(generateNotificationChannel({ id: notificationCommand.notificationChannelId }));
+
+      const result = (await service.send(notificationCommand)) as Err<RichError>;
+
+      expect(result.err).toBe(true);
+      expect(result.val).toMatchObject({
+        message: "Notification is being delivered by another attempt",
+        code: "NOTIFICATION_DELIVERY_IN_FLIGHT",
+        data: { notificationChannelId: notificationCommand.notificationChannelId, notificationId: notificationCommand.notificationId }
+      });
+      expect(emailSenderService.send).not.toHaveBeenCalled();
+      expect(loggerService.info).not.toHaveBeenCalled();
+      expect(activityFeedService.addToFeed).not.toHaveBeenCalled();
+    });
+
+    it("logs no skipped email for a notification it delivered", async () => {
+      const { service, notificationChannelRepository, loggerService } = await setup();
+      const notificationCommand = createAlertCommand();
+      notificationChannelRepository.findById.mockResolvedValue(generateNotificationChannel({ id: notificationCommand.notificationChannelId }));
+
+      await service.send(notificationCommand);
+
+      expect(loggerService.info).not.toHaveBeenCalled();
+    });
+
     it("adds nothing to the activity feed when the email could not be sent", async () => {
       const { service, emailSenderService, notificationChannelRepository, activityFeedService } = await setup();
       const error = new Error("SendGrid is unavailable");
@@ -255,22 +339,31 @@ describe(NotificationRouterService.name, () => {
     };
   }
 
-  async function setup() {
+  async function setup(input: { deliveryOutcome?: Exclude<NotificationDeliveryOutcome, "delivered"> } = {}) {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         NotificationRouterService,
         MockProvider(EmailSenderService),
         MockProvider(NotificationChannelRepository),
         MockProvider(ActivityFeedService),
+        MockProvider(NotificationDeliveryService),
         MockProvider(LoggerService)
       ]
     }).compile();
+    const notificationDeliveryService = module.get<MockProxy<NotificationDeliveryService>>(NotificationDeliveryService);
+    notificationDeliveryService.deliverOnce.mockImplementation(async (_delivery, deliver) => {
+      if (input.deliveryOutcome) return input.deliveryOutcome;
+
+      await deliver();
+      return "delivered";
+    });
 
     return {
       service: module.get<NotificationRouterService>(NotificationRouterService),
       emailSenderService: module.get<MockProxy<EmailSenderService>>(EmailSenderService),
       notificationChannelRepository: module.get<MockProxy<NotificationChannelRepository>>(NotificationChannelRepository),
       activityFeedService: module.get<MockProxy<ActivityFeedService>>(ActivityFeedService),
+      notificationDeliveryService,
       loggerService: module.get<MockProxy<LoggerService>>(LoggerService)
     };
   }

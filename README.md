@@ -52,7 +52,7 @@ This will start the deploy-web service in development mode with all the necessar
 
 ## Architecture
 
-Akash Console is a monorepo (npm workspaces) of three frontends, six backend services, and a set of shared packages. Frontends are Next.js; backend services use Hono or NestJS. Data is served from our own PostgreSQL databases (populated by the indexer) and from the Akash chain and providers. All services are written in TypeScript and shipped as Docker images.
+Akash Console is a monorepo (npm workspaces) of two frontends, six backend services, and a set of shared packages. Frontends are Next.js; backend services use Hono or NestJS. Data is served from our own PostgreSQL databases (populated by the indexer) and from the Akash chain and providers. All services are written in TypeScript and shipped as Docker images.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'fontFamily':'Geist, Inter, system-ui, sans-serif','fontSize':'14px','background':'#171717','primaryColor':'#242422','primaryTextColor':'#e7e3da','primaryBorderColor':'#45423c','lineColor':'#8f8f8f','textColor':'#d9d5cd','clusterBkg':'#1a1a1a','clusterBorder':'#3a3a3a','titleColor':'#f5f2ec','edgeLabelBackground':'#1a1a1a'},'flowchart':{'curve':'basis','nodeSpacing':45,'rankSpacing':60}}}%%
@@ -69,7 +69,6 @@ flowchart TB
   subgraph fe["Frontends · Next.js"]
     DW["deploy-web<br/>console.akash.network"]:::frontend
     SW["stats-web<br/>stats.akash.network"]:::frontend
-    PC["provider-console<br/>provider-console.akash.network"]:::frontend
   end
 
   subgraph backend["Backend services"]
@@ -91,14 +90,11 @@ flowchart TB
 
   AKASH["Akash Network<br/>chain nodes · providers"]:::chain
   EXT["External services<br/>Auth0 · Stripe · SendGrid · Amplitude<br/>Unleash · Turnstile · GCP · Git · Sentry"]:::env
-  GOAPI["provider-console-api<br/>Go · separate repo"]:::env
 
   U --> fe
   DW --> API
   DW <-->|"REST + WS"| PP
   SW --> API
-  PC --> GOAPI
-  PC -.->|"secondary"| API
 
   API --> NTF & PI & TXS & PP
   API --> USERDB
@@ -122,7 +118,6 @@ All services are Node.js applications written in TypeScript and deployed using D
 |---|---|---|---|
 | [deploy-web](./apps/deploy-web) | Main deploy UI: build SDLs, deploy, and manage deployments | Next.js | [console.akash.network](https://console.akash.network) |
 | [stats-web](./apps/stats-web) | Public network-statistics site | Next.js | [stats.akash.network](https://stats.akash.network) |
-| [provider-console](./apps/provider-console) | UI to create and manage an Akash provider (backend is a separate Go repo) | Next.js | [provider-console.akash.network](https://provider-console.akash.network) |
 | [api](./apps/api) | Central REST/OpenAPI backend and background jobs | Hono + tsyringe | [console-api.akash.network](https://console-api.akash.network/v1/swagger) |
 | [indexer](./apps/indexer) | Downloads Akash chain blocks and indexes them into the chain DB | Node + Sequelize | internal |
 | [notifications](./apps/notifications) | Listens to chain events, evaluates alerts, sends email | NestJS + pg-boss | internal (via api) |

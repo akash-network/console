@@ -28,6 +28,7 @@ export type UserSchema = z.infer<typeof UserSchema>;
 export const CurrentUserSchema = UserSchema.extend({
   createdAt: z.string().datetime().nullable(),
   accountStatus: z.enum(accountStatusEnum.enumValues),
+  whatsNewSeenReleaseIds: z.array(z.string()).openapi({ description: "Ids of the What's New releases the user has seen, on any browser" }),
   accountStatusReason: z.string().nullable().openapi({ description: "Why the account is suspended or terminated, as written for the user; null while active" })
 });
 
