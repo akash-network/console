@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ORGANIZATIONS_RELEASE_ID } from "./organizationsRelease";
-import { markSeenThrough, newestReleaseOf, nextReleaseToAnnounce, WHATS_NEW_RELEASE_IDS } from "./releases";
+import { markSeenThrough, newestReleaseOf, nextReleaseToAnnounce, releasesNewlySeenThrough, WHATS_NEW_RELEASE_IDS } from "./releases";
 
 const NEWEST_FIRST = ["newest", "middle", "oldest"];
 
@@ -67,6 +67,24 @@ describe("releases", () => {
 
     it("orders by the release list by default", () => {
       expect(markSeenThrough(ORGANIZATIONS_RELEASE_ID, [])).toEqual([ORGANIZATIONS_RELEASE_ID]);
+    });
+  });
+
+  describe(releasesNewlySeenThrough.name, () => {
+    it("names the release and every older one not seen yet", () => {
+      expect(releasesNewlySeenThrough("middle", ["unrelated"], NEWEST_FIRST)).toEqual(["middle", "oldest"]);
+    });
+
+    it("leaves out releases already seen", () => {
+      expect(releasesNewlySeenThrough("newest", ["middle"], NEWEST_FIRST)).toEqual(["newest", "oldest"]);
+    });
+
+    it("names nothing when the release and every older one were seen", () => {
+      expect(releasesNewlySeenThrough("middle", ["middle", "oldest"], NEWEST_FIRST)).toEqual([]);
+    });
+
+    it("orders by the release list by default", () => {
+      expect(releasesNewlySeenThrough(ORGANIZATIONS_RELEASE_ID, [])).toEqual([ORGANIZATIONS_RELEASE_ID]);
     });
   });
 });
