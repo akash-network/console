@@ -176,7 +176,7 @@ export function ReferralsPage({ dependencies: d = DEPENDENCIES }: Props = {}) {
 
 function ShareCard({ profile, dependencies: d }: { profile: AffiliateProfile; dependencies: typeof DEPENDENCIES }) {
   const { enqueueSnackbar } = d.useSnackbar();
-  const referralLink = `${getBaseUrl()}/?ref=${profile.code}`;
+  const referralLink = `${getBaseUrl()}?ref=${profile.code}`;
   const shareMessage = `Deploy on Akash Console and start with $${profile.terms.referralTrialCreditsUsd} in free credits`;
   const encodedLink = encodeURIComponent(referralLink);
   const encodedMessage = encodeURIComponent(shareMessage);

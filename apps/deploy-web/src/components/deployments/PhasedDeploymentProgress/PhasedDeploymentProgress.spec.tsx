@@ -92,13 +92,20 @@ describe(PhasedDeploymentProgress.name, () => {
       expect(onAddFunds).toHaveBeenCalledTimes(1);
     });
 
-    it("keeps Try again so the same deployment can be retried once the funds land", () => {
+    it("offers Try again when a retry can succeed", () => {
       const onTryAgain = vi.fn();
       setup({ state: { kind: "error", reason: "needs-funds" }, onTryAgain });
 
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
       expect(onTryAgain).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves Add funds as the only action when a retry would be refused again", () => {
+      setup({ state: { kind: "error", reason: "needs-funds" }, onAddFunds: vi.fn() });
+
+      expect(screen.getByRole("button", { name: "Add funds" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     });
   });
 

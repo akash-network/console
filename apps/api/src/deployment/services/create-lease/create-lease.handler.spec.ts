@@ -6,6 +6,8 @@ import { mock } from "vitest-mock-extended";
 import type { ActivityService } from "@src/activity/services/activity/activity.service";
 import { TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
+import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
+import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
 import type { LeaseService, QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
 import {
   ACCESS_REVOKED_ERROR_CODE,
@@ -237,6 +239,86 @@ describe(CreateLeaseHandler.name, () => {
     expect(activityService.settle).toHaveBeenCalledWith("activity-1", failedLeaseActivityOf(KEY, failure));
   });
 
+  describe("when the lease settles a one-click deploy's match", () => {
+    const ONE_CLICK_PAYLOAD = { ...PAYLOAD, oneClickPick: "console" as const };
+
+    it("reports the lease created for the member who deployed, naming who picked the providers", async () => {
+      const { handler, analyticsService } = setup();
+
+      await handler.handle(ONE_CLICK_PAYLOAD, { id: "job-1", retryCount: 0, retryLimit: 6 });
+
+      expect(analyticsService.track).toHaveBeenCalledTimes(1);
+      expect(analyticsService.track).toHaveBeenCalledWith("user-1", "onboarding_lease_created", {
+        category: "onboarding",
+        dseq: "100",
+        providers: ["akash1provider"],
+        pickedBy: "console"
+      });
+    });
+
+    it("reports a refused lease as a failed match with the refusal's code", async () => {
+      const { handler, leaseService, analyticsService } = setup();
+      leaseService.createQueuedLeases.mockRejectedValue(createError(400, "The selected bid is no longer open", { errorCode: "bid_closed" }));
+
+      await handler.handle({ ...ONE_CLICK_PAYLOAD, oneClickPick: "user" }, { id: "job-1", retryCount: 0, retryLimit: 6 });
+
+      expect(analyticsService.track).toHaveBeenCalledWith("user-1", "onboarding_match_failed", {
+        category: "onboarding",
+        reason: "lease_failed",
+        dseq: "100",
+        errorCode: "bid_closed",
+        pickedBy: "user"
+      });
+    });
+
+    it("reports a lease that still fails on the last attempt as a failed match", async () => {
+      const { handler, leaseService, analyticsService } = setup();
+      const failure = new Error("socket hang up");
+      leaseService.createQueuedLeases.mockRejectedValue(failure);
+
+      await expect(handler.handle(ONE_CLICK_PAYLOAD, { id: "job-1", retryCount: 6, retryLimit: 6 })).rejects.toBe(failure);
+
+      expect(analyticsService.track).toHaveBeenCalledWith("user-1", "onboarding_match_failed", expect.objectContaining({ reason: "lease_failed" }));
+    });
+
+    it("reports nothing for a failure it still retries", async () => {
+      const { handler, leaseService, analyticsService } = setup();
+      const failure = new Error("socket hang up");
+      leaseService.createQueuedLeases.mockRejectedValue(failure);
+
+      await expect(handler.handle(ONE_CLICK_PAYLOAD, { id: "job-1", retryCount: 2, retryLimit: 6 })).rejects.toBe(failure);
+
+      expect(analyticsService.track).not.toHaveBeenCalled();
+    });
+
+    it("reports nothing for a lease still undecided on the last attempt", async () => {
+      const { handler, leaseService, analyticsService } = setup();
+      const undecided = new TxOutcomeUnknownError("ABCDEF");
+      leaseService.createQueuedLeases.mockRejectedValue(undecided);
+
+      await expect(handler.handle(ONE_CLICK_PAYLOAD, { id: "job-1", retryCount: 6, retryLimit: 6 })).rejects.toBe(undecided);
+
+      expect(analyticsService.track).not.toHaveBeenCalled();
+    });
+
+    it("reports nothing when another run settled the activity first", async () => {
+      const { handler, activityService, analyticsService } = setup();
+      activityService.settle.mockResolvedValue(false);
+
+      await handler.handle(ONE_CLICK_PAYLOAD, { id: "job-1", retryCount: 0, retryLimit: 6 });
+
+      expect(analyticsService.track).not.toHaveBeenCalled();
+    });
+  });
+
+  it("reports nothing for a lease that settles no one-click deploy's match", async () => {
+    const { handler, analyticsService } = setup();
+
+    await handler.handle(PAYLOAD, { id: "job-1", retryCount: 0, retryLimit: 6 });
+
+    expect(analyticsService.track).not.toHaveBeenCalled();
+  });
+
   it("logs under its own name", () => {
     const { createLogger } = setup();
 
@@ -250,11 +332,20 @@ describe(CreateLeaseHandler.name, () => {
     const memberDeploymentAccessService = mock<MemberDeploymentAccessService>();
     const activityService = mock<ActivityService>();
     activityService.isPending.mockResolvedValue(input?.pending ?? true);
+    activityService.settle.mockResolvedValue(true);
+    const analyticsService = mock<AnalyticsService>();
     const logger = mock<LoggerService>();
     const createLogger = vi.fn(() => logger);
 
-    const handler = new CreateLeaseHandler(walletReaderService, leaseService, activityService, memberDeploymentAccessService, createLogger);
+    const handler = new CreateLeaseHandler(
+      walletReaderService,
+      leaseService,
+      activityService,
+      memberDeploymentAccessService,
+      new AutoDeployAnalyticsService(analyticsService),
+      createLogger
+    );
 
-    return { handler, walletReaderService, leaseService, activityService, memberDeploymentAccessService, logger, createLogger };
+    return { handler, walletReaderService, leaseService, activityService, memberDeploymentAccessService, analyticsService, logger, createLogger };
   }
 });

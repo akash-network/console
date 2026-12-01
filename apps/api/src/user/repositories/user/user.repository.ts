@@ -18,6 +18,9 @@ export type CreatedAccount = Pick<UserOutput, "id" | "email" | "userId" | "lastF
 
 const MAX_LINKED_ACCOUNTS = 20;
 
+/** Far above the number of releases ever announced, so only a client posting made-up ids reaches it and its write is dropped. */
+const MAX_WHATS_NEW_SEEN_RELEASE_IDS = 200;
+
 @singleton()
 export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInput, UserOutput> {
   constructor(
@@ -50,6 +53,17 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
   @Trace()
   async markOnboarded(id: UserOutput["id"]): Promise<void> {
     await this.updateBy({ id, onboardingSkippedAt: null }, { onboardingSkippedAt: new Date() });
+  }
+
+  @Trace()
+  async addWhatsNewSeenReleaseIds(id: UserOutput["id"], releaseIds: string[]): Promise<void> {
+    const seenReleaseIds = sql`${this.table.whatsNewSeenReleaseIds} || ${sql.param(releaseIds, this.table.whatsNewSeenReleaseIds)}::text[]`;
+    const distinctSeenReleaseIds = sql<string[]>`array(select distinct unnest(${seenReleaseIds}) order by 1)`;
+
+    await this.cursor
+      .update(this.table)
+      .set({ whatsNewSeenReleaseIds: distinctSeenReleaseIds })
+      .where(and(eq(this.table.id, id), sql`cardinality(${distinctSeenReleaseIds}) <= ${MAX_WHATS_NEW_SEEN_RELEASE_IDS}`));
   }
 
   @Trace()

@@ -42,7 +42,7 @@ reviews:
       instructions: >
         Focus on DB query correctness, missing indexes for new queries,
         transaction safety, and idempotency of blockchain event processing.
-    - path: "apps/{deploy-web,stats-web,provider-console}/**/*.{ts,tsx}"
+    - path: "apps/{deploy-web,stats-web}/**/*.{ts,tsx}"
       instructions: >
         Focus on: XSS via dangerouslySetInnerHTML or unescaped user content,
         missing error boundaries, leaked sensitive data in client bundles

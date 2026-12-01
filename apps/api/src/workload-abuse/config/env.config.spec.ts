@@ -159,7 +159,7 @@ describe("workload abuse env config", () => {
     expect(() => setup({ WORKLOAD_ABUSE_SIGNUP_REVIEW_WINDOW_MINUTES: "10081" })).toThrow(/WORKLOAD_ABUSE_SIGNUP_REVIEW_WINDOW_MINUTES/);
   });
 
-  it("leaves the deleted trial account settings unset when their variables are unset or blank", () => {
+  it("remembers a deleted trial account for 30 days, with a 24 hour cooldown and one return, when the variables are unset or blank", () => {
     const unset = setup();
     const blank = setup({
       WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS: " ",
@@ -174,7 +174,11 @@ describe("workload abuse env config", () => {
       blank.WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS,
       blank.WORKLOAD_ABUSE_DELETED_TRIAL_COOLDOWN_HOURS,
       blank.WORKLOAD_ABUSE_DELETED_TRIAL_MAX_RETURNS
-    ]).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+    ]).toEqual([30, 24, 1, 30, 24, 1]);
+  });
+
+  it("accepts a memory of 0 days, which keeps no record of a deleted trial account", () => {
+    expect(setup({ WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS: "0" }).WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS).toBe(0);
   });
 
   it("reads the deleted trial account settings when they carry a value", () => {
@@ -191,8 +195,26 @@ describe("workload abuse env config", () => {
     });
   });
 
+  it("leaves the e2e inbox domain unset unless it is given, and reads it in lower case", () => {
+    expect(setup().WORKLOAD_ABUSE_E2E_EMAIL_DOMAIN).toBeUndefined();
+    expect(setup({ WORKLOAD_ABUSE_E2E_EMAIL_DOMAIN: " " }).WORKLOAD_ABUSE_E2E_EMAIL_DOMAIN).toBeUndefined();
+    expect(setup({ WORKLOAD_ABUSE_E2E_EMAIL_DOMAIN: " E2E.Akash.Test " }).WORKLOAD_ABUSE_E2E_EMAIL_DOMAIN).toBe("e2e.akash.test");
+  });
+
+  it.each(["akash", "@e2e.akash.test", "e2e.akash.test/", "*.akash.test", "e2e..test"])("rejects %s as the e2e inbox domain", value => {
+    expect(() => setup({ WORKLOAD_ABUSE_E2E_EMAIL_DOMAIN: value })).toThrow(/WORKLOAD_ABUSE_E2E_EMAIL_DOMAIN/);
+  });
+
+  it("caps the deleted trial account memory at a year and its cooldown at a year of hours", () => {
+    const config = setup({ WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS: "365", WORKLOAD_ABUSE_DELETED_TRIAL_COOLDOWN_HOURS: "8760" });
+
+    expect([config.WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS, config.WORKLOAD_ABUSE_DELETED_TRIAL_COOLDOWN_HOURS]).toEqual([365, 8760]);
+    expect(() => setup({ WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS: "366" })).toThrow(/WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS/);
+    expect(() => setup({ WORKLOAD_ABUSE_DELETED_TRIAL_COOLDOWN_HOURS: "8761" })).toThrow(/WORKLOAD_ABUSE_DELETED_TRIAL_COOLDOWN_HOURS/);
+  });
+
   it.each([
-    ["WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS", "0"],
+    ["WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS", "-1"],
     ["WORKLOAD_ABUSE_DELETED_TRIAL_MEMORY_DAYS", "1.5"],
     ["WORKLOAD_ABUSE_DELETED_TRIAL_COOLDOWN_HOURS", "0"],
     ["WORKLOAD_ABUSE_DELETED_TRIAL_COOLDOWN_HOURS", "1.5"],
@@ -297,6 +319,44 @@ describe("workload abuse env config", () => {
     expect(() => setup({ WORKLOAD_ABUSE_EMAIL_DOMAIN_BURST_WINDOW_HOURS: "1.5" })).toThrow(/WORKLOAD_ABUSE_EMAIL_DOMAIN_BURST_WINDOW_HOURS/);
   });
 
+  it("reports a sign-up on a mail provider that is at least half blocked unless told otherwise", () => {
+    const blank = setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: " ", WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE: "" });
+
+    expect([
+      setup().WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE,
+      setup().WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE,
+      blank.WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE,
+      blank.WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE
+    ]).toEqual(["report", 0.5, "report", 0.5]);
+  });
+
+  it("asks for two blocked domains on a shared mail provider unless told otherwise", () => {
+    expect(setup().WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS).toBe(2);
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS: " " }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS).toBe(2);
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS: "1" }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS).toBe(1);
+  });
+
+  it.each(["off", "report", "enforce"])("reads the shared mail provider hold mode %s", mode => {
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE: mode }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE).toBe(mode);
+  });
+
+  it.each([
+    ["0.25", 0.25],
+    ["1", 1]
+  ])("reads a minimum blocked share of %s", (value, expected) => {
+    expect(setup({ WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE: value }).WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE).toBe(expected);
+  });
+
+  it.each([
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_HOLD_MODE", "on"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE", "0"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_SHARE", "1.1"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS", "0"],
+    ["WORKLOAD_ABUSE_SHARED_MAIL_PROVIDER_MIN_BLOCKED_DOMAINS", "1.5"]
+  ])("rejects %s set to %s", (name, value) => {
+    expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
+  });
+
   it("reports a second sign-up from a new email domain within 24 hours unless told otherwise", () => {
     const blank = setup({
       WORKLOAD_ABUSE_NEW_EMAIL_DOMAIN_HOLD_MODE: " ",
@@ -347,6 +407,19 @@ describe("workload abuse env config", () => {
     ]).toEqual(["report", 60, "report", 60]);
   });
 
+  it("reports the domain block of a terminated account unless told otherwise", () => {
+    expect(setup().WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE).toBe("report");
+    expect(setup({ WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: " " }).WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE).toBe("report");
+  });
+
+  it.each(["off", "report", "enforce"])("reads the terminated account domain block mode %s", mode => {
+    expect(setup({ WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: mode }).WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE).toBe(mode);
+  });
+
+  it("rejects an unknown terminated account domain block mode", () => {
+    expect(() => setup({ WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: "on" })).toThrow(/WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE/);
+  });
+
   it.each(["off", "report", "enforce"])("reads the refused sign-up hold mode %s", mode => {
     expect(setup({ WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_MODE: mode }).WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_MODE).toBe(mode);
   });
@@ -360,6 +433,33 @@ describe("workload abuse env config", () => {
     ["WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_WINDOW_MINUTES", "0"],
     ["WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_WINDOW_MINUTES", "1.5"],
     ["WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_WINDOW_MINUTES", "10081"]
+  ])("rejects %s set to %s", (name, value) => {
+    expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
+  });
+
+  it("reports a gpu service unreadable on two probes in a row unless told otherwise", () => {
+    const blank = setup({ WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: " ", WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES: "" });
+
+    expect([
+      setup().WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE,
+      setup().WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES,
+      blank.WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE,
+      blank.WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES
+    ]).toEqual(["report", 2, "report", 2]);
+  });
+
+  it.each(["off", "report", "enforce"])("reads the unreadable gpu service mode %s", mode => {
+    expect(setup({ WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: mode }).WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE).toBe(mode);
+  });
+
+  it("reads the minimum number of unreadable probes", () => {
+    expect(setup({ WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES: "4" }).WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES).toBe(4);
+  });
+
+  it.each([
+    ["WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE", "on"],
+    ["WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES", "1"],
+    ["WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MIN_PROBES", "2.5"]
   ])("rejects %s set to %s", (name, value) => {
     expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
   });

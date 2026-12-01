@@ -177,6 +177,26 @@ describe(UserController.name, () => {
     });
   });
 
+  describe("markWhatsNewReleasesSeen", () => {
+    it("delegates to the user service with the current user id and the release ids", async () => {
+      const user = createUser();
+      const { controller, authService, userService } = setup();
+      authService.currentUser = user;
+
+      await controller.markWhatsNewReleasesSeen(["sidekick", "templates"]);
+
+      expect(userService.markWhatsNewReleasesSeen).toHaveBeenCalledWith(user.id, ["sidekick", "templates"]);
+    });
+
+    it("throws 401 when there is no current user", async () => {
+      const { controller, authService, userService } = setup();
+      authService.currentUser = undefined as unknown as UserOutput;
+
+      await expect(controller.markWhatsNewReleasesSeen(["sidekick"])).rejects.toMatchObject({ status: 401 });
+      expect(userService.markWhatsNewReleasesSeen).not.toHaveBeenCalled();
+    });
+  });
+
   function setup(input: { authorization?: string } = {}) {
     const authService = mock<AuthService>({ isAuthenticated: true });
     const httpContext = {
@@ -196,7 +216,6 @@ describe(UserController.name, () => {
 
     return { controller, authService, executionContextService, userService, userAuthTokenService, accountStatusService };
   }
-
 
   function createRegisteredUser() {
     return mock<Awaited<ReturnType<UserService["registerUser"]>>>({ isNewUser: true });

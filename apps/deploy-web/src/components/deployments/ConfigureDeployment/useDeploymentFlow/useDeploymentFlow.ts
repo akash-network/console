@@ -646,7 +646,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
 
       router.replace(buildConfigureUrl(intentRef.current, undefined, bidStrategyRef.current), undefined, { shallow: true });
       clearDeploymentState();
-      analyticsService.track("create_deployment_failed", { category: "deployments", kind: "create", inBackground: true });
+      analyticsService.track("create_deployment_failed", { category: "deployments", kind: "create", inBackground: true, errorCode: activity.meta.error?.code });
       setError({ message: activity.meta.error?.message, kind: "create" });
       setPhase("error");
     },

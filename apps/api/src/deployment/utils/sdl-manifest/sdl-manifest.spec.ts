@@ -2,12 +2,14 @@ import type { GenerateManifestResult, Manifest, SDLInput } from "@akashnetwork/c
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { findMissingGlobalExposure, generateManifestReportingBuildFailures } from "./sdl-manifest";
+import { findMissingGlobalExposure, findRepeatedGpuAttribute, generateManifestReportingBuildFailures } from "./sdl-manifest";
 
 type BuiltManifest = Extract<GenerateManifestResult, { ok: true }>["value"];
 type ManifestGroup = Manifest[number];
 type ManifestService = ManifestGroup["services"][number];
 type ManifestExpose = ManifestService["expose"][number];
+type BuiltGroupSpec = BuiltManifest["groupSpecs"][number];
+type BuiltResourceUnit = BuiltGroupSpec["resources"][number];
 
 describe(generateManifestReportingBuildFailures.name, () => {
   it("returns the generator's own validation errors untouched", () => {
@@ -123,6 +125,50 @@ describe(findMissingGlobalExposure.name, () => {
   function groupExposing(...services: boolean[][]): ManifestGroup {
     return mock<ManifestGroup>({
       services: services.map(globals => mock<ManifestService>({ expose: globals.map(global => mock<ManifestExpose>({ global })) }))
+    });
+  }
+});
+
+describe(findRepeatedGpuAttribute.name, () => {
+  it("finds nothing repeated when every resource lists each gpu key once, even a key another resource lists too", () => {
+    const groupSpecs = [
+      groupWithGpuKeys("first", ["vendor/nvidia/model/rtx5090", "vendor/nvidia/model/rtx5090/ram/32Gi"], ["vendor/nvidia/model/rtx5090"]),
+      groupWithGpuKeys("second", ["vendor/nvidia/model/rtx5090"])
+    ];
+
+    expect(findRepeatedGpuAttribute(groupSpecs)).toBeUndefined();
+  });
+
+  it("finds nothing repeated in resources that ask for no gpu", () => {
+    const groupSpecs = [
+      mock<BuiltGroupSpec>({
+        name: "web",
+        resources: [mock<BuiltResourceUnit>({ resource: { gpu: undefined } }), mock<BuiltResourceUnit>({ resource: undefined })]
+      })
+    ];
+
+    expect(findRepeatedGpuAttribute(groupSpecs)).toBeUndefined();
+  });
+
+  it("reports the first gpu key a resource lists twice, naming its group", () => {
+    const groupSpecs = [
+      groupWithGpuKeys("first", ["vendor/nvidia/model/rtx4090"]),
+      groupWithGpuKeys("second", ["vendor/nvidia/model/rtx4090"], ["vendor/nvidia/model/rtx3090", "vendor/nvidia/model/rtx5090", "vendor/nvidia/model/rtx5090"])
+    ];
+
+    expect(findRepeatedGpuAttribute(groupSpecs)).toEqual({
+      schemaPath: "",
+      instancePath: "/profiles/compute",
+      keyword: "gpu",
+      params: { attribute: "vendor/nvidia/model/rtx5090" },
+      message: 'GPU "vendor/nvidia/model/rtx5090" is listed more than once for the same service in group "second"; list each GPU model once'
+    });
+  });
+
+  function groupWithGpuKeys(name: string, ...resourceKeys: string[][]): BuiltGroupSpec {
+    return mock<BuiltGroupSpec>({
+      name,
+      resources: resourceKeys.map(keys => mock<BuiltResourceUnit>({ resource: { gpu: { attributes: keys.map(key => ({ key, value: "true" })) } } }))
     });
   }
 });

@@ -6,7 +6,7 @@ This document describes the architecture of the Akash Console monorepo: its appl
 
 Akash Console is a monorepo managed with npm workspaces. It powers the managed Console at [console.akash.network](https://console.akash.network), where users deploy Docker workloads on the [Akash Network](https://akash.network) using a managed wallet. The self-custody variant (Keplr / your own wallet) lives in a separate repository, [Akash Console Air](https://github.com/akash-network/console-air).
 
-The system is split into three frontends, six backend services, and a set of shared packages. Backend Node services use [tsyringe](https://github.com/microsoft/tsyringe) for dependency injection, except `notifications` (NestJS modules) and `indexer` (plain procedural code). Frontends are Next.js. All services are written in strict TypeScript and shipped as Docker images.
+The system is split into two frontends, six backend services, and a set of shared packages. Backend Node services use [tsyringe](https://github.com/microsoft/tsyringe) for dependency injection, except `notifications` (NestJS modules) and `indexer` (plain procedural code). Frontends are Next.js. All services are written in strict TypeScript and shipped as Docker images.
 
 ## Components
 
@@ -14,7 +14,6 @@ The system is split into three frontends, six backend services, and a set of sha
 
 - **deploy-web** ([`apps/deploy-web`](../apps/deploy-web)) - the flagship Console UI for building SDLs, deploying, and managing deployments. Talks to `api` over REST and to `provider-proxy` over REST + WebSocket (for manifest send, log/shell/event streaming). Serves [console.akash.network](https://console.akash.network). No direct database access.
 - **stats-web** ([`apps/stats-web`](../apps/stats-web)) - the public network-statistics site, [stats.akash.network](https://stats.akash.network). Renders charts of network usage, providers, leases, and market data, all fetched from `api`.
-- **provider-console** ([`apps/provider-console`](../apps/provider-console)) - a wizard UI for creating and managing an Akash provider, [provider-console.akash.network](https://provider-console.akash.network). Its primary backend is a separate Go service (`provider-console-api` / `provider-console-security`) that lives outside this monorepo; it calls the Console `api` only secondarily.
 
 ### Backend services
 
@@ -155,4 +154,4 @@ flowchart TB
   end
 ```
 
-The `api` release also runs scheduled CronJobs (defined inline in its values file), each invoking `dist/console.js <command>`. Not every service has its own Helm values file in this repo: `tx-signer`, `notifications`, `provider-proxy`, and `provider-console` are deployed through other pipelines, and `log-collector` runs on provider clusters. `provider-console`'s primary backend is a separate Go repository.
+The `api` release also runs scheduled CronJobs (defined inline in its values file), each invoking `dist/console.js <command>`. Not every service has its own Helm values file in this repo: `tx-signer`, `notifications`, and `provider-proxy` are deployed through other pipelines, and `log-collector` runs on provider clusters.

@@ -265,6 +265,47 @@ describe(ConfigureDeploymentForm.name, () => {
     );
   });
 
+  it("flags a carried-in image that cannot be deployed as soon as the form opens", async () => {
+    setup({ initialSdl: VALID_SDL.replace("image: nginx:1.0", "image: ghcr.io/Acme/App:1.0"), Panes: ImageErrorProbePanes });
+
+    expect(await screen.findByText("Invalid docker image name.")).toBeInTheDocument();
+  });
+
+  it("flags the missing image as soon as the form opens when the carried-in SDL cannot be loaded", async () => {
+    setup({ initialSdl: "services: [unclosed", Panes: ImageErrorProbePanes });
+
+    expect(await screen.findByText("Docker image name is required.")).toBeInTheDocument();
+  });
+
+  it("opens a carried-in SDL with a deployable image without flagging it", async () => {
+    setup({ initialSdl: VALID_SDL, Panes: ImageErrorProbePanes });
+    await act(() => Promise.resolve());
+
+    expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
+  });
+
+  it("leaves the empty image of a fresh deployment unflagged until it is touched", async () => {
+    setup({ initialSdl: undefined, Panes: ImageErrorProbePanes });
+    await act(() => Promise.resolve());
+
+    expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
+  });
+
+  it("leaves the empty image of a restored fresh-deployment draft unflagged until it is touched", async () => {
+    const freshDraftSdl = VALID_SDL.replace("image: nginx:1.0", 'image: ""');
+    setup({ initialSdl: freshDraftSdl, persistedSdl: freshDraftSdl, Panes: ImageErrorProbePanes });
+    await act(() => Promise.resolve());
+
+    expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
+  });
+
+  it("leaves the empty image unflagged when the carried-in SDL has no services to load", async () => {
+    setup({ initialSdl: 'version: "2.0"', Panes: ImageErrorProbePanes });
+    await act(() => Promise.resolve());
+
+    expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
+  });
+
   it("starts with a default service selected when no SDL was provided", () => {
     const { ConfigureDeploymentPanes } = setup({ initialSdl: undefined });
 
@@ -655,6 +696,7 @@ describe(ConfigureDeploymentForm.name, () => {
     expect(enqueueSnackbar).not.toHaveBeenCalled();
     expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
       category: "deployments",
+      context: "configure_quotes_needs_funds",
       variant: "not_enough_balance",
       requiredAmountUsd: 0.5,
       availableAmountUsd: 0.12
@@ -673,7 +715,7 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", variant: "not_enough_balance" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance" });
   });
 
   it("tells a trial whose free credit is used up to add credits, rather than how far it falls short", () => {
@@ -688,6 +730,7 @@ describe(ConfigureDeploymentForm.name, () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is used up");
     expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
       category: "deployments",
+      context: "configure_quotes_needs_funds",
       variant: "trial_credit_used_up",
       requiredAmountUsd: 0.5,
       availableAmountUsd: 0
@@ -722,7 +765,7 @@ describe(ConfigureDeploymentForm.name, () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
     expect(screen.getByRole("alert")).not.toHaveTextContent("Your free trial credit is used up");
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", variant: "trial_unavailable" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "trial_unavailable" });
   });
 
   it("reads the trial's remaining credit from the wallet when the refusal reports no amounts", () => {
@@ -736,7 +779,7 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is used up");
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", variant: "trial_credit_used_up" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "trial_credit_used_up" });
   });
 
   it("prefers the amounts the refusal reports over the wallet balance", () => {
@@ -765,7 +808,7 @@ describe(ConfigureDeploymentForm.name, () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is below the deployment minimum");
     expect(analyticsService.track.mock.calls.filter(([event]) => event === "configure_needs_funds_shown")).toEqual([
-      ["configure_needs_funds_shown", { category: "deployments", variant: "not_enough_balance", requiredAmountUsd: 0.5, availableAmountUsd: 0.43 }]
+      ["configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance", requiredAmountUsd: 0.5, availableAmountUsd: 0.43 }]
     ]);
     expect(analyticsService.track).toHaveBeenCalledWith(
       "configure_needs_funds_add_credits_clicked",
@@ -2234,6 +2277,11 @@ function FieldRegisteringSection({ serviceIndex }: { serviceIndex: number }) {
   useController<SdlBuilderFormValuesType>({ name: `services.${serviceIndex}.image` as never });
   useController<SdlBuilderFormValuesType>({ name: `services.${serviceIndex}.title` as never });
   return null;
+}
+
+function ImageErrorProbePanes() {
+  const { fieldState } = useController<SdlBuilderFormValuesType>({ name: "services.0.image" });
+  return <div data-testid="image-error">{fieldState.error?.message}</div>;
 }
 
 /** Panes stand-in that types a secret into the first service before offering the provider pick. */

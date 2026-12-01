@@ -26,8 +26,8 @@ describe(SshKeyStepDialog.name, () => {
     expect(screen.getByRole("dialog", { name: "Add an SSH key" })).toHaveAccessibleDescription(/^You sign in to your VM with an SSH key\./);
   });
 
-  it("explains from Choose provider that the key comes before a provider", () => {
-    setup({ source: "choose_provider" });
+  it.each<SshKeyStepSource>(["choose_provider", "blocked_notice"])("explains from %s that the key comes before a provider", source => {
+    setup({ source });
 
     expect(screen.getByRole("dialog", { name: "Add an SSH key" })).toHaveAccessibleDescription(/^Your VM needs an SSH key before you can choose a provider\./);
   });
