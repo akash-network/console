@@ -6,6 +6,8 @@ import type { AnalyticsService } from "@src/services/analytics/analytics.service
 import { shownWhatsNewReleaseAtom, whatsNewViewAtom } from "@src/store/whatsNewStore";
 import type { OrganizationOutput, OrganizationRole, OrganizationType } from "@src/types/organization";
 import { ORGANIZATIONS_RELEASE_ID } from "../organizationsRelease";
+import type { WhatsNewReleaseId } from "../releases";
+import { SIDEKICK_RELEASE_ID } from "../sidekickRelease";
 import type { DEPENDENCIES } from "./WhatsNewHost";
 import { WhatsNewHost } from "./WhatsNewHost";
 
@@ -116,13 +118,56 @@ describe(WhatsNewHost.name, () => {
     });
   });
 
+  describe("when the Sidekick release is shown", () => {
+    it("tours the launcher, then the open panel, on a wide screen", () => {
+      const { modalProps, tourProps } = setup({ releaseId: SIDEKICK_RELEASE_ID });
+
+      expect(modalProps().release).toMatchObject({ id: SIDEKICK_RELEASE_ID, name: "Sidekick", badge: "Beta" });
+      expect(tourProps().steps.map(step => step.id)).toEqual(["sidekick-launcher", "sidekick-panel"]);
+    });
+
+    it("tours only the launcher on a phone, where the panel covers the page", () => {
+      const { tourProps } = setup({ releaseId: SIDEKICK_RELEASE_ID, isWideScreen: false });
+
+      expect(tourProps().steps.map(step => step.id)).toEqual(["sidekick-launcher"]);
+    });
+
+    it.each([
+      [true, "It's on every page, and it stays open while you move around. You can also press Shift+A."],
+      [false, "It's on every page, and it stays open while you move around."]
+    ])("mentions the Shift+A shortcut only where it works (%s)", (hasShortcut, body) => {
+      const { tourProps } = setup({ releaseId: SIDEKICK_RELEASE_ID, hasShortcut });
+
+      expect(tourProps().steps[0].body).toBe(body);
+    });
+
+    it("opens the panel when the tour needs it", () => {
+      const { tourProps, openPanel } = setup({ releaseId: SIDEKICK_RELEASE_ID });
+
+      tourProps().steps[1].prepare?.();
+
+      expect(openPanel).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it("starts the tour on the current page", () => {
+      const { modalProps, push, openPanel } = setup({ releaseId: SIDEKICK_RELEASE_ID, view: "announcement", pathname: "/templates" });
+
+      act(() => modalProps().onTryIt(null));
+
+      expect(push).not.toHaveBeenCalled();
+      expect(openPanel).not.toHaveBeenCalled();
+    });
+  });
+
   function setup(
     input: {
       organizationType?: OrganizationType;
       role?: OrganizationRole;
       pathname?: string;
       view?: "announcement" | "tour";
-      releaseId?: typeof ORGANIZATIONS_RELEASE_ID | null;
+      releaseId?: WhatsNewReleaseId | null;
+      hasShortcut?: boolean;
+      isWideScreen?: boolean;
     } = {}
   ) {
     const store = createStore();
@@ -130,6 +175,7 @@ describe(WhatsNewHost.name, () => {
     store.set(shownWhatsNewReleaseAtom, input.releaseId === undefined ? ORGANIZATIONS_RELEASE_ID : input.releaseId);
     const analyticsService = mock<AnalyticsService>();
     const push = vi.fn();
+    const openPanel = vi.fn();
     const WhatsNewModal = vi.fn<typeof DEPENDENCIES.WhatsNewModal>(() => <></>);
     const SpotlightTour = vi.fn<typeof DEPENDENCIES.SpotlightTour>(() => null);
     const role = "role" in input ? input.role : "owner";
@@ -140,6 +186,9 @@ describe(WhatsNewHost.name, () => {
         }),
       useRouter: () => mock<ReturnType<typeof DEPENDENCIES.useRouter>>({ push }),
       usePathname: () => input.pathname ?? "/deployments",
+      useFlag: flag => flag === "ui_command_menu" && !!input.hasShortcut,
+      useMediaQuery: query => query === "(min-width: 640px)" && input.isWideScreen !== false,
+      useAssistantPanel: () => mock<ReturnType<typeof DEPENDENCIES.useAssistantPanel>>({ open: openPanel }),
       WhatsNewModal,
       SpotlightTour
     };
@@ -155,6 +204,6 @@ describe(WhatsNewHost.name, () => {
     const modalProps = () => WhatsNewModal.mock.lastCall![0];
     const tourProps = () => SpotlightTour.mock.lastCall![0];
 
-    return { store, analyticsService, push, WhatsNewModal, SpotlightTour, modalProps, tourProps };
+    return { store, analyticsService, push, openPanel, WhatsNewModal, SpotlightTour, modalProps, tourProps };
   }
 });

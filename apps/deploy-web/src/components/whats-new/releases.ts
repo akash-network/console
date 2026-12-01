@@ -1,9 +1,10 @@
 import type { TourStep } from "./SpotlightTour/SpotlightTour";
 import type { SceneId } from "./WhatsNewScenes/scenes";
 import { ORGANIZATIONS_RELEASE_ID } from "./organizationsRelease";
+import { SIDEKICK_RELEASE_ID } from "./sidekickRelease";
 
 /** Newest first: seeing a release retires it and every release listed after it. */
-export const WHATS_NEW_RELEASE_IDS = [ORGANIZATIONS_RELEASE_ID] as const;
+export const WHATS_NEW_RELEASE_IDS = [SIDEKICK_RELEASE_ID, ORGANIZATIONS_RELEASE_ID] as const;
 
 export type WhatsNewReleaseId = (typeof WHATS_NEW_RELEASE_IDS)[number];
 

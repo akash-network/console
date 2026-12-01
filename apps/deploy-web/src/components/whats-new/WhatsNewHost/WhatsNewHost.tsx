@@ -1,21 +1,25 @@
 "use client";
 import { useCallback, useMemo, useState } from "react";
+import { useMediaQuery } from "@akashnetwork/ui/hooks";
 import { useAtom, useAtomValue } from "jotai";
 import { usePathname, useRouter } from "next/navigation";
 
+import { useAssistantPanel } from "@src/components/assistant/useAssistantPanel/useAssistantPanel";
 import { canManageProjects } from "@src/components/organizations/organizationAccess";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useServices } from "@src/context/ServicesProvider";
+import { useFlag } from "@src/hooks/useFlag";
 import { shownWhatsNewReleaseAtom, whatsNewViewAtom } from "@src/store/whatsNewStore";
 import { UrlService } from "@src/utils/urlUtils";
 import { ORGANIZATIONS_RELEASE_ID, organizationsRelease } from "../organizationsRelease";
 import type { WhatsNewRelease, WhatsNewReleaseId } from "../releases";
+import { SIDEKICK_RELEASE_ID, sidekickRelease } from "../sidekickRelease";
 import type { Box } from "../SpotlightTour/placeCoachCard";
 import type { TourOutcome } from "../SpotlightTour/SpotlightTour";
 import { SpotlightTour } from "../SpotlightTour/SpotlightTour";
 import { WhatsNewModal } from "../WhatsNewModal/WhatsNewModal";
 
-export const DEPENDENCIES = { useActiveOrganization, useRouter, usePathname, WhatsNewModal, SpotlightTour };
+export const DEPENDENCIES = { useActiveOrganization, useRouter, usePathname, useFlag, useMediaQuery, useAssistantPanel, WhatsNewModal, SpotlightTour };
 
 type Props = { dependencies?: typeof DEPENDENCIES };
 
@@ -32,8 +36,12 @@ function useRelease(releaseId: WhatsNewReleaseId | null, d: typeof DEPENDENCIES)
   const router = d.useRouter();
   const pathname = d.usePathname();
   const role = activeOrganization?.role;
+  const hasShortcut = d.useFlag("ui_command_menu");
+  const isPanelBesidePage = d.useMediaQuery("(min-width: 640px)");
+  const { open: openPanel } = d.useAssistantPanel();
 
   return useMemo(() => {
+    if (releaseId === SIDEKICK_RELEASE_ID) return sidekickRelease({ hasShortcut, isPanelBesidePage, openPanel: () => openPanel() });
     if (releaseId !== ORGANIZATIONS_RELEASE_ID) return null;
     return organizationsRelease({
       canManageProjects: !!role && canManageProjects(role),
@@ -41,7 +49,7 @@ function useRelease(releaseId: WhatsNewReleaseId | null, d: typeof DEPENDENCIES)
         if (pathname !== UrlService.projects()) router.push(UrlService.projects());
       }
     });
-  }, [releaseId, role, pathname, router]);
+  }, [releaseId, role, pathname, router, hasShortcut, isPanelBesidePage, openPanel]);
 }
 
 function ShownRelease({ release, dependencies: d }: { release: WhatsNewRelease; dependencies: typeof DEPENDENCIES }) {
