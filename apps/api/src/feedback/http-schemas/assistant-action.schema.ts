@@ -211,6 +211,11 @@ export const AssistantActionSchema = z
       interconnect: z.enum(ASSISTANT_HARDWARE_INTERCONNECTS),
       notes: z.string().nullable()
     }),
+    z.object({
+      type: z.literal("request_feature"),
+      tier: CONFIRM,
+      request: z.string().openapi({ description: "Prefills the card, where the user can edit it before sending it as feature request feedback." })
+    }),
     z.object({ type: z.literal("buy_credits"), tier: DEEP_LINK, amountUsd: z.number().nullable() }),
     z.object({ type: z.literal("configure_auto_recharge"), tier: DEEP_LINK, thresholdUsd: z.number().nullable(), amountUsd: z.number().nullable() }),
     z.object({

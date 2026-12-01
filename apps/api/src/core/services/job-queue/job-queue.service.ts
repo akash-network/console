@@ -496,6 +496,7 @@ export class JobQueueService implements Disposable {
                 getStartedDismissedAt: null,
                 agentSetupCopiedAt: null,
                 githubStarPromptedAt: null,
+                whatsNewSeenReleaseIds: [],
                 timezone: null,
                 timezonePickedAt: null,
                 lastUsedOrganizationId: null,

@@ -4,6 +4,8 @@ import { mock } from "vitest-mock-extended";
 
 import type { ActivityService } from "@src/activity/services/activity/activity.service";
 import type { JobQueueService } from "@src/core";
+import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
+import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
 import { CREATE_LEASE_RETRY_OPTIONS, CreateLease } from "@src/deployment/services/create-lease/create-lease.job";
 import type { LeaseService } from "@src/deployment/services/lease/lease.service";
 import { createdLeaseActivityOf, notCreatedLeaseActivityOf, undeliveredManifestActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
@@ -149,6 +151,52 @@ describe(ReconcileLeaseCreateHandler.name, () => {
     expect(activityService.settle).toHaveBeenCalledWith("activity-1", createdLeaseActivityOf(requestLeases));
   });
 
+  it("reports nothing for leases that settle no one-click deploy's match", async () => {
+    const { handler, analyticsService } = setup({ leasesExist: false });
+
+    await handler.handle(PAYLOAD);
+
+    expect(analyticsService.track).not.toHaveBeenCalled();
+  });
+
+  describe("when the leases settle a one-click deploy's match", () => {
+    const ONE_CLICK_DATA = { ...DATA, oneClickPick: "console" as const };
+
+    it("reports leases that never landed as a failed match", async () => {
+      const { handler, analyticsService } = setup({ leasesExist: false });
+
+      await handler.handle({ ...ONE_CLICK_DATA, version: 1 });
+
+      expect(analyticsService.track).toHaveBeenCalledWith("user-1", "onboarding_match_failed", {
+        category: "onboarding",
+        reason: "lease_failed",
+        dseq: "100",
+        errorCode: "lease_not_created",
+        pickedBy: "console"
+      });
+    });
+
+    it("reports nothing when the activity settled before this check could", async () => {
+      const { handler, activityService, analyticsService } = setup({ leasesExist: false });
+      activityService.settle.mockResolvedValue(false);
+
+      await handler.handle({ ...ONE_CLICK_DATA, version: 1 });
+
+      expect(analyticsService.track).not.toHaveBeenCalled();
+    });
+
+    it("queues the lease job again for leases that landed with the pick it reports", async () => {
+      const { handler, jobQueueService } = setup({ leasesExist: true });
+      jobQueueService.enqueue.mockResolvedValueOnce("job-2");
+
+      await handler.handle({ ...ONE_CLICK_DATA, version: 1 });
+
+      const [[requeued], [checkAgain]] = jobQueueService.enqueue.mock.calls;
+      expect((requeued as CreateLease).data.oneClickPick).toBe("console");
+      expect((checkAgain as ReconcileLeaseCreate).data.oneClickPick).toBe("console");
+    });
+  });
+
   it("fails without settling when the leases cannot be read, so the read is retried", async () => {
     const { handler, activityService, leaseService } = setup();
     const readFailure = new Error("node is catching up");
@@ -168,13 +216,16 @@ describe(ReconcileLeaseCreateHandler.name, () => {
     const activityService = mock<ActivityService>();
     activityService.isPending.mockResolvedValue(input.pending ?? true);
     activityService.isOvertakenBySuccess.mockResolvedValue(false);
+    activityService.settle.mockResolvedValue(true);
     const jobQueueService = mock<JobQueueService>();
     jobQueueService.findJob.mockResolvedValue(input.isCreateLeaseJobGone ? undefined : input.createLeaseJob ?? { completedOn: subMinutes(NOW, 10) });
     const leaseService = mock<LeaseService>();
     leaseService.leasesExist.mockResolvedValue(input.leasesExist ?? false);
 
-    const handler = new ReconcileLeaseCreateHandler(activityService, jobQueueService, leaseService);
+    const analyticsService = mock<AnalyticsService>();
 
-    return { handler, activityService, jobQueueService, leaseService };
+    const handler = new ReconcileLeaseCreateHandler(activityService, jobQueueService, leaseService, new AutoDeployAnalyticsService(analyticsService));
+
+    return { handler, activityService, jobQueueService, leaseService, analyticsService };
   }
 });

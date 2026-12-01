@@ -137,6 +137,8 @@ export class AssistantProposalService {
         return { type: "favorite_provider", tier: "confirm", provider: input.args.provider };
       case "request_hardware":
         return { type: "request_hardware", tier: "confirm", ...input.args, notes: input.args.notes ?? null };
+      case "request_feature":
+        return { type: "request_feature", tier: "confirm", request: input.args.request };
       case "buy_credits":
         return { type: "buy_credits", tier: "deep_link", amountUsd: input.args.amountUsd ?? null };
       case "configure_auto_recharge":

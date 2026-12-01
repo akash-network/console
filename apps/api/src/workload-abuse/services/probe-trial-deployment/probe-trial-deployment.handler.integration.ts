@@ -175,9 +175,73 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     expect((await findNextProbe())?.data).toMatchObject({ attempt: 2 });
   });
 
-  it("records nothing more for a deployment already judged abusive", async () => {
-    const { probeDeployment, findDetections, probe, seedExistingDetection } = await setup({ verdict: "hard" });
-    await seedExistingDetection();
+  it("confirms a gpu service the shell could not open on two probes in a row and stops probing", async () => {
+    const { probeDeployment, findDetections, findEvidence, findNextProbe, seedUnreadableHistory } = await setup({
+      verdict: "clean",
+      unreadableGpuServiceMode: "enforce",
+      unreadableGpuServices: ["llmt"],
+      shellEvidence: [{ service: "llmt", provider: "akash1provider", status: "shell_unavailable", evidence: "" }]
+    });
+    await seedUnreadableHistory([20]);
+
+    await probeDeployment();
+
+    expect(await findDetections()).toMatchObject([
+      { verdict: "behavioural", evidenceExcerpt: expect.stringContaining("[unreadable-gpu-service] service:llmt provider:akash1provider probes:2") }
+    ]);
+    expect(await findEvidence()).toContainEqual(
+      expect.objectContaining({ service: "llmt", shellStatus: "shell_unavailable", accelerator: null, artifacts: null, processOrigins: null, netShape: null })
+    );
+    expect(await findNextProbe()).toBeUndefined();
+  });
+
+  it("counts the rows of a gpu service placed in two groups on one provider as one probe", async () => {
+    const unreadableRow = { service: "llmt", provider: "akash1provider", status: "shell_unavailable" as const, evidence: "" };
+    const { probeDeployment, findDetections, findEvidence } = await setup({
+      verdict: "clean",
+      unreadableGpuServiceMode: "enforce",
+      unreadableGpuServices: ["llmt"],
+      shellEvidence: [unreadableRow, unreadableRow]
+    });
+
+    await probeDeployment();
+
+    expect(await findEvidence()).toHaveLength(2);
+    expect(await findDetections()).toHaveLength(0);
+  });
+
+  it("keeps probing a gpu service the shell could not open only once", async () => {
+    const { probeDeployment, findDetections, findNextProbe } = await setup({
+      verdict: "clean",
+      unreadableGpuServiceMode: "enforce",
+      unreadableGpuServices: ["llmt"],
+      shellEvidence: [{ service: "llmt", provider: "akash1provider", status: "shell_unavailable", evidence: "" }]
+    });
+
+    await probeDeployment();
+
+    expect(await findDetections()).toHaveLength(0);
+    expect((await findNextProbe())?.data).toMatchObject({ attempt: 2 });
+  });
+
+  it("keeps probing a gpu service whose only earlier unreadable row came from a retry minutes before", async () => {
+    const { probeDeployment, findDetections, findNextProbe, seedUnreadableHistory } = await setup({
+      verdict: "clean",
+      unreadableGpuServiceMode: "enforce",
+      unreadableGpuServices: ["llmt"],
+      shellEvidence: [{ service: "llmt", provider: "akash1provider", status: "shell_unavailable", evidence: "" }]
+    });
+    await seedUnreadableHistory([1]);
+
+    await probeDeployment();
+
+    expect(await findDetections()).toHaveLength(0);
+    expect((await findNextProbe())?.data).toMatchObject({ attempt: 2 });
+  });
+
+  it.each(["hard", "behavioural"] as const)("records nothing more for a deployment already confirmed with a %s detection", async verdict => {
+    const { probeDeployment, findDetections, probe, seedExistingDetection } = await setup({ verdict: "clean" });
+    await seedExistingDetection(verdict);
 
     await probeDeployment();
 
@@ -193,6 +257,8 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     shellEvidence?: ProbeReport["shellEvidence"];
     behaviouralSignalsEnabled?: boolean;
     behaviouralEnforcementEnabled?: boolean;
+    unreadableGpuServices?: string[];
+    unreadableGpuServiceMode?: "off" | "report" | "enforce";
   }) {
     const { enqueue, startWorkers } = await jobWorkers();
     const detectionRepository = container.resolve(WorkloadAbuseDetectionRepository);
@@ -205,7 +271,8 @@ describe(ProbeTrialDeploymentHandler.name, () => {
     const overrides: Record<string, unknown> = {
       WORKLOAD_ABUSE_PROBE_ENABLED: true,
       WORKLOAD_ABUSE_BEHAVIOURAL_SIGNALS_ENABLED: input.behaviouralSignalsEnabled ?? false,
-      WORKLOAD_ABUSE_BEHAVIOURAL_ENFORCEMENT_ENABLED: input.behaviouralEnforcementEnabled ?? false
+      WORKLOAD_ABUSE_BEHAVIOURAL_ENFORCEMENT_ENABLED: input.behaviouralEnforcementEnabled ?? false,
+      WORKLOAD_ABUSE_UNREADABLE_GPU_SERVICE_MODE: input.unreadableGpuServiceMode ?? "report"
     };
     vi.spyOn(config, "get").mockImplementation((key => (key in overrides ? overrides[key] : readConfig(key))) as typeof config.get);
 
@@ -215,7 +282,8 @@ describe(ProbeTrialDeploymentHandler.name, () => {
       signals: [],
       excerpt: "denied",
       leases: [],
-      shellEvidence: input.shellEvidence ?? [{ service: "ssh", provider: "akash1provider", status: "completed", evidence: ACCELERATED_EVIDENCE }]
+      shellEvidence: input.shellEvidence ?? [{ service: "ssh", provider: "akash1provider", status: "completed", evidence: ACCELERATED_EVIDENCE }],
+      unreadableGpuServices: input.unreadableGpuServices ?? []
     });
 
     const probeKey = probeTrialDeploymentKeyFor({ walletId: wallet.id, dseq });
@@ -241,13 +309,25 @@ describe(ProbeTrialDeploymentHandler.name, () => {
             ]
           }))
         ),
-      seedExistingDetection: () =>
+      seedUnreadableHistory: (minutesAgo: number[]) =>
+        evidenceRepository.insertMany(
+          minutesAgo.map(minutes => ({
+            walletId: wallet.id,
+            dseq,
+            provider: "akash1provider",
+            service: "llmt",
+            shellStatus: "shell_unavailable",
+            verdict: "clean",
+            createdAt: new Date(Date.now() - minutes * 60_000)
+          }))
+        ),
+      seedExistingDetection: (verdict: "hard" | "behavioural") =>
         detectionRepository.create({
           userId: user.id,
           walletId: wallet.id,
           dseq,
           provider: address,
-          verdict: "hard",
+          verdict,
           probeStatus: "probed",
           signals: [],
           evidenceExcerpt: "denied"

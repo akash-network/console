@@ -1,7 +1,7 @@
 import { addMinutes } from "date-fns";
 
 import { type EnqueueOptions, type Job, JOB_NAME } from "@src/core";
-import type { LeaseWalletRef } from "@src/deployment/services/create-lease/create-lease.job";
+import type { LeaseWalletRef, OneClickPick } from "@src/deployment/services/create-lease/create-lease.job";
 import type { LeasePlacement } from "@src/deployment/utils/lease-placement/lease-placement";
 
 /** Records what became of a lease left pending: a request's lease whose outcome was undecided, or a background lease whose job was lost to a worker restart or ran out of retries on an undecided outcome. */
@@ -18,6 +18,7 @@ export class ReconcileLeaseCreate implements Job {
       activityId: string;
       /** Absent for a lease the request created itself, which has no job to wait for. */
       createLeaseJobId?: string;
+      oneClickPick?: OneClickPick;
     }
   ) {}
 

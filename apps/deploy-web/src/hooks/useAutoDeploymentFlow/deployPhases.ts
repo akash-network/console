@@ -10,6 +10,7 @@ export type DeployFailure = {
   reason?: "needs-funds" | "top-up-pending" | "budget-exceeded" | "lease-failed";
   shortfall?: DepositShortfall;
   projectId?: string;
+  isTrialUnavailable?: true;
 };
 
 /** The progress state the shared deploy scene renders from: an in-flight/succeeded phase, or a terminal error. */

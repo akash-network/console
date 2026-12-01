@@ -1,5 +1,7 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 
+import { USDC_IBC_DENOMS } from "@src/billing/config/network.config";
+
 type SdlPlacement = SDLInput["profiles"]["placement"];
 type PriceCoin = SdlPlacement[string]["pricing"][string];
 
@@ -7,6 +9,19 @@ export type GrantDenom = PriceCoin["denom"];
 export type PriceRestatement = { ok: true } | { ok: false; aktToUsdRate: number };
 
 const AKT_DENOM = "uakt";
+const ACT_DENOM = "uact";
+const USDC_DENOMS: ReadonlySet<string> = new Set(["uusdc", ...Object.values(USDC_IBC_DENOMS)]);
+
+/** BME moved every deployment priced in USDC to uact at the same amount, both being pegged to the dollar. */
+export function restateUsdcPricesInUact(placement: SdlPlacement | undefined): boolean {
+  const usdcPrices = findPrices(placement).filter(price => USDC_DENOMS.has(price.denom));
+
+  for (const price of usdcPrices) {
+    price.denom = ACT_DENOM;
+  }
+
+  return usdcPrices.length > 0;
+}
 
 /** Managed deployments pay out of a grant in a single denom, so a uakt ceiling is restated in it through the AKT price rather than swapped over. */
 export async function restatePricesInGrantDenom(

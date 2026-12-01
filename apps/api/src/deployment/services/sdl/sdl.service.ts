@@ -14,7 +14,7 @@ import { sdlRequestsGpuInterconnect } from "@src/deployment/utils/gpu-interconne
 import { findTrialResourceViolation } from "@src/deployment/utils/group-resources/group-resources";
 import { restatePricesInGrantDenom } from "@src/deployment/utils/price-denom/price-denom";
 import { exceedsSubmittableLength, EXPANDED_SDL_TOO_LARGE_MESSAGE } from "@src/deployment/utils/sdl-for-storage/sdl-for-storage";
-import { generateManifestReportingBuildFailures } from "@src/deployment/utils/sdl-manifest/sdl-manifest";
+import { findRepeatedGpuAttribute, generateManifestReportingBuildFailures } from "@src/deployment/utils/sdl-manifest/sdl-manifest";
 
 export type SdlParseResult = { ok: true; value: SDLInput } | { ok: false; value: ValidationError[] };
 export type SdlManifest = Extract<GenerateManifestResult, { ok: true }>["value"];
@@ -198,6 +198,9 @@ export class SdlService {
 
     const result = generateManifestReportingBuildFailures(potentiallyInvalidSDL);
     if (!result.ok) return result;
+
+    const repeatedGpuAttribute = findRepeatedGpuAttribute(result.value.groupSpecs);
+    if (repeatedGpuAttribute) return { ok: false, value: [repeatedGpuAttribute] };
 
     if (options.isTrialing) {
       const violation = findTrialResourceViolation(result.value.groupSpecs, {
