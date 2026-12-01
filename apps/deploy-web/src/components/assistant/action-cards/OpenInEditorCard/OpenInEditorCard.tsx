@@ -2,7 +2,7 @@
 import type { FC } from "react";
 import { useRouter } from "next/navigation";
 
-import { isUsableDeploymentDefinition, sdlToRedeploy, useDeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
+import { isUsableDeploymentDefinition, useDeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import { useRedeploy } from "@src/hooks/useRedeploy/useRedeploy";
 import type { AssistantActionOf } from "@src/types/assistant";
 import { UrlService } from "@src/utils/urlUtils";
@@ -38,7 +38,7 @@ const EditorCard: FC<Props> = ({ action, decision, dependencies: d = DEPENDENCIE
   const redeploy = d.useRedeploy();
   const router = d.useRouter();
   const templateId = action.templateId ?? undefined;
-  const currentSdl = isUsableDeploymentDefinition(definition) ? sdlToRedeploy(definition) : undefined;
+  const currentSdl = isUsableDeploymentDefinition(definition) ? definition.sdl : undefined;
   const inheritsSecrets = !action.sdl || (!!currentSdl && keepsSecretsWithTheirServices(currentSdl, action.sdl));
 
   const openInEditor = async () => {

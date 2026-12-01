@@ -70,7 +70,6 @@ apps/deploy-web/public/sdl-schema.yaml
 
 # dotenv environment variable files
 apps/indexer/.env
-apps/provider-console/.env
 apps/provider-proxy/.env
 apps/stats-web/.env
 .env.*.local

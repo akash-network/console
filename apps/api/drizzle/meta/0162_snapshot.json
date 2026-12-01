@@ -1,6 +1,6 @@
 {
-  "id": "c13b0287-ca05-4075-bf2f-78caa49f65cf",
-  "prevId": "1b0b3a86-65e1-46cf-a29f-b2b13de6fb7e",
+  "id": "23e9a396-e3bb-41ff-bfe3-af7498f84325",
+  "prevId": "f0250e63-7743-4500-a116-c94d51a06b45",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1723,119 +1723,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.funding_wallet_refunds": {
-      "name": "funding_wallet_refunds",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v4()"
-        },
-        "move_id": {
-          "name": "move_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tx_hash": {
-          "name": "tx_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "msg_index": {
-          "name": "msg_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "funding_wallet_refund_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "failure": {
-          "name": "failure",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "funding_wallet_refunds_move_message_unique": {
-          "name": "funding_wallet_refunds_move_message_unique",
-          "columns": [
-            {
-              "expression": "move_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tx_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "msg_index",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "funding_wallet_refunds_move_id_funding_wallet_moves_id_fk": {
-          "name": "funding_wallet_refunds_move_id_funding_wallet_moves_id_fk",
-          "tableFrom": "funding_wallet_refunds",
-          "tableTo": "funding_wallet_moves",
-          "columnsFrom": [
-            "move_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.funding_wallets": {
       "name": "funding_wallets",
       "schema": "",
@@ -2010,182 +1897,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.balance_snapshot_grants": {
-      "name": "balance_snapshot_grants",
-      "schema": "",
-      "columns": {
-        "snapshot_id": {
-          "name": "snapshot_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "granter": {
-          "name": "granter",
-          "type": "varchar(128)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "grantee": {
-          "name": "grantee",
-          "type": "varchar(128)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "denom": {
-          "name": "denom",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "balance_snapshot_grants_grantee_idx": {
-          "name": "balance_snapshot_grants_grantee_idx",
-          "columns": [
-            {
-              "expression": "grantee",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "balance_snapshot_grants_snapshot_id_balance_snapshots_id_fk": {
-          "name": "balance_snapshot_grants_snapshot_id_balance_snapshots_id_fk",
-          "tableFrom": "balance_snapshot_grants",
-          "tableTo": "balance_snapshots",
-          "columnsFrom": [
-            "snapshot_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "balance_snapshot_grants_pk": {
-          "name": "balance_snapshot_grants_pk",
-          "columns": [
-            "snapshot_id",
-            "granter",
-            "grantee",
-            "denom"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.balance_snapshots": {
-      "name": "balance_snapshots",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v4()"
-        },
-        "network": {
-          "name": "network",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "taken_on": {
-          "name": "taken_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "balance_snapshot_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "height": {
-          "name": "height",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "grants_count": {
-          "name": "grants_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failure": {
-          "name": "failure",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "balance_snapshots_network_taken_on_unique": {
-          "name": "balance_snapshots_network_taken_on_unique",
-          "columns": [
-            {
-              "expression": "network",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "taken_on",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.userSetting": {
       "name": "userSetting",
       "schema": "",
@@ -2319,6 +2030,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "whats_new_seen_release_ids": {
+          "name": "whats_new_seen_release_ids",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
         },
         "timezone": {
           "name": "timezone",
@@ -6651,6 +6369,39 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "organization_activities_organization_id_dseq_created_at_id_idx": {
+          "name": "organization_activities_organization_id_dseq_created_at_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(\"payload\" ->> 'dseq')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -10571,16 +10322,6 @@
         "failed"
       ]
     },
-    "public.funding_wallet_refund_status": {
-      "name": "funding_wallet_refund_status",
-      "schema": "public",
-      "values": [
-        "pending",
-        "crediting",
-        "credited",
-        "failed"
-      ]
-    },
     "public.funding_wallet_status": {
       "name": "funding_wallet_status",
       "schema": "public",
@@ -10589,15 +10330,6 @@
         "active",
         "draining",
         "retired"
-      ]
-    },
-    "public.balance_snapshot_status": {
-      "name": "balance_snapshot_status",
-      "schema": "public",
-      "values": [
-        "running",
-        "complete",
-        "failed"
       ]
     },
     "public.account_status": {

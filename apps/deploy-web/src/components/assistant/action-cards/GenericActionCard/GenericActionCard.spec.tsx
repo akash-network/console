@@ -44,6 +44,7 @@ describe(GenericActionCard.name, () => {
       ["save_as_template", "Save as a template"],
       ["favorite_provider", "Favorite a provider"],
       ["request_hardware", "Request hardware"],
+      ["request_feature", "Send a feature request"],
       ["buy_credits", "Buy credits"],
       ["configure_auto_recharge", "Set up auto recharge"],
       ["open_in_editor", "Open in the editor"],
