@@ -457,17 +457,19 @@ describe(ActivityService.name, () => {
       const settled = createActivity({ status: "failed" });
       activityRepository.updateByIdIfStatusIn.mockResolvedValue(settled);
 
-      await service.settle(settled.id, createNewActivity({ status: "failed" }));
+      const isSettled = await service.settle(settled.id, createNewActivity({ status: "failed" }));
 
+      expect(isSettled).toBe(true);
       expect(activityInstrumentation.trackSettled).toHaveBeenCalledWith(settled);
     });
 
-    it("measures nothing when no activity was left in a status it could settle from", async () => {
+    it("measures nothing and answers that it settled nothing when no activity was left in a status it could settle from", async () => {
       const { service, activityRepository, activityInstrumentation } = setup();
       activityRepository.updateByIdIfStatusIn.mockResolvedValue(undefined);
 
-      await service.settle("activity-1", createNewActivity());
+      const isSettled = await service.settle("activity-1", createNewActivity());
 
+      expect(isSettled).toBe(false);
       expect(activityInstrumentation.trackSettled).not.toHaveBeenCalled();
     });
 

@@ -823,13 +823,14 @@ describe(LeaseService.name, () => {
       });
       activityService.settle.mockImplementation(async () => {
         expect(txService.transaction).toHaveBeenCalledTimes(1);
+        return true;
       });
 
       const isQueued = await service.queueAutoLeases({ wallet, userId: wallet.userId }, [lease], "match-1");
 
       expect(isQueued).toBe(true);
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(
-        new CreateLease({ userId: wallet.userId, walletId: wallet.id, leases: [lease], activityId: "match-1" }),
+        new CreateLease({ userId: wallet.userId, walletId: wallet.id, leases: [lease], activityId: "match-1", oneClickPick: "console" }),
         {
           singletonKey: createLeaseKeyFor({ owner: wallet.address, dseq: "100" }),
           ...CREATE_LEASE_RETRY_OPTIONS
@@ -844,7 +845,8 @@ describe(LeaseService.name, () => {
           owner: wallet.address,
           leases: [lease],
           activityId: "match-1",
-          createLeaseJobId: "create-lease-job-1"
+          createLeaseJobId: "create-lease-job-1",
+          oneClickPick: "console"
         }),
         reconcileLeaseCreateOptionsFor("match-1", new Date("2026-01-01T00:00:00.000Z"))
       );
@@ -876,9 +878,11 @@ describe(LeaseService.name, () => {
 
       expect(queued).toEqual({ activityId: "match-1" });
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(
-        new CreateLease({ userId: wallet.userId, walletId: wallet.id, leases: [lease], activityId: "match-1" }),
+        new CreateLease({ userId: wallet.userId, walletId: wallet.id, leases: [lease], activityId: "match-1", oneClickPick: "user" }),
         expect.anything()
       );
+      const queuedJobs = jobQueueService.enqueue.mock.calls.map(([job]) => job as CreateLease | ReconcileLeaseCreate);
+      expect(queuedJobs.map(job => job.data.oneClickPick)).toEqual(["user", "user"]);
       expect(activityService.settle).toHaveBeenCalledWith("match-1", pendingLeaseActivityOf({ userId: wallet.userId, leases: [lease] }));
       expect(activityService.open).not.toHaveBeenCalled();
     });
@@ -908,6 +912,16 @@ describe(LeaseService.name, () => {
       });
       expect(signerService.executeDecodedTxByUserWallet).not.toHaveBeenCalled();
       expect(providerService.sendManifest).not.toHaveBeenCalled();
+    });
+
+    it("queues leases outside any one-click deploy's match without a pick to report", async () => {
+      const { service, jobQueueService, wallet } = setup();
+      const lease = { dseq: "100", gseq: 1, oseq: 1, provider: createAkashAddress() };
+
+      await service.createLeasesInBackground({ leases: [lease], userId: wallet.userId });
+
+      const queuedJobs = jobQueueService.enqueue.mock.calls.map(([job]) => job as CreateLease | ReconcileLeaseCreate);
+      expect(queuedJobs.map(job => job.data.oneClickPick)).toEqual([undefined, undefined]);
     });
 
     it("queues a check on what became of the leases in the same transaction, so leases whose job is lost still settle", async () => {

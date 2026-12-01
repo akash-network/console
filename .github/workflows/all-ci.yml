@@ -59,7 +59,6 @@ jobs:
       image_build_changes: ${{ contains(fromJSON(needs.setup.outputs.changes), format('{0}-image-build', matrix.workspace)) }}
       # api's suite takes over five minutes on one runner, so it runs in three and merges back into one report.
       test_shards: ${{ matrix.workspace == 'api' && '[1, 2, 3]' || '[1]' }}
-      # provider-console's build needs packages only a whole-repo install hoists, like its image build does.
       build_on_runner: ${{ matrix.workspace == 'deploy-web' || matrix.workspace == 'stats-web' }}
 
   # Failed test results reach Codecov only here, once every app's result job has read its codecov/patch status:

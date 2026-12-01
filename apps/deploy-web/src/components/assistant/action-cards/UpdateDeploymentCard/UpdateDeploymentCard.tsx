@@ -3,7 +3,7 @@ import type { FC } from "react";
 import { useState } from "react";
 import { Button } from "@akashnetwork/ui/components";
 
-import { sdlToRedeploy, useDeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
+import { useDeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import { useRedeploy } from "@src/hooks/useRedeploy/useRedeploy";
 import type { ActionCardRow } from "../ActionCardChrome/ActionCardChrome";
 import { ActionCardChrome } from "../ActionCardChrome/ActionCardChrome";
@@ -44,7 +44,7 @@ export const UpdateDeploymentCard: FC<ActionCardProps<"update_deployment"> & { d
   };
 
   const redeployInEditor = () => {
-    const sdl = sdlToRedeploy(definition);
+    const sdl = definition.sdl;
     if (sdl) redeploy({ sdl, name: definition.name, sourceDseq: action.dseq });
   };
 

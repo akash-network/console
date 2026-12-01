@@ -54,7 +54,10 @@ export class ApplyDeploymentUpdateHandler implements JobHandler<ApplyDeploymentU
 
   /** An apply is safe to repeat and skips a version a newer save replaced, so a failure is retried and settles the activity only on the last attempt, except for access the member lost or a manifest the provider found invalid, which no retry changes. */
   async #settleFailure(activityId: string, update: UpdateKey, error: unknown, job?: JobMeta): Promise<void> {
-    if (isAccessRevoked(error) || isManifestInvalid(error)) return await this.activityService.settle(activityId, failedUpdateActivityOf(update, error));
+    if (isAccessRevoked(error) || isManifestInvalid(error)) {
+      await this.activityService.settle(activityId, failedUpdateActivityOf(update, error));
+      return;
+    }
     if (isLastAttempt(job)) await this.activityService.settle(activityId, failedUpdateActivityOf(update, error));
 
     throw error;

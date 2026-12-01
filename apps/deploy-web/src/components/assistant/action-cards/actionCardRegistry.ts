@@ -14,6 +14,7 @@ import { RedeemCouponCard } from "./RedeemCouponCard/RedeemCouponCard";
 import { RedeployWithResourcesCard } from "./RedeployWithResourcesCard/RedeployWithResourcesCard";
 import { RemoveRuntimeLimitCard } from "./RemoveRuntimeLimitCard/RemoveRuntimeLimitCard";
 import { RenameDeploymentCard } from "./RenameDeploymentCard/RenameDeploymentCard";
+import { RequestFeatureCard } from "./RequestFeatureCard/RequestFeatureCard";
 import { RequestHardwareCard } from "./RequestHardwareCard/RequestHardwareCard";
 import { SaveAsTemplateCard } from "./SaveAsTemplateCard/SaveAsTemplateCard";
 import { SendManifestAgainCard } from "./SendManifestAgainCard/SendManifestAgainCard";
@@ -36,6 +37,7 @@ export const ACTION_CARD_REGISTRY: ActionCardRegistry = {
   save_as_template: SaveAsTemplateCard,
   favorite_provider: FavoriteProviderCard,
   request_hardware: RequestHardwareCard,
+  request_feature: RequestFeatureCard,
   configure_auto_recharge: ConfigureAutoRechargeCard,
   edit_configure_form: EditConfigureFormCard,
   create_deployment: withPricingGuard(CreateDeploymentCard),

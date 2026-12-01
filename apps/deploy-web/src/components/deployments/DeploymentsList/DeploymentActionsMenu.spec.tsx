@@ -107,15 +107,6 @@ describe("DeploymentActionsMenu", () => {
     expect(redeploy).toHaveBeenCalledWith({ sdl: "version: '2.0'", name: "acme", sourceDseq: expect.any(String), projectId: undefined });
   });
 
-  it("redeploys the values this browser gave back when it holds the running copy", async () => {
-    const { redeploy } = setup({ definition: { sdl: "version: '2.0' # withheld", restoredSdl: "version: '2.0' # restored", name: "acme", source: "api" } });
-
-    await openMenu();
-    await userEvent.click(screen.getByRole("menuitem", { name: /Redeploy/ }));
-
-    expect(redeploy).toHaveBeenCalledWith({ sdl: "version: '2.0' # restored", name: "acme", sourceDseq: expect.any(String) });
-  });
-
   it("hides redeploy when no usable definition survives", async () => {
     setup({ definition: { sdl: undefined, name: undefined, source: "absent" } });
 
@@ -170,18 +161,6 @@ describe("DeploymentActionsMenu", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: /Save as template/ }));
 
     expect(saveAsTemplate).toHaveBeenCalledWith({ sdl: "version: '2.0'", name: "acme", projectId: "project-b", dseq: "100" });
-  });
-
-  it("saves the stored SDL, not the one with this browser's values filled back in", async () => {
-    const { saveAsTemplate } = setup({
-      isTemplateMarketplaceEnabled: true,
-      definition: { sdl: "version: '2.0' # stored", restoredSdl: "version: '2.0' # restored", name: "acme", source: "api" }
-    });
-
-    await openMenu();
-    await userEvent.click(screen.getByRole("menuitem", { name: /Save as template/ }));
-
-    expect(saveAsTemplate).toHaveBeenCalledWith(expect.objectContaining({ sdl: "version: '2.0' # stored" }));
   });
 
   it("offers no close action for a deployment that is already closed", async () => {

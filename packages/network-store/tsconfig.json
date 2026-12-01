@@ -6,7 +6,7 @@
     "target": "es2022",
     "useDefineForClassFields": false,
     "module": "NodeNext",
-    "lib": ["esnext"],
+    "lib": ["esnext", "dom"],
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true
   }
