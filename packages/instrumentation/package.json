@@ -40,7 +40,7 @@
     "@akashnetwork/dev-config": "*",
     "drizzle-orm": "^0.45.2",
     "typescript": "~5.8.2",
-    "vitest": "^4.0.0",
+    "vitest": "^4.1.12",
     "vitest-mock-extended": "^4.0.0"
   }
 }
