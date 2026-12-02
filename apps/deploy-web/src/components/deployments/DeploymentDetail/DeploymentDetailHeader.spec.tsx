@@ -47,7 +47,8 @@ describe(DeploymentDetailHeader.name, () => {
       dseq: "1786440078202",
       question: ASK_ABOUT_DEPLOYMENT_QUESTION,
       label: "Ask Sidekick",
-      variant: "ghost"
+      variant: "outline",
+      size: "md"
     });
   });
 
@@ -66,6 +67,7 @@ describe(DeploymentDetailHeader.name, () => {
       question: 'This deployment shows "Closed by Console" (No provider bid on it). What went wrong, and how do I fix it?',
       label: "Diagnose with Sidekick",
       variant: "default",
+      size: "md",
       sendsQuestion: true
     });
   });
