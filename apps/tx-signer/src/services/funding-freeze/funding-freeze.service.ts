@@ -41,7 +41,7 @@ export class FundingFreezeService {
     if (!freeze) return;
 
     this.logger.warn({ event: "FUNDING_FROZEN_REQUEST_REFUSED", reason: freeze.reason, frozenBy: freeze.frozenBy, frozenAt: freeze.frozenAt });
-    throw createError(503, "Funding is frozen, so no grant, transfer or deposit from a funding wallet is signed");
+    throw createError(503, "Funding is frozen, so no grant, transfer or deposit from a funding wallet is signed", { data: { fundingRefusal: "frozen" } });
   }
 
   async #readOrRecall(): Promise<FundingFreeze | undefined> {

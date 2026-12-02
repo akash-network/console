@@ -70,7 +70,7 @@ describe(FundingFreezeService.name, () => {
 
       const refusal = await service.assertFundingIsNotFrozen().catch(error => error);
 
-      expect(refusal).toMatchObject({ status: 503, message: FROZEN_MESSAGE });
+      expect(refusal).toMatchObject({ status: 503, message: FROZEN_MESSAGE, data: { fundingRefusal: "frozen" } });
       expect(logger.warn).toHaveBeenCalledExactlyOnceWith({
         event: "FUNDING_FROZEN_REQUEST_REFUSED",
         reason: "funding key suspected leaked",
@@ -127,6 +127,7 @@ describe(FundingFreezeService.name, () => {
       const refusal = await service.assertFundingIsNotFrozen().catch(error => error);
 
       expect(refusal).toMatchObject({ status: 503, message: UNREADABLE_MESSAGE, cause: failure });
+      expect(refusal.data).toBeUndefined();
       expect(logger.error).toHaveBeenCalledExactlyOnceWith({ event: "FUNDING_FREEZE_UNREADABLE", isLastReadTrusted: false, error: failure });
     });
 

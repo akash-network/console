@@ -421,7 +421,10 @@ describe(TxController.name, () => {
       const refused = await app.request("/v1/tx/funding", request);
 
       expect(refused.status).toBe(503);
-      expect(await refused.json()).toMatchObject({ message: "Funding is frozen, so no grant, transfer or deposit from a funding wallet is signed" });
+      expect(await refused.json()).toMatchObject({
+        message: "Funding is frozen, so no grant, transfer or deposit from a funding wallet is signed",
+        data: { fundingRefusal: "frozen" }
+      });
       expect(getBroadcastedTxs()).toEqual([]);
 
       await liftFreeze();
@@ -489,7 +492,10 @@ describe(TxController.name, () => {
       const res = await requestDeploymentDeposit();
 
       expect(res.status).toBe(429);
-      expect(await res.json()).toMatchObject({ message: "This deposit would take more out of the funding wallets than may leave them in 24 hours" });
+      expect(await res.json()).toMatchObject({
+        message: "This deposit would take more out of the funding wallets than may leave them in 24 hours",
+        data: { fundingRefusal: "limit_reached" }
+      });
       expect(getBroadcastedTxs()).toEqual([]);
       await expect(readOutflows()).resolves.toEqual([{ denom: "uact", amount: 5_000_000n, status: "released", txHash: null }]);
     });
