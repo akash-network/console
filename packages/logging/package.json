@@ -40,7 +40,7 @@
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.9.0",
-    "hono": "4.6.12",
+    "hono": "4.13.22",
     "pino-pretty": "^11.3.0",
     "sql-formatter": "^15.0.0"
   },
