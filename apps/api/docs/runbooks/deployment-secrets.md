@@ -32,22 +32,20 @@ Rotating the KMS version does not change any data key. Someone who captured a us
 
 Run this on the schedule the team agrees on, and whenever a KMS version is suspected compromised. Every step is safe to repeat.
 
-Before starting, check which consoles wrap under the key and which share the database, because the two do not line up:
+Before starting, check which consoles wrap under the key and which database each one writes to:
 
 | Console         | Configuration     | Key it wraps under, by GCP project | Users database                |
 | --------------- | ----------------- | ---------------------------------- | ----------------------------- |
 | Staging mainnet | `staging-mainnet` | `console-staging-506109`           | `console-users-staging`       |
 | Staging sandbox | `staging-sandbox` | `console-staging-506109`           | `console-users-staging`       |
-| Beta            | `prod-sandbox`    | `console-staging-506109`           | the production users database |
 | Production      | `prod-mainnet`    | `console-441017`                   | the production users database |
 
-The key column was read from the key service's audit trail on 2026-10-27, by matching each pod's start-up `SDL_SECRETS_KEY_PUBLISHED` line to the `GetPublicKey` entry logged in the same 100 ms. The database column comes from migrations: the mainnet and sandbox consoles of an environment apply them to one database, so whichever deploys second finds nothing to apply. A `wrapped_by_kid` names the key and its version but not the project, so a row reads `sdl-secrets.v1` whichever project wrapped it.
+The key column was read from the key service's audit trail on 2026-10-27, by matching each pod's start-up `SDL_SECRETS_KEY_PUBLISHED` line to the `GetPublicKey` entry logged in the same 100 ms. The database column comes from migrations: the mainnet and sandbox consoles of staging apply them to one database, so whichever deploys second finds nothing to apply. Production runs mainnet only, since its sandbox API was decommissioned in CON-1441. A `wrapped_by_kid` names the key and its version but not the project, so a row reads `sdl-secrets.v1` whichever project wrapped it.
 
-Three rules follow:
+Two rules follow:
 
-- Raise the version in every configuration that writes to the database being rotated, which is both chains of the environment. A console left on the old version keeps creating data keys under it behind the re-wrap.
-- Disable a version only when every database whose consoles wrap under that key reads zero under it, and no configuration names it any more. On the staging key, beta still wraps under version 1, so version 1 stays enabled although `console-users-staging` reads zero.
-- Do not run this section against production until CON-1441 is settled. The production database holds data keys from both projects under the same `wrapped_by_kid`, so a re-wrap from a production pod fails on every row beta wrapped, and its census cannot tell the two apart.
+- Raise the version in every configuration that writes to the database being rotated, which on staging is both chains. A console left on the old version keeps creating data keys under it behind the re-wrap.
+- Disable a version only when every database whose consoles wrap under that key reads zero under it, and no configuration names it any more.
 
 1. Create the new key version in Cloud KMS and confirm it is enabled:
 
@@ -114,7 +112,7 @@ Steps 1 to 5 were rehearsed on staging on 2026-10-27 (CON-967), moving `console-
 | Re-run               | Census of 3,228 under version 2 and none under version 1. Nothing moved and nothing was decrypted.                                                                                                  |
 | Secrets afterwards   | Deployments sealed under a user's key and under two teams' keys all opened under version 2.                                                                                                         |
 
-Steps 6 and 7 have not been rehearsed, because beta still wraps under version 1 of the same key.
+Steps 6 and 7 have not been rehearsed yet. Version 1 of the staging key stayed enabled until the production sandbox API, which also wrapped under it, was decommissioned in CON-1441.
 
 ## 3. Emergency rotation and the per-user re-key
 
@@ -128,14 +126,14 @@ Which situation calls for which:
 
 The re-key gives one user a new data key and re-seals every stored secret of theirs under it. It is deliberately per user: it touches that user's deployments, which no fleet-wide operation should.
 
-Before the first real use, walk the whole procedure on beta or staging against a throwaway account. Nothing in the console UI writes a secret yet, so `apps/api/scripts/rehearseDeploymentSecrets.ts` records deployments carrying sealed secrets for that account, stored the way a create stores them but marked closed, so no sweep funds, reconciles or deletes them. A deployment created through `POST /v1/deployments` whose SDL carries env values stores secrets as well, so a real deploy from the account works too. Run the script locally with the environment's configuration, for example through `doppler run`:
+Before the first real use, walk the whole procedure on staging against a throwaway account. Nothing in the console UI writes a secret yet, so `apps/api/scripts/rehearseDeploymentSecrets.ts` records deployments carrying sealed secrets for that account, stored the way a create stores them but marked closed, so no sweep funds, reconciles or deletes them. A deployment created through `POST /v1/deployments` whose SDL carries env values stores secrets as well, so a real deploy from the account works too. Run the script locally with the environment's configuration, for example through `doppler run`:
 
 ```sh
 DEPLOYMENT_ENV=staging NETWORK=sandbox doppler run -p console-api -c staging-sandbox -- npm run rehearse:secrets -- seed --email <account email> --count 3 --confirm-database console-users-staging
 DEPLOYMENT_ENV=staging NETWORK=sandbox doppler run -p console-api -c staging-sandbox -- npm run rehearse:secrets -- inspect --email <account email>
 ```
 
-Set both to what the chosen configuration stands for: `staging-sandbox` is `staging` on `sandbox`, and beta's `prod-sandbox` is `production` on `sandbox`. They are what `@akashnetwork/env-loader` reads to load `env/.env.<DEPLOYMENT_ENV>` and `env/.env.<NETWORK>`, which hold the settings Doppler does not carry, so leaving them out fails the deployment config on a missing value such as `DEPLOY_WEB_BASE_URL`. Doppler's values still win over the files, and these two select files only: the write is gated on `--confirm-database` alone.
+Set both to what the chosen configuration stands for: `staging-sandbox` is `staging` on `sandbox`, and `staging-mainnet` is `staging` on `mainnet`. They are what `@akashnetwork/env-loader` reads to load `env/.env.<DEPLOYMENT_ENV>` and `env/.env.<NETWORK>`, which hold the settings Doppler does not carry, so leaving them out fails the deployment config on a missing value such as `DEPLOY_WEB_BASE_URL`. Doppler's values still win over the files, and these two select files only: the write is gated on `--confirm-database` alone.
 
 When the database answers only through a local proxy, rewrite the host the way the other operator commands do; the database name survives the rewrite, which is what the confirmation compares:
 
