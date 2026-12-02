@@ -50,7 +50,7 @@
     "@akashnetwork/dev-config": "*",
     "@akashnetwork/docker": "*",
     "@akashnetwork/releaser": "*",
-    "@faker-js/faker": "^8.4.1",
+    "@faker-js/faker": "^10.6.0",
     "@swc/core": "^1.15.10",
     "@types/lodash": "^4.17.0",
     "@types/node": "^22.13.11",

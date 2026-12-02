@@ -243,7 +243,7 @@ describe(UserService.name, () => {
 
       const input: RegisterUserInput = {
         userId: existingUser.userId!,
-        wantedUsername: faker.internet.userName(),
+        wantedUsername: faker.internet.username(),
         subscribedToNewsletter: true,
         ip: faker.internet.ipv4(),
         userAgent: faker.string.alphanumeric(32),

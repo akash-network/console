@@ -39,7 +39,7 @@
     "@akashnetwork/dev-config": "*",
     "@akashnetwork/releaser": "*",
     "@dotenvx/dotenvx": "1.14.0",
-    "@faker-js/faker": "^8.4.1",
+    "@faker-js/faker": "^10.6.0",
     "@swc/core": "^1.11.10",
     "@types/node": "^22.13.11",
     "@vitest/coverage-v8": "^4.1.5",
