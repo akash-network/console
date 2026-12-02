@@ -96,7 +96,7 @@ If the query returns nothing, the production database holds nothing under stagin
 
    A version with rows still under it must stay enabled. Disabling it makes every unwrap of those rows fail with `WRAPPING_VERSION_UNUSABLE`, which surfaces to the user as a 503 on deploy and as `USER_DATA_KEY_WRAPPED_UNDER_UNKNOWN_KID` in the logs. Nothing looks wrong until someone deploys.
 
-6. Once the census reads zero for the old version, disable it. Leave it disabled for at least a week, so anything the census missed surfaces as a 503 that a re-enable fixes:
+6. Once the census reads zero for the old version, and for staging version 1 the production check above the steps also comes back clean, disable it. Leave it disabled for at least a week, so anything the census missed surfaces as a 503 that a re-enable fixes:
 
    ```sh
    gcloud kms keys versions disable <old version> --location "$GCP_KMS_LOCATION" --keyring "$GCP_KMS_KEY_RING" --key "$GCP_KMS_KEY"
