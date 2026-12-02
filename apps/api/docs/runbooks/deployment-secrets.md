@@ -45,9 +45,9 @@ The key column was read from the key service's audit trail on 2026-10-27, by mat
 Two rules follow:
 
 - Raise the version in every configuration that writes to the database being rotated, which on staging is both chains. A console left on the old version keeps creating data keys under it behind the re-wrap.
-- Disable a version only when every database whose consoles wrap under that key reads zero under it, and no configuration names it any more. Count a console that once wrapped under the version, even if it no longer runs.
+- Disable a version only when every database whose consoles wrap under that key reads zero under it, and no configuration names it any more.
 
-Version 1 of the staging key once reached the production database: the production sandbox API wrote there under it until it scaled to zero on 2026-11-04 at 21:10 UTC. Because the census groups by `wrapped_by_kid`, it cannot see those rows. On 2026-10-27 at 23:12 UTC, every one of the 6,367 production rows was trial-decrypted with the staging key from a production sandbox pod, and none opened. Before disabling staging version 1, list the production rows created between those two times:
+Version 1 of the staging key once reached the production database: the production sandbox API wrote there under it until it scaled to zero on 2026-11-04 at 21:10 UTC. Production's own rows also read `sdl-secrets.v1`, so the census cannot tell the two apart, and the production database is left out of the zero count for staging version 1. The check below covers it instead. On 2026-10-27 at 23:12 UTC, every one of the 6,367 production rows was trial-decrypted with the staging key from a production sandbox pod, and none opened. Before disabling staging version 1, list the production rows created between those two times:
 
 ```sql
 SELECT id, created_at FROM data_keys WHERE created_at >= '2026-10-27 23:12' AND created_at < '2026-11-04 21:15' ORDER BY created_at;
