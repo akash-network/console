@@ -24,10 +24,10 @@ describe("AskAssistantButton", () => {
     expect(open).toHaveBeenCalledWith({ context: { dseq: "42" }, question: "Why isn't my deployment getting any bids?", sendsQuestion: true });
   });
 
-  it("renders as a small button by default", () => {
+  it("renders as a small outlined button by default", () => {
     setup({ isEnabled: true });
 
-    expect(screen.getByRole("button", { name: "Why no bids?" })).toHaveClass("h-8");
+    expect(screen.getByRole("button", { name: "Why no bids?" })).toHaveClass("h-8", "border");
   });
 
   it("renders at the size it is given", () => {

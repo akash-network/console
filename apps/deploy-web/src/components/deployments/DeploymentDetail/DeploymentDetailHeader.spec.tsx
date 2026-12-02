@@ -397,6 +397,13 @@ describe(DeploymentDetailHeader.name, () => {
     expect(DeploymentVisitControl).toHaveBeenCalledWith(expect.objectContaining({ leases, providers }), {});
   });
 
+  it("passes no leases to the visit control while leases are unknown", () => {
+    const DeploymentVisitControl = vi.fn(() => <div>visit</div>);
+    setup({ leases: null, dependencies: { DeploymentVisitControl } });
+
+    expect(DeploymentVisitControl).toHaveBeenCalledWith(expect.objectContaining({ leases: [] }), {});
+  });
+
   it("shows the trial badge when the wallet is trialing", () => {
     setup({ isTrialing: true });
 
