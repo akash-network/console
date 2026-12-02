@@ -45,7 +45,15 @@ The key column was read from the key service's audit trail on 2026-10-27, by mat
 Two rules follow:
 
 - Raise the version in every configuration that writes to the database being rotated, which on staging is both chains. A console left on the old version keeps creating data keys under it behind the re-wrap.
-- Disable a version only when every database whose consoles wrap under that key reads zero under it, and no configuration names it any more.
+- Disable a version only when every database whose consoles wrap under that key reads zero under it, and no configuration names it any more. Count a console that once wrapped under the version, even if it no longer runs.
+
+Version 1 of the staging key once reached the production database: the production sandbox API wrote there under it until it scaled to zero on 2026-11-04 at 21:10 UTC. Because the census groups by `wrapped_by_kid`, it cannot see those rows. On 2026-10-27 at 23:12 UTC, every one of the 6,367 production rows was trial-decrypted with the staging key from a production sandbox pod, and none opened. Before disabling staging version 1, list the production rows created between those two times:
+
+```sql
+SELECT id, created_at FROM data_keys WHERE created_at >= '2026-10-27 23:12' AND created_at < '2026-11-04 21:15' ORDER BY created_at;
+```
+
+If the query returns nothing, the production database holds nothing under staging version 1. If it returns rows, each one must open under the production key before staging version 1 is disabled.
 
 1. Create the new key version in Cloud KMS and confirm it is enabled:
 
@@ -112,7 +120,7 @@ Steps 1 to 5 were rehearsed on staging on 2026-10-27 (CON-967), moving `console-
 | Re-run               | Census of 3,228 under version 2 and none under version 1. Nothing moved and nothing was decrypted.                                                                                                  |
 | Secrets afterwards   | Deployments sealed under a user's key and under two teams' keys all opened under version 2.                                                                                                         |
 
-Steps 6 and 7 have not been rehearsed yet. Version 1 of the staging key stayed enabled until the production sandbox API, which also wrapped under it, was decommissioned in CON-1441.
+Steps 6 and 7 have not been rehearsed yet. Version 1 of the staging key had to stay enabled while the production sandbox API, which also wrapped under it, was running. That API was decommissioned in CON-1441, and version 1 is still enabled.
 
 ## 3. Emergency rotation and the per-user re-key
 
