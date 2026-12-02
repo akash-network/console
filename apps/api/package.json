@@ -68,7 +68,7 @@
     "@cosmjs/stargate": "~0.38.0",
     "@cosmjs/tendermint-rpc": "~0.38.0",
     "@google-cloud/kms": "^6.0.0",
-    "@hono/node-server": "1.13.7",
+    "@hono/node-server": "1.19.19",
     "@hono/otel": "~0.4.0",
     "@hono/swagger-ui": "0.4.1",
     "@hono/zod-openapi": "0.18.4",
