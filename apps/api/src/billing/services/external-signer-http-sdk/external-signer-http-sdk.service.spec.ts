@@ -7,6 +7,7 @@ import { mock } from "vitest-mock-extended";
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { CreateLogger } from "@src/core";
 import { ExternalSignerHttpSdkService } from "./external-signer-http-sdk.service";
+import { FundingRefusedError } from "./funding-refused.error";
 import { TxNotIncludedError, TxOutcomeUnknownError } from "./tx-outcome.error";
 
 const BASE_URL = "http://tx-signer.test";
@@ -123,6 +124,50 @@ describe(ExternalSignerHttpSdkService.name, () => {
     nock(BASE_URL).post("/v1/tx/derived").reply(504, "upstream request timeout");
 
     await expect(service.signAndBroadcastWithDerivedWallet(WALLET, messages())).rejects.toBeInstanceOf(TxOutcomeUnknownError);
+  });
+
+  it.each([
+    { refusal: "frozen", status: 503, route: "/v1/tx/funding" },
+    { refusal: "limit_reached", status: 429, route: "/v1/tx/derived" }
+  ] as const)(
+    "raises refused funding when the signer names its refusal as $refusal, with a message that says nothing of why",
+    async ({ refusal, status, route }) => {
+      const { service, logger } = setup();
+      nock(BASE_URL)
+        .post(route)
+        .reply(status, { message: "Funding is frozen, so nothing is signed", data: { fundingRefusal: refusal } });
+
+      const error = await (
+        route === "/v1/tx/funding" ? service.signAndBroadcastWithFundingWallet(messages()) : service.signAndBroadcastWithDerivedWallet(WALLET, messages())
+      ).catch((error: unknown) => error);
+
+      expect(error).toBeInstanceOf(FundingRefusedError);
+      expect(error).toMatchObject({
+        status: 503,
+        statusCode: 503,
+        expose: true,
+        fundingRefusal: refusal,
+        message: "This can't be completed right now, and your balance was not changed. Please try again later."
+      });
+      expect(logger.error).toHaveBeenCalledWith({
+        event: "TX_SIGNER_REQUEST_FAILED",
+        status,
+        message: "Funding is frozen, so nothing is signed",
+        fundingRefusal: refusal
+      });
+    }
+  );
+
+  it("reads a refusal name it does not know as an ordinary failure", async () => {
+    const { service } = setup();
+    nock(BASE_URL)
+      .post("/v1/tx/derived")
+      .reply(503, { message: "Something new", data: { fundingRefusal: "something_new" } });
+
+    const error = await service.signAndBroadcastWithDerivedWallet(WALLET, messages()).catch((error: unknown) => error);
+
+    expect(error).not.toBeInstanceOf(FundingRefusedError);
+    expect((error as Error).message).toBe("Something new");
   });
 
   it("leaves the signer's own unreachable-chain-node failure decided, so funding claims are not held over an RPC blip", async () => {

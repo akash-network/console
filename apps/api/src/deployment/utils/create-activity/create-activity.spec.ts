@@ -1,6 +1,7 @@
 import createError from "http-errors";
 import { describe, expect, it } from "vitest";
 
+import { FundingRefusedError } from "@src/billing/services/external-signer-http-sdk/funding-refused.error";
 import { TxNotIncludedError, TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import { createdActivityOf, creatingActivityOf, failedCreateActivityOf, isCreateRefusal, notCreatedActivityOf } from "./create-activity";
 
@@ -93,6 +94,15 @@ describe("create activity", () => {
       });
     });
 
+    it("records refused funding as failed with the message meant for the user", () => {
+      expect(failedCreateActivityOf(ACCEPTED, new FundingRefusedError("limit_reached"))).toMatchObject({
+        status: "failed",
+        meta: {
+          error: { code: "create_failed", message: "This can't be completed right now, and your balance was not changed. Please try again later." }
+        }
+      });
+    });
+
     it("falls back to its own code for an exposed error that names none", () => {
       expect(failedCreateActivityOf(ACCEPTED, createError(400, "Deployment with provided dseq and owner already exists")).meta.error).toEqual({
         code: "create_failed",
@@ -109,6 +119,7 @@ describe("create activity", () => {
       { kind: "a client error not meant for the caller", error: createError(400, "Invalid nonce", { expose: false }), isRefusal: false },
       { kind: "a create proven never included", error: new TxNotIncludedError("ABCDEF"), isRefusal: false },
       { kind: "an undecided outcome", error: new TxOutcomeUnknownError("ABCDEF"), isRefusal: false },
+      { kind: "funding the signer refused", error: new FundingRefusedError("frozen"), isRefusal: true },
       { kind: "an error that is not an HTTP error", error: new Error("socket hang up"), isRefusal: false }
     ])("answers $isRefusal for $kind", ({ error, isRefusal }) => {
       expect(isCreateRefusal(error)).toBe(isRefusal);

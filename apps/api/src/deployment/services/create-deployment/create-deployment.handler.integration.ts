@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
 import { AbilityService } from "@src/auth/services/ability/ability.service";
+import { FundingRefusedError } from "@src/billing/services/external-signer-http-sdk/funding-refused.error";
 import { TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";
@@ -184,6 +185,22 @@ describe(CreateDeploymentHandler.name, () => {
       expect(await findActivity(activityId)).toMatchObject({
         status: "failed",
         meta: { error: { code: "create_failed", message: "Not enough balance to cover the deployment deposit." } }
+      });
+    });
+
+    it("records a create the signer refused funding for as failed after one attempt, with a message that says nothing of why", async () => {
+      const { wallet, queueCreate, broadcast, findActivity } = await setup();
+      broadcast.mockRejectedValue(new FundingRefusedError("frozen"));
+
+      const { accepted, activityId } = await queueCreate({ retryLimit: 3, retryDelay: 3600 });
+
+      await expectJobCompleted(CreateDeployment[JOB_NAME], { singletonKey: createDeploymentKeyFor(accepted) });
+      expect(sendsFor(broadcast, wallet.id)).toHaveLength(1);
+      expect(await findActivity(activityId)).toMatchObject({
+        status: "failed",
+        meta: {
+          error: { code: "create_failed", message: "This can't be completed right now, and your balance was not changed. Please try again later." }
+        }
       });
     });
 

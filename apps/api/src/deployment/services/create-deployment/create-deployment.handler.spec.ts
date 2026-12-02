@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { ActivityService } from "@src/activity/services/activity/activity.service";
+import { FundingRefusedError } from "@src/billing/services/external-signer-http-sdk/funding-refused.error";
 import { TxNotIncludedError, TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import type { CreateLogger, TxService } from "@src/core";
 import type { AutoLeaseService } from "@src/deployment/services/auto-lease/auto-lease.service";
@@ -221,6 +222,26 @@ describe(CreateDeploymentHandler.name, () => {
   it("retries a refusal met on a retry, which a lagging read of a create an earlier attempt landed can cause", async () => {
     const { handler, deploymentWriterService, activityService } = setup();
     const refusal = createError(402, "Not enough balance to cover the deployment deposit.");
+    deploymentWriterService.createOnChain.mockRejectedValue(refusal);
+
+    await expect(handler.handle(PAYLOAD, RETRY)).rejects.toBe(refusal);
+
+    expect(activityService.settle).not.toHaveBeenCalled();
+  });
+
+  it("records a first attempt the signer refused funding on as failed right away, instead of retrying it", async () => {
+    const { handler, deploymentWriterService, activityService } = setup();
+    const refusal = new FundingRefusedError("frozen");
+    deploymentWriterService.createOnChain.mockRejectedValue(refusal);
+
+    await handler.handle(PAYLOAD, FIRST_ATTEMPT);
+
+    expect(activityService.settle).toHaveBeenCalledExactlyOnceWith("activity-1", failedCreateActivityOf(KEY, refusal));
+  });
+
+  it("retries refused funding met on a retry, since an earlier attempt may have landed", async () => {
+    const { handler, deploymentWriterService, activityService } = setup();
+    const refusal = new FundingRefusedError("frozen");
     deploymentWriterService.createOnChain.mockRejectedValue(refusal);
 
     await expect(handler.handle(PAYLOAD, RETRY)).rejects.toBe(refusal);
