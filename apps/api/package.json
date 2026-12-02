@@ -94,7 +94,7 @@
     "fast-crc32c": "^2.0.0",
     "google-auth-library": "^11.0.2",
     "google-gax": "^6.0.2",
-    "hono": "4.6.12",
+    "hono": "4.13.22",
     "http-assert": "^1.5.0",
     "http-errors": "^2.0.0",
     "jose": "^4.15.9",

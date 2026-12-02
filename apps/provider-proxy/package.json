@@ -29,7 +29,7 @@
     "@hono/node-server": "^1.19.0",
     "@hono/otel": "~0.4.0",
     "@hono/zod-openapi": "^0.18.4",
-    "hono": "4.6.12",
+    "hono": "4.13.22",
     "lru-cache": "^11.0.2",
     "ws": "^7.5.9",
     "zod": "3.*"
