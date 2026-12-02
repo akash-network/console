@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { Test } from "@nestjs/testing";
 import { hoursToMilliseconds } from "date-fns";
 import { describe, expect, it, vi } from "vitest";
@@ -11,6 +10,7 @@ import { notificationChannelOutputSchema } from "../notification-channel/notific
 import { JobsController } from "./jobs.controller";
 
 import { MockProvider } from "@test/mocks/provider.mock";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe(JobsController.name, () => {
   describe("createNotification", () => {
