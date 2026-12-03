@@ -147,7 +147,7 @@ describe(UserTemplatesService.name, () => {
   describe("getTemplates", () => {
     it("returns templates by userId when userId is provided", async () => {
       const { service, userTemplateRepository, ability } = setup();
-      const username = faker.internet.userName();
+      const username = faker.internet.username();
       const userId = faker.string.uuid();
       const templates = [createTemplateOutput(), createTemplateOutput()];
 
@@ -164,7 +164,7 @@ describe(UserTemplatesService.name, () => {
     it("returns nothing to a signed-in caller whose rules reach no template", async () => {
       const { service, userTemplateRepository } = setup({ canReadTemplates: false });
 
-      const result = await service.getTemplates(faker.internet.userName(), faker.string.uuid());
+      const result = await service.getTemplates(faker.internet.username(), faker.string.uuid());
 
       expect(result).toEqual([]);
       expect(userTemplateRepository.findAllByUserId).not.toHaveBeenCalled();
@@ -173,7 +173,7 @@ describe(UserTemplatesService.name, () => {
 
     it("returns templates by username when userId is not provided", async () => {
       const { service, userTemplateRepository } = setup();
-      const username = faker.internet.userName();
+      const username = faker.internet.username();
       const templates = [createTemplateOutput(), createTemplateOutput()];
 
       userTemplateRepository.findAllByUsername.mockResolvedValue(templates);
@@ -1257,7 +1257,7 @@ describe(UserTemplatesService.name, () => {
       ram: faker.number.int({ min: 512, max: 8192 }),
       storage: faker.number.int({ min: 1, max: 100 }),
       sdl: faker.lorem.paragraph(),
-      username: faker.internet.userName(),
+      username: faker.internet.username(),
       isPublic: faker.datatype.boolean(),
       ...overrides
     };

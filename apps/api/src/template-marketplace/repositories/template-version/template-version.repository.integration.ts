@@ -205,7 +205,7 @@ describe(TemplateVersionRepository.name, () => {
     it("names the creator by username", async () => {
       const { repository } = setup();
       const template = await seedTemplate();
-      const creator = await seedUser({ username: faker.internet.userName() });
+      const creator = await seedUser({ username: faker.internet.username() });
 
       const appended = await repository.appendVersion({ templateId: template.id, sdl: "a", createdById: creator.id });
 

@@ -215,7 +215,7 @@ describe(OrganizationActivityRepository.name, () => {
 
     it("takes the member's id and name out of the access changes made to them in every team, and out of no one else's", async () => {
       const { repository, organization, owner, member, redactInOtherOrganization, payloadsOf } = await setup();
-      const named = { userId: member.id, username: faker.internet.userName() };
+      const named = { userId: member.id, username: faker.internet.username() };
       const { organization: otherTeam } = await seedOrganizationWithOwner();
       const granted = await seedOrganizationActivity({ organizationId: organization.id, type: "member_granted", payload: { ...named, role: "admin" } });
       const revoked = await seedOrganizationActivity({ organizationId: otherTeam.id, type: "member_revoked", payload: named });
@@ -271,7 +271,7 @@ describe(OrganizationActivityRepository.name, () => {
   async function setup() {
     const repository = container.resolve(OrganizationActivityRepository);
     const { user: owner, organization } = await seedOrganizationWithOwner();
-    const member = await seedUser({ username: faker.internet.userName(), email: faker.internet.email() });
+    const member = await seedUser({ username: faker.internet.username(), email: faker.internet.email() });
     const executionContextService = container.resolve(ExecutionContextService);
     const abilityService = container.resolve(AbilityService);
 

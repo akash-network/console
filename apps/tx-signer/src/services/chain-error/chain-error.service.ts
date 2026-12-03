@@ -1,8 +1,9 @@
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { singleton } from "tsyringe";
 
 @singleton()
 export class ChainErrorService {
-  private readonly CHAIN_ERROR_STATUS_CODES: Record<string, number> = {
+  private readonly CHAIN_ERROR_STATUS_CODES: Record<string, ContentfulStatusCode> = {
     "insufficient funds": 400,
     "deposit too low": 400,
     "deployment closed": 400,
@@ -24,7 +25,7 @@ export class ChainErrorService {
     "bad status on response: 504": 503
   };
 
-  getChainErrorStatus(message: string): number | undefined {
+  getChainErrorStatus(message: string): ContentfulStatusCode | undefined {
     const lowerMessage = message.toLowerCase();
 
     for (const [pattern, status] of Object.entries(this.CHAIN_ERROR_STATUS_CODES)) {

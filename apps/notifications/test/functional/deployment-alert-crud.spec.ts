@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -20,6 +19,7 @@ import { NotificationChannel } from "@src/modules/notifications/model-schemas";
 
 import { mockAkashAddress } from "@test/seeders/akash-address.seeder";
 import { generateNotificationChannel } from "@test/seeders/notification-channel.seeder";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe("Deployment Alerts CRUD", () => {
   it("should perform all CRUD operations against raw alerts", async () => {

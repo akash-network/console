@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import type { INestApplication } from "@nestjs/common";
 import { Module } from "@nestjs/common";
@@ -20,6 +19,7 @@ import { AlertRepository } from "@src/modules/alert/repositories/alert/alert.rep
 import { NotificationChannel } from "@src/modules/notifications/model-schemas";
 
 import { generateNotificationChannel } from "@test/seeders/notification-channel.seeder";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 type AlertOutputMeta = Pick<AlertOutput, "id" | "userId">;
 

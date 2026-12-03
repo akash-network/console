@@ -5,6 +5,9 @@ import { getLogoFromPath } from "@src/utils/templateReposLogos";
 import { isUrlAbsolute } from "@src/utils/urls";
 import type { Category, Template, TemplateConfig, TemplateSource } from "../../types/template";
 
+/** Ends a comment wherever an HTML parser would: `<!-->`, `<!--->`, `-->`, `--!>`, or the end of the input. */
+const HTML_COMMENT = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))/g;
+
 export class TemplateProcessorService {
   mergeTemplateCategories(...categories: Category[][]): MergedCategory[] {
     const mergedCategories: MergedCategory[] = [];
@@ -77,7 +80,15 @@ export class TemplateProcessorService {
   }
 
   removeComments(markdown: string): string {
-    return markdown.replace(/<!--.+-->/g, "");
+    let withoutComments = markdown;
+    let previous: string;
+
+    do {
+      previous = withoutComments;
+      withoutComments = previous.replace(HTML_COMMENT, "");
+    } while (withoutComments !== previous);
+
+    return withoutComments;
   }
 
   processTemplate(
@@ -89,6 +100,7 @@ export class TemplateProcessorService {
   ): Template | null {
     if (!readme || !deploy) return null;
 
+    const readmeWithoutComments = this.removeComments(readme);
     const id = `${templateSource.repoOwner}-${templateSource.repoName}-${templateSource.path.replace(/[\\/]+/g, "-")}`;
     const defaultConfig: TemplateConfig = { ssh: false, logoUrl: "" };
     const template = {
@@ -98,7 +110,7 @@ export class TemplateProcessorService {
       logoUrl: templateSource.logoUrl || "",
       summary: templateSource.summary || "",
       config: (configJsonText ? safeParseJson(configJsonText, defaultConfig) : defaultConfig) as TemplateConfig,
-      readme: this.replaceLinks(readme, templateSource.repoOwner, templateSource.repoName, templateSource.repoVersion, templateSource.path),
+      readme: this.replaceLinks(readmeWithoutComments, templateSource.repoOwner, templateSource.repoName, templateSource.repoVersion, templateSource.path),
       deploy,
       persistentStorageEnabled: !!deploy && (deploy.includes("persistent: true") || deploy.includes("persistent:true")),
       guide: guide || undefined,
@@ -112,7 +124,7 @@ export class TemplateProcessorService {
     }
 
     if (!template.summary) {
-      template.summary = this.getTemplateSummary(readme) || "";
+      template.summary = this.getTemplateSummary(readmeWithoutComments) || "";
     }
 
     return template;
