@@ -59,7 +59,7 @@ export function createOrganizationMemberWithUser({
   role = "member",
   projectAccess = "selected",
   createdAt = faker.date.recent(),
-  username = faker.internet.userName(),
+  username = faker.internet.username(),
   email = faker.internet.email(),
   projectCount = 0
 }: Partial<OrganizationMemberWithUser> = {}): OrganizationMemberWithUser {
@@ -87,7 +87,7 @@ export function createProjectMemberWithUser({
   projectId = faker.string.uuid(),
   userId = faker.string.uuid(),
   role = "member",
-  username = faker.internet.userName(),
+  username = faker.internet.username(),
   email = faker.internet.email(),
   createdAt = faker.date.recent(),
   updatedAt = faker.date.recent()
@@ -103,7 +103,7 @@ export function createOrganizationActivity({
   type = "project_created",
   payload = { projectName: faker.word.noun() },
   createdAt = faker.date.recent(),
-  actor = actorUserId ? { id: actorUserId, username: faker.internet.userName() } : null
+  actor = actorUserId ? { id: actorUserId, username: faker.internet.username() } : null
 }: Partial<OrganizationActivityWithActor> = {}): OrganizationActivityWithActor {
   return { id, organizationId, projectId, actorUserId, type, payload, createdAt, actor };
 }
@@ -168,7 +168,7 @@ export function createOrganizationInvitationWithInviter({
   projectGrants = [],
   createdAt = faker.date.recent(),
   expiresAt = faker.date.soon({ days: 7 }),
-  invitedBy = { id: faker.string.uuid(), username: faker.internet.userName() }
+  invitedBy = { id: faker.string.uuid(), username: faker.internet.username() }
 }: Partial<OrganizationInvitationWithInviter> = {}): OrganizationInvitationWithInviter {
   return { id, organizationId, email, role, projectAccess, projectGrants, createdAt, expiresAt, invitedBy };
 }
