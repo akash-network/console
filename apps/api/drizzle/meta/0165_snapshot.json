@@ -1,6 +1,6 @@
 {
-  "id": "edd57158-5651-4862-808e-2f1c4fcc371e",
-  "prevId": "87f368fe-6961-4e26-be9b-de924ef5d6d7",
+  "id": "9a5b4892-cdf1-4c2e-a32a-2983ac48da1d",
+  "prevId": "adf03e3d-baa2-4abc-a367-97377ca78534",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -37,13 +37,6 @@
           "type": "varchar",
           "primaryKey": false,
           "notNull": false
-        },
-        "seed_version": {
-          "name": "seed_version",
-          "type": "varchar(16)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'v2'"
         },
         "deployment_allowance": {
           "name": "deployment_allowance",

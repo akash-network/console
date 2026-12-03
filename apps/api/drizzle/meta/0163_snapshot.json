@@ -1,6 +1,6 @@
 {
-  "id": "f2c6e0ab-4cec-4b9d-9223-6cb2b8e9f6e2",
-  "prevId": "23e9a396-e3bb-41ff-bfe3-af7498f84325",
+  "id": "05c851f6-bf3f-4656-a404-611bd7b9df2c",
+  "prevId": "cb669fe0-fc99-430c-a794-d5038a9262a0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1709,119 +1709,6 @@
           "tableTo": "funding_wallets",
           "columnsFrom": [
             "to_funding_wallet_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.funding_wallet_refunds": {
-      "name": "funding_wallet_refunds",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v4()"
-        },
-        "move_id": {
-          "name": "move_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tx_hash": {
-          "name": "tx_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "msg_index": {
-          "name": "msg_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "funding_wallet_refund_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "failure": {
-          "name": "failure",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "funding_wallet_refunds_move_message_unique": {
-          "name": "funding_wallet_refunds_move_message_unique",
-          "columns": [
-            {
-              "expression": "move_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tx_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "msg_index",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "funding_wallet_refunds_move_id_funding_wallet_moves_id_fk": {
-          "name": "funding_wallet_refunds_move_id_funding_wallet_moves_id_fk",
-          "tableFrom": "funding_wallet_refunds",
-          "tableTo": "funding_wallet_moves",
-          "columnsFrom": [
-            "move_id"
           ],
           "columnsTo": [
             "id"
@@ -10432,16 +10319,6 @@
         "revoked",
         "crediting",
         "completed",
-        "failed"
-      ]
-    },
-    "public.funding_wallet_refund_status": {
-      "name": "funding_wallet_refund_status",
-      "schema": "public",
-      "values": [
-        "pending",
-        "crediting",
-        "credited",
         "failed"
       ]
     },

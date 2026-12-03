@@ -159,12 +159,21 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
           )}
         </div>
         <d.DeploymentCreatedBy dseq={deployment.dseq} />
-        <d.DeploymentVisitControl leases={leases ?? []} providers={providers} />
-        {status.tone === "warning" ? (
-          <d.AskAssistantButton dseq={deployment.dseq} question={diagnoseQuestionOf(status)} label="Diagnose with Sidekick" variant="default" sendsQuestion />
-        ) : (
-          <d.AskAssistantButton dseq={deployment.dseq} question={ASK_ABOUT_DEPLOYMENT_QUESTION} label="Ask Sidekick" variant="ghost" />
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <d.DeploymentVisitControl leases={leases ?? []} providers={providers} />
+          {status.tone === "warning" ? (
+            <d.AskAssistantButton
+              dseq={deployment.dseq}
+              question={diagnoseQuestionOf(status)}
+              label="Diagnose with Sidekick"
+              variant="default"
+              size="md"
+              sendsQuestion
+            />
+          ) : (
+            <d.AskAssistantButton dseq={deployment.dseq} question={ASK_ABOUT_DEPLOYMENT_QUESTION} label="Ask Sidekick" variant="outline" size="md" />
+          )}
+        </div>
       </div>
 
       <Card className="w-full shrink-0 lg:w-auto">

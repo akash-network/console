@@ -13,7 +13,15 @@ export function streamAssistantTurn(c: Context, run: RunAssistantTurn): Response
       await stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
     }, c.req.raw.signal);
   });
-  Object.entries(UNBUFFERED_STREAM_HEADERS).forEach(([name, value]) => response.headers.set(name, value));
+  setUnbufferedStreamHeaders(c, response);
 
   return response;
+}
+
+/** hono copies the headers of a response a middleware already read over the returned one, so the override has to land on both. */
+function setUnbufferedStreamHeaders(c: Context, response: Response) {
+  Object.entries(UNBUFFERED_STREAM_HEADERS).forEach(([name, value]) => {
+    response.headers.set(name, value);
+    c.header(name, value);
+  });
 }

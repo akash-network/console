@@ -1,4 +1,3 @@
-import type { Context } from "hono";
 import { container } from "tsyringe";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
@@ -36,8 +35,8 @@ const providerDashboardRoute = createRoute({
 
 export const providerDashboardRouter = new OpenApiHonoHandler();
 
-providerDashboardRouter.openapi(providerDashboardRoute, async function routeProviderDashboard(c: Context) {
-  const owner = c.req.param("owner");
+providerDashboardRouter.openapi(providerDashboardRoute, async function routeProviderDashboard(c) {
+  const { owner } = c.req.valid("param");
 
   const response = await container.resolve(ProviderDashboardController).getProviderDashboard(owner);
   return c.json(response);

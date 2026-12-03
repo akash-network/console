@@ -1,6 +1,6 @@
 {
-  "id": "87f368fe-6961-4e26-be9b-de924ef5d6d7",
-  "prevId": "f2c6e0ab-4cec-4b9d-9223-6cb2b8e9f6e2",
+  "id": "adf03e3d-baa2-4abc-a367-97377ca78534",
+  "prevId": "05c851f6-bf3f-4656-a404-611bd7b9df2c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2005,182 +2005,6 @@
           ]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.balance_snapshot_grants": {
-      "name": "balance_snapshot_grants",
-      "schema": "",
-      "columns": {
-        "snapshot_id": {
-          "name": "snapshot_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "granter": {
-          "name": "granter",
-          "type": "varchar(128)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "grantee": {
-          "name": "grantee",
-          "type": "varchar(128)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "denom": {
-          "name": "denom",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "balance_snapshot_grants_grantee_idx": {
-          "name": "balance_snapshot_grants_grantee_idx",
-          "columns": [
-            {
-              "expression": "grantee",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "balance_snapshot_grants_snapshot_id_balance_snapshots_id_fk": {
-          "name": "balance_snapshot_grants_snapshot_id_balance_snapshots_id_fk",
-          "tableFrom": "balance_snapshot_grants",
-          "tableTo": "balance_snapshots",
-          "columnsFrom": [
-            "snapshot_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "balance_snapshot_grants_pk": {
-          "name": "balance_snapshot_grants_pk",
-          "columns": [
-            "snapshot_id",
-            "granter",
-            "grantee",
-            "denom"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.balance_snapshots": {
-      "name": "balance_snapshots",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v4()"
-        },
-        "network": {
-          "name": "network",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "taken_on": {
-          "name": "taken_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "balance_snapshot_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "height": {
-          "name": "height",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "grants_count": {
-          "name": "grants_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failure": {
-          "name": "failure",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "balance_snapshots_network_taken_on_unique": {
-          "name": "balance_snapshots_network_taken_on_unique",
-          "columns": [
-            {
-              "expression": "network",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "taken_on",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -10629,15 +10453,6 @@
         "active",
         "draining",
         "retired"
-      ]
-    },
-    "public.balance_snapshot_status": {
-      "name": "balance_snapshot_status",
-      "schema": "public",
-      "values": [
-        "running",
-        "complete",
-        "failed"
       ]
     },
     "public.account_status": {

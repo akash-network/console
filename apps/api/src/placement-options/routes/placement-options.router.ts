@@ -1,6 +1,6 @@
 import type { TypedResponse } from "hono";
 import { HTTPException } from "hono/http-exception";
-import type { StatusCode } from "hono/utils/http-status";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { container } from "tsyringe";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
@@ -40,7 +40,7 @@ placementOptionsRouter.openapi(getPlacementOptionsRoute, async function routeGet
   try {
     upstream = await fetch(url, { signal: c.req.raw.signal });
   } catch (error) {
-    const statusCode = (c.req.raw.signal.aborted ? 499 : 503) as StatusCode;
+    const statusCode = (c.req.raw.signal.aborted ? 499 : 503) as ContentfulStatusCode;
     throw new HTTPException(statusCode, { cause: error, message: "Failed to load placement options." });
   }
 

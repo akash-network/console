@@ -712,6 +712,19 @@ describe("Deployments API", () => {
       expect(result.data.find(error => error.path.join(".") === "dseq")?.message).toContain("Expected bigint, received string");
     });
 
+    it("returns 400 for a dseq past the largest the chain stores", async () => {
+      const { userApiKeySecret } = await mockPersistedUser();
+
+      const response = await app.request("/v1/deployments/18446744073709551616", {
+        method: "GET",
+        headers: new Headers({ "Content-Type": "application/json", "x-api-key": userApiKeySecret })
+      });
+
+      expect(response.status).toBe(400);
+      const result = (await response.json()) as { data: { path: string[]; message: string }[] };
+      expect(result.data.find(error => error.path.join(".") === "dseq")?.message).toContain("less than or equal to 18446744073709551615");
+    });
+
     it("returns the first page of deployments when skip and limit are not provided", async () => {
       const { userApiKeySecret, wallets } = await mockPersistedUser();
       const deployments = setupDeploymentListMock(wallets, 2);
