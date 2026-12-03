@@ -92,7 +92,7 @@ describe("Account status", () => {
       const response = await requestAs(user, "/v1/register-user", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ wantedUsername: faker.internet.userName() })
+        body: JSON.stringify({ wantedUsername: faker.internet.username() })
       });
 
       expect(response.status).toBe(200);

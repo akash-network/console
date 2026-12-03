@@ -1,5 +1,6 @@
 import type { LoggerService } from "@akashnetwork/logging";
 import { Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isHttpError } from "http-errors";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
@@ -316,7 +317,7 @@ describe(RefusalBackoffInterceptor.name, () => {
     const app = new Hono<{ Variables: { user?: { id: string } } }>()
       .onError((error, c) => {
         if (isHttpError(error)) {
-          return c.json({ message: error.message, code: error.errorCode }, { status: error.status, headers: error.headers });
+          return c.json({ message: error.message, code: error.errorCode }, error.status as ContentfulStatusCode, error.headers);
         }
         throw error;
       })

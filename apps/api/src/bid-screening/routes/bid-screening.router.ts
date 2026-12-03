@@ -1,7 +1,7 @@
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import type { TypedResponse } from "hono";
 import { HTTPException } from "hono/http-exception";
-import type { StatusCode } from "hono/utils/http-status";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { container } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
@@ -73,7 +73,7 @@ bidScreeningRouter.openapi(postBidScreeningRoute, async function routePostBidScr
       signal: c.req.raw.signal
     });
   } catch (error) {
-    const statusCode = (c.req.raw.signal.aborted ? 499 : 503) as StatusCode;
+    const statusCode = (c.req.raw.signal.aborted ? 499 : 503) as ContentfulStatusCode;
     throw new HTTPException(statusCode, { cause: error, message: SCREENING_FAILED_MESSAGE });
   }
 

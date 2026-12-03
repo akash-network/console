@@ -303,7 +303,7 @@ describe(MarketplaceTemplateController.name, () => {
       updatedAt: faker.date.recent(),
       currentVersion: { version: 3, status: "live", createdAt: faker.date.recent() },
       latestVersion: { version: 4, status: "held" },
-      lastEditedBy: { username: faker.internet.userName() },
+      lastEditedBy: { username: faker.internet.username() },
       canEdit: true,
       usage: { deploys: faker.number.int({ min: 1, max: 100 }), lastDeployedAt: faker.date.recent() },
       ...overrides
@@ -336,7 +336,7 @@ describe(MarketplaceTemplateController.name, () => {
       reviewedAt: null,
       reviewNote: null,
       createdById: faker.string.uuid(),
-      createdBy: { username: faker.internet.userName() },
+      createdBy: { username: faker.internet.username() },
       createdAt: faker.date.recent(),
       ...overrides
     };
@@ -359,7 +359,7 @@ describe(MarketplaceTemplateController.name, () => {
       createdAt: faker.date.past(),
       updatedAt: faker.date.recent(),
       publishedAt: null,
-      author: { username: faker.internet.userName() },
+      author: { username: faker.internet.username() },
       publisher: null,
       currentVersion: createVersion(),
       canEdit: false,

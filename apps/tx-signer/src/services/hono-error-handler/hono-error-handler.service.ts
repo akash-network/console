@@ -1,5 +1,6 @@
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { BadRequest, isHttpError } from "http-errors";
 import { inject, singleton } from "tsyringe";
 import { ZodError } from "zod";
@@ -45,7 +46,7 @@ export class HonoErrorHandlerService {
           type: this.getErrorType(error),
           data: error.data
         },
-        { status: error.status }
+        { status: error.status as ContentfulStatusCode }
       );
     }
 
