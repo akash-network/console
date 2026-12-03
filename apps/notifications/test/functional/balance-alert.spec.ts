@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import { ConfigService } from "@nestjs/config";
 import type { TestingModule } from "@nestjs/testing";
@@ -19,6 +18,7 @@ import { NotificationChannel } from "@src/modules/notifications/model-schemas";
 import { mockAkashAddress } from "@test/seeders/akash-address.seeder";
 import { generateDeploymentBalanceAlert } from "@test/seeders/deployment-balance-alert.seeder";
 import { generateNotificationChannel } from "@test/seeders/notification-channel.seeder";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 import { generateWalletBalanceAlert } from "@test/seeders/wallet-balance-alert.seeder";
 
 describe("balance alerts", () => {
