@@ -84,6 +84,9 @@
     "@types/react-dom": "^18.3.0",
     "typed-rest-client": {
       "qs": "^6.16.1"
+    },
+    "@akashnetwork/akash-api": {
+      "protobufjs": "^7.6.3"
     }
   },
   "trustedDependencies": [
