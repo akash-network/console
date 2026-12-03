@@ -1329,7 +1329,7 @@ describe(TemplateWriterService.name, () => {
       removedBy: null,
       createdAt: faker.date.past(),
       updatedAt: faker.date.recent(),
-      authorUsername: faker.internet.userName(),
+      authorUsername: faker.internet.username(),
       publisher: null,
       ...overrides
     };

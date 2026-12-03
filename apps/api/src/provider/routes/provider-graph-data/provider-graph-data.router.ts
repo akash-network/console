@@ -1,4 +1,3 @@
-import type { Context } from "hono";
 import { container } from "tsyringe";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
@@ -32,8 +31,8 @@ const providerGraphDataRoute = createRoute({
     }
   }
 });
-providerGraphDataRouter.openapi(providerGraphDataRoute, async function routeProviderGraphData(c: Context) {
-  const dataName = c.req.param("dataName");
+providerGraphDataRouter.openapi(providerGraphDataRoute, async function routeProviderGraphData(c) {
+  const { dataName } = c.req.valid("param");
 
   if (!authorizedDataNames.includes(dataName)) {
     console.log("Rejected graph request: " + dataName);

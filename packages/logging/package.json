@@ -35,12 +35,12 @@
     "@types/node": "^22.8.6",
     "drizzle-orm": "^0.45.2",
     "pino-pretty": "^11.3.0",
-    "vitest": "^4.0.0",
+    "vitest": "^4.1.12",
     "vitest-mock-extended": "^4.0.0"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.9.0",
-    "hono": "4.6.12",
+    "hono": "4.13.22",
     "pino-pretty": "^11.3.0",
     "sql-formatter": "^15.0.0"
   },

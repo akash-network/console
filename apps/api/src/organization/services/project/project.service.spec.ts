@@ -526,7 +526,7 @@ describe(ProjectService.name, () => {
       summaries?: Map<string, ProjectDeploymentSummary>;
     } = {}
   ) {
-    const user = createUser({ username: input.username === undefined ? faker.internet.userName() : input.username });
+    const user = createUser({ username: input.username === undefined ? faker.internet.username() : input.username });
     const context = input.context === undefined ? createOrganizationContext() : input.context;
     const ability = input.abilityOf?.(user) ?? mock<AuthService["ability"]>();
     const project: ProjectWithCreator = { ...createProject({ organizationId: context?.organizationId }), createdBy: { id: user.id, username: user.username } };
