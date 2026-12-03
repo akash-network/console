@@ -8,6 +8,7 @@ import type { MockProxy } from "vitest-mock-extended";
 import { mock } from "vitest-mock-extended";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
+import { FundingRefusedError } from "@src/billing/services/external-signer-http-sdk/funding-refused.error";
 import { TxNotIncludedError, TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import type { TxManagerService } from "../tx-manager/tx-manager.service";
 import { ChainErrorService } from "./chain-error.service";
@@ -36,6 +37,13 @@ describe(ChainErrorService.name, () => {
     it("returns an undecided transaction outcome untouched", async () => {
       const { service } = setup();
       const error = new TxOutcomeUnknownError("ABC123");
+
+      expect(await service.toAppError(error, encodeMessages)).toBe(error);
+    });
+
+    it("returns refused funding untouched, so its message reaches the user as written", async () => {
+      const { service } = setup();
+      const error = new FundingRefusedError("frozen");
 
       expect(await service.toAppError(error, encodeMessages)).toBe(error);
     });

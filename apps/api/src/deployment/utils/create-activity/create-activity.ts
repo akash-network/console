@@ -2,6 +2,7 @@ import { type HttpError, isHttpError } from "http-errors";
 
 import { errorCodeOf } from "@src/activity/lib/activity-error/activity-error";
 import type { ActivityMeta, ActivityStatus, NewActivity } from "@src/activity/model-schemas";
+import { isFundingRefused } from "@src/billing/services/external-signer-http-sdk/funding-refused.error";
 import { isUnknownTxOutcome, TxNotIncludedError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 
 /** `userId` is the member who asked for the create, whose feed reports it whichever wallet it was made with. */
@@ -27,9 +28,9 @@ export function notCreatedActivityOf(key: CreateKey): NewActivity {
   return userCreateActivityOf(key, "failed", { dseq: key.dseq, error: NOT_CREATED_ERROR });
 }
 
-/** Bounded below 500, because an undecided outcome is exposed to the caller too and must never read as a refusal. */
+/** Bounded below 500, because an undecided outcome is exposed to the caller too and must never read as a refusal; refused funding is the one 5xx that proves nothing was sent. */
 export function isCreateRefusal(error: unknown): error is HttpError {
-  return isHttpError(error) && error.expose && error.status < 500;
+  return isHttpError(error) && error.expose && (error.status < 500 || isFundingRefused(error));
 }
 
 /** Only a refusal or a create the signer proved never included is known not to have landed; any other failure, one after the broadcast included, stays pending for the chain to decide. */

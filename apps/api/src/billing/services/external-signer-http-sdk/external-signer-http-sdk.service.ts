@@ -10,6 +10,7 @@ import type { SignAndBroadcastOptions } from "@src/billing/lib/batch-signing-cli
 import { TYPE_REGISTRY } from "@src/billing/providers/type-registry.provider";
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
+import { fundingRefusalOf, FundingRefusedError } from "./funding-refused.error";
 import { TxNotIncludedError, type TxOutcome, TxOutcomeUnknownError } from "./tx-outcome.error";
 
 type SignAndBroadcastRequestMessage = {
@@ -166,7 +167,11 @@ export class ExternalSignerHttpSdkService {
     } catch (error) {
       if (axios.isAxiosError(error)) {
         const message = this.getErrorMessage(error.response?.data, error.message);
-        this.logger.error({ event: "TX_SIGNER_REQUEST_FAILED", status: error.response?.status, message });
+        const fundingRefusal = fundingRefusalOf(error.response?.data);
+        this.logger.error({ event: "TX_SIGNER_REQUEST_FAILED", status: error.response?.status, message, fundingRefusal });
+
+        if (fundingRefusal) throw new FundingRefusedError(fundingRefusal);
+
         throw this.toTxOutcomeError(error) ?? new Error(message, { cause: error });
       }
 
