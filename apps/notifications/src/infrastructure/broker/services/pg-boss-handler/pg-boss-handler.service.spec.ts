@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import type { DiscoveredMethod } from "@golevelup/nestjs-discovery";
 import { DiscoveryService } from "@golevelup/nestjs-discovery";
@@ -16,6 +15,7 @@ import { BrokerService, type QueueRetryOptions } from "@src/infrastructure/broke
 import { PgBossHandlerService } from "./pg-boss-handler.service";
 
 import { MockProvider } from "@test/mocks/provider.mock";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe(PgBossHandlerService.name, () => {
   it("should set the logger context in the constructor", async () => {

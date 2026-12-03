@@ -96,6 +96,23 @@ describe(useConfirmLeave.name, () => {
     expect(isGuarding({ to: "", type: "beforeunload" })).toBe(false);
   });
 
+  it("lets a save's navigation unload the page without asking, before it rerenders as saved", () => {
+    const { isGuarding, result } = setup({ isDirty: true, confirms: false });
+
+    result.current.allowLeaving();
+
+    expect(isGuarding({ to: "", type: "beforeunload" })).toBe(false);
+  });
+
+  it("guards an unload again once the allowed navigation did not happen", () => {
+    const { isGuarding, result } = setup({ isDirty: true, confirms: false });
+
+    result.current.allowLeaving();
+    result.current.askBeforeLeaving();
+
+    expect(isGuarding({ to: "", type: "beforeunload" })).toBe(true);
+  });
+
   function setup(input: { isDirty: boolean; confirms: boolean }) {
     let guard: NavigationGuardOptions = {};
     const confirm = vi.fn(async () => input.confirms);

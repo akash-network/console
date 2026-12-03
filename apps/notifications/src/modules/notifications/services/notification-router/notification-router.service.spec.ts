@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
@@ -17,6 +16,7 @@ import { NotificationRouterService } from "./notification-router.service";
 
 import { MockProvider } from "@test/mocks/provider.mock";
 import { generateNotificationChannel } from "@test/seeders/notification-channel.seeder";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe(NotificationRouterService.name, () => {
   describe("send", () => {

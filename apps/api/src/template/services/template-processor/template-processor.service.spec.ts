@@ -260,13 +260,67 @@ describe(TemplateProcessorService.name, () => {
       expect(result).toBe("Content  visible");
     });
 
-    it("removes content between first and last comment markers due to greedy matching", () => {
+    it("keeps the visible text between separate comments on one line", () => {
       const { service } = setup();
       const markdown = "Start <!-- comment1 --> middle <!-- comment2 --> end";
 
       const result = service.removeComments(markdown);
 
+      expect(result).toBe("Start  middle  end");
+    });
+
+    it("removes comments that span several lines", () => {
+      const { service } = setup();
+      const markdown = "Before\n<!--\nline one\nline two\n-->\nAfter";
+
+      const result = service.removeComments(markdown);
+
+      expect(result).toBe("Before\n\nAfter");
+    });
+
+    it("removes a comment left behind once the comment nested inside it is removed", () => {
+      const { service } = setup();
+      const markdown = "Start <!-<!-- inner -->- outer --> end";
+
+      const result = service.removeComments(markdown);
+
       expect(result).toBe("Start  end");
+    });
+
+    it("removes a comment closed with --!>", () => {
+      const { service } = setup();
+      const markdown = "Start <!-- hidden --!> end";
+
+      const result = service.removeComments(markdown);
+
+      expect(result).toBe("Start  end");
+    });
+
+    it.each(["<!-->", "<!--->"])("treats %s as an empty comment and keeps the text after it", emptyComment => {
+      const { service } = setup();
+      const markdown = `Start ${emptyComment} middle <!-- hidden --> end`;
+
+      const result = service.removeComments(markdown);
+
+      expect(result).toBe("Start  middle  end");
+    });
+
+    it("removes an unterminated comment through the end of the markdown", () => {
+      const { service } = setup();
+      const markdown = "Visible <!-- closed --> text\n<!-- never closed\n<script>alert(1)</script>";
+
+      const result = service.removeComments(markdown);
+
+      expect(result).toBe("Visible  text\n");
+    });
+
+    it("keeps a stray comment closer that has no opener", () => {
+      const { service } = setup();
+      const markdown = "arrow --> here";
+
+      const result = service.removeComments(markdown);
+
+      expect(result).toBe("arrow --> here");
     });
 
     it("returns unchanged markdown when no comments present", () => {
@@ -383,6 +437,32 @@ describe(TemplateProcessorService.name, () => {
       const result = service.processTemplate(templateSource, readme, "deploy", null, null);
 
       expect(result?.summary).toBe("This is the generated summary content.");
+    });
+
+    it("serves the readme without its HTML comments", () => {
+      const { service, templateSource } = setup();
+      const readme = "# Title\n<!--\nauthor notes\n-->\nVisible <!-- a --> text <!-- b --> here";
+
+      const result = service.processTemplate(templateSource, readme, "deploy", null, null);
+
+      expect(result?.readme).toBe("# Title\n\nVisible  text  here");
+    });
+
+    it("generates the summary from the readme without its HTML comments", () => {
+      const { service, templateSource } = setup();
+      const readme = "# Title\n\nIntro <!-- hidden note --> text";
+
+      const result = service.processTemplate(templateSource, readme, "deploy", null, null);
+
+      expect(result?.summary).toBe("Intro  text");
+    });
+
+    it("leaves the summary empty when the readme holds nothing but a comment", () => {
+      const { service, templateSource } = setup();
+
+      const result = service.processTemplate(templateSource, "<!-- only author notes -->", "deploy", null, null);
+
+      expect(result?.summary).toBe("");
     });
 
     it("constructs correct GitHub URL", () => {

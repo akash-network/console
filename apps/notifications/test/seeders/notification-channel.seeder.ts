@@ -1,8 +1,9 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 
 import type { NotificationChannelOutput } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";
 import { notificationChannelConfigSchema } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";
+
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 export const generateNotificationChannel = ({
   id = faker.string.uuid(),

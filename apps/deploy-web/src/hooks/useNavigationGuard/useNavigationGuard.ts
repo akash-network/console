@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { usePopup } from "@akashnetwork/ui/context";
 import type { NavigationGuard } from "next-navigation-guard";
 import { useNavigationGuard as useNavigationGuardOriginal } from "next-navigation-guard";
@@ -8,26 +8,28 @@ const DEPENDENCIES = {
   usePopup
 };
 
+const DEFAULT_MESSAGE = "You have unsaved changes. Are you sure you want to leave?";
+
+export type NavigationGuardParams = Parameters<NavigationGuard>[0];
+
 export type UseNavigationGuardOptions = {
   enabled?: boolean;
   message?: string;
-  skipWhen?: NavigationGuard;
+  /** Runs on page unloads too, where no confirm dialog can be awaited, so it must answer synchronously. */
+  skipWhen?: (params: NavigationGuardParams) => boolean;
   dependencies?: typeof DEPENDENCIES;
 };
 
 export const useNavigationGuard = ({ enabled, message, skipWhen, dependencies: d = DEPENDENCIES }: UseNavigationGuardOptions = {}) => {
   const { confirm } = d.usePopup();
   const [isToggleEnabled, setIsToggleEnabled] = useState(enabled);
-  const isEnabled = useMemo(() => enabled ?? isToggleEnabled, [isToggleEnabled, enabled]);
+  const isEnabled = enabled ?? isToggleEnabled;
+
+  const guardsNavigation = useCallback((params: NavigationGuardParams) => !!isEnabled && !skipWhen?.(params), [isEnabled, skipWhen]);
 
   d.useNavigationGuard({
-    enabled: isEnabled,
-    confirm: params => {
-      if (skipWhen?.(params)) {
-        return true;
-      }
-      return confirm(message || "You have unsaved changes. Are you sure you want to leave?");
-    }
+    enabled: guardsNavigation,
+    confirm: () => confirm(message || DEFAULT_MESSAGE)
   });
 
   return useMemo(
