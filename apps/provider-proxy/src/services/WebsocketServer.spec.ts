@@ -161,4 +161,45 @@ describe(stopAnsweringPings.name, () => {
 
     expect(sendPong).not.toHaveBeenCalled();
   });
+
+  it("reports each skipped pong as sent so ws does not count it toward its pending pong limit", () => {
+    const ws = mock<WebSocket>();
+    const reportPongSent = vi.fn();
+
+    stopAnsweringPings(ws);
+    ws.pong(Buffer.alloc(0), false, reportPongSent);
+
+    expect(reportPongSent).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a real socket open after more pings than ws allows unanswered", async () => {
+    const { client, serverSide, wss } = await setup();
+    stopAnsweringPings(client);
+    const pingsToSend = 100;
+    let pingsReceived = 0;
+    const allPingsReceived = new Promise<void>(resolve => {
+      client.on("ping", () => {
+        pingsReceived++;
+        if (pingsReceived === pingsToSend) resolve();
+      });
+    });
+
+    for (let ping = 0; ping < pingsToSend; ping++) serverSide.ping();
+    await allPingsReceived;
+
+    expect(client.readyState).toBe(WebSocket.OPEN);
+    client.terminate();
+    await new Promise(resolve => wss.close(resolve));
+  });
+
+  async function setup() {
+    const wss = new WebSocket.Server({ port: 0 });
+    await new Promise(resolve => wss.once("listening", resolve));
+    const serverSideConnected = new Promise<WebSocket>(resolve => wss.once("connection", resolve));
+    const client = new WebSocket(`ws://127.0.0.1:${(wss.address() as { port: number }).port}`);
+    await new Promise(resolve => client.once("open", resolve));
+    const serverSide = await serverSideConnected;
+    serverSide.on("error", () => {});
+    return { client, serverSide, wss };
+  }
 });
