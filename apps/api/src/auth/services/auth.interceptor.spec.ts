@@ -1,6 +1,7 @@
 import { faker } from "@faker-js/faker";
 import { type Span, trace } from "@opentelemetry/api";
 import { Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import createError, { isHttpError } from "http-errors";
 import { container as globalContainer } from "tsyringe";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -465,7 +466,7 @@ describe(AuthInterceptor.name, () => {
     const app = new Hono<{ Variables: { authMethod?: string; user?: UserOutput } }>()
       .onError((error, c) => {
         if (isHttpError(error)) {
-          return c.json({ error: error.message, code: error.errorCode, data: error.data }, { status: error.status });
+          return c.json({ error: error.message, code: error.errorCode, data: error.data }, { status: error.status as ContentfulStatusCode });
         }
         throw error;
       })
