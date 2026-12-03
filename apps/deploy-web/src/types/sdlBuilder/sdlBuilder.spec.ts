@@ -12,7 +12,8 @@ import {
   SECRET_NAME_MESSAGE,
   ServiceExposeHTTPProxySchema,
   ServiceSchema,
-  ServiceStorageSchema
+  ServiceStorageSchema,
+  VALID_IMAGE_NAME
 } from "./sdlBuilder";
 
 describe("ServiceStorageSchema", () => {
@@ -577,6 +578,75 @@ describe("SdlBuilderFormValuesSchema", () => {
       sshPubKey: "ssh-ed25519 AAAATESTKEY user@host"
     };
   }
+});
+
+describe("VALID_IMAGE_NAME", () => {
+  it.each([
+    "nginx",
+    "0",
+    "nginx:1.25-alpine",
+    "library/nginx:latest",
+    "x/y/z/w",
+    "ghcr.io/akash-network/console:v1.2.3",
+    "registry:5000/a/b",
+    "localhost/app",
+    "Registry-1.Docker.io/library/nginx",
+    "my--registry.example.com:443/team/app",
+    "registry.My--Host.io/app",
+    "a__b",
+    "a---b",
+    "ghcr.io/org/a---bc",
+    "a.b_c",
+    "org/app@sha256:0123abcd",
+    "ghcr.io/org/app:1.0@sha256:0123abcd"
+  ])("accepts %j", image => {
+    expect(VALID_IMAGE_NAME.test(image)).toBe(true);
+  });
+
+  it.each([
+    "",
+    "Nginx",
+    "nginx/App",
+    ".nginx",
+    "nginx.",
+    "nginx-",
+    "a..b",
+    "a___b",
+    "a_-b",
+    "a b",
+    "-registry.io/app",
+    "registry-.io/app",
+    "registry.-io/app",
+    "registry:port/app",
+    "registry.io:5000:1/a",
+    "registry:5000/",
+    "a.b.c:/d",
+    "a//b",
+    "/a",
+    "a/",
+    "a:",
+    "a@",
+    "a:tag!",
+    "a/b:tag:more",
+    "a@sha256!x"
+  ])("rejects %j", image => {
+    expect(VALID_IMAGE_NAME.test(image)).toBe(false);
+  });
+
+  it.each([
+    ["a host label followed by many dot-free characters", `0.${"0".repeat(50_000)}!`],
+    ["many repeated path components", `0/${"00/".repeat(50_000)}!`],
+    ["a long dotted path component", `0/0.${"0".repeat(50_000)}!`],
+    ["a long hyphenated host label", `${"a-".repeat(25_000)}!`],
+    ["many dotted host labels", `${"a.".repeat(25_000)}a!`]
+  ])("rejects %s without backtracking exponentially", (_, image) => {
+    const startedAt = performance.now();
+
+    const isValid = VALID_IMAGE_NAME.test(image);
+
+    expect(isValid).toBe(false);
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
+  });
 });
 
 describe("CredentialsSchema", () => {

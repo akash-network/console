@@ -24,6 +24,7 @@
     ".": {
       "entry": [".eslintrc.js", ".prettierrc.js", "script/*.mjs"],
       "ignoreDependencies": [
+        "@tailwindcss/typography",
         "drizzle-orm",
         "nock",
         "pg",

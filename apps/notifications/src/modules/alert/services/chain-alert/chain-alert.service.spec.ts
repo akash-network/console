@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { Test, type TestingModule } from "@nestjs/testing";
 import { describe, expect, it, type Mock, vi } from "vitest";
 import type { MockProxy } from "vitest-mock-extended";
@@ -17,6 +16,7 @@ import { MockProvider } from "@test/mocks/provider.mock";
 import { mockAkashAddress } from "@test/seeders/akash-address.seeder";
 import { generateAlertMessage } from "@test/seeders/alert-message.seeder";
 import { generateGeneralAlert } from "@test/seeders/general-alert.seeder";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe(ChainAlertService.name, () => {
   describe("alertFor", () => {

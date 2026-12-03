@@ -386,10 +386,16 @@ export const GpuQuoteRequestFlow: FC<Props> = ({ source, configuration, initialA
         </div>
         <footer className="shrink-0 border-t pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
           <div className={`${COLUMNS_CLASSES} flex items-center gap-2.5`}>
-            <Button type="button" variant="ghost" disabled={stepIndex === 0} onClick={() => goTo(steps[stepIndex - 1])} className="gap-2">
-              <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
-              Back
-            </Button>
+            {stepIndex === 0 ? (
+              <Button type="button" variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+            ) : (
+              <Button type="button" variant="ghost" onClick={() => goTo(steps[stepIndex - 1])} className="gap-2">
+                <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
+                Back
+              </Button>
+            )}
             <span aria-hidden="true" className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">
               {!isReview && (
                 <span className="hidden sm:inline">

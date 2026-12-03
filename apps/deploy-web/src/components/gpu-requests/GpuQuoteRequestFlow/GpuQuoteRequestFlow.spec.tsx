@@ -265,11 +265,20 @@ describe("GpuQuoteRequestFlow", () => {
   it("goes back one step", async () => {
     const { user } = setup({ source: "requests_page", initialAnswers: { gpuModel: "h100" } });
 
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
     await user.click(continueButton());
     await user.click(screen.getByRole("button", { name: "Back" }));
 
     expect(question()).toHaveTextContent("What are you looking for?");
+    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+  });
+
+  it("cancels from the first step without sending", async () => {
+    const { user, onClose, createHardwareRequest } = setup({ source: "requests_page" });
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(onClose).toHaveBeenCalled();
+    expect(createHardwareRequest).not.toHaveBeenCalled();
   });
 
   it("asks for an email when the account has none", async () => {
