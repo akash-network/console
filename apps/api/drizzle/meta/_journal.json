@@ -1156,6 +1156,13 @@
       "when": 1796259512426,
       "tag": "0164_funding_wallet_refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1796259543444,
+      "tag": "0165_balance_snapshots",
+      "breakpoints": true
     }
   ]
 }
