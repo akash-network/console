@@ -900,7 +900,7 @@ describe(MarketplaceTemplateService.name, () => {
       publishedAt: null,
       updatedAt: faker.date.recent(),
       currentVersion: { version: 2, status: "live", createdAt: faker.date.recent() },
-      lastEditedByUsername: faker.internet.userName(),
+      lastEditedByUsername: faker.internet.username(),
       ...overrides
     };
   }
@@ -934,7 +934,7 @@ describe(MarketplaceTemplateService.name, () => {
       removedBy: null,
       createdAt: faker.date.past(),
       updatedAt: faker.date.recent(),
-      authorUsername: faker.internet.userName(),
+      authorUsername: faker.internet.username(),
       publisher: { name: faker.company.name(), slug: faker.lorem.slug(), type: "team", handle: null },
       ...overrides
     };
@@ -957,7 +957,7 @@ describe(MarketplaceTemplateService.name, () => {
       reviewedAt: null,
       reviewNote: null,
       createdById: faker.string.uuid(),
-      createdBy: { username: faker.internet.userName() },
+      createdBy: { username: faker.internet.username() },
       createdAt: faker.date.recent(),
       ...overrides
     };

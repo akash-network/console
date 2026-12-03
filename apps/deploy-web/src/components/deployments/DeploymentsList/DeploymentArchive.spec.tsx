@@ -1,3 +1,4 @@
+import { createStore, Provider } from "jotai";
 import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
 
@@ -69,6 +70,29 @@ describe("DeploymentArchive", () => {
 
     expect(screen.getByRole("button", { name: /Archive/ })).toHaveAttribute("data-state", "open");
     expect(screen.getByText("collection")).toBeInTheDocument();
+  });
+
+  it("remembers a collapsed archive for the next visit", async () => {
+    setup({ count: 2 });
+
+    await userEvent.click(screen.getByRole("button", { name: /Archive/ }));
+
+    expect(localStorage.getItem("deploymentsArchiveOpen")).toBe("false");
+  });
+
+  it("remembers a reopened archive for the next visit", async () => {
+    setup({ count: 2, wasOpenOnLastVisit: false });
+
+    await userEvent.click(screen.getByRole("button", { name: /Archive/ }));
+
+    expect(localStorage.getItem("deploymentsArchiveOpen")).toBe("true");
+  });
+
+  it("starts collapsed when the reader collapsed it on an earlier visit", () => {
+    setup({ count: 2, wasOpenOnLastVisit: false });
+
+    expect(screen.getByRole("button", { name: /Archive/ })).toHaveAttribute("data-state", "closed");
+    expect(screen.queryByText("collection")).not.toBeInTheDocument();
   });
 
   it("renders the archive in the view the reader picked", () => {
@@ -157,7 +181,13 @@ describe("DeploymentArchive", () => {
     pageIndex?: number;
     isPaginated?: boolean;
     hasNextPage?: boolean;
+    wasOpenOnLastVisit?: boolean;
   }) {
+    localStorage.clear();
+    if (input.wasOpenOnLastVisit !== undefined) {
+      localStorage.setItem("deploymentsArchiveOpen", JSON.stringify(input.wasOpenOnLastVisit));
+    }
+
     const deployments = Array.from(
       { length: input.count },
       (_, index) => ({ dseq: `${100 + index}`, state: "closed", name: `archived-${index}` }) as ListedDeploymentDto
@@ -168,22 +198,24 @@ describe("DeploymentArchive", () => {
     const onNextPage = vi.fn();
 
     render(
-      <DeploymentArchive
-        deployments={deployments}
-        totalCount={input.totalCount === undefined ? input.count : input.totalCount}
-        providers={[]}
-        viewMode={input.viewMode ?? "grid"}
-        isError={input.isError ?? false}
-        isSearchTooBroad={input.isSearchTooBroad ?? false}
-        isRetrying={input.isRetrying ?? false}
-        onRetry={onRetry}
-        pageIndex={input.pageIndex ?? 0}
-        hasNextPage={input.hasNextPage ?? false}
-        isPaginated={input.isPaginated ?? false}
-        onPreviousPage={onPreviousPage}
-        onNextPage={onNextPage}
-        dependencies={MockComponents(DEPENDENCIES, { DeploymentsCollection })}
-      />
+      <Provider store={createStore()}>
+        <DeploymentArchive
+          deployments={deployments}
+          totalCount={input.totalCount === undefined ? input.count : input.totalCount}
+          providers={[]}
+          viewMode={input.viewMode ?? "grid"}
+          isError={input.isError ?? false}
+          isSearchTooBroad={input.isSearchTooBroad ?? false}
+          isRetrying={input.isRetrying ?? false}
+          onRetry={onRetry}
+          pageIndex={input.pageIndex ?? 0}
+          hasNextPage={input.hasNextPage ?? false}
+          isPaginated={input.isPaginated ?? false}
+          onPreviousPage={onPreviousPage}
+          onNextPage={onNextPage}
+          dependencies={MockComponents(DEPENDENCIES, { DeploymentsCollection })}
+        />
+      </Provider>
     );
 
     return { DeploymentsCollection, onRetry, onPreviousPage, onNextPage };

@@ -1,5 +1,10 @@
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
+import { createAdaptorServer } from "@hono/node-server";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { ApiKeyOutput } from "@src/auth/repositories/api-key/api-key.repository";
@@ -7,7 +12,7 @@ import type { AuthService } from "@src/auth/services/auth.service";
 import type { VerifiedEmailService } from "@src/auth/services/verified-email/verified-email.service";
 import type { UserWalletRepository } from "@src/billing/repositories";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
-import type { AppContext } from "@src/core/types/app-context";
+import type { AppContext, AppEnv } from "@src/core/types/app-context";
 import type { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import type { NotificationsConfig } from "@src/notifications/config/env.config";
 import { createProxy } from "@src/notifications/routes/proxy/proxy.route";
@@ -458,6 +463,48 @@ describe("createProxy", () => {
     expect(deploymentSettingRepository.findProjectIdsInOrganizationByDseqs).not.toHaveBeenCalled();
   });
 
+  it("answers with the upstream status, status text, headers and body", async () => {
+    const { handler, context } = setupProxyTest({
+      upstream: new Response("I'm a teapot", { status: 418, statusText: "Short and stout", headers: { "x-upstream": "teapot" } })
+    });
+
+    const result = await handler(context);
+
+    expect(result.status).toBe(418);
+    expect(result.statusText).toBe("Short and stout");
+    expect(result.headers.get("x-upstream")).toBe("teapot");
+    expect(await result.text()).toBe("I'm a teapot");
+  });
+
+  describe("when served behind a middleware that already started the response", () => {
+    it("answers with what the notifications service answered, keeping the middleware's headers", async () => {
+      const alert = { data: { id: faker.string.uuid() } };
+      const { baseUrl } = await setupServedProxy({
+        upstream: { status: 201, headers: { "content-type": "application/json", "x-upstream": "alerts" }, body: JSON.stringify(alert) }
+      });
+
+      const response = await fetch(`${baseUrl}/v1/alerts`, { method: "POST", body: JSON.stringify({ data: {} }) });
+
+      expect(response.status).toBe(201);
+      expect(response.headers.get("x-upstream")).toBe("alerts");
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      expect(await response.json()).toEqual(alert);
+    });
+
+    it("passes an error answer to a project-bound key's channel read through", async () => {
+      const notFound = { message: "Notification channel not found" };
+      const { baseUrl } = await setupServedProxy({
+        apiKey: createApiKey({ projectId: faker.string.uuid() }),
+        upstream: { status: 404, headers: { "content-type": "application/json" }, body: JSON.stringify(notFound) }
+      });
+
+      const response = await fetch(`${baseUrl}/v1/notification-channels/${faker.string.uuid()}`);
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual(notFound);
+    });
+  });
+
   function createChannel() {
     return {
       id: faker.string.uuid(),
@@ -499,6 +546,8 @@ describe("createProxy", () => {
     upstream?: Response;
     currentUser?: { userId?: string | null; email?: string | null; emailVerified?: boolean };
     verifiedEmail?: string | null;
+    notificationsApiBaseUrl?: string;
+    fetchFn?: typeof fetch;
   };
 
   function setupProxyTest(options: SetupOptions = {}) {
@@ -523,7 +572,7 @@ describe("createProxy", () => {
     });
 
     const config: NotificationsConfig = {
-      NOTIFICATIONS_API_BASE_URL: "https://proxy.example"
+      NOTIFICATIONS_API_BASE_URL: options.notificationsApiBaseUrl ?? "https://proxy.example"
     };
 
     const fetchMock = vi.fn().mockResolvedValue(options.upstream ?? new Response(null, { status: method === "GET" ? 204 : 200 }));
@@ -546,7 +595,7 @@ describe("createProxy", () => {
       executionContextService,
       verifiedEmailService,
       config,
-      fetchFn: fetchMock
+      fetchFn: options.fetchFn ?? fetchMock
     });
 
     const context = {
@@ -573,5 +622,26 @@ describe("createProxy", () => {
       fullUrl,
       body
     };
+  }
+
+  async function setupServedProxy(input: { apiKey?: ApiKeyOutput; upstream: { status: number; headers: Record<string, string>; body: string } }) {
+    const notificationsApi = createServer((_request, response) => {
+      response.writeHead(input.upstream.status, input.upstream.headers).end(input.upstream.body);
+    });
+    const { handler } = setupProxyTest({ apiKey: input.apiKey, notificationsApiBaseUrl: await listenOnFreePort(notificationsApi), fetchFn: fetch });
+
+    const app = new Hono<AppEnv>();
+    app.use(cors());
+    app.all("*", handler);
+    const baseUrl = await listenOnFreePort(createAdaptorServer({ fetch: app.fetch }) as Server);
+
+    return { baseUrl };
+  }
+
+  async function listenOnFreePort(server: Server) {
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => new Promise<void>(resolve => server.close(() => resolve())));
+
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   }
 });
