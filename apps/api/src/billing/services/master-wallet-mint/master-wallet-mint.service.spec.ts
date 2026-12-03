@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { mock, mockDeep } from "vitest-mock-extended";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
+import type { FundingWalletRegistryService } from "@src/billing/services/funding-wallet-registry/funding-wallet-registry.service";
 import type { RpcMessageService } from "@src/billing/services/rpc-message-service/rpc-message.service";
 import type { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";
@@ -86,6 +87,21 @@ describe(MasterWalletMintService.name, () => {
       expect(rpcMessageService.getMintACTMsg).toHaveBeenCalledWith({
         owner: masterAddress,
         amount: 6_000_000_000 - 2_000_000_000
+      });
+    });
+
+    it("reads the balances and pending mints of the active funding wallet, not of the configured one", async () => {
+      const { service, masterAddress, chainSdk } = setup({
+        balances: { uact: 5_000_000_000, uakt: 6_000_000_000 },
+        aktPrice: 0.5
+      });
+      mockBalancesOnce(chainSdk, { uact: 7_000_000_000, uakt: 2_000_000_000 });
+
+      await service.mintExcessAkt();
+
+      expect(chainSdk.cosmos.bank.v1beta1.getAllBalances).toHaveBeenCalledWith({ address: masterAddress });
+      expect(chainSdk.akash.bme.v1.getLedgerRecords).toHaveBeenCalledWith({
+        filters: { source: masterAddress, status: "ledger_record_status_pending" }
       });
     });
 
@@ -266,7 +282,9 @@ describe(MasterWalletMintService.name, () => {
 
     const masterAddress = createAkashAddress();
     const txManagerService = mock<TxManagerService>();
-    txManagerService.getFundingWalletAddress.mockResolvedValue(masterAddress);
+    txManagerService.getFundingWalletAddress.mockResolvedValue(createAkashAddress());
+    const fundingWalletRegistry = mock<FundingWalletRegistryService>();
+    fundingWalletRegistry.getActiveAddress.mockResolvedValue(masterAddress);
 
     const chainSdk = mockDeep<ChainSDK>();
 
@@ -301,7 +319,15 @@ describe(MasterWalletMintService.name, () => {
     const timerService = mock<TimerService>();
     timerService.delay.mockResolvedValue(undefined);
 
-    const service = new MasterWalletMintService(billingConfig, txManagerService, chainSdk, denomExchangeService, rpcMessageService, timerService);
+    const service = new MasterWalletMintService(
+      billingConfig,
+      txManagerService,
+      fundingWalletRegistry,
+      chainSdk,
+      denomExchangeService,
+      rpcMessageService,
+      timerService
+    );
 
     return { service, masterAddress, billingConfig, txManagerService, chainSdk, denomExchangeService, rpcMessageService, timerService };
   }

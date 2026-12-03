@@ -4,6 +4,7 @@ import { Err, Ok, Result } from "ts-results";
 import { inject, singleton } from "tsyringe";
 
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
+import { FundingWalletRegistryService } from "@src/billing/services/funding-wallet-registry/funding-wallet-registry.service";
 import { RpcMessageService } from "@src/billing/services/rpc-message-service/rpc-message.service";
 import { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import { CHAIN_SDK, type ChainSDK } from "@src/chain/providers/chain-sdk.provider";
@@ -25,6 +26,7 @@ export class MasterWalletMintService {
   constructor(
     private readonly billingConfigService: BillingConfigService,
     private readonly txManagerService: TxManagerService,
+    private readonly fundingWalletRegistry: FundingWalletRegistryService,
     @inject(CHAIN_SDK) private readonly chainSdk: ChainSDK,
     private readonly denomExchangeService: DenomExchangeService,
     private readonly rpcMessageService: RpcMessageService,
@@ -39,7 +41,7 @@ export class MasterWalletMintService {
    * verifies the post-mint ACT balance.
    */
   async mintExcessAkt(options?: DryRunOptions): Promise<Result<void, string>> {
-    const address = await this.txManagerService.getFundingWalletAddress();
+    const address = await this.fundingWalletRegistry.getActiveAddress();
 
     if (await this.hasPendingSettlement(address)) {
       this.logger.info({ event: "MASTER_WALLET_MINT_SKIPPED", reason: "previous mint still settling", address });
