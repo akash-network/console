@@ -826,7 +826,7 @@ describe(UserService.name, () => {
   function createRegisterInput(overrides: Partial<RegisterUserInput> = {}): RegisterUserInput {
     return {
       userId: faker.string.uuid(),
-      wantedUsername: faker.internet.userName(),
+      wantedUsername: faker.internet.username(),
       subscribedToNewsletter: false,
       ip: faker.internet.ip(),
       userAgent: faker.internet.userAgent(),

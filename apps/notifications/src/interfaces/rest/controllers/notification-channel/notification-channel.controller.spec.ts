@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
@@ -22,6 +21,7 @@ import { type AccountEmail, AddressConfirmationService } from "@src/modules/noti
 import { MAX_NOTIFICATION_CHANNEL_ADDRESSES, NotificationChannelController, notificationChannelOutputSchema } from "./notification-channel.controller";
 
 import { MockProvider } from "@test/mocks/provider.mock";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe(NotificationChannelController.name, () => {
   describe("createNotificationChannel", () => {

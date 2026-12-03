@@ -11,9 +11,11 @@ import {
   PaginationNext,
   PaginationPrevious
 } from "@akashnetwork/ui/components";
+import { useAtom } from "jotai";
 import { ChevronRight, RefreshCw } from "lucide-react";
 
 import type { DeploymentsViewMode } from "@src/store/deploymentsViewStore";
+import { deploymentsArchiveOpenAtom } from "@src/store/deploymentsViewStore";
 import type { ListedDeploymentDto } from "@src/types/deployment";
 import type { ApiProviderList } from "@src/types/provider";
 import { DeploymentsCollection } from "./DeploymentsCollection";
@@ -54,6 +56,8 @@ export const DeploymentArchive: FC<DeploymentArchiveProps> = ({
   onNextPage,
   dependencies: d = DEPENDENCIES
 }) => {
+  const [isOpen, setIsOpen] = useAtom(deploymentsArchiveOpenAtom);
+
   if (isError) {
     return (
       <div className="flex flex-wrap items-center gap-3 py-8">
@@ -73,7 +77,7 @@ export const DeploymentArchive: FC<DeploymentArchiveProps> = ({
   if (!totalCount && deployments.length === 0) return null;
 
   return (
-    <Collapsible defaultOpen className="py-8">
+    <Collapsible open={isOpen} onOpenChange={setIsOpen} className="py-8">
       <CollapsibleTrigger className="group inline-flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">
         <ChevronRight className="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" />
         {totalCount === null ? "Archive" : `Archive // ${totalCount} closed`}

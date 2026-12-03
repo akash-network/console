@@ -28,6 +28,6 @@
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
-    "vitest": "^4.1.5"
+    "vitest": "^4.1.12"
   }
 }

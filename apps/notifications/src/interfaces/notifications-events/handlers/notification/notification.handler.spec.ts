@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
 import { describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import { NotificationRouterService } from "@src/modules/notifications/services/n
 import { NotificationHandler } from "./notification.handler";
 
 import { MockProvider } from "@test/mocks/provider.mock";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe(NotificationHandler.name, () => {
   it("should be defined", async () => {

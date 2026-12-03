@@ -29,7 +29,7 @@
     "@hono/node-server": "^1.19.0",
     "@hono/otel": "~0.4.0",
     "@hono/zod-openapi": "^0.18.4",
-    "hono": "4.6.12",
+    "hono": "4.13.22",
     "lru-cache": "^11.0.2",
     "ws": "^7.5.9",
     "zod": "3.*"
@@ -42,13 +42,13 @@
     "@types/node": "^24.0.0",
     "@types/ws": "^8.5.4",
     "@typescript-eslint/eslint-plugin": "^8.64.0",
-    "@vitest/coverage-v8": "^4.1.5",
+    "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.5",
     "eslint-plugin-simple-import-sort": "^13.0.0",
     "prettier": "^3.3.0",
     "tsup": "^8.5.1",
     "typescript": "~5.8.2",
-    "vitest": "^4.1.5",
+    "vitest": "^4.1.12",
     "vitest-mock-extended": "^4.0.0"
   }
 }
