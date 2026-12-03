@@ -1,7 +1,8 @@
 import type { DeploymentInfo } from "@akashnetwork/http-sdk";
 import { DeploymentInfoSchema } from "@akashnetwork/http-sdk";
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
+
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 export const generateDeploymentBalanceResponse = ({
   funds = [{ denom: "uakt", amount: faker.number.int({ min: 0, max: 10000 }) }],
