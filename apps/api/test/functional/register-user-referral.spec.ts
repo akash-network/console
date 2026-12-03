@@ -175,7 +175,7 @@ describe("POST /v1/register-user referral attribution", () => {
           ...(device ? { "cf-connecting-ip": device.ip, "User-Agent": device.userAgent } : {})
         },
         body: JSON.stringify({
-          wantedUsername: faker.internet.userName(),
+          wantedUsername: faker.internet.username(),
           ...(referralCode ? { referralCode } : {})
         })
       },

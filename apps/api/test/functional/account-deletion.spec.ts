@@ -263,7 +263,7 @@ describe("Account deletion", () => {
         organizationId: team.id,
         type: "member_updated",
         actorUserId: owner.id,
-        payload: { userId: member.id, username: faker.internet.userName(), role: "billing", projectAccess: "all" }
+        payload: { userId: member.id, username: faker.internet.username(), role: "billing", projectAccess: "all" }
       });
       const { linkToken } = await issueLinkFor(member.id);
       answerActiveDeployments([]);
