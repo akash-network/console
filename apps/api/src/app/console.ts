@@ -13,6 +13,7 @@ import { WalletController } from "@src/billing/controllers/wallet/wallet.control
 import { CustomerEmailBackfillService } from "@src/billing/services/customer-email-backfill/customer-email-backfill.service";
 import { GpuWinBackCatchUpService } from "@src/billing/services/gpu-win-back-catch-up/gpu-win-back-catch-up.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import { TrialCreditSpendRollupService } from "@src/dashboard/services/trial-credit-spend-rollup/trial-credit-spend-rollup.service";
 import { TopUpDeploymentsController } from "@src/deployment/controllers/deployment/top-up-deployments.controller";
 import { GpuBotController } from "@src/deployment/controllers/gpu-bot/gpu-bot.controller";
 import { LeaseGpuController } from "@src/deployment/controllers/lease-gpu.controller";
@@ -126,6 +127,16 @@ program
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
       return container.resolve(GpuMarketPriceService).refresh({ dryRun: options.dryRun });
+    });
+  });
+
+program
+  .command("roll-up-trial-credit-spend")
+  .description("Store what wallets on a free trial paid to providers on each completed day that has no figure yet")
+  .option("-d, --dry-run", "Compute and log the figures without storing them", false)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container.resolve(TrialCreditSpendRollupService).rollUp({ dryRun: options.dryRun });
     });
   });
 

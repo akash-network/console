@@ -82,6 +82,15 @@ jobs:
       - ./dist/instrumentation.js
       - ./dist/console.js
       - refresh-gpu-market-prices
+  - name: roll-up-trial-credit-spend
+    schedule: "33 * * * *" # hourly
+    concurrencyPolicy: Forbid
+    command:
+      - node
+      - --require
+      - ./dist/instrumentation.js
+      - ./dist/console.js
+      - roll-up-trial-credit-spend
   - name: detect-lease-gpus
     schedule: "17,47 * * * *" # every 30 minutes
     command:
