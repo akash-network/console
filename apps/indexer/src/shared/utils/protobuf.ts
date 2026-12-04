@@ -12,6 +12,10 @@ import type { GeneratedType } from "@cosmjs/proto-signing";
 import { Registry } from "@cosmjs/proto-signing";
 import { defaultRegistryTypes as stargateDefaultRegistryTypes } from "@cosmjs/stargate";
 
+import { installExactLegacyDecCoinCodec } from "./legacy-dec-coin";
+
+installExactLegacyDecCoinCodec();
+
 type DefaultRegistryType = [string, GeneratedType];
 const ibcTypes: DefaultRegistryType[] = stargateDefaultRegistryTypes.filter(([type]) => type.startsWith("/ibc"));
 const defaultRegistryTypes: DefaultRegistryType[] = [...Object.values(cosmosv1), ...Object.values(cosmosv1beta1), ...Object.values(cosmosv1alpha1)]
