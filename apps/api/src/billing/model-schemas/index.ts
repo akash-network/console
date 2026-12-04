@@ -8,3 +8,4 @@ export * from "./payment-credit/payment-credit.schema";
 export * from "./refund-debit/refund-debit.schema";
 export * from "./funding-wallet/funding-wallet.schema";
 export * from "./balance-snapshot/balance-snapshot.schema";
+export * from "./signed-transaction-audit/signed-transaction-audit.schema";
