@@ -29,6 +29,10 @@ app.onError(container.resolve(HonoErrorHandlerService).handle);
 
 /** A signer that cannot decrypt a derivation seed, or cannot read the funding controls it was given a database for, ends here with a failed start, before it listens. */
 export async function bootstrap(): Promise<void> {
+  if (container.resolve(AppConfigService).get("SIGNER_ROLE") !== "signer") {
+    throw new Error("The signer starts only with SIGNER_ROLE=signer; a key service is started from its own entry point");
+  }
+
   await container.resolve(DerivationSeedService).load();
   await container.resolve(FundingFreezeService).load();
   await container.resolve(FundingOutflowService).load();

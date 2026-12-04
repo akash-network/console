@@ -24,7 +24,7 @@ container.register(SIGNING_CLIENT_FACTORY, {
     return (wallet: SigningWallet, loggerContext?: string) => {
       const config = c.resolve(AppConfigService);
       const registry = c.resolve(TYPE_REGISTRY);
-      const client = createSigningStargateClient(config.get("RPC_NODE_ENDPOINT"), wallet, {
+      const client = createSigningStargateClient(requireSetting(config, "RPC_NODE_ENDPOINT"), wallet, {
         registry: registry,
         rpcRequestTimeoutMs: config.get("RPC_REQUEST_TIMEOUT_MS"),
         signConfig: {
@@ -40,6 +40,15 @@ container.register(SIGNING_CLIENT_FACTORY, {
   }
 });
 
+/** A wallet built from a missing seed phrase would be a random one, and a signer in the key-service role is given neither of these. */
+function requireSetting(config: AppConfigService, setting: "RPC_NODE_ENDPOINT" | "FUNDING_WALLET_MNEMONIC_V2"): string {
+  const value = config.get(setting);
+
+  if (!value) throw new Error(`${setting} is required to sign transactions`);
+
+  return value;
+}
+
 export type FundingWalletResources = { wallet: SigningWallet; signingClient: SigningClientService };
 type WalletResources = { fundingWallets: FundingWalletResources[] };
 
@@ -50,7 +59,7 @@ container.register(WALLET_RESOURCES, {
     const config = c.resolve(AppConfigService);
     const signingClientFactory = c.resolve<SigningClientServiceFactory>(SIGNING_CLIENT_FACTORY);
 
-    const v2MasterWallet = new Wallet(config.get("FUNDING_WALLET_MNEMONIC_V2"));
+    const v2MasterWallet = new Wallet(requireSetting(config, "FUNDING_WALLET_MNEMONIC_V2"));
     const kmsWallets = config.get("FUNDING_WALLET_KMS_KEY_VERSIONS").map(keyVersion => new KmsWallet(new KmsSigningKey(c.resolve(KMS_CLIENT), keyVersion)));
 
     return {

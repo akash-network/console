@@ -296,6 +296,86 @@ describe("envSchema", () => {
     });
   });
 
+  describe("SIGNER_ROLE", () => {
+    it("is a signer unless told otherwise", () => {
+      expect(envSchema.parse(setup()).SIGNER_ROLE).toBe("signer");
+    });
+
+    it("rejects a role that is neither a signer nor a key service", () => {
+      const result = envSchema.safeParse(setup({ SIGNER_ROLE: "both" }));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toContainEqual(expect.objectContaining({ path: ["SIGNER_ROLE"] }));
+    });
+
+    it.each(["FUNDING_WALLET_MNEMONIC_V2", "RPC_NODE_ENDPOINT"])("rejects a signer without %s", setting => {
+      const result = envSchema.safeParse(setup({ [setting]: undefined }));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toEqual([expect.objectContaining({ path: [setting], message: "Required" })]);
+    });
+
+    it("accepts a key service given the derivation seed and nothing to sign transactions with", () => {
+      const env = envSchema.parse(setupKeyService());
+
+      expect(env.SIGNER_ROLE).toBe("key-service");
+      expect(env.FUNDING_WALLET_MNEMONIC_V2).toBeUndefined();
+      expect(env.RPC_NODE_ENDPOINT).toBeUndefined();
+    });
+
+    it("accepts a key service whose only seed is encrypted", () => {
+      const result = envSchema.safeParse(
+        setupKeyService({
+          DERIVATION_WALLET_MNEMONIC_V2: undefined,
+          DERIVATION_WALLET_SEEDS_ENCRYPTED: `v2:${CIPHERTEXT}`,
+          DERIVATION_SEED_KMS_KEY: SEED_KEY,
+          GCP_WORKLOAD_IDENTITY_AUDIENCE: AUDIENCE
+        })
+      );
+
+      expect(result.success).toBe(true);
+    });
+
+    it("rejects a key service given the seed phrase of a funding wallet", () => {
+      const result = envSchema.safeParse(setupKeyService({ FUNDING_WALLET_MNEMONIC_V2: faker.lorem.words(12) }));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toEqual([
+        expect.objectContaining({
+          path: ["FUNDING_WALLET_MNEMONIC_V2"],
+          message: "A key service holds derivation seeds only, so it is given no funding wallet"
+        })
+      ]);
+    });
+
+    it("rejects a key service given the key of a funding wallet", () => {
+      const result = envSchema.safeParse(setupKeyService({ FUNDING_WALLET_KMS_KEY_VERSIONS: KEY_VERSION, GCP_WORKLOAD_IDENTITY_AUDIENCE: AUDIENCE }));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toEqual([
+        expect.objectContaining({
+          path: ["FUNDING_WALLET_KMS_KEY_VERSIONS"],
+          message: "A key service holds derivation seeds only, so it is given no funding wallet"
+        })
+      ]);
+    });
+
+    it("rejects a key service with no current seed, as it does a signer", () => {
+      const result = envSchema.safeParse(setupKeyService({ DERIVATION_WALLET_MNEMONIC_V2: undefined }));
+
+      expect(result.success).toBe(false);
+    });
+
+    function setupKeyService(overrides: Record<string, unknown> = {}) {
+      return {
+        SIGNER_ROLE: "key-service",
+        ACCESS_API_KEY: faker.string.alphanumeric(32),
+        DERIVATION_WALLET_MNEMONIC_V2: faker.lorem.words(12),
+        ...overrides
+      };
+    }
+  });
+
   it("reads the workload's token from the directory the prod script allows by default", () => {
     expect(envSchema.parse(setup()).GCP_WORKLOAD_IDENTITY_TOKEN_FILE).toBe("/var/run/secrets/gcp-workload-identity/token");
   });

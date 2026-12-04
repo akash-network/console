@@ -1,4 +1,4 @@
-import { Bip39, Random } from "@cosmjs/crypto";
+import { Bip39, Random, Secp256k1 } from "@cosmjs/crypto";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -52,6 +52,53 @@ describe(DerivationSeedService.name, () => {
       expect(() => service.deriveWallet(7, version)).toThrow(
         expect.objectContaining({ status: 501, message: `This signer holds no derivation seed ${version}` })
       );
+    });
+  });
+
+  describe("deriveKeypair", () => {
+    it("derives the key pair of the wallet at the same index and seed version", async () => {
+      const [earlier, current] = [seedPhrase(), seedPhrase()];
+      const { service } = setup({ readable: { v1: earlier, v2: current } });
+
+      const [walletAccount] = await new Wallet(current, 4).getAccounts();
+      const [earlierAccount] = await new Wallet(earlier, 4).getAccounts();
+
+      expect(Secp256k1.compressPubkey((await service.deriveKeypair(4, "v2")).pubkey)).toEqual(walletAccount.pubkey);
+      expect(Secp256k1.compressPubkey((await service.deriveKeypair(4, "v1")).pubkey)).toEqual(earlierAccount.pubkey);
+    });
+
+    it("derives a different key pair at each index", async () => {
+      const current = seedPhrase();
+      const { service } = setup({ readable: { v2: current } });
+
+      const [first, second] = await Promise.all([service.deriveKeypair(0, "v2"), service.deriveKeypair(1, "v2")]);
+
+      expect(first.privkey).not.toEqual(second.privkey);
+      expect(Secp256k1.compressPubkey(second.pubkey)).toEqual((await new Wallet(current, 1).getAccounts())[0].pubkey);
+    });
+
+    it("derives the same key pair however often it is asked", async () => {
+      const { service } = setup({ readable: { v2: seedPhrase() } });
+
+      const [first, again] = [await service.deriveKeypair(9, "v2"), await service.deriveKeypair(9, "v2")];
+
+      expect(again).toEqual(first);
+    });
+
+    it("derives from a decrypted seed once the seeds are loaded", async () => {
+      const added = seedPhrase();
+      const { service } = setup({ readable: { v2: seedPhrase() }, encrypted: { v3: added } });
+      await service.load();
+
+      const { pubkey } = await service.deriveKeypair(7, "v3");
+
+      expect(Secp256k1.compressPubkey(pubkey)).toEqual((await new Wallet(added, 7).getAccounts())[0].pubkey);
+    });
+
+    it("refuses with 501 a seed version this signer does not hold", async () => {
+      const { service } = setup({ readable: { v2: seedPhrase() } });
+
+      await expect(service.deriveKeypair(1, "v5")).rejects.toMatchObject({ status: 501, message: "This signer holds no derivation seed v5" });
     });
   });
 

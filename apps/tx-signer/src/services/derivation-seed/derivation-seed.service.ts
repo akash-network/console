@@ -1,4 +1,5 @@
-import { EnglishMnemonic } from "@cosmjs/crypto";
+import { makeCosmoshubPath } from "@cosmjs/amino";
+import { Bip39, EnglishMnemonic, Secp256k1, type Secp256k1Keypair, Slip10, Slip10Curve } from "@cosmjs/crypto";
 import createError from "http-errors";
 import { container, inject, type InjectionToken, singleton } from "tsyringe";
 
@@ -29,6 +30,8 @@ container.register(SEED_DECRYPTER_FACTORY, {
 export class DerivationSeedService {
   readonly #seedPhrasesByVersion = new Map<string, string>();
 
+  readonly #masterSeedsByVersion = new Map<string, Promise<Uint8Array>>();
+
   readonly #encryptedSeedsByVersion: Record<string, string>;
 
   /** Start-up waits on this, so no request meets a seed that is still being decrypted. */
@@ -58,6 +61,25 @@ export class DerivationSeedService {
 
   deriveWallet(index: number, version: string): Wallet {
     return new Wallet(this.#getSeedPhrase(version), index);
+  }
+
+  /** The key pair of the wallet `deriveWallet` gives for the same index and version, for a caller that signs digests instead of transactions. */
+  async deriveKeypair(index: number, version: string): Promise<Secp256k1Keypair> {
+    const { privkey } = Slip10.derivePath(Slip10Curve.Secp256k1, await this.#getMasterSeed(version), makeCosmoshubPath(index));
+
+    return await Secp256k1.makeKeypair(privkey);
+  }
+
+  #getMasterSeed(version: string): Promise<Uint8Array> {
+    const seedPhrase = this.#getSeedPhrase(version);
+    const known = this.#masterSeedsByVersion.get(version);
+
+    if (known) return known;
+
+    const masterSeed = Bip39.mnemonicToSeed(new EnglishMnemonic(seedPhrase));
+    this.#masterSeedsByVersion.set(version, masterSeed);
+
+    return masterSeed;
   }
 
   #getSeedPhrase(version: string): string {
