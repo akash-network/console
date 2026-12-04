@@ -64,7 +64,7 @@ describe(deploymentChangesOf.name, () => {
           image: "nginx",
           command: ["bash"],
           args: ["-c", "new"],
-          credentials: { host: "ghcr.io", username: faker.internet.userName(), password: faker.internet.password() },
+          credentials: { host: "ghcr.io", username: faker.internet.username(), password: faker.internet.password() },
           expose: [{ port: 8080, as: 80, to: [{ global: true }] }]
         }
       }
