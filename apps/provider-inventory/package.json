@@ -31,7 +31,7 @@
     "@akashnetwork/logging": "*",
     "@hono/node-server": "^1.19.0",
     "@hono/otel": "~0.4.0",
-    "@hono/zod-openapi": "^0.18.4",
+    "@hono/zod-openapi": "1.6.2",
     "async-sema": "^3.1.1",
     "cockatiel": "^3.2.1",
     "dataloader": "^2.2.3",
@@ -43,7 +43,7 @@
     "reflect-metadata": "^0.2.2",
     "sql-formatter": "~15.7.4",
     "tsyringe": "^4.10.0",
-    "zod": "3.*"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",

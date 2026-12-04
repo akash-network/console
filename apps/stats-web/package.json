@@ -45,7 +45,7 @@
     "react-modern-drawer": "^1.2.2",
     "sharp": "^0.35.5",
     "tailwind-merge": "^2.0.0",
-    "zod": "^3.22.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
