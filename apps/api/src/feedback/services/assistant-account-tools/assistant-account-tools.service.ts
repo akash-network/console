@@ -1,7 +1,7 @@
+import { z } from "@hono/zod-openapi";
 import { isHttpError } from "http-errors";
 import uniq from "lodash/uniq";
 import { singleton } from "tsyringe";
-import { z } from "zod";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import { WalletController } from "@src/billing/controllers/wallet/wallet.controller";

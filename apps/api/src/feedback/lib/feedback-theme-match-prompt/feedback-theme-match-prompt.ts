@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 import { toOneLine } from "@src/feedback/lib/feedback-classification-prompt/feedback-classification-prompt";
 import { type FeedbackClassificationType, MAX_THEME_TITLE_LENGTH } from "@src/feedback/model-schemas";

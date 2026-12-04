@@ -56,7 +56,7 @@ const QueuedHardwareRequestSchema = z.object({
   region: z.string().nullable(),
   details: z.string().nullable(),
   contactEmail: z.string(),
-  spec: z.record(z.unknown()).nullable(),
+  spec: z.record(z.string(), z.unknown()).nullable(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   firstRepliedAt: z.string().datetime().nullable(),
@@ -84,7 +84,7 @@ const HardwareRequestEventSchema = z.object({
   id: z.string().uuid(),
   type: z.enum(hardwareRequestEventTypeEnum.enumValues),
   actor: z.string().nullable(),
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
   createdAt: z.string().datetime()
 });
 
@@ -111,8 +111,7 @@ export const CreateHardwareRequestOnBehalfRequestSchema = z.object({
   data: z.object({
     actor: ActorSchema,
     organizationId: z
-      .string()
-      .uuid()
+      .guid()
       .optional()
       .describe(
         "The organization the request is filed for, in the name of its oldest owner; without it, the request waits for whoever signs up with its contact email"

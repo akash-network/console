@@ -1,10 +1,10 @@
 import type { MockedFunction } from "vitest";
 import { mock, type MockProxy } from "vitest-mock-extended";
-import type { z, ZodEffects, ZodObject, ZodRawShape } from "zod";
+import type { z } from "zod";
 
 import type { ConfigService } from "@src/core/services/config/config.service";
 
-type EnvLike = ZodObject<ZodRawShape> | ZodEffects<ZodObject<ZodRawShape>>;
+type EnvLike = z.ZodType<object>;
 
 type ConfigOf<S> = S extends ConfigService<infer E extends EnvLike, infer C extends Record<string, unknown>> ? z.infer<E> & C : never;
 

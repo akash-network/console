@@ -20,8 +20,8 @@ const DateSchema = z
 export const LeasesDurationQuerySchema = z
   .object({
     dseq: DseqSchema.optional(),
-    startDate: DateSchema.optional().default("2000-01-01"),
-    endDate: DateSchema.optional().default("2100-01-01")
+    startDate: DateSchema.prefault("2000-01-01"),
+    endDate: DateSchema.prefault("2100-01-01")
   })
   .refine(
     data => {

@@ -1,7 +1,8 @@
+import { z } from "@hono/zod-openapi";
 import { isHttpError } from "http-errors";
 import { randomUUID } from "node:crypto";
 import { inject, singleton } from "tsyringe";
-import { z, ZodError, type ZodIssue } from "zod";
+import { ZodError, type ZodIssue } from "zod";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
@@ -222,9 +223,9 @@ function propertyNamesOf(schema: unknown): string[] {
 }
 
 /** Record keys such as service names come from the arguments, so only the tools' own parameter names reach the log. */
-function loggedPathOf(path: (string | number)[]): string {
+function loggedPathOf(path: PropertyKey[]): string {
   const parameterNames = new Set(assistantChatTools().flatMap(tool => propertyNamesOf(tool.function.parameters)));
-  return path.map(segment => (typeof segment === "number" || parameterNames.has(segment) ? segment : "*")).join(".") || "(root)";
+  return path.map(segment => (typeof segment === "number" || parameterNames.has(String(segment)) ? String(segment) : "*")).join(".") || "(root)";
 }
 
 @singleton()

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 export const envSchema = z.object({
   EMAIL_UNSUBSCRIBE_SECRET: z.string().optional()

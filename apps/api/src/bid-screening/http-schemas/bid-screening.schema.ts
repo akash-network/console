@@ -129,12 +129,12 @@ const SignedBySchema = z.object({
 });
 
 const RequirementsSchema = z.object({
-  signedBy: SignedBySchema.default({}),
+  signedBy: SignedBySchema.prefault({}),
   attributes: z.array(AttributeSchema).max(MAX_PLACEMENT_ATTRIBUTES).default([])
 });
 
 export const BidScreeningRequestSchema = z.object({
-  requirements: RequirementsSchema.default({}),
+  requirements: RequirementsSchema.prefault({}),
   resources: z.array(ResourceUnitSchema).max(MAX_RESOURCE_UNITS).openapi({ description: "Resource units with replica counts" }),
   timezone: z
     .string()
@@ -152,10 +152,10 @@ const ProviderResultSchema = z.object({
   owner: z.string().openapi({ description: "Provider address", example: "akash1q7spv2cw06yszgfp4f9ed59lkka6ytn8g4tkjf" }),
   hostUri: z.string().openapi({ description: "Provider HTTPS endpoint", example: "https://provider.europlots.com:8443" }),
   isAudited: z.boolean().openapi({ description: "True if signed by a known auditor" }),
-  createdAt: z
-    .string()
-    .datetime()
-    .openapi({ description: "ISO 8601 timestamp marking when the provider was first enrolled in the inventory", example: "2026-01-01T00:00:00.000Z" }),
+  createdAt: z.string().datetime().openapi({
+    description: "ISO 8601 timestamp marking when the provider was first enrolled in the inventory",
+    example: "2026-01-01T00:00:00.000Z"
+  }),
   location: z.string().nullable().openapi({
     description: "Provider region from the location-region attribute (signed preferred, else self-declared); null if unset",
     example: "us-west"

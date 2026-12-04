@@ -67,7 +67,9 @@ describe(readableText.name, () => {
 });
 
 function publishedPatternOf(schema: z.ZodString) {
-  const [firstRegex] = schema._def.checks.flatMap(check => (check.kind === "regex" ? [check.regex] : []));
+  const [firstRegex] = (schema._zod.def.checks ?? []).flatMap(check =>
+    "pattern" in check._zod.def && check._zod.def.pattern instanceof RegExp ? [check._zod.def.pattern] : []
+  );
 
   return new RegExp(firstRegex.source);
 }

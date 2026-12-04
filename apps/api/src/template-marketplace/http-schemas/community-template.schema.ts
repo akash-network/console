@@ -54,7 +54,7 @@ export const ListCommunityTemplatesResponseSchema = z
     data: z.object({
       templates: z.array(CommunityTemplateCardSchema),
       officialUsage: z
-        .record(CommunityTemplateUsageSchema.extend({ scores: TemplateScoresSchema }).openapi("OfficialTemplateUsage"))
+        .record(z.string(), CommunityTemplateUsageSchema.extend({ scores: TemplateScoresSchema }).openapi("OfficialTemplateUsage"))
         .openapi({ description: "The same numbers for the awesome-akash templates, by template id; a template nobody deployed is missing" }),
       trendingRowMinTemplates: z.number().int().positive().openapi({ description: "The fewest trending templates worth a row of their own" })
     })

@@ -1,6 +1,6 @@
 import { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { z } from "@hono/zod-openapi";
 import { singleton } from "tsyringe";
-import { z } from "zod";
 
 import { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 

@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { WalletController } from "@src/billing/controllers/wallet/wallet.controller";
 import { WalletListResponseOutputSchema } from "@src/billing/http-schemas/wallet.schema";

@@ -119,7 +119,7 @@ export const TemplateVersionSchema = TemplateVersionFieldsSchema.extend({
   sdl: z.string(),
   readme: z.string().nullable(),
   askedValues: z.array(AskedValueSchema),
-  imageDigests: z.record(z.string()).openapi({
+  imageDigests: z.record(z.string(), z.string()).openapi({
     description:
       "The digest each image resolved to after the version was saved, by image as the SDL writes it; an image is missing until it resolves or when its registry does not answer anonymously"
   })
@@ -146,8 +146,7 @@ export const MarketplaceTemplateSchema = z
     isOfficial: z.boolean(),
     moderationStatus: z.enum(templateModerationStatusEnum.enumValues),
     projectId: z
-      .string()
-      .uuid()
+      .guid()
       .nullable()
       .openapi({ description: "The project the template is filed in, null for one filed in none or outside the active organization" }),
     copiedFromId: z.string().uuid().nullable().openapi({ description: "The template this one was copied from, null unless the caller may read it" }),

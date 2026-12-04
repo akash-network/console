@@ -1,6 +1,6 @@
+import { z } from "@hono/zod-openapi";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import { WalletInitializerService } from "@src/billing/services/wallet-initializer/wallet-initializer.service";

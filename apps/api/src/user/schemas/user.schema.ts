@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 import { accountStatusEnum } from "@src/user/model-schemas/user/user.schema";
 

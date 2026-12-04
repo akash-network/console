@@ -1,8 +1,8 @@
+import { z } from "@hono/zod-openapi";
 import { millisecondsInMinute } from "date-fns";
 import createError from "http-errors";
 import { LRUCache } from "lru-cache";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import type { ApiKeyOutput } from "@src/auth/repositories/api-key/api-key.repository";
 import { cacheRegistry, nominalEntrySizing } from "@src/caching/cache-registry";

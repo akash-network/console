@@ -1,7 +1,7 @@
 /* v8 ignore start */
+import { z } from "@hono/zod-openapi";
 import assert from "http-assert";
 import { singleton } from "tsyringe";
-import { z } from "zod";
 
 import { AuthService, Protected } from "@src/auth/services/auth.service";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";

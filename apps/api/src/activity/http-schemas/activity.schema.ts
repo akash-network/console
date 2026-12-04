@@ -130,8 +130,7 @@ export const MarkActivitiesSeenRequestSchema = z.object({
 export const CreateAlertActivityRequestSchema = z.object({
   userId: z.string().uuid().openapi({ description: "The console user who set the alert, whose own feed gets the entry." }),
   organizationId: z
-    .string()
-    .uuid()
+    .guid()
     .nullable()
     .openapi({ description: "The organization the alert is filed in, null for one set before organizations. Nothing is written once the user left it." }),
   projectId: z

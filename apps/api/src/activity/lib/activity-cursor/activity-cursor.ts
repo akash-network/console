@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import createError from "http-errors";
-import { z } from "zod";
 
 export type ActivityPosition = { createdAt: string; id: string };
 

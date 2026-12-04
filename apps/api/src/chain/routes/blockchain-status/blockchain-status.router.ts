@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { BlockchainStatusController } from "@src/chain/controllers/blockchain-status/blockchain-status.controller";
 import { createRoute } from "@src/core/lib/create-route/create-route";

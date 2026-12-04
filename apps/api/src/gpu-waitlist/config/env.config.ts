@@ -1,7 +1,7 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 function positiveInt(defaultValue: number) {
-  return z.number({ coerce: true }).int().positive().optional().default(defaultValue);
+  return z.coerce.number().int().positive().optional().default(defaultValue);
 }
 
 const NETWORKS = ["mainnet", "testnet", "sandbox"] as const;

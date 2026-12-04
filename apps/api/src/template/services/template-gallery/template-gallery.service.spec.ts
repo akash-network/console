@@ -1,6 +1,6 @@
+import { z } from "@hono/zod-openapi";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
-import { z } from "zod";
 
 import { cacheEngine } from "@src/caching/helpers";
 import type { CreateLogger } from "@src/core";

@@ -1553,6 +1553,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "listActivities",
         "parameters": [
           {
+            "description": "Activities per page, at most 100.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -1565,6 +1566,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Where the page starts: the \`nextCursor\` of the page before it. Omit it for the newest activities.",
             "in": "query",
             "name": "cursor",
             "required": false,
@@ -1574,6 +1576,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "\`pending\` while the action is still being confirmed, then \`succeeded\` or \`failed\`. \`info\` for an alert that fired, which has no outcome.",
             "in": "query",
             "name": "status",
             "required": false,
@@ -1589,6 +1592,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "What the action was, which kind of alert fired (\`wallet_balance_alert\`, \`deployment_closed_alert\` or \`deployment_reclaim_alert\`), \`gpu_request_update\` when the team moved one of the user's GPU requests along, or \`template_update\` when staff or the publish checks decided something about a template the user's organization published.",
             "in": "query",
             "name": "type",
             "required": false,
@@ -2034,6 +2038,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "getActivity",
         "parameters": [
           {
+            "description": "The activity's id, as a background action's request returned it.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -2320,6 +2325,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
       "get": {
         "parameters": [
           {
+            "description": "Account Address",
             "in": "path",
             "name": "address",
             "required": true,
@@ -2584,6 +2590,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
       "get": {
         "parameters": [
           {
+            "description": "Wallet Address",
             "in": "path",
             "name": "address",
             "required": true,
@@ -2594,6 +2601,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Deployments to skip",
             "in": "path",
             "name": "skip",
             "required": false,
@@ -2607,6 +2615,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Deployments to return",
             "in": "path",
             "name": "limit",
             "required": true,
@@ -2619,6 +2628,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Filter by status",
             "in": "query",
             "name": "status",
             "required": true,
@@ -2633,6 +2643,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Reverse sorting",
             "in": "query",
             "name": "reverseSorting",
             "required": false,
@@ -2789,6 +2800,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
       "get": {
         "parameters": [
           {
+            "description": "Wallet Address",
             "in": "path",
             "name": "address",
             "required": true,
@@ -2799,6 +2811,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Transactions to skip",
             "in": "path",
             "name": "skip",
             "required": false,
@@ -2812,6 +2825,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Transactions to return",
             "in": "path",
             "name": "limit",
             "required": true,
@@ -3462,6 +3476,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "listAffiliateReferrals",
         "parameters": [
           {
+            "description": "Referrals per page, at most 100.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -3474,6 +3489,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "How many of the newest referrals to skip.",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -5739,6 +5755,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
       "get": {
         "parameters": [
           {
+            "description": "Number of blocks to return",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -5824,6 +5841,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "getBlock",
         "parameters": [
           {
+            "description": "Block Height",
             "in": "path",
             "name": "height",
             "required": false,
@@ -6128,6 +6146,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                       },
                       "date": {
                         "example": "2024-01-01T00:00:00.000Z",
+                        "format": "date-time",
                         "type": "string",
                       },
                       "height": {
@@ -6462,6 +6481,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "deleteConfigureDraft",
         "parameters": [
           {
+            "description": "The id the client gave the draft when it started the session.",
             "in": "path",
             "name": "draftId",
             "required": true,
@@ -6506,6 +6526,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "getConfigureDraft",
         "parameters": [
           {
+            "description": "The id the client gave the draft when it started the session.",
             "in": "path",
             "name": "draftId",
             "required": true,
@@ -6620,6 +6641,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "updateConfigureDraft",
         "parameters": [
           {
+            "description": "The id the client gave the draft when it started the session.",
             "in": "path",
             "name": "draftId",
             "required": true,
@@ -7758,6 +7780,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "listDeploymentNames",
         "parameters": [
           {
+            "description": "Deployment sequence numbers to resolve names for, repeated once per deployment, at most 100 per request. Written without leading zeros, as the other deployment endpoints return them.",
             "in": "query",
             "name": "dseq",
             "required": true,
@@ -7910,6 +7933,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                             "trial_ended",
                             "provider_unreachable",
                             "no_lease",
+                            null,
                           ],
                           "nullable": true,
                           "type": "string",
@@ -8020,6 +8044,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
       "get": {
         "parameters": [
           {
+            "description": "User ID",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -8030,6 +8055,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Deployment sequence number",
             "in": "path",
             "name": "dseq",
             "required": true,
@@ -8064,6 +8090,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                             "trial_ended",
                             "provider_unreachable",
                             "no_lease",
+                            null,
                           ],
                           "nullable": true,
                           "type": "string",
@@ -8172,6 +8199,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
       "patch": {
         "parameters": [
           {
+            "description": "User ID",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -8182,6 +8210,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Deployment sequence number",
             "in": "path",
             "name": "dseq",
             "required": true,
@@ -8259,6 +8288,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                             "trial_ended",
                             "provider_unreachable",
                             "no_lease",
+                            null,
                           ],
                           "nullable": true,
                           "type": "string",
@@ -8406,6 +8436,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "listDeploymentSpend",
         "parameters": [
           {
+            "description": "First day of the range (YYYY-MM-DD, UTC), inclusive. Defaults to the first day of endDate's month",
             "in": "query",
             "name": "startDate",
             "required": false,
@@ -8417,6 +8448,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Last day of the range (YYYY-MM-DD, UTC), inclusive. Defaults to today",
             "in": "query",
             "name": "endDate",
             "required": false,
@@ -8604,6 +8636,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
       "get": {
         "parameters": [
           {
+            "description": "Owner's Address",
             "in": "path",
             "name": "owner",
             "required": true,
@@ -8614,6 +8647,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Deployment sequence number",
             "in": "path",
             "name": "dseq",
             "required": true,
@@ -8644,6 +8678,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                       "items": {
                         "properties": {
                           "date": {
+                            "format": "date-time",
                             "type": "string",
                           },
                           "txHash": {
@@ -9279,6 +9314,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "listDeployments",
         "parameters": [
           {
+            "description": "Which of the owner's deployments to list. \`closed\` serves the archive.",
             "in": "query",
             "name": "state",
             "required": false,
@@ -9293,6 +9329,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Newest deployment first when true, rather than the default oldest-first order.",
             "in": "query",
             "name": "reverse",
             "required": false,
@@ -9307,6 +9344,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Case-insensitive substring matched against each deployment's console name and its dseq. It spans every deployment in \`state\` before paging, so \`total\` and \`hasMore\` describe the matches rather than the state. A search of \`active\` deployments is refused past a cap on how many it spans; a search of the archive (\`closed\`) has no cap while the console's index answers.",
             "in": "query",
             "name": "search",
             "required": false,
@@ -9317,6 +9355,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Deployments to skip before the page begins.",
             "in": "query",
             "name": "skip",
             "required": false,
@@ -9330,6 +9369,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Deployments per page, at most 100. Omitting it pages from the start rather than returning every deployment, so page on while \`hasMore\` is true.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -9342,6 +9382,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Lists only the deployments filed in this project. A project the caller cannot reach lists nothing, like one that does not exist. Ignored outside organization mode.",
             "in": "query",
             "name": "projectId",
             "required": false,
@@ -10257,6 +10298,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
         "operationId": "createDeployment",
         "parameters": [
           {
+            "description": "With \`true\`, the deployment is created in the background: once every check that could refuse it has passed, the request answers 202 with the new deployment's \`dseq\` and an \`activityId\` to follow at \`GET /v1/activities/{id}\`.",
             "in": "query",
             "name": "async",
             "required": false,
@@ -10270,6 +10312,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Console web only. With \`true\` beside \`async=true\`, Console also picks the first provider that bids and answers for every placement, and leases the deployment, in the background. The 202 then carries \`autoLease: true\`, and a \`lease_create\` activity reports the match and the lease. Ignored when unavailable.",
             "in": "query",
             "name": "autoLease",
             "required": false,
@@ -10447,15 +10490,15 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                                         "description": "Conditions the proxy retries on. Replaces the existing list; "off" disables retrying and stands alone.",
                                         "items": {
                                           "enum": [
-                                            "error",
-                                            "timeout",
+                                            "403",
+                                            "404",
+                                            "429",
                                             "500",
                                             "502",
                                             "503",
                                             "504",
-                                            "403",
-                                            "404",
-                                            "429",
+                                            "error",
+                                            "timeout",
                                             "off",
                                           ],
                                           "type": "string",
@@ -11292,6 +11335,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "With \`true\`, the close finishes in the background: the request answers 202 with an \`activityId\` to follow at \`GET /v1/activities/{id}\` once every check that could refuse it has passed. It answers 200 as without it when there is nothing left to close, as when the deployment was already closed.",
             "in": "query",
             "name": "async",
             "required": false,
@@ -11305,6 +11349,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "Groups this close with the other closes of one bulk close. The activity it records carries the id in \`meta.batchId\`, so a client can report the batch together. Any UUID the caller picks, sent with every close of the batch.",
             "in": "query",
             "name": "batchId",
             "required": false,
@@ -12040,6 +12085,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "With \`true\`, the patch is saved during the request and applied in the background: once it is saved, the request answers 202 with an \`activityId\` to follow at \`GET /v1/activities/{id}\` and the \`manifestVersion\` it saved. Every refusal and conflict still answers on the request and saves nothing. It answers 200 as without it for a rename alone, which has nothing to apply.",
             "in": "query",
             "name": "async",
             "required": false,
@@ -12167,15 +12213,15 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                                         "description": "Conditions the proxy retries on. Replaces the existing list; "off" disables retrying and stands alone.",
                                         "items": {
                                           "enum": [
-                                            "error",
-                                            "timeout",
+                                            "403",
+                                            "404",
+                                            "429",
                                             "500",
                                             "502",
                                             "503",
                                             "504",
-                                            "403",
-                                            "404",
-                                            "429",
+                                            "error",
+                                            "timeout",
                                             "off",
                                           ],
                                           "type": "string",
@@ -14164,6 +14210,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
             },
           },
           {
+            "description": "With \`true\`, the definition is saved during the request and applied in the background: once it is saved, the request answers 202 with an \`activityId\` to follow at \`GET /v1/activities/{id}\` and the \`manifestVersion\` it saved. Every refusal and conflict still answers on the request and saves nothing.",
             "in": "query",
             "name": "async",
             "required": false,
@@ -16792,6 +16839,7 @@ services:
             },
           },
           {
+            "description": "Start date (YYYY-MM-DD), inclusive. Defaults to a 30-day window ending at endDate",
             "in": "query",
             "name": "startDate",
             "required": false,
@@ -16803,6 +16851,7 @@ services:
             },
           },
           {
+            "description": "End date (YYYY-MM-DD), inclusive. Defaults to today (UTC)",
             "in": "query",
             "name": "endDate",
             "required": false,
@@ -17151,6 +17200,7 @@ services:
                         "properties": {
                           "date": {
                             "example": "2021-07-01T00:00:00.000Z",
+                            "format": "date-time",
                             "type": "string",
                           },
                           "value": {
@@ -17258,6 +17308,7 @@ services:
                               "no_bids",
                               "gpu_menu",
                               "requests_page",
+                              null,
                             ],
                             "nullable": true,
                             "type": "string",
@@ -17372,6 +17423,7 @@ services:
                                   "99",
                                   "99.5",
                                   "99.9",
+                                  null,
                                 ],
                                 "nullable": true,
                                 "type": "string",
@@ -18177,6 +18229,7 @@ services:
                                   "99",
                                   "99.5",
                                   "99.9",
+                                  null,
                                 ],
                                 "nullable": true,
                                 "type": "string",
@@ -18520,6 +18573,7 @@ services:
                                   "99",
                                   "99.5",
                                   "99.9",
+                                  null,
                                 ],
                                 "nullable": true,
                                 "type": "string",
@@ -18756,6 +18810,7 @@ services:
                                 "99",
                                 "99.5",
                                 "99.9",
+                                null,
                               ],
                               "nullable": true,
                               "type": "string",
@@ -18996,6 +19051,7 @@ services:
                                 "99",
                                 "99.5",
                                 "99.9",
+                                null,
                               ],
                               "nullable": true,
                               "type": "string",
@@ -19236,6 +19292,7 @@ services:
                                 "99",
                                 "99.5",
                                 "99.9",
+                                null,
                               ],
                               "nullable": true,
                               "type": "string",
@@ -19435,6 +19492,7 @@ services:
                             "no_bids",
                             "gpu_menu",
                             "requests_page",
+                            null,
                           ],
                           "nullable": true,
                           "type": "string",
@@ -19549,6 +19607,7 @@ services:
                                 "99",
                                 "99.5",
                                 "99.9",
+                                null,
                               ],
                               "nullable": true,
                               "type": "string",
@@ -20033,6 +20092,7 @@ services:
         "operationId": "listLeases",
         "parameters": [
           {
+            "description": "Only the leases of this deployment.",
             "in": "query",
             "name": "dseq",
             "required": false,
@@ -20043,6 +20103,7 @@ services:
             },
           },
           {
+            "description": "Only the leases with this provider.",
             "in": "query",
             "name": "provider",
             "required": false,
@@ -20052,6 +20113,7 @@ services:
             },
           },
           {
+            "description": "Only the leases in these states, repeated once per state. Every state when omitted.",
             "in": "query",
             "name": "state",
             "required": false,
@@ -20071,6 +20133,7 @@ services:
             },
           },
           {
+            "description": "At most this many leases per requested state, up to 1000.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -20218,6 +20281,7 @@ services:
         "operationId": "createLease",
         "parameters": [
           {
+            "description": "With \`true\`, the leases are created and the manifest sent in the background: the request answers 202 with an \`activityId\` to follow at \`GET /v1/activities/{id}\` once every check that could refuse it has passed. A second request by the same user for the same leases while they are still being created answers with the same activity, and any other request for that deployment meanwhile answers 409. It answers 200 as without it when the leases span more than one deployment or the manifest can only come from the request.",
             "in": "query",
             "name": "async",
             "required": false,
@@ -21440,6 +21504,7 @@ services:
         "operationId": "listOrganizationActivities",
         "parameters": [
           {
+            "description": "Only the activities of this project.",
             "in": "query",
             "name": "projectId",
             "required": false,
@@ -21450,6 +21515,7 @@ services:
             },
           },
           {
+            "description": "Only the activities of the deployment with this sequence number.",
             "in": "query",
             "name": "dseq",
             "required": false,
@@ -21460,6 +21526,7 @@ services:
             },
           },
           {
+            "description": "Only the activities of this type.",
             "in": "query",
             "name": "type",
             "required": false,
@@ -21485,6 +21552,7 @@ services:
             },
           },
           {
+            "description": "Activities per page, at most 100.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -21497,6 +21565,7 @@ services:
             },
           },
           {
+            "description": "Where the page starts: the \`nextCursor\` of the page before it. Omit it for the newest activities.",
             "in": "query",
             "name": "cursor",
             "required": false,
@@ -22318,6 +22387,7 @@ services:
                             "enum": [
                               "all",
                               "selected",
+                              null,
                             ],
                             "nullable": true,
                             "type": "string",
@@ -22555,6 +22625,7 @@ services:
                           "enum": [
                             "all",
                             "selected",
+                            null,
                           ],
                           "nullable": true,
                           "type": "string",
@@ -22681,6 +22752,7 @@ services:
                           "enum": [
                             "all",
                             "selected",
+                            null,
                           ],
                           "nullable": true,
                           "type": "string",
@@ -23102,6 +23174,7 @@ services:
             },
           },
           {
+            "description": "The credits, in USD, the owner was shown and agreed to forfeit, compared to the cent; deleting is refused while the organization holds more, and the refusal reports the \`balanceUsd\` to send.",
             "in": "query",
             "name": "acknowledgedForfeitUsd",
             "required": false,
@@ -23577,6 +23650,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Block height",
             "in": "path",
             "name": "height",
             "required": false,
@@ -23587,6 +23661,7 @@ services:
             },
           },
           {
+            "description": "Block window",
             "in": "query",
             "name": "blockWindow",
             "required": false,
@@ -23642,6 +23717,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Unix Timestamp",
             "in": "path",
             "name": "timestamp",
             "required": false,
@@ -23652,6 +23728,7 @@ services:
             },
           },
           {
+            "description": "Block window",
             "in": "query",
             "name": "blockWindow",
             "required": false,
@@ -23913,6 +23990,7 @@ services:
         "operationId": "createProductUpdateUnsubscription",
         "parameters": [
           {
+            "description": "The signed token from the unsubscribe link in a product update email",
             "in": "query",
             "name": "token",
             "required": true,
@@ -23947,6 +24025,7 @@ services:
         "operationId": "listProjectBudgets",
         "parameters": [
           {
+            "description": "Only the budget of this project",
             "in": "query",
             "name": "projectId",
             "required": false,
@@ -24775,6 +24854,7 @@ services:
         "operationId": "listProjectSpend",
         "parameters": [
           {
+            "description": "First day of the range (YYYY-MM-DD, UTC), inclusive. Defaults to the first day of endDate's month",
             "in": "query",
             "name": "startDate",
             "required": false,
@@ -24786,6 +24866,7 @@ services:
             },
           },
           {
+            "description": "Last day of the range (YYYY-MM-DD, UTC), inclusive. Defaults to today",
             "in": "query",
             "name": "endDate",
             "required": false,
@@ -25802,6 +25883,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Proposal ID",
             "in": "path",
             "name": "id",
             "required": true,
@@ -27594,6 +27676,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Provider Address",
             "in": "path",
             "name": "owner",
             "required": true,
@@ -27604,6 +27687,7 @@ services:
             },
           },
           {
+            "description": "Start date in YYYY-MM-DD format",
             "in": "query",
             "name": "from",
             "required": true,
@@ -27615,6 +27699,7 @@ services:
             },
           },
           {
+            "description": "End date in YYYY-MM-DD format",
             "in": "query",
             "name": "to",
             "required": true,
@@ -27844,6 +27929,7 @@ services:
                                   "enum": [
                                     "AMD",
                                     "Intel",
+                                    null,
                                   ],
                                   "nullable": true,
                                   "type": "string",
@@ -28112,6 +28198,7 @@ services:
         "description": "Filters and sorts every provider on the network, then answers the requested page along with how many providers matched.",
         "parameters": [
           {
+            "description": "Case-insensitive substring matched against each provider's host URI and address.",
             "in": "query",
             "name": "search",
             "required": false,
@@ -28122,6 +28209,7 @@ services:
             },
           },
           {
+            "description": "Only online providers when true, only offline ones when false, both when omitted.",
             "in": "query",
             "name": "online",
             "required": false,
@@ -28135,6 +28223,7 @@ services:
             },
           },
           {
+            "description": "Only audited providers when true, only unaudited ones when false, both when omitted.",
             "in": "query",
             "name": "audited",
             "required": false,
@@ -28148,6 +28237,7 @@ services:
             },
           },
           {
+            "description": "Comma-separated provider addresses the search is limited to, at most 100.",
             "in": "query",
             "name": "addresses",
             "required": false,
@@ -28157,6 +28247,7 @@ services:
             },
           },
           {
+            "description": "Comma-separated location-region attribute values, at most 50. Keeps providers in any of them.",
             "in": "query",
             "name": "regions",
             "required": false,
@@ -28167,6 +28258,7 @@ services:
             },
           },
           {
+            "description": "Only providers with GPUs when true, only providers without any when false, both when omitted.",
             "in": "query",
             "name": "gpu",
             "required": false,
@@ -28180,6 +28272,7 @@ services:
             },
           },
           {
+            "description": "Comma-separated GPU model names, matched ignoring case, at most 50. Keeps providers with any of them.",
             "in": "query",
             "name": "gpuModels",
             "required": false,
@@ -28190,6 +28283,7 @@ services:
             },
           },
           {
+            "description": "Comma-separated CPU vendors, matched ignoring case, at most 50. Keeps providers with a CPU from any of them.",
             "in": "query",
             "name": "cpuVendors",
             "required": false,
@@ -28200,6 +28294,7 @@ services:
             },
           },
           {
+            "description": "Comma-separated CPU model names as the provider list returns them, matched ignoring case, at most 50. Keeps providers with any of them.",
             "in": "query",
             "name": "cpuModels",
             "required": false,
@@ -28210,6 +28305,7 @@ services:
             },
           },
           {
+            "description": "Comma-separated CPU generations, matched ignoring case, at most 50. Keeps providers with a CPU of any of them.",
             "in": "query",
             "name": "cpuGenerations",
             "required": false,
@@ -28220,6 +28316,7 @@ services:
             },
           },
           {
+            "description": "\`active-leases-*\` orders by the provider's active lease count, \`wallet-leases-desc\` and \`wallet-active-leases-desc\` by how many leases \`walletAddress\` holds on it, and \`gpus-desc\` by its GPU count across available, pending and active ones.",
             "in": "query",
             "name": "sort",
             "required": false,
@@ -28237,6 +28334,7 @@ services:
             },
           },
           {
+            "description": "The wallet whose leases the \`wallet-leases-desc\` and \`wallet-active-leases-desc\` sorts count. Required by those sorts.",
             "in": "query",
             "name": "walletAddress",
             "required": false,
@@ -28246,6 +28344,7 @@ services:
             },
           },
           {
+            "description": "Matching providers to skip before the page begins.",
             "in": "query",
             "name": "skip",
             "required": false,
@@ -28258,6 +28357,7 @@ services:
             },
           },
           {
+            "description": "Providers per page, at most 100.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -28382,6 +28482,7 @@ services:
                                       "enum": [
                                         "AMD",
                                         "Intel",
+                                        null,
                                       ],
                                       "nullable": true,
                                       "type": "string",
@@ -28976,6 +29077,7 @@ services:
                               "enum": [
                                 "AMD",
                                 "Intel",
+                                null,
                               ],
                               "nullable": true,
                               "type": "string",
@@ -29402,6 +29504,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Provider Address",
             "in": "path",
             "name": "address",
             "required": true,
@@ -29503,6 +29606,7 @@ services:
                             "enum": [
                               "AMD",
                               "Intel",
+                              null,
                             ],
                             "nullable": true,
                             "type": "string",
@@ -30104,6 +30208,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Provider Address",
             "in": "path",
             "name": "provider",
             "required": true,
@@ -30114,6 +30219,7 @@ services:
             },
           },
           {
+            "description": "Deployments to skip",
             "in": "path",
             "name": "skip",
             "required": false,
@@ -30127,6 +30233,7 @@ services:
             },
           },
           {
+            "description": "Deployments to return",
             "in": "path",
             "name": "limit",
             "required": true,
@@ -30139,6 +30246,7 @@ services:
             },
           },
           {
+            "description": "Filter by status",
             "in": "query",
             "name": "status",
             "required": false,
@@ -30166,6 +30274,7 @@ services:
                             "type": "number",
                           },
                           "createdDate": {
+                            "format": "date-time",
                             "nullable": true,
                             "type": "string",
                           },
@@ -30183,6 +30292,7 @@ services:
                             "items": {
                               "properties": {
                                 "closedDate": {
+                                  "format": "date-time",
                                   "nullable": true,
                                   "type": "string",
                                 },
@@ -30191,6 +30301,7 @@ services:
                                   "type": "number",
                                 },
                                 "createdDate": {
+                                  "format": "date-time",
                                   "nullable": true,
                                   "type": "string",
                                 },
@@ -30676,6 +30787,7 @@ services:
         "operationId": "getReferralCode",
         "parameters": [
           {
+            "description": "Referral code from an affiliate's link",
             "in": "path",
             "name": "code",
             "required": true,
@@ -31207,6 +31319,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Number of transfers to skip",
             "in": "query",
             "name": "skip",
             "required": false,
@@ -31219,6 +31332,7 @@ services:
             },
           },
           {
+            "description": "Number of transfers to return",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -31232,6 +31346,7 @@ services:
             },
           },
           {
+            "description": "Returns the most recent transfers first, or the largest amounts first",
             "in": "query",
             "name": "sort",
             "required": false,
@@ -31355,6 +31470,7 @@ services:
                               "announcement",
                               "voteClosed",
                               "upgrade",
+                              null,
                             ],
                             "nullable": true,
                             "type": "string",
@@ -31796,6 +31912,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Template ID",
             "in": "path",
             "name": "id",
             "required": true,
@@ -31896,6 +32013,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Number of transactions to return",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -31999,6 +32117,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Transaction hash",
             "in": "path",
             "name": "hash",
             "required": true,
@@ -32171,6 +32290,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "The wallet address to get billing and usage data for",
             "in": "query",
             "name": "address",
             "required": true,
@@ -32181,6 +32301,7 @@ services:
             },
           },
           {
+            "description": "Start date (YYYY-MM-DD), inclusive. Defaults to a 30-day window ending at endDate",
             "in": "query",
             "name": "startDate",
             "required": false,
@@ -32192,6 +32313,7 @@ services:
             },
           },
           {
+            "description": "End date (YYYY-MM-DD), inclusive. Defaults to today (UTC)",
             "in": "query",
             "name": "endDate",
             "required": false,
@@ -32296,6 +32418,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "The wallet address to get billing and usage data for",
             "in": "query",
             "name": "address",
             "required": true,
@@ -32306,6 +32429,7 @@ services:
             },
           },
           {
+            "description": "Start date (YYYY-MM-DD), inclusive. Defaults to a 30-day window ending at endDate",
             "in": "query",
             "name": "startDate",
             "required": false,
@@ -32317,6 +32441,7 @@ services:
             },
           },
           {
+            "description": "End date (YYYY-MM-DD), inclusive. Defaults to today (UTC)",
             "in": "query",
             "name": "endDate",
             "required": false,
@@ -33676,6 +33801,7 @@ services:
       "get": {
         "parameters": [
           {
+            "description": "Validator Address",
             "in": "path",
             "name": "address",
             "required": true,
@@ -34038,6 +34164,7 @@ services:
                         },
                         "autoReloadPausedAt": {
                           "description": "When automatic top-ups were paused because the default payment method kept being declined, or null when they are running. Changing the default payment method resumes them.",
+                          "format": "date-time",
                           "nullable": true,
                           "type": "string",
                         },
@@ -34163,6 +34290,7 @@ services:
                         },
                         "autoReloadPausedAt": {
                           "description": "When automatic top-ups were paused because the default payment method kept being declined, or null when they are running. Changing the default payment method resumes them.",
+                          "format": "date-time",
                           "nullable": true,
                           "type": "string",
                         },
@@ -34288,6 +34416,7 @@ services:
                         },
                         "autoReloadPausedAt": {
                           "description": "When automatic top-ups were paused because the default payment method kept being declined, or null when they are running. Changing the default payment method resumes them.",
+                          "format": "date-time",
                           "nullable": true,
                           "type": "string",
                         },
@@ -34366,6 +34495,7 @@ services:
                             "type": "string",
                           },
                           "createdAt": {
+                            "format": "date-time",
                             "type": "string",
                           },
                           "creditAmount": {
@@ -34395,6 +34525,7 @@ services:
                           },
                           "trialEndsAt": {
                             "description": "When the free trial expires, or null when the wallet is no longer trialing.",
+                            "format": "date-time",
                             "nullable": true,
                             "type": "string",
                           },
@@ -34557,6 +34688,7 @@ services:
                             "trial_ended",
                             "provider_unreachable",
                             "no_lease",
+                            null,
                           ],
                           "nullable": true,
                           "type": "string",
@@ -34668,6 +34800,7 @@ services:
         "operationId": "getDeploymentSetting",
         "parameters": [
           {
+            "description": "Deployment sequence number",
             "in": "path",
             "name": "dseq",
             "required": true,
@@ -34678,6 +34811,7 @@ services:
             },
           },
           {
+            "description": "User ID. Defaults to the current authenticated user if not provided",
             "in": "query",
             "name": "userId",
             "required": false,
@@ -34712,6 +34846,7 @@ services:
                             "trial_ended",
                             "provider_unreachable",
                             "no_lease",
+                            null,
                           ],
                           "nullable": true,
                           "type": "string",
@@ -34821,6 +34956,7 @@ services:
         "operationId": "updateDeploymentSetting",
         "parameters": [
           {
+            "description": "Deployment sequence number",
             "in": "path",
             "name": "dseq",
             "required": true,
@@ -34831,6 +34967,7 @@ services:
             },
           },
           {
+            "description": "User ID. Defaults to the current authenticated user if not provided",
             "in": "query",
             "name": "userId",
             "required": false,
@@ -34908,6 +35045,7 @@ services:
                             "trial_ended",
                             "provider_unreachable",
                             "no_lease",
+                            null,
                           ],
                           "nullable": true,
                           "type": "string",

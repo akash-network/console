@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 import { feedbackThemeScoreWeightsSchema } from "../lib/feedback-theme-score/feedback-theme-score";
 

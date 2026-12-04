@@ -156,7 +156,7 @@ const ListedDeploymentSettingsSchema = z.object({
 const DeploymentLeaseListItemSchema = DeploymentResponseSchema.extend({
   leases: z.array(DeploymentLeaseSchema.omit({ status: true })),
   name: DeploymentNameResponseSchema,
-  groups: DeploymentInfoSchema.shape.groups.openapi({
+  groups: DeploymentInfoSchema.shape.groups.meta({
     description: "The resource groups the deployment declares, as recorded for it rather than as its SDL spells them."
   }),
   settings: ListedDeploymentSettingsSchema.nullable().openapi({
@@ -209,16 +209,9 @@ const ENV_VARIABLE_NAME = /^[-._a-zA-Z][-._a-zA-Z0-9]*$/;
 
 const SecretEnvSchema = z.array(z.string().regex(ENV_VARIABLE_NAME));
 
-/** zod leaves a `__proto__` key out of the record it parses, so a request naming one is refused rather than applied without it. */
-function survivesRecordParsing(key: string): boolean {
-  return key !== "__proto__";
-}
+const RecordKeySchema = z.string();
 
-const DROPPED_RECORD_KEY = { message: "__proto__ cannot be used as a name" };
-
-const RecordKeySchema = z.string().refine(survivesRecordParsing, DROPPED_RECORD_KEY);
-
-const EnvVariableKeySchema = z.string().regex(ENV_VARIABLE_NAME).refine(survivesRecordParsing, DROPPED_RECORD_KEY);
+const EnvVariableKeySchema = z.string().regex(ENV_VARIABLE_NAME);
 
 const MAX_TEMPLATE_ID_LENGTH = 255;
 

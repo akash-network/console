@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 import { redactSecrets } from "@src/feedback/lib/redact-secrets/redact-secrets";
 import {

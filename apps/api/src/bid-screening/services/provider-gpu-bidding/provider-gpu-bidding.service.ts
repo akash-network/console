@@ -1,8 +1,8 @@
+import { z } from "@hono/zod-openapi";
 import { subDays, subHours } from "date-fns";
 import maxBy from "lodash/maxBy";
 import uniqBy from "lodash/uniqBy";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import type { BidScreeningRequest } from "@src/bid-screening/http-schemas/bid-screening.schema";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";

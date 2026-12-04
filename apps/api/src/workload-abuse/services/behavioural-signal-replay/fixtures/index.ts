@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 import acceleratorBoundNoArtifacts from "./accelerator-bound-no-artifacts.json";
 import acceleratorBoundSingleUpstream from "./accelerator-bound-single-upstream.json";
