@@ -106,12 +106,17 @@ export const createProxy =
     const isChannelReadByProjectBoundKey =
       subject === "NotificationChannel" && req.method === "GET" && !!executionContextService.get("CURRENT_API_KEY")?.projectId;
 
-    return isChannelReadByProjectBoundKey ? await withoutChannelRecipients(response) : response;
+    return isChannelReadByProjectBoundKey ? await withoutChannelRecipients(response) : withMutableHeaders(response);
   };
+
+/** Hono copies the headers earlier middleware set onto the handler's response, which throws on the immutable headers of a fetch response. */
+function withMutableHeaders(response: Response): Response {
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers: new Headers(response.headers) });
+}
 
 async function withoutChannelRecipients(response: Response): Promise<Response> {
   if (!response.ok) {
-    return response;
+    return withMutableHeaders(response);
   }
 
   const { data, ...rest } = (await response.json()) as ChannelResponseBody;

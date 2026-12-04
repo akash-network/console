@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import { NotFoundException } from "@nestjs/common";
 import { Test, type TestingModule } from "@nestjs/testing";
@@ -15,6 +14,7 @@ import {
 import { DeploymentAlertController, DeploymentAlertCreateInput, DeploymentAlertsResponse } from "./deployment-alert.controller";
 
 import { MockProvider } from "@test/mocks/provider.mock";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe(DeploymentAlertController.name, () => {
   it("should call deploymentAlertService.upsert() and return result", async () => {

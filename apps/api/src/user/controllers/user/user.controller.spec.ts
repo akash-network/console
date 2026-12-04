@@ -46,9 +46,9 @@ describe(UserController.name, () => {
       const { controller, userAuthTokenService, userService } = setup({ authorization });
       userAuthTokenService.getValidUserId.mockResolvedValue(userId);
       const email = faker.internet.email();
-      userService.registerUser.mockResolvedValue({ ...createUser({ userId, email }), userId, username: faker.internet.userName(), email, isNewUser: true });
+      userService.registerUser.mockResolvedValue({ ...createUser({ userId, email }), userId, username: faker.internet.username(), email, isNewUser: true });
 
-      await controller.registerUser({ wantedUsername: faker.internet.userName() });
+      await controller.registerUser({ wantedUsername: faker.internet.username() });
 
       expect(userAuthTokenService.getValidUserId).toHaveBeenCalledWith(authorization);
       expect(userService.registerUser).toHaveBeenCalledWith(expect.objectContaining({ userId }));
@@ -58,7 +58,7 @@ describe(UserController.name, () => {
       const { controller, userAuthTokenService } = setup({});
       userAuthTokenService.getValidUserId.mockResolvedValue(null);
 
-      await expect(controller.registerUser({ wantedUsername: faker.internet.userName() })).rejects.toMatchObject({
+      await expect(controller.registerUser({ wantedUsername: faker.internet.username() })).rejects.toMatchObject({
         status: 401
       });
 
@@ -69,7 +69,7 @@ describe(UserController.name, () => {
       const { controller, userAuthTokenService, userService } = setup({ authorization: `Bearer ${faker.string.alphanumeric(40)}` });
       userAuthTokenService.getValidUserId.mockResolvedValue(null);
 
-      await expect(controller.registerUser({ wantedUsername: faker.internet.userName() })).rejects.toMatchObject({
+      await expect(controller.registerUser({ wantedUsername: faker.internet.username() })).rejects.toMatchObject({
         status: 401
       });
 
@@ -81,7 +81,7 @@ describe(UserController.name, () => {
       userAuthTokenService.getValidUserId.mockResolvedValue("external-user-id");
       userService.registerUser.mockResolvedValue(createRegisteredUser());
 
-      await controller.registerUser({ wantedUsername: faker.internet.userName(), referralCode: "friendcode" });
+      await controller.registerUser({ wantedUsername: faker.internet.username(), referralCode: "friendcode" });
 
       expect(userService.registerUser).toHaveBeenCalledWith(expect.objectContaining({ userId: "external-user-id", referralCode: "friendcode" }));
     });
@@ -91,7 +91,7 @@ describe(UserController.name, () => {
       userAuthTokenService.getValidUserId.mockResolvedValue("external-user-id");
       userService.registerUser.mockResolvedValue(createRegisteredUser());
 
-      await controller.registerUser({ wantedUsername: faker.internet.userName() });
+      await controller.registerUser({ wantedUsername: faker.internet.username() });
 
       expect(userService.registerUser).toHaveBeenCalledWith(expect.objectContaining({ referralCode: undefined }));
     });

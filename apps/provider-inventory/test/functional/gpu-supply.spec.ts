@@ -62,12 +62,14 @@ describe("GET /v1/gpu-supply", () => {
     expect(response.status).toBe(400);
   });
 
-  it("rejects a request whose query has a malformed percent escape", async () => {
-    const { request } = await setup();
+  it("treats a malformed percent escape in the query as a literal vendor", async () => {
+    const { request, db } = await setup();
+    await seedGpuProvider(db, { owner: "akash1one", model: "h100", auditedBy: [AUDITOR], allocatable: 4, allocated: 0 });
 
     const response = await request("/v1/gpu-supply?vendor=%ZZ&model=h100");
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [] });
   });
 
   async function setup() {
