@@ -71,7 +71,7 @@
     "@hono/node-server": "1.19.19",
     "@hono/otel": "~0.4.0",
     "@hono/swagger-ui": "0.4.1",
-    "@hono/zod-openapi": "0.18.4",
+    "@hono/zod-openapi": "1.6.3",
     "@octokit/rest": "^22.0.1",
     "@opentelemetry/api": "^1.9.0",
     "@supercharge/promise-pool": "^3.2.0",
@@ -118,7 +118,7 @@
     "tsyringe": "^4.10.0",
     "unleash-client": "^6.6.0",
     "yaml": "^2.8.3",
-    "zod": "3.*"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
