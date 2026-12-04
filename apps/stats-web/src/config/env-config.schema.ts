@@ -21,7 +21,7 @@ export const browserEnvSchema = z.object({
 });
 
 export const serverEnvSchema = browserEnvSchema.extend({
-  MAINTENANCE_MODE: coercedBoolean().optional().default("false"),
+  MAINTENANCE_MODE: coercedBoolean().optional().prefault("false"),
   CSP_MODE: z.enum(["enforce", "report-only"]).default("report-only"),
   BASE_API_MAINNET_URL: z.string().url(),
   BASE_API_TESTNET_URL: z.string().url(),

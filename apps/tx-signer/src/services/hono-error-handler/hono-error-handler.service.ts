@@ -57,7 +57,7 @@ export class HonoErrorHandlerService {
           message: "Validation error",
           code: "validation_error",
           type: "validation_error",
-          data: error.errors
+          data: error.issues
         },
         { status: 400 }
       );

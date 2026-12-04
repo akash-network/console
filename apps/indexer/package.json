@@ -81,6 +81,6 @@
     "typescript": "~5.8.2",
     "vitest": "^4.1.12",
     "vitest-mock-extended": "^4.0.0",
-    "zod": "^3.24.3"
+    "zod": "^4.6.7"
   }
 }
