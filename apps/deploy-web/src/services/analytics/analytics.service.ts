@@ -185,7 +185,11 @@ export type AnalyticsEvent =
   | "gpu_offer_declined"
   | "template_badge_arrival"
   | "template_page_viewed"
-  | "template_configure_opened";
+  | "template_configure_opened"
+  | "gpu_alert_joined"
+  | "gpu_alert_left"
+  | "gpu_alert_kept"
+  | "gpu_alert_deploy_opened";
 
 export type AnalyticsCategory = "user" | "billing" | "deployments" | "wallet" | "sdl_builder" | "transactions" | "profile" | "settings" | "onboarding";
 
