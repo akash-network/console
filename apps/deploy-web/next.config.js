@@ -3,7 +3,7 @@ const withBundleAnalyzer = require("@next/bundle-analyzer")({
   enabled: process.env.ANALYZE === "true"
 });
 const { version, repository } = require("./package.json");
-const { withSentryConfig } = require("@sentry/nextjs");
+const { withSentryConfig } = require("@sentry/nextjs/config");
 const path = require("path");
 const CopyPlugin = require("copy-webpack-plugin");
 const { sdlSchemaSourcePath } = require("./scripts/copy-sdl-schema");
@@ -260,11 +260,11 @@ const sentryWebpackPluginOptions = {
   },
   widenClientFileUpload: true,
   debug: !process.env.CI,
-  reactComponentAnnotation: {
-    enabled: true
-  },
-  unstable_sentryWebpackPluginOptions: {
-    applicationKey: process.env.NEXT_PUBLIC_SENTRY_APPLICATION_KEY
+  applicationKey: process.env.NEXT_PUBLIC_SENTRY_APPLICATION_KEY,
+  webpack: {
+    reactComponentAnnotation: {
+      enabled: true
+    }
   }
 };
 
