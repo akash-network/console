@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { isSupportedTimeZone } from "@src/utils/date/date";
 
 /** Mirrors the price amount rule in apps/provider-inventory, since an SDL or chain group spec may price in a decimal DecCoin amount. */
@@ -152,7 +153,7 @@ const ProviderResultSchema = z.object({
   owner: z.string().openapi({ description: "Provider address", example: "akash1q7spv2cw06yszgfp4f9ed59lkka6ytn8g4tkjf" }),
   hostUri: z.string().openapi({ description: "Provider HTTPS endpoint", example: "https://provider.europlots.com:8443" }),
   isAudited: z.boolean().openapi({ description: "True if signed by a known auditor" }),
-  createdAt: z.string().datetime().openapi({
+  createdAt: isoDateTime().openapi({
     description: "ISO 8601 timestamp marking when the provider was first enrolled in the inventory",
     example: "2026-01-01T00:00:00.000Z"
   }),
@@ -182,7 +183,7 @@ const ProviderResultSchema = z.object({
     description:
       "Present when the request asks for a GPU model: true when Console's GPU checks of the requested models listed the provider on every check of the last 48 hours, at least 3 of them, and it bid on none"
   }),
-  lastCheckBidAt: z.string().datetime().nullable().optional().openapi({
+  lastCheckBidAt: isoDateTime().nullable().optional().openapi({
     description:
       "Present when the request asks for a GPU model: when the provider last bid on a Console GPU check of the requested models; null if not in 30 days",
     example: "2026-10-18T06:01:30.000Z"

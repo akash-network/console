@@ -220,7 +220,7 @@ program
 program
   .command("rekey-user-data-key")
   .description("Give one user a new data encryption key and re-seal their stored secrets under it, which is what contains a leaked data key")
-  .requiredOption("-u, --user-id <uuid>", "The user to re-key", value => z.string().uuid().parse(value))
+  .requiredOption("-u, --user-id <uuid>", "The user to re-key", value => z.guid().parse(value))
   .option("-b, --batch-size <number>", "How many of the user's deployments are read per page", value => z.coerce.number().int().positive().parse(value))
   .option("-d, --dry-run", "Open and count what would be re-sealed, without retiring the key or writing anything", false)
   .action(async (options, command) => {

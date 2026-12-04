@@ -1,20 +1,21 @@
 import { z } from "@hono/zod-openapi";
 
 import { isWithinMaxApiKeyLifetime, MAX_API_KEY_LIFETIME_DAYS } from "@src/auth/lib/api-key-lifetime/api-key-lifetime";
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { readableName } from "@src/core/lib/readable-text/readable-text";
 
 export const ApiKeyHiddenSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
-  expiresAt: z.string().datetime().nullable(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
-  lastUsedAt: z.string().datetime().nullable(),
+  expiresAt: isoDateTime().nullable(),
+  createdAt: isoDateTime(),
+  updatedAt: isoDateTime(),
+  lastUsedAt: isoDateTime().nullable(),
   keyFormat: z.string(),
-  organizationId: z.string().uuid().nullable().openapi({
+  organizationId: z.guid().nullable().openapi({
     description: "The organization the key acts in. Null for a key created before organizations, which acts in its owner's personal organization."
   }),
-  projectId: z.string().uuid().nullable().openapi({ description: "The only project the key reaches, or null when it reaches every project its owner can." })
+  projectId: z.guid().nullable().openapi({ description: "The only project the key reaches, or null when it reaches every project its owner can." })
 });
 
 export const ApiKeyVisibleSchema = ApiKeyHiddenSchema.extend({
@@ -25,9 +26,7 @@ const ApiKeyNameSchema = readableName(z.string());
 
 export const CreateApiKeySchema = z.object({
   name: ApiKeyNameSchema,
-  expiresAt: z
-    .string()
-    .datetime()
+  expiresAt: isoDateTime()
     .transform(str => new Date(str))
     .refine(date => date > new Date(), {
       message: "Expiration date must be in the future"
@@ -39,7 +38,7 @@ export const CreateApiKeySchema = z.object({
     .openapi({
       description: `When the key stops working, at most ${MAX_API_KEY_LIFETIME_DAYS} days from now. Defaults to ${MAX_API_KEY_LIFETIME_DAYS} days from creation.`
     }),
-  projectId: z.string().uuid().optional().openapi({ description: "Limits the key to one project of the organization it is created in." })
+  projectId: z.guid().optional().openapi({ description: "Limits the key to one project of the organization it is created in." })
 });
 
 export const UpdateApiKeySchema = z.object({
@@ -47,7 +46,7 @@ export const UpdateApiKeySchema = z.object({
 });
 
 export const FindApiKeyParamsSchema = z.object({
-  id: z.string().uuid()
+  id: z.guid()
 });
 
 export const ListApiKeysResponseSchema = z.object({

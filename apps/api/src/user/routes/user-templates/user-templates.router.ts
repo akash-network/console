@@ -18,7 +18,7 @@ const getTemplateByIdRoute = createRoute({
   security: SECURITY_NONE,
   request: {
     params: z.object({
-      id: z.string().uuid()
+      id: z.guid()
     })
   },
   responses: {
@@ -51,7 +51,7 @@ const saveTemplateRoute = createRoute({
       content: {
         "application/json": {
           schema: z.object({
-            id: z.string().uuid().optional(),
+            id: z.guid().optional(),
             sdl: z.string(),
             title: z.string().max(255),
             cpu: ResourceQuantitySchema,
@@ -59,7 +59,7 @@ const saveTemplateRoute = createRoute({
             storage: ResourceQuantitySchema,
             isPublic: z.boolean(),
             description: z.string().max(2000).optional(),
-            projectId: z.string().uuid().optional().openapi({
+            projectId: z.guid().optional().openapi({
               description: "Project to file a new template in. A template that already exists stays in its project."
             })
           })
@@ -112,7 +112,7 @@ const saveTemplateDescRoute = createRoute({
       content: {
         "application/json": {
           schema: z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             description: z.string()
           })
         }
@@ -177,7 +177,7 @@ const deleteTemplateRoute = createRoute({
   security: SECURITY_BEARER_OR_API_KEY,
   request: {
     params: z.object({
-      id: z.string().uuid()
+      id: z.guid()
     })
   },
   responses: {
@@ -231,7 +231,7 @@ const addFavoriteTemplateRoute = createRoute({
   security: SECURITY_BEARER_OR_API_KEY,
   request: {
     params: z.object({
-      templateId: z.string().uuid()
+      templateId: z.guid()
     })
   },
   responses: {
@@ -261,7 +261,7 @@ const removeFavoriteTemplateRoute = createRoute({
   security: SECURITY_BEARER_OR_API_KEY,
   request: {
     params: z.object({
-      templateId: z.string().uuid()
+      templateId: z.guid()
     })
   },
   responses: {

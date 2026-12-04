@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { REGION_AREAS } from "@src/hardware-request/model-schemas/hardware-request/hardware-request.schema";
 
 export const DEFAULT_UNMET_DEMAND_DAYS = 30;
@@ -43,7 +44,7 @@ const UnmetDemandRowSchema = z.object({
 });
 
 export const UnmetDemandResponseSchema = z.object({
-  since: z.string().datetime(),
+  since: isoDateTime(),
   data: z.array(UnmetDemandRowSchema)
 });
 

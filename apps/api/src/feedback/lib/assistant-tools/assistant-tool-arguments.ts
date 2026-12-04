@@ -159,7 +159,7 @@ export const PROPOSAL_TOOL_ARGUMENTS = {
     services: z.record(ServiceName, ResourceChangeSchema).refine(services => Object.keys(services).length > 0, { message: "Name at least one service" })
   }),
   rename_deployment: z.object({ dseq: Dseq, name: z.string().trim().min(1).max(MAX_DEPLOYMENT_NAME_LENGTH) }),
-  move_deployment: z.object({ dseq: Dseq, projectId: z.string().uuid() }),
+  move_deployment: z.object({ dseq: Dseq, projectId: z.guid() }),
   add_runtime_hours: z.object({ dseq: Dseq, hours: z.number().int().min(1).max(MAX_RUNTIME_LIMIT_INCREMENT_HOURS) }),
   remove_runtime_limit: z.object({ dseq: Dseq }),
   send_manifest_again: z.object({ dseq: Dseq }),

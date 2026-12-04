@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { organizationTypeEnum } from "@src/organization/model-schemas/organization/organization.schema";
 import { TemplateHardwareSchema } from "@src/template/http-schemas/template.schema";
 import { AskedValueSchema } from "@src/template-marketplace/lib/asked-values/asked-values.schema";
@@ -13,7 +14,7 @@ import { templateModerationStatusEnum, templateVisibilityEnum } from "@src/user/
 export const MAX_VERSION_NUMBER = 2_147_483_647;
 
 export const UserTemplateParamsSchema = z.object({
-  id: z.string().uuid()
+  id: z.guid()
 });
 
 export const UserTemplateVersionParamsSchema = UserTemplateParamsSchema.extend({
@@ -43,7 +44,7 @@ export const PublishCheckSchema = z
   })
   .openapi("TemplatePublishCheck");
 
-const PublishCheckResultsSchema = z.object({ ranAt: z.string().datetime(), checks: z.array(PublishCheckSchema) });
+const PublishCheckResultsSchema = z.object({ ranAt: isoDateTime(), checks: z.array(PublishCheckSchema) });
 
 export const TemplateVersionHoldReasonSchema = z
   .object({
@@ -59,8 +60,8 @@ export const TemplateVersionHoldReasonSchema = z
 
 const TemplateVersionFieldsSchema = z
   .object({
-    id: z.string().uuid(),
-    templateId: z.string().uuid(),
+    id: z.guid(),
+    templateId: z.guid(),
     version: z.number().int().positive(),
     resources: TemplateHardwareSchema.nullable().openapi({ description: "Null when the version recorded none" }),
     status: z.enum(templateVersionStatusEnum.enumValues).openapi({
@@ -78,9 +79,7 @@ const TemplateVersionFieldsSchema = z
       description:
         "Why the version was held for staff review, for callers who may change the template; null for everyone else and for a version that never waited"
     }),
-    reviewedAt: z
-      .string()
-      .datetime()
+    reviewedAt: isoDateTime()
       .nullable()
       .openapi({ description: "When staff approved or rejected the version, for callers who may change the template; null for everyone else" }),
     reviewNote: z
@@ -88,7 +87,7 @@ const TemplateVersionFieldsSchema = z
       .nullable()
       .openapi({ description: "What staff wrote when they reviewed the version, for callers who may change the template; null for everyone else" }),
     createdBy: z.object({ username: z.string() }).nullable().openapi({ description: "Null when the creator deleted their account or has no username" }),
-    createdAt: z.string().datetime()
+    createdAt: isoDateTime()
   })
   .openapi("TemplateVersionFields");
 
@@ -128,15 +127,11 @@ export const TemplateVersionSchema = TemplateVersionFieldsSchema.extend({
 /** zod-to-openapi drops `nullable` from a named schema's `$ref`, so a nullable version inlines its shape. */
 const NullableTemplateVersionSchema = z.object(TemplateVersionSchema.shape).nullable();
 
-export const LastDeployedAtSchema = z
-  .string()
-  .datetime()
-  .nullable()
-  .openapi({ description: "The latest mainnet deploy made from Console, null before the first" });
+export const LastDeployedAtSchema = isoDateTime().nullable().openapi({ description: "The latest mainnet deploy made from Console, null before the first" });
 
 export const MarketplaceTemplateSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.guid(),
     title: z.string(),
     summary: z.string().nullable(),
     icon: z.string().nullable(),
@@ -149,16 +144,14 @@ export const MarketplaceTemplateSchema = z
       .guid()
       .nullable()
       .openapi({ description: "The project the template is filed in, null for one filed in none or outside the active organization" }),
-    copiedFromId: z.string().uuid().nullable().openapi({ description: "The template this one was copied from, null unless the caller may read it" }),
+    copiedFromId: z.guid().nullable().openapi({ description: "The template this one was copied from, null unless the caller may read it" }),
     copiedFrom: z
-      .object({ id: z.string().uuid(), title: z.string() })
+      .object({ id: z.guid(), title: z.string() })
       .nullable()
       .openapi({ description: "The template this one was copied from, null once the caller may no longer read it" }),
-    createdAt: z.string().datetime(),
-    updatedAt: z.string().datetime(),
-    publishedAt: z
-      .string()
-      .datetime()
+    createdAt: isoDateTime(),
+    updatedAt: isoDateTime(),
+    publishedAt: isoDateTime()
       .nullable()
       .openapi({ description: "When the template first went public through the publish checks, kept after it is made private again; null before" }),
     author: z.object({ username: z.string() }).nullable().openapi({ description: "Null when the author deleted their account" }),
@@ -169,9 +162,7 @@ export const MarketplaceTemplateSchema = z
         type: z.enum(organizationTypeEnum.enumValues),
         handle: z.string().nullable().openapi({ description: "The name of the publisher page, null until the organization first publishes a template" }),
         verified: z.boolean().openapi({ description: "Whether Akash staff verified who the publisher is" }),
-        memberSince: z
-          .string()
-          .datetime()
+        memberSince: isoDateTime()
           .nullable()
           .openapi({ description: "When the person or the team joined Console, null until the organization first publishes a template" }),
         counts: PublisherCountsSchema

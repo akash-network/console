@@ -8,6 +8,7 @@ import {
   DEPLOYMENT_SERVICE_SETTINGS,
   SYSTEM_CLOSE_REASONS
 } from "@src/activity/model-schemas";
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 
 export const MAX_ACTIVITY_PAGE_LIMIT = 100;
 export const DEFAULT_ACTIVITY_PAGE_LIMIT = 20;
@@ -47,7 +48,7 @@ const DeploymentChangesSchema = z
   });
 
 export const ActivitySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   type: ActivityTypeSchema,
   status: ActivityStatusSchema,
   initiator: z.enum(activityInitiatorEnum.enumValues).openapi({
@@ -64,17 +65,17 @@ export const ActivitySchema = z.object({
       description:
         "Why Console closed the deployment, on a close it made on the user's behalf: `runtime_limit_reached` (the runtime limit set for it ran out), `trial_ended` (the trial it ran on ended), `provider_unreachable` (its provider stopped responding) or `no_lease` (it had no lease, and closing it returned its deposit)."
     }),
-    alertId: z.string().uuid().optional().openapi({ description: "The alert that fired, on an alert." }),
+    alertId: z.guid().optional().openapi({ description: "The alert that fired, on an alert." }),
     summary: z.string().optional().openapi({ description: "The alert's summary as the user wrote it, filled in for this firing, on an alert." }),
-    organizationId: z.string().uuid().optional().openapi({ description: "The organization the alert is filed in, on an alert set in one." }),
+    organizationId: z.guid().optional().openapi({ description: "The organization the alert is filed in, on an alert set in one." }),
     changes: DeploymentChangesSchema.optional(),
-    hardwareRequestId: z.string().uuid().optional().openapi({ description: "The GPU request a `gpu_request_update` is about." }),
+    hardwareRequestId: z.guid().optional().openapi({ description: "The GPU request a `gpu_request_update` is about." }),
     hardwareRequestStatus: z.string().optional().openapi({ description: "The status the GPU request moved to, on a `gpu_request_update`." }),
-    templateId: z.string().uuid().optional().openapi({ description: "The template a `template_update` is about, absent on one about the publisher." })
+    templateId: z.guid().optional().openapi({ description: "The template a `template_update` is about, absent on one about the publisher." })
   }),
-  seenAt: z.string().datetime().nullable().openapi({ description: "When the user first marked the activity seen." }),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime()
+  seenAt: isoDateTime().nullable().openapi({ description: "When the user first marked the activity seen." }),
+  createdAt: isoDateTime(),
+  updatedAt: isoDateTime()
 });
 
 export const ListActivitiesQuerySchema = z.object({
@@ -105,7 +106,7 @@ export const ListActivitiesResponseSchema = z.object({
 });
 
 export const GetActivityParamsSchema = z.object({
-  id: z.string().uuid().openapi({ description: "The activity's id, as a background action's request returned it." })
+  id: z.guid().openapi({ description: "The activity's id, as a background action's request returned it." })
 });
 
 export const GetActivityResponseSchema = z.object({
@@ -119,25 +120,21 @@ export const MarkActivitiesSeenResponseSchema = z.object({
 export const MarkActivitiesSeenRequestSchema = z.object({
   data: z.union([
     z.object({
-      ids: z.array(z.string().uuid()).min(1).max(MAX_ACTIVITY_IDS_PER_REQUEST).openapi({ description: "The activities to mark seen." })
+      ids: z.array(z.guid()).min(1).max(MAX_ACTIVITY_IDS_PER_REQUEST).openapi({ description: "The activities to mark seen." })
     }),
     z.object({
-      upTo: z.string().datetime().openapi({ description: "Marks every activity created at or before this time." })
+      upTo: isoDateTime().openapi({ description: "Marks every activity created at or before this time." })
     })
   ])
 });
 
 export const CreateAlertActivityRequestSchema = z.object({
-  userId: z.string().uuid().openapi({ description: "The console user who set the alert, whose own feed gets the entry." }),
+  userId: z.guid().openapi({ description: "The console user who set the alert, whose own feed gets the entry." }),
   organizationId: z
     .guid()
     .nullable()
     .openapi({ description: "The organization the alert is filed in, null for one set before organizations. Nothing is written once the user left it." }),
-  projectId: z
-    .string()
-    .uuid()
-    .nullable()
-    .openapi({ description: "The project the alert is filed in, if any. Nothing is written once the user can no longer see it." }),
+  projectId: z.guid().nullable().openapi({ description: "The project the alert is filed in, if any. Nothing is written once the user can no longer see it." }),
   type: z.enum(ALERT_ACTIVITY_TYPES),
   status: z.literal("info"),
   dedupeKey: z
@@ -145,7 +142,7 @@ export const CreateAlertActivityRequestSchema = z.object({
     .min(1)
     .openapi({ description: "Unique per user. When one of the user's entries already holds it, alert or deployment close, nothing is written." }),
   meta: z.object({
-    alertId: z.string().uuid(),
+    alertId: z.guid(),
     summary: z.string().min(1),
     dseq: z.string().min(1).optional()
   })

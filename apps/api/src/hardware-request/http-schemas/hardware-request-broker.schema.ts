@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import {
   CLOSE_REASONS,
   hardwareRequestCategoryEnum,
@@ -19,7 +20,7 @@ const MAX_NOTE_LENGTH = 4000;
 const DEFAULT_QUEUE_PAGE_SIZE = 50;
 const MAX_OFFER_USD_PER_GPU_HOUR = 1000;
 
-export const HardwareRequestIdParamsSchema = z.object({ id: z.string().uuid() });
+export const HardwareRequestIdParamsSchema = z.object({ id: z.guid() });
 
 export const HardwareRequestQueueQuerySchema = z.object({
   lane: z.enum(hardwareRequestLaneEnum.enumValues).optional(),
@@ -40,9 +41,9 @@ export const HardwareRequestQueueQuerySchema = z.object({
 });
 
 const QueuedHardwareRequestSchema = z.object({
-  id: z.string().uuid(),
-  userId: z.string().uuid().nullable().describe("Null until someone signs up with the contact email of a request the team filed for them"),
-  organizationId: z.string().uuid().nullable(),
+  id: z.guid(),
+  userId: z.guid().nullable().describe("Null until someone signs up with the contact email of a request the team filed for them"),
+  organizationId: z.guid().nullable(),
   organizationName: z.string().nullable(),
   category: z.enum(hardwareRequestCategoryEnum.enumValues),
   status: z.enum(hardwareRequestStatusEnum.enumValues),
@@ -57,35 +58,35 @@ const QueuedHardwareRequestSchema = z.object({
   details: z.string().nullable(),
   contactEmail: z.string(),
   spec: z.record(z.string(), z.unknown()).nullable(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
-  firstRepliedAt: z.string().datetime().nullable(),
-  firstReplyDueAt: z.string().datetime().nullable(),
-  firstOfferDueAt: z.string().datetime().nullable(),
-  lastRepliedAt: z.string().datetime().nullable()
+  createdAt: isoDateTime(),
+  updatedAt: isoDateTime(),
+  firstRepliedAt: isoDateTime().nullable(),
+  firstReplyDueAt: isoDateTime().nullable(),
+  firstOfferDueAt: isoDateTime().nullable(),
+  lastRepliedAt: isoDateTime().nullable()
 });
 
 const HardwareRequestOfferSchema = z.object({
-  id: z.string().uuid(),
-  hardwareRequestId: z.string().uuid(),
+  id: z.guid(),
+  hardwareRequestId: z.guid(),
   status: z.enum(hardwareRequestOfferStatusEnum.enumValues),
   providerAddress: z.string(),
   providerAudited: z.boolean(),
   providerUptime7d: z.number().nullable(),
   usdPerGpuHour: z.number(),
   terms: HardwareRequestOfferTermsSchema,
-  expiresAt: z.string().datetime(),
-  publishedAt: z.string().datetime().nullable(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime()
+  expiresAt: isoDateTime(),
+  publishedAt: isoDateTime().nullable(),
+  createdAt: isoDateTime(),
+  updatedAt: isoDateTime()
 });
 
 const HardwareRequestEventSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   type: z.enum(hardwareRequestEventTypeEnum.enumValues),
   actor: z.string().nullable(),
   payload: z.record(z.string(), z.unknown()),
-  createdAt: z.string().datetime()
+  createdAt: isoDateTime()
 });
 
 const ActorSchema = z.string().trim().min(1).max(MAX_ACTOR_LENGTH).describe("The name of the team member acting, as picked in the admin app");
@@ -120,17 +121,14 @@ export const CreateHardwareRequestOnBehalfRequestSchema = z.object({
   })
 });
 
-export const HardwareRequestOfferParamsSchema = z.object({ id: z.string().uuid(), offerId: z.string().uuid() });
+export const HardwareRequestOfferParamsSchema = z.object({ id: z.guid(), offerId: z.guid() });
 
 export const HardwareRequestOfferDraftRequestSchema = z.object({
   data: z.object({
     providerAddress: z.string().trim().min(1).max(MAX_PROVIDER_ADDRESS_LENGTH).describe("Never shown to the tenant"),
     usdPerGpuHour: z.number().positive().max(MAX_OFFER_USD_PER_GPU_HOUR),
     terms: HardwareRequestOfferTermsSchema,
-    expiresAt: z
-      .string()
-      .datetime()
-      .refine(expiresAt => new Date(expiresAt).getTime() > Date.now(), { message: "An offer must expire in the future" })
+    expiresAt: isoDateTime().refine(expiresAt => new Date(expiresAt).getTime() > Date.now(), { message: "An offer must expire in the future" })
   })
 });
 

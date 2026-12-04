@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import {
   feedbackCategoryEnum,
   feedbackDeploymentOutcomeEnum,
@@ -55,8 +56,8 @@ export const CreateFeedbackRequestSchema = z.object({
 
 export const CreateFeedbackResponseSchema = z.object({
   data: z.object({
-    id: z.string().uuid(),
-    createdAt: z.string().datetime()
+    id: z.guid(),
+    createdAt: isoDateTime()
   })
 });
 

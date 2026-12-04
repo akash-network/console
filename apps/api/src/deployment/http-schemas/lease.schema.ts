@@ -36,7 +36,7 @@ export const CreateLeaseQuerySchema = z.object({
 
 export const CreateLeaseAcceptedResponseSchema = z.object({
   data: z.object({
-    activityId: z.string().uuid().openapi({ description: "The activity that reports how creating the leases ends." })
+    activityId: z.guid().openapi({ description: "The activity that reports how creating the leases ends." })
   })
 });
 

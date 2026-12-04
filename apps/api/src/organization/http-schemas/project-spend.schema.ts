@@ -47,7 +47,7 @@ const SpendAmountsSchema = z.object({
 });
 
 const ProjectSpendSchema = SpendAmountsSchema.extend({
-  projectId: z.string().uuid(),
+  projectId: z.guid(),
   name: z.string(),
   isDefault: z.boolean(),
   isDeleted: z.boolean()

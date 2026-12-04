@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { MAX_SUBMITTED_SDL_LENGTH } from "@src/deployment/config/sdl.config";
 import { MAX_RUNTIME_LIMIT_HOURS } from "@src/deployment/http-schemas/runtime-limit";
 import { MAX_DEPLOYMENT_NAME_LENGTH } from "@src/deployment/utils/deployment-name/deployment-name";
@@ -35,7 +36,7 @@ export const UpdateConfigureDraftRequestSchema = z.object({ data: ConfigureDraft
 export const ConfigureDraftResponseSchema = z.object({
   data: ConfigureDraftContentSchema.extend({
     draftId: z.string(),
-    updatedAt: z.string().datetime()
+    updatedAt: isoDateTime()
   })
 });
 

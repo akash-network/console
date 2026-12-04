@@ -32,7 +32,7 @@ const MAX_TRACKED_USERS = 1e5;
 const LAST_USED_ORGANIZATION_ENTRY_BYTES = 128;
 const PERSONAL_MEMBERSHIP_ENTRY_BYTES = 512;
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 
 function isUuid(value: string) {
   return uuidSchema.safeParse(value).success;

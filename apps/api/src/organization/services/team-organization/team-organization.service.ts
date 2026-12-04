@@ -24,7 +24,7 @@ export const PERSONAL_ORGANIZATION_ERROR_CODE = "personal_organization";
 export const FALLBACK_ORGANIZATION_SLUG_PREFIX = "organization";
 export const TEAM_SLUG_PREFIX = "team";
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 
 @singleton()
 export class TeamOrganizationService {

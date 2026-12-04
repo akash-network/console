@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { readableName, readableText } from "@src/core/lib/readable-text/readable-text";
 import type { ProjectDeploymentStatus } from "@src/deployment/services/project-deployment-summary/project-deployment-summary.service";
 import { MAX_PROJECT_DESCRIPTION_LENGTH, MAX_PROJECT_NAME_LENGTH } from "@src/organization/model-schemas/project/project.schema";
@@ -14,20 +15,17 @@ const ProjectNameSchema = readableName(z.string().trim().min(1).max(MAX_PROJECT_
 const ProjectDescriptionSchema = readableText(z.string().trim().max(MAX_PROJECT_DESCRIPTION_LENGTH));
 
 export const ProjectSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   slug: z.string().openapi({ description: "Set from the name when the project is created and kept through renames." }),
   description: z.string().nullable(),
   isDefault: z.boolean(),
-  createdAt: z.string().datetime(),
-  createdBy: z.object({ id: z.string().uuid(), username: z.string().nullable() }).nullable()
+  createdAt: isoDateTime(),
+  createdBy: z.object({ id: z.guid(), username: z.string().nullable() }).nullable()
 });
 
 export const ProjectParamsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({ param: { name: "id", in: "path" } })
+  id: z.guid().openapi({ param: { name: "id", in: "path" } })
 });
 
 export const CreateProjectRequestSchema = z.object({
@@ -59,7 +57,7 @@ const ProjectDeploymentSummarySchema = z
   .openapi({ description: "Null when the caller may not read the project's deployments, or when too many are open to count." });
 
 export const ListedProjectSchema = ProjectSchema.extend({
-  lastActivityAt: z.string().datetime().openapi({
+  lastActivityAt: isoDateTime().openapi({
     description: "The later of the project's creation and its newest activity the caller may read, such as a deployment created, closed or moved in."
   }),
   deployments: ProjectDeploymentSummarySchema,

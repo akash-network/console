@@ -16,7 +16,7 @@ export const ConfirmAccountDeletionRequestSchema = z.object({
 
 export type ConfirmAccountDeletionRequest = z.infer<typeof ConfirmAccountDeletionRequestSchema>;
 
-const TeamReferenceSchema = z.object({ id: z.string().uuid(), name: z.string() });
+const TeamReferenceSchema = z.object({ id: z.guid(), name: z.string() });
 
 export const AccountDeletionEligibilityResponseSchema = z.object({
   data: z.object({

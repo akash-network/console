@@ -173,7 +173,7 @@ export const AssistantActionSchema = z
         .openapi({ description: "Providers bid screening expects could bid on every group with the new resources, or null when screening did not answer." })
     }),
     z.object({ type: z.literal("rename_deployment"), tier: CONFIRM, dseq: AssistantDseqSchema, from: z.string().nullable(), to: z.string() }),
-    z.object({ type: z.literal("move_deployment"), tier: CONFIRM, dseq: AssistantDseqSchema, projectId: z.string().uuid() }),
+    z.object({ type: z.literal("move_deployment"), tier: CONFIRM, dseq: AssistantDseqSchema, projectId: z.guid() }),
     z.object({
       type: z.literal("add_runtime_hours"),
       tier: CONFIRM,
