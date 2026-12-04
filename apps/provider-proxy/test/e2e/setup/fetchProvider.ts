@@ -36,10 +36,11 @@ export async function fetchAvailableProviders(): Promise<Provider[]> {
 const TRUSTED_CERTIFICATE_PROBE_TIMEOUT_MS = 5_000;
 
 export async function findProviderWithTrustedCertificate(providers: Provider[]): Promise<Provider> {
-  for (const provider of providers) {
-    if (await isReachableWithTrustedCertificate(provider)) {
-      return provider;
-    }
+  const reachability = await Promise.all(providers.map(isReachableWithTrustedCertificate));
+  const firstReachableProvider = providers.find((_, index) => reachability[index]);
+
+  if (firstReachableProvider) {
+    return firstReachableProvider;
   }
 
   throw new Error(`None of the ${providers.length} online providers is reachable with a publicly trusted TLS certificate`);
