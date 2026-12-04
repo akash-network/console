@@ -1,11 +1,11 @@
 import type { PropsWithChildren } from "react";
 import type { FieldPath, UseFormGetFieldState } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { SnackbarProvider } from "notistack";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types";
 import { defaultService, defaultServiceWithPlacement } from "@src/utils/sdl/data";
@@ -310,7 +310,7 @@ describe(SshPublicKeyField.name, () => {
         defaultValues: values,
         mode: input.mode ?? "onSubmit",
         reValidateMode: "onChange",
-        resolver: input.validate ? zodResolver(SdlBuilderFormValuesSchema) : undefined
+        resolver: input.validate ? zodFormResolver(SdlBuilderFormValuesSchema) : undefined
       });
       getValues = form.getValues;
       getFieldState = form.getFieldState;

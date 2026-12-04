@@ -1,9 +1,9 @@
 import type { PropsWithChildren } from "react";
 import type { FieldError, FieldPath, Resolver } from "react-hook-form";
 import { FormProvider, useFieldArray, useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { describe, expect, it } from "vitest";
 
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { SdlBuilderFormValuesType, ServiceType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types";
 import { defaultHttpExpose, defaultService, defaultServiceWithPlacement } from "@src/utils/sdl/data";
@@ -202,7 +202,7 @@ describe(ImageCard.name, () => {
   });
 
   it("shows the username error after submitting a private registry without one", async () => {
-    setup({ resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    setup({ resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     await userEvent.click(screen.getByLabelText("Private registry"));
     await userEvent.type(screen.getByLabelText("Registry password"), "hunter22");
@@ -320,7 +320,7 @@ describe(ImageCard.name, () => {
   });
 
   it("does not show a password error before the user edits the credentials", async () => {
-    setup({ resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    setup({ resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     await userEvent.click(screen.getByLabelText("Private registry"));
 
@@ -328,7 +328,7 @@ describe(ImageCard.name, () => {
   });
 
   it("does not show the password error before submitting", async () => {
-    setup({ resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    setup({ resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     await userEvent.click(screen.getByLabelText("Private registry"));
     await userEvent.type(screen.getByLabelText("Registry password"), "abc");
@@ -337,7 +337,7 @@ describe(ImageCard.name, () => {
   });
 
   it("shows the password error after submitting", async () => {
-    setup({ resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    setup({ resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     await userEvent.click(screen.getByLabelText("Private registry"));
     await userEvent.type(screen.getByLabelText("Registry password"), "abc");
@@ -503,7 +503,7 @@ describe(ImageCard.name, () => {
   });
 
   it("marks the Operating System card when a submit is rejected on its missing ssh key", async () => {
-    setup({ image: "ghcr.io/akash-network/ubuntu-2404-ssh:2", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    setup({ image: "ghcr.io/akash-network/ubuntu-2404-ssh:2", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     await userEvent.click(screen.getByRole("button", { name: "Request quotes" }));
 
@@ -512,7 +512,7 @@ describe(ImageCard.name, () => {
   });
 
   it("leaves the Docker card unmarked when a submit is rejected on another field", async () => {
-    const { fieldError } = setup({ image: "", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    const { fieldError } = setup({ image: "", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     await userEvent.click(screen.getByRole("button", { name: "Request quotes" }));
 
@@ -610,7 +610,7 @@ describe(ImageCard.name, () => {
     const values = defaultServiceWithPlacement({ image: "" });
 
     const Wrapper = ({ children }: PropsWithChildren) => {
-      const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onTouched", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+      const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onTouched", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
       return <FormProvider {...form}>{children}</FormProvider>;
     };
 
@@ -666,7 +666,7 @@ describe(ImageCard.name, () => {
 
     let trigger: () => Promise<boolean> = async () => true;
     const Wrapper = ({ children }: PropsWithChildren) => {
-      const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onChange", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+      const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onChange", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
       trigger = () => form.trigger();
       return <FormProvider {...form}>{children}</FormProvider>;
     };

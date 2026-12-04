@@ -1,9 +1,9 @@
 import type { PropsWithChildren } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { describe, expect, it } from "vitest";
 
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { EnvironmentVariableType, SdlBuilderFormValuesType } from "@src/types";
 import type { TemplateAskedValue } from "@src/types/marketplace-template";
 import { RESERVED_ENV_VALUE_MESSAGE, SdlBuilderFormValuesSchema, SECRET_NAME_MESSAGE } from "@src/types/sdlBuilder/sdlBuilder";
@@ -520,7 +520,7 @@ describe(VariablesAndSecretsCard.name, () => {
 
     let form: UseFormReturn<SdlBuilderFormValuesType> | undefined;
     const Wrapper = ({ children }: PropsWithChildren) => {
-      form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onChange", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+      form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onChange", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
       const content = <FormProvider {...form}>{children}</FormProvider>;
       return input.templateMode ? (
         <TemplateModeProvider initialAskedValues={structuredClone(input.templateMode.initialAskedValues ?? [])}>{content}</TemplateModeProvider>

@@ -9,7 +9,7 @@ const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
  * non-empty string, which turns a mistyped/insecure value into a clear config error up front.
  */
 export const inboxApiUrlSchema = z
-  .string({ required_error: "Base URL of the e2e inbox worker that captures OTP emails (see https://github.com/akash-network/e2e-inbox-worker)" })
+  .string({ error: "Base URL of the e2e inbox worker that captures OTP emails (see https://github.com/akash-network/e2e-inbox-worker)" })
   .trim()
   .min(1)
   .transform(url => url.replace(/\/+$/, ""))
@@ -18,14 +18,14 @@ export const inboxApiUrlSchema = z
     try {
       parsed = new URL(url);
     } catch {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `E2E_INBOX_API_URL must be an absolute URL, got "${url}"` });
+      ctx.addIssue({ code: "custom", message: `E2E_INBOX_API_URL must be an absolute URL, got "${url}"` });
       return;
     }
 
     const isLoopbackHttp = parsed.protocol === "http:" && LOOPBACK_HOSTNAMES.has(parsed.hostname);
     if (parsed.protocol !== "https:" && !isLoopbackHttp) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: `E2E_INBOX_API_URL must use https (http allowed only for loopback hosts), got "${parsed.protocol}//${parsed.host}"`
       });
     }

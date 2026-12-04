@@ -1,9 +1,9 @@
 import type { PropsWithChildren } from "react";
-import type { FieldError, FieldPath, Resolver } from "react-hook-form";
+import type { FieldError, FieldPath, Resolver, ResolverResult } from "react-hook-form";
 import { FormProvider, useForm, useFormState } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { describe, expect, it } from "vitest";
 
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types";
 import { defaultServiceWithPlacement } from "@src/utils/sdl/data";
@@ -56,7 +56,7 @@ describe(ReplicasCard.name, () => {
   });
 
   it("leaves the card unmarked when a submit is rejected on another field of the service", async () => {
-    const { fieldError } = setup({ image: "", resolver: zodResolver(SdlBuilderFormValuesSchema), expanded: false });
+    const { fieldError } = setup({ image: "", resolver: zodFormResolver(SdlBuilderFormValuesSchema), expanded: false });
 
     await userEvent.click(screen.getByRole("button", { name: "Request quotes" }));
 
@@ -92,9 +92,10 @@ describe(ReplicasCard.name, () => {
   });
 
   it("re-validates the CPU group limit when the replica count changes", async () => {
-    const resolver: Resolver<SdlBuilderFormValuesType> = async values => {
-      const errors = values.services[0].count > 1 ? { services: { 0: { profile: { cpu: { type: "max", message: "CPU group limit exceeded" } } } } } : {};
-      return { values, errors };
+    const resolver: Resolver<SdlBuilderFormValuesType> = async (values): Promise<ResolverResult<SdlBuilderFormValuesType>> => {
+      if (values.services[0].count > 1)
+        return { values: {}, errors: { services: { 0: { profile: { cpu: { type: "max", message: "CPU group limit exceeded" } } } } } };
+      return { values, errors: {} };
     };
     setupValidated({ count: 1, resolver });
 
@@ -108,9 +109,10 @@ describe(ReplicasCard.name, () => {
   });
 
   it("re-validates the GPU group limit when the replica count changes", async () => {
-    const resolver: Resolver<SdlBuilderFormValuesType> = async values => {
-      const errors = values.services[0].count > 1 ? { services: { 0: { profile: { gpu: { type: "max", message: "GPU group limit exceeded" } } } } } : {};
-      return { values, errors };
+    const resolver: Resolver<SdlBuilderFormValuesType> = async (values): Promise<ResolverResult<SdlBuilderFormValuesType>> => {
+      if (values.services[0].count > 1)
+        return { values: {}, errors: { services: { 0: { profile: { gpu: { type: "max", message: "GPU group limit exceeded" } } } } } };
+      return { values, errors: {} };
     };
     setupValidated({ count: 1, resolver });
 
@@ -124,9 +126,10 @@ describe(ReplicasCard.name, () => {
   });
 
   it("re-validates the RAM group limit when the replica count changes", async () => {
-    const resolver: Resolver<SdlBuilderFormValuesType> = async values => {
-      const errors = values.services[0].count > 1 ? { services: { 0: { profile: { ram: { type: "max", message: "RAM group limit exceeded" } } } } } : {};
-      return { values, errors };
+    const resolver: Resolver<SdlBuilderFormValuesType> = async (values): Promise<ResolverResult<SdlBuilderFormValuesType>> => {
+      if (values.services[0].count > 1)
+        return { values: {}, errors: { services: { 0: { profile: { ram: { type: "max", message: "RAM group limit exceeded" } } } } } };
+      return { values, errors: {} };
     };
     setupValidated({ count: 1, resolver });
 
@@ -188,7 +191,7 @@ describe(ReplicasCard.name, () => {
       const form = useForm<SdlBuilderFormValuesType>({
         defaultValues: values,
         mode: "onChange",
-        resolver: input.resolver ?? zodResolver(SdlBuilderFormValuesSchema)
+        resolver: input.resolver ?? zodFormResolver(SdlBuilderFormValuesSchema)
       });
       return (
         <FormProvider {...form}>

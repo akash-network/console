@@ -29,13 +29,13 @@ export const hardwareRequestFormSchema = z
   })
   .superRefine((values, context) => {
     if (values.category === "gpu_model" && !values.gpuModel) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["gpuModel"], message: "Enter the GPU model you need" });
+      context.addIssue({ code: "custom", path: ["gpuModel"], message: "Enter the GPU model you need" });
     }
     if (values.category === "region" && !values.region) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["region"], message: "Enter the region you need" });
+      context.addIssue({ code: "custom", path: ["region"], message: "Enter the region you need" });
     }
     if (values.category === "other" && !values.details) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["details"], message: "Describe what you need" });
+      context.addIssue({ code: "custom", path: ["details"], message: "Describe what you need" });
     }
   });
 

@@ -4,13 +4,13 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { useForm } from "react-hook-form";
 import type { PaymentMethod } from "@akashnetwork/http-sdk";
 import { Form, FormField, FormInput, LoadingButton, Popup, RadioGroup, RadioGroupItem, Skeleton, Snackbar } from "@akashnetwork/ui/components";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useSnackbar } from "notistack";
 import { z } from "zod";
 
 import { CardBrandMark } from "@src/components/billing-usage/CardBrandMark/CardBrandMark";
 import { UsdValue } from "@src/components/billing-usage/UsdValue/UsdValue";
 import { getPaymentMethodDisplay } from "@src/components/shared/PaymentMethodCard/PaymentMethodCard";
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import { type AutoReloadMode, useDefaultPaymentMethodQuery, useWalletSettingsMutations, useWeeklyDeploymentCostQuery } from "@src/queries";
 
 export const DEFAULT_AUTO_RELOAD_MODE: AutoReloadMode = "threshold";
@@ -70,10 +70,10 @@ const autoRechargeSchema = z
 
     for (const { name, value, min, label } of boundedFields) {
       if (value < min) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [name], message: `Minimum ${label} is $${min}` });
+        ctx.addIssue({ code: "custom", path: [name], message: `Minimum ${label} is $${min}` });
       }
       if (value > AUTO_RELOAD_MAX_USD) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [name], message: `Maximum ${label} is $${AUTO_RELOAD_MAX_USD}` });
+        ctx.addIssue({ code: "custom", path: [name], message: `Maximum ${label} is $${AUTO_RELOAD_MAX_USD}` });
       }
     }
   });
@@ -125,7 +125,7 @@ export const AutoRechargeSettingsPopup: React.FC<AutoRechargeSettingsPopupProps>
   );
 
   const form = d.useForm<AutoRechargeFormValues>({
-    resolver: zodResolver(autoRechargeSchema),
+    resolver: zodFormResolver(autoRechargeSchema),
     defaultValues
   });
 
