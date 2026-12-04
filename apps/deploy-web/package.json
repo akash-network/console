@@ -49,7 +49,7 @@
     "@emotion/react": "^11.11.0",
     "@emotion/server": "^11.4.0",
     "@emotion/styled": "^11.8.1",
-    "@hookform/resolvers": "^3.9.0",
+    "@hookform/resolvers": "^5.9.2",
     "@marsidev/react-turnstile": "^1.1.0",
     "@monaco-editor/react": "^4.6.0",
     "@mui/material": "^5.4.4",
@@ -93,7 +93,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-error-boundary": "^3.1.4",
-    "react-hook-form": "^7.50.0",
+    "react-hook-form": "^7.74.0",
     "react-icons": "^5.0.1",
     "react-intl": "^6.4.2",
     "react-markdown": "^8.0.3",
@@ -107,7 +107,7 @@
     "topojson-client": "^3.1.0",
     "ts-results": "^3.3.0",
     "yaml": "^2.8.2",
-    "zod": "^3.22.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
