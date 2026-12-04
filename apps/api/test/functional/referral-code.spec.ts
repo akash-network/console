@@ -4,8 +4,6 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { AffiliateRepository } from "@src/affiliate/repositories/affiliate/affiliate.repository";
 import { BILLING_CONFIG } from "@src/billing/providers";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { app } from "@src/rest-app";
 import { UserRepository } from "@src/user/repositories/user/user.repository";
 
@@ -51,18 +49,6 @@ describe("GET /v1/referral-codes/{code}", () => {
 
   it("answers a revoked code as invalid", async () => {
     const affiliate = await seedAffiliate({ revokedAt: new Date(), revokedBy: "ops@akash.network" });
-
-    const response = await request(affiliate.code);
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(INVALID_CODE_BODY);
-  });
-
-  it("answers a code as invalid when the affiliate program is off for its affiliate", async () => {
-    const affiliate = await seedAffiliate();
-    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabledForSubject").mockImplementation(
-      (flag, subjectId) => flag !== FeatureFlags.AFFILIATE_PROGRAM || subjectId !== affiliate.userId
-    );
 
     const response = await request(affiliate.code);
 

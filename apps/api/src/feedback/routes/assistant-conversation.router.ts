@@ -1,7 +1,6 @@
 import { container } from "tsyringe";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_BEARER } from "@src/core/services/openapi-docs/openapi-security";
 import { AssistantConversationController } from "../controllers/assistant-conversation/assistant-conversation.controller";
@@ -51,7 +50,7 @@ const startAssistantConversationRoute = createRoute({
   summary: "Start an assistant conversation",
   tags: ["Assistant"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   request: { body: { required: true, content: { "application/json": { schema: StartAssistantConversationRequestSchema } } } },
   responses: {
     201: {
@@ -77,7 +76,7 @@ const sendAssistantMessageRoute = createRoute({
   summary: "Send a message to the assistant and stream its answer",
   tags: ["Assistant"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   request: {
     params: ConversationIdParamsSchema,
     body: { required: true, content: { "application/json": { schema: SendAssistantMessageRequestSchema } } }
@@ -108,7 +107,7 @@ const submitClientToolResultsRoute = createRoute({
   summary: "Return what the browser read for the assistant and stream the rest of the turn",
   tags: ["Assistant"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   request: {
     params: ConversationIdParamsSchema,
     body: { required: true, content: { "application/json": { schema: SubmitClientToolResultsRequestSchema } } }
@@ -138,7 +137,7 @@ const endAssistantConversationRoute = createRoute({
   summary: "End an assistant conversation and say whether it helped",
   tags: ["Assistant"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   request: {
     params: ConversationIdParamsSchema,
     body: { required: true, content: { "application/json": { schema: EndAssistantConversationRequestSchema } } }
@@ -164,7 +163,7 @@ const recordAssistantActionResultRoute = createRoute({
   summary: "Record whether the user confirmed a proposed action, and how it ended",
   tags: ["Assistant"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   request: {
     params: ConversationIdParamsSchema,
     body: { required: true, content: { "application/json": { schema: RecordAssistantActionResultRequestSchema } } }
@@ -190,7 +189,7 @@ const rateAssistantTurnRoute = createRoute({
   summary: "Rate one assistant answer up or down, or clear its rating",
   tags: ["Assistant"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   request: {
     params: AssistantTurnParamsSchema,
     body: { required: true, content: { "application/json": { schema: RateAssistantTurnRequestSchema } } }
@@ -216,7 +215,7 @@ const createAssistantProblemReportRoute = createRoute({
   summary: "Report a problem with the assistant's answers in this conversation",
   tags: ["Assistant"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   request: {
     params: ConversationIdParamsSchema,
     body: { required: true, content: { "application/json": { schema: CreateAssistantProblemReportRequestSchema } } }

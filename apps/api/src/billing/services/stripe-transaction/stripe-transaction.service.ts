@@ -34,8 +34,6 @@ import { IDEMPOTENCY_KEY_MISMATCH_ERROR_MESSAGE, PAYMENT_IN_PROGRESS_ERROR_MESSA
 import { type CreateLogger, LOGGER_FACTORY, WithTransaction } from "@src/core";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import { TimerService } from "@src/core/services/timer/timer.service";
 import { TxService } from "@src/core/services/tx/tx.service";
@@ -153,7 +151,6 @@ export class StripeTransactionService {
     private readonly jobQueueService: JobQueueService,
     private readonly analyticsService: AnalyticsService,
     private readonly organizationRepository: OrganizationRepository,
-    private readonly featureFlagsService: FeatureFlagsService,
     private readonly paymentCreditService: PaymentCreditService,
     private readonly txService: TxService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
@@ -603,7 +600,7 @@ export class StripeTransactionService {
       }
     });
 
-    if (transaction.type === "payment_intent" && this.featureFlagsService.isEnabled(FeatureFlags.INVOICES, { userId: actingUserId ?? undefined })) {
+    if (transaction.type === "payment_intent") {
       await this.domainEventsService.publish(new IssueCardPaymentInvoiceCommand({ transactionId: transaction.id }));
     }
 

@@ -260,7 +260,7 @@ program
 
 program
   .command("reseal-team-deployment-secrets")
-  .description("Move the hidden variables members sealed for their teams onto each team's own data key, once team_data_keys is on for everyone")
+  .description("Move the hidden variables members sealed for their teams onto each team's own data key")
   .option("-b, --batch-size <number>", "How many team deployments are read per page", value => z.coerce.number().int().positive().parse(value))
   .option("-d, --dry-run", "Open and count what would be re-sealed, without writing anything", false)
   .action(async (options, command) => {

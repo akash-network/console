@@ -127,9 +127,9 @@ describe(FeatureFlagsService.name, () => {
       });
       const service = await setup({ createClient: () => client, currentUser: { id: "current-user" } });
 
-      service.isEnabled(FeatureFlags.ACCOUNT_DELETION, { userId: "token-owner" });
+      service.isEnabled(FeatureFlags.TEMPLATE_MARKETPLACE, { userId: "token-owner" });
 
-      expect(client.isEnabled).toHaveBeenCalledWith(FeatureFlags.ACCOUNT_DELETION, expect.objectContaining({ userId: "token-owner" }));
+      expect(client.isEnabled).toHaveBeenCalledWith(FeatureFlags.TEMPLATE_MARKETPLACE, expect.objectContaining({ userId: "token-owner" }));
     });
 
     it("returns false when feature flag is disabled", async () => {
@@ -168,9 +168,9 @@ describe(FeatureFlagsService.name, () => {
       const config = { DEPLOYMENT_ENV: "production", NETWORK: "mainnet" } as const;
       const service = await setup({ config, createClient: () => client, currentUser: { id: "job-user" }, unleashSessionId: "caller-session" });
 
-      service.isEnabledForSubject(FeatureFlags.BLOCKED_EMAIL_DOMAIN_ENFORCEMENT, "example.com");
+      service.isEnabledForSubject(FeatureFlags.GPU_AVAILABILITY_ALERTS, "example.com");
 
-      expect(client.isEnabled).toHaveBeenCalledWith(FeatureFlags.BLOCKED_EMAIL_DOMAIN_ENFORCEMENT, {
+      expect(client.isEnabled).toHaveBeenCalledWith(FeatureFlags.GPU_AVAILABILITY_ALERTS, {
         currentTime: expect.any(Date),
         userId: "example.com",
         sessionId: undefined,

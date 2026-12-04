@@ -4,8 +4,6 @@ import assert from "http-assert";
 import { singleton } from "tsyringe";
 
 import { AuthService, Protected } from "@src/auth/services/auth.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { AuthMethod } from "@src/core/types/app-context";
 import type {
   CloseDeploymentAcceptedResponse,
@@ -60,7 +58,6 @@ export class DeploymentController {
     private readonly deploymentReaderService: DeploymentReaderService,
     private readonly deploymentWriterService: DeploymentWriterService,
     private readonly authService: AuthService,
-    private readonly featureFlagsService: FeatureFlagsService,
     private readonly spendRateService: SpendRateService,
     private readonly deploymentListService: DeploymentListService,
     private readonly deploymentSdlSourceService: DeploymentSdlSourceService,
@@ -109,7 +106,7 @@ export class DeploymentController {
     const create = { ...fields, sdl: await this.deploymentSdlSourceService.resolve(input), userId, recordGpuBids };
 
     if (query.async) {
-      const autoLease = !!query.autoLease && recordGpuBids && this.featureFlagsService.isEnabled(FeatureFlags.BACKGROUND_AUTO_LEASE, { userId });
+      const autoLease = !!query.autoLease && recordGpuBids;
       return { data: await this.deploymentWriterService.createInBackground({ ...create, autoLease }) };
     }
 

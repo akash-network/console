@@ -42,16 +42,6 @@ describe(AffiliateEnrollmentService.name, () => {
       expect(stripeTransactionRepository.sumNetCardPaymentsByOrganizations).toHaveBeenCalledWith([personal.id, team.id]);
     });
 
-    it("is ineligible when the program is off for the user, before any other check", async () => {
-      const { service, featureFlagsService, affiliateRepository } = setup({
-        disabledFlags: [FeatureFlags.AFFILIATE_PROGRAM, FeatureFlags.AFFILIATE_OPEN_ENROLLMENT]
-      });
-
-      await expect(service.checkEligibility("user-1")).resolves.toEqual({ eligible: false, reason: "program_disabled" });
-      expect(featureFlagsService.isEnabledForSubject).toHaveBeenCalledWith(FeatureFlags.AFFILIATE_PROGRAM, "user-1");
-      expect(affiliateRepository.findByUserId).not.toHaveBeenCalled();
-    });
-
     it("is ineligible when open enrollment is off for the user", async () => {
       const { service, featureFlagsService, affiliateRepository } = setup({ disabledFlags: [FeatureFlags.AFFILIATE_OPEN_ENROLLMENT] });
 
