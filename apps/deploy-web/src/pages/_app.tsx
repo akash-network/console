@@ -49,12 +49,15 @@ import { RootContainerProvider } from "@src/context/ServicesProvider/RootContain
 import { WalletProvider } from "@src/context/WalletProvider";
 import type { PageWithAuth } from "@src/lib/pages/definePublicPage";
 import { readVisitorAccess } from "@src/lib/pages/visitorAccess/visitorAccess";
+import { installZod3ErrorMessages } from "@src/lib/zod/zod3ErrorMessages/zod3ErrorMessages";
 import { store } from "@src/store/global-store";
 import { tolerateTranslatorDomEdits } from "@src/utils/tolerateTranslatorDomEdits/tolerateTranslatorDomEdits";
 
 interface Props extends AppProps {
   seo?: NextSeoProps;
 }
+
+installZod3ErrorMessages();
 
 NProgress.configure({
   minimum: 0.2
