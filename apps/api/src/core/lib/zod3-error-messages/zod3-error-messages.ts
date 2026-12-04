@@ -32,10 +32,14 @@ export function installZod3ErrorMessages(): void {
   z.config({ customError: zod3ErrorMessages });
 }
 
+const ZOD3_EXPECTED_TYPE_NAMES: Record<string, string> = { record: "object", tuple: "array" };
+
 function invalidTypeMessage(expected: string, input: unknown): string {
   if (input === undefined) return "Required";
   if (expected === "int") return "Expected integer, received float";
-  return `Expected ${expected}, received ${parsedTypeOf(input)}`;
+  if (input === Infinity || input === -Infinity) return "Number must be finite";
+  if (input instanceof Date && Number.isNaN(input.getTime())) return "Invalid date";
+  return `Expected ${ZOD3_EXPECTED_TYPE_NAMES[expected] ?? expected}, received ${parsedTypeOf(input)}`;
 }
 
 function invalidValueMessage(issue: Extract<RawIssue, { code: "invalid_value" }>): string {
@@ -74,7 +78,6 @@ function invalidFormatMessage(issue: Extract<RawIssue, { code: "invalid_format" 
 function tooSmallMessage(origin: string, minimum: number | bigint, inclusive?: boolean, exact?: boolean): string {
   switch (origin) {
     case "array":
-    case "set":
       return `Array must contain ${exact ? "exactly" : inclusive ? "at least" : "more than"} ${minimum} element(s)`;
     case "string":
       return `String must contain ${exact ? "exactly" : inclusive ? "at least" : "over"} ${minimum} character(s)`;
@@ -91,7 +94,6 @@ function tooSmallMessage(origin: string, minimum: number | bigint, inclusive?: b
 function tooBigMessage(origin: string, maximum: number | bigint, inclusive?: boolean, exact?: boolean): string {
   switch (origin) {
     case "array":
-    case "set":
       return `Array must contain ${exact ? "exactly" : inclusive ? "at most" : "less than"} ${maximum} element(s)`;
     case "string":
       return `String must contain ${exact ? "exactly" : inclusive ? "at most" : "under"} ${maximum} character(s)`;

@@ -31,7 +31,16 @@ describe(installZod3ErrorMessages.name, () => {
     ["a boolean given for a number", z.number(), true, "Expected number, received boolean"],
     ["NaN given for a number", z.number(), NaN, "Expected number, received nan"],
     ["a non-numeric string coerced to a number", z.coerce.number(), "abc", "Expected number, received nan"],
-    ["a float given for an integer", z.number().int(), 1.5, "Expected integer, received float"]
+    ["a float given for an integer", z.number().int(), 1.5, "Expected integer, received float"],
+    ["infinity given for a number", z.number(), Infinity, "Number must be finite"],
+    ["negative infinity given for a finite number", z.number().finite(), -Infinity, "Number must be finite"],
+    ["an infinite string given for a number", z.number(), "Infinity", "Expected number, received string"],
+    ["an infinite string coerced to a bounded number", z.coerce.number().max(100), "Infinity", "Number must be finite"],
+    ["an invalid date", z.date(), new Date(Number.NaN), "Invalid date"],
+    ["an unparseable string coerced to a date", z.coerce.date(), "nope", "Invalid date"],
+    ["a valid date given for a string", z.string(), new Date(0), "Expected string, received date"],
+    ["an array given for a record", z.record(z.string(), z.string()), [], "Expected object, received array"],
+    ["a string given for a tuple", z.tuple([z.string()]), "a", "Expected array, received string"]
   ])("reports %s as zod 3 did", (_case, schema, input, message) => {
     expect(messagesOf(schema, input)).toEqual([message]);
   });
@@ -50,8 +59,8 @@ describe(installZod3ErrorMessages.name, () => {
     ["an array over its maximum", z.array(z.string()).max(1), ["a", "b"], "Array must contain at most 1 element(s)"],
     ["an array shorter than its exact length", z.array(z.string()).length(2), ["a"], "Array must contain exactly 2 element(s)"],
     ["an array longer than its exact length", z.array(z.string()).length(1), ["a", "b"], "Array must contain exactly 1 element(s)"],
-    ["a set under its minimum", z.set(z.string()).min(1), new Set(), "Array must contain at least 1 element(s)"],
-    ["a set over its maximum", z.set(z.string()).max(0), new Set(["a"]), "Array must contain at most 0 element(s)"],
+    ["a set under its minimum", z.set(z.string()).min(1), new Set(), "Invalid input"],
+    ["a set over its maximum", z.set(z.string()).max(0), new Set(["a"]), "Invalid input"],
     ["a bigint over its maximum", z.bigint().max(BigInt(5)), BigInt(6), "BigInt must be less than or equal to 5"],
     ["a bigint not below its exclusive maximum", z.bigint().lt(BigInt(5)), BigInt(5), "BigInt must be less than 5"],
     ["a bigint under its minimum", z.bigint().min(BigInt(5)), BigInt(4), "Invalid input"]
