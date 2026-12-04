@@ -8,15 +8,15 @@ export const appConfigSchema = z
       .enum(["true", "false"])
       .default("false")
       .transform(val => val === "true"),
-    PORT: z.number({ coerce: true }).min(0).default(3040),
+    PORT: z.coerce.number().min(0).default(3040),
     PROVIDER_UNREACHABLE_TRACKING_ENABLED: z
       .enum(["true", "false"])
       .default("true")
       .transform(val => val === "true"),
-    PROVIDER_UNREACHABLE_FAILURE_THRESHOLD: z.number({ coerce: true }).min(1).default(3),
-    PROVIDER_UNREACHABLE_COOLDOWN_MS: z.number({ coerce: true }).min(0).default(60_000),
-    PROVIDER_UNREACHABLE_MAX_COOLDOWN_MS: z
-      .number({ coerce: true })
+    PROVIDER_UNREACHABLE_FAILURE_THRESHOLD: z.coerce.number().min(1).default(3),
+    PROVIDER_UNREACHABLE_COOLDOWN_MS: z.coerce.number().min(0).default(60_000),
+    PROVIDER_UNREACHABLE_MAX_COOLDOWN_MS: z.coerce
+      .number()
       .min(0)
       .default(15 * 60_000)
   })
