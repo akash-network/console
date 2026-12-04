@@ -275,7 +275,20 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
 
   /** One write, so a wallet is never left with zeroed allowances but no lock or the other way round. */
   async lockForAbuse(id: UserWalletOutput["id"], reason: string): Promise<void> {
-    await this.updateById(id, { deploymentAllowance: 0, feeAllowance: 0, isTrialing: false, abuseLockedAt: new Date(), abuseLockedReason: reason });
+    const lockedAt = new Date();
+
+    await this.cursor
+      .update(this.table)
+      .set({
+        deploymentAllowance: "0",
+        feeAllowance: "0",
+        isTrialing: false,
+        trialEndedAt: sql`CASE WHEN ${this.table.isTrialing} THEN ${lockedAt.toISOString()}::timestamptz ELSE ${this.table.trialEndedAt} END`,
+        abuseLockedAt: lockedAt,
+        abuseLockedReason: reason,
+        updatedAt: sql`now()`
+      })
+      .where(this.whereAccessibleBy(eq(this.table.id, id)));
   }
 
   /** A wallet keeps no record of a trial once it is paid for, so a trial that converted before the count reads like a wallet that never had one and is left out. */

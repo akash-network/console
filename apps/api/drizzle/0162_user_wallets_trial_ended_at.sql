@@ -1,0 +1,1 @@
+ALTER TABLE "user_wallets" ADD COLUMN "trial_ended_at" timestamp with time zone;

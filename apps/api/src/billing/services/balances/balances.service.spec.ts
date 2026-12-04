@@ -23,7 +23,8 @@ describe(BalancesService.name, () => {
       expect(userWalletRepository.updateById).toHaveBeenCalledWith(wallet.id, {
         feeAllowance: 300,
         deploymentAllowance: 400,
-        isTrialing: false
+        isTrialing: false,
+        trialEndedAt: expect.any(Date)
       });
     });
 
@@ -34,8 +35,21 @@ describe(BalancesService.name, () => {
       await service.refreshUserWalletLimits(wallet, { endTrial: true });
 
       expect(userWalletRepository.updateById).toHaveBeenCalledWith(wallet.id, {
-        isTrialing: false
+        isTrialing: false,
+        trialEndedAt: expect.any(Date)
       });
+    });
+
+    it("records the moment the trial ends", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service, userWalletRepository } = setup({ limitsUpdate: {} });
+      const before = Date.now();
+
+      await service.refreshUserWalletLimits(wallet, { endTrial: true });
+
+      const [, update] = userWalletRepository.updateById.mock.calls[0];
+      expect(update.trialEndedAt?.getTime()).toBeGreaterThanOrEqual(before);
+      expect(update.trialEndedAt?.getTime()).toBeLessThanOrEqual(Date.now());
     });
 
     it("does not update when limits are unchanged and endTrial is not set", async () => {

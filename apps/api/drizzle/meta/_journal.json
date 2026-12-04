@@ -1135,6 +1135,13 @@
       "when": 1796243141198,
       "tag": "0161_template_legacy_id_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1796411932507,
+      "tag": "0162_user_wallets_trial_ended_at",
+      "breakpoints": true
     }
   ]
 }

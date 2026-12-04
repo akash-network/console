@@ -211,6 +211,46 @@ describe(UserWalletRepository.name, () => {
       expect(locked).toMatchObject({ deploymentAllowance: 0, feeAllowance: 0, isTrialing: false, abuseLockedReason: "workload_abuse" });
       expect(locked?.abuseLockedAt).toBeInstanceOf(Date);
     });
+
+    it("records the lock as the end of a running trial", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      await userWalletRepository.updateById(wallet.id, { isTrialing: true, trialEndedAt: null });
+
+      await userWalletRepository.lockForAbuse(wallet.id, "workload_abuse");
+
+      const locked = await userWalletRepository.findById(wallet.id);
+      expect(locked?.trialEndedAt).toEqual(locked?.abuseLockedAt);
+    });
+
+    it("keeps the recorded end of a trial that was over before the lock", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const trialEndedAt = faker.date.past();
+      await userWalletRepository.updateById(wallet.id, { isTrialing: false, trialEndedAt });
+
+      await userWalletRepository.lockForAbuse(wallet.id, "workload_abuse");
+
+      expect((await userWalletRepository.findById(wallet.id))?.trialEndedAt).toEqual(trialEndedAt);
+    });
+
+    it("records no trial end for a wallet that was not on a trial", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      await userWalletRepository.updateById(wallet.id, { isTrialing: false, trialEndedAt: null });
+
+      await userWalletRepository.lockForAbuse(wallet.id, "workload_abuse");
+
+      expect((await userWalletRepository.findById(wallet.id))?.trialEndedAt).toBeNull();
+    });
+
+    it("counts the lock as a change to the wallet", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const lastChangedAt = faker.date.past();
+      await userWalletRepository.updateById(wallet.id, { updatedAt: lastChangedAt });
+
+      await userWalletRepository.lockForAbuse(wallet.id, "workload_abuse");
+
+      const locked = await userWalletRepository.findById(wallet.id);
+      expect(locked?.updatedAt.getTime()).toBeGreaterThan(lastChangedAt.getTime());
+    });
   });
 
   describe("clearAbuseLock", () => {
