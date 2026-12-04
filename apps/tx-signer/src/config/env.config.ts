@@ -9,6 +9,10 @@ const KMS_CRYPTO_KEY_NAME = /^projects\/[^/]+\/locations\/[^/]+\/keyRings\/[^/]+
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})+(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{2}|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{3})?$/;
 const WORKLOAD_IDENTITY_AUDIENCE = /^\/\/iam\.googleapis\.com\/projects\/\d+\/locations\/global\/workloadIdentityPools\/[^/]+\/providers\/[^/]+$/;
 
+export const SIGNER_ROLES = ["signer", "key-service"] as const;
+
+const SIGNER_ONLY_REQUIRED_SETTINGS = ["FUNDING_WALLET_MNEMONIC_V2", "RPC_NODE_ENDPOINT"] as const;
+
 /** A chart writes a setting it leaves off as an empty value, which has to read as the setting being absent rather than fail the start. */
 function unsetWhenBlank(value: unknown): unknown {
   return typeof value === "string" && value.trim() === "" ? undefined : value;
@@ -16,8 +20,10 @@ function unsetWhenBlank(value: unknown): unknown {
 
 export const envSchema = z
   .object({
+    /** `key-service` holds the derivation seeds and signs with them for a signer that holds none; it signs no transaction and reaches no chain node. */
+    SIGNER_ROLE: z.enum(SIGNER_ROLES).default("signer"),
     ACCESS_API_KEY: z.string().min(32),
-    FUNDING_WALLET_MNEMONIC_V2: z.string(),
+    FUNDING_WALLET_MNEMONIC_V2: z.string().optional(),
     /** Cloud KMS key versions that each hold one more funding wallet, as comma-separated full resource names. */
     FUNDING_WALLET_KMS_KEY_VERSIONS: z
       .string()
@@ -73,7 +79,7 @@ export const envSchema = z
     FUNDING_CONTROLS_POSTGRES_MAX_CONNECTIONS: z.preprocess(unsetWhenBlank, z.number({ coerce: true }).int().positive().default(5)),
     /** How long the signer remembers a transaction it signed, which whoever compares the chain against that record must stay well inside. */
     SIGNED_TRANSACTION_RETENTION_DAYS: z.preprocess(unsetWhenBlank, z.number({ coerce: true }).int().positive().default(30)),
-    RPC_NODE_ENDPOINT: z.string(),
+    RPC_NODE_ENDPOINT: z.string().optional(),
     GRANT_ALLOWED_DENOMS: z
       .string()
       .default("uakt,uact")
@@ -103,6 +109,20 @@ export const envSchema = z
     PORT: z.number({ coerce: true }).optional().default(3091)
   })
   .superRefine((env, ctx) => {
+    for (const setting of SIGNER_ONLY_REQUIRED_SETTINGS) {
+      if (env.SIGNER_ROLE === "signer" && !env[setting]) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Required", path: [setting] });
+      }
+    }
+
+    if (env.SIGNER_ROLE === "key-service" && (env.FUNDING_WALLET_MNEMONIC_V2 || env.FUNDING_WALLET_KMS_KEY_VERSIONS.length > 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "A key service holds derivation seeds only, so it is given no funding wallet",
+        path: [env.FUNDING_WALLET_MNEMONIC_V2 ? "FUNDING_WALLET_MNEMONIC_V2" : "FUNDING_WALLET_KMS_KEY_VERSIONS"]
+      });
+    }
+
     if (env.FUNDING_WALLET_KMS_KEY_VERSIONS.length > 0 && !env.GCP_WORKLOAD_IDENTITY_AUDIENCE) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

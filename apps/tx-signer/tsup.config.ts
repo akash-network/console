@@ -13,6 +13,7 @@ export default defineConfig(async overrideOptions =>
     prependEffectsToEntries: ["reflect-metadata", "@akashnetwork/env-loader"],
     entry: {
       server: "./src/server.ts",
+      "key-service": "./src/key-service-server.ts",
       "db-migrate": "./script/db-migrate.ts",
       "funding-freeze": "./script/funding-freeze.ts",
       "funding-outflow": "./script/funding-outflow.ts",

@@ -1,5 +1,7 @@
+import { Bip39, Random } from "@cosmjs/crypto";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import type { IndexedTx } from "@cosmjs/stargate";
+import { container } from "tsyringe";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -7,6 +9,7 @@ import { createAkashAddress } from "../../../test/seeders";
 import type { SignAndBroadcastOptions, SigningClientService } from "../../lib/signing-client/signing-client.service";
 import type { Wallet } from "../../lib/wallet/wallet";
 import type { LoggerService } from "../../providers";
+import { AppConfigService } from "../app-config/app-config.service";
 import type { DerivationSeedService } from "../derivation-seed/derivation-seed.service";
 import { TxManagerService } from "./tx-manager.service";
 
@@ -228,6 +231,23 @@ describe(TxManagerService.name, () => {
 
       expect(() => service.getDerivedWallet(3, "v1")).toThrow("Derivation seed v1 only answers addresses, so nothing is signed with it");
       expect(derivationSeedService.deriveWallet).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when it is built in a process that was given nothing to sign transactions with", () => {
+    it.each(["FUNDING_WALLET_MNEMONIC_V2", "RPC_NODE_ENDPOINT"] as const)("refuses to be built without %s instead of signing with a random wallet", missing => {
+      const settings: Record<string, unknown> = {
+        FUNDING_WALLET_MNEMONIC_V2: Bip39.encode(Random.getBytes(32)).toString(),
+        RPC_NODE_ENDPOINT: "http://localhost:26657",
+        FUNDING_WALLET_KMS_KEY_VERSIONS: [],
+        [missing]: undefined
+      };
+      const config = mock<AppConfigService>();
+      config.get.mockImplementation(((key: string) => settings[key]) as AppConfigService["get"]);
+      const keyServiceContainer = container.createChildContainer();
+      keyServiceContainer.registerInstance(AppConfigService, config);
+
+      expect(() => keyServiceContainer.resolve(TxManagerService)).toThrow(`${missing} is required to sign transactions`);
     });
   });
 
