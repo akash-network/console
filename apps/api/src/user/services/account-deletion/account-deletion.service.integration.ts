@@ -9,6 +9,7 @@ import { container } from "tsyringe";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DeploymentDepositRepository } from "@src/billing/repositories/deployment-deposit/deployment-deposit.repository";
+import { SyncStripeCustomerEmailHandler } from "@src/billing/services/customer-email-sync/sync-stripe-customer-email.handler";
 import { ManagedUserWalletService } from "@src/billing/services/managed-user-wallet/managed-user-wallet.service";
 import { WalletInitializerService } from "@src/billing/services/wallet-initializer/wallet-initializer.service";
 import { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";
@@ -61,6 +62,7 @@ type SeededTeam = Awaited<ReturnType<typeof seedOrganizationWithOwner>>;
 const jobWorkers = useJobWorkers(() => [
   container.resolve(PurgeDeletedAccountHandler),
   container.resolve(StopTeamAlertsToDepartedMemberHandler),
+  container.resolve(SyncStripeCustomerEmailHandler),
   container.resolve(TeamOrganizationDeletedHandler),
   container.resolve(ReviewRefusedTrialHandler)
 ]);

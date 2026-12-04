@@ -6,6 +6,7 @@ import { container } from "tsyringe";
 import { describe, expect, it, vi } from "vitest";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
+import { SyncStripeCustomerEmailHandler } from "@src/billing/services/customer-email-sync/sync-stripe-customer-email.handler";
 import { type ApiPgDatabase, JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { TxService } from "@src/core/services/tx/tx.service";
@@ -33,7 +34,7 @@ import { findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
 
 const SESSION: RequestOrigin = { authMethod: "bearer" };
 
-const jobWorkers = useJobWorkers(() => [container.resolve(StopTeamAlertsToDepartedMemberHandler)]);
+const jobWorkers = useJobWorkers(() => [container.resolve(StopTeamAlertsToDepartedMemberHandler), container.resolve(SyncStripeCustomerEmailHandler)]);
 
 describe(OrganizationMemberService.name, () => {
   describe("assertAnotherOwnerRemains", () => {

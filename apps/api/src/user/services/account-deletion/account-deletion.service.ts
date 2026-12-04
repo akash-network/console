@@ -5,6 +5,7 @@ import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { UserWalletRepository } from "@src/billing/repositories";
+import { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY, TxService } from "@src/core";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
@@ -76,6 +77,7 @@ export class AccountDeletionService {
     private readonly deletedAccountAbuseLockService: DeletedAccountAbuseLockService,
     private readonly deletedTrialAccountService: DeletedTrialAccountService,
     private readonly accountStatusGuard: AccountStatusGuard,
+    private readonly customerEmailSyncService: CustomerEmailSyncService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: AccountDeletionService.name });
@@ -254,6 +256,7 @@ export class AccountDeletionService {
       if (lockedUser.userId) await this.templateRemovalRepository.keepRemovedPagesOf(await this.userTemplateRepository.deleteAllOwnedBy(lockedUser.userId));
       if (wallet) await this.workloadProbeEvidenceRepository.deleteByWalletId(wallet.id);
       await this.departedMemberAlertsService.stopEveryTeamAlertTo(user.id);
+      await this.customerEmailSyncService.scheduleForTeamsOwnedBy(user.id);
       await this.feedbackErasureService.eraseAccountFeedback(user.id);
       await this.deletedAccountAbuseLockService.rememberLockOf(lockedUser, wallet);
       await this.deletedTrialAccountService.forgetRefusalsOf(lockedUser);

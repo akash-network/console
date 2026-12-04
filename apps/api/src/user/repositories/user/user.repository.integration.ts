@@ -103,6 +103,31 @@ describe(UserRepository.name, () => {
       expect(second.user.id).toBe(first.user.id);
     });
 
+    it("reports the address as changed only on the sign-in that replaces it", async () => {
+      const { userRepository, trackForCleanup } = setup();
+      const input = newUserInput();
+      const created = await userRepository.upsertOnExternalIdConflict(input);
+      trackForCleanup(created.user.id);
+
+      const sameAddress = await userRepository.upsertOnExternalIdConflict(input);
+      const newAddress = await userRepository.upsertOnExternalIdConflict({ ...input, email: faker.internet.email() });
+
+      expect([created.emailChanged, sameAddress.emailChanged, newAddress.emailChanged]).toEqual([false, false, true]);
+      expect(Object.keys(newAddress.user)).toEqual(Object.keys(created.user));
+    });
+
+    it("reports the address of a terminated account as unchanged, since it is kept", async () => {
+      const { userRepository, trackForCleanup } = setup();
+      const input = newUserInput();
+      const { user } = await userRepository.upsertOnExternalIdConflict(input);
+      trackForCleanup(user.id);
+      await userRepository.updateById(user.id, { accountStatus: "terminated" });
+
+      const { emailChanged } = await userRepository.upsertOnExternalIdConflict({ ...input, email: faker.internet.email() });
+
+      expect(emailChanged).toBe(false);
+    });
+
     it("refreshes the address and its verification of an account that is not terminated", async () => {
       const { userRepository, trackForCleanup } = setup();
       const input = { ...newUserInput(), emailVerified: false };

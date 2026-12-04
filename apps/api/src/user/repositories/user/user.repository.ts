@@ -1,5 +1,5 @@
 import { Trace } from "@akashnetwork/instrumentation";
-import { and, desc, eq, gte, isNotNull, isNull, lt, ne, or, SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gte, isNotNull, isNull, lt, ne, or, SQL, sql } from "drizzle-orm";
 import { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { singleton } from "tsyringe";
 
@@ -94,7 +94,7 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
       );
   }
 
-  async upsertOnExternalIdConflict(data: UserInput): Promise<{ user: UserOutput; wasInserted: boolean }> {
+  async upsertOnExternalIdConflict(data: UserInput): Promise<{ user: UserOutput; wasInserted: boolean; emailChanged: boolean }> {
     const { username, ...withoutUsername } = data;
     this.ability?.throwUnlessCanExecute(data);
 
@@ -107,20 +107,29 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
       .returning();
 
     if (inserted) {
-      return { user: this.toOutput(inserted), wasInserted: true };
+      return { user: this.toOutput(inserted), wasInserted: true, emailChanged: false };
     }
 
     // Existing user: refresh the same mutable fields the previous upsert kept up to date.
+    const beforeSignIn = this.#selectEmailBeforeSignIn(data.userId!);
     const [updated] = await this.cursor
       .update(this.table)
       .set({ ...withoutUsername, ...this.#addressKeptWhileTerminated(withoutUsername) })
-      .where(this.whereAccessibleBy(eq(this.table.userId, data.userId!)))
-      .returning();
+      .from(beforeSignIn)
+      .where(this.whereAccessibleBy(and(eq(this.table.userId, data.userId!), eq(this.table.id, beforeSignIn.id))))
+      .returning({ ...getTableColumns(this.table), emailBeforeSignIn: beforeSignIn.email });
     if (!updated) {
       // The row existed at INSERT time but is gone now — only possible via a concurrent delete.
       throw new Error(`Failed to upsert user: no row to update for userId ${data.userId}`);
     }
-    return { user: this.toOutput(updated), wasInserted: false };
+    const { emailBeforeSignIn, ...user } = updated;
+
+    return { user: this.toOutput(user), wasInserted: false, emailChanged: user.email !== emailBeforeSignIn };
+  }
+
+  /** Joined into the update that overwrites the address, so a sign-in learns whether it changed without a second query. */
+  #selectEmailBeforeSignIn(userId: string) {
+    return this.cursor.select({ id: this.table.id, email: this.table.email }).from(this.table).where(eq(this.table.userId, userId)).as("before_sign_in");
   }
 
   /** A terminated account keeps the address it was terminated under, so signing in with another one cannot free that address for a new account. */

@@ -7,6 +7,7 @@ import { ReferralService } from "@src/affiliate/services/referral/referral.servi
 import { ACCOUNT_UNAVAILABLE_ERROR_CODE, ACCOUNT_UNAVAILABLE_MESSAGE } from "@src/auth/lib/account-unavailable/account-unavailable";
 import { EmailVerificationCodeService } from "@src/auth/services/email-verification-code/email-verification-code.service";
 import { VerifiedEmailService } from "@src/auth/services/verified-email/verified-email.service";
+import { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
 import { WalletInitializerService } from "@src/billing/services/wallet-initializer/wallet-initializer.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
@@ -45,7 +46,8 @@ export class UserService {
     private readonly hardwareRequestClaimService: HardwareRequestClaimService,
     private readonly accountStatusService: AccountStatusService,
     private readonly referralService: ReferralService,
-    private readonly refusedSignupService: RefusedSignupService
+    private readonly refusedSignupService: RefusedSignupService,
+    private readonly customerEmailSyncService: CustomerEmailSyncService
   ) {
     this.logger = createLogger({ context: UserService.name });
   }
@@ -84,8 +86,14 @@ export class UserService {
       ...userDetails,
       username: data.wantedUsername
     });
-    const { wasInserted, organization } = upserted;
+    const { wasInserted, emailChanged, organization } = upserted;
     const user = await this.#rememberDetectedTimezone(upserted.user, data.timezone);
+
+    if (emailChanged) {
+      await this.customerEmailSyncService.scheduleForUser(user).catch(error => {
+        this.logger.error({ event: "FAILED_TO_SCHEDULE_STRIPE_CUSTOMER_EMAIL_SYNC", id: user.id, error });
+      });
+    }
 
     this.logger.info({ event: "USER_REGISTERED", id: user.id, userId: user.userId });
     this.analyticsService.identify(user.id, {
@@ -199,14 +207,17 @@ export class UserService {
   }
 
   /** One transaction for the user row, its personal organization and the termination its verified address inherits, which Auth0 may report verified on any sign-in. */
-  private async upsertUser(userDetails: UpdateUserInput, attempt = 0): Promise<{ user: UserOutput; wasInserted: boolean; organization: OrganizationOutput }> {
+  private async upsertUser(
+    userDetails: UpdateUserInput,
+    attempt = 0
+  ): Promise<{ user: UserOutput; wasInserted: boolean; emailChanged: boolean; organization: OrganizationOutput }> {
     try {
       return await this.txService.transaction(async () => {
-        const { user: upsertedUser, wasInserted } = await this.userRepository.upsertOnExternalIdConflict(userDetails);
+        const { user: upsertedUser, wasInserted, emailChanged } = await this.userRepository.upsertOnExternalIdConflict(userDetails);
         const user = await this.accountStatusService.terminateIfVerifiedEmailWasTerminated(upsertedUser);
         const organization = await this.personalOrganizationService.ensureForUser(user);
 
-        return { user, wasInserted, organization };
+        return { user, wasInserted, emailChanged, organization };
       });
     } catch (error) {
       if (userDetails.username && isUniqueViolation(error) && getPostgresError(error)?.constraint_name?.includes("username") && attempt < 10) {
