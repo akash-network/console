@@ -10,22 +10,22 @@ import { useSettingsNavLinks } from "./useSettingsNavLinks";
 import { renderHook } from "@testing-library/react";
 
 describe(useSettingsNavLinks.name, () => {
-  it("includes every settings item when the affiliate program is off", () => {
+  it("includes every settings item for a caller without an affiliate profile", () => {
     const { links } = setup({});
 
-    expect(links.map(link => link.title)).toEqual(["Billing", "API Keys", "Usage", "Alerts"]);
+    expect(links.map(link => link.title)).toEqual(["Billing", "API Keys", "Usage", "Alerts", "GPU requests"]);
   });
 
-  it("adds GPU requests last while gpu quote requests are on", () => {
-    const { links } = setup({ isGpuQuoteRequestsEnabled: true, pathname: "/gpu-requests" });
+  it("lists GPU requests last and marks it active on its route", () => {
+    const { links } = setup({ pathname: "/gpu-requests" });
 
     expect(links.map(link => link.title)).toEqual(["Billing", "API Keys", "Usage", "Alerts", "GPU requests"]);
     expect(links[4]).toMatchObject({ url: "/gpu-requests", isActive: true });
     expect(links.filter(link => link.isActive)).toHaveLength(1);
   });
 
-  it("lists Referrals after GPU requests when both are shown", () => {
-    const { links } = setup({ isGpuQuoteRequestsEnabled: true, isAffiliateProgramEnabled: true, affiliateProfile: buildAffiliateProfile() });
+  it("lists Referrals after GPU requests for an affiliate", () => {
+    const { links } = setup({ affiliateProfile: buildAffiliateProfile() });
 
     expect(links.map(link => link.title)).toEqual(["Billing", "API Keys", "Usage", "Alerts", "GPU requests", "Referrals"]);
   });
@@ -63,13 +63,13 @@ describe(useSettingsNavLinks.name, () => {
   it("lists the personal organization's items", () => {
     const { links } = setup({ organization: { type: "personal", role: "owner" } });
 
-    expect(links.map(link => link.title)).toEqual(["Billing", "API Keys", "Usage", "Alerts"]);
+    expect(links.map(link => link.title)).toEqual(["Billing", "API Keys", "Usage", "Alerts", "GPU requests"]);
   });
 
   it("adds General first and Members after it for a team organization", () => {
     const { links } = setup({ organization: { type: "team", role: "owner" }, pathname: "/members" });
 
-    expect(links.map(link => link.title)).toEqual(["General", "Members", "Billing", "API Keys", "Usage", "Alerts"]);
+    expect(links.map(link => link.title)).toEqual(["General", "Members", "Billing", "API Keys", "Usage", "Alerts", "GPU requests"]);
     expect(links[0]).toMatchObject({ url: "/organization", isActive: false });
     expect(links[1]).toMatchObject({ url: "/members", isActive: true });
   });
@@ -83,87 +83,68 @@ describe(useSettingsNavLinks.name, () => {
   it.each(["member", "viewer"] as const)("hides Billing and Usage from a %s", role => {
     const { links } = setup({ organization: { type: "team", role } });
 
-    expect(links.map(link => link.title)).toEqual(["General", "Members", "API Keys", "Alerts"]);
+    expect(links.map(link => link.title)).toEqual(["General", "Members", "API Keys", "Alerts", "GPU requests"]);
   });
 
   it.each(["admin", "billing"] as const)("keeps Billing and Usage for an %s", role => {
     const { links } = setup({ organization: { type: "team", role } });
 
-    expect(links.map(link => link.title)).toEqual(["General", "Members", "Billing", "API Keys", "Usage", "Alerts"]);
+    expect(links.map(link => link.title)).toEqual(["General", "Members", "Billing", "API Keys", "Usage", "Alerts", "GPU requests"]);
   });
 
   it("keeps every item until the active organization is known", () => {
     const { links } = setup({});
 
-    expect(links.map(link => link.title)).toEqual(["Billing", "API Keys", "Usage", "Alerts"]);
+    expect(links.map(link => link.title)).toEqual(["Billing", "API Keys", "Usage", "Alerts", "GPU requests"]);
   });
 
   it("keeps Referrals for an affiliate whose active team hides billing from them", () => {
     const { links } = setup({
       organization: { type: "team", role: "member" },
-      isAffiliateProgramEnabled: true,
       affiliateProfile: buildAffiliateProfile()
     });
 
-    expect(links.map(link => link.title)).toEqual(["General", "Members", "API Keys", "Alerts", "Referrals"]);
+    expect(links.map(link => link.title)).toEqual(["General", "Members", "API Keys", "Alerts", "GPU requests", "Referrals"]);
   });
 
-  it("excludes Referrals when the flag is on but the caller has no affiliate profile", () => {
-    const { links } = setup({ isAffiliateProgramEnabled: true, affiliateProfile: null });
+  it("excludes Referrals when the caller has no affiliate profile", () => {
+    const { links } = setup({ affiliateProfile: null });
 
     expect(links.map(link => link.title)).not.toContain("Referrals");
   });
 
-  it("excludes Referrals when the flag is on but the caller is not signed in", () => {
-    const { links } = setup({ isAffiliateProgramEnabled: true, isSignedIn: false });
+  it("excludes Referrals when the caller is not signed in", () => {
+    const { links } = setup({ isSignedIn: false });
 
     expect(links.map(link => link.title)).not.toContain("Referrals");
-  });
-
-  it("excludes Referrals when the caller has a profile but the flag is off", () => {
-    const { links } = setup({ isAffiliateProgramEnabled: false, affiliateProfile: buildAffiliateProfile() });
-
-    expect(links.map(link => link.title)).not.toContain("Referrals");
-  });
-
-  it("includes Referrals when the flag is on and the caller has an affiliate profile", () => {
-    const { links } = setup({ isAffiliateProgramEnabled: true, affiliateProfile: buildAffiliateProfile() });
-
-    expect(links.map(link => link.title)).toEqual(["Billing", "API Keys", "Usage", "Alerts", "Referrals"]);
   });
 
   it("marks Referrals active on the referrals route", () => {
-    const { links } = setup({ pathname: "/referrals", isAffiliateProgramEnabled: true, affiliateProfile: buildAffiliateProfile() });
+    const { links } = setup({ pathname: "/referrals", affiliateProfile: buildAffiliateProfile() });
 
     expect(links.filter(link => link.isActive).map(link => link.title)).toEqual(["Referrals"]);
   });
 
   it("does not mark Referrals active on an unrelated route", () => {
-    const { links } = setup({ pathname: "/billing", isAffiliateProgramEnabled: true, affiliateProfile: buildAffiliateProfile() });
+    const { links } = setup({ pathname: "/billing", affiliateProfile: buildAffiliateProfile() });
 
     expect(links.filter(link => link.isActive).map(link => link.title)).toEqual(["Billing"]);
   });
 
   it("includes Referrals for an eligible non-affiliate while open enrollment is on", () => {
-    const { links } = setup({ isAffiliateProgramEnabled: true, isOpenEnrollmentEnabled: true, affiliateProfile: null, isEligibleToJoin: true });
+    const { links } = setup({ isOpenEnrollmentEnabled: true, affiliateProfile: null, isEligibleToJoin: true });
 
     expect(links.map(link => link.title)).toContain("Referrals");
   });
 
   it("excludes Referrals for an eligible non-affiliate while open enrollment is off", () => {
-    const { links } = setup({ isAffiliateProgramEnabled: true, isOpenEnrollmentEnabled: false, affiliateProfile: null, isEligibleToJoin: true });
+    const { links } = setup({ isOpenEnrollmentEnabled: false, affiliateProfile: null, isEligibleToJoin: true });
 
     expect(links.map(link => link.title)).not.toContain("Referrals");
   });
 
   it("excludes Referrals for an ineligible non-affiliate while open enrollment is on", () => {
-    const { links } = setup({ isAffiliateProgramEnabled: true, isOpenEnrollmentEnabled: true, affiliateProfile: null, isEligibleToJoin: false });
-
-    expect(links.map(link => link.title)).not.toContain("Referrals");
-  });
-
-  it("excludes Referrals for an eligible non-affiliate when the affiliate program itself is off", () => {
-    const { links } = setup({ isAffiliateProgramEnabled: false, isOpenEnrollmentEnabled: true, affiliateProfile: null, isEligibleToJoin: true });
+    const { links } = setup({ isOpenEnrollmentEnabled: true, affiliateProfile: null, isEligibleToJoin: false });
 
     expect(links.map(link => link.title)).not.toContain("Referrals");
   });
@@ -174,7 +155,6 @@ describe(useSettingsNavLinks.name, () => {
     { name: "the profile came back empty", hasProfile: false, enabled: true }
   ])("enables the eligibility query only when the profile is empty: $name", ({ hasProfile, enabled }) => {
     const { useAffiliateEligibilityQuery } = setup({
-      isAffiliateProgramEnabled: true,
       isOpenEnrollmentEnabled: true,
       affiliateProfile: hasProfile ? buildAffiliateProfile() : null,
       isSignedIn: hasProfile !== undefined
@@ -184,22 +164,9 @@ describe(useSettingsNavLinks.name, () => {
   });
 
   it("never enables the eligibility query while open enrollment is off", () => {
-    const { useAffiliateEligibilityQuery } = setup({ isAffiliateProgramEnabled: true, isOpenEnrollmentEnabled: false, affiliateProfile: null });
+    const { useAffiliateEligibilityQuery } = setup({ isOpenEnrollmentEnabled: false, affiliateProfile: null });
 
     expect(useAffiliateEligibilityQuery).toHaveBeenCalledWith({ enabled: false });
-  });
-
-  it("checks the affiliate_program flag and enables the profile query only when it is on", () => {
-    const { useFlag, useAffiliateProfileQuery } = setup({ isAffiliateProgramEnabled: true, affiliateProfile: buildAffiliateProfile() });
-
-    expect(useFlag).toHaveBeenCalledWith("affiliate_program");
-    expect(useAffiliateProfileQuery).toHaveBeenCalledWith({ enabled: true });
-  });
-
-  it("disables the profile query when the flag is off", () => {
-    const { useAffiliateProfileQuery } = setup({ isAffiliateProgramEnabled: false });
-
-    expect(useAffiliateProfileQuery).toHaveBeenCalledWith({ enabled: false });
   });
 
   function buildAffiliateProfile(): AffiliateProfile {
@@ -221,8 +188,6 @@ describe(useSettingsNavLinks.name, () => {
 
   function setup(input: {
     pathname?: string;
-    isAffiliateProgramEnabled?: boolean;
-    isGpuQuoteRequestsEnabled?: boolean;
     organization?: Pick<OrganizationOutput, "type" | "role">;
     affiliateProfile?: AffiliateProfile | null;
     isSignedIn?: boolean;
@@ -230,8 +195,6 @@ describe(useSettingsNavLinks.name, () => {
     isEligibleToJoin?: boolean;
   }) {
     const enabledFlags = {
-      affiliate_program: input.isAffiliateProgramEnabled ?? false,
-      gpu_quote_requests: input.isGpuQuoteRequestsEnabled ?? false,
       affiliate_open_enrollment: input.isOpenEnrollmentEnabled ?? false
     };
     const useFlag = vi.fn<typeof DEPENDENCIES.useFlag>(flag => enabledFlags[flag as keyof typeof enabledFlags] ?? false);

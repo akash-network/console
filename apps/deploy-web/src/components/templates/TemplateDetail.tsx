@@ -49,13 +49,12 @@ export const TemplateDetail: FC<TemplateDetailProps> = ({ template, dependencies
   const hasInAppHistory = d.useHasInAppHistory();
   const beforeYouDeployId = useId();
   const { isTrialing } = d.useWallet();
-  const isIntentFirst = d.useFlag("onboarding_intent_first");
   const isMarketplaceEnabled = d.useFlag("template_marketplace");
   d.useTrackTemplateEvent("template_page_viewed", isMarketplaceEnabled ? describeAwesomeAkashTemplate(template.id) : undefined);
   const { publicConfig } = d.useServices();
   const blockedGpuModels = publicConfig.NEXT_PUBLIC_MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS;
   const isGpuBlockedForTrial = useMemo(() => needsTrialBlockedGpu(template.deploy, blockedGpuModels), [template.deploy, blockedGpuModels]);
-  const offersTrialGpuAlternatives = isIntentFirst && isTrialing && isGpuBlockedForTrial;
+  const offersTrialGpuAlternatives = isTrialing && isGpuBlockedForTrial;
   const { user } = d.useUser();
   const deployUrl = UrlService.configureDeployment({ templateId: template.id });
 

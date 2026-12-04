@@ -71,11 +71,11 @@ describe(FeatureFlagService.name, () => {
       const { service } = setup();
       const toggles: IToggle[] = [
         { name: "template_marketplace", enabled: true, variant: { name: "disabled", enabled: false }, impressionData: false },
-        { name: "onboarding_intent_first", enabled: false, variant: { name: "disabled", enabled: false }, impressionData: false }
+        { name: "hackathons", enabled: false, variant: { name: "disabled", enabled: false }, impressionData: false }
       ];
 
       expect(service.isEnabledIn("template_marketplace", toggles)).toBe(true);
-      expect(service.isEnabledIn("onboarding_intent_first", toggles)).toBe(false);
+      expect(service.isEnabledIn("hackathons", toggles)).toBe(false);
       expect(service.isEnabledIn("unknown_flag", toggles)).toBe(false);
     });
 

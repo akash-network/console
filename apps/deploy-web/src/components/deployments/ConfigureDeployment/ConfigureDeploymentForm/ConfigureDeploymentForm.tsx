@@ -14,7 +14,6 @@ import { useActiveOrganization } from "@src/context/OrganizationProvider/Organiz
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
-import { useFlag } from "@src/hooks/useFlag";
 import { useWalletBalance } from "@src/hooks/useWalletBalance";
 import { useDeploymentFundingConfigQuery } from "@src/queries/useDeploymentFundingConfigQuery";
 import { usePlacementsWithBids } from "@src/queries/usePlacementsWithBids";
@@ -26,9 +25,6 @@ import { getPlacementGseq } from "@src/utils/sdl/placementGseq";
 import { severalRegionPicksOf } from "@src/utils/sdl/placementRegions";
 import { resolveSdlSecrets, secretReferenceNamesIn } from "@src/utils/sdl/sdlSecrets";
 import { usePublishConfigureForm } from "../assistantConfigureForm/usePublishConfigureForm";
-import { ConfigureDeploymentBackButton } from "../ConfigureDeploymentBackButton/ConfigureDeploymentBackButton";
-import { ConfigureDeploymentHeader } from "../ConfigureDeploymentHeader/ConfigureDeploymentHeader";
-import { ConfigureDeploymentPanes } from "../ConfigureDeploymentPanes/ConfigureDeploymentPanes";
 import type { InitialState } from "../configureFormState/configureFormState";
 import { draftableSdlOf, getInitialState, regenerateSdl, sdlOfImportedState } from "../configureFormState/configureFormState";
 import { ConfigureWorkspace } from "../ConfigureWorkspace/ConfigureWorkspace";
@@ -44,14 +40,12 @@ import { PlacementManagerProvider } from "../PlacementManagerProvider/PlacementM
 import { ReviewAndDeployModal } from "../ReviewAndDeployModal/ReviewAndDeployModal";
 import type { FundingImpactState } from "../ReviewAndDeployModal/useFundingImpact";
 import { SdlImportChangesBanner } from "../SdlImportChangesBanner/SdlImportChangesBanner";
-import { SdlImportExport } from "../SdlImportExport/SdlImportExport";
 import { firstBidReadyServiceId, nextSelectedServiceId, nextUndoneServiceId, resolveSelectedPlacement } from "../serviceSelection/serviceSelection";
 import { blockedReasonOf, withUnsetYesNoAsNo } from "../templateVariables/askedValueAnswers";
 import { TemplateVariablesCard } from "../templateVariables/TemplateVariablesCard/TemplateVariablesCard";
 import { useConfigureDraft } from "../useConfigureDraft/useConfigureDraft";
 import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
 import type { DeploymentFlow, FlowError, FlowErrorKind } from "../useDeploymentFlow/useDeploymentFlow";
-import { NO_PROVIDERS_MESSAGE } from "../useDeploymentFlow/useDeploymentFlow";
 import { useDeploymentName } from "../useDeploymentName/useDeploymentName";
 import { useForceSshForVmServices } from "../useForceSshForVmServices/useForceSshForVmServices";
 import { useResumeAfterCredits } from "../useResumeAfterCredits/useResumeAfterCredits";
@@ -62,21 +56,16 @@ export const DEPENDENCIES = {
   ProjectBudgetRefusal,
   Layout,
   NextSeo,
-  ConfigureDeploymentBackButton,
-  ConfigureDeploymentHeader,
   ConfigureDeployTargetChip,
-  ConfigureDeploymentPanes,
   ConfigureWorkspace,
   ReviewAndDeployModal,
   DeployProgressOverlay,
-  SdlImportExport,
   SdlImportChangesBanner,
   useConfigureDraft,
   useDeploymentName,
   usePlacementsWithBids,
   useServices,
   useSnackbar,
-  useFlag,
   useActiveOrganization,
   usePublishConfigureForm,
   useAddCredits,
@@ -102,15 +91,12 @@ type Props = {
   initialName?: string;
   intent: DeploymentIntent;
   templateSource?: TemplateSource;
-  /** The shared base flow, created once by the `DeploymentFlowProvider`; this form drives it via the header/panes. */
+  /** The shared base flow, created once by the `DeploymentFlowProvider`; this form drives it via the workspace. */
   flow: DeploymentFlow;
   dependencies?: typeof DEPENDENCIES;
 };
 
 export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, intent, templateSource, flow, dependencies: d = DEPENDENCIES }) => {
-  const isTwoPanelEnabled = d.useFlag("ui_configure_two_panel");
-  /** Unleash can flip a flag mid-session, and swapping the layout under someone configuring would lose their place. */
-  const [isTwoPanel] = useState(isTwoPanelEnabled);
   const draft = d.useConfigureDraft(intent);
   const askedValues = templateSource?.version.askedValues ?? NO_ASKED_VALUES;
   const [initialState] = useState(() => withUnsetYesNoAnswered(getInitialState(initialSdl, intent, draft.persistedPlacementRegions), askedValues));
@@ -160,9 +146,9 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
 
   useEffect(
     function trackConfigurePageViewed() {
-      analyticsService.track("configure_page_viewed", { category: "deployments", layout: isTwoPanel ? "two_panel" : "three_pane" });
+      analyticsService.track("configure_page_viewed", { category: "deployments", layout: "two_panel" });
     },
-    [analyticsService, isTwoPanel]
+    [analyticsService]
   );
 
   useEffect(
@@ -383,16 +369,6 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   }
 
   useEffect(
-    /** The two panel workspace explains a request no provider bid on in its marketplace, so only the older layout drops back to editing. */
-    function returnOldLayoutToEditingWithoutBids() {
-      if (isTwoPanel || !flow.noBidsReceived) return;
-      flow.actions.cancelAndEdit();
-      enqueueSnackbar(<d.Snackbar title="Couldn't get bids from providers" subTitle={NO_PROVIDERS_MESSAGE} iconVariant="error" />, { variant: "error" });
-    },
-    [isTwoPanel, flow.noBidsReceived, flow.actions, enqueueSnackbar, d]
-  );
-
-  useEffect(
     function dropUnreadableInheritance() {
       if (flow.error?.kind !== "inherited-unreadable") return;
       setInheritedSecrets(null);
@@ -522,7 +498,6 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     applyImportedState(withUnsetYesNoAnswered(getInitialState(startingSdl, intent), askedValues));
   }, [analyticsService, applyImportedState, startingSdl, intent, askedValues]);
   /** Import is only meaningful while the deployment is still editable; export stays available in every phase. */
-  const isEditable = flow.phase === "configuring" || flow.phase === "error";
   /** The review stays up, its deploy pending, until the api has the deploy, and comes back once that takes too long, which also keeps Edit and Leave out of reach. */
   const isHandingOffDeploy = flow.phase === "deploying" && (!flow.showsDeployProgress || flow.isDeployTakingLong);
   const variablesCard = templateSource && (
@@ -560,70 +535,27 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
                   />
                 </div>
               )}
-              {isTwoPanel ? (
-                <d.ConfigureWorkspace
-                  intent={intent}
-                  flow={flow}
-                  sdl={liveSdl}
-                  previewSdl={previewSdl}
-                  selectedServiceId={selectedServiceId}
-                  selectedPlacement={selectedPlacement}
-                  onSelectService={setSelectedServiceId}
-                  onSelectProvider={selectProviderAndAdvance}
-                  deploymentName={deploymentName}
-                  typedDeploymentName={typedDeploymentName}
-                  onDeploymentNameChange={setDeploymentName}
-                  onDeploy={() => openReview(flow.selections)}
-                  allPlacementsHaveBids={allPlacementsHaveBids}
-                  onImport={applyImportedState}
-                  onReset={resetConfiguration}
-                  onDiscard={discardDeployment}
-                  editorHeader={variablesCard}
-                  blockedReason={blockedReason}
-                  onBlockedAttempt={reportBlockedAttempt}
-                />
-              ) : (
-                <>
-                  <div className="px-6 pt-6">
-                    <d.ConfigureDeploymentBackButton />
-                    <div className="mt-2">
-                      <d.ConfigureDeploymentHeader
-                        flow={flow}
-                        sdl={liveSdl}
-                        deploymentName={typedDeploymentName}
-                        onDeploy={() => openReview(flow.selections)}
-                        allPlacementsHaveBids={allPlacementsHaveBids}
-                        blockedReason={blockedReason}
-                        onBlockedAttempt={reportBlockedAttempt}
-                      />
-                    </div>
-                  </div>
-                  <div className="relative mt-6 flex min-h-0 flex-1 overflow-x-auto">
-                    <d.ConfigureDeploymentPanes
-                      sdl={liveSdl}
-                      previewSdl={previewSdl}
-                      selectedServiceId={selectedServiceId}
-                      selectedPlacementName={selectedPlacement.name}
-                      selectedPlacementRegions={selectedPlacement.regions}
-                      selectedPlacementId={selectedPlacement.id}
-                      onSelectService={setSelectedServiceId}
-                      phase={flow.phase}
-                      dseq={flow.dseq}
-                      selections={flow.selections}
-                      onSelectProvider={selectProviderAndAdvance}
-                      onCancelAndEdit={flow.actions.cancelAndEdit}
-                      pendingClose={flow.pendingClose}
-                      onRetryClose={flow.actions.retryClose}
-                      deploymentName={deploymentName}
-                      onDeploymentNameChange={setDeploymentName}
-                      configurationActions={
-                        <d.SdlImportExport sdl={liveSdl} deploymentName={deploymentName} canImport={isEditable} onImport={applyImportedState} />
-                      }
-                      configurationHeader={variablesCard}
-                    />
-                  </div>
-                </>
-              )}
+              <d.ConfigureWorkspace
+                intent={intent}
+                flow={flow}
+                sdl={liveSdl}
+                previewSdl={previewSdl}
+                selectedServiceId={selectedServiceId}
+                selectedPlacement={selectedPlacement}
+                onSelectService={setSelectedServiceId}
+                onSelectProvider={selectProviderAndAdvance}
+                deploymentName={deploymentName}
+                typedDeploymentName={typedDeploymentName}
+                onDeploymentNameChange={setDeploymentName}
+                onDeploy={() => openReview(flow.selections)}
+                allPlacementsHaveBids={allPlacementsHaveBids}
+                onImport={applyImportedState}
+                onReset={resetConfiguration}
+                onDiscard={discardDeployment}
+                editorHeader={variablesCard}
+                blockedReason={blockedReason}
+                onBlockedAttempt={reportBlockedAttempt}
+              />
               {flow.phase === "deploying" && !isHandingOffDeploy && (
                 <d.DeployProgressOverlay
                   providerAddress={firstSelectedProviderAddress(flow.selections)}

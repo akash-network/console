@@ -87,11 +87,10 @@ type Props = {
 
 export function ReferralsPage({ dependencies: d = DEPENDENCIES }: Props = {}) {
   const router = d.useRouter();
-  const isAffiliateProgramEnabled = d.useFlag("affiliate_program");
-  const { data: profile, isSuccess, errorUpdatedAt, isFetching, refetch } = d.useAffiliateProfileQuery({ enabled: isAffiliateProgramEnabled });
+  const { data: profile, isSuccess, errorUpdatedAt, isFetching, refetch } = d.useAffiliateProfileQuery();
   const { activeOrganization } = d.useActiveOrganization();
   const isOpenEnrollmentEnabled = d.useFlag("affiliate_open_enrollment");
-  const hasNoProfile = isAffiliateProgramEnabled && isSuccess && !profile;
+  const hasNoProfile = isSuccess && !profile;
   const {
     data: eligibility,
     isPending: isEligibilityPending,
@@ -104,7 +103,7 @@ export function ReferralsPage({ dependencies: d = DEPENDENCIES }: Props = {}) {
   const canJoin = hasNoProfile && isOpenEnrollmentEnabled && !!eligibility?.eligible;
   const isCheckingEligibility = hasNoProfile && isOpenEnrollmentEnabled && isEligibilityPending;
   const hasEligibilityLoadFailed = hasNoProfile && isOpenEnrollmentEnabled && isEligibilityError && !eligibility;
-  const isNotAnAffiliate = !isAffiliateProgramEnabled || (hasNoProfile && !canJoin && !isCheckingEligibility && !hasEligibilityLoadFailed);
+  const isNotAnAffiliate = hasNoProfile && !canJoin && !isCheckingEligibility && !hasEligibilityLoadFailed;
   const hasProfileLoadFailed = errorUpdatedAt > 0;
 
   useEffect(

@@ -58,54 +58,44 @@ describe(TopNav.name, () => {
     expect(screen.queryByRole("button", { name: "Activity" })).not.toBeInTheDocument();
   });
 
-  it("shows the command menu to a signed-in user when its flag is on", () => {
-    setup({ isAuthenticated: true, isCommandMenuEnabled: true });
+  it("shows the command menu to a signed-in user", () => {
+    setup({ isAuthenticated: true });
 
     expect(screen.getByRole("button", { name: "Search or run a command" })).toBeInTheDocument();
   });
 
-  it("leaves the command menu out while its flag is off", () => {
-    const { useFlag } = setup({ isAuthenticated: true, isCommandMenuEnabled: false });
-
-    expect(useFlag).toHaveBeenCalledWith("ui_command_menu");
-    expect(screen.queryByRole("button", { name: "Search or run a command" })).not.toBeInTheDocument();
-  });
-
   it("leaves the command menu out when signed out", () => {
-    setup({ isAuthenticated: false, isCommandMenuEnabled: true });
+    setup({ isAuthenticated: false });
 
     expect(screen.queryByRole("button", { name: "Search or run a command" })).not.toBeInTheDocument();
   });
 
   it("leaves the command menu out in minimal mode", () => {
-    setup({ isAuthenticated: true, minimal: true, isCommandMenuEnabled: true });
+    setup({ isAuthenticated: true, minimal: true });
 
     expect(screen.queryByRole("button", { name: "Search or run a command" })).not.toBeInTheDocument();
   });
 
   describe("assistant", () => {
-    it("opens the assistant from the header for a signed-in user when it is on", async () => {
-      const { openAssistant, useFlag } = setup({ isAuthenticated: true, isFeedbackLoopEnabled: true });
+    it("opens the assistant from the header for a signed-in user", async () => {
+      const { openAssistant } = setup({ isAuthenticated: true });
 
       await userEvent.click(screen.getByRole("button", { name: "Ask Sidekick" }));
 
-      expect(useFlag).toHaveBeenCalledWith("user_feedback_loop");
       expect(openAssistant).toHaveBeenCalledWith();
     });
 
     it("binds the assistant shortcut through the command menu", () => {
-      const { commandMenu, openAssistant } = setup({ isAuthenticated: true, isFeedbackLoopEnabled: true, isCommandMenuEnabled: true });
+      const { commandMenu, openAssistant } = setup({ isAuthenticated: true });
 
       commandMenu.mock.lastCall![0].onOpenAssistant!();
 
       expect(openAssistant).toHaveBeenCalledTimes(1);
     });
 
-    it("leaves the assistant out while it is off, when signed out and in minimal mode", () => {
-      const { commandMenu } = setup({ isAuthenticated: true, isFeedbackLoopEnabled: false, isCommandMenuEnabled: true });
-      expect(commandMenu.mock.lastCall![0].onOpenAssistant).toBeUndefined();
-      setup({ isAuthenticated: false, isFeedbackLoopEnabled: true });
-      setup({ isAuthenticated: true, minimal: true, isFeedbackLoopEnabled: true });
+    it("leaves the assistant out when signed out and in minimal mode", () => {
+      setup({ isAuthenticated: false });
+      setup({ isAuthenticated: true, minimal: true });
 
       expect(screen.queryByRole("button", { name: "Ask Sidekick" })).not.toBeInTheDocument();
     });
@@ -271,7 +261,7 @@ describe(TopNav.name, () => {
 
   describe("send feedback", () => {
     it("opens the feedback form from the account menu and closes it again", async () => {
-      const { accountMenu } = setup({ isAuthenticated: true, isFeedbackLoopEnabled: true });
+      const { accountMenu } = setup({ isAuthenticated: true });
 
       act(() => accountMenu.mock.calls[0][0]?.onSendFeedback?.());
 
@@ -281,7 +271,7 @@ describe(TopNav.name, () => {
     });
 
     it("offers the feedback form in the mobile menu's account items", async () => {
-      const { accountMenu } = setup({ isAuthenticated: true, isFeedbackLoopEnabled: true });
+      const { accountMenu } = setup({ isAuthenticated: true });
 
       await userEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
       const inlineMenuProps = accountMenu.mock.calls.find(call => call[0]?.variant === "inline")?.[0];
@@ -290,22 +280,15 @@ describe(TopNav.name, () => {
       expect(screen.getByRole("dialog", { name: "Send feedback dialog", hidden: true })).toBeInTheDocument();
     });
 
-    it("leaves the feedback form out while the feedback loop is off", () => {
-      const { accountMenu, useFlag } = setup({ isAuthenticated: true, isFeedbackLoopEnabled: false });
-
-      expect(useFlag).toHaveBeenCalledWith("user_feedback_loop");
-      expect(accountMenu.mock.calls[0][0]).toEqual(expect.objectContaining({ onSendFeedback: undefined }));
-    });
-
     it("leaves the feedback form out for a signed-out visitor", () => {
-      const { accountMenu } = setup({ isAuthenticated: false, isFeedbackLoopEnabled: true });
+      const { accountMenu } = setup({ isAuthenticated: false });
 
       expect(accountMenu.mock.calls[0][0]).toEqual(expect.objectContaining({ onSendFeedback: undefined }));
     });
   });
 
-  it("shows Referrals when the affiliate program is enabled and the caller has a profile", async () => {
-    setup({ isAuthenticated: true, isAffiliateProgramEnabled: true, hasAffiliateProfile: true });
+  it("shows Referrals to a caller with an affiliate profile", async () => {
+    setup({ isAuthenticated: true, hasAffiliateProfile: true });
 
     await userEvent.click(screen.getByRole("button", { name: /settings/i }));
 
@@ -313,7 +296,7 @@ describe(TopNav.name, () => {
   });
 
   it("shows Referrals to an eligible non-affiliate while open enrollment is on", async () => {
-    setup({ isAuthenticated: true, isAffiliateProgramEnabled: true, isOpenEnrollmentEnabled: true, isEligibleToJoin: true });
+    setup({ isAuthenticated: true, isOpenEnrollmentEnabled: true, isEligibleToJoin: true });
 
     await userEvent.click(screen.getByRole("button", { name: /settings/i }));
 
@@ -321,7 +304,7 @@ describe(TopNav.name, () => {
   });
 
   it("hides Referrals from an eligible non-affiliate while open enrollment is off", async () => {
-    setup({ isAuthenticated: true, isAffiliateProgramEnabled: true, isOpenEnrollmentEnabled: false, isEligibleToJoin: true });
+    setup({ isAuthenticated: true, isOpenEnrollmentEnabled: false, isEligibleToJoin: true });
 
     await userEvent.click(screen.getByRole("button", { name: /settings/i }));
 
@@ -332,10 +315,7 @@ describe(TopNav.name, () => {
     isAuthenticated?: boolean;
     minimal?: boolean;
     pathname?: string;
-    isCommandMenuEnabled?: boolean;
     projectsEnabled?: boolean;
-    isFeedbackLoopEnabled?: boolean;
-    isAffiliateProgramEnabled?: boolean;
     hasAffiliateProfile?: boolean;
     isOpenEnrollmentEnabled?: boolean;
     isEligibleToJoin?: boolean;
@@ -344,9 +324,6 @@ describe(TopNav.name, () => {
     const openWhatsNew = vi.fn<ReturnType<typeof DEPENDENCIES.useOpenWhatsNew>>();
     const whatsNewAutoOpen = vi.fn<typeof DEPENDENCIES.WhatsNewAutoOpen>(() => null);
     const enabledFlags = {
-      ui_command_menu: input.isCommandMenuEnabled ?? false,
-      user_feedback_loop: input.isFeedbackLoopEnabled ?? false,
-      affiliate_program: input.isAffiliateProgramEnabled ?? false,
       affiliate_open_enrollment: input.isOpenEnrollmentEnabled ?? false
     };
     const openAssistant = vi.fn();

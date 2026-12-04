@@ -25,7 +25,6 @@ import { GpuQuoteRequestFlow } from "@src/components/gpu-requests/GpuQuoteReques
 import type { SearchableSelectOption } from "@src/components/shared/SearchableSelect/SearchableSelect";
 import { SearchableSelect } from "@src/components/shared/SearchableSelect/SearchableSelect";
 import { useServices } from "@src/context/ServicesProvider";
-import { useFlag } from "@src/hooks/useFlag";
 import { useGpuModels } from "@src/queries/useGpuQuery";
 import type { AvailableGpuVendor } from "@src/queries/usePlacementOptions";
 import { usePlacementOptions } from "@src/queries/usePlacementOptions";
@@ -47,8 +46,7 @@ import {
 import { validationConfig } from "@src/utils/akash/units";
 import { describeGpuAvailability, describeNotBiddingProviders } from "@src/utils/providerUtils";
 import { defaultGpuModel } from "@src/utils/sdl/data";
-import { describeCurrentConfiguration, describeQuotePrefill } from "../../HardwareRequestDialog/currentConfiguration";
-import { HardwareRequestDialog } from "../../HardwareRequestDialog/HardwareRequestDialog";
+import { describeQuotePrefill } from "../../HardwareRequestDialog/currentConfiguration";
 import { gpuTooltip } from "../cardTooltips";
 import { GpuInterconnectFields } from "../GpuInterconnectFields/GpuInterconnectFields";
 import { SELECT_TRUNCATE_VALUE } from "../selectStyles";
@@ -66,11 +64,9 @@ export const DEPENDENCIES = {
   useServices,
   GpuModelFields,
   GpuInterconnectFields,
-  HardwareRequestDialog,
   GpuQuoteRequestFlow,
   useScreenedGpuModelCounts,
-  CustomTooltip,
-  useFlag
+  CustomTooltip
 };
 
 type Props = {
@@ -100,7 +96,6 @@ export const GpuCard: FC<Props> = ({
 }) => {
   const { control, getValues } = useFormContext<SdlBuilderFormValuesType>();
   const [requestedGpuModel, setRequestedGpuModel] = useState<string | null>(null);
-  const isQuoteFlowEnabled = d.useFlag("gpu_quote_requests");
   const { data: gpuCatalog, isLoading: isLoadingModels, isError: isModelsError } = d.useGpuModels();
   const { data: placementOptions } = d.usePlacementOptions();
   const availableVendors = narrowGpuVendorsToAvailable(gpuCatalog, placementOptions?.gpus);
@@ -191,18 +186,11 @@ export const GpuCard: FC<Props> = ({
         </fieldset>
       </d.CollapsibleCard>
 
-      {requestedGpuModel !== null && isQuoteFlowEnabled && (
+      {requestedGpuModel !== null && (
         <d.GpuQuoteRequestFlow
           source="gpu_menu"
           configuration={describeQuotePrefill(getValues(), serviceIndex, gpuCatalog)}
           initialAnswers={answersForGpuModel(requestedGpuModel)}
-          onClose={() => setRequestedGpuModel(null)}
-        />
-      )}
-      {requestedGpuModel !== null && !isQuoteFlowEnabled && (
-        <d.HardwareRequestDialog
-          initialGpuModel={requestedGpuModel}
-          configuration={describeCurrentConfiguration(getValues(), serviceIndex, gpuCatalog)}
           onClose={() => setRequestedGpuModel(null)}
         />
       )}
@@ -386,7 +374,6 @@ function GpuModelFields({
       emptyTriggerLabel={isGpuOn ? undefined : "Select"}
       useScreenedGpuModelCounts={d.useScreenedGpuModelCounts}
       CustomTooltip={d.CustomTooltip}
-      useFlag={d.useFlag}
     />
   );
 
@@ -536,7 +523,6 @@ function FirstGpuModelPicker({
           emptyTriggerLabel="Select"
           useScreenedGpuModelCounts={d.useScreenedGpuModelCounts}
           CustomTooltip={d.CustomTooltip}
-          useFlag={d.useFlag}
         />
         {countField}
       </div>
@@ -558,7 +544,6 @@ type GpuModelControlProps = {
   emptyTriggerLabel?: string;
   useScreenedGpuModelCounts: typeof DEPENDENCIES.useScreenedGpuModelCounts;
   CustomTooltip: typeof DEPENDENCIES.CustomTooltip;
-  useFlag: typeof DEPENDENCIES.useFlag;
 };
 
 function GpuModelControl({
@@ -572,11 +557,9 @@ function GpuModelControl({
   disabled,
   emptyTriggerLabel,
   useScreenedGpuModelCounts,
-  CustomTooltip,
-  useFlag
+  CustomTooltip
 }: GpuModelControlProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const isQuoteFlowEnabled = useFlag("gpu_quote_requests");
   const screened = useScreenedModelOptions({ serviceIndex, choices, isOpen, useScreenedGpuModelCounts, CustomTooltip });
 
   if (isLoading) {
@@ -625,7 +608,6 @@ function GpuModelControl({
           renderValue={modelName => choices.listedModels.find(model => model.name === modelName)?.displayName ?? modelName}
           renderFooter={(search, { close }) => (
             <GpuRequestLink
-              isQuoteFlowEnabled={isQuoteFlowEnabled}
               onClick={() => {
                 close();
                 onRequestGpu(search.trim());
@@ -641,7 +623,7 @@ function GpuModelControl({
   );
 }
 
-function GpuRequestLink({ isQuoteFlowEnabled, onClick }: { isQuoteFlowEnabled: boolean; onClick: () => void }) {
+function GpuRequestLink({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
@@ -649,15 +631,9 @@ function GpuRequestLink({ isQuoteFlowEnabled, onClick }: { isQuoteFlowEnabled: b
       className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
     >
       <MessageSquareIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-      {isQuoteFlowEnabled ? (
-        <span>
-          Looking for a GPU that isn&apos;t listed? <span className="font-medium text-foreground">Request it</span>
-        </span>
-      ) : (
-        <span>
-          Don&apos;t see the GPU you need? <span className="font-medium text-foreground">Contact us</span>
-        </span>
-      )}
+      <span>
+        Looking for a GPU that isn&apos;t listed? <span className="font-medium text-foreground">Request it</span>
+      </span>
       <ArrowRightIcon className="ml-auto h-4 w-4 shrink-0" aria-hidden="true" />
     </button>
   );

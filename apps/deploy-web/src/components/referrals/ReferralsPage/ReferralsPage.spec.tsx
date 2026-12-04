@@ -20,13 +20,6 @@ const NEXT_RELEASE_ON = format(new Date(NEXT_RELEASE_AT), "MMM d");
 const FAILED_AT = new Date("2024-06-10T12:00:00.000Z").getTime();
 
 describe(ReferralsPage.name, () => {
-  it("redirects to billing and renders nothing when the affiliate program is off", () => {
-    const { mockRouter } = setup({ isAffiliateProgramEnabled: false });
-
-    expect(mockRouter.replace).toHaveBeenCalledWith(UrlService.billing());
-    expect(screen.queryByLabelText("Referral link")).not.toBeInTheDocument();
-  });
-
   it("redirects to billing and renders nothing once the profile loads empty for a caller who is not an affiliate", () => {
     const { mockRouter } = setup({ profile: null });
 
@@ -450,19 +443,6 @@ describe(ReferralsPage.name, () => {
     ).toBeInTheDocument();
   });
 
-  it("checks the affiliate_program flag and enables the profile query only when it is on", () => {
-    const { useFlag, useAffiliateProfileQuery } = setup({ profile: buildProfile() });
-
-    expect(useFlag).toHaveBeenCalledWith("affiliate_program");
-    expect(useAffiliateProfileQuery).toHaveBeenCalledWith({ enabled: true });
-  });
-
-  it("disables the profile query when the flag is off", () => {
-    const { useAffiliateProfileQuery } = setup({ isAffiliateProgramEnabled: false });
-
-    expect(useAffiliateProfileQuery).toHaveBeenCalledWith({ enabled: false });
-  });
-
   function tile(label: string) {
     return screen.getByRole("heading", { name: label }).parentElement;
   }
@@ -526,7 +506,6 @@ describe(ReferralsPage.name, () => {
 
   function setup(
     input: {
-      isAffiliateProgramEnabled?: boolean;
       profile?: AffiliateProfile | null;
       isSuccess?: boolean;
       errorUpdatedAt?: number;
@@ -545,7 +524,6 @@ describe(ReferralsPage.name, () => {
     const refetch = vi.fn();
     const refetchEligibility = vi.fn();
     const copyTextToClipboard = vi.fn<typeof DEPENDENCIES.copyTextToClipboard>();
-    const isAffiliateProgramEnabled = input.isAffiliateProgramEnabled ?? true;
 
     const SettingsLayout = vi.fn<typeof DEPENDENCIES.SettingsLayout>(({ headerActions, children }) => (
       <>
@@ -554,7 +532,7 @@ describe(ReferralsPage.name, () => {
       </>
     ));
     const Layout = vi.fn<typeof DEPENDENCIES.Layout>(({ children }) => <>{children}</>);
-    const enabledFlags = { affiliate_program: isAffiliateProgramEnabled, affiliate_open_enrollment: input.isOpenEnrollmentEnabled ?? false };
+    const enabledFlags = { affiliate_open_enrollment: input.isOpenEnrollmentEnabled ?? false };
     const useFlag = vi.fn<typeof DEPENDENCIES.useFlag>(flag => enabledFlags[flag as keyof typeof enabledFlags] ?? false);
     const useAffiliateEligibilityQuery = vi.fn<typeof DEPENDENCIES.useAffiliateEligibilityQuery>(() =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useAffiliateEligibilityQuery>>(), {
@@ -570,7 +548,7 @@ describe(ReferralsPage.name, () => {
     const useAffiliateProfileQuery = vi.fn<typeof DEPENDENCIES.useAffiliateProfileQuery>(() =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useAffiliateProfileQuery>>(), {
         data: input.profile === undefined ? buildProfile() : input.profile,
-        isSuccess: input.isSuccess ?? isAffiliateProgramEnabled,
+        isSuccess: input.isSuccess ?? true,
         errorUpdatedAt: input.errorUpdatedAt ?? 0,
         isFetching: input.isFetching ?? false,
         refetch

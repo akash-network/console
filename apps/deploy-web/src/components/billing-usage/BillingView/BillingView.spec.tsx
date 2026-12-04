@@ -20,12 +20,6 @@ describe(BillingView.name, () => {
   it("labels the columns", () => {
     setup();
 
-    expect(screen.getAllByRole("columnheader").map(header => header.textContent)).toEqual(["Date", "Amount", "Account source", "Status", "Receipt"]);
-  });
-
-  it("names the last column after the receipt and invoice it holds while invoices are turned on", () => {
-    setup({ isInvoicesEnabled: true });
-
     expect(screen.getAllByRole("columnheader").map(header => header.textContent)).toEqual(["Date", "Amount", "Account source", "Status", "Documents"]);
   });
 
@@ -39,7 +33,7 @@ describe(BillingView.name, () => {
         "Account source",
         "Initiated by",
         "Status",
-        "Receipt"
+        "Documents"
       ]);
       expect(screen.getByRole("table")).toHaveAttribute("data-team", "true");
     });
@@ -66,7 +60,7 @@ describe(BillingView.name, () => {
   it("leaves who made each payment out of a personal account's history", () => {
     setup({ data: [createMockTransaction({ initiatedBy: { id: "user-1", username: "alice", email: null } })] });
 
-    expect(screen.getAllByRole("columnheader").map(header => header.textContent)).toEqual(["Date", "Amount", "Account source", "Status", "Receipt"]);
+    expect(screen.getAllByRole("columnheader").map(header => header.textContent)).toEqual(["Date", "Amount", "Account source", "Status", "Documents"]);
     expect(screen.getByRole("table")).not.toHaveAttribute("data-team");
     expect(screen.queryByText(/alice/)).not.toBeInTheDocument();
   });
@@ -74,16 +68,16 @@ describe(BillingView.name, () => {
   it("leaves who made each payment out while no organization is active", () => {
     setup({ organizationType: null });
 
-    expect(screen.getAllByRole("columnheader").map(header => header.textContent)).toEqual(["Date", "Amount", "Account source", "Status", "Receipt"]);
+    expect(screen.getAllByRole("columnheader").map(header => header.textContent)).toEqual(["Date", "Amount", "Account source", "Status", "Documents"]);
   });
 
   it("puts the invoice of each payment next to its receipt", () => {
     const transactions = [createMockTransaction({ receiptUrl: "https://example.com/receipt" }), createMockTransaction()];
     setup({ data: transactions });
 
-    expect(within(cell(0, "Receipt")).getByRole("link", { name: "View receipt" })).toBeInTheDocument();
-    expect(within(cell(0, "Receipt")).getByRole("button", { name: `Invoice of ${transactions[0].id}` })).toBeInTheDocument();
-    expect(within(cell(1, "Receipt")).getByRole("button", { name: `Invoice of ${transactions[1].id}` })).toBeInTheDocument();
+    expect(within(cell(0, "Documents")).getByRole("link", { name: "View receipt" })).toBeInTheDocument();
+    expect(within(cell(0, "Documents")).getByRole("button", { name: `Invoice of ${transactions[0].id}` })).toBeInTheDocument();
+    expect(within(cell(1, "Documents")).getByRole("button", { name: `Invoice of ${transactions[1].id}` })).toBeInTheDocument();
   });
 
   it("shows a skeleton on first load", () => {
@@ -371,18 +365,16 @@ describe(BillingView.name, () => {
 
   function setup(
     input: Partial<Omit<React.ComponentProps<typeof BillingView>, "dependencies">> & {
-      isInvoicesEnabled?: boolean;
       organizationType?: OrganizationOutput["type"] | null;
     } = {}
   ) {
-    const { isInvoicesEnabled = false, organizationType = "personal", ...viewProps } = input;
+    const { organizationType = "personal", ...viewProps } = input;
     const CustomPagination = vi.fn<typeof DEPENDENCIES.CustomPagination>(() => <div data-testid="pagination" />);
     const DateRangePicker = vi.fn<typeof DEPENDENCIES.DateRangePicker>(() => <div />);
     const FormattedNumber = vi.fn((({ value }: { value: number }) => <>{value.toFixed(2)}</>) as typeof DEPENDENCIES.FormattedNumber);
     const TransactionInvoiceButton = vi.fn<typeof DEPENDENCIES.TransactionInvoiceButton>(({ transaction }) => (
       <button>{`Invoice of ${transaction.id}`}</button>
     ));
-    const useFlag = vi.fn<typeof DEPENDENCIES.useFlag>(flag => flag === "invoices" && isInvoicesEnabled);
     const useActiveOrganization: typeof DEPENDENCIES.useActiveOrganization = () =>
       mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
         activeOrganization: organizationType ? mock<OrganizationOutput>({ type: organizationType }) : undefined
@@ -403,7 +395,7 @@ describe(BillingView.name, () => {
       datePreset: "last3Months",
       onDatePresetChange: vi.fn(),
       ...viewProps,
-      dependencies: { CustomPagination, DateRangePicker, FormattedNumber, TransactionInvoiceButton, useFlag, useActiveOrganization }
+      dependencies: { CustomPagination, DateRangePicker, FormattedNumber, TransactionInvoiceButton, useActiveOrganization }
     };
 
     render(<BillingView {...props} />);

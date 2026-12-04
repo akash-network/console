@@ -93,7 +93,7 @@ describe(WhatsNewAutoOpen.name, () => {
         act(() => vi.advanceTimersByTime(5000));
         expect(openWhatsNew).not.toHaveBeenCalled();
 
-        rerenderWith({ pathname: "/deployments" });
+        rerenderWith({ pathname: "/projects" });
         act(() => vi.advanceTimersByTime(1100));
         expect(openWhatsNew).toHaveBeenCalledOnce();
       }
@@ -118,22 +118,12 @@ describe(WhatsNewAutoOpen.name, () => {
     });
   });
 
-  describe("when Projects is the home page", () => {
-    it("announces on Projects", () => {
-      const { openWhatsNew } = setup({ isProjectsHome: true, pathname: "/projects" });
+  it("stays quiet on the deployment list, which is no longer home", () => {
+    const { openWhatsNew } = setup({ pathname: "/deployments" });
 
-      act(() => vi.advanceTimersByTime(1100));
+    act(() => vi.advanceTimersByTime(5000));
 
-      expect(openWhatsNew).toHaveBeenCalledOnce();
-    });
-
-    it("stays quiet on the deployment list, which is no longer home", () => {
-      const { openWhatsNew } = setup({ isProjectsHome: true, pathname: "/deployments" });
-
-      act(() => vi.advanceTimersByTime(5000));
-
-      expect(openWhatsNew).not.toHaveBeenCalled();
-    });
+    expect(openWhatsNew).not.toHaveBeenCalled();
   });
 
   it("stays quiet until the user has finished onboarding, then announces on their next look at home", () => {
@@ -225,7 +215,6 @@ describe(WhatsNewAutoOpen.name, () => {
       isUserLoading?: boolean;
       view?: WhatsNewView;
       pathname?: string | null;
-      isProjectsHome?: boolean;
       isOnboarded?: boolean;
       isOrganizationLoading?: boolean;
       hasOrganizationFailedToLoad?: boolean;
@@ -250,7 +239,6 @@ describe(WhatsNewAutoOpen.name, () => {
     };
     const dependenciesFor = (state: PageState): typeof DEPENDENCIES => ({
       usePathname: () => state.pathname as string,
-      useFlag: flag => flag === "onboarding_intent_first" && !!input.isProjectsHome,
       useActiveOrganization: () =>
         mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ isLoading: state.isOrganizationLoading, isError: state.hasOrganizationFailedToLoad }),
       useIsOnboarded: () => state.isOnboarded,
@@ -269,7 +257,7 @@ describe(WhatsNewAutoOpen.name, () => {
       </JotaiProvider>
     );
     const initialState: PageState = {
-      pathname: input.pathname === undefined ? "/deployments" : input.pathname,
+      pathname: input.pathname === undefined ? "/projects" : input.pathname,
       isOnboarded: input.isOnboarded ?? true,
       isOrganizationLoading: input.isOrganizationLoading ?? false,
       hasOrganizationFailedToLoad: input.hasOrganizationFailedToLoad ?? false,
