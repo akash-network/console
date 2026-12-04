@@ -467,7 +467,7 @@ export function isShellWithoutStdin(url: string): boolean {
 
 /** A provider shell without stdin never reads its socket, so a pong left unread there turns its close into a reset that drops the output still queued. */
 export function stopAnsweringPings(ws: Pick<WebSocket, "pong">): void {
-  ws.pong = () => {};
+  ws.pong = (_data, _mask, reportPongSent) => (reportPongSent as (() => void) | undefined)?.();
 }
 
 export function isJwtExpiredError(error: z.ZodError): boolean {

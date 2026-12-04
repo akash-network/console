@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
 import { describe, expect, it } from "vitest";
@@ -19,6 +18,7 @@ import { ChainEventsHandler } from "./chain-events.handler";
 
 import { MockProvider } from "@test/mocks/provider.mock";
 import { generateAlertMessage } from "@test/seeders/alert-message.seeder";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe(ChainEventsHandler.name, () => {
   describe("processDeploymentClosed", () => {

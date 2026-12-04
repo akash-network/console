@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import type { INestApplication } from "@nestjs/common";
 import type { TestingModule } from "@nestjs/testing";
@@ -21,6 +20,7 @@ import { AlertController } from "./alert.controller";
 
 import { MockProvider } from "@test/mocks/provider.mock";
 import { generateGeneralAlert } from "@test/seeders/general-alert.seeder";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 import { generateWalletBalanceAlert } from "@test/seeders/wallet-balance-alert.seeder";
 
 describe(AlertController.name, () => {
