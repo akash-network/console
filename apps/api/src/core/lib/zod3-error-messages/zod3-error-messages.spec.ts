@@ -38,7 +38,8 @@ describe(installZod3ErrorMessages.name, () => {
     ["an infinite string coerced to a bounded number", z.coerce.number().max(100), "Infinity", "Number must be finite"],
     ["an invalid date", z.date(), new Date(Number.NaN), "Invalid date"],
     ["an unparseable string coerced to a date", z.coerce.date(), "nope", "Invalid date"],
-    ["a valid date given for a string", z.string(), new Date(0), "Expected string, received date"],
+    ["infinity given for a string", z.string(), Infinity, "Expected string, received number"],
+    ["an invalid date given for a string", z.string(), new Date(Number.NaN), "Expected string, received date"],
     ["an array given for a record", z.record(z.string(), z.string()), [], "Expected object, received array"],
     ["a string given for a tuple", z.tuple([z.string()]), "a", "Expected array, received string"]
   ])("reports %s as zod 3 did", (_case, schema, input, message) => {

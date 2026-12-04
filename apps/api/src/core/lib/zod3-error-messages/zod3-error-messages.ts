@@ -37,8 +37,8 @@ const ZOD3_EXPECTED_TYPE_NAMES: Record<string, string> = { record: "object", tup
 function invalidTypeMessage(expected: string, input: unknown): string {
   if (input === undefined) return "Required";
   if (expected === "int") return "Expected integer, received float";
-  if (input === Infinity || input === -Infinity) return "Number must be finite";
-  if (input instanceof Date && Number.isNaN(input.getTime())) return "Invalid date";
+  if (expected === "number" && (input === Infinity || input === -Infinity)) return "Number must be finite";
+  if (expected === "date" && input instanceof Date) return "Invalid date";
   return `Expected ${ZOD3_EXPECTED_TYPE_NAMES[expected] ?? expected}, received ${parsedTypeOf(input)}`;
 }
 
