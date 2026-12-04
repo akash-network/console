@@ -17,7 +17,6 @@ import { ArrowRight, CircleCheck, LoaderCircle, Rocket } from "lucide-react";
 import { useSnackbar } from "notistack";
 
 import { PricePerTimeUnit } from "@src/components/shared/PricePerTimeUnit";
-import { useFlag } from "@src/hooks/useFlag";
 import { useRuntimeLimitCeiling } from "@src/hooks/useRuntimeLimitCeiling";
 import { useDeploymentSettingQuery, useUpdateDeploymentSettingMutation } from "@src/queries/deploymentSettingsQuery";
 import type { AppError, PlacementType } from "@src/types";
@@ -39,7 +38,6 @@ export const DEPENDENCIES = {
   useFundingImpact,
   FundingImpactReviewSection,
   RuntimeLimitReviewSection,
-  useFlag,
   useTrialGate,
   useRuntimeLimitCeiling,
   useDeploymentSettingQuery,
@@ -91,18 +89,12 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const showAsHourly = d.useDeploymentHasGpu();
   const { enqueueSnackbar } = d.useSnackbar();
   const updateSetting = d.useUpdateDeploymentSettingMutation({ dseq: dseq ?? "" });
-  /**
-   * Runtime limits sit behind a flag and need a provisioned wallet to store a setting against. Gating the
-   * submitted value too, not just the control, keeps a draft saved while the flag was on from silently
-   * applying a limit after it is turned off.
-   */
-  const isRuntimeLimitEnabled = d.useFlag("deployment_runtime_limit");
-  const { isWalletReady } = d.useTrialGate();
-  const isRuntimeLimitOffered = isRuntimeLimitEnabled && isWalletReady;
+  /** Runtime limits need a provisioned wallet to store a setting against, so the submitted value is gated too, not just the control. */
+  const { isWalletReady: isRuntimeLimitOffered } = d.useTrialGate();
   const { maxInitialHours } = d.useRuntimeLimitCeiling();
   const effectiveRuntimeLimitHours = isRuntimeLimitOffered && runtimeLimitHours ? Math.min(runtimeLimitHours, maxInitialHours) : undefined;
   /**
-   * Read only while a limit is on offer. With the feature off nothing here may touch the stored setting,
+   * Read only while a limit is on offer. Without a wallet nothing here may touch the stored setting,
    * so a deployment nobody asked to limit cannot have one removed, and a read that fails cannot block a
    * deploy that never involved a limit.
    */

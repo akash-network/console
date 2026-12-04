@@ -2,10 +2,9 @@ import type { FC, ReactNode } from "react";
 import { useId } from "react";
 import { Button, CustomTooltip } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
-import { ArrowRightIcon, CalendarClockIcon, CircleAlertIcon, GpuIcon, InfoIcon, LoaderCircleIcon, MessageSquareIcon, PanelsTopLeftIcon } from "lucide-react";
+import { ArrowRightIcon, CalendarClockIcon, CircleAlertIcon, GpuIcon, InfoIcon, LoaderCircleIcon, PanelsTopLeftIcon } from "lucide-react";
 
 import { AccountSpendGate } from "@src/components/user/AccountActionGate/AccountActionGate";
-import { useFlag } from "@src/hooks/useFlag";
 import { useNetworkProviderCount } from "@src/queries/useNetworkProviderCount";
 import { countNotBiddingProviders, sumAvailableGpus, useScreenedProviders } from "@src/queries/useScreenedProviders";
 import type { PlacementType } from "@src/types";
@@ -30,7 +29,6 @@ export const DEPENDENCIES = {
   CustomTooltip,
   InvalidSpecReasons,
   NotBiddingNotice,
-  useFlag,
   AccountSpendGate
 };
 
@@ -68,7 +66,6 @@ export const AvailabilityPane: FC<Props> = ({
   blockedAction,
   dependencies: d = DEPENDENCIES
 }) => {
-  const isQuoteFlowEnabled = d.useFlag("gpu_quote_requests");
   const headingId = useId();
   const blockedReasonId = useId();
   const screened = d.useScreenedProviders({ sdl, placementName: placement.name, regions: placement.regions });
@@ -77,7 +74,7 @@ export const AvailabilityPane: FC<Props> = ({
   const gpuQuantities = d.useGpuQuantityAvailability(placement);
   const gpuSelection = d.useGpuSelection(placement.id);
   const scope = placementCount > 1 ? "this placement" : "your deployment";
-  const canSourceNoFit = isQuoteFlowEnabled && gpuAvailability.requestsGpu;
+  const canSourceNoFit = gpuAvailability.requestsGpu;
   const notBiddingCount = screened.isLoading || screened.isInvalid ? 0 : countNotBiddingProviders(screened.providers);
 
   return (
@@ -134,28 +131,16 @@ export const AvailabilityPane: FC<Props> = ({
           )}
           {hasPlacementWithoutProviders && canSourceNoFit && <NoFitCard placementCount={placementCount} onRequest={onRequestComputeForNoFit} />}
           {hasPlacementWithoutProviders && !canSourceNoFit && (
-            <p className="text-sm text-muted-foreground">
-              {describeNoFit(placementCount)} {isQuoteFlowEnabled ? "Change the resources or widen the region." : "Change the resources or request compute."}
-            </p>
+            <p className="text-sm text-muted-foreground">{describeNoFit(placementCount)} Change the resources or widen the region.</p>
           )}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-3">
-            {isQuoteFlowEnabled ? (
-              <FooterAction
-                variant="outline"
-                icon={<CalendarClockIcon className="h-5 w-5" />}
-                title="Reserve capacity"
-                subtitle="Get a quote"
-                onClick={onRequestCompute}
-              />
-            ) : (
-              <FooterAction
-                variant="outline"
-                icon={<MessageSquareIcon className="h-5 w-5" />}
-                title="Request compute"
-                subtitle="Don't see what you need?"
-                onClick={onRequestCompute}
-              />
-            )}
+            <FooterAction
+              variant="outline"
+              icon={<CalendarClockIcon className="h-5 w-5" />}
+              title="Reserve capacity"
+              subtitle="Get a quote"
+              onClick={onRequestCompute}
+            />
             <d.AccountSpendGate>
               <FooterAction
                 variant="default"

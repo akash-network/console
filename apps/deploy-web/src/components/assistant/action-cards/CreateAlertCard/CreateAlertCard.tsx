@@ -4,7 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 
 import { useServices } from "@src/context/ServicesProvider";
-import { useFlag } from "@src/hooks/useFlag";
 import { UrlService } from "@src/utils/urlUtils";
 import { ActionCardChrome } from "../ActionCardChrome/ActionCardChrome";
 import type { ActionCardProps } from "../actionCardTypes";
@@ -12,7 +11,7 @@ import { DeploymentLink } from "../DeploymentLink/DeploymentLink";
 import { GenericActionCard } from "../GenericActionCard/GenericActionCard";
 import { useDeploymentName } from "../useDeploymentName/useDeploymentName";
 
-export const DEPENDENCIES = { useServices, useQueryClient, useFlag, useDeploymentName, ActionCardChrome, GenericActionCard };
+export const DEPENDENCIES = { useServices, useQueryClient, useDeploymentName, ActionCardChrome, GenericActionCard };
 
 /** The page the alerts settings list their channels with, so the card reads the same cached answer. */
 const CHANNELS_PAGE = { page: 1, limit: 10 };
@@ -30,7 +29,6 @@ export const CreateAlertCard: FC<Props> = ({ action, decision, dependencies: d =
 const DeploymentClosedAlertCard: FC<Props & { dependencies: typeof DEPENDENCIES }> = ({ action, decision, dependencies: d }) => {
   const { api } = d.useServices();
   const queryClient = d.useQueryClient();
-  const isAvailable = d.useFlag("ui_deployment_closed_alert");
   const deploymentName = d.useDeploymentName(action.dseq);
   const { data: channels } = api.v1.listNotificationChannels.useQuery(CHANNELS_PAGE, { select: response => response.data });
   const { data: alerts, isFetched: hasReadAlerts } = api.v1.listDeploymentAlerts.useQuery({ dseq: action.dseq }, { select: response => response.data.alerts });
@@ -58,11 +56,10 @@ const DeploymentClosedAlertCard: FC<Props & { dependencies: typeof DEPENDENCIES 
       costNote="Email only, the same alert as in the deployment's settings."
       confirmLabel={existing ? "Update alert" : "Create alert"}
       successMessage="Alert saved."
-      isConfirmDisabled={!isAvailable || !channel || !hasReadAlerts}
+      isConfirmDisabled={!channel || !hasReadAlerts}
       onConfirm={saveAlert}
     >
-      {!isAvailable && <p className="text-sm text-muted-foreground">Deployment closed alerts aren&apos;t available on your account yet.</p>}
-      {isAvailable && hasNoChannel && (
+      {hasNoChannel && (
         <p className="text-sm text-muted-foreground">
           Add an email address on the{" "}
           <Link href={UrlService.alerts()} className="font-medium text-foreground underline underline-offset-[3px]">

@@ -273,7 +273,7 @@ describe(AvailabilityPane.name, () => {
     expect(choose).toHaveClass("aria-[disabled='true']:pointer-events-auto");
     expect(choose).not.toHaveClass("aria-[disabled='true']:pointer-events-none");
     expect(screen.getByText("1 required field is empty")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Request compute" })).not.toHaveAttribute("aria-disabled");
+    expect(screen.getByRole("button", { name: "Reserve capacity" })).not.toHaveAttribute("aria-disabled");
 
     await userEvent.click(choose);
 
@@ -303,26 +303,26 @@ describe(AvailabilityPane.name, () => {
     expect(choose).toHaveAccessibleDescription("Compare live bids yourself");
   });
 
-  it("holds the provider choice but not the compute request while a request is already being submitted", () => {
+  it("holds the provider choice but not the capacity request while a request is already being submitted", () => {
     setup({ isReady: true, isSubmitting: true });
 
     expect(screen.getByRole("button", { name: "Choose a provider" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Request compute" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reserve capacity" })).toBeEnabled();
   });
 
-  it("holds the provider choice and points at the compute request while no provider can host the configuration", () => {
+  it("holds the provider choice but not the capacity request while no provider can host the configuration", () => {
     setup({ isReady: true, hasPlacementWithoutProviders: true });
 
     expect(screen.getByRole("button", { name: "Choose a provider" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Request compute" })).toBeEnabled();
-    expect(screen.getByText("No provider can host this configuration right now. Change the resources or request compute.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reserve capacity" })).toBeEnabled();
+    expect(screen.getByText("No provider can host this configuration right now. Change the resources or widen the region.")).toBeInTheDocument();
   });
 
   it("says which placements no provider can host once the deployment has several", () => {
     setup({ isReady: true, placementCount: 2, hasPlacementWithoutProviders: true });
 
     expect(screen.getByRole("button", { name: "Choose a provider" })).toBeDisabled();
-    expect(screen.getByText("No provider can host every placement right now. Change the resources or request compute.")).toBeInTheDocument();
+    expect(screen.getByText("No provider can host every placement right now. Change the resources or widen the region.")).toBeInTheDocument();
   });
 
   it("says nothing about hosting while every placement has a provider", () => {
@@ -330,15 +330,6 @@ describe(AvailabilityPane.name, () => {
 
     expect(screen.getByRole("button", { name: "Choose a provider" })).toBeEnabled();
     expect(screen.queryByText(/No provider can host/)).not.toBeInTheDocument();
-  });
-
-  it("requests compute from beside the provider choice", async () => {
-    const { onRequestCompute, onChooseProvider } = setup({ isReady: false });
-
-    await userEvent.click(screen.getByRole("button", { name: "Request compute" }));
-
-    expect(onRequestCompute).toHaveBeenCalled();
-    expect(onChooseProvider).not.toHaveBeenCalled();
   });
 
   it("warns about the listed providers that are not bidding and requests compute for unlikely bids from it", () => {
@@ -362,66 +353,49 @@ describe(AvailabilityPane.name, () => {
     expect(NotBiddingNotice).not.toHaveBeenCalled();
   });
 
-  it("offers the compute request for what is missing before the provider choice", () => {
-    setup({});
+  it("offers to reserve capacity beside the provider choice", async () => {
+    const { onRequestCompute } = setup({});
 
-    const [requestCompute, chooseProvider] = screen.getAllByRole("button").slice(-2);
+    const [reserveCapacity, chooseProvider] = screen.getAllByRole("button").slice(-2);
     expect(chooseProvider).toHaveAccessibleName("Choose a provider");
-    expect(chooseProvider).toHaveAccessibleDescription("Compare live bids yourself");
-    expect(requestCompute).toHaveAccessibleName("Request compute");
-    expect(requestCompute).toHaveAccessibleDescription("Don't see what you need?");
+    expect(reserveCapacity).toHaveAccessibleName("Reserve capacity");
+    expect(reserveCapacity).toHaveAccessibleDescription("Get a quote");
+
+    await userEvent.click(reserveCapacity);
+
+    expect(onRequestCompute).toHaveBeenCalled();
   });
 
-  describe("when gpu quote requests are on", () => {
-    it("offers to reserve capacity beside the provider choice", async () => {
-      const { onRequestCompute } = setup({ isQuoteFlowEnabled: true });
+  it("offers to source the hardware when no provider can host the configuration", async () => {
+    const { onRequestComputeForNoFit, onRequestCompute } = setup({ hasPlacementWithoutProviders: true, gpuAvailability: { requestsGpu: true } });
 
-      const [reserveCapacity, chooseProvider] = screen.getAllByRole("button").slice(-2);
-      expect(chooseProvider).toHaveAccessibleName("Choose a provider");
-      expect(reserveCapacity).toHaveAccessibleName("Reserve capacity");
-      expect(reserveCapacity).toHaveAccessibleDescription("Get a quote");
-      expect(screen.queryByRole("button", { name: "Request compute" })).not.toBeInTheDocument();
+    const noFit = screen.getByRole("region", { name: "We can source this for you" });
+    expect(noFit).toHaveTextContent("No provider can host this configuration right now.");
+    expect(screen.queryByText(/Change the resources/)).not.toBeInTheDocument();
 
-      await userEvent.click(reserveCapacity);
+    await userEvent.click(screen.getByRole("button", { name: "Request this hardware" }));
 
-      expect(onRequestCompute).toHaveBeenCalled();
-    });
+    expect(onRequestComputeForNoFit).toHaveBeenCalled();
+    expect(onRequestCompute).not.toHaveBeenCalled();
+  });
 
-    it("offers to source the hardware when no provider can host the configuration", async () => {
-      const { onRequestComputeForNoFit, onRequestCompute } = setup({
-        isQuoteFlowEnabled: true,
-        hasPlacementWithoutProviders: true,
-        gpuAvailability: { requestsGpu: true }
-      });
+  it("says no provider can host every placement once the deployment has several", () => {
+    setup({ hasPlacementWithoutProviders: true, placementCount: 2, gpuAvailability: { requestsGpu: true } });
 
-      const noFit = screen.getByRole("region", { name: "We can source this for you" });
-      expect(noFit).toHaveTextContent("No provider can host this configuration right now.");
-      expect(screen.queryByText(/Change the resources or request compute/)).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "We can source this for you" })).toHaveTextContent("No provider can host every placement right now.");
+  });
 
-      await userEvent.click(screen.getByRole("button", { name: "Request this hardware" }));
+  it("points at the resources instead of a GPU request when the configuration asks for no GPU", () => {
+    setup({ hasPlacementWithoutProviders: true, gpuAvailability: { requestsGpu: false } });
 
-      expect(onRequestComputeForNoFit).toHaveBeenCalled();
-      expect(onRequestCompute).not.toHaveBeenCalled();
-    });
+    expect(screen.queryByRole("region", { name: "We can source this for you" })).not.toBeInTheDocument();
+    expect(screen.getByText("No provider can host this configuration right now. Change the resources or widen the region.")).toBeInTheDocument();
+  });
 
-    it("says no provider can host every placement once the deployment has several", () => {
-      setup({ isQuoteFlowEnabled: true, hasPlacementWithoutProviders: true, placementCount: 2, gpuAvailability: { requestsGpu: true } });
+  it("hides the sourcing offer while a provider can host the configuration", () => {
+    setup({ hasPlacementWithoutProviders: false, gpuAvailability: { requestsGpu: true } });
 
-      expect(screen.getByRole("region", { name: "We can source this for you" })).toHaveTextContent("No provider can host every placement right now.");
-    });
-
-    it("points at the resources instead of a GPU request when the configuration asks for no GPU", () => {
-      setup({ isQuoteFlowEnabled: true, hasPlacementWithoutProviders: true, gpuAvailability: { requestsGpu: false } });
-
-      expect(screen.queryByRole("region", { name: "We can source this for you" })).not.toBeInTheDocument();
-      expect(screen.getByText("No provider can host this configuration right now. Change the resources or widen the region.")).toBeInTheDocument();
-    });
-
-    it("hides the sourcing offer while a provider can host the configuration", () => {
-      setup({ isQuoteFlowEnabled: true, hasPlacementWithoutProviders: false, gpuAvailability: { requestsGpu: true } });
-
-      expect(screen.queryByRole("region", { name: "We can source this for you" })).not.toBeInTheDocument();
-    });
+    expect(screen.queryByRole("region", { name: "We can source this for you" })).not.toBeInTheDocument();
   });
 
   it("keeps a suspended user from choosing a provider", async () => {
@@ -450,7 +424,6 @@ describe(AvailabilityPane.name, () => {
     gpuQuantities?: GpuQuantityAvailability[];
     canSelect?: GpuSelectionActions["canSelect"];
     notBiddingCount?: number;
-    isQuoteFlowEnabled?: boolean;
     accountStatus?: AccountStatus;
     blockedReason?: string;
     blockedAction?: BlockedAction;
@@ -497,7 +470,6 @@ describe(AvailabilityPane.name, () => {
       CustomTooltip: CustomTooltip as never,
       InvalidSpecReasons: () => <p>Settings to fix</p>,
       NotBiddingNotice,
-      useFlag: flag => flag === "gpu_quote_requests" && !!input.isQuoteFlowEnabled,
       AccountSpendGate: accountActionGatesFor(input.accountStatus ?? "active").AccountSpendGate
     };
 

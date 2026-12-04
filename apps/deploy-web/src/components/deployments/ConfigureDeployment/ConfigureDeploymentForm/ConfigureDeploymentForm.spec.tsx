@@ -13,14 +13,11 @@ import type { OrganizationRole } from "@src/types/organization";
 import { defaultService } from "@src/utils/sdl/data";
 import { generateSdl } from "@src/utils/sdl/sdlGenerator";
 import { HELLO_WORLD_IMAGE } from "@src/utils/templates";
-import { ConfigurationPane } from "../ConfigurationPane/ConfigurationPane";
 import { DEPENDENCIES as LOGS_CARD_DEPENDENCIES, LogsCard } from "../ConfigurationPane/LogsCard/LogsCard";
 import { ConfigureEditor, DEPENDENCIES as CONFIGURE_EDITOR_DEPENDENCIES } from "../ConfigureEditor/ConfigureEditor";
 import { PlacementFields } from "../ConfigureEditor/PlacementFields/PlacementFields";
 import { DEPENDENCIES as SERVICE_CARD_DEPENDENCIES, ServiceCard } from "../ConfigureEditor/ServiceCard/ServiceCard";
 import { ServiceStack } from "../ConfigureEditor/ServiceStack/ServiceStack";
-import { DEPENDENCIES as DEPLOYMENT_PANE_DEPENDENCIES, DeploymentPane } from "../DeploymentPane/DeploymentPane";
-import { DEPENDENCIES as PLACEMENT_CARD_DEPENDENCIES, PlacementCard } from "../DeploymentPane/PlacementCard/PlacementCard";
 import { importDeploymentState } from "../importDeploymentState/importDeploymentState";
 import { useInheritedSecrets } from "../InheritedSecretsProvider/InheritedSecretsProvider";
 import { NeedsFundsAlert } from "../NeedsFundsAlert/NeedsFundsAlert";
@@ -194,10 +191,10 @@ const VM_SDL_WITHOUT_KEY = [
 ].join("\n");
 
 describe(ConfigureDeploymentForm.name, () => {
-  it("seeds the panes with the carried-in template SDL", () => {
-    const { ConfigureDeploymentPanes } = setup({ initialSdl: VALID_SDL });
+  it("seeds the workspace with the carried-in template SDL", () => {
+    const { ConfigureWorkspace } = setup({ initialSdl: VALID_SDL });
 
-    expect(ConfigureDeploymentPanes).toHaveBeenCalledWith(expect.objectContaining({ sdl: sealedSdlOf(VALID_SDL) }), expect.anything());
+    expect(ConfigureWorkspace).toHaveBeenCalledWith(expect.objectContaining({ sdl: sealedSdlOf(VALID_SDL) }), expect.anything());
   });
 
   it("publishes its form for the assistant with the flow phase and the live sdl", () => {
@@ -210,82 +207,82 @@ describe(ConfigureDeploymentForm.name, () => {
     });
   });
 
-  it("threads both the live sdl and the debounced preview sdl into the panes", () => {
-    const { ConfigureDeploymentPanes } = setup({ initialSdl: VALID_SDL });
+  it("threads both the live sdl and the debounced preview sdl into the workspace", () => {
+    const { ConfigureWorkspace } = setup({ initialSdl: VALID_SDL });
 
-    expect(ConfigureDeploymentPanes).toHaveBeenCalledWith(
+    expect(ConfigureWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({ sdl: sealedSdlOf(VALID_SDL), previewSdl: sealedSdlOf(VALID_SDL) }),
       expect.anything()
     );
   });
 
   it("falls back to a default deployment when the carried-in SDL has no services", () => {
-    const { ConfigureDeploymentPanes, enqueueSnackbar } = setup({ initialSdl: 'version: "2.0"' });
+    const { ConfigureWorkspace, enqueueSnackbar } = setup({ initialSdl: 'version: "2.0"' });
 
     expect(enqueueSnackbar).not.toHaveBeenCalled();
-    expect(ConfigureDeploymentPanes).toHaveBeenCalledWith(
+    expect(ConfigureWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({ sdl: expect.stringContaining('version: "2.0"'), selectedServiceId: expect.any(String) }),
       expect.anything()
     );
   });
 
   it("generates the SDL of the default deployment when no SDL was provided", () => {
-    const { ConfigureDeploymentPanes } = setup({ initialSdl: undefined });
+    const { ConfigureWorkspace } = setup({ initialSdl: undefined });
 
-    expect(ConfigureDeploymentPanes).toHaveBeenCalledWith(expect.objectContaining({ sdl: expect.stringContaining('version: "2.0"') }), expect.anything());
+    expect(ConfigureWorkspace).toHaveBeenCalledWith(expect.objectContaining({ sdl: expect.stringContaining('version: "2.0"') }), expect.anything());
   });
 
   it("seeds a fresh deployment on the small hardware preset (1 vCPU / 2Gi / 10Gi)", () => {
-    const { ConfigureDeploymentPanes } = setup({ initialSdl: undefined });
+    const { ConfigureWorkspace } = setup({ initialSdl: undefined });
 
-    const sdl = ConfigureDeploymentPanes.mock.calls[0][0].sdl as string;
+    const { sdl } = lastWorkspaceProps(ConfigureWorkspace);
     expect(sdl).toContain("2Gi");
     expect(sdl).toContain("10Gi");
   });
 
   it("selects the first service from the imported template", () => {
-    const { ConfigureDeploymentPanes } = setup({ initialSdl: VALID_SDL });
+    const { ConfigureWorkspace } = setup({ initialSdl: VALID_SDL });
 
-    expect(ConfigureDeploymentPanes).toHaveBeenCalledWith(expect.objectContaining({ selectedServiceId: expect.any(String) }), expect.anything());
+    expect(ConfigureWorkspace).toHaveBeenCalledWith(expect.objectContaining({ selectedServiceId: expect.any(String) }), expect.anything());
   });
 
-  it("hydrates the deployment pane with the imported template's services", () => {
-    setup({ initialSdl: TWO_SERVICE_SDL, Panes: ServiceListProbePanes });
+  it("hydrates the form with the imported template's services", () => {
+    setup({ initialSdl: TWO_SERVICE_SDL, Workspace: ServiceListProbeWorkspace });
 
     expect(screen.getByTestId("service-titles").textContent).toBe("web,api");
   });
 
   it("surfaces an error and falls back to a default when the SDL cannot be imported", () => {
-    const { ConfigureDeploymentPanes, enqueueSnackbar } = setup({ initialSdl: "services: [unclosed" });
+    const { ConfigureWorkspace, enqueueSnackbar } = setup({ initialSdl: "services: [unclosed" });
 
     expect(enqueueSnackbar).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ variant: "error" }));
-    expect(ConfigureDeploymentPanes).toHaveBeenCalledWith(
+    expect(ConfigureWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({ sdl: expect.stringContaining('version: "2.0"'), selectedServiceId: expect.any(String) }),
       expect.anything()
     );
   });
 
   it("flags a carried-in image that cannot be deployed as soon as the form opens", async () => {
-    setup({ initialSdl: VALID_SDL.replace("image: nginx:1.0", "image: ghcr.io/Acme/App:1.0"), Panes: ImageErrorProbePanes });
+    setup({ initialSdl: VALID_SDL.replace("image: nginx:1.0", "image: ghcr.io/Acme/App:1.0"), Workspace: ImageErrorProbeWorkspace });
 
     expect(await screen.findByText("Invalid docker image name.")).toBeInTheDocument();
   });
 
   it("flags the missing image as soon as the form opens when the carried-in SDL cannot be loaded", async () => {
-    setup({ initialSdl: "services: [unclosed", Panes: ImageErrorProbePanes });
+    setup({ initialSdl: "services: [unclosed", Workspace: ImageErrorProbeWorkspace });
 
     expect(await screen.findByText("Docker image name is required.")).toBeInTheDocument();
   });
 
   it("opens a carried-in SDL with a deployable image without flagging it", async () => {
-    setup({ initialSdl: VALID_SDL, Panes: ImageErrorProbePanes });
+    setup({ initialSdl: VALID_SDL, Workspace: ImageErrorProbeWorkspace });
     await act(() => Promise.resolve());
 
     expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
   });
 
   it("leaves the empty image of a fresh deployment unflagged until it is touched", async () => {
-    setup({ initialSdl: undefined, Panes: ImageErrorProbePanes });
+    setup({ initialSdl: undefined, Workspace: ImageErrorProbeWorkspace });
     await act(() => Promise.resolve());
 
     expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
@@ -293,27 +290,27 @@ describe(ConfigureDeploymentForm.name, () => {
 
   it("leaves the empty image of a restored fresh-deployment draft unflagged until it is touched", async () => {
     const freshDraftSdl = VALID_SDL.replace("image: nginx:1.0", 'image: ""');
-    setup({ initialSdl: freshDraftSdl, persistedSdl: freshDraftSdl, Panes: ImageErrorProbePanes });
+    setup({ initialSdl: freshDraftSdl, persistedSdl: freshDraftSdl, Workspace: ImageErrorProbeWorkspace });
     await act(() => Promise.resolve());
 
     expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
   });
 
   it("leaves the empty image unflagged when the carried-in SDL has no services to load", async () => {
-    setup({ initialSdl: 'version: "2.0"', Panes: ImageErrorProbePanes });
+    setup({ initialSdl: 'version: "2.0"', Workspace: ImageErrorProbeWorkspace });
     await act(() => Promise.resolve());
 
     expect(screen.getByTestId("image-error")).toBeEmptyDOMElement();
   });
 
   it("starts with a default service selected when no SDL was provided", () => {
-    const { ConfigureDeploymentPanes } = setup({ initialSdl: undefined });
+    const { ConfigureWorkspace } = setup({ initialSdl: undefined });
 
-    expect(ConfigureDeploymentPanes).toHaveBeenCalledWith(expect.objectContaining({ selectedServiceId: expect.any(String) }), expect.anything());
+    expect(ConfigureWorkspace).toHaveBeenCalledWith(expect.objectContaining({ selectedServiceId: expect.any(String) }), expect.anything());
   });
 
   it("regenerates the SDL preview when the form changes", async () => {
-    setup({ initialSdl: undefined, Panes: SdlProbePanes });
+    setup({ initialSdl: undefined, Workspace: SdlProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "change image" }));
 
@@ -321,7 +318,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("drops the removed service from the preview after it is added then removed", async () => {
-    setup({ initialSdl: undefined, Panes: AddRemoveProbePanes });
+    setup({ initialSdl: undefined, Workspace: AddRemoveProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "add service" }));
     await waitFor(() => expect(screen.getByTestId("sdl").textContent).toContain("service-2"));
@@ -333,7 +330,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("drops the removed placement and its service from the preview after it is added then removed", async () => {
-    setup({ initialSdl: undefined, Panes: AddRemoveProbePanes });
+    setup({ initialSdl: undefined, Workspace: AddRemoveProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "add placement" }));
     await waitFor(() => expect(screen.getByTestId("sdl").textContent).toContain("placement-1"));
@@ -349,7 +346,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("removes a non-selected service without a ghost and keeps the current selection", async () => {
-    setup({ initialSdl: undefined, Panes: AddRemoveProbePanes });
+    setup({ initialSdl: undefined, Workspace: AddRemoveProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "add service" }));
     await userEvent.click(screen.getByRole("button", { name: "add service" }));
@@ -363,25 +360,8 @@ describe(ConfigureDeploymentForm.name, () => {
     expect(screen.getByTestId("selected").textContent).toBe(selectedService3);
   });
 
-  it("turns log forwarding off after another service was added without leaving a ghost service", async () => {
-    setup({ initialSdl: undefined, Panes: LogForwardingProbePanes });
-
-    await userEvent.click(screen.getByRole("switch", { name: "Enable log forwarding" }));
-    await userEvent.click(screen.getByRole("button", { name: /Save/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Add service" }));
-    await userEvent.click(screen.getByRole("button", { name: "Select service-1" }));
-    await waitFor(() => expect(screen.getByTestId("sdl").textContent).toContain("service-1-log-collector"));
-
-    await userEvent.click(screen.getByRole("switch", { name: "Enable log forwarding" }));
-
-    await waitFor(() => expect(screen.getByTestId("sdl").textContent).not.toContain("log-collector"));
-    expect(screen.getByTestId("sdl").textContent).toContain("service-2");
-    expect(screen.getByTestId("ghost-free").textContent).toBe("true");
-    expect(screen.getAllByRole("button", { name: /^Select service-/ })).toHaveLength(2);
-  });
-
   it("reselects the first remaining service when the selected one is removed", async () => {
-    setup({ initialSdl: undefined, Panes: SelectionProbePanes });
+    setup({ initialSdl: undefined, Workspace: SelectionProbeWorkspace });
     const initialSelectedId = screen.getByTestId("selected").textContent;
 
     await userEvent.click(screen.getByRole("button", { name: "replace services" }));
@@ -393,7 +373,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("persists the regenerated sdl to the draft after an edit settles", async () => {
-    const { save } = setup({ initialSdl: undefined, Panes: SdlProbePanes, draftId: "draft-1" });
+    const { save } = setup({ initialSdl: undefined, Workspace: SdlProbeWorkspace, draftId: "draft-1" });
 
     await userEvent.click(screen.getByRole("button", { name: "change image" }));
 
@@ -420,7 +400,7 @@ describe(ConfigureDeploymentForm.name, () => {
       initialSdl: PLAIN_VARIABLE_SDL,
       persistedSdl: PLAIN_VARIABLE_SDL,
       persistedStartingSdl: PLAIN_VARIABLE_SDL,
-      Panes: SecretProbePanes
+      Workspace: SecretProbeWorkspace
     });
 
     await userEvent.click(screen.getByRole("button", { name: "mark variable secret" }));
@@ -442,7 +422,7 @@ describe(ConfigureDeploymentForm.name, () => {
       initialSdl: PLAIN_VARIABLE_SDL,
       persistedSdl: PLAIN_VARIABLE_SDL,
       persistedStartingSdl: PLAIN_VARIABLE_SDL,
-      Panes: SecretProbePanes
+      Workspace: SecretProbeWorkspace
     });
 
     await userEvent.click(screen.getByRole("button", { name: "mark variable secret" }));
@@ -475,7 +455,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("offers a redeploy's inherited secret names to the panes", () => {
-    setup({ initialSdl: INHERITED_REFERENCE_SDL, persistedInheritSecretsFrom: "123", Panes: InheritedSecretsProbePanes });
+    setup({ initialSdl: INHERITED_REFERENCE_SDL, persistedInheritSecretsFrom: "123", Workspace: InheritedSecretsProbeWorkspace });
 
     expect(screen.getByTestId("inherited-source").textContent).toBe("123");
     expect(screen.getByTestId("inherited-names").textContent).toBe("c_password");
@@ -537,11 +517,11 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     it("sends the deploy again from the form values when the user retries a deploy taking long", async () => {
-      const { flow, analyticsService, ConfigureDeploymentPanes } = setup({ initialSdl: VALID_SDL, phase: "deploying", isDeployTakingLong: true });
+      const { flow, analyticsService, ConfigureWorkspace } = setup({ initialSdl: VALID_SDL, phase: "deploying", isDeployTakingLong: true });
 
       await userEvent.click(screen.getByRole("button", { name: "retry" }));
 
-      expect(flow.actions.deploy).toHaveBeenCalledWith(lastPanesProps(ConfigureDeploymentPanes).sdl, { secrets: {}, unresolvedSecrets: [] });
+      expect(flow.actions.deploy).toHaveBeenCalledWith(lastWorkspaceProps(ConfigureWorkspace).sdl, { secrets: {}, unresolvedSecrets: [] });
       expect(analyticsService.track).not.toHaveBeenCalledWith("review_deploy_confirmed", expect.anything());
     });
 
@@ -556,13 +536,13 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("seeds the deployment name from initialName", () => {
-    const { ConfigureDeploymentPanes } = setup({ initialSdl: undefined, initialName: "my-app" });
+    const { ConfigureWorkspace } = setup({ initialSdl: undefined, initialName: "my-app" });
 
-    expect(ConfigureDeploymentPanes).toHaveBeenCalledWith(expect.objectContaining({ deploymentName: "my-app" }), expect.anything());
+    expect(ConfigureWorkspace).toHaveBeenCalledWith(expect.objectContaining({ deploymentName: "my-app" }), expect.anything());
   });
 
   it("persists the deployment name into the draft alongside the sdl", async () => {
-    const { save } = setup({ initialSdl: undefined, initialName: "my-app", Panes: SdlProbePanes });
+    const { save } = setup({ initialSdl: undefined, initialName: "my-app", Workspace: SdlProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "change image" }));
 
@@ -576,7 +556,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("persists the runtime limit into the draft alongside the sdl", async () => {
-    const { save } = setup({ initialSdl: undefined, persistedRuntimeLimitHours: 6, Panes: SdlProbePanes });
+    const { save } = setup({ initialSdl: undefined, persistedRuntimeLimitHours: 6, Workspace: SdlProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "change image" }));
 
@@ -584,7 +564,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("persists several picked regions into the draft beside the sdl, which can't carry them", async () => {
-    const { save } = setup({ initialSdl: undefined, Panes: RegionsProbePanes });
+    const { save } = setup({ initialSdl: undefined, Workspace: RegionsProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "pick two regions" }));
 
@@ -594,7 +574,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("persists a changed pick of several regions even though the sdl stays the same", async () => {
-    const { save } = setup({ initialSdl: undefined, Panes: RegionsProbePanes });
+    const { save } = setup({ initialSdl: undefined, Workspace: RegionsProbeWorkspace });
     await userEvent.click(screen.getByRole("button", { name: "pick two regions" }));
     await waitFor(() =>
       expect(save).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined, undefined, { dcloud: ["eu-west", "na-us-west"] })
@@ -608,13 +588,13 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("restores several picked regions the draft saved beside its sdl", () => {
-    setup({ initialSdl: VALID_SDL, persistedPlacementRegions: { dcloud: ["eu-west", "na-us-west"] }, Panes: RegionsProbePanes });
+    setup({ initialSdl: VALID_SDL, persistedPlacementRegions: { dcloud: ["eu-west", "na-us-west"] }, Workspace: RegionsProbeWorkspace });
 
     expect(screen.getByTestId("regions").textContent).toBe("eu-west,na-us-west");
   });
 
   it("keeps the sdl's region for a placement the draft saved no picks for", () => {
-    setup({ initialSdl: SINGLE_REGION_SDL, persistedPlacementRegions: { other: ["eu-west", "na-us-west"] }, Panes: RegionsProbePanes });
+    setup({ initialSdl: SINGLE_REGION_SDL, persistedPlacementRegions: { other: ["eu-west", "na-us-west"] }, Workspace: RegionsProbeWorkspace });
 
     expect(screen.getByTestId("regions").textContent).toBe("us-west");
   });
@@ -658,27 +638,8 @@ describe(ConfigureDeploymentForm.name, () => {
     expect(enqueueSnackbar).toHaveBeenCalledTimes(1);
   });
 
-  it("drops the older layout back to editing and says why once no provider bid in time", () => {
+  it("keeps the workspace on the bid page once no provider bid in time, since its marketplace explains it", () => {
     const { enqueueSnackbar, flow } = setup({ initialSdl: undefined, phase: "quoting", noBidsReceived: true });
-
-    expect(flow.actions.cancelAndEdit).toHaveBeenCalledTimes(1);
-    const toast = enqueueSnackbar.mock.calls[0][0] as { props: { title: string; subTitle: string } };
-    expect(toast.props).toMatchObject({
-      title: "Couldn't get bids from providers",
-      subTitle: "No providers are available for this deployment right now. Try adjusting your deployment and requesting new bids."
-    });
-    expect(enqueueSnackbar).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ variant: "error" }));
-  });
-
-  it("keeps the two panel workspace on the bid page once no provider bid in time, since its marketplace explains it", () => {
-    const { enqueueSnackbar, flow } = setup({ initialSdl: undefined, twoPanel: true, phase: "quoting", noBidsReceived: true });
-
-    expect(flow.actions.cancelAndEdit).not.toHaveBeenCalled();
-    expect(enqueueSnackbar).not.toHaveBeenCalled();
-  });
-
-  it("leaves the older layout alone while bids may still come", () => {
-    const { enqueueSnackbar, flow } = setup({ initialSdl: undefined, phase: "quoting" });
 
     expect(flow.actions.cancelAndEdit).not.toHaveBeenCalled();
     expect(enqueueSnackbar).not.toHaveBeenCalled();
@@ -715,7 +676,11 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "configure_quotes_needs_funds",
+      variant: "not_enough_balance"
+    });
   });
 
   it("tells a trial whose free credit is used up to add credits, rather than how far it falls short", () => {
@@ -765,7 +730,11 @@ describe(ConfigureDeploymentForm.name, () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
     expect(screen.getByRole("alert")).not.toHaveTextContent("Your free trial credit is used up");
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "trial_unavailable" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "configure_quotes_needs_funds",
+      variant: "trial_unavailable"
+    });
   });
 
   it("reads the trial's remaining credit from the wallet when the refusal reports no amounts", () => {
@@ -779,7 +748,11 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is used up");
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "trial_credit_used_up" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "configure_quotes_needs_funds",
+      variant: "trial_credit_used_up"
+    });
   });
 
   it("prefers the amounts the refusal reports over the wallet balance", () => {
@@ -808,18 +781,15 @@ describe(ConfigureDeploymentForm.name, () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is below the deployment minimum");
     expect(analyticsService.track.mock.calls.filter(([event]) => event === "configure_needs_funds_shown")).toEqual([
-      ["configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance", requiredAmountUsd: 0.5, availableAmountUsd: 0.43 }]
+      [
+        "configure_needs_funds_shown",
+        { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance", requiredAmountUsd: 0.5, availableAmountUsd: 0.43 }
+      ]
     ]);
     expect(analyticsService.track).toHaveBeenCalledWith(
       "configure_needs_funds_add_credits_clicked",
       expect.objectContaining({ variant: "trial_credit_below_minimum" })
     );
-  });
-
-  it("keeps the refusal on the page in the two panel layout too", () => {
-    setup({ initialSdl: undefined, twoPanel: true, phase: "error", flowError: { message: "Not enough balance", kind: "needs-funds" } });
-
-    expect(screen.getByRole("button", { name: "Add credits" })).toBeInTheDocument();
   });
 
   it("shows no refusal while the create has not been refused for funds", () => {
@@ -881,7 +851,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("takes the refusal down once the user edits the deployment", async () => {
-    setup({ initialSdl: undefined, phase: "error", flowError: { message: "Not enough balance", kind: "needs-funds" }, Panes: SdlProbePanes });
+    setup({ initialSdl: undefined, phase: "error", flowError: { message: "Not enough balance", kind: "needs-funds" }, Workspace: SdlProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "change image" }));
 
@@ -1001,7 +971,7 @@ describe(ConfigureDeploymentForm.name, () => {
       initialSdl: undefined,
       phase: "error",
       flowError: { message: "Not enough balance", kind: "needs-funds" },
-      Panes: SdlProbePanes
+      Workspace: SdlProbeWorkspace
     });
     await userEvent.click(screen.getByRole("button", { name: "Add credits" }));
 
@@ -1012,7 +982,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("leaves the refused request alone when credits land after the user retyped a secret, which the SDL only references", async () => {
-    const { flow, rerenderWith, openAddCredits } = setup({ initialSdl: undefined, Panes: SecretRetypingProbePanes });
+    const { flow, rerenderWith, openAddCredits } = setup({ initialSdl: undefined, Workspace: SecretRetypingProbeWorkspace });
     await userEvent.click(screen.getByRole("button", { name: "type a secret" }));
     flow.phase = "error";
     flow.error = { message: "Not enough balance", kind: "needs-funds" };
@@ -1048,15 +1018,11 @@ describe(ConfigureDeploymentForm.name, () => {
       isTrialing: true,
       deployBalanceUsd: 0.43,
       minimumDepositUsd: 0.5,
-      Workspace: TemplateProbeWorkspace,
-      Header: TemplateProbeHeader
+      Workspace: TemplateProbeWorkspace
     } satisfies Parameters<typeof setup>[0];
 
-    it.each([
-      { layout: "two panel", twoPanel: true },
-      { layout: "three pane", twoPanel: false }
-    ])("holds the next request back and opens Add credits instead ($layout layout)", async ({ twoPanel }) => {
-      const { openAddCredits, analyticsService, flow, requestQuotes } = setup({ ...TRIAL_BELOW_MINIMUM, twoPanel });
+    it("holds the next request back and opens Add credits instead", async () => {
+      const { openAddCredits, analyticsService, flow, requestQuotes } = setup(TRIAL_BELOW_MINIMUM);
 
       expect(screen.getByTestId("blocked-reason")).toHaveTextContent("Add credits to deploy");
 
@@ -1103,7 +1069,7 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     it("keeps the credit left and the minimum on the page after the user edits the deployment", async () => {
-      setup({ ...TRIAL_BELOW_MINIMUM, Panes: SdlProbePanes });
+      setup({ ...TRIAL_BELOW_MINIMUM, Workspace: EditingTemplateProbeWorkspace });
 
       await userEvent.click(screen.getByRole("button", { name: "change image" }));
 
@@ -1130,7 +1096,7 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     it("takes the refusal down once the balance covers a deployment the user edited while held", async () => {
-      const { rerenderWith } = setup({ ...TRIAL_BELOW_MINIMUM, Panes: SdlProbePanes });
+      const { rerenderWith } = setup({ ...TRIAL_BELOW_MINIMUM, Workspace: EditingTemplateProbeWorkspace });
       await userEvent.click(screen.getByRole("button", { name: "change image" }));
 
       rerenderWith({ deployBalanceUsd: 20.43 });
@@ -1163,7 +1129,7 @@ describe(ConfigureDeploymentForm.name, () => {
         ...TRIAL_BELOW_MINIMUM,
         initialSdl: TEMPLATE_SDL,
         templateSource: templateSourceOf(),
-        Panes: TemplateProbePanes
+        Workspace: TemplateProbeWorkspace
       });
 
       await userEvent.click(screen.getByRole("button", { name: "request bids" }));
@@ -1202,14 +1168,14 @@ describe(ConfigureDeploymentForm.name, () => {
       isTrialing,
       deployBalanceUsd,
       minimumDepositUsd: 0.5,
-      Header: TemplateProbeHeader
+      Workspace: TemplateProbeWorkspace
     });
 
     expect(screen.getByTestId("blocked-reason")).toBeEmptyDOMElement();
   });
 
   it("closes the review modal when it is dismissed via Back", async () => {
-    setup({ initialSdl: VALID_SDL, Panes: ProviderSelectProbePanes });
+    setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
     await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
@@ -1218,7 +1184,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("records a newly picked provider for its placement", async () => {
-    const { flow } = setup({ initialSdl: VALID_SDL, Panes: ProviderSelectProbePanes });
+    const { flow } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
     const placementId = screen.getByTestId("focused-placement").textContent;
 
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
@@ -1227,7 +1193,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("reopens a dismissed review without picking again when the selected provider is picked again", async () => {
-    const { flow } = setup({ initialSdl: VALID_SDL, Panes: ProviderSelectProbePanes });
+    const { flow } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
     flow.selections = { [screen.getByTestId("focused-placement").textContent ?? ""]: "bid-1" };
 
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
@@ -1247,7 +1213,7 @@ describe(ConfigureDeploymentForm.name, () => {
         initialSdl: VALID_SDL,
         phase: "quoting",
         recommendedBidIds: [OTHER_PLACEMENT_BID_ID, RECOMMENDED_BID_ID],
-        Panes: ProviderSelectProbePanes
+        Workspace: ProviderSelectProbeWorkspace
       });
 
       expect(flow.actions.selectProvider).toHaveBeenCalledTimes(1);
@@ -1280,17 +1246,16 @@ describe(ConfigureDeploymentForm.name, () => {
     });
   });
 
-  it("tracks the review modal opening from the header deploy action", () => {
-    const { ConfigureDeploymentHeader, analyticsService } = setup({ initialSdl: VALID_SDL });
-    const onDeploy = (ConfigureDeploymentHeader as ReturnType<typeof vi.fn>).mock.calls[0][0].onDeploy as () => void;
+  it("tracks the review modal opening from the workspace deploy action", () => {
+    const { ConfigureWorkspace, analyticsService } = setup({ initialSdl: VALID_SDL });
 
-    act(() => onDeploy());
+    act(() => lastWorkspaceProps(ConfigureWorkspace).onDeploy());
 
     expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_opened", expect.objectContaining({ category: "deployments" }));
   });
 
   it("reports the completed selection count when the modal auto-opens after the last provider is picked", async () => {
-    const { analyticsService } = setup({ initialSdl: VALID_SDL, Panes: ProviderSelectProbePanes });
+    const { analyticsService } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
 
@@ -1298,7 +1263,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("tracks the review confirmation and starts the deploy when Confirm and deploy is clicked", async () => {
-    const { flow, analyticsService } = setup({ initialSdl: VALID_SDL, Panes: ProviderSelectProbePanes });
+    const { flow, analyticsService } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
     await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
@@ -1308,17 +1273,17 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("hands the typed secret values to the deploy", async () => {
-    const { flow, ConfigureDeploymentPanes } = setup({ initialSdl: VALID_SDL, Panes: ProviderSelectProbePanes });
+    const { flow, ConfigureWorkspace } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
     await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
-    const previewed = lastPanesProps(ConfigureDeploymentPanes).sdl;
+    const previewed = lastWorkspaceProps(ConfigureWorkspace).sdl;
     expect(flow.actions.deploy).toHaveBeenCalledWith(previewed, { secrets: {}, unresolvedSecrets: [] });
   });
 
   it("hands a secret typed in the form to the deploy and leaves only its reference in the sdl", async () => {
-    const { flow } = setup({ initialSdl: VALID_SDL, Panes: SecretTypingProbePanes });
+    const { flow } = setup({ initialSdl: VALID_SDL, Workspace: SecretTypingProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "type a secret" }));
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
@@ -1331,7 +1296,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("tracks a dismissal when the review modal is closed via Back", async () => {
-    const { analyticsService } = setup({ initialSdl: VALID_SDL, Panes: ProviderSelectProbePanes });
+    const { analyticsService } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
     await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
@@ -1343,7 +1308,7 @@ describe(ConfigureDeploymentForm.name, () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date("2026-11-12T10:00:00.000Z"));
-      const { analyticsService } = setup({ initialSdl: VALID_SDL, Panes: ProviderSelectProbePanes, isTrialing: true, reviewFundingState: "trial" });
+      const { analyticsService } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace, isTrialing: true, reviewFundingState: "trial" });
 
       await userEvent.click(screen.getByRole("button", { name: "select provider" }));
       vi.setSystemTime(new Date("2026-11-12T10:00:06.600Z"));
@@ -1359,7 +1324,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("records a dismissal of a review whose deployment the available credit cannot cover", async () => {
-    const { analyticsService } = setup({ initialSdl: VALID_SDL, Panes: ProviderSelectProbePanes, reviewFundingState: "not-enough-available" });
+    const { analyticsService } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace, reviewFundingState: "not-enough-available" });
 
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
     await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
@@ -1371,7 +1336,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("records an unknown fit when the review is dismissed before its funding impact is known", async () => {
-    const { analyticsService } = setup({ initialSdl: VALID_SDL, Panes: ProviderSelectProbePanes });
+    const { analyticsService } = setup({ initialSdl: VALID_SDL, Workspace: ProviderSelectProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
     await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
@@ -1380,7 +1345,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("seeds an ssh-ready vm service on a vm entry with no carried-in SDL", () => {
-    setup({ initialSdl: undefined, vm: true, Panes: VmStateProbePanes });
+    setup({ initialSdl: undefined, vm: true, Workspace: VmStateProbeWorkspace });
 
     expect(screen.getByTestId("image").textContent).toBe("ghcr.io/akash-network/ubuntu-2404-ssh:2");
     expect(screen.getByTestId("count").textContent).toBe("1");
@@ -1389,7 +1354,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("previews the vm seed's real image and ssh port in the generated SDL", () => {
-    setup({ initialSdl: undefined, vm: true, Panes: VmStateProbePanes });
+    setup({ initialSdl: undefined, vm: true, Workspace: VmStateProbeWorkspace });
 
     const sdl = screen.getByTestId("sdl").textContent ?? "";
     expect(sdl).toContain("ghcr.io/akash-network/ubuntu-2404-ssh:2");
@@ -1397,13 +1362,13 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("keeps the vm seed's ssh key empty so the schema demands one before quotes", () => {
-    setup({ initialSdl: undefined, vm: true, Panes: VmStateProbePanes });
+    setup({ initialSdl: undefined, vm: true, Workspace: VmStateProbeWorkspace });
 
     expect(screen.getByTestId("ssh-pub-key").textContent).toBe("");
   });
 
   it("seeds the example image on its own port behind port 80 on an example image entry with no carried-in SDL", () => {
-    setup({ initialSdl: undefined, exampleImage: true, Panes: VmStateProbePanes });
+    setup({ initialSdl: undefined, exampleImage: true, Workspace: VmStateProbeWorkspace });
 
     expect(screen.getByTestId("image").textContent).toBe(HELLO_WORLD_IMAGE);
     expect(JSON.parse(screen.getByTestId("expose").textContent ?? "[]")).toEqual([{ port: 3000, as: 80, proto: "http", global: true }]);
@@ -1411,7 +1376,7 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("keeps the example image seed on the small hardware preset", () => {
-    setup({ initialSdl: undefined, exampleImage: true, Panes: VmStateProbePanes });
+    setup({ initialSdl: undefined, exampleImage: true, Workspace: VmStateProbeWorkspace });
 
     const sdl = screen.getByTestId("sdl").textContent ?? "";
     expect(sdl).toContain(HELLO_WORLD_IMAGE);
@@ -1420,20 +1385,20 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("leaves the image blank on an entry without the example image", () => {
-    setup({ initialSdl: undefined, Panes: VmStateProbePanes });
+    setup({ initialSdl: undefined, Workspace: VmStateProbeWorkspace });
 
     expect(screen.getByTestId("image").textContent).toBe("");
   });
 
   it("restores the expose-ssh flag for a carried-in deployment holding a vm service", () => {
-    setup({ initialSdl: VM_SDL_WITHOUT_KEY, Panes: VmStateProbePanes });
+    setup({ initialSdl: VM_SDL_WITHOUT_KEY, Workspace: VmStateProbeWorkspace });
 
     expect(screen.getByTestId("image").textContent).toBe("ghcr.io/akash-network/ubuntu-2404-ssh:2");
     expect(screen.getByTestId("has-ssh-key").textContent).toBe("true");
   });
 
   it("does not turn on the expose-ssh flag for a carried-in deployment without vm services", () => {
-    setup({ initialSdl: VALID_SDL, Panes: VmStateProbePanes });
+    setup({ initialSdl: VALID_SDL, Workspace: VmStateProbeWorkspace });
 
     expect(screen.getByTestId("has-ssh-key").textContent).toBe("false");
   });
@@ -1441,22 +1406,12 @@ describe(ConfigureDeploymentForm.name, () => {
   it("tracks the configure page view on mount", () => {
     const { analyticsService } = setup({ initialSdl: undefined });
 
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_page_viewed", { category: "deployments", layout: "three_pane" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_page_viewed", { category: "deployments", layout: "two_panel" });
   });
 
   describe("with a template version", () => {
-    it.each([
-      { layout: "two panel", twoPanel: true },
-      { layout: "three pane", twoPanel: false }
-    ])("blocks requesting bids until required variables are filled, with inline errors ($layout layout)", async ({ twoPanel }) => {
-      setup({
-        initialSdl: TEMPLATE_SDL,
-        templateSource: templateSourceOf(),
-        twoPanel,
-        Workspace: TemplateProbeWorkspace,
-        Panes: TemplateProbePanes,
-        Header: TemplateProbeHeader
-      });
+    it("blocks requesting bids until required variables are filled, with inline errors", async () => {
+      setup({ initialSdl: TEMPLATE_SDL, templateSource: templateSourceOf(), Workspace: TemplateProbeWorkspace });
 
       expect(screen.getByTestId("blocked-reason")).toHaveTextContent("2 required fields are empty");
       expect(screen.getByRole("textbox", { name: "Admin email" })).not.toBeInvalid();
@@ -1475,7 +1430,7 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     it("seals a secret variable like any deployment secret", async () => {
-      const { flow } = setup({ initialSdl: TEMPLATE_SDL, templateSource: templateSourceOf(), Panes: TemplateProbePanes });
+      const { flow } = setup({ initialSdl: TEMPLATE_SDL, templateSource: templateSourceOf(), Workspace: TemplateProbeWorkspace });
 
       await userEvent.type(screen.getByLabelText("Hugging Face token"), "hf_secret");
       await userEvent.type(screen.getByRole("textbox", { name: "Admin email" }), "admin@northwind.dev");
@@ -1493,8 +1448,7 @@ describe(ConfigureDeploymentForm.name, () => {
       const { ReviewAndDeployModal, flow } = setup({
         initialSdl: FILLED_TEMPLATE_SDL,
         templateSource: templateSourceOf(),
-        Panes: TemplateProbePanes,
-        Header: TemplateProbeHeader,
+        Workspace: TemplateProbeWorkspace,
         phase: "quoting",
         dseq: "42"
       });
@@ -1512,7 +1466,13 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     it.each(["confirm and deploy", "retry"])("blocks a deploy sent from the review with %s once a required variable is cleared", async action => {
-      const { flow } = setup({ initialSdl: FILLED_TEMPLATE_SDL, templateSource: templateSourceOf(), Panes: TemplateProbePanes, phase: "quoting", dseq: "42" });
+      const { flow } = setup({
+        initialSdl: FILLED_TEMPLATE_SDL,
+        templateSource: templateSourceOf(),
+        Workspace: TemplateProbeWorkspace,
+        phase: "quoting",
+        dseq: "42"
+      });
       await userEvent.click(screen.getByRole("button", { name: "select provider" }));
 
       await userEvent.clear(screen.getByRole("textbox", { name: "Admin email" }));
@@ -1524,7 +1484,13 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     it("deploys a resumed deployment whose secret its create already sealed", async () => {
-      const { flow } = setup({ initialSdl: FILLED_TEMPLATE_SDL, templateSource: templateSourceOf(), Panes: TemplateProbePanes, phase: "quoting", dseq: "42" });
+      const { flow } = setup({
+        initialSdl: FILLED_TEMPLATE_SDL,
+        templateSource: templateSourceOf(),
+        Workspace: TemplateProbeWorkspace,
+        phase: "quoting",
+        dseq: "42"
+      });
 
       await userEvent.click(screen.getByRole("button", { name: "select provider" }));
       await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
@@ -1539,9 +1505,9 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     it("asks for a secret the template only references before the deployment exists", () => {
-      const { ConfigureDeploymentHeader } = setup({ initialSdl: FILLED_TEMPLATE_SDL, templateSource: templateSourceOf() });
+      const { ConfigureWorkspace } = setup({ initialSdl: FILLED_TEMPLATE_SDL, templateSource: templateSourceOf() });
 
-      expect(ConfigureDeploymentHeader).toHaveBeenLastCalledWith(expect.objectContaining({ blockedReason: "1 required field is empty" }), expect.anything());
+      expect(ConfigureWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ blockedReason: "1 required field is empty" }), expect.anything());
     });
 
     it("deploys an untouched yes/no without a default as No", async () => {
@@ -1552,10 +1518,10 @@ describe(ConfigureDeploymentForm.name, () => {
         required: true,
         bindings: [{ service: "web", env: "ENABLE_SIGNUP" }]
       };
-      const { flow, ConfigureDeploymentPanes } = setup({
+      const { flow, ConfigureWorkspace } = setup({
         initialSdl: FILLED_TEMPLATE_SDL.replace("      - ADMIN_EMAIL=", "      - ENABLE_SIGNUP=\n      - ADMIN_EMAIL="),
         templateSource: templateSourceOf([...TEMPLATE_ASKED_VALUES, signUps]),
-        Panes: TemplateProbePanes,
+        Workspace: TemplateProbeWorkspace,
         phase: "quoting",
         dseq: "42"
       });
@@ -1563,7 +1529,7 @@ describe(ConfigureDeploymentForm.name, () => {
       await userEvent.click(screen.getByRole("button", { name: "select provider" }));
       await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
-      expect(lastPanesProps(ConfigureDeploymentPanes).sdl).toContain("ENABLE_SIGNUP=false");
+      expect(lastWorkspaceProps(ConfigureWorkspace).sdl).toContain("ENABLE_SIGNUP=false");
       expect((flow.actions.deploy as Mock).mock.calls[0][0]).toContain("ENABLE_SIGNUP=false");
     });
 
@@ -1578,7 +1544,6 @@ describe(ConfigureDeploymentForm.name, () => {
       setup({
         initialSdl: FILLED_TEMPLATE_SDL.replace("      - ADMIN_EMAIL=", "      - ENABLE_SIGNUP=\n      - ADMIN_EMAIL="),
         templateSource: templateSourceOf([...TEMPLATE_ASKED_VALUES, signUps]),
-        twoPanel: true,
         Workspace: ResetProbeWorkspace
       });
 
@@ -1588,251 +1553,203 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     it("leaves an sdl without an unset yes/no as it was", () => {
-      const { ConfigureDeploymentPanes } = setup({ initialSdl: FILLED_TEMPLATE_SDL, templateSource: templateSourceOf() });
+      const { ConfigureWorkspace } = setup({ initialSdl: FILLED_TEMPLATE_SDL, templateSource: templateSourceOf() });
 
-      expect(lastPanesProps(ConfigureDeploymentPanes).sdl).toBe(sealedSdlOf(FILLED_TEMPLATE_SDL));
+      expect(lastWorkspaceProps(ConfigureWorkspace).sdl).toBe(sealedSdlOf(FILLED_TEMPLATE_SDL));
     });
 
     it("shows the filled values in the live sdl", async () => {
-      const { ConfigureDeploymentPanes } = setup({ initialSdl: TEMPLATE_SDL, templateSource: templateSourceOf(), Panes: TemplateProbePanes });
+      const { ConfigureWorkspace } = setup({ initialSdl: TEMPLATE_SDL, templateSource: templateSourceOf(), Workspace: TemplateProbeWorkspace });
 
       await userEvent.type(screen.getByRole("textbox", { name: "Admin email" }), "admin@northwind.dev");
 
-      expect(lastPanesProps(ConfigureDeploymentPanes).sdl).toContain("ADMIN_EMAIL=admin@northwind.dev");
+      expect(lastWorkspaceProps(ConfigureWorkspace).sdl).toContain("ADMIN_EMAIL=admin@northwind.dev");
     });
 
     it.each(["creating", "deploying"] as const)("locks the variables while the deployment is %s", phase => {
-      setup({ initialSdl: TEMPLATE_SDL, templateSource: templateSourceOf(), Panes: TemplateProbePanes, phase });
+      setup({ initialSdl: TEMPLATE_SDL, templateSource: templateSourceOf(), Workspace: TemplateProbeWorkspace, phase });
 
       expect(screen.getByRole("textbox", { name: "Admin email" })).toBeDisabled();
     });
 
     it("keeps the variables editable while bids come in", () => {
-      setup({ initialSdl: TEMPLATE_SDL, templateSource: templateSourceOf(), Panes: TemplateProbePanes, phase: "quoting" });
+      setup({ initialSdl: TEMPLATE_SDL, templateSource: templateSourceOf(), Workspace: TemplateProbeWorkspace, phase: "quoting" });
 
       expect(screen.getByRole("textbox", { name: "Admin email" })).toBeEnabled();
     });
 
     it("blocks nothing once a template asks for nothing", () => {
-      const { ConfigureDeploymentHeader } = setup({ initialSdl: VALID_SDL, templateSource: templateSourceOf([]) });
+      const { ConfigureWorkspace } = setup({ initialSdl: VALID_SDL, templateSource: templateSourceOf([]) });
 
-      expect(ConfigureDeploymentHeader).toHaveBeenLastCalledWith(expect.objectContaining({ blockedReason: undefined }), expect.anything());
+      expect(ConfigureWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ blockedReason: undefined }), expect.anything());
     });
 
     it("adds no variables and blocks nothing without a template", () => {
-      const threePane = setup({ initialSdl: TEMPLATE_SDL });
+      const { ConfigureWorkspace } = setup({ initialSdl: TEMPLATE_SDL });
 
-      expect(threePane.ConfigureDeploymentHeader).toHaveBeenLastCalledWith(expect.objectContaining({ blockedReason: undefined }), expect.anything());
-      expect(threePane.ConfigureDeploymentPanes).toHaveBeenLastCalledWith(expect.objectContaining({ configurationHeader: undefined }), expect.anything());
-      threePane.unmount();
-
-      const twoPanel = setup({ initialSdl: TEMPLATE_SDL, twoPanel: true });
-
-      expect(twoPanel.ConfigureWorkspace).toHaveBeenLastCalledWith(
-        expect.objectContaining({ editorHeader: undefined, blockedReason: undefined }),
-        expect.anything()
-      );
+      expect(ConfigureWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ editorHeader: undefined, blockedReason: undefined }), expect.anything());
     });
   });
 
-  describe("with the two panel layout", () => {
-    it("renders the two panel workspace instead of the three panes", () => {
-      const { ConfigureWorkspace, ConfigureDeploymentPanes } = setup({ initialSdl: VALID_SDL, twoPanel: true });
+  it("hands the workspace the intent, the live sdl, the active placement and both deployment names", () => {
+    const { ConfigureWorkspace } = setup({ initialSdl: VALID_SDL, initialName: "my-app", apiDerivedName: "web", draftId: "draft-1" });
 
-      expect(ConfigureWorkspace).toHaveBeenCalled();
-      expect(ConfigureDeploymentPanes).not.toHaveBeenCalled();
-    });
-
-    it("tracks the page view as the two panel layout", () => {
-      const { analyticsService } = setup({ initialSdl: undefined, twoPanel: true });
-
-      expect(analyticsService.track).toHaveBeenCalledWith("configure_page_viewed", { category: "deployments", layout: "two_panel" });
-    });
-
-    it("hands the workspace the intent, the live sdl, the active placement and both deployment names", () => {
-      const { ConfigureWorkspace } = setup({ initialSdl: VALID_SDL, initialName: "my-app", apiDerivedName: "web", twoPanel: true, draftId: "draft-1" });
-
-      expect(ConfigureWorkspace).toHaveBeenCalledWith(
-        expect.objectContaining({
-          intent: { sdlStrategy: "edit", bidStrategy: "select", dseq: undefined, draftId: "draft-1", vm: false },
-          sdl: sealedSdlOf(VALID_SDL),
-          previewSdl: sealedSdlOf(VALID_SDL),
-          selectedServiceId: expect.any(String),
-          selectedPlacement: expect.objectContaining({ name: "dcloud" }),
-          deploymentName: "web",
-          typedDeploymentName: "my-app"
-        }),
-        expect.anything()
-      );
-    });
-
-    it("keeps the layout it mounted with when the flag flips mid-session", () => {
-      const { ConfigureWorkspace, rerenderWith } = setup({ initialSdl: undefined });
-
-      rerenderWith({ twoPanel: true });
-
-      expect(ConfigureWorkspace).not.toHaveBeenCalled();
-    });
-
-    it("turns off log forwarding whose collector sits before a mounted sibling without leaving a ghost service", async () => {
-      setup({ initialSdl: undefined, twoPanel: true, Workspace: EditorProbeWorkspace });
-
-      await userEvent.click(within(serviceCard("service-1")).getByRole("switch", { name: "Enable log forwarding" }));
-      await userEvent.click(screen.getByRole("button", { name: /Save/ }));
-      await userEvent.click(screen.getByRole("button", { name: "Add service" }));
-      await waitFor(() => expect(screen.getByTestId("sdl").textContent).toContain("service-2"));
-      expect(within(serviceCard("service-2")).getByRole("switch", { name: "Enable log forwarding" })).toBeInTheDocument();
-
-      await userEvent.click(within(serviceCard("service-1")).getByRole("switch", { name: "Enable log forwarding" }));
-
-      await waitFor(() => expect(screen.getByTestId("sdl").textContent).not.toContain("log-collector"));
-      expect(screen.getByTestId("sdl").textContent).toContain("service-2");
-      expect(screen.getByTestId("ghost-free").textContent).toBe("true");
-    });
-
-    it("removes a service while a sibling card is mounted without leaving a ghost service", async () => {
-      setup({ initialSdl: undefined, twoPanel: true, Workspace: EditorProbeWorkspace });
-      await userEvent.click(screen.getByRole("button", { name: "Add service" }));
-      await waitFor(() => expect(screen.getByTestId("sdl").textContent).toContain("service-2"));
-
-      await userEvent.click(screen.getByRole("button", { name: "Remove service-1" }));
-
-      await waitFor(() => expect(screen.getByTestId("sdl").textContent).not.toMatch(/service-1\b/));
-      expect(screen.getByTestId("ghost-free").textContent).toBe("true");
-      expect(serviceCard("service-2")).toBeInTheDocument();
-    });
-
-    it("removes a placement without leaving a ghost placement or service", async () => {
-      setup({ initialSdl: undefined, twoPanel: true, Workspace: EditorProbeWorkspace });
-      await userEvent.click(screen.getByRole("button", { name: "Add placement" }));
-      await waitFor(() => expect(screen.getByTestId("sdl").textContent).toContain("placement-1"));
-
-      await userEvent.click(screen.getByRole("button", { name: "Remove placement-1" }));
-
-      await waitFor(() => {
-        const sdl = screen.getByTestId("sdl").textContent ?? "";
-        expect(sdl).not.toContain("placement-1");
-        expect(sdl).not.toContain("service-2");
-      });
-      expect(screen.getByTestId("ghost-free").textContent).toBe("true");
-    });
-
-    it("discards the pending deployment and its draft when the user leaves", async () => {
-      const { flow, clear, analyticsService } = setup({ initialSdl: undefined, twoPanel: true, phase: "quoting", Workspace: DiscardProbeWorkspace });
-
-      await userEvent.click(screen.getByRole("button", { name: "discard" }));
-
-      expect(flow.actions.discard).toHaveBeenCalled();
-      expect(clear).toHaveBeenCalled();
-      expect(analyticsService.track).toHaveBeenCalledWith("configure_leave_discarded", { category: "deployments", dseq: null });
-    });
-
-    it("stops a pending draft save from writing the discarded draft back", async () => {
-      const { save } = setup({ initialSdl: undefined, twoPanel: true, Workspace: DiscardProbeWorkspace });
-
-      await userEvent.click(screen.getByRole("button", { name: "change image" }));
-      await userEvent.click(screen.getByRole("button", { name: "discard" }));
-      await act(() => new Promise(resolve => setTimeout(resolve, 400)));
-
-      expect(save.mock.calls.map(([sdl]) => sdl).filter(sdl => sdl.includes("nginx:latest"))).toEqual([]);
-    });
-
-    it("restores the sdl the session started from when the configuration is reset", async () => {
-      const { analyticsService } = setup({ initialSdl: TWO_SERVICE_SDL, twoPanel: true, Workspace: ResetProbeWorkspace });
-      await userEvent.click(screen.getByRole("button", { name: "rename first service" }));
-      await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("renamed,api"));
-
-      await userEvent.click(screen.getByRole("button", { name: "reset" }));
-
-      await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("web,api"));
-      expect(screen.getByTestId("sdl").textContent).not.toContain("renamed");
-      expect(analyticsService.track).toHaveBeenCalledWith("configure_reset_confirmed", { category: "deployments" });
-    });
-
-    it("starts over from a default deployment when the session started from none", async () => {
-      setup({ initialSdl: undefined, twoPanel: true, Workspace: ResetProbeWorkspace });
-      await userEvent.click(screen.getByRole("button", { name: "rename first service" }));
-      await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("renamed"));
-
-      await userEvent.click(screen.getByRole("button", { name: "reset" }));
-
-      await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("service-1"));
-    });
-
-    it("starts over from the example image when an example image session is reset", async () => {
-      setup({ initialSdl: undefined, exampleImage: true, twoPanel: true, Workspace: ResetProbeWorkspace });
-      await userEvent.click(screen.getByRole("button", { name: "rename first service" }));
-      await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("renamed"));
-
-      await userEvent.click(screen.getByRole("button", { name: "reset" }));
-
-      await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("service-1"));
-      expect(screen.getByTestId("sdl").textContent).toContain(HELLO_WORLD_IMAGE);
-    });
-
-    it("restores the sdl a restored draft started from rather than the draft's own edits", async () => {
-      setup({ initialSdl: TWO_SERVICE_SDL, persistedSdl: TWO_SERVICE_SDL, persistedStartingSdl: VALID_SDL, twoPanel: true, Workspace: ResetProbeWorkspace });
-      expect(screen.getByTestId("service-titles").textContent).toBe("web,api");
-
-      await userEvent.click(screen.getByRole("button", { name: "reset" }));
-
-      await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("web"));
-    });
-
-    it("starts over from a default deployment when a restored draft recorded no starting sdl", async () => {
-      setup({ initialSdl: TWO_SERVICE_SDL, persistedSdl: TWO_SERVICE_SDL, persistedStartingSdl: undefined, twoPanel: true, Workspace: ResetProbeWorkspace });
-
-      await userEvent.click(screen.getByRole("button", { name: "reset" }));
-
-      await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("service-1"));
-    });
-
-    it("starts over from a default deployment when the starting sdl no longer imports", async () => {
-      setup({ initialSdl: VALID_SDL, persistedSdl: VALID_SDL, persistedStartingSdl: "not: [valid", twoPanel: true, Workspace: ResetProbeWorkspace });
-
-      await userEvent.click(screen.getByRole("button", { name: "reset" }));
-
-      await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("service-1"));
-    });
-
-    it("drops the regions a restored draft picked when it resets to the sdl it started from", async () => {
-      setup({
-        initialSdl: VALID_SDL,
-        persistedSdl: VALID_SDL,
-        persistedStartingSdl: VALID_SDL,
-        persistedPlacementRegions: { dcloud: ["eu-west", "na-us-west"] },
-        twoPanel: true,
-        Workspace: ResetProbeWorkspace
-      });
-      expect(screen.getByTestId("placement-regions").textContent).toBe("eu-west,na-us-west");
-
-      await userEvent.click(screen.getByRole("button", { name: "reset" }));
-
-      await waitFor(() => expect(screen.getByTestId("placement-regions").textContent).toBe(""));
-    });
-  });
-
-  it("threads the live sdl, deployment name, and editability into the import/export control", () => {
-    const { SdlImportExport } = setup({ initialSdl: VALID_SDL, initialName: "my-app" });
-
-    expect(SdlImportExport).toHaveBeenCalledWith(
-      expect.objectContaining({ sdl: sealedSdlOf(VALID_SDL), deploymentName: "my-app", canImport: true }),
+    expect(ConfigureWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        intent: { sdlStrategy: "edit", bidStrategy: "select", dseq: undefined, draftId: "draft-1", vm: false },
+        sdl: sealedSdlOf(VALID_SDL),
+        previewSdl: sealedSdlOf(VALID_SDL),
+        selectedServiceId: expect.any(String),
+        selectedPlacement: expect.objectContaining({ name: "dcloud" }),
+        deploymentName: "web",
+        typedDeploymentName: "my-app"
+      }),
       expect.anything()
     );
   });
 
-  it("disables import while the flow is quoting", () => {
-    const { SdlImportExport } = setup({ initialSdl: VALID_SDL, phase: "quoting" });
+  it("turns off log forwarding whose collector sits before a mounted sibling without leaving a ghost service", async () => {
+    setup({ initialSdl: undefined, Workspace: EditorProbeWorkspace });
 
-    expect(SdlImportExport).toHaveBeenCalledWith(expect.objectContaining({ canImport: false }), expect.anything());
+    await userEvent.click(within(serviceCard("service-1")).getByRole("switch", { name: "Enable log forwarding" }));
+    await userEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Add service" }));
+    await waitFor(() => expect(screen.getByTestId("sdl").textContent).toContain("service-2"));
+    expect(within(serviceCard("service-2")).getByRole("switch", { name: "Enable log forwarding" })).toBeInTheDocument();
+
+    await userEvent.click(within(serviceCard("service-1")).getByRole("switch", { name: "Enable log forwarding" }));
+
+    await waitFor(() => expect(screen.getByTestId("sdl").textContent).not.toContain("log-collector"));
+    expect(screen.getByTestId("sdl").textContent).toContain("service-2");
+    expect(screen.getByTestId("ghost-free").textContent).toBe("true");
+  });
+
+  it("removes a service while a sibling card is mounted without leaving a ghost service", async () => {
+    setup({ initialSdl: undefined, Workspace: EditorProbeWorkspace });
+    await userEvent.click(screen.getByRole("button", { name: "Add service" }));
+    await waitFor(() => expect(screen.getByTestId("sdl").textContent).toContain("service-2"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove service-1" }));
+
+    await waitFor(() => expect(screen.getByTestId("sdl").textContent).not.toMatch(/service-1\b/));
+    expect(screen.getByTestId("ghost-free").textContent).toBe("true");
+    expect(serviceCard("service-2")).toBeInTheDocument();
+  });
+
+  it("removes a placement without leaving a ghost placement or service", async () => {
+    setup({ initialSdl: undefined, Workspace: EditorProbeWorkspace });
+    await userEvent.click(screen.getByRole("button", { name: "Add placement" }));
+    await waitFor(() => expect(screen.getByTestId("sdl").textContent).toContain("placement-1"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove placement-1" }));
+
+    await waitFor(() => {
+      const sdl = screen.getByTestId("sdl").textContent ?? "";
+      expect(sdl).not.toContain("placement-1");
+      expect(sdl).not.toContain("service-2");
+    });
+    expect(screen.getByTestId("ghost-free").textContent).toBe("true");
+  });
+
+  it("discards the pending deployment and its draft when the user leaves", async () => {
+    const { flow, clear, analyticsService } = setup({ initialSdl: undefined, phase: "quoting", Workspace: DiscardProbeWorkspace });
+
+    await userEvent.click(screen.getByRole("button", { name: "discard" }));
+
+    expect(flow.actions.discard).toHaveBeenCalled();
+    expect(clear).toHaveBeenCalled();
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_leave_discarded", { category: "deployments", dseq: null });
+  });
+
+  it("stops a pending draft save from writing the discarded draft back", async () => {
+    const { save } = setup({ initialSdl: undefined, Workspace: DiscardProbeWorkspace });
+
+    await userEvent.click(screen.getByRole("button", { name: "change image" }));
+    await userEvent.click(screen.getByRole("button", { name: "discard" }));
+    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+
+    expect(save.mock.calls.map(([sdl]) => sdl).filter(sdl => sdl.includes("nginx:latest"))).toEqual([]);
+  });
+
+  it("restores the sdl the session started from when the configuration is reset", async () => {
+    const { analyticsService } = setup({ initialSdl: TWO_SERVICE_SDL, Workspace: ResetProbeWorkspace });
+    await userEvent.click(screen.getByRole("button", { name: "rename first service" }));
+    await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("renamed,api"));
+
+    await userEvent.click(screen.getByRole("button", { name: "reset" }));
+
+    await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("web,api"));
+    expect(screen.getByTestId("sdl").textContent).not.toContain("renamed");
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_reset_confirmed", { category: "deployments" });
+  });
+
+  it("starts over from a default deployment when the session started from none", async () => {
+    setup({ initialSdl: undefined, Workspace: ResetProbeWorkspace });
+    await userEvent.click(screen.getByRole("button", { name: "rename first service" }));
+    await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("renamed"));
+
+    await userEvent.click(screen.getByRole("button", { name: "reset" }));
+
+    await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("service-1"));
+  });
+
+  it("starts over from the example image when an example image session is reset", async () => {
+    setup({ initialSdl: undefined, exampleImage: true, Workspace: ResetProbeWorkspace });
+    await userEvent.click(screen.getByRole("button", { name: "rename first service" }));
+    await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("renamed"));
+
+    await userEvent.click(screen.getByRole("button", { name: "reset" }));
+
+    await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("service-1"));
+    expect(screen.getByTestId("sdl").textContent).toContain(HELLO_WORLD_IMAGE);
+  });
+
+  it("restores the sdl a restored draft started from rather than the draft's own edits", async () => {
+    setup({ initialSdl: TWO_SERVICE_SDL, persistedSdl: TWO_SERVICE_SDL, persistedStartingSdl: VALID_SDL, Workspace: ResetProbeWorkspace });
+    expect(screen.getByTestId("service-titles").textContent).toBe("web,api");
+
+    await userEvent.click(screen.getByRole("button", { name: "reset" }));
+
+    await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("web"));
+  });
+
+  it("starts over from a default deployment when a restored draft recorded no starting sdl", async () => {
+    setup({ initialSdl: TWO_SERVICE_SDL, persistedSdl: TWO_SERVICE_SDL, persistedStartingSdl: undefined, Workspace: ResetProbeWorkspace });
+
+    await userEvent.click(screen.getByRole("button", { name: "reset" }));
+
+    await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("service-1"));
+  });
+
+  it("starts over from a default deployment when the starting sdl no longer imports", async () => {
+    setup({ initialSdl: VALID_SDL, persistedSdl: VALID_SDL, persistedStartingSdl: "not: [valid", Workspace: ResetProbeWorkspace });
+
+    await userEvent.click(screen.getByRole("button", { name: "reset" }));
+
+    await waitFor(() => expect(screen.getByTestId("service-titles").textContent).toBe("service-1"));
+  });
+
+  it("drops the regions a restored draft picked when it resets to the sdl it started from", async () => {
+    setup({
+      initialSdl: VALID_SDL,
+      persistedSdl: VALID_SDL,
+      persistedStartingSdl: VALID_SDL,
+      persistedPlacementRegions: { dcloud: ["eu-west", "na-us-west"] },
+      Workspace: ResetProbeWorkspace
+    });
+    expect(screen.getByTestId("placement-regions").textContent).toBe("eu-west,na-us-west");
+
+    await userEvent.click(screen.getByRole("button", { name: "reset" }));
+
+    await waitFor(() => expect(screen.getByTestId("placement-regions").textContent).toBe(""));
   });
 
   it("replaces the whole configuration when an sdl is imported", async () => {
-    const { SdlImportExport } = setup({ initialSdl: undefined, Panes: ImportProbePanes });
+    const { ConfigureWorkspace } = setup({ initialSdl: undefined, Workspace: ImportProbeWorkspace });
     const state = importDeploymentState(TWO_SERVICE_SDL);
 
     await act(async () => {
-      (SdlImportExport as ReturnType<typeof vi.fn>).mock.calls[0][0].onImport(state);
+      lastWorkspaceProps(ConfigureWorkspace).onImport(state);
     });
 
     await waitFor(() => {
@@ -1870,28 +1787,28 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("warns about what deploying from the form changes in an SDL imported later", async () => {
-    const { SdlImportExport } = setup({ initialSdl: undefined });
+    const { ConfigureWorkspace } = setup({ initialSdl: undefined });
 
     await act(async () => {
-      (SdlImportExport as ReturnType<typeof vi.fn>).mock.calls[0][0].onImport(importDeploymentState(TWO_PLACEMENT_SDL));
+      lastWorkspaceProps(ConfigureWorkspace).onImport(importDeploymentState(TWO_PLACEMENT_SDL));
     });
 
     expect(screen.getByRole("region", { name: "Parts of the imported SDL won't deploy as written" })).toBeInTheDocument();
   });
 
   it("persists the imported sdl to the draft under the existing deployment name", async () => {
-    const { SdlImportExport, save } = setup({ initialSdl: undefined, initialName: "my-app", Panes: ImportProbePanes });
+    const { ConfigureWorkspace, save } = setup({ initialSdl: undefined, initialName: "my-app", Workspace: ImportProbeWorkspace });
     const state = importDeploymentState(TWO_SERVICE_SDL);
 
     await act(async () => {
-      (SdlImportExport as ReturnType<typeof vi.fn>).mock.calls[0][0].onImport(state);
+      lastWorkspaceProps(ConfigureWorkspace).onImport(state);
     });
 
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.stringContaining("node:18"), "my-app", undefined, undefined, {}));
   });
 
   it("persists only the name this session typed, never one the api derived for it", async () => {
-    const { save } = setup({ initialSdl: undefined, apiDerivedName: "web+postgres", Panes: SdlProbePanes });
+    const { save } = setup({ initialSdl: undefined, apiDerivedName: "web+postgres", Workspace: SdlProbeWorkspace });
 
     await userEvent.click(screen.getByRole("button", { name: "change image" }));
 
@@ -1899,28 +1816,19 @@ describe(ConfigureDeploymentForm.name, () => {
   });
 
   it("shows the name the api derived while asking for quotes under none, so the api can derive it again", () => {
-    const { ConfigureDeploymentPanes, ConfigureDeploymentHeader } = setup({ initialSdl: undefined, apiDerivedName: "web+postgres" });
+    const { ConfigureWorkspace } = setup({ initialSdl: undefined, apiDerivedName: "web+postgres" });
 
-    expect(ConfigureDeploymentPanes).toHaveBeenCalledWith(expect.objectContaining({ deploymentName: "web+postgres" }), expect.anything());
-    expect(ConfigureDeploymentHeader).toHaveBeenCalledWith(expect.objectContaining({ deploymentName: "" }), expect.anything());
+    expect(ConfigureWorkspace).toHaveBeenCalledWith(expect.objectContaining({ deploymentName: "web+postgres", typedDeploymentName: "" }), expect.anything());
   });
 
-  it("threads a failed background close and its retry into the panes", () => {
-    const pendingClose = { dseq: "777", failed: true };
-    const { ConfigureDeploymentPanes, flow } = setup({ initialSdl: undefined, pendingClose });
-
-    expect(ConfigureDeploymentPanes).toHaveBeenCalledWith(expect.objectContaining({ pendingClose, onRetryClose: flow.actions.retryClose }), expect.anything());
-  });
-
-  function lastPanesProps(Panes: ReturnType<typeof vi.fn>) {
-    return Panes.mock.calls[Panes.mock.calls.length - 1][0] as ProbePanesProps;
+  function lastWorkspaceProps(Workspace: ReturnType<typeof vi.fn>) {
+    return Workspace.mock.calls[Workspace.mock.calls.length - 1][0] as WorkspaceProbeProps;
   }
 
   function setup(input: {
     initialSdl: string | undefined;
     initialName?: string;
     apiDerivedName?: string;
-    Panes?: typeof SdlProbePanes;
     draftId?: string;
     persistedRuntimeLimitHours?: number;
     persistedPlacementRegions?: Record<string, string[]>;
@@ -1935,7 +1843,6 @@ describe(ConfigureDeploymentForm.name, () => {
     phase?: DeploymentFlow["phase"];
     pendingClose?: DeploymentFlow["pendingClose"];
     recommendedBidIds?: string[];
-    twoPanel?: boolean;
     Workspace?: (props: WorkspaceProbeProps) => ReactNode;
     persistedInheritSecretsFrom?: string;
     persistedSdl?: string;
@@ -1947,15 +1854,9 @@ describe(ConfigureDeploymentForm.name, () => {
     minimumDepositUsd?: number;
     reviewFundingState?: FundingImpactState;
     templateSource?: TemplateSource;
-    Header?: (props: HeaderProbeProps) => ReactNode;
     dseq?: string;
   }) {
-    const ConfigureDeploymentPanes = vi.fn(
-      input.Panes ?? (({ configurationActions }: ProbePanesProps) => <div data-testid="panes-mock">{configurationActions}</div>)
-    );
-    const ConfigureDeploymentHeader = vi.fn(input.Header ?? (() => <div data-testid="header-mock" />));
     const ConfigureWorkspace = vi.fn(input.Workspace ?? (() => <div data-testid="workspace-mock" />));
-    const SdlImportExport = vi.fn(() => null);
     const enqueueSnackbar = vi.fn();
     const closeSnackbar = vi.fn();
     const Snackbar = vi.fn(() => null);
@@ -2037,10 +1938,7 @@ describe(ConfigureDeploymentForm.name, () => {
       ProjectBudgetRefusal: vi.fn(() => <></>),
       Layout: vi.fn(({ children }) => <div data-testid="layout-mock">{children}</div>) as never,
       NextSeo: vi.fn(() => null) as never,
-      ConfigureDeploymentBackButton: vi.fn(() => <div data-testid="back-button-mock" />),
-      ConfigureDeploymentHeader,
       ConfigureDeployTargetChip: vi.fn(() => <div data-testid="deploy-target-chip-mock" />),
-      ConfigureDeploymentPanes: ConfigureDeploymentPanes as never,
       ConfigureWorkspace: ConfigureWorkspace as never,
       useConfigureDraft: useConfigureDraft as never,
       useDeploymentName,
@@ -2056,18 +1954,16 @@ describe(ConfigureDeploymentForm.name, () => {
       Snackbar: Snackbar as never,
       ReviewAndDeployModal: ReviewAndDeployModal as never,
       DeployProgressOverlay,
-      SdlImportExport: SdlImportExport as never,
       SdlImportChangesBanner,
       usePlacementsWithBids: () => new Set<string>(),
       usePublishConfigureForm,
-      useFlag: () => false,
       useAddCredits: () => openAddCredits,
       useWallet: walletWith(input.isTrialing ?? false),
       useWalletBalance: walletBalanceWith(input.deployBalanceUsd),
       useDeploymentFundingConfigQuery: fundingConfigQueryWith(input.minimumDepositUsd)
     };
 
-    const formWithFlags = (flags: { twoPanel: boolean; minimumDepositUsd?: number; isTrialing: boolean; deployBalanceUsd?: number }) => (
+    const formWith = (funding: { minimumDepositUsd?: number; isTrialing: boolean; deployBalanceUsd?: number }) => (
       <ConfigureDeploymentForm
         initialSdl={input.initialSdl}
         initialName={input.initialName}
@@ -2083,31 +1979,26 @@ describe(ConfigureDeploymentForm.name, () => {
         templateSource={input.templateSource}
         dependencies={{
           ...dependencies,
-          useFlag: flag => flag === "ui_configure_two_panel" && flags.twoPanel,
-          useDeploymentFundingConfigQuery: fundingConfigQueryWith(flags.minimumDepositUsd),
-          useWallet: walletWith(flags.isTrialing),
-          useWalletBalance: walletBalanceWith(flags.deployBalanceUsd)
+          useDeploymentFundingConfigQuery: fundingConfigQueryWith(funding.minimumDepositUsd),
+          useWallet: walletWith(funding.isTrialing),
+          useWalletBalance: walletBalanceWith(funding.deployBalanceUsd)
         }}
       />
     );
-    const initialFlags = {
-      twoPanel: input.twoPanel ?? false,
+    const initialFunding = {
       minimumDepositUsd: input.minimumDepositUsd,
       isTrialing: input.isTrialing ?? false,
       deployBalanceUsd: input.deployBalanceUsd
     };
-    const { rerender, unmount } = render(formWithFlags(initialFlags));
+    const { rerender, unmount } = render(formWith(initialFunding));
 
     return {
       unmount,
-      rerenderWith: (flags: Partial<typeof initialFlags>) => rerender(formWithFlags({ ...initialFlags, ...flags })),
-      ConfigureDeploymentPanes,
+      rerenderWith: (funding: Partial<typeof initialFunding>) => rerender(formWith({ ...initialFunding, ...funding })),
       ConfigureWorkspace,
-      ConfigureDeploymentHeader,
       ConfigureDeployTargetChip: vi.fn(() => <div data-testid="deploy-target-chip-mock" />),
       ReviewAndDeployModal,
       DeployProgressOverlay,
-      SdlImportExport,
       flow,
       enqueueSnackbar,
       closeSnackbar,
@@ -2136,8 +2027,14 @@ interface WorkspaceProbeProps {
   selectedServiceId: string;
   selectedPlacement: PlacementType;
   onSelectService: (serviceId: string) => void;
+  onSelectProvider: (placementId: string, bidId: string) => void;
+  onDeploy: () => void;
+  onImport: (state: ReturnType<typeof importDeploymentState>) => void;
   onReset: () => void;
   onDiscard: () => void;
+  editorHeader?: ReactNode;
+  blockedReason?: string;
+  onBlockedAttempt?: () => void;
 }
 
 function serviceCard(title: string) {
@@ -2224,26 +2121,16 @@ function ResetProbeWorkspace({ sdl, selectedPlacement, onReset }: WorkspaceProbe
   );
 }
 
-interface ProbePanesProps {
-  sdl: string;
-  selectedPlacementRegions?: readonly string[];
-  selectedServiceId: string;
-  onSelectService: (serviceId: string) => void;
-  selectedPlacementId: string;
-  onSelectProvider: (placementId: string, bidId: string) => void;
-  configurationActions?: ReactNode;
-}
-
 /**
- * Panes stand-in that selects a provider for the focused placement, mirroring the marketplace click that
+ * Workspace stand-in that selects a provider for the focused placement, mirroring the marketplace click that
  * auto-opens the review modal once every placement is chosen. Exposes the focused placement id so the
  * deselect-on-back behavior can be asserted against the exact placement the modal was opened for.
  */
-function ProviderSelectProbePanes({ selectedPlacementId, onSelectProvider }: ProbePanesProps) {
+function ProviderSelectProbeWorkspace({ selectedPlacement, onSelectProvider }: WorkspaceProbeProps) {
   return (
     <div>
-      <div data-testid="focused-placement">{selectedPlacementId}</div>
-      <button type="button" onClick={() => onSelectProvider(selectedPlacementId, "bid-1")}>
+      <div data-testid="focused-placement">{selectedPlacement.id}</div>
+      <button type="button" onClick={() => onSelectProvider(selectedPlacement.id, "bid-1")}>
         select provider
       </button>
     </div>
@@ -2279,13 +2166,13 @@ function FieldRegisteringSection({ serviceIndex }: { serviceIndex: number }) {
   return null;
 }
 
-function ImageErrorProbePanes() {
+function ImageErrorProbeWorkspace() {
   const { fieldState } = useController<SdlBuilderFormValuesType>({ name: "services.0.image" });
   return <div data-testid="image-error">{fieldState.error?.message}</div>;
 }
 
-/** Panes stand-in that types a secret into the first service before offering the provider pick. */
-function SecretRetypingProbePanes() {
+/** Workspace stand-in that types a secret into the first service before offering the provider pick. */
+function SecretRetypingProbeWorkspace() {
   const { setValue } = useFormContext<SdlBuilderFormValuesType>();
   return (
     <div>
@@ -2299,20 +2186,20 @@ function SecretRetypingProbePanes() {
   );
 }
 
-function SecretTypingProbePanes(props: ProbePanesProps) {
+function SecretTypingProbeWorkspace(props: WorkspaceProbeProps) {
   const { setValue } = useFormContext<SdlBuilderFormValuesType>();
   return (
     <div>
       <button type="button" onClick={() => setValue("services.0.env", [{ id: "api-key", key: "API_KEY", value: "hunter2", isSecret: true }])}>
         type a secret
       </button>
-      <ProviderSelectProbePanes {...props} />
+      <ProviderSelectProbeWorkspace {...props} />
     </div>
   );
 }
 
-/** Panes stand-in that mutates the shared form to drive the SDL preview subscription. */
-function SdlProbePanes({ sdl }: ProbePanesProps) {
+/** Workspace stand-in that mutates the shared form to drive the SDL preview subscription. */
+function SdlProbeWorkspace({ sdl }: WorkspaceProbeProps) {
   const { setValue } = useFormContext<SdlBuilderFormValuesType>();
   return (
     <div>
@@ -2324,8 +2211,8 @@ function SdlProbePanes({ sdl }: ProbePanesProps) {
   );
 }
 
-/** Panes stand-in that flips the first variable to a secret the way its toggle does, then renames it. */
-function SecretProbePanes() {
+/** Workspace stand-in that flips the first variable to a secret the way its toggle does, then renames it. */
+function SecretProbeWorkspace() {
   const { setValue } = useFormContext<SdlBuilderFormValuesType>();
   return (
     <div>
@@ -2339,11 +2226,11 @@ function SecretProbePanes() {
   );
 }
 
-function RegionsProbePanes({ selectedPlacementRegions }: ProbePanesProps) {
+function RegionsProbeWorkspace({ selectedPlacement }: WorkspaceProbeProps) {
   const { setValue } = useFormContext<SdlBuilderFormValuesType>();
   return (
     <div>
-      <div data-testid="regions">{selectedPlacementRegions?.join(",")}</div>
+      <div data-testid="regions">{selectedPlacement.regions?.join(",")}</div>
       <button type="button" onClick={() => setValue("placements.0.regions", ["eu-west", "na-us-west"])}>
         pick two regions
       </button>
@@ -2354,8 +2241,8 @@ function RegionsProbePanes({ selectedPlacementRegions }: ProbePanesProps) {
   );
 }
 
-/** Panes stand-in that reports the first service's VM-relevant state and the deployment-wide SSH flag. */
-function VmStateProbePanes({ sdl }: ProbePanesProps) {
+/** Workspace stand-in that reports the first service's VM-relevant state and the deployment-wide SSH flag. */
+function VmStateProbeWorkspace({ sdl }: WorkspaceProbeProps) {
   const { getValues } = useFormContext<SdlBuilderFormValuesType>();
   const service = getValues("services")[0];
   return (
@@ -2372,21 +2259,20 @@ function VmStateProbePanes({ sdl }: ProbePanesProps) {
   );
 }
 
-/** Panes stand-in that reports the imported services so hydration can be asserted. */
-function ServiceListProbePanes() {
+/** Workspace stand-in that reports the imported services so hydration can be asserted. */
+function ServiceListProbeWorkspace() {
   const services = useWatch<SdlBuilderFormValuesType>({ name: "services" });
   const titles = Array.isArray(services) ? (services as SdlBuilderFormValuesType["services"]).map(service => service.title) : [];
   return <div data-testid="service-titles">{titles.join(",")}</div>;
 }
 
 /**
- * Panes stand-in that adds then removes a service/placement via the real manager, mirroring the UI flow —
- * including selecting the newly added item and mounting the real ConfigurationPane, so its cards register
- * fields on the selected service. That registration is what made a removed service linger in the SDL, so it
+ * Workspace stand-in that adds then removes a service/placement via the real manager, mirroring the UI flow —
+ * including selecting the newly added item and mounting cards that register fields on the selected service. That registration is what made a removed service linger in the SDL, so it
  * must be present for the removal tests to guard the regression. `ghost-free` reports that every service in
  * the form still carries an id and placementId (a resurrected partial entry would be missing them).
  */
-function AddRemoveProbePanes({ sdl, selectedServiceId, onSelectService }: ProbePanesProps) {
+function AddRemoveProbeWorkspace({ sdl, selectedServiceId, onSelectService }: WorkspaceProbeProps) {
   const manager = usePlacementManagerContext();
   const { getValues } = useFormContext<SdlBuilderFormValuesType>();
   const services = (useWatch<SdlBuilderFormValuesType>({ name: "services" }) as SdlBuilderFormValuesType["services"]) ?? [];
@@ -2410,60 +2296,15 @@ function AddRemoveProbePanes({ sdl, selectedServiceId, onSelectService }: ProbeP
       <button type="button" onClick={() => manager.removePlacement(getValues("placements")[1].id)}>
         remove placement
       </button>
-      <ConfigurationPane
-        selectedServiceId={selectedServiceId}
-        dependencies={{
-          ImageSection: FieldRegisteringSection as never,
-          HardwareSection: FieldRegisteringSection as never,
-          AdditionalSection: FieldRegisteringSection as never
-        }}
-      />
+      <SelectedServiceFields selectedServiceId={selectedServiceId} />
     </div>
   );
 }
 
-/**
- * Panes stand-in that mounts the real deployment pane and the real logs card, so a collector toggled from the
- * logs card and a service added from the deployment pane go through the same services array as in the app.
- */
-function LogForwardingProbePanes({ sdl, selectedServiceId, onSelectService }: ProbePanesProps) {
+function SelectedServiceFields({ selectedServiceId }: { selectedServiceId: string }) {
   const services = (useWatch<SdlBuilderFormValuesType>({ name: "services" }) as SdlBuilderFormValuesType["services"]) ?? [];
-  return (
-    <TooltipProvider>
-      <div data-testid="sdl">{sdl}</div>
-      <div data-testid="ghost-free">{String(services.every(service => !!service?.id && !!service?.placementId))}</div>
-      <DeploymentPane
-        selectedServiceId={selectedServiceId}
-        onSelectService={onSelectService}
-        phase="configuring"
-        selections={{}}
-        selectedPlacementId=""
-        sdl={sdl}
-        dseq={null}
-        deploymentName=""
-        onDeploymentNameChange={vi.fn()}
-        dependencies={{
-          ...DEPLOYMENT_PANE_DEPENDENCIES,
-          PlacementCard: PlacementCardWithoutRegion,
-          usePlacementsWithBids: () => new Set<string>(),
-          ReclamationSection: () => null,
-          DeploymentNameField: () => null
-        }}
-      />
-      <ConfigurationPane
-        selectedServiceId={selectedServiceId}
-        dependencies={{
-          ImageSection: FieldRegisteringSection as never,
-          HardwareSection: FieldRegisteringSection as never,
-          AdditionalSection: LogsOnlySection as never
-        }}
-      />
-    </TooltipProvider>
-  );
-}
-
-function PlacementCardWithoutRegion(props: ComponentProps<typeof PlacementCard>) {
-  return <PlacementCard {...props} dependencies={{ ...PLACEMENT_CARD_DEPENDENCIES, RegionSelect: () => null }} />;
+  const serviceIndex = services.findIndex(service => service?.id === selectedServiceId);
+  return serviceIndex === -1 ? null : <FieldRegisteringSection serviceIndex={serviceIndex} />;
 }
 
 function LogsOnlySection({ serviceIndex }: { serviceIndex: number }) {
@@ -2479,8 +2320,8 @@ function LogsOnlySection({ serviceIndex }: { serviceIndex: number }) {
   );
 }
 
-/** Panes stand-in that reports the imported services, live sdl, and selection so an import can be asserted end to end. */
-function ImportProbePanes({ sdl, selectedServiceId, configurationActions }: ProbePanesProps) {
+/** Workspace stand-in that reports the imported services, live sdl, and selection so an import can be asserted end to end. */
+function ImportProbeWorkspace({ sdl, selectedServiceId }: WorkspaceProbeProps) {
   const services = useWatch<SdlBuilderFormValuesType>({ name: "services" });
   const titles = Array.isArray(services) ? (services as SdlBuilderFormValuesType["services"]).map(service => service.title) : [];
   return (
@@ -2488,13 +2329,12 @@ function ImportProbePanes({ sdl, selectedServiceId, configurationActions }: Prob
       <div data-testid="service-titles">{titles.join(",")}</div>
       <div data-testid="sdl">{sdl}</div>
       <div data-testid="selected">{selectedServiceId}</div>
-      {configurationActions}
     </div>
   );
 }
 
-/** Panes stand-in that reports what the inherited-secrets context hands the configuration cards. */
-function InheritedSecretsProbePanes() {
+/** Workspace stand-in that reports what the inherited-secrets context hands the configuration cards. */
+function InheritedSecretsProbeWorkspace() {
   const inherited = useInheritedSecrets();
   return (
     <div>
@@ -2504,8 +2344,8 @@ function InheritedSecretsProbePanes() {
   );
 }
 
-/** Panes stand-in that swaps out the services to drive the reselection subscription. */
-function SelectionProbePanes({ selectedServiceId }: ProbePanesProps) {
+/** Workspace stand-in that swaps out the services to drive the reselection subscription. */
+function SelectionProbeWorkspace({ selectedServiceId }: WorkspaceProbeProps) {
   const { setValue, getValues } = useFormContext<SdlBuilderFormValuesType>();
   const services = useWatch<SdlBuilderFormValuesType>({ name: "services" });
   const firstServiceId = Array.isArray(services) ? (services as SdlBuilderFormValuesType["services"])[0]?.id : undefined;
@@ -2528,31 +2368,26 @@ function templateSourceOf(askedValues: TemplateAskedValue[] = TEMPLATE_ASKED_VAL
 interface HeaderProbeProps {
   blockedReason?: string;
   onBlockedAttempt?: () => void;
-  onDeploy?: () => void;
 }
 
-interface TemplateWorkspaceProbeProps extends WorkspaceProbeProps {
-  editorHeader?: ReactNode;
-  blockedReason?: string;
-  onBlockedAttempt?: () => void;
-}
-
-function TemplateProbeWorkspace({ editorHeader, blockedReason, onBlockedAttempt }: TemplateWorkspaceProbeProps) {
+function TemplateProbeWorkspace(props: WorkspaceProbeProps) {
   return (
     <div>
-      {editorHeader}
-      <BlockedRequestProbe blockedReason={blockedReason} onBlockedAttempt={onBlockedAttempt} />
+      {props.editorHeader}
+      <BlockedRequestProbe blockedReason={props.blockedReason} onBlockedAttempt={props.onBlockedAttempt} />
+      <button type="button" onClick={props.onDeploy}>
+        open review
+      </button>
+      <ProviderSelectProbeWorkspace {...props} />
     </div>
   );
 }
 
-function TemplateProbeHeader({ blockedReason, onBlockedAttempt, onDeploy }: HeaderProbeProps) {
+function EditingTemplateProbeWorkspace(props: WorkspaceProbeProps) {
   return (
     <div>
-      <BlockedRequestProbe blockedReason={blockedReason} onBlockedAttempt={onBlockedAttempt} />
-      <button type="button" onClick={onDeploy}>
-        open review
-      </button>
+      <TemplateProbeWorkspace {...props} />
+      <SdlProbeWorkspace {...props} />
     </div>
   );
 }
@@ -2564,15 +2399,6 @@ function BlockedRequestProbe({ blockedReason, onBlockedAttempt }: HeaderProbePro
       <button type="button" onClick={() => blockedReason && onBlockedAttempt?.()}>
         request bids
       </button>
-    </div>
-  );
-}
-
-function TemplateProbePanes(props: ProbePanesProps & { configurationHeader?: ReactNode }) {
-  return (
-    <div>
-      {props.configurationHeader}
-      <ProviderSelectProbePanes {...props} />
     </div>
   );
 }

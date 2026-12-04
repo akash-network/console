@@ -83,14 +83,6 @@ describe(CreateAlertCard.name, () => {
     expect(chromeProps().isConfirmDisabled).toBe(true);
   });
 
-  it("offers nothing on an account without deployment closed alerts", async () => {
-    const { chromeProps, listNotificationChannels } = setup({ channels: [PRIMARY], isAvailable: false });
-
-    await waitFor(() => expect(listNotificationChannels).toHaveBeenCalled());
-    expect(chromeProps().isConfirmDisabled).toBe(true);
-    expect(screen.getByText("Deployment closed alerts aren't available on your account yet.")).toBeInTheDocument();
-  });
-
   it.each([
     { alert: "deployment_balance", dseq: "42", thresholdUsd: 5 },
     { alert: "wallet_balance", dseq: null, thresholdUsd: 10 },
@@ -112,7 +104,6 @@ describe(CreateAlertCard.name, () => {
   function setup(input: {
     channels: (typeof PRIMARY)[];
     existing?: { notificationChannelId: string; enabled: boolean; id: string; status: string };
-    isAvailable?: boolean;
     action?: CreateAlertAction;
   }) {
     const useDeploymentName = vi.fn((_dseq: string | null | undefined, _knownName?: string | null): string | null => "blog");
@@ -138,7 +129,6 @@ describe(CreateAlertCard.name, () => {
             useDeploymentName,
             useServices: () => Object.assign(mock<Container>(), { api }),
             useQueryClient: () => queryClient,
-            useFlag: () => input.isAvailable ?? true,
             ActionCardChrome: ActionCardChrome as unknown as typeof DEPENDENCIES.ActionCardChrome,
             GenericActionCard
           }}

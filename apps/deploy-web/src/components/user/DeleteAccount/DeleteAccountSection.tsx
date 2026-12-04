@@ -7,10 +7,9 @@ import { Trash2 } from "lucide-react";
 import { SettingsCard, SettingsRow } from "@src/components/layout/SettingsCard/SettingsCard";
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
 import { useServices } from "@src/context/ServicesProvider";
-import { useFlag } from "@src/hooks/useFlag";
 import { DeleteAccountDialog } from "./DeleteAccountDialog";
 
-export const DEPENDENCIES = { useFlag, DeleteAccountDialog };
+export const DEPENDENCIES = { DeleteAccountDialog };
 
 type Props = {
   email: string | null | undefined;
@@ -19,10 +18,9 @@ type Props = {
 
 export const DeleteAccountSection: FC<Props> = ({ email, dependencies: d = DEPENDENCIES }) => {
   const { analyticsService } = useServices();
-  const isAccountDeletionEnabled = d.useFlag("account_deletion");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
-  if (!isAccountDeletionEnabled || !email) return null;
+  if (!email) return null;
 
   const openDialog = () => {
     analyticsService.track("account_deletion_modal_opened", { category: "user", label: "Open delete account dialog" });
