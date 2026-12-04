@@ -11,7 +11,7 @@ import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
 
-export type IneligibleReason = "program_disabled" | "enrollment_disabled" | "already_affiliate" | "revoked" | "abuse_locked" | "below_min_spend";
+export type IneligibleReason = "enrollment_disabled" | "already_affiliate" | "revoked" | "abuse_locked" | "below_min_spend";
 
 export type AffiliateEnrollmentEligibility = { eligible: boolean; reason?: IneligibleReason };
 
@@ -63,7 +63,6 @@ export class AffiliateEnrollmentService {
   }
 
   async #findIneligibleReason(userId: string): Promise<IneligibleReason | undefined> {
-    if (!this.featureFlagsService.isEnabledForSubject(FeatureFlags.AFFILIATE_PROGRAM, userId)) return "program_disabled";
     if (!this.featureFlagsService.isEnabledForSubject(FeatureFlags.AFFILIATE_OPEN_ENROLLMENT, userId)) return "enrollment_disabled";
 
     const affiliate = await this.affiliateRepository.findByUserId(userId);

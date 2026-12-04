@@ -8,8 +8,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { AssistantStreamEvent } from "@src/feedback/http-schemas/assistant-conversation.schema";
 import { REDACTED } from "@src/feedback/lib/redact-secrets/redact-secrets";
 import { FEEDBACK_CONFIG } from "@src/feedback/providers/config.provider";
@@ -68,14 +66,6 @@ describe("Assistant conversations", () => {
       const response = await request("/v1/assistant/conversations", undefined, { copyVersion: COPY_VERSION });
 
       expect(response.status).toBe(401);
-    });
-
-    it("returns 404 while the feature flag is off", async () => {
-      const { token } = await setup({ flagOn: false, consent: { reviewOptIn: true } });
-
-      const response = await request("/v1/assistant/conversations", token, { copyVersion: COPY_VERSION });
-
-      expect(response.status).toBe(404);
     });
 
     it("refuses a user who never agreed to the assistant", async () => {
@@ -595,15 +585,6 @@ describe("Assistant conversations", () => {
   });
 
   describe("PUT /v1/assistant/conversations/{id}/turns/{turnId}/rating", () => {
-    it("returns 404 while the feature flag is off", async () => {
-      const { token, user } = await setup({ flagOn: false });
-      const trace = await seedAssistantTurnTrace({ userId: user.id });
-
-      const response = await rate(trace.conversationId, trace.id, token, "up");
-
-      expect(response.status).toBe(404);
-    });
-
     it("rates the user's own answer and clears the rating again", async () => {
       const { token, user } = await setup();
       const trace = await seedAssistantTurnTrace({ userId: user.id });
@@ -642,14 +623,6 @@ describe("Assistant conversations", () => {
   });
 
   describe("POST /v1/assistant/conversations/{id}/problem-reports", () => {
-    it("returns 404 while the feature flag is off", async () => {
-      const { token } = await setup({ flagOn: false });
-
-      const response = await request(`/v1/assistant/conversations/${faker.string.uuid()}/problem-reports`, token, { copyVersion: COPY_VERSION });
-
-      expect(response.status).toBe(404);
-    });
-
     it("saves an unstored conversation's signed history without secrets, and queues its classification and Slack notice", async () => {
       const { token, user } = await setup();
       const conversationId = faker.string.uuid();
@@ -865,7 +838,7 @@ describe("Assistant conversations", () => {
     return (await countsToday()).unresolvedCount;
   }
 
-  async function setup(input: { flagOn?: boolean; consent?: { reviewOptIn: boolean }; available?: boolean; flag?: string } = {}) {
+  async function setup(input: { consent?: { reviewOptIn: boolean }; available?: boolean; flag?: string } = {}) {
     const user = await userRepository.create({ userId: faker.string.uuid(), username: `user-${faker.string.alphanumeric(12)}`, email: faker.internet.email() });
     const token = faker.string.alphanumeric(40);
     if (input.consent) await seedAssistantConsent({ userId: user.id, copyVersion: COPY_VERSION, reviewOptIn: input.consent.reviewOptIn });
@@ -876,9 +849,6 @@ describe("Assistant conversations", () => {
 
     vi.spyOn(userAuthTokenService, "getValidUserId").mockImplementation(async header =>
       header.replace(/^Bearer +/i, "") === token ? user.userId! : (await otherTokens?.(header)) ?? null
-    );
-    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(
-      flag => flag === FeatureFlags.USER_FEEDBACK_LOOP && input.flagOn !== false
     );
     vi.spyOn(container.resolve(AkashMlClient), "isAvailable").mockReturnValue(input.available !== false);
     nock(config.AKASHML_API_URL)

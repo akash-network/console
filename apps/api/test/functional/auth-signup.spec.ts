@@ -4,8 +4,6 @@ import { container } from "tsyringe";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { AuthConfigService } from "@src/auth/services/auth-config/auth-config.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { app } from "@src/rest-app";
 import { BlockedEmailDomainRepository } from "@src/workload-abuse/repositories/blocked-email-domain/blocked-email-domain.repository";
 import { RefusedSignupService } from "@src/workload-abuse/services/refused-signup/refused-signup.service";
@@ -45,7 +43,6 @@ describe("Signup", () => {
     it("returns 422 for a blocked email domain without creating the user, and remembers the browser it refused", async () => {
       const blockedDomain = `${faker.string.alphanumeric(16).toLowerCase()}.com`;
       await container.resolve(BlockedEmailDomainRepository).create({ domain: blockedDomain, status: "blocked", source: "manual" });
-      vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flag === FeatureFlags.BLOCKED_EMAIL_DOMAIN_ENFORCEMENT);
       const { password, captchaToken, auth0CreateUserScope } = setup({ auth0CreateUserResponse: { status: 201, body: { user_id: "auth0|created" } } });
       const browser = { ip: faker.internet.ipv4(), userAgent: `Mozilla/5.0 Chrome/${faker.number.int({ min: 100, max: 999 })}.0` };
       const otherBrowser = { ip: faker.internet.ipv4(), userAgent: browser.userAgent };

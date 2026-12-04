@@ -1,14 +1,11 @@
 import { createHash, randomBytes } from "crypto";
 import { addMinutes, differenceInSeconds } from "date-fns";
-import assert from "http-assert";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { UserWalletRepository } from "@src/billing/repositories";
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY, TxService } from "@src/core";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import { FeedbackErasureService } from "@src/feedback/services/feedback-erasure/feedback-erasure.service";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
@@ -70,7 +67,6 @@ export class AccountDeletionService {
     private readonly jobQueueService: JobQueueService,
     private readonly txService: TxService,
     private readonly analyticsService: AnalyticsService,
-    private readonly featureFlagsService: FeatureFlagsService,
     private readonly deploymentConfig: DeploymentConfigService,
     private readonly accountTeamsService: AccountTeamsService,
     private readonly deletedAccountAbuseLockService: DeletedAccountAbuseLockService,
@@ -79,10 +75,6 @@ export class AccountDeletionService {
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: AccountDeletionService.name });
-  }
-
-  assertEnabledFor(userId?: string): void {
-    assert(this.featureFlagsService.isEnabled(FeatureFlags.ACCOUNT_DELETION, { userId }), 404);
   }
 
   async initiate(user: UserOutput, input: { forfeitAcknowledged: boolean; ip?: string; userAgent?: string }): Promise<void> {
@@ -126,7 +118,6 @@ export class AccountDeletionService {
 
   async confirm(input: { token: string; ip?: string }): Promise<void> {
     const record = await this.tokenRepository.findByTokenHash(hashToken(input.token));
-    this.assertEnabledFor(record?.userId);
 
     const user = record && (await this.userRepository.findById(record.userId));
 
