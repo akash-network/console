@@ -9,7 +9,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { AppConfigService } from "../../services/app-config/app-config.service";
 import type { SigningStargateWithUnorderedSupportClient } from "../signing-stargate-client-factory/signing-stargate-client.factory";
-import { minSignAndBroadcastDeadlineMs, SigningClientService } from "./signing-client.service";
+import { minSignAndBroadcastDeadlineMs, type SignedTxRecorder, SigningClientService } from "./signing-client.service";
 import { TxNotIncludedError, TxOutcomeUnknownError } from "./tx-outcome.error";
 
 const DEFAULT_TTL_MS = 180_000;
@@ -27,6 +27,74 @@ describe(SigningClientService.name, () => {
     expect(client.signUnordered).toHaveBeenCalledTimes(1);
     expect(client.broadcastTxSync).toHaveBeenCalledTimes(1);
     expect(client.getTx).toHaveBeenCalledWith("broadcast-hash");
+  });
+
+  it("has each transaction recorded under the hash the chain knows it by before sending it", async () => {
+    const steps: string[] = [];
+    const recordSignedTx = vi.fn(async (txHash: string) => {
+      steps.push(`recorded ${txHash}`);
+    });
+    const { service, client } = setup({ recordSignedTx });
+    client.broadcastTxSync.mockImplementation(async bytes => {
+      steps.push(`sent ${toHex(sha256(bytes)).toUpperCase()}`);
+      return "broadcast-hash";
+    });
+
+    await service.signAndBroadcast(createMessages(1));
+
+    const [txBytes] = client.broadcastTxSync.mock.calls[0];
+    const txHash = toHex(sha256(txBytes)).toUpperCase();
+    expect(steps).toEqual([`recorded ${txHash}`, `sent ${txHash}`]);
+  });
+
+  it("sends a transaction that could not be recorded, and reports which one", async () => {
+    try {
+      const failure = new Error("connection refused");
+      const { service, client } = setup({ recordSignedTx: vi.fn().mockRejectedValue(failure) });
+      client.broadcastTxSync.mockResolvedValue("broadcast-hash");
+      const logError = vi.spyOn(LoggerService.prototype, "error");
+
+      await expect(service.signAndBroadcast(createMessages(1))).resolves.toMatchObject({ hash: "broadcast-hash", code: 0 });
+
+      const [txBytes] = client.broadcastTxSync.mock.calls[0];
+      expect(logError).toHaveBeenCalledWith({ event: "SIGN_AND_BROADCAST_NOT_RECORDED", txHash: toHex(sha256(txBytes)).toUpperCase(), error: failure });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("reports no missing record when it was given nothing to record with", async () => {
+    try {
+      const { service } = setup();
+      const logError = vi.spyOn(LoggerService.prototype, "error");
+
+      await service.signAndBroadcast(createMessages(1));
+
+      expect(logError).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("has every re-signed transaction recorded, since each one can land under its own hash", async () => {
+    vi.useFakeTimers();
+    try {
+      const recordSignedTx = vi.fn().mockResolvedValue(undefined);
+      const { service, client } = setup({ ttlMs: 10_000, deadlineMs: 150_000, recordSignedTx });
+      client.getTx.mockImplementation(async hash => (client.signUnordered.mock.calls.length > 1 ? mock<IndexedTx>({ hash, code: 0, height: 100 }) : null));
+
+      const promise = service.signAndBroadcast(createMessages(1));
+      promise.catch(() => {});
+      await vi.advanceTimersByTimeAsync(60_000);
+      await promise;
+
+      const sentHashes = [...new Set(client.broadcastTxSync.mock.calls.map(([txBytes]) => toHex(sha256(txBytes)).toUpperCase()))];
+      expect(sentHashes).toHaveLength(2);
+      expect(recordSignedTx.mock.calls.map(([txHash]) => txHash)).toEqual(sentHashes);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 
   it("forwards the fee granter to the signing client", async () => {
@@ -776,10 +844,17 @@ describe(SigningClientService.name, () => {
     return mock<IndexedTx>({ hash: "out-of-gas", code: 11, gasUsed: input.gasUsed, gasWanted: input.gasWanted, height: 100 });
   }
 
-  function setup(input?: { ttlMs?: number; deadlineMs?: number; singleAttempt?: boolean; gasRecoveryMultiplier?: number; rpcRequestTimeoutMs?: number }) {
+  function setup(input?: {
+    ttlMs?: number;
+    deadlineMs?: number;
+    singleAttempt?: boolean;
+    gasRecoveryMultiplier?: number;
+    rpcRequestTimeoutMs?: number;
+    recordSignedTx?: SignedTxRecorder;
+  }) {
     const ttlMs = input?.ttlMs ?? DEFAULT_TTL_MS;
     const rpcRequestTimeoutMs = input?.rpcRequestTimeoutMs ?? DEFAULT_RPC_REQUEST_TIMEOUT_MS;
-    const deadlineMs = input?.singleAttempt ? minSignAndBroadcastDeadlineMs(ttlMs, rpcRequestTimeoutMs) : (input?.deadlineMs ?? 600_000);
+    const deadlineMs = input?.singleAttempt ? minSignAndBroadcastDeadlineMs(ttlMs, rpcRequestTimeoutMs) : input?.deadlineMs ?? 600_000;
     const config = mock<AppConfigService>({
       get: vi.fn().mockImplementation(key => {
         const values = {
@@ -799,7 +874,7 @@ describe(SigningClientService.name, () => {
       getBlock: vi.fn(async () => blockAt(new Date()))
     });
 
-    const service = new SigningClientService(client, config);
+    const service = new SigningClientService(client, config, undefined, input?.recordSignedTx);
 
     return { service, client, config };
   }

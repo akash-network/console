@@ -15,7 +15,7 @@ import {
 } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { rawSecp256k1PubkeyToRawAddress } from "@cosmjs/amino";
 import { Secp256k1, Secp256k1Signature, sha256 } from "@cosmjs/crypto";
-import { fromBase64, fromHex, toBase64, toBech32 } from "@cosmjs/encoding";
+import { fromBase64, fromHex, toBase64, toBech32, toHex } from "@cosmjs/encoding";
 import type { Registry } from "@cosmjs/proto-signing";
 import { makeSignBytes, makeSignDoc } from "@cosmjs/proto-signing";
 import { PubKey } from "cosmjs-types/cosmos/crypto/secp256k1/keys";
@@ -26,7 +26,7 @@ import { afterAll, afterEach, describe, expect, it, onTestFinished } from "vites
 
 import { TxController } from "@src/controllers/tx/tx.controller";
 import { app } from "@src/index";
-import { fundingOutflowLimits, fundingOutflows } from "@src/model-schemas";
+import { fundingOutflowLimits, fundingOutflows, signedTransactions } from "@src/model-schemas";
 import { FundingControlsDatabase } from "@src/providers/funding-controls-database.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
 import { FundingFreezeRepository } from "@src/repositories/funding-freeze/funding-freeze.repository";
@@ -290,6 +290,73 @@ describe(TxController.name, () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "BadRequestError", message: `Query failed with (6): ${log}`, code: "bad_request", type: "client_error" });
     expect(getBroadcastedTxs()).toHaveLength(0);
+  });
+
+  it("records a derived tx it signed under the hash the chain knows it by, so it is not reported as unrecorded", async () => {
+    const { getBroadcastedTxs } = mockRpcNode();
+    const derivedWalletAddress = await container.resolve(TxManagerService).getDerivedWalletAddress(DERIVATION_INDEX);
+    await app.request("/v1/tx/derived", {
+      method: "POST",
+      body: JSON.stringify({ data: { derivationIndex: DERIVATION_INDEX, messages: await buildDerivedMessages() } }),
+      headers: authorizedHeaders()
+    });
+    const signedTxHash = toHex(sha256(fromBase64(getBroadcastedTxs()[0]))).toUpperCase();
+    const foreignTxHash = "AB".repeat(32);
+
+    const res = await app.request("/v1/tx/unrecorded", {
+      method: "POST",
+      body: JSON.stringify({ data: { hashes: [signedTxHash.toLowerCase(), foreignTxHash] } }),
+      headers: authorizedHeaders()
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { hashes: [foreignTxHash] } });
+    const recorded = await container.resolve(FundingControlsDatabase).orm.select().from(signedTransactions);
+    expect(recorded).toContainEqual({ txHash: signedTxHash, signerAddress: derivedWalletAddress, signedAt: expect.any(Date) });
+  });
+
+  it("records a funding tx it signed with the funding wallet that signed it", async () => {
+    const { getBroadcastedTxs } = mockRpcNode({ chainId: CHAIN_ID, accountNumber: ACCOUNT_NUMBER });
+    const [seedPhraseFundingWalletAddress] = await container.resolve(TxManagerService).getFundingWalletAddresses();
+
+    await app.request("/v1/tx/funding", {
+      method: "POST",
+      body: JSON.stringify({ data: { messages: await buildFundingMessages(), granteeDerivationIndex: DERIVATION_INDEX } }),
+      headers: authorizedHeaders()
+    });
+
+    const signedTxHash = toHex(sha256(fromBase64(getBroadcastedTxs()[0]))).toUpperCase();
+    const recorded = await container.resolve(FundingControlsDatabase).orm.select().from(signedTransactions);
+    expect(recorded).toContainEqual({ txHash: signedTxHash, signerAddress: seedPhraseFundingWalletAddress, signedAt: expect.any(Date) });
+  });
+
+  it.each([
+    ["no hash at all", []],
+    ["a hash that is not 64 hex characters", ["abc123"]],
+    ["more hashes than one request may carry", Array.from({ length: 501 }, () => "CD".repeat(32))]
+  ])("refuses a question about unrecorded transactions that carries %s", async (_, hashes) => {
+    const res = await app.request("/v1/tx/unrecorded", { method: "POST", body: JSON.stringify({ data: { hashes } }), headers: authorizedHeaders() });
+
+    expect(res.status).toBe(400);
+  });
+
+  it("answers the largest question one request may carry", async () => {
+    const hashes = Array.from({ length: 500 }, (_, index) => index.toString(16).toUpperCase().padStart(64, "0"));
+
+    const res = await app.request("/v1/tx/unrecorded", { method: "POST", body: JSON.stringify({ data: { hashes } }), headers: authorizedHeaders() });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { hashes } });
+  });
+
+  it("rejects a question about unrecorded transactions that carries no API key", async () => {
+    const res = await app.request("/v1/tx/unrecorded", {
+      method: "POST",
+      body: JSON.stringify({ data: { hashes: ["AB".repeat(32)] } }),
+      headers: new Headers({ "Content-Type": "application/json" })
+    });
+
+    expect(res.status).toBe(401);
   });
 
   it("rejects a tx request that carries no API key", async () => {

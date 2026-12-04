@@ -71,6 +71,8 @@ export const envSchema = z
     /** Naming this database turns the funding freeze on; it must serve this signer alone, since every signer reading it obeys the same freeze. */
     FUNDING_CONTROLS_POSTGRES_URL: z.preprocess(unsetWhenBlank, z.string().optional()),
     FUNDING_CONTROLS_POSTGRES_MAX_CONNECTIONS: z.preprocess(unsetWhenBlank, z.number({ coerce: true }).int().positive().default(5)),
+    /** How long the signer remembers a transaction it signed, which whoever compares the chain against that record must stay well inside. */
+    SIGNED_TRANSACTION_RETENTION_DAYS: z.preprocess(unsetWhenBlank, z.number({ coerce: true }).int().positive().default(30)),
     RPC_NODE_ENDPOINT: z.string(),
     GRANT_ALLOWED_DENOMS: z
       .string()

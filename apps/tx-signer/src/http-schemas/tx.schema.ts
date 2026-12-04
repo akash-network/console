@@ -50,6 +50,28 @@ export const SignAndBroadcastResponseOutputSchema = z.object({
     .passthrough()
 });
 
+export const MAX_TX_HASHES_PER_REQUEST = 500;
+
+/** Stored and compared in the uppercase hex a node indexes a transaction under. */
+const TxHashSchema = z
+  .string()
+  .regex(/^[0-9a-fA-F]{64}$/, { message: "A transaction hash is 64 hex characters" })
+  .transform(hash => hash.toUpperCase());
+
+export const FindUnrecordedTransactionsRequestInputSchema = z.object({
+  data: z.object({
+    hashes: z.array(TxHashSchema).min(1).max(MAX_TX_HASHES_PER_REQUEST)
+  })
+});
+
+export const FindUnrecordedTransactionsResponseOutputSchema = z.object({
+  data: z.object({
+    hashes: z.array(z.string())
+  })
+});
+
+export type FindUnrecordedTransactionsRequestInput = z.infer<typeof FindUnrecordedTransactionsRequestInputSchema>;
+export type FindUnrecordedTransactionsResponseOutput = z.infer<typeof FindUnrecordedTransactionsResponseOutputSchema>;
 export type SignAndBroadcastFundingRequestInput = z.infer<typeof SignAndBroadcastFundingRequestInputSchema>;
 export type SignAndBroadcastDerivedRequestInput = z.infer<typeof SignAndBroadcastDerivedRequestInputSchema>;
 export type SignAndBroadcastResponseOutput = z.infer<typeof SignAndBroadcastResponseOutputSchema>;

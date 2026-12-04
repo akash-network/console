@@ -15,6 +15,7 @@ import { LoggerService } from "@src/providers/logging.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
 import { AppConfigService } from "@src/services/app-config/app-config.service";
 import { DerivationSeedService } from "@src/services/derivation-seed/derivation-seed.service";
+import { SignedTransactionService } from "@src/services/signed-transaction/signed-transaction.service";
 
 export type SigningClientServiceFactory = (wallet: SigningWallet, loggerContext?: string) => SigningClientService;
 const SIGNING_CLIENT_FACTORY: InjectionToken<SigningClientServiceFactory> = Symbol("SIGNING_CLIENT_FACTORY");
@@ -32,7 +33,9 @@ container.register(SIGNING_CLIENT_FACTORY, {
           averageGasPrice: config.get("AVERAGE_GAS_PRICE")
         }
       });
-      return new SigningClientService(client, config, loggerContext);
+      const signedTransactionService = c.resolve(SignedTransactionService);
+
+      return new SigningClientService(client, config, loggerContext, async txHash => signedTransactionService.record(txHash, await wallet.getFirstAddress()));
     };
   }
 });

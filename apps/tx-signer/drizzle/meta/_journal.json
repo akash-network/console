@@ -15,6 +15,13 @@
       "when": 1795885142193,
       "tag": "0001_funding_outflows",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796403991150,
+      "tag": "0002_signed_transactions",
+      "breakpoints": true
     }
   ]
 }
