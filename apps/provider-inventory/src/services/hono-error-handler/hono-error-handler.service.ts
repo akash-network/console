@@ -1,5 +1,6 @@
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isHttpError } from "http-errors";
 import { singleton } from "tsyringe";
 import { ZodError } from "zod";
@@ -39,7 +40,7 @@ export class HonoErrorHandlerService {
           type: this.getErrorType(error),
           data: error.data
         },
-        { status: error.status }
+        { status: error.status as ContentfulStatusCode }
       );
     }
 
@@ -51,18 +52,6 @@ export class HonoErrorHandlerService {
           code: "validation_error",
           type: "validation_error",
           data: error.errors
-        },
-        { status: 400 }
-      );
-    }
-
-    if (error instanceof URIError) {
-      return c.json(
-        {
-          error: "BadRequestError",
-          message: "Malformed URI encoding",
-          code: "validation_error",
-          type: "validation_error"
         },
         { status: 400 }
       );
