@@ -8,6 +8,7 @@ import { inject, singleton } from "tsyringe";
 
 import { Memoize, memoizeAsync } from "@src/caching/helpers";
 import { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";
+import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type { BmeDashboardDataResponse, BmePeriodData } from "@src/dashboard/http-schemas/bme-dashboard-data/bme-dashboard-data.schema";
 import { BmeStatusHistoryResponse } from "@src/dashboard/http-schemas/bme-status-history/bme-status-history.schema";
 import { GraphDataResponse } from "@src/dashboard/http-schemas/graph-data/graph-data.schema";
@@ -36,6 +37,10 @@ import type {
   SinkUnbondingDailyAmountRow,
   SinkUnbondingMilestoneRow
 } from "@src/dashboard/repositories/stats/stats.repository";
+import {
+  type TrialCreditSpendDayOutput,
+  TrialCreditSpendDayRepository
+} from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { ProviderCapacityStats, StatsItem } from "@src/types/provider";
 import { forEachInChunks } from "@src/utils/array/array";
 import { createLoggingExecutor } from "@src/utils/logging";
@@ -197,7 +202,9 @@ export class StatsService {
     private readonly statsRepository: StatsRepository,
     private readonly cosmosHttpService: CosmosHttpService,
     private readonly denomExchangeService: DenomExchangeService,
-    @inject(SINK_MIGRATION_MILESTONES) private readonly sinkMigrationMilestones: readonly SinkMigrationMilestone[]
+    @inject(SINK_MIGRATION_MILESTONES) private readonly sinkMigrationMilestones: readonly SinkMigrationMilestone[],
+    private readonly trialCreditSpendDayRepository: TrialCreditSpendDayRepository,
+    private readonly coreConfig: CoreConfigService
   ) {}
 
   async getDashboardData() {
@@ -270,9 +277,31 @@ export class StatsService {
         return this.getGpuUtilization();
       case "collateralRatio":
         return this.getCollateralRatio();
+      case "dailyUUsdSpentNetOfTrialCredits":
+        return this.getDailyUsdSpentNetOfTrialCredits();
       default:
         return this.getBlockGraphData(dataName);
     }
+  }
+
+  /** A day with no stored trial-credit figure is left out, so the series never shows a day's spend undeducted. */
+  private async getDailyUsdSpentNetOfTrialCredits(): Promise<GraphDataResponse> {
+    const [totalSpend, trialCreditSpendDays] = await Promise.all([
+      this.fetchDailyBlockSnapshots(["totalUUsdSpent"], block => numberOrZero(block.totalUUsdSpent)),
+      this.findTrialCreditSpendDays()
+    ]);
+    const trialCreditSpendByDate = new Map(trialCreditSpendDays.map(day => [day.date, day.uusdSpent]));
+    const netSpend = toRelativeValues(totalSpend).flatMap(({ date, value }) => {
+      const trialCreditSpend = trialCreditSpendByDate.get(date.toISOString().slice(0, 10));
+      return trialCreditSpend === undefined ? [] : [{ date, value: Math.max(0, value - trialCreditSpend) }];
+    });
+
+    return this.buildGraphDataResponse(netSpend);
+  }
+
+  @Memoize({ ttlInSeconds: minutesToSeconds(5) })
+  private async findTrialCreditSpendDays(): Promise<Pick<TrialCreditSpendDayOutput, "date" | "uusdSpent">[]> {
+    return this.trialCreditSpendDayRepository.findAllOf(this.coreConfig.get("NETWORK"));
   }
 
   private async getSinkGraphData(dataName: SinkGraphDataName): Promise<GraphDataResponse> {
@@ -338,7 +367,7 @@ export class StatsService {
   }
 
   private async getBlockGraphData(
-    dataName: Exclude<AuthorizedGraphDataName, "gpuUtilization" | "collateralRatio" | SinkGraphDataName>
+    dataName: Exclude<AuthorizedGraphDataName, "gpuUtilization" | "collateralRatio" | "dailyUUsdSpentNetOfTrialCredits" | SinkGraphDataName>
   ): Promise<GraphDataResponse> {
     const config = blockMetrics[dataName];
     if (!config) {

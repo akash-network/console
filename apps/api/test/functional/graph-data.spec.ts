@@ -3,6 +3,8 @@ import { subDays } from "date-fns";
 import { container } from "tsyringe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
+import { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { AuthorizedGraphDataNames } from "@src/dashboard/services/stats/stats.types";
 import { app, initDb } from "@src/rest-app";
 
@@ -207,6 +209,12 @@ describe("Graph Data", () => {
     ]);
 
     await Promise.all([createSinkTransfer({ height: 100 }), createSinkTransfer({ height: 200 }), createSinkTransfer({ height: 300 })]);
+
+    const network = container.resolve(CoreConfigService).get("NETWORK");
+    const trialCreditSpendDayRepository = container.resolve(TrialCreditSpendDayRepository);
+    await Promise.all(
+      [threeDaysAgo, twoDaysAgo, yesterday].map(day => trialCreditSpendDayRepository.upsert({ network, date: formatUTCDate(day), uusdSpent: 1 }))
+    );
   });
 
   afterAll(async () => {
