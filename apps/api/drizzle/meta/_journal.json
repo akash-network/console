@@ -1170,6 +1170,13 @@
       "when": 1796259590446,
       "tag": "0166_user_wallet_seed_version",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1796404375994,
+      "tag": "0167_signed_transaction_audit_cursors",
+      "breakpoints": true
     }
   ]
 }

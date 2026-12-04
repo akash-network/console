@@ -264,6 +264,36 @@ describe(ExternalSignerHttpSdkService.name, () => {
     });
   });
 
+  describe("findUnrecordedTransactions", () => {
+    it("answers the hashes the signer has no record of signing, authenticating with the api key", async () => {
+      const { service } = setup();
+      nock(BASE_URL, { reqheaders: { "x-api-key": API_KEY } })
+        .post("/v1/tx/unrecorded", { data: { hashes: ["HASH-1", "HASH-2"] } })
+        .reply(200, { data: { hashes: ["HASH-2"] } });
+
+      await expect(service.findUnrecordedTransactions(["HASH-1", "HASH-2"])).resolves.toEqual(["HASH-2"]);
+    });
+
+    it.each([
+      ["has no database of its own", 501],
+      ["was released before it kept a record", 404]
+    ])("answers nothing rather than an empty list when the signer %s", async (_case, status) => {
+      const { service, logger } = setup();
+      nock(BASE_URL).post("/v1/tx/unrecorded").reply(status, { message: "no record" });
+
+      await expect(service.findUnrecordedTransactions(["HASH-1"])).resolves.toBeUndefined();
+
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it("fails when the signer cannot answer, so an outage is never read as every transaction being its own", async () => {
+      const { service } = setup();
+      nock(BASE_URL).post("/v1/tx/unrecorded").reply(503, { message: "database unavailable" });
+
+      await expect(service.findUnrecordedTransactions(["HASH-1"])).rejects.toThrow("The signer did not answer /v1/tx/unrecorded: database unavailable");
+    });
+  });
+
   describe("issueProviderToken", () => {
     it("returns the token the signer issues for the wallet, access and lifetime asked for", async () => {
       const { service } = setup();

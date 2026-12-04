@@ -54,6 +54,9 @@ export type ProviderTokenRequest = DerivedWalletRef & {
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 
+/** 501 from a signer with no database of its own, 404 from one released before it kept a record. */
+const NO_SIGNING_RECORD_STATUSES = new Set([404, 501]);
+
 /** 502 and 503 are excluded on purpose: the signer maps an unreachable chain node onto those, and reading them as undecided would hold funding claims over every RPC blip. */
 const UNDECIDED_UPSTREAM_STATUS = 504;
 
@@ -113,6 +116,18 @@ export class ExternalSignerHttpSdkService {
     });
 
     return response.data.data.address;
+  }
+
+  /** Resolves to nothing when the signer keeps no record of what it signs, which must not be read as every transaction being its own. */
+  async findUnrecordedTransactions(hashes: readonly string[]): Promise<string[] | undefined> {
+    const response = await this.callWalletRoute<{ data: { hashes: string[] } }>({
+      method: "post",
+      url: "/v1/tx/unrecorded",
+      data: { data: { hashes } },
+      validateStatus: status => status === HTTP_OK || NO_SIGNING_RECORD_STATUSES.has(status)
+    });
+
+    return response.status === HTTP_OK ? response.data.data.hashes : undefined;
   }
 
   /** A token the signer refuses as malformed is the caller's to correct, so its reasons come back instead of being thrown. */

@@ -18,6 +18,7 @@ import { FundingWalletRotationService } from "@src/billing/services/funding-wall
 import { FundingWalletSweepService } from "@src/billing/services/funding-wallet-sweep/funding-wallet-sweep.service";
 import { GpuWinBackCatchUpService } from "@src/billing/services/gpu-win-back-catch-up/gpu-win-back-catch-up.service";
 import { ReturnedEscrowService } from "@src/billing/services/returned-escrow/returned-escrow.service";
+import { SignedTransactionAuditService } from "@src/billing/services/signed-transaction-audit/signed-transaction-audit.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { TopUpDeploymentsController } from "@src/deployment/controllers/deployment/top-up-deployments.controller";
 import { GpuBotController } from "@src/deployment/controllers/gpu-bot/gpu-bot.controller";
@@ -313,6 +314,15 @@ program
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
       return container.resolve(BalanceSnapshotService).take(utcDayOf(new Date()));
+    });
+  });
+
+program
+  .command("audit-signed-transactions")
+  .description("Compare what managed wallets did on chain since the last run with what the signer recorded signing, and report what it did not sign")
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container.resolve(SignedTransactionAuditService).audit();
     });
   });
 
