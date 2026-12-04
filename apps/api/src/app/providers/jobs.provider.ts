@@ -7,6 +7,7 @@ import { InviteAffiliateHandler } from "@src/affiliate/services/affiliate-invita
 import { ApiKeyExpiryReminderHandler } from "@src/auth/services/api-key-expiry-reminder/api-key-expiry-reminder.handler";
 import { ActivateTrialHandler } from "@src/billing/services/activate-trial/activate-trial.handler";
 import { CardPaymentInvoiceHandler } from "@src/billing/services/card-payment-invoice/card-payment-invoice.handler";
+import { SyncStripeCustomerEmailHandler } from "@src/billing/services/customer-email-sync/sync-stripe-customer-email.handler";
 import { GpuWinBackCheckHandler } from "@src/billing/services/gpu-win-back/gpu-win-back-check.handler";
 import { ReconcileDeploymentAllowanceHandler } from "@src/billing/services/reconcile-deployment-allowance/reconcile-deployment-allowance.handler";
 import { ReconcileDeploymentDepositHandler } from "@src/billing/services/reconcile-deployment-deposit/reconcile-deployment-deposit.handler";
@@ -202,7 +203,8 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(SweepFeedbackHandler),
     container.resolve(SyncAffiliateCommissionHandler),
     container.resolve(ReverseDeletedPaymentCommissionHandler),
-    container.resolve(InviteAffiliateHandler)
+    container.resolve(InviteAffiliateHandler),
+    container.resolve(SyncStripeCustomerEmailHandler)
   ]);
 }
 

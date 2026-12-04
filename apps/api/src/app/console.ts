@@ -10,6 +10,7 @@ import { z } from "zod";
 import { Auth0AccountLinkerService } from "@src/auth/services/auth0-account-linker/auth0-account-linker.service";
 import { MasterWalletMintController } from "@src/billing/controllers/master-wallet-mint/master-wallet-mint.controller";
 import { WalletController } from "@src/billing/controllers/wallet/wallet.controller";
+import { CustomerEmailBackfillService } from "@src/billing/services/customer-email-backfill/customer-email-backfill.service";
 import { GpuWinBackCatchUpService } from "@src/billing/services/gpu-win-back-catch-up/gpu-win-back-catch-up.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { TopUpDeploymentsController } from "@src/deployment/controllers/deployment/top-up-deployments.controller";
@@ -135,6 +136,16 @@ program
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
       return container.resolve(GpuWinBackCatchUpService).run({ dryRun: options.dryRun, now: new Date() });
+    });
+  });
+
+program
+  .command("fill-missing-stripe-customer-emails")
+  .description("Give every Stripe customer that has no email the address of its user, or of its team's longest-standing owner")
+  .option("-d, --dry-run", "Count the customers that would get an email without writing to Stripe", false)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container.resolve(CustomerEmailBackfillService).run({ dryRun: options.dryRun });
     });
   });
 

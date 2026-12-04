@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
+import type { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import type { TxService } from "@src/core/services";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { OrganizationRole } from "@src/organization/model-schemas/organization-member/organization-member.schema";
@@ -241,6 +242,30 @@ describe(OrganizationMemberService.name, () => {
 
       await expect(service.update(owners[0].id, { role: "admin" }, SESSION)).rejects.toMatchObject({ status: 409, errorCode: LAST_OWNER_ERROR_CODE });
       expect(repositories.update.updateById).not.toHaveBeenCalled();
+    });
+
+    it.each<[OrganizationRole, OrganizationRole]>([
+      ["admin", "owner"],
+      ["owner", "admin"]
+    ])("queues a sync of the team's Stripe customer email when someone goes from %s to %s", async (from, to) => {
+      const member = createOrganizationMember({ role: from });
+      const { service, context, customerEmailSyncService } = setup({ member, callerIsOwner: true, otherOwners: [member] });
+
+      await service.update(member.id, { role: to }, SESSION);
+
+      expect(customerEmailSyncService.scheduleForTeam).toHaveBeenCalledWith(context.organizationId);
+    });
+
+    it.each<[OrganizationRole, OrganizationRole]>([
+      ["admin", "billing"],
+      ["owner", "owner"]
+    ])("leaves the team's Stripe customer email alone when someone goes from %s to %s", async (from, to) => {
+      const member = createOrganizationMember({ role: from });
+      const { service, customerEmailSyncService } = setup({ member, callerIsOwner: true, otherOwners: [member] });
+
+      await service.update(member.id, { role: to }, SESSION);
+
+      expect(customerEmailSyncService.scheduleForTeam).not.toHaveBeenCalled();
     });
 
     it.each<[OrganizationRole, OrganizationRole]>([
@@ -535,6 +560,24 @@ describe(OrganizationMemberService.name, () => {
       expect(repositories.delete.deleteById).toHaveBeenCalledWith(coOwner.id);
     });
 
+    it("queues a sync of the team's Stripe customer email when an owner is removed", async () => {
+      const coOwner = createOrganizationMember({ role: "owner" });
+      const { service, context, customerEmailSyncService } = setup({ member: coOwner, callerIsOwner: true, otherOwners: [coOwner] });
+
+      await service.removeMember(coOwner.id);
+
+      expect(customerEmailSyncService.scheduleForTeam).toHaveBeenCalledWith(context.organizationId);
+    });
+
+    it("leaves the team's Stripe customer email alone when someone below owner is removed", async () => {
+      const member = createOrganizationMember({ role: "admin" });
+      const { service, customerEmailSyncService } = setup({ member, callerIsOwner: true });
+
+      await service.removeMember(member.id);
+
+      expect(customerEmailSyncService.scheduleForTeam).not.toHaveBeenCalled();
+    });
+
     it.each(["admin", "owner"] as const)("refuses to let a caller with role %s remove their own membership, which only leaving ends", async role => {
       const coOwner = createOrganizationMember({ role: "owner" });
       const { service, caller, repositories, departedMemberAlertsService } = setup({ callerIsOwner: role === "owner", otherOwners: [coOwner] });
@@ -655,15 +698,25 @@ describe(OrganizationMemberService.name, () => {
       expect(repositories.read.findWithUserById).toHaveBeenCalledWith(member.id);
     });
 
-    it("runs the checks and both writes in one transaction", async () => {
+    it("runs the checks, both writes and the customer email sync in one transaction", async () => {
       const member = createOrganizationMember();
-      const { service, txService, repositories } = setup({ member, callerIsOwner: true });
+      const { service, txService, repositories, customerEmailSyncService } = setup({ member, callerIsOwner: true });
       txService.transaction.mockImplementation(async () => undefined);
 
       await service.transferOwnership(member.id, SESSION);
 
       expect(txService.transaction).toHaveBeenCalledTimes(1);
       expect(repositories.update.updateById).not.toHaveBeenCalled();
+      expect(customerEmailSyncService.scheduleForTeam).not.toHaveBeenCalled();
+    });
+
+    it("queues a sync of the team's Stripe customer email", async () => {
+      const member = createOrganizationMember({ role: "member" });
+      const { service, context, customerEmailSyncService } = setup({ member, callerIsOwner: true });
+
+      await service.transferOwnership(member.id, SESSION);
+
+      expect(customerEmailSyncService.scheduleForTeam).toHaveBeenCalledWith(context.organizationId);
     });
 
     it("refuses a caller who is not an owner", async () => {
@@ -795,6 +848,7 @@ describe(OrganizationMemberService.name, () => {
     executionContextService.get.calledWith("ORGANIZATION_CONTEXT").mockReturnValue(context ?? undefined);
     const txService = mock<TxService>({ transaction: vi.fn(cb => cb()) });
     const departedMemberAlertsService = mock<DepartedMemberAlertsService>();
+    const customerEmailSyncService = mock<CustomerEmailSyncService>();
     const projectMemberReads = mock<ProjectMemberRepository>({ findLiveGrantsOf: vi.fn().mockResolvedValue(input.grants ?? []) });
     const projectMemberRepository = mock<ProjectMemberRepository>();
     projectMemberRepository.unscoped.mockReturnValue(projectMemberReads);
@@ -813,7 +867,8 @@ describe(OrganizationMemberService.name, () => {
       authService,
       executionContextService,
       txService,
-      departedMemberAlertsService
+      departedMemberAlertsService,
+      customerEmailSyncService
     );
 
     return {
@@ -832,6 +887,7 @@ describe(OrganizationMemberService.name, () => {
       organizationActivityService,
       txService,
       departedMemberAlertsService,
+      customerEmailSyncService,
       context: context ?? createOrganizationContext()
     };
   }

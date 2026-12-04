@@ -7,6 +7,7 @@ import type { ReferralService } from "@src/affiliate/services/referral/referral.
 import { ACCOUNT_UNAVAILABLE_ERROR_CODE, ACCOUNT_UNAVAILABLE_MESSAGE } from "@src/auth/lib/account-unavailable/account-unavailable";
 import type { EmailVerificationCodeService } from "@src/auth/services/email-verification-code/email-verification-code.service";
 import type { VerifiedEmailService } from "@src/auth/services/verified-email/verified-email.service";
+import type { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import type { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
 import type { WalletInitializerService } from "@src/billing/services/wallet-initializer/wallet-initializer.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
@@ -35,7 +36,7 @@ describe(UserService.name, () => {
       const user = createUser(signInEmail);
       const input = createRegisterInput();
       const { service, userRepository, verifiedEmailService } = setup({ signInEmail });
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
 
       await service.registerUser(input);
 
@@ -89,7 +90,7 @@ describe(UserService.name, () => {
         const { service, userRepository, notificationService, blockedEmailDomainService, refusedSignupService } = setup();
         blockedEmailDomainService.isBlockedEmail.mockResolvedValue(true);
         userRepository.findByUserId.mockResolvedValue(user);
-        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
         notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
         const result = await service.registerUser(createRegisterInput());
@@ -102,7 +103,7 @@ describe(UserService.name, () => {
     it("registers without looking the user up when the email domain is not blocked", async () => {
       const user = createUser({ emailVerified: true });
       const { service, userRepository, notificationService } = setup();
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       await service.registerUser(createRegisterInput());
@@ -113,7 +114,7 @@ describe(UserService.name, () => {
     it("hands a verified account the GPU requests the team filed for its email", async () => {
       const user = createUser({ emailVerified: true, email: "test@example.com" });
       const { service, userRepository, hardwareRequestClaimService } = setup({ signInEmail: { email: user.email!, emailVerified: true } });
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
 
       await service.registerUser(createRegisterInput());
 
@@ -123,7 +124,7 @@ describe(UserService.name, () => {
     it("leaves the GPU requests filed for an unverified email unclaimed", async () => {
       const user = createUser({ emailVerified: false, email: "test@example.com" });
       const { service, userRepository, hardwareRequestClaimService } = setup({ signInEmail: { email: user.email!, emailVerified: false } });
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
 
       await service.registerUser(createRegisterInput());
 
@@ -133,7 +134,7 @@ describe(UserService.name, () => {
     it("registers the user even when the GPU requests cannot be claimed", async () => {
       const user = createUser({ emailVerified: true, email: "test@example.com" });
       const { service, userRepository, hardwareRequestClaimService, logger } = setup({ signInEmail: { email: user.email!, emailVerified: true } });
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       const error = new Error("database unavailable");
       hardwareRequestClaimService.claimForVerifiedEmail.mockRejectedValue(error);
 
@@ -147,7 +148,7 @@ describe(UserService.name, () => {
         signInEmail: { email: user.email!, emailVerified: false }
       });
 
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
       emailVerificationCodeService.sendCode.mockResolvedValue({ codeSentAt: new Date().toISOString() });
 
@@ -162,7 +163,7 @@ describe(UserService.name, () => {
         signInEmail: { email: user.email!, emailVerified: true }
       });
 
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       await service.registerUser(createRegisterInput());
@@ -177,7 +178,7 @@ describe(UserService.name, () => {
       });
       const sendError = new Error("Send failed");
 
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
       emailVerificationCodeService.sendCode.mockRejectedValue(sendError);
 
@@ -191,7 +192,7 @@ describe(UserService.name, () => {
       const user = createUser({ emailVerified: true, email: "test@example.com" });
       const { service, userRepository, notificationService } = setup();
 
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       const result = await service.registerUser(createRegisterInput());
@@ -203,7 +204,7 @@ describe(UserService.name, () => {
       const user = createUser({ emailVerified: true, email: "test@example.com" });
       const { service, userRepository, notificationService } = setup();
 
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       const result = await service.registerUser(createRegisterInput());
@@ -211,10 +212,43 @@ describe(UserService.name, () => {
       expect(result.isNewUser).toBe(false);
     });
 
+    it("queues a Stripe customer email sync when the sign-in changed the stored address", async () => {
+      const user = createUser({ emailVerified: true });
+      const { service, userRepository, customerEmailSyncService } = setup();
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: true });
+
+      await service.registerUser(createRegisterInput());
+
+      expect(customerEmailSyncService.scheduleForUser).toHaveBeenCalledWith(user);
+    });
+
+    it("queues no Stripe customer email sync when the sign-in left the stored address as it was", async () => {
+      const user = createUser({ emailVerified: true });
+      const { service, userRepository, customerEmailSyncService } = setup();
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
+
+      await service.registerUser(createRegisterInput());
+
+      expect(customerEmailSyncService.scheduleForUser).not.toHaveBeenCalled();
+    });
+
+    it("logs error but does not throw when the Stripe customer email sync cannot be queued", async () => {
+      const user = createUser({ emailVerified: true });
+      const { service, userRepository, customerEmailSyncService, logger } = setup();
+      const error = new Error("queue unavailable");
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: true });
+      customerEmailSyncService.scheduleForUser.mockRejectedValue(error);
+
+      const result = await service.registerUser(createRegisterInput());
+
+      expect(result.id).toBe(user.id);
+      expect(logger.error).toHaveBeenCalledWith({ event: "FAILED_TO_SCHEDULE_STRIPE_CUSTOMER_EMAIL_SYNC", id: user.id, error });
+    });
+
     it("attributes the referral when a new user registers with a referral code", async () => {
       const user = createUser({ emailVerified: true });
       const { service, userRepository, notificationService, referralService } = setup();
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       await service.registerUser(createRegisterInput({ referralCode: "friendcode" }));
@@ -225,7 +259,7 @@ describe(UserService.name, () => {
     it("does not attribute a referral when the user already existed", async () => {
       const user = createUser({ emailVerified: true });
       const { service, userRepository, notificationService, referralService } = setup();
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       await service.registerUser(createRegisterInput({ referralCode: "friendcode" }));
@@ -236,7 +270,7 @@ describe(UserService.name, () => {
     it("does not attribute a referral when no referral code is given", async () => {
       const user = createUser({ emailVerified: true });
       const { service, userRepository, notificationService, referralService } = setup();
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       await service.registerUser(createRegisterInput({ referralCode: undefined }));
@@ -248,7 +282,7 @@ describe(UserService.name, () => {
       const user = createUser({ emailVerified: true });
       const { service, userRepository, notificationService, referralService, logger } = setup();
       const attributionError = new Error("insert failed");
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
       referralService.attribute.mockRejectedValue(attributionError);
 
@@ -262,7 +296,7 @@ describe(UserService.name, () => {
       const user = createUser({ emailVerified: true, email: "test@example.com" });
       const { service, userRepository, notificationService, walletInitializerService } = setup();
 
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       await service.registerUser(createRegisterInput());
@@ -274,7 +308,7 @@ describe(UserService.name, () => {
       const user = createUser({ emailVerified: true, email: "test@example.com" });
       const { service, userRepository, notificationService, dataKeyService } = setup();
 
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       await service.registerUser(createRegisterInput());
@@ -287,7 +321,7 @@ describe(UserService.name, () => {
       const { service, userRepository, notificationService, dataKeyService, logger } = setup();
       const dataKeyError = new Error("wrapping failed");
 
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
       dataKeyService.ensureDataKey.mockRejectedValue(dataKeyError);
 
@@ -302,7 +336,7 @@ describe(UserService.name, () => {
       const { service, userRepository, notificationService, walletInitializerService, logger } = setup();
       const walletError = new Error("derivation failed");
 
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
       walletInitializerService.ensureWallet.mockRejectedValue(walletError);
 
@@ -324,7 +358,7 @@ describe(UserService.name, () => {
       });
       userRepository.upsertOnExternalIdConflict.mockImplementation(async () => {
         order.push("upsert");
-        return { user, wasInserted: true };
+        return { user, wasInserted: true, emailChanged: false };
       });
       personalOrganizationService.ensureForUser.mockImplementation(async () => {
         order.push("organization");
@@ -349,7 +383,7 @@ describe(UserService.name, () => {
         order.push("commit");
         return result;
       });
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       accountStatusService.terminateIfVerifiedEmailWasTerminated.mockImplementation(async () => {
         order.push("inheritTermination");
         return terminated;
@@ -365,7 +399,7 @@ describe(UserService.name, () => {
     it("checks an account that signs in again too, since Auth0 may only now report its address verified", async () => {
       const user = createUser({ accountStatus: "active", emailVerified: true });
       const { service, userRepository, accountStatusService } = setup();
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
 
       await service.registerUser(createRegisterInput());
 
@@ -375,7 +409,7 @@ describe(UserService.name, () => {
     it("fails the registration when the personal organization cannot be created", async () => {
       const user = createUser();
       const { service, userRepository, personalOrganizationService, walletInitializerService } = setup();
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
       personalOrganizationService.ensureForUser.mockRejectedValue(new Error("organizations are down"));
 
       await expect(service.registerUser(createRegisterInput())).rejects.toThrow("organizations are down");
@@ -387,7 +421,9 @@ describe(UserService.name, () => {
     it("retries the whole registration with an adjusted username when the wanted one is taken", async () => {
       const user = createUser({ emailVerified: true });
       const { service, userRepository, notificationService, personalOrganizationService, txService } = setup();
-      userRepository.upsertOnExternalIdConflict.mockRejectedValueOnce(createUsernameTakenError()).mockResolvedValueOnce({ user, wasInserted: true });
+      userRepository.upsertOnExternalIdConflict
+        .mockRejectedValueOnce(createUsernameTakenError())
+        .mockResolvedValueOnce({ user, wasInserted: true, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       await service.registerUser(createRegisterInput({ wantedUsername: "taken" }));
@@ -400,7 +436,7 @@ describe(UserService.name, () => {
     it("files the user's existing rows into the personal organization once the wallet exists", async () => {
       const user = createUser({ emailVerified: true });
       const { service, userRepository, notificationService, personalOrganizationService, walletInitializerService, organization } = setup();
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
 
       await service.registerUser(createRegisterInput());
@@ -415,7 +451,7 @@ describe(UserService.name, () => {
       const user = createUser({ emailVerified: true });
       const { service, userRepository, notificationService, personalOrganizationService, organization, logger } = setup();
       const adoptionError = new Error("stamping failed");
-      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
       notificationService.createDefaultChannel.mockResolvedValue(undefined);
       personalOrganizationService.adoptUserRows.mockRejectedValue(adoptionError);
 
@@ -430,7 +466,7 @@ describe(UserService.name, () => {
       it("remembers it on an account that has none yet", async () => {
         const user = createUser({ timezone: null, timezonePickedAt: null });
         const { service, userRepository } = setup();
-        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
         userRepository.updateBy.mockImplementation(vi.fn().mockResolvedValue({ ...user, timezone: "Europe/Paris" }));
 
         const result = await service.registerUser(createRegisterInput({ timezone: "Europe/Paris" }));
@@ -442,7 +478,7 @@ describe(UserService.name, () => {
       it("dates the alert emails of the default notification channel in the detected timezone", async () => {
         const user = createUser({ timezone: null, timezonePickedAt: null });
         const { service, userRepository, notificationService } = setup();
-        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
         userRepository.updateBy.mockImplementation(vi.fn().mockResolvedValue({ ...user, timezone: "Europe/Paris" }));
 
         await service.registerUser(createRegisterInput({ timezone: "Europe/Paris" }));
@@ -453,7 +489,7 @@ describe(UserService.name, () => {
       it("keeps the alert emails of the default notification channel in the picked timezone when another one is detected", async () => {
         const user = createUser({ timezone: "Europe/Paris", timezonePickedAt: faker.date.past() });
         const { service, userRepository, notificationService } = setup();
-        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
 
         await service.registerUser(createRegisterInput({ timezone: "Asia/Tokyo" }));
 
@@ -463,7 +499,7 @@ describe(UserService.name, () => {
       it("stores the canonical name of a timezone alias", async () => {
         const user = createUser({ timezone: null, timezonePickedAt: null });
         const { service, userRepository } = setup();
-        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true });
+        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: true, emailChanged: false });
 
         await service.registerUser(createRegisterInput({ timezone: "Etc/UTC" }));
 
@@ -473,7 +509,7 @@ describe(UserService.name, () => {
       it("refreshes a detected timezone when the user signs in from another zone", async () => {
         const user = createUser({ timezone: "America/New_York", timezonePickedAt: null });
         const { service, userRepository } = setup();
-        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
         userRepository.updateBy.mockImplementation(vi.fn().mockResolvedValue({ ...user, timezone: "Asia/Tokyo" }));
 
         const result = await service.registerUser(createRegisterInput({ timezone: "Asia/Tokyo" }));
@@ -485,7 +521,7 @@ describe(UserService.name, () => {
       it("never overwrites a timezone the user picked in their profile", async () => {
         const user = createUser({ timezone: "Europe/Paris", timezonePickedAt: faker.date.past() });
         const { service, userRepository } = setup();
-        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
 
         const result = await service.registerUser(createRegisterInput({ timezone: "Asia/Tokyo" }));
 
@@ -496,7 +532,7 @@ describe(UserService.name, () => {
       it("writes nothing when the timezone has not changed", async () => {
         const user = createUser({ timezone: "Europe/Paris", timezonePickedAt: null });
         const { service, userRepository } = setup();
-        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
 
         await service.registerUser(createRegisterInput({ timezone: "Europe/Paris" }));
 
@@ -506,7 +542,7 @@ describe(UserService.name, () => {
       it.each(["Mars/Olympus", "+05:00"])("ignores %s, which names no timezone", async timezone => {
         const user = createUser({ timezone: "Europe/Paris", timezonePickedAt: null });
         const { service, userRepository } = setup();
-        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
 
         const result = await service.registerUser(createRegisterInput({ timezone }));
 
@@ -517,7 +553,7 @@ describe(UserService.name, () => {
       it("keeps the stored timezone when the user picks one while the sign-in is under way", async () => {
         const user = createUser({ timezone: null, timezonePickedAt: null });
         const { service, userRepository } = setup();
-        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false });
+        userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
         userRepository.updateBy.mockImplementation(vi.fn().mockResolvedValue(undefined));
 
         const result = await service.registerUser(createRegisterInput({ timezone: "Europe/Paris" }));
@@ -771,6 +807,7 @@ describe(UserService.name, () => {
     const hardwareRequestClaimService = mock<HardwareRequestClaimService>({ claimForVerifiedEmail: vi.fn().mockResolvedValue(undefined) });
     const accountStatusService = mock<AccountStatusService>({ terminateIfVerifiedEmailWasTerminated: vi.fn(async user => user) });
     const refusedSignupService = mock<RefusedSignupService>();
+    const customerEmailSyncService = mock<CustomerEmailSyncService>({ scheduleForUser: vi.fn().mockResolvedValue(undefined) });
     const service = new UserService(
       userRepository,
       analyticsService,
@@ -787,11 +824,13 @@ describe(UserService.name, () => {
       hardwareRequestClaimService,
       accountStatusService,
       referralService,
-      refusedSignupService
+      refusedSignupService,
+      customerEmailSyncService
     );
 
     return {
       refusedSignupService,
+      customerEmailSyncService,
       accountStatusService,
       hardwareRequestClaimService,
       blockedEmailDomainService,

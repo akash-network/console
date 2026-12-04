@@ -3,6 +3,7 @@ import createError from "http-errors";
 import { singleton } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
+import { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import { TxService } from "@src/core/services";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { AuthMethod } from "@src/core/types/app-context";
@@ -51,7 +52,8 @@ export class OrganizationMemberService {
     private readonly authService: AuthService,
     private readonly executionContextService: ExecutionContextService,
     private readonly txService: TxService,
-    private readonly departedMemberAlertsService: DepartedMemberAlertsService
+    private readonly departedMemberAlertsService: DepartedMemberAlertsService,
+    private readonly customerEmailSyncService: CustomerEmailSyncService
   ) {}
 
   async listMembers(): Promise<OrganizationMemberWithUser[]> {
@@ -87,6 +89,7 @@ export class OrganizationMemberService {
 
       await this.#repositoryFor("update").updateById(member.id, { role, projectAccess: access.projectAccess });
       await this.#applyProjectGrants(member, access);
+      if (gainsOrLosesOwnerRole(member.role, role)) await this.customerEmailSyncService.scheduleForTeam(organizationId);
       const updated = await this.#findMemberWithUser(id);
       await this.organizationActivityService.record({
         organizationId,
@@ -109,6 +112,7 @@ export class OrganizationMemberService {
 
       if (member.role === "owner") {
         await this.assertAnotherOwnerRemains(organizationId, member.userId);
+        await this.customerEmailSyncService.scheduleForTeam(organizationId);
       }
 
       assert(member.userId !== this.authService.currentUser.id, 400, "Leave the organization to end your own membership");
@@ -156,6 +160,7 @@ export class OrganizationMemberService {
       const repository = this.#repositoryFor("update");
       await repository.updateById(member.id, { role: "owner" });
       await repository.updateById(callerMembership.id, { role: "admin" });
+      await this.customerEmailSyncService.scheduleForTeam(organizationId);
     });
 
     return await this.#findMemberWithUser(id);
@@ -281,6 +286,10 @@ function projectAccessAfterChange(member: OrganizationMemberOutput, role: Organi
   if (holdsProjectGrants(member.role)) return member.projectAccess;
 
   throw projectAccessRequired("Choose the project access of someone who becomes a member or viewer");
+}
+
+function gainsOrLosesOwnerRole(roleBefore: OrganizationRole, roleAfter: OrganizationRole): boolean {
+  return roleBefore !== roleAfter && [roleBefore, roleAfter].includes("owner");
 }
 
 function holdsProjectGrants(role: OrganizationRole): boolean {

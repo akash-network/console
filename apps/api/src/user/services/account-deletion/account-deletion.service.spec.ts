@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock, type MockProxy } from "vitest-mock-extended";
 
 import type { UserWalletRepository } from "@src/billing/repositories";
+import type { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import type { CreateLogger, JobQueueService, TxService } from "@src/core";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
@@ -358,6 +359,15 @@ describe(AccountDeletionService.name, () => {
 
       expect(departedMemberAlertsService.stopEveryTeamAlertTo).toHaveBeenCalledWith(user.id);
       expect(departedMemberAlertsService.stopEveryTeamAlertTo.mock.invocationCallOrder[0]).toBeLessThan(userRepository.deleteById.mock.invocationCallOrder[0]);
+    });
+
+    it("queues a Stripe customer email sync for the teams the account co-owns before the user row cascades their memberships away", async () => {
+      const { service, user, userRepository, customerEmailSyncService } = setup({ storedToken: {} });
+
+      await service.confirm({ token: "link-token" });
+
+      expect(customerEmailSyncService.scheduleForTeamsOwnedBy).toHaveBeenCalledWith(user.id);
+      expect(customerEmailSyncService.scheduleForTeamsOwnedBy.mock.invocationCallOrder[0]).toBeLessThan(userRepository.deleteById.mock.invocationCallOrder[0]);
     });
 
     it("erases the member's feedback before the user row cascades it away", async () => {
@@ -753,6 +763,7 @@ describe(AccountDeletionService.name, () => {
     organizationMemberRepository.lockTeamsOwnedOnlyBy.mockResolvedValue(input.teamsOwnedOnlyByUser ?? []);
     const teamRecordRetentionService = mock<TeamRecordRetentionService>();
     const departedMemberAlertsService = mock<DepartedMemberAlertsService>();
+    const customerEmailSyncService = mock<CustomerEmailSyncService>();
     const feedbackErasureService = mock<FeedbackErasureService>();
 
     const notificationService = mock<NotificationService>();
@@ -799,6 +810,7 @@ describe(AccountDeletionService.name, () => {
       deletedAccountAbuseLockService,
       deletedTrialAccountService,
       new AccountStatusGuard(userRepository, mock<AccountStatusService>({ findUserReasonOf: vi.fn().mockResolvedValue(null) })),
+      customerEmailSyncService,
       createLogger
     );
 
@@ -817,6 +829,7 @@ describe(AccountDeletionService.name, () => {
       organizationMemberRepository,
       teamRecordRetentionService,
       departedMemberAlertsService,
+      customerEmailSyncService,
       feedbackErasureService,
       notificationService,
       jobQueueService,
