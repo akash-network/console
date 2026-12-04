@@ -7,7 +7,7 @@ import { Unprotected } from "@src/interfaces/rest/interceptors/auth/auth.interce
 import { AccountPurgeService } from "@src/interfaces/rest/services/account-purge/account-purge.service";
 import { IDENTITY_HEADERS } from "@src/interfaces/rest/services/auth/request-identity";
 
-const personalOrganizationIdSchema = z.string().uuid().optional();
+const personalOrganizationIdSchema = z.guid().optional();
 
 @ApiTags("Internal/Account")
 @Controller({ path: "internal/v1/users" })

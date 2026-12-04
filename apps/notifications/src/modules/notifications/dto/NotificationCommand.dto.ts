@@ -5,10 +5,10 @@ import { ALERT_ACTIVITY_TYPES } from "../services/activity-feed-client/activity-
 
 export const FeedEntrySchema = z.object({
   type: z.enum(ALERT_ACTIVITY_TYPES),
-  alertId: z.string().uuid(),
-  userId: z.string().uuid(),
-  organizationId: z.string().uuid().nullable(),
-  projectId: z.string().uuid().nullable(),
+  alertId: z.guid(),
+  userId: z.guid(),
+  organizationId: z.guid().nullable(),
+  projectId: z.guid().nullable(),
   dedupeKey: z.string().min(1),
   dseq: z.string().min(1).optional(),
   summary: z.string().min(1).optional()

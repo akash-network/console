@@ -3,7 +3,6 @@ import { ApiHeader, ApiResponse } from "@nestjs/swagger";
 import type { ZodDto } from "nestjs-zod";
 import { createZodDto } from "nestjs-zod";
 import { ZodSerializerDto, ZodValidationPipe } from "nestjs-zod";
-import type { ZodTypeDef } from "zod";
 import { z } from "zod";
 
 const notFoundErrorResponseSchema = z.object({
@@ -55,7 +54,7 @@ export type ResponseDefinitionOptions = Record<
   number,
   {
     description?: string;
-    schema: ZodDto<any, ZodTypeDef, any>;
+    schema: ZodDto;
   }
 >;
 

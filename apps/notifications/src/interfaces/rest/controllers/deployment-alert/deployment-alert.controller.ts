@@ -10,13 +10,13 @@ import { DeploymentAlertService } from "@src/modules/alert/services/deployment-a
 import { NotificationChannelRepository } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";
 
 const deploymentBalanceAlertInput = z.object({
-  notificationChannelId: z.string().uuid(),
+  notificationChannelId: z.guid(),
   enabled: z.boolean().optional().default(true),
   threshold: z.number().min(0)
 });
 
 const deploymentClosedAlertInput = z.object({
-  notificationChannelId: z.string().uuid(),
+  notificationChannelId: z.guid(),
   enabled: z.boolean().optional().default(true)
 });
 
@@ -32,7 +32,7 @@ const deploymentAlertCreateSchema = z.object({
 export class DeploymentAlertCreateInput extends createZodDto(deploymentAlertCreateSchema) {}
 
 const baseAlertOutputSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   status: z.string(),
   suppressedBySystem: z.boolean().optional()
 });

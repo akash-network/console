@@ -108,7 +108,7 @@ describe(PgBossHandlerService.name, () => {
     loggerService: MockProxy<LoggerService>;
     discoveryService: MockProxy<DiscoveryService>;
     handlerMethod: Mock;
-    dto: ZodDto;
+    dto: ZodDto<z.ZodType>;
     testKey: string;
   }> {
     const TestMessageSchema = z.object({

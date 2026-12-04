@@ -85,7 +85,13 @@ describe(NotificationCommandDto.name, () => {
 
   it("keeps the feed entries of a digest, each under its own summary, dropping a malformed one alone", () => {
     const feedEntries = [
-      { ...FEED_ENTRY, type: "deployment_closed_alert", dedupeKey: "deployment_close.akash1owner.4242", dseq: "4242", summary: "Deployment 4242 is now closed" },
+      {
+        ...FEED_ENTRY,
+        type: "deployment_closed_alert",
+        dedupeKey: "deployment_close.akash1owner.4242",
+        dseq: "4242",
+        summary: "Deployment 4242 is now closed"
+      },
       { ...FEED_ENTRY, userId: "user-1" }
     ];
 
@@ -116,14 +122,14 @@ describe(NotificationCommandDto.name, () => {
     const result = NotificationCommandDto.schema.safeParse({ ...command({}), unsubscribe: { ...UNSUBSCRIBE, url: "unsubscribe" } });
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["unsubscribe", "url"], validation: "url" }));
+    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["unsubscribe", "url"], format: "url" }));
   });
 
   it("rejects a one-click unsubscribe endpoint that is not a url", () => {
     const result = NotificationCommandDto.schema.safeParse({ ...command({}), unsubscribe: { ...UNSUBSCRIBE, oneClickUrl: "product-update-unsubscriptions" } });
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["unsubscribe", "oneClickUrl"], validation: "url" }));
+    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["unsubscribe", "oneClickUrl"], format: "url" }));
   });
 
   it("rejects unsubscribe links that are not https", () => {
@@ -162,7 +168,7 @@ describe(NotificationCommandDto.name, () => {
   it("rejects a recipient that is not an email address", () => {
     const result = NotificationCommandDto.schema.safeParse({ ...command({}), recipient: "owner" });
 
-    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["recipient"], validation: "email" }));
+    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["recipient"], format: "email" }));
   });
 
   function command(payload: {

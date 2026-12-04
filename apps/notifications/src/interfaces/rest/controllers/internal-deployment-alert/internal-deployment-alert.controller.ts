@@ -10,7 +10,7 @@ import { AlertRepository } from "@src/modules/alert/repositories/alert/alert.rep
 const deploymentAlertsProjectSchema = z.object({
   data: z.object({
     owner: z.string().min(1),
-    projectId: z.string().uuid()
+    projectId: z.guid()
   })
 });
 
