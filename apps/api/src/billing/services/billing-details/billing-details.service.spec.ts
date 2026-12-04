@@ -69,7 +69,7 @@ describe(BillingDetailsService.name, () => {
 
     it("leaves the legal name empty for a customer named after the payer's username", async () => {
       const { service, stripe } = setup();
-      const customer = createStripeCustomer({ name: faker.internet.userName(), address: null, tax_ids: undefined });
+      const customer = createStripeCustomer({ name: faker.internet.username(), address: null, tax_ids: undefined });
       vi.spyOn(stripe.customers, "retrieve").mockResolvedValue(customer);
 
       const result = await service.getBillingDetails({ stripeCustomerId: customer.id });

@@ -676,7 +676,7 @@ describe(InvitationAcceptanceService.name, () => {
     return {
       organizationId: faker.string.uuid(),
       organizationName: faker.company.name(),
-      inviterName: faker.internet.userName(),
+      inviterName: faker.internet.username(),
       role: "member",
       email: faker.internet.email().toLowerCase(),
       status: "pending",
@@ -690,7 +690,7 @@ describe(InvitationAcceptanceService.name, () => {
       id: faker.string.uuid(),
       organizationId: faker.string.uuid(),
       organizationName: faker.company.name(),
-      inviterName: faker.internet.userName(),
+      inviterName: faker.internet.username(),
       role: "member",
       createdAt: faker.date.recent(),
       expiresAt: addDays(new Date(), 7),
