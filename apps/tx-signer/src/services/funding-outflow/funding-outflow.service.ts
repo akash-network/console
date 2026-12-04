@@ -77,7 +77,9 @@ export class FundingOutflowService {
 
     if (exceeded.some(({ limit }) => limit.isEnforced)) {
       await this.#settle(reservationIds, "released");
-      throw createError(429, `This deposit would take more out of the funding wallets than may leave them in ${OUTFLOW_WINDOW_HOURS} hours`);
+      throw createError(429, `This deposit would take more out of the funding wallets than may leave them in ${OUTFLOW_WINDOW_HOURS} hours`, {
+        data: { fundingRefusal: "limit_reached" }
+      });
     }
 
     return reservationIds;

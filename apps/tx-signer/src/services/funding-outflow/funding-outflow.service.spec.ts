@@ -140,7 +140,7 @@ describe(FundingOutflowService.name, () => {
 
       const refusal = await service.track(WALLET, [uact("5")], signAndBroadcast).catch(error => error);
 
-      expect(refusal).toMatchObject({ status: 429, message: OVER_LIMIT_MESSAGE });
+      expect(refusal).toMatchObject({ status: 429, message: OVER_LIMIT_MESSAGE, data: { fundingRefusal: "limit_reached" } });
       expect(signAndBroadcast).not.toHaveBeenCalled();
       expect(repository.settle).toHaveBeenCalledExactlyOnceWith(["reservation-1"], "released", undefined);
       expect(logger.error).toHaveBeenCalledExactlyOnceWith({
@@ -285,6 +285,7 @@ describe(FundingOutflowService.name, () => {
       const refusal = await service.track(WALLET, [uact("5")], signAndBroadcast).catch(error => error);
 
       expect(refusal).toMatchObject({ status: 503, message: UNCOUNTED_MESSAGE, cause: failure });
+      expect(refusal.data).toBeUndefined();
       expect(signAndBroadcast).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledExactlyOnceWith({ event: "FUNDING_OUTFLOW_UNCOUNTED", isUncountedAllowed: false, error: failure });
     });
