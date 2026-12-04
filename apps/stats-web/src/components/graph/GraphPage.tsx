@@ -9,9 +9,9 @@ import { Link } from "@/components/Link/Link";
 import { DeltaLabel, Eyebrow, LoadError, Panel } from "@/components/stats/Panel";
 import { RangePicker } from "@/components/stats/Toggles";
 import type { GraphKind, GraphMetric, GraphSources } from "@/lib/graphMetrics/graphMetrics";
-import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics } from "@/lib/graphMetrics/graphMetrics";
+import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics, toMetricSeries } from "@/lib/graphMetrics/graphMetrics";
 import type { RangeKey, SeriesPoint } from "@/lib/series/series";
-import { daysOf, deltaPercent, sliceRange, summarize, toSeries } from "@/lib/series/series";
+import { daysOf, deltaPercent, sliceRange, summarize } from "@/lib/series/series";
 import { EMPTY_VALUE, formatLongDate, formatPercent } from "@/lib/statsFormat/statsFormat";
 import { cn } from "@/lib/utils";
 import { useBmeDashboardData, useDashboardData, useGraphSnapshot, useProviderGraphSnapshot, useSinkDashboardData } from "@/queries";
@@ -78,7 +78,7 @@ function useMetricSeries(metric: GraphMetric) {
   const providerGraphQuery = useProviderGraphSnapshot(metric.snapshot, { enabled: isProviderGraph });
   const { data, isError, refetch } = isProviderGraph ? providerGraphQuery : graphQuery;
   const series = useMemo(() => {
-    const points = data ? toSeries(data, metric.scale) : [];
+    const points = data ? toMetricSeries(metric, data) : [];
 
     return points.length ? points : undefined;
   }, [data, metric]);

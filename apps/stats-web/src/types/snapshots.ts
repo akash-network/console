@@ -11,6 +11,7 @@ export enum Snapshots {
   dailyUAktSpent = "dailyUAktSpent",
   dailyUActSpent = "dailyUActSpent",
   dailyUUsdSpent = "dailyUUsdSpent",
+  dailyUUsdSpentNetOfTrialCredits = "dailyUUsdSpentNetOfTrialCredits",
   dailyLeaseCount = "dailyLeaseCount"
 }
 
@@ -27,6 +28,7 @@ export enum SnapshotsUrlParam {
   dailyAktSpent = "daily-akt-spent",
   dailyActSpent = "daily-act-spent",
   dailyUsdSpent = "daily-usd-spent",
+  dailyNetUsdSpent = "daily-net-usd-spent",
   dailyDeploymentCount = "daily-deployment-count"
 }
 
