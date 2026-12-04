@@ -64,6 +64,28 @@ decrypted, or does not decrypt to a seed phrase, the signer logs `DERIVATION_SEE
 A version given both readable and encrypted is refused, so moving a seed means adding its ciphertext and removing
 the readable setting in the same change. Adding a seed version is configuration only.
 
+### Key service
+
+The derivation seeds can live in a process of their own, so the signer, which talks to the API, the chain node
+and its database, holds none of them. The key service is the same image started with `npm run prod:key-service`:
+
+- `SIGNER_ROLE=key-service`
+- `ACCESS_API_KEY`, its own, known only to the signer
+- the derivation seed settings above, exactly as a signer would be given them
+- no funding wallet, chain node or database; the config refuses a funding wallet
+
+It answers `POST /v1/keys/derived/public-key` and `POST /v1/keys/derived/signature` (a 32-byte SHA-256 digest in,
+a signature out) and nothing else. Only the signer should be able to reach it on the network.
+
+The signer is pointed at it with:
+
+- `DERIVED_KEY_SERVICE_URL`, as `http://host:port`
+- `DERIVED_KEY_SERVICE_API_KEY`, the key service's `ACCESS_API_KEY`
+
+A signer given these is refused any derivation seed setting, so the move is one change: add the two settings and
+remove the seeds. Addresses and signatures are the same either way. While the key service cannot be reached,
+requests for user wallets answer 503 and funding wallets keep working.
+
 ### Funding freeze
 
 An operator can stop the signer from spending a funding wallet's coins without a deploy, and let it spend again
