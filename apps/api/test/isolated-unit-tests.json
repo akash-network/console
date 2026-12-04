@@ -27,6 +27,7 @@
   "src/middlewares/internal-token/internal-token.middleware.spec.ts",
   "src/middlewares/privateMiddleware.spec.ts",
   "src/middlewares/require-authentication/require-authentication.middleware.spec.ts",
+  "src/notifications/routes/proxy/proxy.route.spec.ts",
   "src/secret/services/data-key-unwrapper/data-key-unwrapper.service.spec.ts",
   "src/services/db/networkRevenueService.spec.ts",
   "src/user/controllers/user/user.controller.spec.ts"

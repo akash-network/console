@@ -107,7 +107,7 @@ describe("POST /internal/affiliates", () => {
   });
 
   async function seedUser(overrides: { emailVerified?: boolean } = {}) {
-    return userRepository.create({ email: faker.internet.email(), username: faker.internet.userName(), ...overrides });
+    return userRepository.create({ email: faker.internet.email(), username: faker.internet.username(), ...overrides });
   }
 
   async function approve(body: Record<string, unknown>, options: { token?: string } = { token: internalToken }) {

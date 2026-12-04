@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import { INestApplication, Module } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
@@ -15,6 +14,7 @@ import { NotificationChannelOutput } from "@src/modules/notifications/repositori
 import { AddressConfirmationService } from "@src/modules/notifications/services/address-confirmation/address-confirmation.service";
 import { SendgridMailClient } from "@src/modules/notifications/services/sendgrid-mail-client/sendgrid-mail-client.service";
 
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 import { untilAQueryWaitsOnALock } from "@test/services/lock-waits";
 
 type NotificationChannelMeta = Pick<NotificationChannelOutput, "id" | "userId">;

@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
@@ -20,6 +19,7 @@ import { NotificationChannel } from "@src/modules/notifications/model-schemas";
 import { mockAkashAddress } from "@test/seeders/akash-address.seeder";
 import { generateGeneralAlert } from "@test/seeders/general-alert.seeder";
 import { generateNotificationChannel } from "@test/seeders/notification-channel.seeder";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe("chain message alerts", () => {
   it("should send an alert based on conditions", async () => {

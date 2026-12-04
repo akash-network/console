@@ -267,7 +267,7 @@ describe(OrganizationMemberService.name, () => {
   });
 
   async function seedMemberOnSpecificProjects({ organizationId, projectId }: { organizationId: string; projectId: string }) {
-    const member = await seedUser({ username: faker.internet.userName() });
+    const member = await seedUser({ username: faker.internet.username() });
     const membership = await seedOrganizationMember({ organizationId, userId: member.id, role: "member", projectAccess: "selected" });
     const otherProject = await seedProject({ organizationId });
     await seedProjectMember({ organizationId, projectId, userId: member.id, role: "member" });
