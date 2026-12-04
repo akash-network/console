@@ -33,6 +33,27 @@ export async function fetchAvailableProviders(): Promise<Provider[]> {
   return providers.filter(provider => provider.isOnline);
 }
 
+const TRUSTED_CERTIFICATE_PROBE_TIMEOUT_MS = 5_000;
+
+export async function findProviderWithTrustedCertificate(providers: Provider[]): Promise<Provider> {
+  for (const provider of providers) {
+    if (await isReachableWithTrustedCertificate(provider)) {
+      return provider;
+    }
+  }
+
+  throw new Error(`None of the ${providers.length} online providers is reachable with a publicly trusted TLS certificate`);
+}
+
+async function isReachableWithTrustedCertificate(provider: Provider): Promise<boolean> {
+  try {
+    const response = await fetch(`${provider.hostUri}/version`, { signal: AbortSignal.timeout(TRUSTED_CERTIFICATE_PROBE_TIMEOUT_MS) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export interface Provider {
   owner: string;
   name: string;

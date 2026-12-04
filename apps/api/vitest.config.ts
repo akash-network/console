@@ -70,7 +70,7 @@ export default defineConfig({
         test: {
           name: "unit",
           isolate: false,
-          include: ["src/**/*.spec.ts"],
+          include: ["src/**/*.spec.ts", "test/services/**/*.spec.ts"],
           exclude: isolatedUnitTests,
           env: { TZ: UNIT_TEST_TIMEZONE },
           setupFiles: ["./test/setup-unit-env.ts", "./test/setup-shared-unit-tests.ts"]
