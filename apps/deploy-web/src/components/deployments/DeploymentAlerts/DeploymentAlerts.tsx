@@ -25,7 +25,6 @@ import type {
 } from "@src/components/alerts/NotificationChannelsListContainer/NotificationChannelsListContainer";
 import { NotificationChannelsListContainer } from "@src/components/alerts/NotificationChannelsListContainer/NotificationChannelsListContainer";
 import { DeploymentCloseAlert } from "@src/components/deployments/DeploymentCloseAlert/DeploymentCloseAlert";
-import { useFlag } from "@src/hooks/useFlag";
 import type { ChangeableComponentProps } from "@src/types/changeable-component-props.type";
 import type { DeploymentDto } from "@src/types/deployment";
 
@@ -33,8 +32,7 @@ export const DEPENDENCIES = {
   DeploymentCloseAlert,
   NotificationChannelSelect,
   AccountEmailChannelCreator,
-  NotificationChannelDialog,
-  useFlag
+  NotificationChannelDialog
 };
 
 export type Props = ChangeableComponentProps<{
@@ -71,8 +69,6 @@ export const DeploymentAlertsView: FC<ChildrenProps & Props> = ({
   disabled,
   dependencies: d = DEPENDENCIES
 }) => {
-  const isDeploymentClosedEnabled = d.useFlag("ui_deployment_closed_alert");
-
   const assignDefaults = useCallback(
     (alerts?: DeploymentAlertsOutput["alerts"]) => {
       return merge(
@@ -126,12 +122,10 @@ export const DeploymentAlertsView: FC<ChildrenProps & Props> = ({
     <FormProvider {...form}>
       <form onSubmit={form.handleSubmit(submit)}>
         <Card className={CARD_CLASSES}>
-          {isDeploymentClosedEnabled && (
-            <div className={cn(CARD_BLOCK_CLASSES, "border-b")}>
-              <CardOverline>Types</CardOverline>
-              <d.DeploymentCloseAlert disabled={isLocked} />
-            </div>
-          )}
+          <div className={cn(CARD_BLOCK_CLASSES, "border-b")}>
+            <CardOverline>Types</CardOverline>
+            <d.DeploymentCloseAlert disabled={isLocked} />
+          </div>
 
           <div className={CARD_BLOCK_CLASSES}>
             <CardOverline>Recipients</CardOverline>

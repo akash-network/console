@@ -44,14 +44,7 @@ describe(TrialGpuBlockHint.name, () => {
     expect(BlockedGpuAlternatives).not.toHaveBeenCalled();
   });
 
-  it("keeps the configure page unchanged while onboarding_intent_first is off", () => {
-    const { BlockedGpuAlternatives, useFlag } = setup({ gpuModel: "h100", isIntentFirst: false });
-
-    expect(BlockedGpuAlternatives).not.toHaveBeenCalled();
-    expect(useFlag).toHaveBeenCalledWith("onboarding_intent_first");
-  });
-
-  function setup(input: { gpuModel: string; hasGpu?: boolean; templateId?: string; isIntentFirst?: boolean; isRouterReady?: boolean }) {
+  function setup(input: { gpuModel: string; hasGpu?: boolean; templateId?: string; isRouterReady?: boolean }) {
     const base = defaultServiceWithPlacement();
     const service = base.services[0];
     const values: SdlBuilderFormValuesType = {
@@ -60,7 +53,6 @@ describe(TrialGpuBlockHint.name, () => {
       endpoints: []
     };
     const BlockedGpuAlternatives = vi.fn(ComponentMock);
-    const useFlag = vi.fn(() => input.isIntentFirst ?? true);
     const useServices: typeof DEPENDENCIES.useServices = () =>
       mock<ReturnType<typeof DEPENDENCIES.useServices>>({
         publicConfig: mock<ReturnType<typeof DEPENDENCIES.useServices>["publicConfig"]>({
@@ -69,13 +61,13 @@ describe(TrialGpuBlockHint.name, () => {
       });
     const useSearchParams: typeof DEPENDENCIES.useSearchParams = () =>
       (input.isRouterReady === false ? null : new URLSearchParams(input.templateId ? { templateId: input.templateId } : {})) as ReadonlyURLSearchParams;
-    const dependencies = MockComponents(DEPENDENCIES, { BlockedGpuAlternatives, useFlag, useServices, useSearchParams });
+    const dependencies = MockComponents(DEPENDENCIES, { BlockedGpuAlternatives, useServices, useSearchParams });
     const Wrapper = ({ children }: PropsWithChildren) => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values });
       return <FormProvider {...form}>{children}</FormProvider>;
     };
     render(<TrialGpuBlockHint dependencies={dependencies} />, { wrapper: Wrapper });
 
-    return { BlockedGpuAlternatives, useFlag };
+    return { BlockedGpuAlternatives };
   }
 });

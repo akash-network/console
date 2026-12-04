@@ -10,15 +10,11 @@ import { act, render } from "@testing-library/react";
 import { MockComponents } from "@tests/unit/mocks";
 
 describe(AssistantHost.name, () => {
-  it("renders nothing while the assistant is off or nobody is signed in", () => {
-    const disabled = setup({ isEnabled: false });
-    expect(disabled.dependencies.useFlag).toHaveBeenCalledWith("user_feedback_loop");
-    expect(disabled.dependencies.AssistantPanel).not.toHaveBeenCalled();
-    expect(disabled.dependencies.useAssistantConversation).not.toHaveBeenCalled();
+  it("renders nothing while nobody is signed in", () => {
+    const { dependencies } = setup({ userId: null });
 
-    const signedOut = setup({ userId: null });
-    expect(signedOut.dependencies.AssistantPanel).not.toHaveBeenCalled();
-    expect(signedOut.dependencies.useAssistantConversation).not.toHaveBeenCalled();
+    expect(dependencies.AssistantPanel).not.toHaveBeenCalled();
+    expect(dependencies.useAssistantConversation).not.toHaveBeenCalled();
   });
 
   it("hands the panel the open request and the conversation", () => {
@@ -73,7 +69,6 @@ describe(AssistantHost.name, () => {
   });
 
   function setup(input: {
-    isEnabled?: boolean;
     userId?: string | null;
     pathname?: string;
     isOpen?: boolean;
@@ -86,7 +81,6 @@ describe(AssistantHost.name, () => {
     const conversation = mock<AssistantConversation>();
     const user = input.userId === null ? undefined : { userId: input.userId ?? "user-1" };
     const dependencies = MockComponents(DEPENDENCIES, {
-      useFlag: vi.fn(() => input.isEnabled ?? true),
       useUser: vi.fn(() => mock<ReturnType<typeof DEPENDENCIES.useUser>>({ user: user as ReturnType<typeof DEPENDENCIES.useUser>["user"] })),
       usePathname: vi.fn(() => pathname),
       useAssistantPanel: vi.fn(() => ({

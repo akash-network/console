@@ -135,7 +135,7 @@ describe(ReviewAndDeployModal.name, () => {
   });
 
   it("shows the funding impact without a limit when runtime limits are not offered", () => {
-    const { useFundingImpact, rows } = setup({ runtimeLimitHours: 12, isRuntimeLimitEnabled: false });
+    const { useFundingImpact, rows } = setup({ runtimeLimitHours: 12, isWalletReady: false });
     expect(useFundingImpact).toHaveBeenCalledWith({ rows, runtimeLimitHours: undefined });
     expect(screen.getByTestId("funding-impact-section")).toHaveTextContent("hidden · no limit");
   });
@@ -144,11 +144,6 @@ describe(ReviewAndDeployModal.name, () => {
     it("offers the runtime limit section by default", () => {
       setup({});
       expect(screen.getByTestId("runtime-limit-section")).toBeInTheDocument();
-    });
-
-    it("hides the runtime limit section when the feature flag is off", () => {
-      setup({ isRuntimeLimitEnabled: false });
-      expect(screen.queryByTestId("runtime-limit-section")).not.toBeInTheDocument();
     });
 
     it("offers the runtime limit section to a trial user", () => {
@@ -189,16 +184,6 @@ describe(ReviewAndDeployModal.name, () => {
 
       await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalled());
       expect(onConfirm).not.toHaveBeenCalled();
-    });
-
-    it("does not patch a leftover limit when the feature flag is off", async () => {
-      const onConfirm = vi.fn();
-      const { mutateAsync } = setup({ onConfirm, runtimeLimitHours: 12, isRuntimeLimitEnabled: false });
-
-      await userEvent.click(screen.getByRole("button", { name: /confirm and deploy/i }));
-
-      expect(mutateAsync).not.toHaveBeenCalled();
-      expect(onConfirm).toHaveBeenCalled();
     });
 
     it("does not patch a leftover limit before the wallet is provisioned", async () => {
@@ -261,9 +246,9 @@ describe(ReviewAndDeployModal.name, () => {
       expect(mutateAsync.mock.calls).toEqual([[{ runtimeLimitHours: null }], [{ runtimeLimitHours: 24 }]]);
     });
 
-    it("leaves a stored limit alone when the feature flag is off", async () => {
+    it("leaves a stored limit alone before the wallet is provisioned", async () => {
       const onConfirm = vi.fn();
-      const { mutateAsync } = setup({ onConfirm, storedRuntimeLimitHours: 48, isRuntimeLimitEnabled: false });
+      const { mutateAsync } = setup({ onConfirm, storedRuntimeLimitHours: 48, isWalletReady: false });
 
       await userEvent.click(screen.getByRole("button", { name: /confirm and deploy/i }));
 
@@ -271,9 +256,9 @@ describe(ReviewAndDeployModal.name, () => {
       expect(onConfirm).toHaveBeenCalled();
     });
 
-    it("deploys when the stored limit cannot be read and the feature is off", async () => {
+    it("deploys when the stored limit cannot be read before the wallet is provisioned", async () => {
       const onConfirm = vi.fn();
-      const { mutateAsync } = setup({ onConfirm, isRuntimeLimitEnabled: false, storedSettingError: new Error("offline") });
+      const { mutateAsync } = setup({ onConfirm, isWalletReady: false, storedSettingError: new Error("offline") });
 
       await userEvent.click(screen.getByRole("button", { name: /confirm and deploy/i }));
 
@@ -343,7 +328,6 @@ describe(ReviewAndDeployModal.name, () => {
     storedRuntimeLimitHours?: number;
     isStoredSettingLoading?: boolean;
     storedSettingError?: Error;
-    isRuntimeLimitEnabled?: boolean;
     isTrialing?: boolean;
     isWalletReady?: boolean;
     maxInitialHours?: number;
@@ -380,7 +364,6 @@ describe(ReviewAndDeployModal.name, () => {
         {impact.kind} · {runtimeLimitHours === undefined ? "no limit" : `limit ${runtimeLimitHours}`}
       </div>
     );
-    const useFlag: typeof DEPENDENCIES.useFlag = () => input.isRuntimeLimitEnabled ?? true;
     const useTrialGate: typeof DEPENDENCIES.useTrialGate = () => ({
       isRestricted: input.isTrialing ?? false,
       isWalletReady: input.isWalletReady ?? true
@@ -439,7 +422,6 @@ describe(ReviewAndDeployModal.name, () => {
           useFundingImpact,
           FundingImpactReviewSection,
           RuntimeLimitReviewSection,
-          useFlag,
           useTrialGate,
           useRuntimeLimitCeiling,
           useDeploymentSettingQuery,

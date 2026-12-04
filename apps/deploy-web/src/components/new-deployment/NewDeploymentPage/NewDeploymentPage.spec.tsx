@@ -128,36 +128,26 @@ describe(NewDeploymentPage.name, () => {
     expect(analyticsService.track).toHaveBeenCalledWith("launch_container_vm_btn_clk", "Amplitude");
   });
 
-  describe("when gpu quote requests are on", () => {
-    it("offers enterprises to reserve capacity beside starting from scratch, and opens the quote request from there", async () => {
-      const { GpuQuoteRequestFlow, ReserveCapacityCard } = setup({ isQuoteFlowEnabled: true });
+  it("offers enterprises to reserve capacity beside starting from scratch, and opens the quote request from there", async () => {
+    const { GpuQuoteRequestFlow, ReserveCapacityCard } = setup({});
 
-      expect(screen.getByRole("region", { name: "For enterprises" })).toContainElement(screen.getByText("Reserve capacity"));
-      expect(screen.getByRole("region", { name: "Start from scratch" })).toContainElement(screen.getByRole("button", { name: "Spin up a Linux machine" }));
-      expect(GpuQuoteRequestFlow).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "For enterprises" })).toContainElement(screen.getByText("Reserve capacity"));
+    expect(screen.getByRole("region", { name: "Start from scratch" })).toContainElement(screen.getByRole("button", { name: "Spin up a Linux machine" }));
+    expect(GpuQuoteRequestFlow).not.toHaveBeenCalled();
 
-      act(() => ReserveCapacityCard.mock.lastCall![0].onRequestQuote());
+    act(() => ReserveCapacityCard.mock.lastCall![0].onRequestQuote());
 
-      expect(screen.getByText("GPU quote request")).toBeInTheDocument();
-      expect(GpuQuoteRequestFlow).toHaveBeenLastCalledWith(expect.objectContaining({ source: "reserve_capacity" }), expect.anything());
-    });
-
-    it("closes the quote request when it asks to", () => {
-      const { GpuQuoteRequestFlow, ReserveCapacityCard } = setup({ isQuoteFlowEnabled: true });
-      act(() => ReserveCapacityCard.mock.lastCall![0].onRequestQuote());
-
-      act(() => GpuQuoteRequestFlow.mock.lastCall![0].onClose());
-
-      expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
-    });
+    expect(screen.getByText("GPU quote request")).toBeInTheDocument();
+    expect(GpuQuoteRequestFlow).toHaveBeenLastCalledWith(expect.objectContaining({ source: "reserve_capacity" }), expect.anything());
   });
 
-  it("hides the reserve capacity card while gpu quote requests are off", () => {
-    const { ReserveCapacityCard } = setup({});
+  it("closes the quote request when it asks to", () => {
+    const { GpuQuoteRequestFlow, ReserveCapacityCard } = setup({});
+    act(() => ReserveCapacityCard.mock.lastCall![0].onRequestQuote());
 
-    expect(ReserveCapacityCard).not.toHaveBeenCalled();
-    expect(screen.queryByRole("region", { name: "For enterprises" })).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Start from scratch" })).toContainElement(screen.getByRole("button", { name: "Spin up a Linux machine" }));
+    act(() => GpuQuoteRequestFlow.mock.lastCall![0].onClose());
+
+    expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
   });
 
   it("shows six popular templates, promoted first, badging the popular ones", () => {
@@ -224,7 +214,6 @@ describe(NewDeploymentPage.name, () => {
     requestedProjectId?: string;
     targetProject?: Project;
     lastConfiguration?: LastConfiguration | null;
-    isQuoteFlowEnabled?: boolean;
   }) {
     const push = vi.fn();
     const replace = vi.fn();
@@ -267,8 +256,7 @@ describe(NewDeploymentPage.name, () => {
       TemplateCard,
       Skeleton,
       GpuQuoteRequestFlow,
-      ReserveCapacityCard,
-      useFlag: flag => flag === "gpu_quote_requests" && !!input.isQuoteFlowEnabled
+      ReserveCapacityCard
     });
 
     render(

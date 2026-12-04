@@ -14,7 +14,6 @@ import { TemplateCard } from "@src/components/templates/TemplateCard/TemplateCar
 import { isPopularTemplate, selectPopularTemplates } from "@src/components/templates/templateGalleryModel";
 import { useServices } from "@src/context/ServicesProvider";
 import { useDeployTarget } from "@src/hooks/useDeployTarget/useDeployTarget";
-import { useFlag } from "@src/hooks/useFlag";
 import { useTemplates } from "@src/queries/useTemplateQuery";
 import { helloWorldTemplate } from "@src/utils/templates";
 import { domainName, UrlService } from "@src/utils/urlUtils";
@@ -53,8 +52,7 @@ export const DEPENDENCIES = {
   TemplateCard,
   Skeleton,
   DeployTargetChip,
-  GpuQuoteRequestFlow,
-  useFlag
+  GpuQuoteRequestFlow
 };
 
 type Props = { dependencies?: typeof DEPENDENCIES };
@@ -68,7 +66,6 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
   const deployTarget = d.useDeployTarget({ requestedProjectId: d.useSearchParams()?.get("projectId") });
   const targetProject = deployTarget.project;
   const lastConfiguration = d.useLastConfiguration();
-  const isQuoteFlowEnabled = d.useFlag("gpu_quote_requests");
   const [isRequestingQuote, setIsRequestingQuote] = useState(false);
 
   const chooseDeployTarget = (projectId: string) => {
@@ -147,20 +144,14 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
             </PageSection>
           )}
 
-          {isQuoteFlowEnabled ? (
-            <div className="mt-10 grid grid-cols-1 gap-x-4 gap-y-10 min-[1100px]:grid-cols-3">
-              <PageSection title="Start from scratch" className="min-[1100px]:col-span-2">
-                {startFromScratchCards}
-              </PageSection>
-              <PageSection title="For enterprises" className="flex flex-col">
-                <d.ReserveCapacityCard onRequestQuote={() => setIsRequestingQuote(true)} />
-              </PageSection>
-            </div>
-          ) : (
-            <PageSection title="Start from scratch" className="mt-10">
+          <div className="mt-10 grid grid-cols-1 gap-x-4 gap-y-10 min-[1100px]:grid-cols-3">
+            <PageSection title="Start from scratch" className="min-[1100px]:col-span-2">
               {startFromScratchCards}
             </PageSection>
-          )}
+            <PageSection title="For enterprises" className="flex flex-col">
+              <d.ReserveCapacityCard onRequestQuote={() => setIsRequestingQuote(true)} />
+            </PageSection>
+          </div>
 
           <PageSection
             title="Popular templates"

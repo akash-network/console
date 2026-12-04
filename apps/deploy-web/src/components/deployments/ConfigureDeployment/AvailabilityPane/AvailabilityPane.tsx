@@ -2,12 +2,11 @@ import type { FC, ReactNode } from "react";
 import { useId } from "react";
 import { Button, CustomTooltip } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
-import { ArrowRightIcon, CalendarClockIcon, CircleAlertIcon, GpuIcon, InfoIcon, LoaderCircleIcon, MessageSquareIcon, PanelsTopLeftIcon } from "lucide-react";
+import { ArrowRightIcon, CalendarClockIcon, CircleAlertIcon, GpuIcon, InfoIcon, LoaderCircleIcon, PanelsTopLeftIcon } from "lucide-react";
 
 import { useNotifyMe } from "@src/components/gpu-alerts/useNotifyMe/useNotifyMe";
 import { WaitingForGpu } from "@src/components/gpu-alerts/WaitingForGpu/WaitingForGpu";
 import { AccountSpendGate } from "@src/components/user/AccountActionGate/AccountActionGate";
-import { useFlag } from "@src/hooks/useFlag";
 import { useNetworkProviderCount } from "@src/queries/useNetworkProviderCount";
 import { countNotBiddingProviders, sumAvailableGpus, useScreenedProviders } from "@src/queries/useScreenedProviders";
 import type { PlacementType } from "@src/types";
@@ -32,7 +31,6 @@ export const DEPENDENCIES = {
   CustomTooltip,
   InvalidSpecReasons,
   NotBiddingNotice,
-  useFlag,
   useNotifyMe,
   AccountSpendGate
 };
@@ -71,7 +69,6 @@ export const AvailabilityPane: FC<Props> = ({
   blockedAction,
   dependencies: d = DEPENDENCIES
 }) => {
-  const isQuoteFlowEnabled = d.useFlag("gpu_quote_requests");
   const headingId = useId();
   const blockedReasonId = useId();
   const screened = d.useScreenedProviders({ sdl, placementName: placement.name, regions: placement.regions });
@@ -84,7 +81,7 @@ export const AvailabilityPane: FC<Props> = ({
   const isGpuWhyNothingFits =
     !screened.isLoading && !screened.isInvalid && !screened.isError && screened.providers.length === 0 && (gpuAvailability.noGpuCount ?? 0) > 0;
   const notifiableGpu = notifyMe.isEnabled && isGpuWhyNothingFits ? gpuAvailability.notifiableGpu : null;
-  const canSourceNoFit = isQuoteFlowEnabled && gpuAvailability.requestsGpu;
+  const canSourceNoFit = gpuAvailability.requestsGpu;
   const notBiddingCount = screened.isLoading || screened.isInvalid ? 0 : countNotBiddingProviders(screened.providers);
 
   return (
@@ -144,7 +141,7 @@ export const AvailabilityPane: FC<Props> = ({
               placementCount={placementCount}
               gpu={notifiableGpu}
               notifyMe={notifyMe}
-              onReserve={isQuoteFlowEnabled ? onRequestComputeForNoFit : undefined}
+              onReserve={onRequestComputeForNoFit}
             />
           )}
           {hasPlacementWithoutProviders && !notifiableGpu && canSourceNoFit && (
@@ -152,27 +149,17 @@ export const AvailabilityPane: FC<Props> = ({
           )}
           {hasPlacementWithoutProviders && !notifiableGpu && !canSourceNoFit && (
             <p className="text-sm text-muted-foreground">
-              {describeNoFit(placementCount)} {isQuoteFlowEnabled ? "Change the resources or widen the region." : "Change the resources or request compute."}
+              {describeNoFit(placementCount)} Change the resources or widen the region.
             </p>
           )}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-3">
-            {isQuoteFlowEnabled ? (
-              <FooterAction
-                variant="outline"
-                icon={<CalendarClockIcon className="h-5 w-5" />}
-                title="Reserve capacity"
-                subtitle="Get a quote"
-                onClick={onRequestCompute}
-              />
-            ) : (
-              <FooterAction
-                variant="outline"
-                icon={<MessageSquareIcon className="h-5 w-5" />}
-                title="Request compute"
-                subtitle="Don't see what you need?"
-                onClick={onRequestCompute}
-              />
-            )}
+            <FooterAction
+              variant="outline"
+              icon={<CalendarClockIcon className="h-5 w-5" />}
+              title="Reserve capacity"
+              subtitle="Get a quote"
+              onClick={onRequestCompute}
+            />
             <d.AccountSpendGate>
               <FooterAction
                 variant="default"
@@ -227,7 +214,7 @@ function NotifyNoFitCard({
   placementCount: number;
   gpu: NotifiableGpuSetup;
   notifyMe: ReturnType<typeof DEPENDENCIES.useNotifyMe>;
-  onReserve?: () => void;
+  onReserve: () => void;
 }) {
   const waiting = notifyMe.findEntry(gpu);
 
@@ -247,14 +234,10 @@ function NotifyNoFitCard({
           Notify me when available
         </Button>
       )}
-      {onReserve && (
-        <Button type="button" variant="link" onClick={onReserve} className="h-auto justify-start p-0 text-xs">
-          Need it guaranteed? Reserve capacity
-        </Button>
-      )}
-      <p className="text-xs text-muted-foreground">
-        {onReserve ? "You can also lower a hardware requirement or widen the region." : "Change the resources or request compute."}
-      </p>
+      <Button type="button" variant="link" onClick={onReserve} className="h-auto justify-start p-0 text-xs">
+        Need it guaranteed? Reserve capacity
+      </Button>
+      <p className="text-xs text-muted-foreground">You can also lower a hardware requirement or widen the region.</p>
     </section>
   );
 }
