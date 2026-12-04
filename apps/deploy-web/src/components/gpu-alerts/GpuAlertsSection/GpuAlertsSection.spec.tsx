@@ -173,6 +173,20 @@ describe(GpuAlertsSection.name, () => {
     expect(replace).toHaveBeenLastCalledWith("/gpu-requests", undefined, { shallow: true });
   });
 
+  it("drops both params when the leave link is handled before the keep replacement commits", () => {
+    const linkInput = {
+      entries: [buildEntry()],
+      query: { foo: "1", keepAlert: "entry-1", leaveAlert: "entry-1" },
+      asPath: "/gpu-requests?foo=1&keepAlert=entry-1&leaveAlert=entry-1"
+    };
+    const { replace, rerender } = setup({ ...linkInput, isFetching: true });
+    expect(replace).toHaveBeenLastCalledWith("/gpu-requests?foo=1&leaveAlert=entry-1", undefined, { shallow: true });
+
+    rerender({ ...linkInput, isFetching: false });
+
+    expect(replace).toHaveBeenLastCalledWith("/gpu-requests?foo=1", undefined, { shallow: true });
+  });
+
   it("waits for a refetch before handling the leave link", () => {
     const { LeaveGpuAlertDialog, replace, enqueueSnackbar } = setup({ entries: [buildEntry()], isFetching: true, query: { leaveAlert: "entry-1" } });
 
@@ -194,32 +208,41 @@ describe(GpuAlertsSection.name, () => {
     const keepEntry = vi.fn();
     const analyticsService = mock<AnalyticsService>();
     const LeaveGpuAlertDialog = vi.fn<typeof DEPENDENCIES.LeaveGpuAlertDialog>(() => <div>Leave dialog</div>);
-    const deps: typeof DEPENDENCIES = {
-      LeaveGpuAlertDialog,
-      useRouter: () =>
-        Object.assign(mock<ReturnType<typeof DEPENDENCIES.useRouter>>(), {
-          isReady: true,
-          query: input.query ?? {},
-          asPath: input.asPath ?? "/gpu-requests",
-          replace
-        }),
-      useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar }),
-      useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService }),
-      useKeepGpuWaitlistEntryMutation: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useKeepGpuWaitlistEntryMutation>>(), { mutate: keepEntry }),
-      useGpuWaitlistQuery: () =>
-        Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGpuWaitlistQuery>>(), {
-          data: input.entries,
-          isLoading: input.isLoading ?? false,
-          isError: false,
-          isSuccess: !input.isLoading,
-          isFetching: input.isFetching ?? !!input.isLoading
-        })
+    const elementFor = (state: typeof input) => {
+      const deps: typeof DEPENDENCIES = {
+        LeaveGpuAlertDialog,
+        useRouter: () =>
+          Object.assign(mock<ReturnType<typeof DEPENDENCIES.useRouter>>(), {
+            isReady: true,
+            query: state.query ?? {},
+            asPath: state.asPath ?? "/gpu-requests",
+            replace
+          }),
+        useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar }),
+        useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService }),
+        useKeepGpuWaitlistEntryMutation: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useKeepGpuWaitlistEntryMutation>>(), { mutate: keepEntry }),
+        useGpuWaitlistQuery: () =>
+          Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGpuWaitlistQuery>>(), {
+            data: state.entries,
+            isLoading: state.isLoading ?? false,
+            isError: false,
+            isSuccess: !state.isLoading,
+            isFetching: state.isFetching ?? !!state.isLoading
+          })
+      };
+      const panel = <GpuAlertsSection dependencies={deps} />;
+      return state.strict ? <StrictMode>{panel}</StrictMode> : panel;
     };
 
-    const panel = <GpuAlertsSection dependencies={deps} />;
-    const element = input.strict ? <StrictMode>{panel}</StrictMode> : panel;
-    const { rerender } = render(element);
+    const { rerender } = render(elementFor(input));
 
-    return { replace, enqueueSnackbar, keepEntry, analyticsService, LeaveGpuAlertDialog, rerender: () => rerender(element) };
+    return {
+      replace,
+      enqueueSnackbar,
+      keepEntry,
+      analyticsService,
+      LeaveGpuAlertDialog,
+      rerender: (next: typeof input = input) => rerender(elementFor(next))
+    };
   }
 });

@@ -33,8 +33,7 @@ export const GpuAlertsSection: FC<Props> = ({ dependencies: d = DEPENDENCIES }) 
   const keepAlertId = singleQueryValue(router.query.keepAlert);
   const isOrganizationSettled = router.isReady && router.query.org === undefined;
 
-  const pathWithoutHandledParams = useRef(router.asPath);
-  pathWithoutHandledParams.current = router.asPath;
+  const droppedLinkParams = useRef(new Set<string>());
 
   const announceEnded = useCallback(
     () => enqueueSnackbar(<Snackbar title="This alert has already ended" iconVariant="info" />, { variant: "info" }),
@@ -42,8 +41,8 @@ export const GpuAlertsSection: FC<Props> = ({ dependencies: d = DEPENDENCIES }) 
   );
   const dropLinkParam = useCallback(
     (name: string) => {
-      pathWithoutHandledParams.current = withoutQueryParam(pathWithoutHandledParams.current, name);
-      router.replace(pathWithoutHandledParams.current, undefined, { shallow: true });
+      droppedLinkParams.current.add(name);
+      router.replace(withoutQueryParams(router.asPath, droppedLinkParams.current), undefined, { shallow: true });
     },
     [router]
   );
@@ -147,8 +146,9 @@ function singleQueryValue(value: string | string[] | undefined): string | undefi
   return typeof value === "string" && value ? value : undefined;
 }
 
-function withoutQueryParam(asPath: string, name: string): string {
+/** `router.asPath` can still carry a param dropped by a replace that hasn't committed yet, so every dropped param is removed again. */
+function withoutQueryParams(asPath: string, names: Set<string>): string {
   const url = new URL(asPath, "http://localhost");
-  url.searchParams.delete(name);
+  names.forEach(name => url.searchParams.delete(name));
   return `${url.pathname}${url.search}${url.hash}`;
 }
