@@ -10,11 +10,18 @@ export class SyncStripeCustomerEmail implements Job {
   readonly version = 1;
 
   constructor(public readonly data: { userId: string } | { organizationId: string }) {}
+
+  get group(): string {
+    return "organizationId" in this.data ? this.data.organizationId : this.data.userId;
+  }
 }
 
 @singleton()
 export class SyncStripeCustomerEmailHandler implements JobHandler<SyncStripeCustomerEmail> {
   public readonly accepts = SyncStripeCustomerEmail;
+
+  /** Two syncs of one customer running at once could let the older read of its owners write last. */
+  public readonly groupConcurrency = 1;
 
   constructor(private readonly customerService: CustomerService) {}
 

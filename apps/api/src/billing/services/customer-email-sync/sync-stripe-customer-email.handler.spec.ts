@@ -15,6 +15,14 @@ describe(SyncStripeCustomerEmailHandler.name, () => {
     expect(SyncStripeCustomerEmail[JOB_NAME]).toBe("SyncStripeCustomerEmail");
   });
 
+  it("runs the syncs of one team or one user one at a time", () => {
+    const { handler } = setup();
+
+    expect(handler.groupConcurrency).toBe(1);
+    expect(new SyncStripeCustomerEmail({ organizationId: "org_1" }).group).toBe("org_1");
+    expect(new SyncStripeCustomerEmail({ userId: "user_1" }).group).toBe("user_1");
+  });
+
   it("asks for no permission", () => {
     const { handler } = setup();
 
