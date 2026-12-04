@@ -1,6 +1,7 @@
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { ForbiddenError } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isHttpError } from "http-errors";
 import { ConnectionAcquireTimeoutError, ConnectionError } from "sequelize";
 import { singleton } from "tsyringe";
@@ -53,7 +54,7 @@ export class HonoErrorHandlerService {
           type: errorType,
           data: error.data
         },
-        { status: error.status, headers: error.headers }
+        { status: error.status as ContentfulStatusCode, headers: error.headers }
       );
     }
 
@@ -172,7 +173,7 @@ export class HonoErrorHandlerService {
   /**
    * c.json doesn't serialize bigint values, so we use this method to serialize the response.
    */
-  private unsafeJson(c: AppContext, json: unknown, responseInit: Omit<ResponseInit, "headers"> & { headers?: Record<string, string> }) {
+  private unsafeJson(c: AppContext, json: unknown, responseInit: { status: ContentfulStatusCode; headers?: Record<string, string> }) {
     return c.body(JSON.stringify(json, replaceNonJsonValues), {
       ...responseInit,
       headers: {

@@ -15,7 +15,7 @@ export const createValidator = async (overrides: Partial<CreationAttributes<Vali
     maxRate: overrides.maxRate || faker.number.int({ min: 0, max: 10000000 }),
     maxChangeRate: overrides.maxChangeRate || faker.number.int({ min: 0, max: 10000000 }),
     minSelfDelegation: overrides.minSelfDelegation || faker.number.int({ min: 0, max: 10000000 }),
-    keybaseUsername: overrides.keybaseUsername || faker.internet.userName(),
+    keybaseUsername: overrides.keybaseUsername || faker.internet.username(),
     keybaseAvatarUrl: overrides.keybaseAvatarUrl || faker.image.avatar()
   });
 };

@@ -314,7 +314,7 @@ describe(AccountDeletionService.name, () => {
         organizationId,
         type: "member_granted",
         actorUserId: team.owner.id,
-        payload: { userId: account.user.id, username: faker.internet.userName(), role: "viewer" }
+        payload: { userId: account.user.id, username: faker.internet.username(), role: "viewer" }
       })
     ];
 
