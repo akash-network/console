@@ -18,11 +18,12 @@ export const FeedEntrySchema = z.object({
 const AlertFeedEntrySchema = FeedEntrySchema.optional().catch(undefined);
 
 /** The one-click URL goes verbatim into an email header, so only printable ASCII without spaces is allowed. */
+/** The raw value is checked before `.url()`, which in zod 4 trims and drops tabs and line breaks from the value it passes on. */
 const HeaderSafeHttpsUrlSchema = z
   .string()
-  .url()
   .startsWith("https://")
-  .regex(/^[\x21-\x7e]+$/, "Must contain only printable ASCII characters and no spaces");
+  .regex(/^[\x21-\x7e]+$/, "Must contain only printable ASCII characters and no spaces")
+  .url();
 
 export const EmailUnsubscribeSchema = z
   .object({

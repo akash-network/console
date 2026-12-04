@@ -146,11 +146,21 @@ describe(NotificationCommandDto.name, () => {
 
   it.each([
     { case: "a line break", oneClickUrl: "https://console-api.akash.network/v1/product-update-unsubscriptions?token=abc\r\nBcc: someone@example.com" },
-    { case: "a space", oneClickUrl: "https://console-api.akash.network/v1/product-update-unsubscriptions?token=a bc" }
+    { case: "a space", oneClickUrl: "https://console-api.akash.network/v1/product-update-unsubscriptions?token=a bc" },
+    { case: "a tab", oneClickUrl: "https://console-api.akash.network/v1/product-update-unsubscriptions?token=a\tbc" }
   ])("rejects a one-click unsubscribe endpoint with $case, since it goes into an email header", ({ oneClickUrl }) => {
     const result = NotificationCommandDto.schema.safeParse({ ...command({}), unsubscribe: { ...UNSUBSCRIBE, oneClickUrl } });
 
     expect(result.error?.issues.map(issue => issue.path.join("."))).toEqual(["unsubscribe.oneClickUrl"]);
+  });
+
+  it("rejects an unsubscribe page with a leading space rather than trimming it", () => {
+    const result = NotificationCommandDto.schema.safeParse({
+      ...command({}),
+      unsubscribe: { ...UNSUBSCRIBE, url: " https://console.akash.network/unsubscribe" }
+    });
+
+    expect(result.success).toBe(false);
   });
 
   it("keeps the one address a promotional email goes to", () => {

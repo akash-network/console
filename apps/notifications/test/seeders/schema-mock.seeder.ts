@@ -17,6 +17,10 @@ function fakeWithEveryFieldSet(schema: z.ZodType): unknown {
     return Object.fromEntries(Object.entries(schema.shape as Record<string, z.ZodType>).map(([key, value]) => [key, fakeWithEveryFieldSet(value)]));
   }
 
+  if (schema instanceof z.ZodPipe && !(schema.def.out instanceof z.ZodTransform)) {
+    return fakeWithEveryFieldSet(schema.def.out as z.ZodType);
+  }
+
   if (schema instanceof z.ZodArray) {
     const itemCount = Math.max((fake(schema) as unknown[]).length, 1);
     return Array.from({ length: itemCount }, () => fakeWithEveryFieldSet(schema.element as z.ZodType));
