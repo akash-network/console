@@ -14,7 +14,7 @@ import { KMS_CLIENT } from "@src/providers/kms-client.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
 import { AppConfigService } from "@src/services/app-config/app-config.service";
-import { DerivationSeedService } from "@src/services/derivation-seed/derivation-seed.service";
+import { type DerivedWallet, DerivedWalletService } from "@src/services/derived-wallet/derived-wallet.service";
 import { SignedTransactionService } from "@src/services/signed-transaction/signed-transaction.service";
 
 export type SigningClientServiceFactory = (wallet: SigningWallet, loggerContext?: string) => SigningClientService;
@@ -78,7 +78,7 @@ export class TxManagerService {
   constructor(
     @inject(WALLET_RESOURCES) private readonly walletResources: WalletResources,
     @inject(SIGNING_CLIENT_FACTORY) private readonly signingClientServiceFactory: SigningClientServiceFactory,
-    @inject(DerivationSeedService) private readonly derivationSeedService: DerivationSeedService,
+    @inject(DerivedWalletService) private readonly derivedWalletService: DerivedWalletService,
     @inject(LoggerService) private readonly logger: LoggerService
   ) {
     this.logger.setContext(TxManagerService.name);
@@ -112,7 +112,7 @@ export class TxManagerService {
   }
 
   async getDerivedWalletAddress(index: number, seedVersion: string = DEFAULT_SEED_VERSION): Promise<string> {
-    return await this.derivationSeedService.deriveWallet(index, seedVersion).getFirstAddress();
+    return await this.derivedWalletService.getWallet(index, seedVersion).getFirstAddress();
   }
 
   #getClient(derivationIndex: number, seedVersion: string): SigningClientService {
@@ -129,11 +129,11 @@ export class TxManagerService {
   }
 
   /** The wallet to sign with, which is why a seed version kept for addresses only is refused here and not when an address is read. */
-  getDerivedWallet(index: number, seedVersion: string = DEFAULT_SEED_VERSION): Wallet {
+  getDerivedWallet(index: number, seedVersion: string = DEFAULT_SEED_VERSION): DerivedWallet {
     if (ADDRESS_ONLY_SEED_VERSIONS.has(seedVersion)) {
       throw createError(403, `Derivation seed ${seedVersion} only answers addresses, so nothing is signed with it`);
     }
 
-    return this.derivationSeedService.deriveWallet(index, seedVersion);
+    return this.derivedWalletService.getWallet(index, seedVersion);
   }
 }

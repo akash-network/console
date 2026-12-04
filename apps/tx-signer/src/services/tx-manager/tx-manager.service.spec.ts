@@ -10,7 +10,7 @@ import type { SignAndBroadcastOptions, SigningClientService } from "../../lib/si
 import type { Wallet } from "../../lib/wallet/wallet";
 import type { LoggerService } from "../../providers";
 import { AppConfigService } from "../app-config/app-config.service";
-import type { DerivationSeedService } from "../derivation-seed/derivation-seed.service";
+import type { DerivedWalletService } from "../derived-wallet/derived-wallet.service";
 import { TxManagerService } from "./tx-manager.service";
 
 describe(TxManagerService.name, () => {
@@ -145,20 +145,20 @@ describe(TxManagerService.name, () => {
 
   describe("signAndBroadcastWithDerivedWallet with a seed version", () => {
     it("signs with the wallet of the seed version the request names", async () => {
-      const { service, derivationSeedService, signingClientServiceFactory, derivedWallet } = setup();
+      const { service, derivedWalletService, signingClientServiceFactory, derivedWallet } = setup();
 
       await service.signAndBroadcastWithDerivedWallet(4, [], undefined, "v3");
 
-      expect(derivationSeedService.deriveWallet).toHaveBeenCalledWith(4, "v3");
+      expect(derivedWalletService.getWallet).toHaveBeenCalledWith(4, "v3");
       expect(signingClientServiceFactory).toHaveBeenCalledWith(derivedWallet);
     });
 
     it("signs with the wallet of the current seed when the request names no version", async () => {
-      const { service, derivationSeedService } = setup();
+      const { service, derivedWalletService } = setup();
 
       await service.signAndBroadcastWithDerivedWallet(4, []);
 
-      expect(derivationSeedService.deriveWallet).toHaveBeenCalledWith(4, "v2");
+      expect(derivedWalletService.getWallet).toHaveBeenCalledWith(4, "v2");
     });
 
     it("keeps one signing client per seed version of an index", async () => {
@@ -173,11 +173,11 @@ describe(TxManagerService.name, () => {
     });
 
     it("signs nothing with a seed version kept for addresses only", async () => {
-      const { service, derivationSeedService, derivedSigningClient } = setup();
+      const { service, derivedWalletService, derivedSigningClient } = setup();
 
       await expect(service.signAndBroadcastWithDerivedWallet(4, [], undefined, "v1")).rejects.toMatchObject({ status: 403 });
 
-      expect(derivationSeedService.deriveWallet).not.toHaveBeenCalled();
+      expect(derivedWalletService.getWallet).not.toHaveBeenCalled();
       expect(derivedSigningClient.signAndBroadcast).not.toHaveBeenCalled();
     });
   });
@@ -185,25 +185,25 @@ describe(TxManagerService.name, () => {
   describe("getDerivedWalletAddress", () => {
     it("returns the address at an index of the current seed when no version is named", async () => {
       const address = createAkashAddress();
-      const { service, derivationSeedService } = setup({ derivedWalletAddress: address });
+      const { service, derivedWalletService } = setup({ derivedWalletAddress: address });
 
       await expect(service.getDerivedWalletAddress(5)).resolves.toBe(address);
 
-      expect(derivationSeedService.deriveWallet).toHaveBeenCalledWith(5, "v2");
+      expect(derivedWalletService.getWallet).toHaveBeenCalledWith(5, "v2");
     });
 
     it.each(["v1", "v3"])("returns the address at an index of seed version %s, which signing is not needed for", async seedVersion => {
       const address = createAkashAddress();
-      const { service, derivationSeedService } = setup({ derivedWalletAddress: address });
+      const { service, derivedWalletService } = setup({ derivedWalletAddress: address });
 
       await expect(service.getDerivedWalletAddress(5, seedVersion)).resolves.toBe(address);
 
-      expect(derivationSeedService.deriveWallet).toHaveBeenCalledWith(5, seedVersion);
+      expect(derivedWalletService.getWallet).toHaveBeenCalledWith(5, seedVersion);
     });
 
     it("passes on why a seed version cannot be served", async () => {
-      const { service, derivationSeedService } = setup();
-      derivationSeedService.deriveWallet.mockImplementation(() => {
+      const { service, derivedWalletService } = setup();
+      derivedWalletService.getWallet.mockImplementation(() => {
         throw new Error("This signer holds no derivation seed v9");
       });
 
@@ -213,24 +213,24 @@ describe(TxManagerService.name, () => {
 
   describe("getDerivedWallet", () => {
     it("returns the wallet at an index of the current seed when no version is named", () => {
-      const { service, derivationSeedService, derivedWallet } = setup();
+      const { service, derivedWalletService, derivedWallet } = setup();
 
       expect(service.getDerivedWallet(3)).toBe(derivedWallet);
-      expect(derivationSeedService.deriveWallet).toHaveBeenCalledWith(3, "v2");
+      expect(derivedWalletService.getWallet).toHaveBeenCalledWith(3, "v2");
     });
 
     it("returns the wallet at an index of the seed version named", () => {
-      const { service, derivationSeedService, derivedWallet } = setup();
+      const { service, derivedWalletService, derivedWallet } = setup();
 
       expect(service.getDerivedWallet(3, "v3")).toBe(derivedWallet);
-      expect(derivationSeedService.deriveWallet).toHaveBeenCalledWith(3, "v3");
+      expect(derivedWalletService.getWallet).toHaveBeenCalledWith(3, "v3");
     });
 
     it("hands out no wallet of a seed version kept for addresses only", () => {
-      const { service, derivationSeedService } = setup();
+      const { service, derivedWalletService } = setup();
 
       expect(() => service.getDerivedWallet(3, "v1")).toThrow("Derivation seed v1 only answers addresses, so nothing is signed with it");
-      expect(derivationSeedService.deriveWallet).not.toHaveBeenCalled();
+      expect(derivedWalletService.getWallet).not.toHaveBeenCalled();
     });
   });
 
@@ -284,8 +284,8 @@ describe(TxManagerService.name, () => {
       signAndBroadcast: input?.derivedSignAndBroadcast ?? vi.fn()
     });
 
-    const derivationSeedService = mock<DerivationSeedService>();
-    derivationSeedService.deriveWallet.mockReturnValue(derivedWallet);
+    const derivedWalletService = mock<DerivedWalletService>();
+    derivedWalletService.getWallet.mockReturnValue(derivedWallet);
 
     const signingClientServiceFactory = vi.fn().mockImplementation((_wallet: Wallet) => {
       return derivedSigningClient;
@@ -300,11 +300,11 @@ describe(TxManagerService.name, () => {
       ]
     };
 
-    const service = new TxManagerService(walletResources, signingClientServiceFactory, derivationSeedService, logger);
+    const service = new TxManagerService(walletResources, signingClientServiceFactory, derivedWalletService, logger);
 
     return {
       service,
-      derivationSeedService,
+      derivedWalletService,
       fundingWallet,
       derivedWallet,
       fundingSigningClient,

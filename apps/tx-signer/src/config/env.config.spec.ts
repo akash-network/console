@@ -10,6 +10,9 @@ const CIPHERTEXT = "CiQAq1Zx+abc/DEF0123456789==";
 const OTHER_CIPHERTEXT = "CiQBzzzz+xyz/UVW9876543210";
 const AUDIENCE = "//iam.googleapis.com/projects/1234/locations/global/workloadIdentityPools/console/providers/cluster";
 
+const KEY_SERVICE_URL = "http://tx-signer-key-service.custody.svc:3091";
+const KEY_SERVICE_API_KEY = "key-service-api-key-0000000000000000";
+
 describe("envSchema", () => {
   it("accepts the shipped defaults", () => {
     const result = envSchema.safeParse(setup());
@@ -373,6 +376,119 @@ describe("envSchema", () => {
         DERIVATION_WALLET_MNEMONIC_V2: faker.lorem.words(12),
         ...overrides
       };
+    }
+  });
+
+  describe("key service", () => {
+    it("points a signer at no key service by default", () => {
+      const env = envSchema.parse(setup());
+
+      expect(env.DERIVED_KEY_SERVICE_URL).toBeUndefined();
+      expect(env.DERIVED_KEY_SERVICE_API_KEY).toBeUndefined();
+    });
+
+    it("accepts a signer pointed at a key service that holds no derivation seed of its own", () => {
+      const env = envSchema.parse(setupPointedAtKeyService());
+
+      expect(env).toMatchObject({ DERIVED_KEY_SERVICE_URL: KEY_SERVICE_URL, DERIVED_KEY_SERVICE_API_KEY: KEY_SERVICE_API_KEY });
+      expect(env.DERIVATION_WALLET_SEEDS_ENCRYPTED).toEqual({});
+    });
+
+    it.each(["", "  "])("reads a key service given as %j as none, as a chart writes a setting it leaves off", blank => {
+      const env = envSchema.parse(setup({ DERIVED_KEY_SERVICE_URL: blank, DERIVED_KEY_SERVICE_API_KEY: blank }));
+
+      expect(env.DERIVED_KEY_SERVICE_URL).toBeUndefined();
+      expect(env.DERIVED_KEY_SERVICE_API_KEY).toBeUndefined();
+    });
+
+    it.each([
+      ["DERIVED_KEY_SERVICE_API_KEY", { DERIVED_KEY_SERVICE_API_KEY: undefined }],
+      ["DERIVED_KEY_SERVICE_URL", { DERIVED_KEY_SERVICE_URL: undefined }]
+    ])("rejects a key service given without %s", (missing, overrides) => {
+      const result = envSchema.safeParse(setupPointedAtKeyService(overrides));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toContainEqual(
+        expect.objectContaining({ path: [missing], message: "DERIVED_KEY_SERVICE_URL and DERIVED_KEY_SERVICE_API_KEY are given together or not at all" })
+      );
+    });
+
+    it.each([
+      ["a readable current seed", { DERIVATION_WALLET_MNEMONIC_V2: faker.lorem.words(12) }, "DERIVATION_WALLET_MNEMONIC_V2"],
+      ["a readable first-generation seed", { DERIVATION_WALLET_MNEMONIC_V1: faker.lorem.words(12) }, "DERIVATION_WALLET_MNEMONIC_V1"],
+      [
+        "an encrypted seed",
+        { DERIVATION_WALLET_SEEDS_ENCRYPTED: `v3:${CIPHERTEXT}`, GCP_WORKLOAD_IDENTITY_AUDIENCE: AUDIENCE },
+        "DERIVATION_WALLET_SEEDS_ENCRYPTED"
+      ],
+      ["the key that decrypts seeds", { DERIVATION_SEED_KMS_KEY: SEED_KEY }, "DERIVATION_SEED_KMS_KEY"]
+    ])("rejects a signer pointed at a key service that is also given %s", (_case, overrides, setting) => {
+      const result = envSchema.safeParse(setupPointedAtKeyService(overrides));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toContainEqual(
+        expect.objectContaining({
+          path: [setting],
+          message: "A signer pointed at a key service holds no derivation seed, so the seed stays with the key service alone"
+        })
+      );
+    });
+
+    it("names only the seed settings that were given", () => {
+      const result = envSchema.safeParse(setupPointedAtKeyService({ DERIVATION_WALLET_MNEMONIC_V2: faker.lorem.words(12) }));
+
+      expect(result.error!.issues).toEqual([expect.objectContaining({ path: ["DERIVATION_WALLET_MNEMONIC_V2"] })]);
+    });
+
+    it("rejects a key service pointed at another key service", () => {
+      const result = envSchema.safeParse({
+        SIGNER_ROLE: "key-service",
+        ACCESS_API_KEY: faker.string.alphanumeric(32),
+        DERIVED_KEY_SERVICE_URL: KEY_SERVICE_URL,
+        DERIVED_KEY_SERVICE_API_KEY: KEY_SERVICE_API_KEY
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toEqual([
+        expect.objectContaining({
+          path: ["DERIVED_KEY_SERVICE_URL"],
+          message: "A key service holds the derivation seeds itself, so it is pointed at no other key service"
+        })
+      ]);
+    });
+
+    it.each(["http://tx-signer-key-service:3091", "https://keys.internal.example/", "http://10.0.0.12:3091"])("accepts a key service at %s", url => {
+      expect(envSchema.parse(setupPointedAtKeyService({ DERIVED_KEY_SERVICE_URL: url })).DERIVED_KEY_SERVICE_URL).toBe(url);
+    });
+
+    it.each([
+      ["a host and port with no scheme", "tx-signer-key-service:3091"],
+      ["another scheme", "ftp://tx-signer-key-service:3091"],
+      ["a path, which requests would drop", "http://tx-signer-key-service:3091/keys"],
+      ["text before the address", "see http://tx-signer-key-service:3091"]
+    ])("rejects a key service address with %s", (_case, url) => {
+      const result = envSchema.safeParse(setupPointedAtKeyService({ DERIVED_KEY_SERVICE_URL: url }));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toContainEqual(
+        expect.objectContaining({ path: ["DERIVED_KEY_SERVICE_URL"], message: "DERIVED_KEY_SERVICE_URL must look like http://host:port, with no path" })
+      );
+    });
+
+    it("rejects a key service api key shorter than the key service accepts for itself", () => {
+      const result = envSchema.safeParse(setupPointedAtKeyService({ DERIVED_KEY_SERVICE_API_KEY: faker.string.alphanumeric(31) }));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toContainEqual(expect.objectContaining({ path: ["DERIVED_KEY_SERVICE_API_KEY"] }));
+    });
+
+    function setupPointedAtKeyService(overrides: Record<string, unknown> = {}) {
+      return setup({
+        DERIVATION_WALLET_MNEMONIC_V2: undefined,
+        DERIVED_KEY_SERVICE_URL: KEY_SERVICE_URL,
+        DERIVED_KEY_SERVICE_API_KEY: KEY_SERVICE_API_KEY,
+        ...overrides
+      });
     }
   });
 

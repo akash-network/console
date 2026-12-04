@@ -13,9 +13,20 @@ export const SIGNER_ROLES = ["signer", "key-service"] as const;
 
 const SIGNER_ONLY_REQUIRED_SETTINGS = ["FUNDING_WALLET_MNEMONIC_V2", "RPC_NODE_ENDPOINT"] as const;
 
+const SEED_SETTINGS = [
+  "DERIVATION_WALLET_MNEMONIC_V1",
+  "DERIVATION_WALLET_MNEMONIC_V2",
+  "DERIVATION_WALLET_SEEDS_ENCRYPTED",
+  "DERIVATION_SEED_KMS_KEY"
+] as const;
+
 /** A chart writes a setting it leaves off as an empty value, which has to read as the setting being absent rather than fail the start. */
 function unsetWhenBlank(value: unknown): unknown {
   return typeof value === "string" && value.trim() === "" ? undefined : value;
+}
+
+function isGiven(setting: string | Record<string, string> | undefined): boolean {
+  return typeof setting === "object" ? Object.keys(setting).length > 0 : Boolean(setting);
 }
 
 export const envSchema = z
@@ -74,6 +85,16 @@ export const envSchema = z
       .transform((pairs): Record<string, string> => Object.fromEntries(pairs)),
     /** Signs nothing: only the addresses of first-generation user wallets are read from it, for usage history. */
     DERIVATION_WALLET_MNEMONIC_V1: z.string().optional(),
+    /** Naming a key service moves the derivation seeds out of the signer, which then asks it for every user wallet key. */
+    DERIVED_KEY_SERVICE_URL: z.preprocess(
+      unsetWhenBlank,
+      z
+        .string()
+        .regex(/^https?:\/\/[^/]+\/?$/, { message: "DERIVED_KEY_SERVICE_URL must look like http://host:port, with no path" })
+        .optional()
+    ),
+    /** The `ACCESS_API_KEY` of that key service. */
+    DERIVED_KEY_SERVICE_API_KEY: z.preprocess(unsetWhenBlank, z.string().min(32).optional()),
     /** Naming this database turns the funding freeze on; it must serve this signer alone, since every signer reading it obeys the same freeze. */
     FUNDING_CONTROLS_POSTGRES_URL: z.preprocess(unsetWhenBlank, z.string().optional()),
     FUNDING_CONTROLS_POSTGRES_MAX_CONNECTIONS: z.preprocess(unsetWhenBlank, z.number({ coerce: true }).int().positive().default(5)),
@@ -131,7 +152,34 @@ export const envSchema = z
       });
     }
 
+    if (Boolean(env.DERIVED_KEY_SERVICE_URL) !== Boolean(env.DERIVED_KEY_SERVICE_API_KEY)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "DERIVED_KEY_SERVICE_URL and DERIVED_KEY_SERVICE_API_KEY are given together or not at all",
+        path: [env.DERIVED_KEY_SERVICE_URL ? "DERIVED_KEY_SERVICE_API_KEY" : "DERIVED_KEY_SERVICE_URL"]
+      });
+    }
+
+    if (env.SIGNER_ROLE === "key-service" && env.DERIVED_KEY_SERVICE_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "A key service holds the derivation seeds itself, so it is pointed at no other key service",
+        path: ["DERIVED_KEY_SERVICE_URL"]
+      });
+    }
+
     const encryptedSeedVersions = Object.keys(env.DERIVATION_WALLET_SEEDS_ENCRYPTED);
+    const seedSettingsGiven = SEED_SETTINGS.filter(setting => isGiven(env[setting]));
+
+    if (env.DERIVED_KEY_SERVICE_URL) {
+      for (const setting of seedSettingsGiven) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "A signer pointed at a key service holds no derivation seed, so the seed stays with the key service alone",
+          path: [setting]
+        });
+      }
+    }
 
     if (encryptedSeedVersions.length > 0 && !env.DERIVATION_SEED_KMS_KEY) {
       ctx.addIssue({
@@ -160,7 +208,7 @@ export const envSchema = z
       });
     }
 
-    if (!readableSeedVersions.includes(DEFAULT_SEED_VERSION) && !encryptedSeedVersions.includes(DEFAULT_SEED_VERSION)) {
+    if (!env.DERIVED_KEY_SERVICE_URL && !readableSeedVersions.includes(DEFAULT_SEED_VERSION) && !encryptedSeedVersions.includes(DEFAULT_SEED_VERSION)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: `Derivation seed ${DEFAULT_SEED_VERSION} is required, as DERIVATION_WALLET_MNEMONIC_V2 or in DERIVATION_WALLET_SEEDS_ENCRYPTED`,
