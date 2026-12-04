@@ -55,6 +55,9 @@ export function minSignAndBroadcastDeadlineMs(ttlMs: number, rpcRequestTimeoutMs
 /** Cosmos SDK `ErrOutOfGas` code (root `sdk` codespace). */
 const OUT_OF_GAS_CODE = 11;
 
+/** Told the hash of each transaction once it is signed and before it is sent, so the record exists even when the send is never answered. */
+export type SignedTxRecorder = (txHash: string) => Promise<void>;
+
 export class SigningClientService {
   readonly #client: SigningStargateWithUnorderedSupportClient;
 
@@ -66,8 +69,16 @@ export class SigningClientService {
 
   readonly #logger: LoggerService;
 
-  constructor(client: SigningStargateWithUnorderedSupportClient, config: AppConfigService, loggerContext = SigningClientService.name) {
+  readonly #recordSignedTx: SignedTxRecorder | undefined;
+
+  constructor(
+    client: SigningStargateWithUnorderedSupportClient,
+    config: AppConfigService,
+    loggerContext = SigningClientService.name,
+    recordSignedTx?: SignedTxRecorder
+  ) {
     this.#client = client;
+    this.#recordSignedTx = recordSignedTx;
     this.#ttlMs = config.get("UNORDERED_TX_TTL_MS");
     this.#deadlineMs = config.get("SIGN_AND_BROADCAST_DEADLINE_MS");
     this.#attemptOverheadMs = attemptOverheadMs(config.get("RPC_REQUEST_TIMEOUT_MS"));
@@ -227,6 +238,8 @@ export class SigningClientService {
   /** Only a {@link BroadcastTxError} proves the node refused the tx; any other failure here can carry an already-accepted tx. */
   async #broadcast(signedTx: TxRaw): Promise<Broadcast> {
     const txBytes = TxRaw.encode(signedTx).finish();
+    const txHash = deriveTxHash(txBytes);
+    await this.#recordBeforeSending(txHash);
     const sentAt = Date.now();
 
     try {
@@ -235,8 +248,6 @@ export class SigningClientService {
       if (error instanceof BroadcastTxError) {
         throw error;
       }
-
-      const txHash = deriveTxHash(txBytes);
 
       if (isAlreadyInCache(error)) {
         return { txHash, txBytes, sentAt, isAnswered: true };
@@ -248,6 +259,15 @@ export class SigningClientService {
       }
 
       throw this.#undecidedOutcomeError(txHash, { error });
+    }
+  }
+
+  /** A record that cannot be written never holds a transaction back: whoever signs outside this signer does not ask it, so refusing here would only fail customers. */
+  async #recordBeforeSending(txHash: string): Promise<void> {
+    try {
+      await this.#recordSignedTx?.(txHash);
+    } catch (error) {
+      this.#logger.error({ event: "SIGN_AND_BROADCAST_NOT_RECORDED", txHash, error });
     }
   }
 

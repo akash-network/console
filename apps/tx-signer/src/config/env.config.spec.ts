@@ -279,6 +279,23 @@ describe("envSchema", () => {
     });
   });
 
+  describe("signed transaction record", () => {
+    it.each([undefined, "", "  "])("remembers a signed transaction for thirty days when the setting is given as %j", days => {
+      expect(envSchema.parse(setup({ SIGNED_TRANSACTION_RETENTION_DAYS: days })).SIGNED_TRANSACTION_RETENTION_DAYS).toBe(30);
+    });
+
+    it("reads a number of days given as text", () => {
+      expect(envSchema.parse(setup({ SIGNED_TRANSACTION_RETENTION_DAYS: "7" })).SIGNED_TRANSACTION_RETENTION_DAYS).toBe(7);
+    });
+
+    it.each(["0", "-3", "1.5", "a month"])("rejects %j as the days a signed transaction is remembered", days => {
+      const result = envSchema.safeParse(setup({ SIGNED_TRANSACTION_RETENTION_DAYS: days }));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toContainEqual(expect.objectContaining({ path: ["SIGNED_TRANSACTION_RETENTION_DAYS"] }));
+    });
+  });
+
   it("reads the workload's token from the directory the prod script allows by default", () => {
     expect(envSchema.parse(setup()).GCP_WORKLOAD_IDENTITY_TOKEN_FILE).toBe("/var/run/secrets/gcp-workload-identity/token");
   });

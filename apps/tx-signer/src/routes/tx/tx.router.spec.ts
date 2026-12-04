@@ -3,6 +3,7 @@ import { container } from "tsyringe";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { SignedTransactionController } from "../../controllers/signed-transaction/signed-transaction.controller";
 import { TxController } from "../../controllers/tx/tx.controller";
 import { txRouter } from "./tx.router";
 
@@ -78,6 +79,49 @@ describe("txRouter", () => {
     });
   }
 
+  it("asks which transactions the signer has no record of, with the hashes in the form the chain indexes them under", async () => {
+    const { signedTransactionController } = setup();
+    signedTransactionController.findUnrecorded.mockResolvedValue({ data: { hashes: ["CD".repeat(32)] } });
+
+    const response = await postUnrecorded(["ab".repeat(32), "CD".repeat(32)]);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { hashes: ["CD".repeat(32)] } });
+    expect(signedTransactionController.findUnrecorded).toHaveBeenCalledWith({ data: { hashes: ["AB".repeat(32), "CD".repeat(32)] } });
+  });
+
+  it.each([
+    ["no hash", []],
+    ["a hash one character short", ["A".repeat(63)]],
+    ["a hash one character long", ["A".repeat(65)]],
+    ["a hash with a character that is not hex", ["G".repeat(64)]],
+    ["one hash more than a request may carry", Array.from({ length: 501 }, () => "AB".repeat(32))]
+  ])("refuses to ask about %s", async (_case, hashes) => {
+    const { signedTransactionController } = setup();
+
+    const response = await postUnrecorded(hashes);
+
+    expect(response.status).toBe(400);
+    expect(signedTransactionController.findUnrecorded).not.toHaveBeenCalled();
+  });
+
+  it("asks about as many hashes as a request may carry", async () => {
+    const { signedTransactionController } = setup();
+    signedTransactionController.findUnrecorded.mockResolvedValue({ data: { hashes: [] } });
+
+    const response = await postUnrecorded(Array.from({ length: 500 }, () => "AB".repeat(32)));
+
+    expect(response.status).toBe(200);
+  });
+
+  function postUnrecorded(hashes: string[]) {
+    return txRouter.request("/v1/tx/unrecorded", {
+      method: "POST",
+      body: JSON.stringify({ data: { hashes } }),
+      headers: new Headers({ "Content-Type": "application/json" })
+    });
+  }
+
   function setup() {
     const controller = mock<TxController>({
       signWithDerivedWallet: vi.fn().mockResolvedValue({
@@ -85,7 +129,9 @@ describe("txRouter", () => {
       })
     });
     container.registerInstance(TxController, controller);
+    const signedTransactionController = mock<SignedTransactionController>();
+    container.registerInstance(SignedTransactionController, signedTransactionController);
 
-    return { controller };
+    return { controller, signedTransactionController };
   }
 });

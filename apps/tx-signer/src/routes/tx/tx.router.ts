@@ -1,7 +1,10 @@
 import { container } from "tsyringe";
 
+import { SignedTransactionController } from "@src/controllers/signed-transaction/signed-transaction.controller";
 import { TxController } from "@src/controllers/tx/tx.controller";
 import {
+  FindUnrecordedTransactionsRequestInputSchema,
+  FindUnrecordedTransactionsResponseOutputSchema,
   SignAndBroadcastDerivedRequestInputSchema,
   SignAndBroadcastFundingRequestInputSchema,
   SignAndBroadcastResponseOutputSchema
@@ -71,4 +74,24 @@ const derivedRoute = createRoute({
 txRouter.openapi(derivedRoute, async c => {
   const payload = await container.resolve(TxController).signWithDerivedWallet(c.req.valid("json"));
   return c.json(payload, 200);
+});
+
+const unrecordedRoute = createRoute({
+  method: "post",
+  path: "/v1/tx/unrecorded",
+  summary: "Answers which of the given transactions this signer has no record of signing",
+  tags: ["Tx"],
+  request: {
+    body: { required: true, content: { "application/json": { schema: FindUnrecordedTransactionsRequestInputSchema } } }
+  },
+  responses: {
+    200: {
+      description: "Returns the hashes this signer did not sign, or signed longer ago than it remembers",
+      content: { "application/json": { schema: FindUnrecordedTransactionsResponseOutputSchema } }
+    }
+  }
+});
+
+txRouter.openapi(unrecordedRoute, async c => {
+  return c.json(await container.resolve(SignedTransactionController).findUnrecorded(c.req.valid("json")), 200);
 });
