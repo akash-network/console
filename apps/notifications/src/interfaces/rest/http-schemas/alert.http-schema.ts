@@ -66,8 +66,10 @@ export const alertCreateInputSchema = z.discriminatedUnion("type", [
 
 export class AlertCreateInput extends createZodDto(z.object({ data: alertCreateInputSchema })) {}
 
+/** `enabled` drops its create default because zod 4 applies it under `.partial()`, which would re-enable a disabled alert on every patch that omits it. */
 export const alertPatchInputSchema = alertCreateCommonInputSchema
   .extend({
+    enabled: z.boolean(),
     conditions: z.union([generalAlertConditionsSchema, balanceConditionsSchema])
   })
   .partial();
