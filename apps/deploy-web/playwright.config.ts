@@ -25,6 +25,7 @@ export default defineConfig({
   testDir: "./tests/ui",
   /* Vitest owns *.unit.spec.ts files colocated in tests/ui (see vitest.config.ts "unit-e2e-helpers" project). */
   testIgnore: ["**/*.unit.spec.ts", ...onDemandSuites],
+  globalSetup: isAssistantLabRun ? undefined : "./tests/ui/fixture/global-setup.ts",
   globalTeardown: isAssistantLabRun ? undefined : "./tests/ui/fixture/global-teardown.ts",
   fullyParallel: false,
   workers: 1,
