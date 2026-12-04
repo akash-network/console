@@ -51,10 +51,21 @@ export class CustomerEmailBackfillService {
       return "unresolved";
     }
 
-    if (!dryRun) {
-      await this.customerService.setEmail(customerId, email);
-    }
+    if (dryRun) return "filled";
 
-    return "filled";
+    return (await this.#setEmailUnlessRefused(customerId, email)) ? "filled" : "unresolved";
+  }
+
+  /** Stripe refuses an address it finds malformed on every run, so one of them must not stop the customers listed after it. */
+  async #setEmailUnlessRefused(customerId: string, email: string): Promise<boolean> {
+    try {
+      await this.customerService.setEmail(customerId, email);
+      return true;
+    } catch (error) {
+      if (!(error instanceof Stripe.errors.StripeInvalidRequestError)) throw error;
+
+      this.#logger.warn({ event: "STRIPE_CUSTOMER_EMAIL_REFUSED", customerId, code: error.code });
+      return false;
+    }
   }
 }

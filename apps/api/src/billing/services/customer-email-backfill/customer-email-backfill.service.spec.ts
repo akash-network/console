@@ -70,6 +70,43 @@ describe(CustomerEmailBackfillService.name, () => {
     expect(result).toEqual({ filled: 1, unresolved: 1 });
   });
 
+  it("carries on past a customer whose address Stripe refuses, counting it as unresolved", async () => {
+    const { service, customerService, listCustomers, logger } = setup({ emailByCustomerId: { cus_refused: "not-an-address", cus_next: "bob@example.com" } });
+    listCustomers.mockResolvedValueOnce(
+      customerPage([
+        { id: "cus_refused", email: null },
+        { id: "cus_next", email: null }
+      ])
+    );
+    customerService.setEmail.mockRejectedValueOnce(
+      new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error", code: "email_invalid", message: "Invalid email address: not-an-address" })
+    );
+
+    const result = await service.run({ dryRun: false });
+
+    expect(customerService.setEmail.mock.calls).toEqual([
+      ["cus_refused", "not-an-address"],
+      ["cus_next", "bob@example.com"]
+    ]);
+    expect(logger.warn).toHaveBeenCalledWith({ event: "STRIPE_CUSTOMER_EMAIL_REFUSED", customerId: "cus_refused", code: "email_invalid" });
+    expect(result).toEqual({ filled: 1, unresolved: 1 });
+  });
+
+  it("stops on any other Stripe failure, so an outage is not counted as customers without an address", async () => {
+    const { service, customerService, listCustomers } = setup({ emailByCustomerId: { cus_1: "one@example.com", cus_2: "two@example.com" } });
+    const outage = new Stripe.errors.StripeAPIError({ type: "api_error", message: "Stripe is down" });
+    listCustomers.mockResolvedValueOnce(
+      customerPage([
+        { id: "cus_1", email: null },
+        { id: "cus_2", email: null }
+      ])
+    );
+    customerService.setEmail.mockRejectedValueOnce(outage);
+
+    await expect(service.run({ dryRun: false })).rejects.toBe(outage);
+    expect(customerService.setEmail).toHaveBeenCalledTimes(1);
+  });
+
   it("counts what a dry run would fill without writing to Stripe", async () => {
     const { service, customerService, listCustomers } = setup({ emailByCustomerId: { cus_empty: "alice@example.com" } });
     listCustomers.mockResolvedValueOnce(
