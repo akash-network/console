@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import { Snackbar } from "@akashnetwork/ui/components";
-import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { NextSeo } from "next-seo";
@@ -17,6 +16,7 @@ import { describeTemplateRefusal } from "@src/components/templates/describeTempl
 import { FORK_REFUSAL_MESSAGES, readForkRefusal } from "@src/components/templates/fork/readForkRefusal";
 import { publishFixLinksOf } from "@src/components/templates/publishing/publishReadiness";
 import { readTemplateRateLimit } from "@src/components/templates/publishing/readPublishRefusal";
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import { useCreateTemplateMutation, useCreateTemplateVersionMutation } from "@src/queries/useUserTemplateQueries";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types";
@@ -149,7 +149,7 @@ const TemplateForm: FC<Omit<Props, "askedValues">> = ({
     defaultValues: initialState.values,
     mode: "onTouched",
     reValidateMode: "onChange",
-    resolver: zodResolver(SdlBuilderFormValuesSchema)
+    resolver: zodFormResolver(SdlBuilderFormValuesSchema)
   });
   const services = useWatch({ control: form.control, name: "services" });
   const placements = useWatch({ control: form.control, name: "placements" });

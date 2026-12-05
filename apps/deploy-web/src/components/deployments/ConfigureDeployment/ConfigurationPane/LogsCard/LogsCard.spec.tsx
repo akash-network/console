@@ -1,12 +1,12 @@
 import type { PropsWithChildren } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/LogCollectorControl";
 import { LOG_COLLECTOR_IMAGE } from "@src/config/log-collector.config";
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types/sdlBuilder/sdlBuilder";
 import { kvArrayToObject } from "@src/utils/keyValue/keyValue";
@@ -253,7 +253,7 @@ describe(LogsCard.name, () => {
 
     let form: UseFormReturn<SdlBuilderFormValuesType> | undefined;
     const Wrapper = ({ children }: PropsWithChildren) => {
-      form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onChange", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+      form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onChange", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
       return (
         <FormProvider {...form}>
           <PlacementManagerProvider onSelectService={vi.fn()}>{children}</PlacementManagerProvider>

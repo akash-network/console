@@ -3,7 +3,6 @@ import type { FC } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { Snackbar } from "@akashnetwork/ui/components";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { NextSeo } from "next-seo";
 import { useSnackbar } from "notistack";
 
@@ -16,6 +15,7 @@ import { useWallet } from "@src/context/WalletProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
 import { useFlag } from "@src/hooks/useFlag";
 import { useWalletBalance } from "@src/hooks/useWalletBalance";
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import { useDeploymentFundingConfigQuery } from "@src/queries/useDeploymentFundingConfigQuery";
 import { usePlacementsWithBids } from "@src/queries/usePlacementsWithBids";
 import type { SdlBuilderFormValuesType } from "@src/types";
@@ -139,7 +139,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     defaultValues: initialState.values,
     mode: "onTouched",
     reValidateMode: "onChange",
-    resolver: zodResolver(SdlBuilderFormValuesSchema)
+    resolver: zodFormResolver(SdlBuilderFormValuesSchema)
   });
   const services = useWatch({ control: form.control, name: "services" });
   const placements = useWatch({ control: form.control, name: "placements" });

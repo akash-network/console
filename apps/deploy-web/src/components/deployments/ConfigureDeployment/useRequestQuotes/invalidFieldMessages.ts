@@ -35,7 +35,7 @@ export function listSpecIssueMessages(values: SdlBuilderFormValuesType): string[
   return [...new Set(messageByField.values())];
 }
 
-function entryNameOf(values: SdlBuilderFormValuesType, field: string | number | undefined, index: string | number | undefined): string | undefined {
+function entryNameOf(values: SdlBuilderFormValuesType, field: PropertyKey | undefined, index: PropertyKey | undefined): string | undefined {
   if (field === "services") return values.services[Number(index)]?.title;
   if (field === "placements") return values.placements[Number(index)]?.name;
   return undefined;

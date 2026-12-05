@@ -1,9 +1,9 @@
 import type { PropsWithChildren } from "react";
 import { FormProvider, useForm, useFormContext, useFormState } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types";
@@ -117,7 +117,7 @@ describe(useGpuSelection.name, () => {
       useTrialGate: vi.fn(() => ({ isRestricted: input.isRestricted ?? false, isWalletReady: true }))
     };
     const Wrapper = ({ children }: PropsWithChildren) => {
-      const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, resolver: zodResolver(SdlBuilderFormValuesSchema) });
+      const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
       return <FormProvider {...form}>{children}</FormProvider>;
     };
     const rendered = renderHook(

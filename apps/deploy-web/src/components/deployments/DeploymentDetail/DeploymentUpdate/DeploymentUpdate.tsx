@@ -3,7 +3,6 @@ import type { FC, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { Alert, Button, CustomTooltip, Skeleton } from "@akashnetwork/ui/components";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { Info } from "lucide-react";
 
 import { importDeploymentState } from "@src/components/deployments/ConfigureDeployment/importDeploymentState/importDeploymentState";
@@ -11,6 +10,7 @@ import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/L
 import type { DeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import { useFailedDeploymentUpdate } from "@src/hooks/useFailedDeploymentUpdate/useFailedDeploymentUpdate";
 import { useUpdatingDeployments } from "@src/hooks/useUpdatingDeployments/useUpdatingDeployments";
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import type { DeploymentDto, LeaseDto } from "@src/types/deployment";
 import type { ApiProviderList } from "@src/types/provider";
@@ -95,7 +95,7 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
   latestSeed.current = seed;
   const heldVersion = useRef(baseline?.manifestVersion);
   heldVersion.current = baseline?.manifestVersion;
-  const resolver = useMemo(() => zodResolver(deploymentUpdateFormSchemaFor(baseline?.values.services ?? [])), [baseline]);
+  const resolver = useMemo(() => zodFormResolver<DeploymentUpdateFormValues>(deploymentUpdateFormSchemaFor(baseline?.values.services ?? [])), [baseline]);
   const form = useForm<DeploymentUpdateFormValues>({
     defaultValues: baseline?.values,
     mode: "onTouched",

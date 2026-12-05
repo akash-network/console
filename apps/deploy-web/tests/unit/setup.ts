@@ -4,7 +4,11 @@ import { Blob } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeAll, vi } from "vitest";
 
+import { installZod3ErrorMessages } from "@src/lib/zod/zod3ErrorMessages/zod3ErrorMessages";
+
 import { cleanup } from "@testing-library/react";
+
+installZod3ErrorMessages();
 
 const { setTimeout: setRealTimeout, clearTimeout: clearRealTimeout } = globalThis;
 const MS_PER_FRAME = 1000 / 60;

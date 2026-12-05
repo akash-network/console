@@ -25,6 +25,7 @@ import { isEqual } from "lodash";
 import { z } from "zod";
 
 import { NotificationChannelSelect } from "@src/components/alerts/NotificationChannelSelectForm/NotificationChannelSelect";
+import { invalidTypeError } from "@src/lib/zod/invalidTypeError/invalidTypeError";
 import { getDenomLabel } from "@src/utils/denomLabel";
 
 export const DEPENDENCIES = { NotificationChannelSelect };
@@ -44,7 +45,7 @@ const formSchema = z.object({
   name: z.string().min(3, "Name must be at least 3 characters").max(100),
   notificationChannelId: z.string().min(1, "Notification channel is required"),
   operator: z.enum(BALANCE_OPERATORS),
-  amount: z.number({ invalid_type_error: "Threshold is required" }).min(0, "Threshold must be greater than or equal to 0"),
+  amount: z.number({ error: invalidTypeError("Threshold is required") }).min(0, "Threshold must be greater than or equal to 0"),
   enabled: z.boolean()
 });
 type FormValues = z.infer<typeof formSchema>;
