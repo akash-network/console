@@ -13,6 +13,8 @@ import { WalletController } from "@src/billing/controllers/wallet/wallet.control
 import { CustomerEmailBackfillService } from "@src/billing/services/customer-email-backfill/customer-email-backfill.service";
 import { GpuWinBackCatchUpService } from "@src/billing/services/gpu-win-back-catch-up/gpu-win-back-catch-up.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import { TrialCreditSpendBackfillService } from "@src/dashboard/services/trial-credit-spend-backfill/trial-credit-spend-backfill.service";
+import { TrialCreditSpendRollupService } from "@src/dashboard/services/trial-credit-spend-rollup/trial-credit-spend-rollup.service";
 import { TopUpDeploymentsController } from "@src/deployment/controllers/deployment/top-up-deployments.controller";
 import { GpuBotController } from "@src/deployment/controllers/gpu-bot/gpu-bot.controller";
 import { LeaseGpuController } from "@src/deployment/controllers/lease-gpu.controller";
@@ -126,6 +128,33 @@ program
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
       return container.resolve(GpuMarketPriceService).refresh({ dryRun: options.dryRun });
+    });
+  });
+
+program
+  .command("roll-up-trial-credit-spend")
+  .description("Store what wallets on a free trial paid to providers on each completed day that has no figure yet")
+  .option("-d, --dry-run", "Compute and log the figures without storing them", false)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container.resolve(TrialCreditSpendRollupService).rollUp({ dryRun: options.dryRun });
+    });
+  });
+
+program
+  .command("backfill-trial-credit-spend")
+  .description("Store what wallets on a free trial paid to providers on past days, told apart by the deposit grants the funding wallet made on chain")
+  .requiredOption("-g, --granter <address>", "Address of the funding wallet whose deposit grants put a wallet on its trial", value =>
+    z.string().min(1).parse(value)
+  )
+  .requiredOption("-f, --from <date>", "First day to store, as YYYY-MM-DD", value => z.coerce.date().parse(value))
+  .option("-t, --to <date>", "Last day to store, as YYYY-MM-DD; defaults to the latest completed day", value => z.coerce.date().parse(value))
+  .option("-d, --dry-run", "Compute and log the figures without storing them", false)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container
+        .resolve(TrialCreditSpendBackfillService)
+        .backfill({ granter: options.granter, from: options.from, to: options.to, dryRun: options.dryRun });
     });
   });
 
