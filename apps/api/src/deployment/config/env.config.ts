@@ -24,7 +24,7 @@ const gcpKmsServiceAccountAuthSchema = z.object({
   project_id: z.string(),
   client_email: z.string().email(),
   private_key: z.string(),
-  servicePath: z.undefined()
+  servicePath: z.undefined().optional()
 });
 
 const gcpKmsAuthSchema = z.union([gcpKmsEmulatorAuthSchema, gcpKmsServiceAccountAuthSchema]);
