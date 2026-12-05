@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { addDays } from "date-fns";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { HttpClient } from "../utils/httpClient";
 import { AuthzHttpService } from "./authz-http.service";

@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import nock from "nock";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import { BrokerService } from "@src/infrastructure/broker";

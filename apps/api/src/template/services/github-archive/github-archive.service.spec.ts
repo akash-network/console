@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { gzipSync } from "node:zlib";
 import { Header, ReadEntry } from "tar";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { cacheRegistry } from "@src/caching/cache-registry";
 import type { CreateLogger } from "@src/core";

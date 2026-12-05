@@ -1,8 +1,8 @@
 import React from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { PaymentMethod } from "@akashnetwork/http-sdk";
 import type { usePopup } from "@akashnetwork/ui/context";
-import { describe, expect, it, type MockedFunction, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, type Mock, vi } from "bun:test";
 
 import type { usePaymentMethodsQuery, usePaymentMutations, useWalletSettingsQuery } from "@src/queries";
 import type { PaymentMethodsViewProps } from "../PaymentMethodsView/PaymentMethodsView";
@@ -247,12 +247,12 @@ describe(PaymentMethodsContainer.name, () => {
       data: paymentMethods,
       isLoading: isLoadingPaymentMethods,
       isRefetching: isRefetchingPaymentMethods
-    })) as unknown as MockedFunction<typeof usePaymentMethodsQuery>;
+    })) as unknown as Mock<typeof usePaymentMethodsQuery>;
 
     const mockedUsePaymentMutations = vi.fn(() => ({
       setPaymentMethodAsDefault: mockSetPaymentMethodAsDefault,
       removePaymentMethod: mockRemovePaymentMethod
-    })) as unknown as MockedFunction<typeof usePaymentMutations>;
+    })) as unknown as Mock<typeof usePaymentMutations>;
 
     const walletSettingsData = Object.prototype.hasOwnProperty.call(overrides, "autoReloadEnabled")
       ? { autoReloadEnabled: overrides.autoReloadEnabled! }
@@ -261,7 +261,7 @@ describe(PaymentMethodsContainer.name, () => {
     const mockedUseWalletSettingsQuery = vi.fn(() => ({
       data: walletSettingsData,
       isLoading: overrides.isWalletSettingsLoading ?? false
-    })) as unknown as MockedFunction<typeof useWalletSettingsQuery>;
+    })) as unknown as Mock<typeof useWalletSettingsQuery>;
 
     const mockConfirm = vi.fn().mockResolvedValue(overrides.confirmResult ?? true);
     const mockedUsePopup: typeof usePopup = () => mock<ReturnType<typeof usePopup>>({ confirm: mockConfirm });

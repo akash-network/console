@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { subHours } from "date-fns";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { UserRepository } from "@src/user/repositories";
 import { WorkloadAbuseDetectionRepository } from "./workload-abuse-detection.repository";

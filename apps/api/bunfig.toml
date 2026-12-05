@@ -1,0 +1,35 @@
+# bun test settings for the api unit suite (`bun run test:unit`). Install settings live in the root bunfig.toml.
+[test]
+# local.config loads env/.env.functional.test, as vitest.config.ts does before vitest forks the unit workers; unit specs read those values.
+preload = ["../../packages/dev-config/test/bun-node-parity.plugin.ts", "./test/services/local.config.ts", "./test/setup-unit-env.ts", "./test/setup-shared-unit-tests.ts", "./test/setup-unit-tests.ts"]
+# These specs assert Node's own Intl and error text (production runs on Node), which Bun's engine words differently.
+# vitest runs them on Node in the unit-node project, so they stay out of bun test.
+pathIgnorePatterns = [
+  "src/billing/services/transaction-reporting/transaction-reporting.service.spec.ts",
+  "src/deployment/services/sdl/sdl.service.spec.ts",
+  "src/feedback/services/akashml-client/akashml.client.spec.ts",
+  "src/hardware-request/services/hardware-request-response-target/hardware-request-response-target.handler.spec.ts",
+  "src/notifications/lib/email-date-time/email-date-time.spec.ts",
+  "src/notifications/services/notification-templates/start-trial-notification.spec.ts",
+  "src/user/services/user/user.service.spec.ts",
+  "src/utils/date/date.spec.ts"
+]
+# The same exclusions as vitest.config.ts.
+coveragePathIgnorePatterns = [
+  "src/**/*.d.ts",
+  "src/**/index.ts",
+  "src/*/routes/**",
+  "src/*/routers/**",
+  "src/*/http-schemas/**",
+  "src/routers/**",
+  "src/*/config/*.ts",
+  "src/server.ts",
+  "src/background-jobs-app.ts",
+  "src/bootstrap-entry.ts",
+  "src/console.ts",
+  "src/swagger-gen-app.ts",
+  "src/core/providers/postgres.provider.ts",
+  "test/**",
+  "../../packages/**",
+  "node_modules/**"
+]

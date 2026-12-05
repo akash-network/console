@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import type { BonusEligibility, FirstPurchaseBonusService } from "@src/billing/services/first-purchase-bonus/first-purchase-bonus.service";

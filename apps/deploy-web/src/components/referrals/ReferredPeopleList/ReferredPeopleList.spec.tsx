@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import { format } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AffiliateReferral, AffiliateReferralPage } from "@src/queries/useAffiliateReferralsQuery";
 import { DEPENDENCIES, ReferredPeopleList } from "./ReferredPeopleList";

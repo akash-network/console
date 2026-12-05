@@ -1,7 +1,7 @@
+import { describe, expect, it, onTestFinished } from "bun:test";
 import dns from "node:dns";
 import http from "node:http";
 import net, { type AddressInfo, BlockList } from "node:net";
-import { describe, expect, it, onTestFinished } from "vitest";
 
 import { createProviderFetch } from "@src/shared/utils/fetch";
 import { createForbidPrivateNetworkLookup } from "@src/shared/utils/private-network";

@@ -12,7 +12,7 @@
   "scripts": {
     "format": "../../script/bun-canary fmt --no-script .",
     "lint": "../../script/bun-canary lint --no-script .",
-    "test": "vitest run",
+    "test": "../../script/bun-canary test --parallel src",
     "test:watch": "vitest",
     "validate:types": "tsc --noEmit && echo"
   },
@@ -21,8 +21,6 @@
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
-    "eslint": "^9.39.5",
-    "eslint-config-next": "^15.5.20",
     "eslint-plugin-simple-import-sort": "^13.0.0",
     "typescript": "~5.8.2",
     "vitest": "^4.1.12"

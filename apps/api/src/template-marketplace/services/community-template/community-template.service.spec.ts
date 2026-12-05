@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import MemoryCacheEngine from "@src/caching/memoryCacheEngine";
 import type { TemplateMarketplaceConfig } from "@src/template-marketplace/providers/config.provider";

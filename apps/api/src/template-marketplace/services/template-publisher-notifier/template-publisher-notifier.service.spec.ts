@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import { NotifyTemplatePublishers } from "@src/template-marketplace/services/notify-template-publishers/notify-template-publishers.job";

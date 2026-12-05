@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type * as Sentry from "@sentry/nextjs";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { SentryHttpModule } from "../createTimeoutHttpModule/createTimeoutHttpModule";
 import { isSentryEnvelopeUpload } from "../isSentryEnvelopeUpload/isSentryEnvelopeUpload";

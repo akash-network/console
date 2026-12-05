@@ -1,7 +1,7 @@
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import type { BatchObservableResult, Counter, Histogram, Meter, ObservableGauge } from "@opentelemetry/api";
+import { describe, expect, it, vi } from "bun:test";
 import { subMinutes } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
 
 import { activityInitiatorEnum, activityStatusEnum, activityTypeEnum } from "@src/activity/model-schemas";
 import type { ActivityRepository, PendingActivitySummary } from "@src/activity/repositories/activity/activity.repository";

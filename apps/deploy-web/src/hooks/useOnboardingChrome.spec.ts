@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { DEPENDENCIES as IS_ONBOARDED_DEPENDENCIES } from "@src/hooks/useIsOnboarded";
 import { useIsOnboarded } from "@src/hooks/useIsOnboarded";

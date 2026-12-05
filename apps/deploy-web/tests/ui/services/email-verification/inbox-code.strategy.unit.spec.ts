@@ -1,6 +1,6 @@
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { InboxClient, InboxMessage } from "./inbox-client";
 import { InboxCodeVerificationStrategy } from "./inbox-code.strategy";

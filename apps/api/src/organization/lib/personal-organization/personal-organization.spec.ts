@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { MAX_ORGANIZATION_NAME_LENGTH } from "@src/organization/model-schemas/organization/organization.schema";
 import { FALLBACK_PERSONAL_ORGANIZATION_NAME, personalOrganizationName, personalOrganizationSlug } from "./personal-organization";

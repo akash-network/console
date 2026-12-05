@@ -1,8 +1,9 @@
+import { describe, expect, it, vi } from "bun:test";
 import type { NextApiRequest, NextApiResponse } from "next";
+import { EventEmitter } from "node:events";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { EventEmitter, PassThrough, Readable, Writable } from "node:stream";
-import { describe, expect, it, vi } from "vitest";
+import { PassThrough, Readable, Writable } from "node:stream";
 
 import { proxyRequest } from "./proxyRequest";
 

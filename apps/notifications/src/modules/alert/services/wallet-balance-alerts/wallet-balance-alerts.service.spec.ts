@@ -1,8 +1,8 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { BalanceHttpService, type Denom } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
 import { Test, type TestingModule } from "@nestjs/testing";
-import { describe, expect, it, type Mock, vi } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
+import { describe, expect, it, type Mock, vi } from "bun:test";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import type { AlertOutput, WalletBalanceAlertOutput } from "@src/modules/alert/repositories/alert/alert.repository";
@@ -310,7 +310,10 @@ describe(WalletBalanceAlertsService.name, () => {
 
     it("gives every later firing of the alert its own feed entry, including a second drop below the threshold", async () => {
       const { service, alertRepository, balanceHttpService, alertMessageService, onMessage } = await setup();
-      let storedAlert: WalletBalanceAlertOutput = generateWalletBalanceAlert({ conditions: { field: "balance", value: 10_000_000, operator: "lt" }, status: "OK" });
+      let storedAlert: WalletBalanceAlertOutput = generateWalletBalanceAlert({
+        conditions: { field: "balance", value: 10_000_000, operator: "lt" },
+        status: "OK"
+      });
       alertRepository.paginateAll.mockImplementation(async options => {
         await options.callback([storedAlert] as AlertOutput[]);
       });

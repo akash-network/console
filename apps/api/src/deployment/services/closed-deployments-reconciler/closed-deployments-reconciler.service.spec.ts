@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { DeploymentHttpService } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
 import type { Counter } from "@opentelemetry/api";
+import { describe, expect, it, vi } from "bun:test";
 import { subMinutes } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger, JobQueueService } from "@src/core";
 import type { MetricsService } from "@src/core/services/metrics/metrics.service";

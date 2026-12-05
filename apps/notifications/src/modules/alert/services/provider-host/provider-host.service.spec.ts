@@ -1,9 +1,9 @@
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, onTestFinished } from "bun:test";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { HTTP_SDK_PROVIDERS } from "@src/modules/alert/providers/http-sdk.provider";

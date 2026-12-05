@@ -1,11 +1,11 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import fs from "fs";
 import nock from "nock";
 import path from "path";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
@@ -387,7 +387,7 @@ describe("Cross-team access", () => {
 
       const response = await send(request(team, otherTeam), otherOwner[credential]);
 
-      expect(response.status).toBe(credential === "apiKey" ? apiKeyStatus ?? status : status);
+      expect(response.status).toBe(credential === "apiKey" ? (apiKeyStatus ?? status) : status);
       expect(await rowsOf(team.organizationId)).toEqual(before);
       expect(await response.text()).not.toMatch(identifiersPattern(team, echoes));
     });

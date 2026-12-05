@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { SigningStargateClient } from "@cosmjs/stargate";
 import type { HttpClient } from "@cosmjs/tendermint-rpc";
 import type { Comet38Client } from "@cosmjs/tendermint-rpc";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { Wallet } from "../wallet/wallet";
 import { createSigningStargateClientFactory } from "./signing-stargate-client.factory";

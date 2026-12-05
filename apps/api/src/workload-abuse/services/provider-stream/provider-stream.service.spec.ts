@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { ProviderProxySocket, ProviderProxySocketEvent } from "@src/workload-abuse/providers/provider-proxy-socket.provider";
 import { ProviderStreamService } from "./provider-stream.service";

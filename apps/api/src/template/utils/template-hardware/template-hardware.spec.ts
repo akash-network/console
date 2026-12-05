@@ -1,6 +1,6 @@
 import { yaml } from "@akashnetwork/chain-sdk";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { dump } from "js-yaml";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { MAX_SUBMITTED_SDL_LENGTH } from "@src/deployment/config/sdl.config";
 import { summarizeTemplateHardware } from "./template-hardware";

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { HardwareRequestConfiguration, HardwareRequestFormValues } from "./hardwareRequestForm";
 import { hardwareRequestFormSchema, toCreateHardwareRequestData } from "./hardwareRequestForm";

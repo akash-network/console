@@ -1,9 +1,9 @@
 import type { MouseEvent } from "react";
 import React from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { AuthHttpService } from "@akashnetwork/http-sdk";
 import type { usePopup } from "@akashnetwork/ui/context";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { DEPENDENCIES } from "./useEmailVerificationRequiredEventHandler";

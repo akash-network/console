@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { addDays } from "date-fns";
 import { container } from "tsyringe";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";

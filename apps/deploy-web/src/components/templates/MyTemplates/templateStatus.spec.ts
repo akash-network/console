@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { UserTemplateListItem } from "@src/types/marketplace-template";
 import { TEMPLATE_STATUS_LABELS, templateStatusOf } from "./templateStatus";

@@ -47,7 +47,6 @@
     "@stryker-mutator/vitest-runner": "^10.0.0",
     "@tailwindcss/typography": "^0.5.13",
     "bun": "1.4.5-canary.20261203.1",
-    "bun-types": "1.4.5-canary.20261203T141404",
     "cross-env": "^7.0.3",
     "eslint-plugin-import-x": "^4.17.1",
     "husky": "^9.1.6",
@@ -78,7 +77,8 @@
     "postcss": "^8.5.33",
     "postcss-selector-parser": "^6.1.6",
     "qs": "^6.16.1",
-    "protobufjs": "^7.6.3"
+    "protobufjs": "^7.6.3",
+    "bun-types": "1.4.5-canary.20261203T141404"
   },
   "trustedDependencies": [
     "esbuild",

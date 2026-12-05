@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it } from "bun:test";
 import { Hono } from "hono";
 import { isHttpError } from "http-errors";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import { requireAuthentication } from "./require-authentication.middleware";

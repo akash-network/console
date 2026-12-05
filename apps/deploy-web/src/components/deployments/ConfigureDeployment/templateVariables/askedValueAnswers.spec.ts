@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { EnvironmentVariableType, SdlBuilderFormValuesType, ServiceType } from "@src/types";
 import type { TemplateAskedValue } from "@src/types/marketplace-template";
@@ -389,14 +389,12 @@ describe("askedValueAnswers", () => {
     const base = defaultServiceWithPlacement();
     return {
       ...base,
-      services: services.map(
-        (service, index): ServiceType => ({
-          ...base.services[0],
-          id: `service-${index}`,
-          title: service.title,
-          env: structuredClone(service.env)
-        })
-      )
+      services: services.map((service, index): ServiceType => ({
+        ...base.services[0],
+        id: `service-${index}`,
+        title: service.title,
+        env: structuredClone(service.env)
+      }))
     };
   }
 });

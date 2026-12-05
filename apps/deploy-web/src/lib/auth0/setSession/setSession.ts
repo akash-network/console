@@ -22,13 +22,12 @@ import * as updateSessionModuleNamespace from "@auth0/nextjs-auth0/update-sessio
 import type { NextApiRequest, NextApiResponse } from "next";
 
 /**
- * Turbopack seals ESM namespaces of CJS modules (getter-only `default`), so patching
+ * Turbopack (getter-only `default`) and native ESM runtimes such as bun seal ESM namespaces of CJS modules, so patching
  * requires the raw mutable exports object via `require`. Webpack and vitest expose
  * mutable namespaces, where `require` is unavailable, hence the runtime detection.
  */
 function getMutableUpdateSessionModule(): typeof updateSessionModuleNamespace {
-  const descriptor = Object.getOwnPropertyDescriptor(updateSessionModuleNamespace, "default");
-  const isSealed = descriptor?.get && !descriptor.set;
+  const isSealed = !Reflect.set(updateSessionModuleNamespace, "default", updateSessionModuleNamespace.default);
   return isSealed ? require("@auth0/nextjs-auth0/update-session") : updateSessionModuleNamespace; // eslint-disable-line @typescript-eslint/no-require-imports
 }
 

@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { RunnableModel } from "@src/components/onboarding-picker/onboarding-catalog/onboarding-catalog";
 import { GPU_MODEL_SLOT } from "@src/components/onboarding-picker/onboarding-catalog/onboarding-catalog";

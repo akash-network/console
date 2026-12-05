@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { addHours, addSeconds, subHours } from "date-fns";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import { StatsRepository } from "./stats.repository";

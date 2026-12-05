@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { createChecksFailedError, createRequirementsUnmetError, createTermsVersionMismatchError } from "./publish-refusals";
 import { COMMUNITY_TEMPLATE_TERMS_VERSION, type PublishRequirement } from "./publish-requirements";

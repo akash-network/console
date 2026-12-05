@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { TxService } from "@src/core/services/tx/tx.service";
 import { REDACTED } from "@src/feedback/lib/redact-secrets/redact-secrets";
@@ -37,7 +37,11 @@ describe(AssistantTranscriptService.name, () => {
         proposalId,
         action: {
           dseq: "42",
-          after: { command: ["sh", "-c"], args: [`--api-key=sk-${faker.string.alphanumeric(24)}`], env: [{ api_key: `api_key: ${faker.string.alphanumeric(12)}` }] },
+          after: {
+            command: ["sh", "-c"],
+            args: [`--api-key=sk-${faker.string.alphanumeric(24)}`],
+            env: [{ api_key: `api_key: ${faker.string.alphanumeric(12)}` }]
+          },
           replicas: 3,
           persistent: true
         },

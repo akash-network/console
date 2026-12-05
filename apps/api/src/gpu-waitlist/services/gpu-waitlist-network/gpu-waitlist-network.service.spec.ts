@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { CoreConfig } from "@src/core/config/env.config";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";

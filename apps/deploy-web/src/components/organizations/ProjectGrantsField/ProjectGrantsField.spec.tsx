@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ProjectRole } from "@src/types/project";
 import type { ProjectGrant } from "./ProjectGrantsField";

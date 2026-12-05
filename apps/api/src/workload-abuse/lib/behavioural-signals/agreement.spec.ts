@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { type AgreementRow, findBehaviouralAgreement } from "./agreement";
 import type { BehaviouralFinding } from "./types";
@@ -114,7 +114,7 @@ describe("findBehaviouralAgreement", () => {
       provider: input.provider ?? "akash1provider",
       createdAt: new Date(NOW.getTime() - minutes * 60_000),
       shellStatus: input.statusByIndex?.[index] ?? "completed",
-      behaviouralFindings: index === input.nullFindingsAt ? null : input.findingsByIndex?.[index] ?? BOTH_SIGNALS
+      behaviouralFindings: index === input.nullFindingsAt ? null : (input.findingsByIndex?.[index] ?? BOTH_SIGNALS)
     }));
 
     return {

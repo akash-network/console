@@ -1,11 +1,11 @@
 import { createMongoAbility, type MongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { minutesToMilliseconds, secondsToMilliseconds } from "date-fns";
 import { eq, sql } from "drizzle-orm";
 import nock from "nock";
 import { randomUUID } from "node:crypto";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";

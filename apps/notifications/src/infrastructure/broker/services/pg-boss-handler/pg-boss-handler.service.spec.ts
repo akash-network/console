@@ -1,13 +1,13 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { DiscoveredMethod } from "@golevelup/nestjs-discovery";
 import { DiscoveryService } from "@golevelup/nestjs-discovery";
 import { Test, type TestingModule } from "@nestjs/testing";
+import { describe, expect, it, vi } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
 import type { ZodDto } from "nestjs-zod";
 import { createZodDto } from "nestjs-zod";
 import type { Job } from "pg-boss";
-import { describe, expect, it, type Mock, vi } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
 import { z } from "zod";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
@@ -107,7 +107,7 @@ describe(PgBossHandlerService.name, () => {
     brokerService: MockProxy<BrokerService>;
     loggerService: MockProxy<LoggerService>;
     discoveryService: MockProxy<DiscoveryService>;
-    handlerMethod: Mock;
+    handlerMethod: ReturnType<typeof vi.fn>;
     dto: ZodDto<z.ZodType>;
     testKey: string;
   }> {

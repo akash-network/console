@@ -1,6 +1,6 @@
 import { MsgLeaseStartReclaim } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { TYPE_REGISTRY } from "./type-registry.provider";
 

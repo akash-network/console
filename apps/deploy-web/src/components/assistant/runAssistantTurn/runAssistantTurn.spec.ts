@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AssistantClientToolRequest, AssistantClientToolResult, AssistantStreamEvent } from "@src/types/assistant";
 import { runAssistantTurn } from "./runAssistantTurn";

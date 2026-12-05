@@ -1,5 +1,5 @@
 import { IntlProvider } from "react-intl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { UsdRateValue } from "./UsdRateValue";
 

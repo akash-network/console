@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { createElement, Fragment } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import { createProxy } from "@akashnetwork/react-query-proxy";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
 import type { ConfigureDraftContent } from "./useConfigureDraft";

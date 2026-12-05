@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import { envSchema } from "@src/feedback/config/env.config";
 import type { FeedbackThemeRepository, ThemedScoreSignal } from "@src/feedback/repositories/feedback-theme/feedback-theme.repository";

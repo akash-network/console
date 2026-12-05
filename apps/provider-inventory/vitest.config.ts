@@ -1,9 +1,11 @@
+import { bunTestAlias } from "@akashnetwork/dev-config/vitest/bun-test-alias.mjs";
 import path from "path";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
     alias: {
+      ...bunTestAlias,
       "@src": path.resolve(__dirname, "./src"),
       "@test": path.resolve(__dirname, "./test")
     }

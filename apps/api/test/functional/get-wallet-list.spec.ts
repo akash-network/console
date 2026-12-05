@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import addDays from "date-fns/addDays";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import type { WalletListOutputResponse } from "@src/billing/http-schemas/wallet.schema";

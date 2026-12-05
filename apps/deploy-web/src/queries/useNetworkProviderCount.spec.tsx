@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { setupQuery } from "../../tests/unit/query-client";
 import { useNetworkProviderCount } from "./useNetworkProviderCount";

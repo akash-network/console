@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ConfigureFormEdit } from "@src/components/assistant/configureFormRegistry/configureFormRegistry";
 import type { SdlBuilderFormValuesType, ServiceType } from "@src/types";

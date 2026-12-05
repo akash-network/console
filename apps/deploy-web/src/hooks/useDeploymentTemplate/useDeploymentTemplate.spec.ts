@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { TemplateOutput } from "@akashnetwork/http-sdk";
 import { createProxy } from "@akashnetwork/react-query-proxy";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { SKIP_REPORTING_BELOW_SERVER_ERROR } from "@src/services/query-error-policy/query-error-policy";
 import type { DEPENDENCIES } from "./useDeploymentTemplate";

@@ -1,9 +1,9 @@
 import type { QueryDeploymentResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import type { GetLatestBlockResponse } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { SDKError, SDKErrorCode } from "@akashnetwork/chain-sdk/web";
+import { mockDeep } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { addMinutes, subMinutes } from "date-fns";
-import { describe, expect, it } from "vitest";
-import { mockDeep } from "vitest-mock-extended";
 
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";
 import { DeploymentPresenceService } from "./deployment-presence.service";

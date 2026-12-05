@@ -1,9 +1,9 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { comet38 } from "@cosmjs/tendermint-rpc";
 import { Comet38Client } from "@cosmjs/tendermint-rpc";
 import { Test } from "@nestjs/testing";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { TxEventsService } from "@src/modules/chain/services/tx-events-service/tx-events.service";

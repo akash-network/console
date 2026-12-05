@@ -1,7 +1,7 @@
 import type { Lease } from "@akashnetwork/database/dbSchemas/akash";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { CoreConfig } from "@src/core/providers/config.provider";
 import type { LeaseRepository } from "@src/deployment/repositories/lease/lease.repository";

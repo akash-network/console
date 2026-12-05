@@ -1,9 +1,9 @@
 import { faker } from "@faker-js/faker";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import nock from "nock";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import { BrokerService } from "@src/infrastructure/broker";
@@ -99,7 +99,9 @@ describe("closure alerts", () => {
     travel.by(HOLD_SECONDS);
     await closureAlerts.flush({ notificationChannelId: channel.id });
 
-    expect(emails()).toEqual([expect.objectContaining({ payload: expect.objectContaining({ description: expect.stringMatching(/^Deployment \d+ was closed\. /) }) })]);
+    expect(emails()).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ description: expect.stringMatching(/^Deployment \d+ was closed\. /) }) })
+    ]);
   });
 
   it("sends nothing more for a lease that closes after its deployment's closure was emailed", async () => {
@@ -158,7 +160,11 @@ describe("closure alerts", () => {
     await closureAlerts.flush({ notificationChannelId: channel.id });
 
     expect(emails()).toHaveLength(1);
-    expect(flushJobs().at(-1)).toEqual({ notificationChannelId: channel.id, singletonKey: channel.id, startAfter: new Date(firstSentAt.getTime() + DIGEST_WINDOW_SECONDS * 1000) });
+    expect(flushJobs().at(-1)).toEqual({
+      notificationChannelId: channel.id,
+      singletonKey: channel.id,
+      startAfter: new Date(firstSentAt.getTime() + DIGEST_WINDOW_SECONDS * 1000)
+    });
 
     travel.to(flushJobs().at(-1)!.startAfter);
     await closureAlerts.flush({ notificationChannelId: channel.id });
@@ -169,7 +175,9 @@ describe("closure alerts", () => {
         category: CLOSURE_DIGEST_CATEGORY,
         payload: expect.objectContaining({
           summary: "2 deployments were closed or lost a lease",
-          description: expect.stringMatching(new RegExp(`^<p>Deployment ${second.dseq} was closed\\..*</p><p>The lease for deployment ${third.dseq} with provider`))
+          description: expect.stringMatching(
+            new RegExp(`^<p>Deployment ${second.dseq} was closed\\..*</p><p>The lease for deployment ${third.dseq} with provider`)
+          )
         })
       })
     );
@@ -337,7 +345,11 @@ describe("closure alerts", () => {
       flushJobs: () =>
         publish.mock.calls
           .filter(([eventName]) => eventName === eventKeyRegistry.closureAlertsDue)
-          .map(([, message, options]) => ({ ...(message as { notificationChannelId: string }), singletonKey: options?.singletonKey, startAfter: options?.startAfter as Date })),
+          .map(([, message, options]) => ({
+            ...(message as { notificationChannelId: string }),
+            singletonKey: options?.singletonKey,
+            startAfter: options?.startAfter as Date
+          })),
       holdNextPublish: () => {
         let release = () => {};
         publish.mockImplementationOnce(() => new Promise<void>(resolve => (release = resolve)));

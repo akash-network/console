@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it } from "bun:test";
 import { compactDecrypt } from "jose";
 import { generateKeyPairSync } from "node:crypto";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { SdlSecretsSealingKeyService } from "@src/deployment/services/sdl-secrets-sealing-key/sdl-secrets-sealing-key.service";

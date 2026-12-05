@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AffiliateEnrollmentEligibility } from "@src/queries/useAffiliateEligibilityQuery";
 import type { AffiliateProfile } from "@src/queries/useAffiliateProfileQuery";
@@ -245,7 +245,7 @@ describe(useSettingsNavLinks.name, () => {
     const useFlag = vi.fn<typeof DEPENDENCIES.useFlag>(flag => enabledFlags[flag as keyof typeof enabledFlags] ?? false);
     const useAffiliateProfileQuery = vi.fn<typeof DEPENDENCIES.useAffiliateProfileQuery>(() =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useAffiliateProfileQuery>>(), {
-        data: input.isSignedIn === false ? undefined : input.affiliateProfile ?? null
+        data: input.isSignedIn === false ? undefined : (input.affiliateProfile ?? null)
       })
     );
     const useAffiliateEligibilityQuery = vi.fn<typeof DEPENDENCIES.useAffiliateEligibilityQuery>(() =>

@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import { container } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { StripeTransactionRepository } from "@src/billing/repositories";
 import type { CustomerService } from "@src/billing/services/customer/customer.service";

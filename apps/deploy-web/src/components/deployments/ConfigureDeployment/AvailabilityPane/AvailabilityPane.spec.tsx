@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ScreenedProvider } from "@src/queries/useScreenedProviders";
 import type { AccountStatus } from "@src/types/user";
@@ -621,21 +621,19 @@ describe(AvailabilityPane.name, () => {
       isInvalid: input.isInvalid ?? false,
       isRefreshing: input.isRefreshing ?? false
     }));
-    const useGpuAvailability = vi.fn(
-      (): GpuAvailability => ({
-        requestedLabel: "No GPU",
-        requestsGpu: false,
-        notifiableGpu: null,
-        alternatives: [
-          { key: "nvidia/rtx4090", vendor: "nvidia", name: "rtx4090", label: "RTX 4090", providerCount: 9, gpuCount: 36 },
-          { key: "nvidia/h100", vendor: "nvidia", name: "h100", label: "H100", providerCount: 4, gpuCount: 12 }
-        ],
-        noGpuCount: null,
-        isChecking: false,
-        noOtherModelFits: false,
-        ...input.gpuAvailability
-      })
-    );
+    const useGpuAvailability = vi.fn((): GpuAvailability => ({
+      requestedLabel: "No GPU",
+      requestsGpu: false,
+      notifiableGpu: null,
+      alternatives: [
+        { key: "nvidia/rtx4090", vendor: "nvidia", name: "rtx4090", label: "RTX 4090", providerCount: 9, gpuCount: 36 },
+        { key: "nvidia/h100", vendor: "nvidia", name: "h100", label: "H100", providerCount: 4, gpuCount: 12 }
+      ],
+      noGpuCount: null,
+      isChecking: false,
+      noOtherModelFits: false,
+      ...input.gpuAvailability
+    }));
     const notify = vi.fn();
     const useNotifyMe: typeof DEPENDENCIES.useNotifyMe = () =>
       mock<ReturnType<typeof DEPENDENCIES.useNotifyMe>>({

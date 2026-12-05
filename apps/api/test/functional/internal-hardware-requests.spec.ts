@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { JOB_NAME } from "@src/core";

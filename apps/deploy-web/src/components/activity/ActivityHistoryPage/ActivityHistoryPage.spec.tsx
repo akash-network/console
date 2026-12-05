@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createProxy } from "@akashnetwork/react-query-proxy";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { Activity, ActivityOfAnyType } from "@src/queries/useLatestActivitiesQuery";
 import { createApiSdk } from "@src/services/api-sdk/createApiSdk";
@@ -357,7 +357,7 @@ describe(ActivityHistoryPage.name, () => {
     }) as typeof DEPENDENCIES.useActivityHistoryQuery);
     const useDeploymentNames = vi.fn((() =>
       mock<ReturnType<typeof DEPENDENCIES.useDeploymentNames>>({
-        getDeploymentName: dseq => input.names?.[String(dseq)] ?? null,
+        getDeploymentName: (dseq: string | number | null | undefined) => input.names?.[String(dseq)] ?? null,
         isLoading: false
       })) as typeof DEPENDENCIES.useDeploymentNames);
 

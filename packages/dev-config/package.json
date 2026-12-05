@@ -12,13 +12,13 @@
   "scripts": {
     "format": "../../script/bun-canary fmt --no-script .",
     "lint": "../../script/bun-canary lint --no-script .",
-    "test": "vitest run"
+    "test": "../../script/bun-canary test ./toolchain.spec.ts ./tsup-plugins.spec.ts"
   },
   "dependencies": {
     "@eslint/js": "^9.39.5",
     "@next/eslint-plugin-next": "^15.5.20",
     "@stylistic/eslint-plugin": "^5.10.0",
-    "bip39": "^3.1.0",
+    "bun-types": "1.4.5",
     "eslint": "^9.39.5",
     "eslint-import-resolver-typescript": "^4.4.5",
     "eslint-plugin-akash": "workspace:*",
@@ -32,7 +32,7 @@
     "secretlint-rule-akash-no-mnemonic": "workspace:*",
     "typescript-eslint": "^8.64.0"
   },
-  "devDependencies": {
+  "peerDependencies": {
     "vitest": "^4.1.12"
   }
 }

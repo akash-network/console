@@ -1,3 +1,4 @@
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { sql } from "drizzle-orm";
 import { once } from "lodash";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -5,7 +6,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import postgres from "postgres";
 import { container } from "tsyringe";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CORE_CONFIG } from "./config.provider";
 import { migratePG, MIGRATION_ADVISORY_LOCK_KEY, POSTGRES_DB } from "./postgres.provider";

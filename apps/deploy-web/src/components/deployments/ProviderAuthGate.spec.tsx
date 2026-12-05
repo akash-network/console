@@ -1,5 +1,5 @@
 import type { JwtTokenAccessScope } from "@akashnetwork/chain-sdk/web";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ProviderTokenMode } from "@src/hooks/useProviderCredentials/useProviderCredentials";
 import { ORGANIZATION_UNAVAILABLE_MESSAGE, ProviderAuthFallback } from "./ProviderAuthGate";

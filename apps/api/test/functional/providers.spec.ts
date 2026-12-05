@@ -1,11 +1,11 @@
 import type { ProviderSnapshot } from "@akashnetwork/database/dbSchemas/akash";
 import { Provider, ProviderAttribute, ProviderAttributeSignature } from "@akashnetwork/database/dbSchemas/akash";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import subDays from "date-fns/subDays";
 import map from "lodash/map";
 import nock from "nock";
 import type { CreationAttributes } from "sequelize";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { cacheEngine } from "@src/caching/helpers";
 import { AUDITOR, TRIAL_ATTRIBUTE } from "@src/deployment/config/provider.config";

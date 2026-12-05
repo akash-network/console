@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@akashnetwork/ui/components";
+import { describe, expect, it, vi } from "bun:test";
 import { addDays } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { OrganizationOutput } from "@src/types/organization";
 import type { ReceivedInvitationOutput } from "@src/types/organizationMembership";

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { BillingConfig } from "@src/billing/providers";
 import type { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";

@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import type { ReadonlyURLSearchParams } from "next/navigation";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { EnsureTrialStartedResult } from "@src/hooks/useEnsureTrialStarted";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";

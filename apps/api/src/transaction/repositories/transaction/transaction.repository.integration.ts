@@ -1,7 +1,7 @@
 import type { Transaction } from "@akashnetwork/database/dbSchemas/base";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { TransactionRepository } from "./transaction.repository";
 
@@ -149,7 +149,7 @@ describe(TransactionRepository.name, () => {
         messageId: message.id,
         address: input.address,
         type: input.type,
-        height: input.isHeightRecorded ?? true ? input.transaction.height : undefined
+        height: (input.isHeightRecorded ?? true) ? input.transaction.height : undefined
       });
     }
   });

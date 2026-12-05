@@ -1,10 +1,10 @@
 import "@src/app/providers/jobs.provider";
 
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { addDays, addHours, subHours } from "date-fns";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
 
 import { ManagedDeploymentLeaseCreated } from "@src/billing/events/managed-deployment-lease-created";
 import { GpuWinBackCheckHandler } from "@src/billing/services/gpu-win-back/gpu-win-back-check.handler";

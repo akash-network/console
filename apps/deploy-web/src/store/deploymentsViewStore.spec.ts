@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test";
 import { createStore } from "jotai";
-import { describe, expect, it, vi } from "vitest";
 
 describe("deploymentsArchiveOpenAtom", () => {
   it("opens the archive when no choice was saved", async () => {

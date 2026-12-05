@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Comet38Client } from "@cosmjs/tendermint-rpc";
 import { faker } from "@faker-js/faker";
 import type { ConfigService } from "@nestjs/config";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createCometClientFactory } from "./comet-client.provider";
 

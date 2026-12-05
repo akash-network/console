@@ -2,10 +2,10 @@ import { faker } from "@faker-js/faker";
 import { Module } from "@nestjs/common";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, onTestFinished } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import request from "supertest";
-import { describe, expect, it, onTestFinished } from "vitest";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { DRIZZLE_PROVIDER_TOKEN } from "@src/infrastructure/db/config/db.config";

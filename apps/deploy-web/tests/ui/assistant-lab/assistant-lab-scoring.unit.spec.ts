@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { scoreScenario, type TurnRecord, turnRecordOf } from "./assistant-lab-scoring";
 import type { RecordedRequest } from "./assistant-turn-recorder";

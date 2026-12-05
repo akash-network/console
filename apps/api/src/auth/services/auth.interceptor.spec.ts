@@ -1,11 +1,11 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import { type Span, trace } from "@opentelemetry/api";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import createError, { isHttpError } from "http-errors";
 import { container as globalContainer } from "tsyringe";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { type ApiKeyOutput, ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
 import { ApiKeyAuthService } from "@src/auth/services/api-key/api-key-auth.service";
@@ -447,7 +447,7 @@ describe(AuthInterceptor.name, () => {
     di.registerInstance(AccountStatusGuard, new AccountStatusGuard(mock<UserRepository>(), accountStatusService));
     di.register(AuthInterceptor, { useClass: AuthInterceptor });
     const executionContextService = mock<ExecutionContextService>({
-      get: key =>
+      get: (key: string) =>
         (
           ({
             HTTP_CONTEXT: {

@@ -1,7 +1,7 @@
 import type { MongoAbility } from "@casl/ability";
 import { Inject, Injectable, Scope, UnauthorizedException } from "@nestjs/common";
 import { REQUEST } from "@nestjs/core";
-import { Request } from "express";
+import type { Request } from "express";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import type { DefaultChannelOwner } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";

@@ -2,10 +2,10 @@ import type { AnyAbility, MongoAbility, MongoQuery, RawRuleOf } from "@casl/abil
 import { createMongoAbility, ForbiddenError, PureAbility } from "@casl/ability";
 import type { Condition } from "@ucast/core";
 import { CompoundCondition, DocumentCondition, FieldCondition } from "@ucast/core";
+import { describe, expect, it } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { eq } from "drizzle-orm";
 import { integer, PgDialect, pgTable, text, timestamp } from "drizzle-orm/pg-core";
-import { describe, expect, it } from "vitest";
 
 import { DrizzleAbility } from "./drizzle-ability";
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { SdlBuilderFormValuesSchema } from "@src/types";
 import { HELLO_WORLD_IMAGE } from "@src/utils/templates";

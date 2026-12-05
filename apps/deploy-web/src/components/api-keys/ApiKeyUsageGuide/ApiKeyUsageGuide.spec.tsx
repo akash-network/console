@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { AI_AGENTS_DOCS_URL, AKT_DOCS_URL } from "@src/config/agent-setup.config";
 import type { ApiKeyUsageTab } from "./ApiKeyUsageGuide";

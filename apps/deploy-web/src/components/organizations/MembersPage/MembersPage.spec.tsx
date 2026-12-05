@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { OrganizationOutput, OrganizationRole, OrganizationType } from "@src/types/organization";
 import type { OrganizationInvitationOutput, OrganizationMemberOutput } from "@src/types/organizationMembership";
@@ -149,7 +149,7 @@ describe(MembersPage.name, () => {
       AdminAccessRequestNotice,
       useActiveOrganization: () =>
         mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({
-          activeOrganization: input.hasOrganization ?? true ? organization : undefined,
+          activeOrganization: (input.hasOrganization ?? true) ? organization : undefined,
           isError: input.hasNoOrganizations ?? false
         }),
       useUser: () => mock<ReturnType<typeof DEPENDENCIES.useUser>>({ user: { id: "user-alice" } }),

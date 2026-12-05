@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import crypto from "node:crypto";
-import { describe, expect, it } from "vitest";
 
 import { THEME_SCRIPT_HASH } from "@src/lib/csp/csp";
 import { AppThemeProvider } from "./AppThemeProvider";

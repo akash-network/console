@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { AxiosInstance } from "axios";
 import { AxiosError, AxiosHeaders } from "axios";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { ApiProviderDetail } from "@src/types/provider";
 import { loadProviderDetail } from "./loadProviderDetail";

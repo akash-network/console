@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test";
 import { createStore, Provider as JotaiProvider } from "jotai";
-import { describe, expect, it, vi } from "vitest";
 
 import type { CloseDeploymentTarget } from "@src/components/deployments/CloseDeploymentDialog/CloseDeploymentDialog";
 import { closeDeploymentRequestAtom } from "@src/store/closeDeploymentStore";

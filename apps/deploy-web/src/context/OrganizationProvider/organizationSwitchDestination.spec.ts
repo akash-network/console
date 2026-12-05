@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { OrganizationOutput } from "@src/types/organization";
 import { resolveOrganizationSwitchDestination } from "./organizationSwitchDestination";

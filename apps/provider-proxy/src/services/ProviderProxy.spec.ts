@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import https from "node:https";
 import { TLSSocket } from "node:tls";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CertificateValidator } from "./CertificateValidator/CertificateValidator";
 import { ProviderCertificateAgent, ProviderCertificateRejectedError } from "./ProviderCertificateAgent/ProviderCertificateAgent";
@@ -185,7 +185,7 @@ describe(ProviderProxy.name, () => {
   it("answers insecureConnection when the response did not come over TLS", async () => {
     const { proxy } = setup();
     const response = Object.assign(new EventEmitter(), { socket: new EventEmitter(), destroy: vi.fn() });
-    vi.spyOn(https, "request").mockImplementation((_url, _options, callback) => {
+    vi.spyOn(https, "request").mockImplementation((_url: unknown, _options?: unknown, callback?: unknown) => {
       setImmediate(() => (callback as ((res: IncomingMessage) => void) | undefined)?.(response as unknown as IncomingMessage));
       return Object.assign(new EventEmitter(), { write: vi.fn(), end: vi.fn(), destroy: vi.fn() }) as unknown as ClientRequest;
     });
@@ -398,7 +398,7 @@ describe(ProviderProxy.name, () => {
     const request = Object.assign(new EventEmitter(), { write: vi.fn(), end: vi.fn(), destroy: vi.fn() });
     const socket = Object.assign(Object.create(TLSSocket.prototype) as TLSSocket, { authorized: true });
     const response = Object.assign(new EventEmitter(), { socket, destroy: vi.fn(), pause: vi.fn(), resume: vi.fn() });
-    vi.spyOn(https, "request").mockImplementation((_url, _options, callback) => {
+    vi.spyOn(https, "request").mockImplementation((_url: unknown, _options?: unknown, callback?: unknown) => {
       setImmediate(() => (callback as ((res: IncomingMessage) => void) | undefined)?.(response as unknown as IncomingMessage));
       return request as unknown as ClientRequest;
     });

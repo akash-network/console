@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { DeclaredGpuInterconnect } from "@src/utils/gpuInterconnect";
 import { DEPENDENCIES, GpuInterconnectBadge } from "./GpuInterconnectBadge";

@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it } from "bun:test";
 import { Hono } from "hono";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { GpuWaitlistNetworkService } from "@src/gpu-waitlist/services/gpu-waitlist-network/gpu-waitlist-network.service";
 import { hideUnlessGpuWaitlistsAreServed } from "./gpu-waitlist-network-gate.middleware";

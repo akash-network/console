@@ -1,5 +1,5 @@
 import { fromBech32, toBech32 } from "@cosmjs/encoding";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { createX509CertPair } from "../../test/seeders/createX509CertPair";
 import { addProviderAuthValidation, providerRequestSchema } from "./schema";

@@ -1,7 +1,7 @@
 import { BasicAllowance, MsgGrantAllowance } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { DeliverTxResponse } from "@cosmjs/stargate";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { GrantClient } from "./sandbox-provider-grant";
 import { grantSandboxProviderAccess } from "./sandbox-provider-grant";

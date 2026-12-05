@@ -1,7 +1,7 @@
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
+import type { Mock } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 
 import { DEPENDENCIES, HardwareSection } from "./HardwareSection";
 

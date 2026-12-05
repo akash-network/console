@@ -1,9 +1,9 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it } from "bun:test";
 import type { Err } from "ts-results";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import type { RichError } from "@src/lib/rich-error/rich-error";

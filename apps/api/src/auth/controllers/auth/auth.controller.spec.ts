@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ManagementApiError, ResponseError } from "auth0";
+import { describe, expect, it, vi } from "bun:test";
 import { container as rootContainer } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import type { Auth0Service } from "@src/auth/services/auth0/auth0.service";

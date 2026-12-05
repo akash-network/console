@@ -1,6 +1,5 @@
 import { createProxy } from "@akashnetwork/react-query-proxy";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createApiSdk } from "@src/services/api-sdk/createApiSdk";
 import type { AttestationQuote } from "@src/utils/confidentialCompute";
@@ -71,7 +70,7 @@ describe(AttestationEvidenceModal.name, () => {
     await userEvent.click(screen.getByRole("button", { name: "Download JSON" }));
 
     expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), "attestation-123-1-2.json");
-    const [blob] = (saveFile as Mock).mock.calls[0];
+    const [blob] = (saveFile as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(JSON.parse(await blob.text())).toMatchObject({
       nonce: "nonce-base64",
       report: "cpu-report",

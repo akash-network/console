@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { LeaseRepository, ProviderLeaseCount } from "@src/deployment/repositories/lease/lease.repository";
 import type { ProviderSearchQuery } from "@src/provider/http-schemas/provider.schema";

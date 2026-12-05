@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { XTermRefType } from "@src/lib/XTerm/XTerm";
 import type { ReceivedShellMessage } from "@src/services/provider-proxy/provider-proxy.service";

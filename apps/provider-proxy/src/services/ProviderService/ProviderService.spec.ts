@@ -1,8 +1,8 @@
 import type { ChainNodeWebSDK } from "@akashnetwork/chain-sdk/web";
 import { SDKError, SDKErrorCode } from "@akashnetwork/chain-sdk/web";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
-import { describe, expect, it } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { CertificateOptions } from "../../../test/seeders/createX509CertPair";
 import { createX509CertPair } from "../../../test/seeders/createX509CertPair";

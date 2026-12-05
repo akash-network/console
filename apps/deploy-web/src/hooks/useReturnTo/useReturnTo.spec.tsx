@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import type { ReadonlyURLSearchParams } from "next/navigation";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { UrlReturnToStack } from "./UrlReturnToStack";
 import { DEPENDENCIES, useReturnTo } from "./useReturnTo";

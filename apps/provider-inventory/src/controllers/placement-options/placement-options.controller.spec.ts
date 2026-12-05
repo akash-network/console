@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { AvailableGpu, OnlineRegion, PlacementOptionsRepository } from "@src/repositories/placement-options/placement-options.repository";
 import { PlacementOptionsController } from "./placement-options.controller";

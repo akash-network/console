@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { LoggerService } from "@src/common/services/logger/logger.service";
 import type { AlertRepository } from "@src/modules/alert/repositories/alert/alert.repository";

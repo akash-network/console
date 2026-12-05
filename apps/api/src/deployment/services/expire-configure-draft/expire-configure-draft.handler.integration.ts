@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { subDays, subHours } from "date-fns";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { JOB_NAME } from "@src/core";
 import { ConfigureDraftRepository } from "@src/deployment/repositories/configure-draft/configure-draft.repository";

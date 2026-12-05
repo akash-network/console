@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { MAX_PUBLIC_LINK_LENGTH, parsePublicLink } from "./public-link";
 
