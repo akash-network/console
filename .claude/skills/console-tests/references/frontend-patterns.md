@@ -136,7 +136,7 @@ Use the `setupQuery` utility from `apps/deploy-web/tests/unit/query-client.tsx`.
 
 ```typescript
 import { setupQuery } from "@tests/unit/query-client";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 
 describe(usePaymentMethodsQuery.name, () => {
   it("returns payment methods on success", async () => {

@@ -34,11 +34,11 @@ refuses to start when either relationship is broken.
 
 ## Local dev
 
-- `npm run dev` watch build
-- `npm run prod` run compiled server
+- `bun run dev` watch build
+- `bun run prod` run compiled server
 
 ## Tests
 
-- `npm run test`
-- `npm run test:unit`
-- `npm run test:functional`
+- `bun run test`
+- `bun run test:unit`
+- `bun run test:functional`

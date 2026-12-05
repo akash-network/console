@@ -13,10 +13,10 @@
 
 ## Unit Test Pattern
 
-Construct the service under test manually, passing `vitest-mock-extended` mocks for all dependencies. Always use the `setup()` function at the bottom of the root `describe`.
+Construct the service under test manually, passing `mock()` mocks from `@akashnetwork/dev-config/test/mock` for all dependencies. Always use the `setup()` function at the bottom of the root `describe`.
 
 ```typescript
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 
 describe(TopUpManagedDeploymentsService.name, () => {
   it("tops up wallets below threshold", async () => {
@@ -282,7 +282,7 @@ describe(ChainAlertService.name, () => {
 ### `MockProvider` utility (`apps/notifications/test/mocks/provider.mock.ts`)
 
 ```typescript
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 
 export const MockProvider = <T>(token: InjectionToken<T>, override?: Partial<T>): Provider => {
   return { provide: token, useValue: mock<T>(override) };

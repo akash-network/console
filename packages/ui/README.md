@@ -11,7 +11,7 @@ To install the UI package, follow these steps:
 3. Run the following command to install the package:
 
 ```bash
-npm install
+bun install
 ```
 
 ## Usage
