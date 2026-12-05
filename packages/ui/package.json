@@ -77,8 +77,6 @@
     "autoprefixer": "^10.4.16",
     "jsdom": "^25.0.0",
     "postcss": "^8.5.33",
-    "prettier": "^3.3.0",
-    "prettier-plugin-tailwindcss": "^0.6.1",
     "tailwind-scrollbar": "^3.1.0",
     "tailwindcss": "^3.4.3",
     "tailwindcss-animate": "^1.0.7",

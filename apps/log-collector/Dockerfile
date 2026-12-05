@@ -16,6 +16,7 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/log-collector/package.json ./apps/log-collector/
 COPY --parents packages/*/package.json ./
+COPY --parents packages/dev-config/eslint-plugin-akash/package.json packages/dev-config/secretlint-rule-akash-no-mnemonic/package.json ./
 RUN bun install --frozen-lockfile --filter ./apps/log-collector
 
 # Copy source code and build the application

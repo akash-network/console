@@ -28,7 +28,7 @@ async function main() {
   const documents = curateAkashSkill(manifest, path => files.get(path) ?? "");
 
   writeFileSync(OUTPUT_PATH, renderKnowledgeModule(manifest, documents, files.get(LICENSE_PATH) ?? ""));
-  execFileSync("npx", ["prettier", "--write", OUTPUT_PATH], { stdio: "inherit" });
+  execFileSync(join(process.cwd(), "../../script/bun-canary"), ["fmt", "--no-script", OUTPUT_PATH], { stdio: "inherit" });
 
   const origin = localCheckout ? `the local checkout ${localCheckout}` : `${manifest.repository} ${manifest.version} (${manifest.commit})`;
   process.stdout.write(`Wrote ${documents.length} documents from ${origin} to ${OUTPUT_PATH}\n`);
