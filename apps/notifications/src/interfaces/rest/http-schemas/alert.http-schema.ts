@@ -1,7 +1,7 @@
 import { createZodDto } from "nestjs-zod";
 import { z } from "zod";
 
-import { toPaginatedResponse } from "@src/lib/http-schema/http-schema";
+import { serializedDateSchema, toPaginatedResponse } from "@src/lib/http-schema/http-schema";
 import {
   balanceConditionsSchema,
   chainEventTypeSchema,
@@ -15,7 +15,7 @@ import {
 } from "@src/modules/alert/repositories/alert/alert-json-fields.schema";
 
 export const alertCreateCommonInputSchema = z.object({
-  notificationChannelId: z.string().uuid(),
+  notificationChannelId: z.guid(),
   name: z.string().min(3),
   enabled: z.boolean().optional().default(true),
   summary: z.string().min(3),
@@ -66,8 +66,10 @@ export const alertCreateInputSchema = z.discriminatedUnion("type", [
 
 export class AlertCreateInput extends createZodDto(z.object({ data: alertCreateInputSchema })) {}
 
+/** `enabled` drops its create default because zod 4 applies it under `.partial()`, which would re-enable a disabled alert on every patch that omits it. */
 export const alertPatchInputSchema = alertCreateCommonInputSchema
   .extend({
+    enabled: z.boolean(),
     conditions: z.union([generalAlertConditionsSchema, balanceConditionsSchema])
   })
   .partial();
@@ -75,13 +77,13 @@ export const alertPatchInputSchema = alertCreateCommonInputSchema
 export class AlertPatchInput extends createZodDto(z.object({ data: alertPatchInputSchema })) {}
 
 export const alertCommonOutputSchema = alertCreateCommonInputSchema.extend({
-  id: z.string().uuid(),
-  userId: z.string().uuid(),
+  id: z.guid(),
+  userId: z.guid(),
   enabled: z.boolean(),
   notificationChannelName: z.string().optional(),
   status: z.string(),
-  createdAt: z.date(),
-  updatedAt: z.date()
+  createdAt: serializedDateSchema,
+  updatedAt: serializedDateSchema
 });
 
 export const generalAlertOutputSchema = alertCommonOutputSchema.extend({

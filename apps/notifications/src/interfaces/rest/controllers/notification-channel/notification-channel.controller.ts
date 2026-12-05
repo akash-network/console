@@ -21,7 +21,7 @@ import { z } from "zod";
 
 import { NotFoundErrorResponse, TooManyRequestsErrorResponse, ValidateHttp } from "@src/interfaces/rest/decorators/http-validate/http-validate.decorator";
 import { AuthService } from "@src/interfaces/rest/services/auth/auth.service";
-import { toPaginatedQuery, toPaginatedResponse } from "@src/lib/http-schema/http-schema";
+import { serializedDateSchema, toPaginatedQuery, toPaginatedResponse } from "@src/lib/http-schema/http-schema";
 import { isIanaTimeZone } from "@src/lib/time-zone/time-zone";
 import { AlertRepository } from "@src/modules/alert/repositories/alert/alert.repository";
 import {
@@ -64,12 +64,12 @@ export const notificationChannelCreateDefaultInputSchema = notificationChannelCr
 export const notificationChannelOutputSchema = notificationChannelCreateInputSchema.extend({
   config: notificationChannelConfigSchema.describe("The confirmed addresses, which receive the channel's alerts"),
   pendingAddresses: z.array(z.string()).describe("Addresses on the channel that receive no alerts until they are confirmed through the link emailed to them"),
-  id: z.string().uuid(),
-  userId: z.string().uuid(),
+  id: z.guid(),
+  userId: z.guid(),
   isDefault: z.boolean(),
   timezone: z.string().nullable().describe("IANA timezone the dates in the channel's emails are shown in, UTC when there is none"),
-  createdAt: z.date(),
-  updatedAt: z.date()
+  createdAt: serializedDateSchema,
+  updatedAt: serializedDateSchema
 });
 
 export const notificationChannelOutputResponseSchema = z.object({

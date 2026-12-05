@@ -66,7 +66,7 @@
     "express": "^4.13.1",
     "handlebars": "^4.7.10",
     "lodash": "^4.17.21",
-    "nestjs-zod": "^4.3.1",
+    "nestjs-zod": "^5.6.0",
     "pg": "^8.13.0",
     "pg-boss": "^12.38.1",
     "pino": "^9.7.0",
@@ -74,7 +74,7 @@
     "rxjs": "^7.8.1",
     "sanitize-html": "^2.18.2",
     "ts-results": "^3.3.0",
-    "zod": "^3.24.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
@@ -101,6 +101,6 @@
     "unplugin-swc": "^1.5.9",
     "vitest": "^4.1.12",
     "vitest-mock-extended": "^4.0.0",
-    "zod-fixture": "^2.5.2"
+    "zod-schema-faker": "^3.0.1"
   }
 }

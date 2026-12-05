@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { paginationQuerySchema, toPaginatedQuery } from "./http-schema";
+import { isoDateTimeSchema, paginationQuerySchema, toPaginatedQuery } from "./http-schema";
 
 describe("paginationQuerySchema", () => {
   it("coerces page and limit from query strings", () => {
@@ -24,5 +24,15 @@ describe("paginationQuerySchema", () => {
 
     expect(schema.safeParse({ limit: "-1" }).success).toBe(false);
     expect(schema.parse({ page: "1", limit: "10" })).toEqual({ page: 1, limit: 10 });
+  });
+});
+
+describe("isoDateTimeSchema", () => {
+  it.each(["2027-10-18T14:30Z", "2027-10-18T14:30:00Z", "2027-10-18T14:30:00.123456Z", "2028-02-29T00:00:00Z"])("accepts %s", value => {
+    expect(isoDateTimeSchema.safeParse(value).success).toBe(true);
+  });
+
+  it.each(["2027-10-18T14:30:00+02:00", "2027-02-29T00:00:00Z", "2027-10-18 14:30:00Z", "2027-10-18T24:00Z", "2027-10-18"])("rejects %s", value => {
+    expect(isoDateTimeSchema.safeParse(value).success).toBe(false);
   });
 });
