@@ -1,6 +1,6 @@
 /**
  * Run from a workspace directory, mutating only the lines the diff touched:
- *   cd apps/api && npx stryker run ../../stryker.config.mjs --mutate 'src/x.ts:10-24'
+ *   cd apps/api && bunx stryker run ../../stryker.config.mjs --mutate 'src/x.ts:10-24'
  * CI does that for every changed file of the app it validates.
  */
 import { existsSync } from "node:fs";

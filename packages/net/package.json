@@ -17,10 +17,10 @@
   "main": "src/index.ts",
   "scripts": {
     "format": "prettier --write ./*.{ts,json} './src/**/*.{ts,json}'",
-    "generate": "node --experimental-strip-types scripts/generate.ts && npm run format",
+    "generate": "node --experimental-strip-types scripts/generate.ts && bun run format",
     "lint": "eslint .",
-    "test": "npm run generate && vitest run",
-    "test:cov": "npm run test -- --coverage",
+    "test": "bun run generate && vitest run",
+    "test:cov": "bun run test -- --coverage",
     "test:watch": "vitest",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },

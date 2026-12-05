@@ -184,13 +184,13 @@ jobs:
         uses: ./.github/actions/associated-pr
         with:
           ref: ${{ env.PARENT_WORKFLOW_HEAD_SHA }}
-          export-file-changes: package-lock.json
+          export-file-changes: bun.lock
 
       # The scan starts with CI, often before Snyk and Socket have reported on the push, so both polls wait up to
       # ten minutes for them.
       - name: Check snyk status
         if: >-
-          contains(fromJSON(steps.associated_pr.outputs.changes), 'package-lock.json')
+          contains(fromJSON(steps.associated_pr.outputs.changes), 'bun.lock')
           && !contains(fromJSON(steps.associated_pr.outputs.labels), 'ignore-apps-deps-scan')
         uses: ./.github/actions/poll-check-status
         with:
@@ -202,7 +202,7 @@ jobs:
 
       - name: Check socketio status
         if: >-
-          contains(fromJSON(steps.associated_pr.outputs.changes), 'package-lock.json')
+          contains(fromJSON(steps.associated_pr.outputs.changes), 'bun.lock')
           && !contains(fromJSON(steps.associated_pr.outputs.labels), 'ignore-apps-deps-scan')
         uses: ./.github/actions/poll-check-status
         with:

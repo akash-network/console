@@ -1,8 +1,8 @@
 #!/bin/bash
 
 if [[ "$CI" != "true" ]]; then
-    npm run generate -w packages/net
+    bun run --cwd packages/net generate
     git add ./packages/net/src/generated
 
-    npx lint-staged
+    bunx lint-staged
 fi

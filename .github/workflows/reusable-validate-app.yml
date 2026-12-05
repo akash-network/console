@@ -72,24 +72,26 @@ jobs:
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: apps/${{ inputs.app }}/.eslintcache
-          key: eslint-${{ inputs.app }}-${{ runner.os }}-${{ hashFiles('package-lock.json', 'packages/dev-config/eslint/**', 'packages/dev-config/eslint-plugin-akash/**') }}-${{ github.sha }}
+          key: eslint-${{ inputs.app }}-${{ runner.os }}-${{ hashFiles('bun.lock', 'packages/dev-config/eslint/**', 'packages/dev-config/eslint-plugin-akash/**') }}-${{ github.sha }}
           restore-keys: |
-            eslint-${{ inputs.app }}-${{ runner.os }}-${{ hashFiles('package-lock.json', 'packages/dev-config/eslint/**', 'packages/dev-config/eslint-plugin-akash/**') }}-
+            eslint-${{ inputs.app }}-${{ runner.os }}-${{ hashFiles('bun.lock', 'packages/dev-config/eslint/**', 'packages/dev-config/eslint-plugin-akash/**') }}-
 
       - name: Run static code analysis
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group' && steps.tests_details.outputs.has_tests != 'true'
         run: |
-          npm run lint -w "apps/$APP_TO_VALIDATE" -- --quiet --cache --cache-location .eslintcache --cache-strategy content
+          bun run --cwd "apps/$APP_TO_VALIDATE" lint --quiet --cache --cache-location .eslintcache --cache-strategy content
 
       - name: Ensure there are no leftovers
         if: github.event_name == 'pull_request'
         run: |
-          npm run knip -- --workspace "apps/$APP_TO_VALIDATE"
+          bun run knip --workspace "apps/$APP_TO_VALIDATE"
 
       # Apps opt in by exposing a `validate:types` script; the others short-circuit until they can pass it.
       - name: Validate types
         run: |
-          npm run --if-present validate:types --workspace="apps/$APP_TO_VALIDATE"
+          if jq -e '.scripts["validate:types"]' "apps/$APP_TO_VALIDATE/package.json" > /dev/null; then
+            bun run --cwd "apps/$APP_TO_VALIDATE" validate:types
+          fi
 
   tests:
     if: github.event_name == 'push' || inputs.has_changes
@@ -139,7 +141,7 @@ jobs:
           ln -sf "$GITHUB_WORKSPACE/packages/docker/script/dc.sh" "$RUNNER_TEMP/test-env-bin/dc"
           (
             status=0
-            PATH="$RUNNER_TEMP/test-env-bin:$PATH" npm run --if-present --workspace="apps/$APP_TO_VALIDATE" test:ci-setup > "$RUNNER_TEMP/test-env.log" 2>&1 || status=$?
+            PATH="$RUNNER_TEMP/test-env-bin:$PATH" bun run --cwd "apps/$APP_TO_VALIDATE" test:ci-setup > "$RUNNER_TEMP/test-env.log" 2>&1 || status=$?
             echo "$status" > "$RUNNER_TEMP/test-env.status.tmp"
             mv "$RUNNER_TEMP/test-env.status.tmp" "$RUNNER_TEMP/test-env.status"
           ) < /dev/null > /dev/null 2>&1 &
@@ -173,11 +175,11 @@ jobs:
               shard_args+=(--reporter=blob --outputFile.blob="test-reports/blob-$SHARD-$SHARD_COUNT.json")
             fi
           fi
-          npm run "$TEST_SCRIPT_NAME" --workspace="apps/$APP_TO_VALIDATE" -- "${shard_args[@]}"
+          bun run --cwd "apps/$APP_TO_VALIDATE" "$TEST_SCRIPT_NAME" "${shard_args[@]}"
 
       - name: Teardown tests environment
         if: ${{ always() && steps.tests_details.outputs.requires_env_setup == 'true' }}
-        run: npm run --if-present --workspace="apps/$APP_TO_VALIDATE" test:ci-teardown
+        run: bun run --cwd "apps/$APP_TO_VALIDATE" test:ci-teardown
 
       # Vitest writes the blob when tests fail too, so a failing shard still reaches Codecov's test results.
       - name: Upload test report shard
@@ -246,7 +248,7 @@ jobs:
 
       - name: Merge test reports
         working-directory: apps/${{ inputs.app }}
-        run: npx vitest run --merge-reports=test-reports --coverage --reporter=default --reporter=junit
+        run: bunx vitest run --merge-reports=test-reports --coverage --reporter=default --reporter=junit
 
       - name: Upload test results to Codecov
         if: ${{ !cancelled() && needs.tests.result == 'success' }}
@@ -344,7 +346,7 @@ jobs:
         timeout-minutes: 5
         env:
           POSTGRES_SKIP_IMPORT: "true"
-        run: npm run --workspace="apps/$APP_TO_VALIDATE" test:ci-setup
+        run: bun run --cwd "apps/$APP_TO_VALIDATE" test:ci-setup
 
       # Each push of a pull request reuses the previous push's result for every mutant whose code and covering
       # tests did not change, so only the lines touched since then pay for a mutation run again.
@@ -370,13 +372,13 @@ jobs:
           status=0
           # $TEST_ENV is an unquoted list of KEY=value tokens on purpose: `env` applies them, and nothing else gets re-parsed.
           # shellcheck disable=SC2086
-          env $TEST_ENV npx stryker run "$GITHUB_WORKSPACE/stryker.config.mjs" --mutate "$MUTATE" --testFiles "$TEST_FILES" \
+          env $TEST_ENV bunx stryker run "$GITHUB_WORKSPACE/stryker.config.mjs" --mutate "$MUTATE" --testFiles "$TEST_FILES" \
             --incremental --incrementalFile "$STRYKER_INCREMENTAL_FILE" || status=$?
 
           score_status=0
           summary=$(node "$GITHUB_WORKSPACE/script/mutation-report.mjs" "$STRYKER_JSON_REPORT" \
             --min "$MUTATION_MIN_SCORE" \
-            --reproduce "cd apps/$APP_TO_VALIDATE && npx stryker run ../../stryker.config.mjs --mutate '$MUTATE' --testFiles '$TEST_FILES'") || score_status=$?
+            --reproduce "cd apps/$APP_TO_VALIDATE && bunx stryker run ../../stryker.config.mjs --mutate '$MUTATE' --testFiles '$TEST_FILES'") || score_status=$?
 
           {
             echo "### Mutation testing: $APP_TO_VALIDATE"
@@ -438,7 +440,13 @@ jobs:
           NODE_ENV: production
           DEPLOYMENT_ENV: production
           NEXT_TELEMETRY_DISABLED: 1
-        run: npm run build -w "apps/$APP_TO_VALIDATE"
+        run: bun run --cwd "apps/$APP_TO_VALIDATE" build
+
+      - name: Setup Bun
+        if: steps.build_mode.outputs.mode == 'image'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: "package.json"
 
       - name: Build the Docker image for API
         if: steps.build_mode.outputs.mode == 'image'
@@ -448,7 +456,7 @@ jobs:
           # to not install node_modules inside this job
           mkdir -p node_modules/.bin
           ln -s "$PWD/packages/docker/script/dc.sh" node_modules/.bin/dc
-          npm run -w "apps/$APP_TO_VALIDATE" build:container
+          bun run --cwd "apps/$APP_TO_VALIDATE" build:container
 
   result:
     runs-on: ubuntu-latest

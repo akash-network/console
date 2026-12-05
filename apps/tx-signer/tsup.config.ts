@@ -18,7 +18,7 @@ export default defineConfig(async overrideOptions =>
     target: tsconfig.compilerOptions.target,
     tsconfig: "tsconfig.build.json",
     external: ["pino-pretty"],
-    onSuccess: overrideOptions.watch && !isProduction ? "npm run prod" : undefined,
+    onSuccess: overrideOptions.watch && !isProduction ? "bun run prod" : undefined,
     ...overrideOptions
   })
 );

@@ -138,7 +138,7 @@ export async function getExternalConfig(packageJson: Record<string, any>, packag
         bundledDeps.add(nestedDep);
         externalDeps.delete(nestedDep);
         console.warn(
-          `\x1b[33mWARN\x1b[0m: Bundling "${nestedDep}" internal package dependency of "${dep}" inside app. Use "npm ls ${nestedDep}" to check why it's not hoisted.`
+          `\x1b[33mWARN\x1b[0m: Bundling "${nestedDep}" internal package dependency of "${dep}" inside app. Use "bun pm why ${nestedDep}" to check why it's not hoisted.`
         );
       } else if (!bundledDeps.has(nestedDep)) {
         externalDeps.add(nestedDep);

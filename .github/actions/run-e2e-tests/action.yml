@@ -37,7 +37,7 @@ runs:
       id: e2e-tests
       shell: bash
       working-directory: apps/${{ inputs.app }}
-      run: npm run test:e2e
+      run: bun run test:e2e
     - uses: ./.github/actions/slack-tests-failed-notification
       if: ${{ !cancelled() && steps.e2e-tests.outcome == 'failure' }}
       with:

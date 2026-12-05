@@ -11,7 +11,7 @@
   "license": "Apache-2.0",
   "author": "Akash Network",
   "scripts": {
-    "build": "npm run build-env-schemas && next build",
+    "build": "bun run build-env-schemas && next build",
     "build:container": "dc build deploy-web --build-arg DEPLOYMENT_ENV=production",
     "build-env-schemas": "tsc src/config/env-config.schema.ts --outDir . --skipLibCheck --target es2023 --moduleResolution node",
     "dev": "node ./scripts/copy-sdl-schema.js && next dev --turbopack",
@@ -20,7 +20,7 @@
     "lint": "eslint .",
     "sandbox-provider-access": "node tests/ui/scripts/sandbox-provider-access.mjs",
     "start": "next start",
-    "test": "npm run test:unit",
+    "test": "bun run test:unit",
     "test:cov": "NODE_ENV=test DEPLOYMENT_ENV=staging vitest run --coverage --reporter=default --reporter=junit",
     "test:e2e": "playwright test",
     "test:e2e:assistant-lab": "PW_ASSISTANT_LAB=1 playwright test tests/ui/assistant-lab",

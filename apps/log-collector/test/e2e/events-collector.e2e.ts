@@ -7,7 +7,7 @@
  *   3. k8s/.env.local with at least: DD_SITE, DD_API_KEY, STDOUT=true, POD_LABEL_SELECTOR=app=log-target
  *
  * Run:
- *   npm run test:e2e
+ *   bun run test:e2e
  *
  * Optional env vars (via k8s/.env.local or exported):
  *   DD_APP_KEY  — Datadog application key. When set, the Datadog delivery test runs.

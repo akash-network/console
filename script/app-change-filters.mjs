@@ -8,14 +8,15 @@ import { readdirSync } from "node:fs";
 import { findLocalPackageDependencies } from "../packages/releaser/find-local-package-dependencies.js";
 
 const APP_VALIDATION_FILES = [
-  "package-lock.json",
+  "bun.lock",
+  "bunfig.toml",
   ".github/workflows/all-ci.yml",
   ".github/workflows/reusable-validate-app.yml",
   ".github/workflows/reusable-validate-app-unsafe.yml",
   "script/app-change-filters.mjs"
 ];
 
-const IMAGE_BUILD_FILES = ["packages/docker/**", ".dockerignore", "script/safe-deps-install.sh", "package.json", "package-lock.json"];
+const IMAGE_BUILD_FILES = ["packages/docker/**", ".dockerignore", "package.json", "bun.lock", "bunfig.toml"];
 
 const apps = readdirSync("apps", { withFileTypes: true })
   .filter(entry => entry.isDirectory())
