@@ -1,4 +1,5 @@
 import type { EncodeObject } from "@cosmjs/proto-signing";
+import createError from "http-errors";
 import { container, inject, type InjectionToken, instancePerContainerCachingFactory, singleton } from "tsyringe";
 
 import type { SignAndBroadcastOptions } from "@src/billing/lib/batch-signing-client/batch-signing-client.service";
@@ -9,10 +10,13 @@ import {
   ExternalSignerHttpSdkService,
   type SignAndBroadcastFundingOptions
 } from "@src/billing/services/external-signer-http-sdk/external-signer-http-sdk.service";
-import MemoryCacheEngine from "@src/caching/memoryCacheEngine";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 
 export type WalletFactory = (walletIndex: number) => Wallet;
+
+const WALLET_HELD_MESSAGE = "This wallet is being updated. Please try again in a few minutes.";
+
+const WALLET_HELD_RETRY_AFTER_SECONDS = 120;
 
 /** A wallet or factory missing here is a seed phrase this process does not hold, so the signer answers for it. */
 export type WalletResources = {
@@ -21,8 +25,6 @@ export type WalletResources = {
 };
 
 type WalletSeedPhrases = { funding?: string; derivation: Partial<Record<string, string>> };
-
-const MAX_REMEMBERED_SEED_VERSIONS = 50_000;
 
 /** `new Wallet(undefined)` generates a random wallet, so a seed phrase that is not configured must never reach it. */
 export function createWalletResources({ funding, derivation }: WalletSeedPhrases): WalletResources {
@@ -58,9 +60,6 @@ type WalletOptions = {
 
 @singleton()
 export class TxManagerService {
-  /** A wallet never changes seed, so a version read once holds for as long as the row exists. */
-  readonly #seedVersionsByWalletId = new MemoryCacheEngine({ maxEntries: MAX_REMEMBERED_SEED_VERSIONS, name: "TxManagerService#seedVersion" });
-
   #fundingWalletAddressFromSigner?: Promise<string>;
 
   private readonly logger: ReturnType<CreateLogger>;
@@ -79,20 +78,14 @@ export class TxManagerService {
     return !!this.walletResources.derivedWalletFactories[seedVersion];
   }
 
-  /** Refuses a wallet with no row rather than assume a seed for it, since a guessed seed would name another wallet to the signer. */
+  /** Read from the row every time, because a wallet moved to another seed must never be signed for under the one it left; a wallet with no row is refused rather than given a guessed seed. */
   async getSeedVersion(walletId: number): Promise<string> {
-    const cacheKey = String(walletId);
-    const remembered = this.#seedVersionsByWalletId.getFromCache<string>(cacheKey);
+    const signingSeed = await this.userWalletRepository.findSigningSeedById(walletId);
 
-    if (remembered) return remembered;
+    if (!signingSeed) throw new Error(`Wallet ${walletId} does not exist, so the seed it was derived from is unknown`);
+    if (signingSeed.seedMoveHeldSince) throw createError(503, WALLET_HELD_MESSAGE, { headers: { "Retry-After": String(WALLET_HELD_RETRY_AFTER_SECONDS) } });
 
-    const seedVersion = await this.userWalletRepository.findSeedVersionById(walletId);
-
-    if (!seedVersion) throw new Error(`Wallet ${walletId} does not exist, so the seed it was derived from is unknown`);
-
-    this.#seedVersionsByWalletId.storeInCache(cacheKey, seedVersion);
-
-    return seedVersion;
+    return signingSeed.seedVersion;
   }
 
   async signAndBroadcastWithFundingWallet(messages: readonly EncodeObject[], options?: SignAndBroadcastFundingOptions) {

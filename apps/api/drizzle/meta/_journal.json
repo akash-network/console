@@ -1177,6 +1177,13 @@
       "when": 1796404375994,
       "tag": "0167_signed_transaction_audit_cursors",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1796501290573,
+      "tag": "0168_user_wallet_seed_move_hold",
+      "breakpoints": true
     }
   ]
 }

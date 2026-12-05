@@ -30,6 +30,7 @@ export function createUserWallet({
     createdByUserId,
     address,
     seedVersion,
+    seedMoveHeldSince: null,
     deploymentAllowance,
     feeAllowance,
     isTrialing,

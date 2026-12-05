@@ -23,7 +23,7 @@ describe(TxManagerService.name, () => {
 
       const result = await service.signAndBroadcastWithFundingWallet(messages, { granteeDerivationIndex: 7 });
 
-      expect(userWalletRepository.findSeedVersionById).toHaveBeenCalledWith(7);
+      expect(userWalletRepository.findSigningSeedById).toHaveBeenCalledWith(7);
       expect(externalSignerHttpSdkService.signAndBroadcastWithFundingWallet).toHaveBeenCalledWith(messages, { derivationIndex: 7, seedVersion: "v3" });
       expect(result).toEqual(txResult);
     });
@@ -35,7 +35,7 @@ describe(TxManagerService.name, () => {
       await service.signAndBroadcastWithFundingWallet(messages);
 
       expect(externalSignerHttpSdkService.signAndBroadcastWithFundingWallet).toHaveBeenCalledWith(messages, undefined);
-      expect(userWalletRepository.findSeedVersionById).not.toHaveBeenCalled();
+      expect(userWalletRepository.findSigningSeedById).not.toHaveBeenCalled();
     });
   });
 
@@ -105,38 +105,62 @@ describe(TxManagerService.name, () => {
   });
 
   describe("getSeedVersion", () => {
-    it("reads the seed version the wallet row records, once per wallet", async () => {
+    it("reads the seed version the wallet row records", async () => {
       const { service, userWalletRepository } = setup({ seedVersion: "v3" });
 
       await expect(service.getSeedVersion(11)).resolves.toBe("v3");
-      await expect(service.getSeedVersion(11)).resolves.toBe("v3");
-      await expect(service.getSeedVersion(12)).resolves.toBe("v3");
 
-      expect(userWalletRepository.findSeedVersionById.mock.calls).toEqual([[11], [12]]);
+      expect(userWalletRepository.findSigningSeedById).toHaveBeenCalledWith(11);
     });
 
-    it("keeps the version of one wallet apart from another's", async () => {
-      const { service, userWalletRepository } = setup();
-      userWalletRepository.findSeedVersionById.mockImplementation(async id => (id === 11 ? "v2" : "v3"));
-
-      await service.getSeedVersion(11);
-      await service.getSeedVersion(12);
+    it("reads the row again each time, so a wallet moved to another seed is signed for under the new one", async () => {
+      const { service, userWalletRepository } = setup({ seedVersion: "v2" });
 
       await expect(service.getSeedVersion(11)).resolves.toBe("v2");
-      await expect(service.getSeedVersion(12)).resolves.toBe("v3");
+      userWalletRepository.findSigningSeedById.mockResolvedValue({ seedVersion: "v3", seedMoveHeldSince: null });
+
+      await expect(service.getSeedVersion(11)).resolves.toBe("v3");
     });
 
-    it("refuses a wallet that has no row instead of assuming a seed for it, and reads again the next time", async () => {
+    it("refuses a wallet that has no row instead of assuming a seed for it", async () => {
       const { service, userWalletRepository } = setup({ seedVersion: "v3" });
-      userWalletRepository.findSeedVersionById.mockResolvedValueOnce(undefined);
+      userWalletRepository.findSigningSeedById.mockResolvedValueOnce(undefined);
 
       await expect(service.getSeedVersion(11)).rejects.toThrow("Wallet 11 does not exist, so the seed it was derived from is unknown");
       await expect(service.getSeedVersion(11)).resolves.toBe("v3");
     });
 
+    it("refuses a wallet that is moving to another seed, and says when to try again", async () => {
+      const { service } = setup({ seedMoveHeldSince: new Date() });
+
+      await expect(service.getSeedVersion(11)).rejects.toMatchObject({
+        status: 503,
+        message: "This wallet is being updated. Please try again in a few minutes.",
+        headers: { "Retry-After": "120" }
+      });
+    });
+
+    it("signs nothing and asks the signer for nothing in the name of a wallet that is moving to another seed", async () => {
+      const { service, externalSignerHttpSdkService } = setup({ seedMoveHeldSince: new Date() });
+
+      await expect(service.signAndBroadcastWithDerivedWallet(11, [])).rejects.toMatchObject({ status: 503 });
+      await expect(service.signAndBroadcastWithFundingWallet([], { granteeDerivationIndex: 11 })).rejects.toMatchObject({ status: 503 });
+      await expect(service.getDerivedWalletAddress(11)).rejects.toMatchObject({ status: 503 });
+
+      expect(externalSignerHttpSdkService.signAndBroadcastWithDerivedWallet).not.toHaveBeenCalled();
+      expect(externalSignerHttpSdkService.signAndBroadcastWithFundingWallet).not.toHaveBeenCalled();
+      expect(externalSignerHttpSdkService.getDerivedWalletAddress).not.toHaveBeenCalled();
+    });
+
+    it("still answers the address a held wallet has under a seed that is named", async () => {
+      const { service, earlierWalletAddress } = setup({ seedMoveHeldSince: new Date() });
+
+      await expect(service.getDerivedWalletAddress(11, { walletVersion: "v1" })).resolves.toBe(earlierWalletAddress);
+    });
+
     it("signs nothing and asks the signer for nothing in the name of a wallet that has no row", async () => {
       const { service, userWalletRepository, externalSignerHttpSdkService } = setup();
-      userWalletRepository.findSeedVersionById.mockResolvedValue(undefined);
+      userWalletRepository.findSigningSeedById.mockResolvedValue(undefined);
 
       await expect(service.signAndBroadcastWithDerivedWallet(11, [])).rejects.toThrow("Wallet 11 does not exist");
       await expect(service.signAndBroadcastWithFundingWallet([], { granteeDerivationIndex: 11 })).rejects.toThrow("Wallet 11 does not exist");
@@ -166,7 +190,7 @@ describe(TxManagerService.name, () => {
 
       await expect(service.getDerivedWalletAddress(5, { walletVersion: "v1" })).resolves.toBe(earlierWalletAddress);
 
-      expect(userWalletRepository.findSeedVersionById).not.toHaveBeenCalled();
+      expect(userWalletRepository.findSigningSeedById).not.toHaveBeenCalled();
     });
 
     it("derives the address at an index from the current derivation seed by default", async () => {
@@ -285,6 +309,7 @@ describe(TxManagerService.name, () => {
     holdsDerivationSeed?: boolean;
     holdsEarlierDerivationSeed?: boolean;
     seedVersion?: string;
+    seedMoveHeldSince?: Date;
     externalFundingResult?: IndexedTx;
     externalDerivedResult?: IndexedTx;
   }) {
@@ -319,7 +344,10 @@ describe(TxManagerService.name, () => {
     });
 
     const userWalletRepository = mock<UserWalletRepository>();
-    userWalletRepository.findSeedVersionById.mockResolvedValue(input?.seedVersion ?? "v2");
+    userWalletRepository.findSigningSeedById.mockResolvedValue({
+      seedVersion: input?.seedVersion ?? "v2",
+      seedMoveHeldSince: input?.seedMoveHeldSince ?? null
+    });
 
     const service = new TxManagerService(walletResources, createLogger, externalSignerHttpSdkService, userWalletRepository);
 

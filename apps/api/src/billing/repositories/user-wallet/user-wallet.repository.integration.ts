@@ -53,32 +53,121 @@ describe(UserWalletRepository.name, () => {
     });
   });
 
-  describe("findSeedVersionById", () => {
-    it("returns the seed version each wallet records", async () => {
-      const { userWalletRepository, userRepository, wallet } = await setup();
-      const newUser = await userRepository.create({ userId: faker.string.uuid() });
-      await seedPersonalOrganizationOf(newUser);
-      const { wallet: madeFromNewSeed } = await userWalletRepository.getOrCreate({ userId: newUser.id, seedVersion: "v3" });
+  describe("findSigningSeedById", () => {
+    it("returns the seed version each wallet records, with no hold", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const madeFromNewSeed = await createWalletOfAnotherUser({ seedVersion: "v3" });
 
-      await expect(userWalletRepository.findSeedVersionById(wallet.id)).resolves.toBe("v2");
-      await expect(userWalletRepository.findSeedVersionById(madeFromNewSeed.id)).resolves.toBe("v3");
+      await expect(userWalletRepository.findSigningSeedById(wallet.id)).resolves.toEqual({ seedVersion: "v2", seedMoveHeldSince: null });
+      await expect(userWalletRepository.findSigningSeedById(madeFromNewSeed.id)).resolves.toEqual({ seedVersion: "v3", seedMoveHeldSince: null });
     });
 
     it("returns nothing for a wallet that does not exist", async () => {
       const { userWalletRepository } = await setup();
 
-      await expect(userWalletRepository.findSeedVersionById(2_000_000_000)).resolves.toBeUndefined();
+      await expect(userWalletRepository.findSigningSeedById(2_000_000_000)).resolves.toBeUndefined();
     });
 
-    it("returns the seed version of a wallet the caller has no ability to read", async () => {
+    it("returns the seed of a wallet the caller has no ability to read", async () => {
       const { userWalletRepository, executionContextService, wallet } = await setup();
 
-      const seedVersion = await executionContextService.runWithContext(async () => {
+      const signingSeed = await executionContextService.runWithContext(async () => {
         executionContextService.set("ORGANIZATION_CONTEXT", createOrganizationContext());
-        return await userWalletRepository.findSeedVersionById(wallet.id);
+        return await userWalletRepository.findSigningSeedById(wallet.id);
       });
 
-      expect(seedVersion).toBe("v2");
+      expect(signingSeed).toEqual({ seedVersion: "v2", seedMoveHeldSince: null });
+    });
+  });
+
+  describe("holdForSeedMove", () => {
+    it("holds the wallet from now on, and only that wallet", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const otherWallet = await createWalletOfAnotherUser();
+      const before = Date.now();
+
+      const heldSince = (await userWalletRepository.holdForSeedMove(wallet.id)) as Date;
+
+      expect(Math.abs(heldSince.getTime() - before)).toBeLessThan(60_000);
+      await expect(userWalletRepository.findSigningSeedById(wallet.id)).resolves.toEqual({ seedVersion: "v2", seedMoveHeldSince: heldSince });
+      await expect(userWalletRepository.findSigningSeedById(otherWallet.id)).resolves.toEqual({ seedVersion: "v2", seedMoveHeldSince: null });
+    });
+
+    it("keeps the time of a hold that is already there", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const first = await userWalletRepository.holdForSeedMove(wallet.id);
+      await new Promise(resolve => setTimeout(resolve, 20));
+
+      await expect(userWalletRepository.holdForSeedMove(wallet.id)).resolves.toEqual(first);
+    });
+
+    it("returns nothing for a wallet that does not exist", async () => {
+      const { userWalletRepository } = await setup();
+
+      await expect(userWalletRepository.holdForSeedMove(2_000_000_000)).resolves.toBeUndefined();
+    });
+  });
+
+  describe("releaseSeedMoveHold", () => {
+    it("ends the hold and leaves the address and seed as they were", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      await userWalletRepository.holdForSeedMove(wallet.id);
+
+      await userWalletRepository.releaseSeedMoveHold(wallet.id);
+
+      await expect(userWalletRepository.findById(wallet.id)).resolves.toMatchObject({ address: wallet.address, seedVersion: "v2", seedMoveHeldSince: null });
+    });
+
+    it("leaves the hold of another wallet in place", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const otherWallet = await createWalletOfAnotherUser();
+      const otherHeldSince = await userWalletRepository.holdForSeedMove(otherWallet.id);
+
+      await userWalletRepository.releaseSeedMoveHold(wallet.id);
+
+      await expect(userWalletRepository.findSigningSeedById(otherWallet.id)).resolves.toEqual({ seedVersion: "v2", seedMoveHeldSince: otherHeldSince });
+    });
+  });
+
+  describe("switchSeed", () => {
+    it("gives the wallet its new address and seed and ends the hold in one write", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const address = createAkashAddress();
+      await userWalletRepository.holdForSeedMove(wallet.id);
+
+      const switched = await userWalletRepository.switchSeed(wallet.id, { fromAddress: wallet.address as string, address, seedVersion: "v3" });
+
+      expect(switched).toBe(true);
+      await expect(userWalletRepository.findById(wallet.id)).resolves.toMatchObject({ address, seedVersion: "v3", seedMoveHeldSince: null });
+    });
+
+    it("changes nothing when the wallet is no longer on the address the move read", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const heldSince = await userWalletRepository.holdForSeedMove(wallet.id);
+
+      const switched = await userWalletRepository.switchSeed(wallet.id, {
+        fromAddress: createAkashAddress(),
+        address: createAkashAddress(),
+        seedVersion: "v3"
+      });
+
+      expect(switched).toBe(false);
+      await expect(userWalletRepository.findById(wallet.id)).resolves.toMatchObject({
+        address: wallet.address,
+        seedVersion: "v2",
+        seedMoveHeldSince: heldSince
+      });
+    });
+
+    it("leaves every other wallet as it was", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const otherWallet = await createWalletOfAnotherUser();
+      const otherAddress = createAkashAddress();
+      await userWalletRepository.updateById(otherWallet.id, { address: otherAddress });
+
+      await userWalletRepository.switchSeed(wallet.id, { fromAddress: wallet.address as string, address: createAkashAddress(), seedVersion: "v3" });
+
+      await expect(userWalletRepository.findById(otherWallet.id)).resolves.toMatchObject({ address: otherAddress, seedVersion: "v2" });
     });
   });
 
@@ -699,6 +788,14 @@ describe(UserWalletRepository.name, () => {
     }
 
     return { domain, createWalletOnDomain, userRepository, userWalletRepository, stripeTransactionRepository };
+  }
+
+  async function createWalletOfAnotherUser(input: { seedVersion?: string } = {}) {
+    const user = await container.resolve(UserRepository).create({ userId: faker.string.uuid() });
+    await seedPersonalOrganizationOf(user);
+    const { wallet } = await container.resolve(UserWalletRepository).getOrCreate({ userId: user.id, seedVersion: input.seedVersion });
+
+    return wallet;
   }
 
   async function createOwnWallet(user: UserOutput, address: string | undefined) {

@@ -19,6 +19,8 @@ export const UserWallets = pgTable(
     address: varchar("address").unique(),
     /** The derivation seed the address was made from at this row's id, which the signer has to be told with every request for this wallet. */
     seedVersion: varchar("seed_version", { length: MAX_SEED_VERSION_LENGTH }).notNull().default("v2"),
+    /** Set while the wallet is moving to another seed: nothing is signed for it until the move changes its address and clears this in one write. */
+    seedMoveHeldSince: timestamp("seed_move_held_since", { withTimezone: true }),
     deploymentAllowance: allowance("deployment_allowance"),
     feeAllowance: allowance("fee_allowance"),
     isTrialing: boolean("trial").default(true),
