@@ -2,6 +2,7 @@ import type { SeriesPoint } from "@/lib/series/series";
 import { toCompletedDaysSeries, toSeries } from "@/lib/series/series";
 import { formatBytes, formatCompact, formatNumber, formatUsd } from "@/lib/statsFormat/statsFormat";
 import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
+import type { FeatureFlag } from "@/types/feature-flags";
 import type { GraphResponse } from "@/types/snapshots";
 import {
   BmeSnapshots,
@@ -36,6 +37,7 @@ export type GraphMetric = {
   formatAxisValue: (value: number) => string;
   readCurrent: (sources: GraphSources) => number | undefined;
   endsOnCompletedDay?: boolean;
+  featureFlag?: FeatureFlag;
 };
 
 const asIs = (value: number) => value;
@@ -90,7 +92,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     title: "Daily net spend (USD)",
     description: "USD paid to providers per day, net of Console free-trial credits. Starts in December 2025.",
     readCurrent: () => undefined,
-    endsOnCompletedDay: true
+    endsOnCompletedDay: true,
+    featureFlag: "daily_net_spend_graph"
   },
   {
     ...graph(SnapshotsUrlParam.totalUSDSpent, Snapshots.totalUUsdSpent),
@@ -309,8 +312,12 @@ function solanaMigrationMetrics(): GraphMetric[] {
   }));
 }
 
-export function findGraphMetric(kind: GraphKind, urlParam: string) {
-  return GRAPH_METRICS.find(metric => metric.kind === kind && metric.urlParam === urlParam);
+export function selectEnabledGraphMetrics(metrics: GraphMetric[], isFlagEnabled: Record<FeatureFlag, boolean>) {
+  return metrics.filter(metric => !metric.featureFlag || isFlagEnabled[metric.featureFlag]);
+}
+
+export function findGraphMetric(kind: GraphKind, urlParam: string, metrics: GraphMetric[] = GRAPH_METRICS) {
+  return metrics.find(metric => metric.kind === kind && metric.urlParam === urlParam);
 }
 
 export function toMetricSeries(metric: Pick<GraphMetric, "scale" | "endsOnCompletedDay">, graph: GraphResponse): SeriesPoint[] {

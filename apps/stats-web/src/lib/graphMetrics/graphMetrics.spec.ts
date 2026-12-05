@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { GraphMetric } from "./graphMetrics";
-import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics, toMetricSeries } from "./graphMetrics";
+import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics, selectEnabledGraphMetrics, toMetricSeries } from "./graphMetrics";
 
 import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
 import { BmeSnapshotsUrlParam, ProviderSnapshotsUrlParam, SinkSnapshotsUrlParam, SnapshotsUrlParam } from "@/types/snapshots";
@@ -118,6 +118,20 @@ describe("graphMetrics", () => {
         { time: Date.UTC(2026, 11, 2), value: 2 },
         { time: Date.UTC(2026, 11, 3), value: 3 }
       ]);
+    });
+  });
+
+  describe(selectEnabledGraphMetrics.name, () => {
+    it("leaves out the daily net spend graph while its flag is off", () => {
+      const metrics = selectEnabledGraphMetrics(GRAPH_METRICS, { daily_net_spend_graph: false });
+
+      expect(metrics).toHaveLength(GRAPH_METRICS.length - 1);
+      expect(findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent, metrics)).toBeUndefined();
+      expect(findGraphMetric("graph", SnapshotsUrlParam.dailyUsdSpent, metrics)?.label).toBe("Daily spend");
+    });
+
+    it("keeps every graph once the flag is on", () => {
+      expect(selectEnabledGraphMetrics(GRAPH_METRICS, { daily_net_spend_graph: true })).toEqual(GRAPH_METRICS);
     });
   });
 
