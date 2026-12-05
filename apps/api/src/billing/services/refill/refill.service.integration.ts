@@ -8,6 +8,7 @@ import { StripeTransactionRepository, UserWalletRepository } from "@src/billing/
 import { PaymentCreditRepository } from "@src/billing/repositories/payment-credit/payment-credit.repository";
 import { BalancesService } from "@src/billing/services/balances/balances.service";
 import { ManagedUserWalletService } from "@src/billing/services/managed-user-wallet/managed-user-wallet.service";
+import { PaymentCreditService } from "@src/billing/services/payment-credit/payment-credit.service";
 import { ReconcileDeploymentAllowanceHandler } from "@src/billing/services/reconcile-deployment-allowance/reconcile-deployment-allowance.handler";
 import { ReconcileDeploymentAllowance } from "@src/billing/services/reconcile-deployment-allowance/reconcile-deployment-allowance.job";
 import { CREDIT_IN_FLIGHT_ERROR_CODE, RefillService } from "@src/billing/services/refill/refill.service";
@@ -58,6 +59,28 @@ describe(RefillService.name, () => {
 
       await expect(crediting).rejects.toMatchObject({ status: 409, errorCode: "organization_deleted" });
       expect(authorizeSpending).not.toHaveBeenCalled();
+    });
+
+    it("records the payment as the end of a running trial", async () => {
+      const { wallet, topUp } = await setupPersonalTopUp({ isTrialing: true, activatedAt: subHours(new Date(), 5) });
+
+      await topUp();
+
+      const toppedUp = await container.resolve(UserWalletRepository).findById(wallet.id);
+      expect(toppedUp?.isTrialing).toBe(false);
+      expect(toppedUp?.trialEndedAt).toBeInstanceOf(Date);
+    });
+
+    it("records no trial end for a wallet the payment activates", async () => {
+      const { wallet, topUp } = await setupPersonalTopUp({ isTrialing: true, activatedAt: null });
+
+      await topUp();
+
+      expect(await container.resolve(UserWalletRepository).findById(wallet.id)).toMatchObject({
+        isTrialing: false,
+        trialEndedAt: null,
+        activatedAt: expect.any(Date)
+      });
     });
   });
 
@@ -129,6 +152,21 @@ describe(RefillService.name, () => {
     const authorizeSpending = vi.spyOn(container.resolve(ManagedUserWalletService), "authorizeSpending").mockResolvedValue();
 
     return { team, owner, wallet, authorizeSpending };
+  }
+
+  async function setupPersonalTopUp(input: { isTrialing: boolean; activatedAt: Date | null }) {
+    const { user, wallet } = await seedUserWithWallet({ ...input, trialEndedAt: null });
+    vi.spyOn(container.resolve(ManagedUserWalletService), "authorizeSpending").mockResolvedValue();
+    vi.spyOn(container.resolve(PaymentCreditService), "creditOnce").mockResolvedValue();
+    vi.spyOn(container.resolve(BalancesService), "getFreshLimitsUpdate").mockResolvedValue({});
+    vi.spyOn(container.resolve(AnalyticsService), "track").mockReturnValue(undefined);
+
+    const topUp = () =>
+      container
+        .resolve(TxService)
+        .transaction(() => container.resolve(RefillService).topUpWallet(10_00, { userId: user.id }, { payment: { transactionId: faker.string.uuid() } }));
+
+    return { wallet, topUp };
   }
 
   async function setupRefund() {

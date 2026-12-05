@@ -30,6 +30,7 @@ export class BalancesService {
 
     if (options?.endTrial && userWallet.isTrialing) {
       update.isTrialing = false;
+      update.trialEndedAt = new Date();
     }
 
     if (!Object.keys(update).length) {
