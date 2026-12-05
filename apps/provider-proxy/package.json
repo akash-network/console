@@ -8,7 +8,7 @@
     "build": "NODE_ENV=production tsup && tsc -p tsconfig.build.json",
     "build:container": "dc build provider-proxy",
     "dev": "tsup --watch",
-    "dev:inspect": "NODE_OPTIONS=\"--inspect\" npm run dev",
+    "dev:inspect": "NODE_OPTIONS=\"--inspect\" bun run dev",
     "format": "prettier --write ./*.{ts,js,json} **/*.{ts,js,json}",
     "lint": "eslint .",
     "prod": "node --permission --allow-fs-read=./dist/ --allow-fs-read=./env/ --allow-fs-read=./node_modules/ --allow-fs-read=../../node_modules/ --allow-fs-read=../../packages/env-loader/ --enable-source-maps --require ./dist/instrumentation.js ./dist/server.js",
