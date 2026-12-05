@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, type Mock, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { NotificationDataResolvers } from "@src/notifications/providers/notification-data-resolvers.provider";
@@ -113,7 +113,7 @@ describe(NotificationDataResolverService.name, () => {
     expect(createLogger).toHaveBeenCalledWith({ context: NotificationDataResolverService.name });
   });
 
-  function setup(input?: { resolvers?: Record<string, { resolve: Mock }> }) {
+  function setup(input?: { resolvers?: Record<string, { resolve: ReturnType<typeof vi.fn> }> }) {
     const mocks = {
       resolvers: mock<NotificationDataResolvers>(input?.resolvers ?? {}),
       logger: mock<ReturnType<CreateLogger>>()

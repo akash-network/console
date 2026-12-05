@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { readableName, readableText } from "./readable-text";
 

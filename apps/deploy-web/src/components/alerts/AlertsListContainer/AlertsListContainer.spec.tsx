@@ -2,7 +2,7 @@ import React from "react";
 import { createProxy } from "@akashnetwork/react-query-proxy";
 import { CustomSnackbarProvider } from "@akashnetwork/ui/context";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { AlertsListContainer, type ChildrenProps as AlertsListViewProps } from "@src/components/alerts/AlertsListContainer/AlertsListContainer";
 import { queryClient } from "@src/queries";

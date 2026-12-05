@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { RecentPaymentRefusals } from "./usePaymentRefusals";
 import { MAX_REFUSALS_PER_WINDOW, REFUSAL_WINDOW_MS, REFUSALS_PER_PAYMENT_METHOD, usePaymentRefusals } from "./usePaymentRefusals";

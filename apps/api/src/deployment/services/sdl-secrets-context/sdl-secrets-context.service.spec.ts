@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { SdlSecretsSealingKey, SdlSecretsSealingKeyService } from "@src/deployment/services/sdl-secrets-sealing-key/sdl-secrets-sealing-key.service";

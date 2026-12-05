@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it } from "vitest";
 
 import { TxNotIncludedError, TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
 import {

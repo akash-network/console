@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

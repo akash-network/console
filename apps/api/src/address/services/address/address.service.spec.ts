@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { CosmosHttpService } from "@akashnetwork/http-sdk";
 import { AxiosError } from "axios";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { GetAddressResponse } from "@src/address/http-schemas/address.schema";
 import MemoryCacheEngine from "@src/caching/memoryCacheEngine";

@@ -1,6 +1,6 @@
 import { renderToString } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { SignedInUserChannel } from "@src/services/signed-in-user-channel/signed-in-user-channel";
 import type { CustomUserProfile } from "@src/types/user";

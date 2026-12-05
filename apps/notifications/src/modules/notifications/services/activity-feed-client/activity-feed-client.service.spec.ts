@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, onTestFinished } from "bun:test";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { ActivityFeedClient, type AlertActivity } from "./activity-feed-client.service";
 
@@ -73,7 +73,7 @@ describe(ActivityFeedClient.name, () => {
     const { client, stop } = await setup({});
     await stop();
 
-    await expect(client.addAlert(createAlertActivity())).rejects.toThrow("fetch failed");
+    await expect(client.addAlert(createAlertActivity())).rejects.toThrow(/fetch failed|Unable to connect/);
   });
 
   it.each([

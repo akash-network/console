@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { envSchema } from "./env.config";
 
@@ -22,7 +22,7 @@ describe("workload abuse env config", () => {
 
     expect(config.WORKLOAD_ABUSE_PROBE_ENABLED).toBe(true);
     expect(config.WORKLOAD_ABUSE_SIGNATURES).toEqual([
-      { bucket: "hard", category: "stratum-url", pattern: /stratum\+tcp:\/\//i },
+      { bucket: "hard", category: "stratum-url", pattern: new RegExp("stratum\\+tcp://", "i") },
       { bucket: "soft", category: "pool-port", pattern: /:3333\b/ }
     ]);
   });

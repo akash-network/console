@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { type StripeTransactionOutput, StripeTransactionRepository } from "@src/billing/repositories";
 import { FirstPurchaseBonusWinBackRepository } from "@src/billing/repositories/first-purchase-bonus-win-back/first-purchase-bonus-win-back.repository";

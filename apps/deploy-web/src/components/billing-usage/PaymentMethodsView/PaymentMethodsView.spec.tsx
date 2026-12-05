@@ -1,7 +1,7 @@
 import React from "react";
 import type { PaymentMethod } from "@akashnetwork/http-sdk";
 import { Alert, AlertDescription, AlertTitle } from "@akashnetwork/ui/components";
-import { describe, expect, it, type Mock, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { PaymentMethodsRowProps } from "./PaymentMethodsRow";
 import { type PaymentMethodOperationError, PaymentMethodsView } from "./PaymentMethodsView";
@@ -172,9 +172,9 @@ describe(PaymentMethodsView.name, () => {
       isLoadingPaymentMethods?: boolean;
       isInProgress?: boolean;
       operationError?: PaymentMethodOperationError | null;
-      onSetPaymentMethodAsDefault?: Mock;
-      onRemovePaymentMethod?: Mock;
-      openAddPaymentMethod?: Mock;
+      onSetPaymentMethodAsDefault?: ReturnType<typeof vi.fn>;
+      onRemovePaymentMethod?: ReturnType<typeof vi.fn>;
+      openAddPaymentMethod?: ReturnType<typeof vi.fn>;
       canManageBilling?: boolean;
     } = {}
   ) {

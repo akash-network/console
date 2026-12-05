@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { KeyManagementServiceClient } from "@google-cloud/kms";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import { decodeProtectedHeader } from "jose";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { type ApiPgDatabase, POSTGRES_DB, resolveTable } from "@src/core";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

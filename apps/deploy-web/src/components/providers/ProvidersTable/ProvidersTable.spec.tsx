@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { TooltipProvider } from "@akashnetwork/ui/components";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ProviderSummary } from "@src/components/providers/providerSummary/providerSummary";
 import { DEPENDENCIES, describeCpus, ProvidersTable } from "./ProvidersTable";

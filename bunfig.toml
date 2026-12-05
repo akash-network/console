@@ -7,5 +7,5 @@ minimumReleaseAge = 604800
 # the pinned bun canary is chosen on purpose, so it skips the guard too
 minimumReleaseAgeExcludes = [
   "@akashnetwork/akash-api", "@akashnetwork/chain-sdk",
-  "bun", "bun-types", "@oven/bun-darwin-aarch64", "@oven/bun-darwin-x64", "@oven/bun-freebsd-aarch64", "@oven/bun-freebsd-x64", "@oven/bun-linux-aarch64", "@oven/bun-linux-aarch64-android", "@oven/bun-linux-aarch64-musl", "@oven/bun-linux-x64", "@oven/bun-linux-x64-android", "@oven/bun-linux-x64-musl", "@oven/bun-windows-aarch64", "@oven/bun-windows-x64"
+  "bun", "bun-types", "@types/bun", "@oven/bun-darwin-aarch64", "@oven/bun-darwin-x64", "@oven/bun-freebsd-aarch64", "@oven/bun-freebsd-x64", "@oven/bun-linux-aarch64", "@oven/bun-linux-aarch64-android", "@oven/bun-linux-aarch64-musl", "@oven/bun-linux-x64", "@oven/bun-linux-x64-android", "@oven/bun-linux-x64-musl", "@oven/bun-windows-aarch64", "@oven/bun-windows-x64"
 ]

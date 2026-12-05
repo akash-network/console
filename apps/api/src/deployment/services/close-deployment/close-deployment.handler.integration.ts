@@ -1,11 +1,11 @@
 import "@src/app/providers/jobs.provider";
 
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import createError from "http-errors";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { deploymentCloseDedupeKeyOf } from "@src/activity/lib/dedupe-key/dedupe-key";
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";

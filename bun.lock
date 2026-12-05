@@ -19,7 +19,6 @@
         "@stryker-mutator/vitest-runner": "^10.0.0",
         "@tailwindcss/typography": "^0.5.13",
         "bun": "1.4.5-canary.20261203.1",
-        "bun-types": "1.4.5-canary.20261203T141404",
         "cross-env": "^7.0.3",
         "eslint-plugin-import-x": "^4.18.1",
         "husky": "^9.1.6",
@@ -131,7 +130,6 @@
         "@typescript-eslint/eslint-plugin": "^8.64.0",
         "@vitest/coverage-v8": "^4.1.12",
         "drizzle-kit": "^0.31.10",
-        "eslint-config-next": "^15.5.20",
         "eslint-plugin-simple-import-sort": "^13.0.0",
         "nock": "^14.0.11",
         "openapi3-ts": "^4.5.0",
@@ -139,7 +137,6 @@
         "typescript": "~5.8.2",
         "unplugin-swc": "^1.5.9",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
       },
     },
     "apps/deploy-web": {
@@ -255,7 +252,6 @@
         "auth0": "^4.16.0",
         "autoprefixer": "^10.4.16",
         "copy-webpack-plugin": "^14.0.0",
-        "eslint-config-next": "^15.5.20",
         "eslint-plugin-simple-import-sort": "^13.0.0",
         "jsdom": "^28.1.0",
         "nock": "^13.5.0",
@@ -265,7 +261,6 @@
         "typescript": "~5.8.2",
         "vite": "^8.3.8",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
       },
     },
     "apps/indexer": {
@@ -314,12 +309,10 @@
         "@typescript-eslint/eslint-plugin": "^8.64.0",
         "drizzle-kit": "^0.31.10",
         "drizzle-orm": "^0.45.2",
-        "eslint-config-next": "^15.5.20",
         "eslint-plugin-simple-import-sort": "^13.0.0",
         "tsup": "^8.5.1",
         "typescript": "~5.8.2",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
         "zod": "^4.6.7",
       },
     },
@@ -346,7 +339,6 @@
         "typescript": "~5.8.2",
         "unplugin-swc": "^1.5.9",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
       },
     },
     "apps/notifications": {
@@ -416,7 +408,6 @@
         "typescript": "~5.8.2",
         "unplugin-swc": "^1.5.9",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
         "zod-schema-faker": "^3.0.1",
       },
     },
@@ -461,7 +452,6 @@
         "tsup": "^8.5.1",
         "typescript": "~5.8.2",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^3.1.0",
       },
     },
     "apps/provider-proxy": {
@@ -494,7 +484,6 @@
         "tsup": "^8.5.1",
         "typescript": "~5.8.2",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
       },
     },
     "apps/stats-web": {
@@ -542,14 +531,12 @@
         "@types/react-dom": "^18.3.0",
         "@typescript-eslint/eslint-plugin": "^8.64.0",
         "autoprefixer": "^10.4.16",
-        "eslint-config-next": "^15.5.20",
         "eslint-plugin-simple-import-sort": "^13.0.0",
         "postcss": "^8.5.33",
         "postcss-nesting": "^12.0.1",
         "tailwindcss": "^3.3.5",
         "typescript": "~5.8.2",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
       },
     },
     "apps/tx-signer": {
@@ -590,13 +577,11 @@
         "@types/node": "^22.13.11",
         "@typescript-eslint/eslint-plugin": "^8.64.0",
         "@vitest/coverage-v8": "^4.1.12",
-        "eslint-config-next": "^15.5.20",
         "eslint-plugin-simple-import-sort": "^13.0.0",
         "nock": "^14.0.4",
         "tsup": "^8.5.1",
         "typescript": "~5.8.2",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
       },
     },
     "packages/console-api-types": {
@@ -627,7 +612,7 @@
         "@eslint/js": "^9.39.5",
         "@next/eslint-plugin-next": "^15.5.20",
         "@stylistic/eslint-plugin": "^5.10.0",
-        "bip39": "^3.1.0",
+        "bun-types": "1.4.5",
         "eslint": "^9.39.5",
         "eslint-import-resolver-typescript": "^4.4.5",
         "eslint-plugin-akash": "workspace:*",
@@ -641,7 +626,7 @@
         "secretlint-rule-akash-no-mnemonic": "workspace:*",
         "typescript-eslint": "^8.64.0",
       },
-      "devDependencies": {
+      "peerDependencies": {
         "vitest": "^4.1.12",
       },
     },
@@ -700,7 +685,6 @@
       "devDependencies": {
         "@akashnetwork/dev-config": "*",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
       },
       "peerDependencies": {
         "@cosmjs/proto-signing": "~0.38.0",
@@ -729,7 +713,6 @@
         "drizzle-orm": "^0.45.2",
         "typescript": "~5.8.2",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
       },
     },
     "packages/logging": {
@@ -747,7 +730,6 @@
         "drizzle-orm": "^0.45.2",
         "pino-pretty": "^11.3.0",
         "vitest": "^4.1.12",
-        "vitest-mock-extended": "^4.0.0",
       },
       "peerDependencies": {
         "@opentelemetry/api": "^1.9.0",
@@ -800,8 +782,6 @@
       },
       "devDependencies": {
         "@akashnetwork/dev-config": "*",
-        "eslint": "^9.39.5",
-        "eslint-config-next": "^15.5.20",
         "eslint-plugin-simple-import-sort": "^13.0.0",
         "typescript": "~5.8.2",
         "vitest": "^4.1.12",
@@ -897,6 +877,7 @@
     },
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
+    "bun-types": "1.4.5-canary.20261203T141404",
     "cacache": {
       "glob": "^14.0.6",
     },
@@ -2032,8 +2013,6 @@
 
     "@rtsao/scc": ["@rtsao/scc@1.1.0", "", {}, ""],
 
-    "@rushstack/eslint-patch": ["@rushstack/eslint-patch@1.10.3", "", {}, ""],
-
     "@scarf/scarf": ["@scarf/scarf@1.4.0", "", { "hasInstallScript": true }, "sha512-xxeapPiUXdZAE3che6f3xogoJPeZgig6omHEy1rIY5WVsB3H2BHNnZH+gHG6x91SCWyQCzWGsuL2Hh3ClO5/qQ=="],
 
     "@scure/base": ["@scure/base@2.2.0", "", {}, "sha512-b8XEupJibegiXV+tDUseI8oLQc8ei3d/4Jkb2RpbHh3MfE054ov3uIz2dhFkB3FI8iwYkEh0gGCApkrYggkPNg=="],
@@ -3045,8 +3024,6 @@
     "escodegen": ["escodegen@2.1.0", "", { "dependencies": { "esprima": "^4.0.1", "estraverse": "^5.2.0", "esutils": "^2.0.2" }, "optionalDependencies": { "source-map": "~0.6.1" }, "bin": { "escodegen": "bin/escodegen.js", "esgenerate": "bin/esgenerate.js" } }, "sha512-2NlIDTwUWJN0mRPQOdtQBzbUHvdGY2P1VXSyU83Q3xKxM7WHX2Ql8dKq782Q9TgQUNOLEzEYu9bzLNj1q88I5w=="],
 
     "eslint": ["eslint@9.39.5", "", { "dependencies": { "@eslint-community/eslint-utils": "^4.8.0", "@eslint-community/regexpp": "^4.12.1", "@eslint/config-array": "^0.21.2", "@eslint/config-helpers": "^0.4.2", "@eslint/core": "^0.17.0", "@eslint/eslintrc": "^3.3.6", "@eslint/js": "9.39.5", "@eslint/plugin-kit": "^0.4.1", "@humanfs/node": "^0.16.6", "@humanwhocodes/module-importer": "^1.0.1", "@humanwhocodes/retry": "^0.4.2", "@types/estree": "^1.0.6", "ajv": "^6.14.0", "chalk": "^4.0.0", "cross-spawn": "^7.0.6", "debug": "^4.3.2", "escape-string-regexp": "^4.0.0", "eslint-scope": "^8.4.0", "eslint-visitor-keys": "^4.2.1", "espree": "^10.4.0", "esquery": "^1.5.0", "esutils": "^2.0.2", "fast-deep-equal": "^3.1.3", "file-entry-cache": "^8.0.0", "find-up": "^5.0.0", "glob-parent": "^6.0.2", "ignore": "^5.2.0", "imurmurhash": "^0.1.4", "is-glob": "^4.0.0", "json-stable-stringify-without-jsonify": "^1.0.1", "lodash.merge": "^4.6.2", "minimatch": "^3.1.5", "natural-compare": "^1.4.0", "optionator": "^0.9.3" }, "peerDependencies": { "jiti": "*" }, "optionalPeers": ["jiti"], "bin": "bin/eslint.js" }, "sha512-DgZS62aPLXKlnxILS/AYCoRvHaZeXceIzlXPkkGGzJWSow1aEk0lbTlxUSlyjC8jcaKxAdOnTDz+o1JFSBsyjw=="],
-
-    "eslint-config-next": ["eslint-config-next@15.5.20", "", { "dependencies": { "@next/eslint-plugin-next": "15.5.20", "@rushstack/eslint-patch": "^1.10.3", "@typescript-eslint/eslint-plugin": "^5.4.2 || ^6.0.0 || ^7.0.0 || ^8.0.0", "@typescript-eslint/parser": "^5.4.2 || ^6.0.0 || ^7.0.0 || ^8.0.0", "eslint-import-resolver-node": "^0.3.6", "eslint-import-resolver-typescript": "^3.5.2", "eslint-plugin-import": "^2.31.0", "eslint-plugin-jsx-a11y": "^6.10.0", "eslint-plugin-react": "^7.37.0", "eslint-plugin-react-hooks": "^5.0.0" }, "peerDependencies": { "eslint": "^7.23.0 || ^8.0.0 || ^9.0.0", "typescript": ">=3.3.1" }, "optionalPeers": ["typescript"] }, "sha512-Pl/I5544gmkcVVWcnaOMfhJSBK8lZ1NCJ+mGBkd2qvbGt2Gi7sEpgHF06OR13a2p6THODlncpvGsZzY2vUqwxw=="],
 
     "eslint-import-context": ["eslint-import-context@0.1.9", "", { "dependencies": { "get-tsconfig": "^4.10.1", "stable-hash-x": "^0.2.0" }, "peerDependencies": { "unrs-resolver": "^1.0.0" }, "optionalPeers": ["unrs-resolver"] }, ""],
 
@@ -4588,8 +4565,6 @@
 
     "ts-api-utils": ["ts-api-utils@2.5.0", "", { "peerDependencies": { "typescript": ">=4.8.4" } }, "sha512-OJ/ibxhPlqrMM0UiNHJ/0CKQkoKF243/AEmplt3qpRgkW8VG7IfOS41h7V8TjITqdByHzrjcS/2si+y4lIh8NA=="],
 
-    "ts-essentials": ["ts-essentials@10.0.4", "", { "peerDependencies": { "typescript": ">=4.5.0" }, "optionalPeers": ["typescript"] }, ""],
-
     "ts-interface-checker": ["ts-interface-checker@0.1.13", "", {}, ""],
 
     "ts-results": ["ts-results@3.3.0", "", {}, ""],
@@ -4729,8 +4704,6 @@
     "vite": ["vite@8.3.8", "", { "dependencies": { "lightningcss": "^1.33.0", "picomatch": "^4.0.7", "postcss": "^8.5.32", "rolldown": "~1.2.18", "tinyglobby": "^0.2.17" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "peerDependencies": { "@types/node": "^20.19.0 || >=22.12.0", "@vitejs/devtools": "^0.7.1 || ^0.8.0", "esbuild": "^0.27.0 || ^0.28.0", "jiti": ">=1.21.0", "less": "^4.0.0", "sass": "^1.70.0", "sass-embedded": "^1.70.0", "stylus": ">=0.54.8", "sugarss": "^5.0.0", "terser": "^5.16.0", "tsx": "^4.8.1", "yaml": "^2.4.2" }, "optionalPeers": ["@types/node", "@vitejs/devtools", "esbuild", "jiti", "less", "sass", "sass-embedded", "stylus", "sugarss", "terser", "tsx", "yaml"], "bin": "bin/vite.js" }, "sha512-LzOn3h9rG/0vhLdXrV4yJ4QFA9eEoqCl+Yx+kGJd7aB9w6nfNgVHKSYwLPZUHrz4ZGa+t+kXjV9itvcHDLQouA=="],
 
     "vitest": ["vitest@4.1.12", "", { "dependencies": { "@vitest/expect": "4.1.12", "@vitest/mocker": "4.1.12", "@vitest/pretty-format": "4.1.12", "@vitest/runner": "4.1.12", "@vitest/snapshot": "4.1.12", "@vitest/spy": "4.1.12", "@vitest/utils": "4.1.12", "es-module-lexer": "^2.0.0", "expect-type": "^1.3.0", "magic-string": "^0.30.21", "obug": "^2.1.1", "pathe": "^2.0.3", "picomatch": "^4.0.3", "std-env": "^4.0.0-rc.1", "tinybench": "^2.9.0", "tinyexec": "^1.0.2", "tinyglobby": "^0.2.15", "tinyrainbow": "^3.1.0", "vite": "^6.0.0 || ^7.0.0 || ^8.0.0", "why-is-node-running": "^2.3.0" }, "peerDependencies": { "@edge-runtime/vm": "*", "@opentelemetry/api": "^1.9.0", "@types/node": "^20.0.0 || ^22.0.0 || >=24.0.0", "@vitest/browser-playwright": "4.1.12", "@vitest/browser-preview": "4.1.12", "@vitest/browser-webdriverio": "^4.1.11", "@vitest/coverage-istanbul": "4.1.12", "@vitest/coverage-v8": "4.1.12", "@vitest/ui": "4.1.12", "happy-dom": "*", "jsdom": "*" }, "optionalPeers": ["@edge-runtime/vm", "@opentelemetry/api", "@types/node", "@vitest/browser-playwright", "@vitest/browser-preview", "@vitest/browser-webdriverio", "@vitest/coverage-istanbul", "@vitest/coverage-v8", "@vitest/ui", "happy-dom", "jsdom"], "bin": "vitest.mjs" }, "sha512-5eWdz2yb3ajxWF3C8C4TjkXl7FGm3n2E/VlazALrQHzK7nYMSGFnCZto0bbPNl77AwkOZVLk0YnBAejUu0NiWA=="],
-
-    "vitest-mock-extended": ["vitest-mock-extended@4.0.0", "", { "dependencies": { "ts-essentials": ">=10.0.0" }, "peerDependencies": { "typescript": "3.x || 4.x || 5.x || 6.x", "vitest": ">=4.0.0" } }, "sha512-m2FmH8JYfxzZoLsHuhXRY+Pv++a3zd91HYpSz81tpRLEHbtFkEL2QcWvJowucWuNTirzQURKfWbJJSXbYqkTsA=="],
 
     "vscode-jsonrpc": ["vscode-jsonrpc@8.2.0", "", {}, ""],
 
@@ -4877,8 +4850,6 @@
     "@akashnetwork/provider-inventory/dotenv": ["dotenv@16.6.1", "", {}, "sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow=="],
 
     "@akashnetwork/provider-inventory/dotenv-expand": ["dotenv-expand@12.0.3", "", { "dependencies": { "dotenv": "^16.4.5" } }, "sha512-uc47g4b+4k/M/SeaW1y4OApx+mtLWl92l5LMPP0GNXctZqELk+YGgOPIIC5elYmUH4OuoK3JLhuRUYegeySiFA=="],
-
-    "@akashnetwork/provider-inventory/vitest-mock-extended": ["vitest-mock-extended@3.1.1", "", { "dependencies": { "ts-essentials": ">=10.0.0" }, "peerDependencies": { "typescript": "3.x || 4.x || 5.x || 6.x", "vitest": ">=3.0.0" } }, "sha512-IQBKkEYB5BW4eJ+8JHZRzrLkKIJu5zkLJsU6u8vB+skSXbES+Di86nrUIbXwEQivDXcR4APMZFSvt398+iqKYA=="],
 
     "@akashnetwork/provider-proxy/@hono/zod-openapi": ["@hono/zod-openapi@1.6.2", "", { "dependencies": { "@asteasolutions/zod-to-openapi": "^9.1.0", "@hono/zod-validator": "^0.9.1", "openapi3-ts": "^4.5.0" }, "peerDependencies": { "hono": ">=4.10.0", "zod": "^4.0.0" } }, "sha512-ktnBqVgvIlopiiB9ab6hqoYefhcb0DUZU5QJ1F5UtDu8w6+cIORENz93sTZT6G0mQNes0/TbbadfrOpdehioPA=="],
 
@@ -5319,8 +5290,6 @@
     "eslint/ignore": ["ignore@5.3.1", "", {}, ""],
 
     "eslint/minimatch": ["minimatch@3.1.5", "", { "dependencies": { "brace-expansion": "^1.1.7" } }, "sha512-VgjWUsnnT6n+NUk6eZq77zeFdpW2LWDzP6zFGrCbHXiYNul5Dzqk2HHQ5uFH2DNW5Xbp8+jVzaeNt94ssEEl4w=="],
-
-    "eslint-config-next/eslint-import-resolver-typescript": ["eslint-import-resolver-typescript@3.6.1", "", { "dependencies": { "debug": "^4.3.4", "enhanced-resolve": "^5.12.0", "eslint-module-utils": "^2.7.4", "fast-glob": "^3.3.1", "get-tsconfig": "^4.5.0", "is-core-module": "^2.11.0", "is-glob": "^4.0.3" }, "peerDependencies": { "eslint": "*", "eslint-plugin-import": "*" } }, ""],
 
     "eslint-import-resolver-node/debug": ["debug@3.2.7", "", { "dependencies": { "ms": "^2.1.1" } }, ""],
 

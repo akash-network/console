@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from "react";
 import type { Resolver, UseFormReturn } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { InlineEditInput } from "./inline-edit-input";
 
@@ -103,7 +103,13 @@ describe("InlineEditInput", () => {
     await waitFor(() => expect(getInput()).toHaveClass("text-destructive"));
   });
 
-  function setup(input: { initialValue: string; suppressErrorMessage?: boolean; errorMessageId?: string; mode?: "onChange" | "onTouched"; resolver?: Resolver<FormValues> }) {
+  function setup(input: {
+    initialValue: string;
+    suppressErrorMessage?: boolean;
+    errorMessageId?: string;
+    mode?: "onChange" | "onTouched";
+    resolver?: Resolver<FormValues>;
+  }) {
     let values: FormValues = { title: input.initialValue };
     const formRef: { current?: UseFormReturn<FormValues> } = {};
     const Wrapper = ({ children }: PropsWithChildren) => {

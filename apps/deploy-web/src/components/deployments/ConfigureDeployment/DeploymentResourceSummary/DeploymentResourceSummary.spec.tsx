@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { DeploymentResourceSegment } from "./deploymentResources";
 import type { DEPENDENCIES } from "./DeploymentResourceSummary";

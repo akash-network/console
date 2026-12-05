@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import { decodeJwt } from "jose";
 import { container } from "tsyringe";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { app } from "@src/rest-app";
 

@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { addHours, subMinutes } from "date-fns";
-import { describe, expect, it } from "vitest";
 
 import { runtimeLimitEndingNotification } from "./runtime-limit-ending-notification";
 

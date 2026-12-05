@@ -21,11 +21,14 @@
     "sandbox-provider-access": "node tests/ui/scripts/sandbox-provider-access.mjs",
     "start": "next start",
     "test": "bun run test:unit",
-    "test:cov": "NODE_ENV=test DEPLOYMENT_ENV=staging vitest run --coverage --reporter=default --reporter=junit",
+    "test:cov": "bun run test:unit:dom --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/unit-dom --reporter=junit --reporter-outfile=junit.xml && bun run test:unit:node --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/unit-node --reporter=junit --reporter-outfile=junit-node.xml && bun run test:unit:e2e-helpers --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/unit-e2e-helpers --reporter=junit --reporter-outfile=junit-e2e-helpers.xml",
     "test:e2e": "playwright test",
     "test:e2e:assistant-lab": "PW_ASSISTANT_LAB=1 playwright test tests/ui/assistant-lab",
     "test:e2e:orgs-release": "PW_ORGS_RELEASE=1 playwright test tests/ui/organizations-release",
-    "test:unit": "NODE_ENV=test DEPLOYMENT_ENV=staging vitest run",
+    "test:unit": "bun run test:unit:dom && bun run test:unit:node && bun run test:unit:e2e-helpers",
+    "test:unit:dom": "NODE_ENV=test DEPLOYMENT_ENV=staging ../../script/bun-canary test --parallel --tsconfig-override=tests/unit/tsconfig.bun.json --preload ./tests/unit/bun-env.ts --preload ./tests/unit/bun-resolve.ts --preload ./tests/unit/bun-jsdom-parity.ts --preload ./tests/unit/setup.ts --environment=jsdom --path-ignore-patterns='src/lib/nextjs/**' --path-ignore-patterns='src/lib/auth0/**' --path-ignore-patterns='src/pages/api/**' src",
+    "test:unit:e2e-helpers": "NODE_ENV=test DEPLOYMENT_ENV=staging ../../script/bun-canary test --parallel --tsconfig-override=tests/unit/tsconfig.bun.json --preload ./tests/unit/bun-env.ts --preload ./tests/unit/bun-resolve.ts .unit.spec.ts",
+    "test:unit:node": "NODE_ENV=test DEPLOYMENT_ENV=staging ../../script/bun-canary test --parallel --tsconfig-override=tests/unit/tsconfig.bun.json --preload ./tests/unit/bun-env.ts --preload ./tests/unit/bun-resolve.ts --preload ./src/lib/nextjs/setup-node-tests.ts src/lib/nextjs src/lib/auth0 src/pages/api",
     "type-check": "tsc",
     "validate:types": "tsc --noEmit"
   },
@@ -139,7 +142,6 @@
     "auth0": "^4.16.0",
     "autoprefixer": "^10.4.16",
     "copy-webpack-plugin": "^14.0.0",
-    "eslint-config-next": "^15.5.20",
     "eslint-plugin-simple-import-sort": "^13.0.0",
     "jsdom": "^28.1.0",
     "nock": "^13.5.0",
@@ -148,8 +150,7 @@
     "tailwindcss": "^3.4.3",
     "typescript": "~5.8.2",
     "vite": "^8.3.8",
-    "vitest": "^4.1.12",
-    "vitest-mock-extended": "^4.0.0"
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "@radix-ui/react-dismissable-layer": "^1.0.5",

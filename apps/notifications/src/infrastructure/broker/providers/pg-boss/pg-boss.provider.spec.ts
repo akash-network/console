@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ConfigService } from "@nestjs/config";
+import { describe, expect, it, vi } from "bun:test";
 import type { Pool, QueryResult } from "pg";
 import type { PgBoss } from "pg-boss";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { createPgBossFactory } from "./pg-boss.provider";
 

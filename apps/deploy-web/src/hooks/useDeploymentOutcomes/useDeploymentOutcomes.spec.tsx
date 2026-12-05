@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
+import { describe, expect, it } from "bun:test";
 import { createStore, Provider } from "jotai";
-import { describe, expect, it } from "vitest";
 
 import { useDeploymentOutcomes } from "./useDeploymentOutcomes";
 

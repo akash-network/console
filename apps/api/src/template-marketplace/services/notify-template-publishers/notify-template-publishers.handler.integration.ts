@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PurgeExpiredActivitiesHandler } from "@src/activity/services/purge-expired-activities/purge-expired-activities.handler";
 import type { ApiPgDatabase } from "@src/core";

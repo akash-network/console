@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { GetAddressTransactionsResponse } from "@src/address/http-schemas/address.schema";
 import MemoryCacheEngine from "@src/caching/memoryCacheEngine";

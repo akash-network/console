@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { MAX_VARCHAR_LENGTH, toStorableText, toStorableVarchar } from "./chain-string";
 

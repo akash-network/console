@@ -1,5 +1,5 @@
+import { afterAll, beforeAll, expect } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, expect } from "vitest";
 
 import { TestDatabaseService } from "./services/test-database.service";
 

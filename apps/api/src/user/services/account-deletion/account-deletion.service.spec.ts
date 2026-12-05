@@ -1,8 +1,8 @@
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { createHash } from "crypto";
 import { addMinutes, subMinutes, subSeconds } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
 
 import type { UserWalletRepository } from "@src/billing/repositories";
 import type { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
@@ -724,7 +724,7 @@ describe(AccountDeletionService.name, () => {
     } = {}
   ) {
     const user = createUser(input.user);
-    const wallet = input.wallet === null ? undefined : input.wallet ?? createUserWallet({ userId: user.id });
+    const wallet = input.wallet === null ? undefined : (input.wallet ?? createUserWallet({ userId: user.id }));
     const personalOrganization = createOrganization({ type: "personal", createdByUserId: user.id });
     const tokenFor = (overrides: Partial<AccountDeletionTokenOutput>): AccountDeletionTokenOutput => ({
       id: faker.string.uuid(),

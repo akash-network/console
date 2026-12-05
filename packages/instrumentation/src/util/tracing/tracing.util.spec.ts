@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Span, Tracer } from "@opentelemetry/api";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
+import { describe, expect, it, vi } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { Trace, withSpan } from "./tracing.util";
 

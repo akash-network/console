@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ForwardedPort } from "@src/queries/useLeaseQuery";
 import { SSH_VM_IMAGES } from "@src/utils/sdl/vmImages";

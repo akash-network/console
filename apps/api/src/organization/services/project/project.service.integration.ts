@@ -1,7 +1,7 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { and, eq, isNull } from "drizzle-orm";
 import { setTimeout as delay } from "node:timers/promises";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import { type ApiPgDatabase, POSTGRES_DB, resolveTable } from "@src/core";

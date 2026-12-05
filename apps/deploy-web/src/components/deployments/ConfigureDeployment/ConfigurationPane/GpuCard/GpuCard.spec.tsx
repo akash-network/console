@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from "react";
 import { FormProvider, useForm } from "react-hook-form";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AvailableGpuVendor } from "@src/queries/usePlacementOptions";
 import type { ScreenedProviderCount } from "@src/queries/useScreenedProviders";
@@ -1396,7 +1396,7 @@ describe(GpuCard.name, () => {
       isLoading: input.isLoading ?? false,
       isError: input.isError ?? false
     } as Partial<ReturnType<typeof DEPENDENCIES.useGpuModels>>);
-    gpuModelsResult.data = input.isLoading || input.isError ? undefined : input.vendors ?? GPU_VENDORS;
+    gpuModelsResult.data = input.isLoading || input.isError ? undefined : (input.vendors ?? GPU_VENDORS);
     const useGpuModels: typeof DEPENDENCIES.useGpuModels = () => gpuModelsResult;
     const placementOptionsQuery = Object.assign(mock<ReturnType<typeof DEPENDENCIES.usePlacementOptions>>(), {
       data: input.availableGpus && { regions: [], gpus: input.availableGpus }
@@ -1417,7 +1417,7 @@ describe(GpuCard.name, () => {
         isEnabled: !!input.isAlertsEnabled,
         notify,
         findEntry: findEntry as ReturnType<typeof DEPENDENCIES.useNotifyMe>["findEntry"],
-        isWaiting: gpu => !!findEntry(gpu),
+        isWaiting: (gpu: { model: string }) => !!findEntry(gpu),
         isPending: false
       });
     const useScreenedGpuModelCounts = vi.fn<typeof DEPENDENCIES.useScreenedGpuModelCounts>((_serviceIndex, models) =>

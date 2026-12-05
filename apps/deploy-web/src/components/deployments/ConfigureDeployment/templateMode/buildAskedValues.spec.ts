@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ServiceType } from "@src/types";
 import type { TemplateAskedValue } from "@src/types/marketplace-template";

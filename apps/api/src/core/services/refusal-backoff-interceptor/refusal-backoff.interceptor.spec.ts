@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isHttpError } from "http-errors";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { cacheRegistry } from "@src/caching/cache-registry";
 import type { CoreConfig } from "@src/core/providers/config.provider";

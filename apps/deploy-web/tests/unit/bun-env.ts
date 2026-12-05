@@ -1,0 +1,1 @@
+import "@akashnetwork/env-loader";

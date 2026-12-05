@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { TemplatePublishCheck } from "@src/types/marketplace-template";
 import type { PublishCheckFix } from "../publishReadiness";

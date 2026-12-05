@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ChatMessage, ChatToolCall } from "@src/feedback/services/akashml-client/akashml.client";
 import { earlierResultOf, toolCallKeyOf, toolCallsOfCurrentTurn } from "./assistant-turn-tool-calls";

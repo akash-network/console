@@ -1,7 +1,7 @@
 import type { ComponentProps, PropsWithChildren } from "react";
 import { FormProvider, useForm, useFormContext } from "react-hook-form";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { SshPublicKeyField } from "@src/components/deployments/ConfigureDeployment/ConfigurationPane/SshPublicKeyField/SshPublicKeyField";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";

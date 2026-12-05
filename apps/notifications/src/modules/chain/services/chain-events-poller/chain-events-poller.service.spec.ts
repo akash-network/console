@@ -1,10 +1,10 @@
 import { MsgCloseDeployment, MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { ConfigModule, registerAs } from "@nestjs/config";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it } from "bun:test";
 import { setTimeout as delay } from "timers/promises";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import { LoggerService } from "@src/common/services/logger/logger.service";

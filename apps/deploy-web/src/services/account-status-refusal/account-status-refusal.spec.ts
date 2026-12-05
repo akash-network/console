@@ -1,6 +1,6 @@
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import {
   AccountStatusRefusalNotifier,

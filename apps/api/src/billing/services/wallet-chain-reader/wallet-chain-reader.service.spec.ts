@@ -1,6 +1,6 @@
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import type { AuthzHttpService, DeploymentHttpService, DepositDeploymentGrant, FeeAllowance } from "@akashnetwork/http-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";
 import type { SpendRateService } from "@src/deployment/services/spend-rate/spend-rate.service";

@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { feature } from "topojson-client";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { createLandCanvasLoader, LAND_TOPOLOGY_URL } from "./landTexture";
 
@@ -154,7 +154,8 @@ describe(createLandCanvasLoader.name, () => {
   function setup(input: { topology: Promise<Topology>; canDraw?: boolean }) {
     const { context, paths, readOperations } = createRecordingContext();
     const drawableContext = input.canDraw === false ? null : context;
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((contextId: string) => (contextId === "2d" ? drawableContext : null));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((contextId: string) =>
+      contextId === "2d" ? drawableContext : null) as HTMLCanvasElement["getContext"]);
     input.topology.catch(() => undefined);
     const fetchTopology = vi.fn(() => input.topology);
 

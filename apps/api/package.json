@@ -27,11 +27,13 @@
     "sdk:gen:swagger": "rm -rf ./swagger && bun run build:app && SERVER_ORIGIN=https://console-api.akash.network NOTIFICATIONS_SWAGGER_PATH=../notifications/swagger/swagger.json POSTGRES_DB_URI=postgres://localhost/unused AMPLITUDE_API_KEY=unused FEATURE_FLAGS_ENABLE_ALL=true INTERFACE=swagger-gen node dist/server.js",
     "start": "tsup --watch",
     "start:dev": "tsup src/server.ts --watch",
-    "test": "vitest run --project=unit* --project=functional --project=integration",
+    "test": "bun run test:unit && bun run test:db",
     "test:ci-setup": "dc up -d --wait --wait-timeout 60 db mock-oauth2-server mock-gcp-kms",
     "test:ci-teardown": "dc down",
     "test:component": "vitest run --project=unit* --project=integration",
-    "test:cov": "vitest run --project=unit* --project=functional --project=integration --coverage --reporter=default --reporter=junit",
+    "test:cov": "TZ=America/New_York ../../script/bun-canary test --parallel ./src ./test/services --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/unit --reporter=junit --reporter-outfile=junit.xml",
+    "test:db": "vitest run --project=unit-node --project=functional --project=integration",
+    "test:db:cov": "vitest run --project=unit-node --project=functional --project=integration --coverage --coverage.reportsDirectory=coverage/db --reporter=default --reporter=junit --outputFile.junit=junit-db.xml",
     "test:e2e": "vitest run --project=e2e",
     "test:functional": "vitest run --project=functional",
     "test:functional:cov": "vitest run --project=functional --coverage",
@@ -40,9 +42,8 @@
     "test:integration:cov": "vitest run --project=integration --coverage",
     "test:integration:watch": "vitest --project=integration",
     "test:oauth2-server": "dc up:dev -d mock-oauth2-server",
-    "test:unit": "vitest run --project=unit*",
-    "test:unit:cov": "vitest run --project=unit* --coverage",
-    "test:unit:watch": "vitest run --project=unit* --watch",
+    "test:unit": "TZ=America/New_York ../../script/bun-canary test --parallel ./src ./test/services",
+    "test:unit:watch": "TZ=America/New_York ../../script/bun-canary test --watch ./src ./test/services",
     "test:watch": "vitest",
     "validate:types": "tsc --noEmit"
   },
@@ -140,14 +141,12 @@
     "@typescript-eslint/eslint-plugin": "^8.64.0",
     "@vitest/coverage-v8": "^4.1.12",
     "drizzle-kit": "^0.31.10",
-    "eslint-config-next": "^15.5.20",
     "eslint-plugin-simple-import-sort": "^13.0.0",
     "nock": "^14.0.11",
     "openapi3-ts": "^4.5.0",
     "tsup": "^8.5.1",
     "typescript": "~5.8.2",
     "unplugin-swc": "^1.5.9",
-    "vitest": "^4.1.12",
-    "vitest-mock-extended": "^4.0.0"
+    "vitest": "^4.1.12"
   }
 }

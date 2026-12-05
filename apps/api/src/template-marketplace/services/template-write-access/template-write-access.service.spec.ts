@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility, type MongoAbility, type RawRuleOf } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";

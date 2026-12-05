@@ -1,7 +1,7 @@
 import type { Provider, ProviderSnapshot } from "@akashnetwork/database/dbSchemas/akash";
+import { afterAll, beforeAll, describe, expect, it, vi } from "bun:test";
 import { subDays } from "date-fns";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { app, initDb } from "@src/rest-app";
 

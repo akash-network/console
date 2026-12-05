@@ -1,10 +1,10 @@
 import { generateManifest } from "@akashnetwork/chain-sdk";
 import type { MsgCloseDeployment, MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import type { Bid, QueryBidResponse, QueryBidsResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
+import { mock, mockDeep, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { BroadcastTxError, type DeliverTxResponse, type SigningStargateClient } from "@cosmjs/stargate";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock, mockDeep, type MockProxy } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";

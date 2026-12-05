@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ActivityStatus } from "@src/activity/model-schemas";
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
@@ -449,7 +449,7 @@ describe("Activities", () => {
       : undefined;
 
     vi.spyOn(userAuthTokenService, "getValidUserId").mockImplementation(async header =>
-      header.replace(/^Bearer +/i, "") === token ? user.userId! : (await otherTokens?.(header)) ?? null
+      header.replace(/^Bearer +/i, "") === token ? user.userId! : ((await otherTokens?.(header)) ?? null)
     );
 
     async function seed(overrides: { status?: ActivityStatus; createdAt?: Date; seenAt?: Date; meta?: Record<string, unknown>; organizationId?: string } = {}) {

@@ -1,12 +1,13 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { GetUsers200ResponseOneOfInner, ManagementClient } from "auth0";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { Auth0Service } from "./auth0.service";
 
 import { createAuth0User } from "@test/seeders";
+
+type FnMock = ReturnType<typeof vi.fn>;
 
 describe(Auth0Service.name, () => {
   describe("createUser", () => {
@@ -202,8 +203,8 @@ describe(Auth0Service.name, () => {
 
   function setup(
     input: {
-      users?: { update?: Mock; create?: Mock; link?: Mock; delete?: Mock; get?: Mock };
-      usersByEmail?: { getByEmail: Mock };
+      users?: { update?: FnMock; create?: FnMock; link?: FnMock; delete?: FnMock; get?: FnMock };
+      usersByEmail?: { getByEmail: FnMock };
     } = {}
   ) {
     const mockManagementClient = mock<ManagementClient>(input);

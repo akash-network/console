@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ActivateTrial } from "@src/billing/events/activate-trial";
 import { ActivateTrialHandler } from "@src/billing/services/activate-trial/activate-trial.handler";

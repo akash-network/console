@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { apiKeyExpiryReminderNotification } from "./api-key-expiry-reminder-notification";
 

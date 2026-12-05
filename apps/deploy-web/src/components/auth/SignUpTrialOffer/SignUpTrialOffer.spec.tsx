@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { useServices } from "@src/context/ServicesProvider";
 import { DEPENDENCIES, ReferralWelcome, TrialCreditsNotice, useSignUpTrialOffer } from "./SignUpTrialOffer";

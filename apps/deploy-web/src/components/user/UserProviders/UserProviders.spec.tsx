@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { useUser } from "@auth0/nextjs-auth0/client";
 import type { AxiosResponse } from "axios";
 import { type AxiosInstance } from "axios";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { BootLoadingProvider } from "@src/context/BootLoadingProvider/BootLoadingProvider";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";

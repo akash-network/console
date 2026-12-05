@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { DeploymentSettingHttpService } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
 import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { getRuntimeAnchorPollInterval, RUNTIME_ANCHOR_POLL_MS, useDeploymentSettingQuery } from "./deploymentSettingsQuery";
 import { QueryKeys } from "./queryKeys";

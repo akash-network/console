@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { formatGpuMemory, getFreePercentage, GpuInventoryCard } from "./GpuInventoryCard";
 

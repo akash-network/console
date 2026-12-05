@@ -1,9 +1,9 @@
 import "@src/app/providers/jobs.provider";
 
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { addHours, minutesToMilliseconds } from "date-fns";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { deploymentCloseDedupeKeyOf } from "@src/activity/lib/dedupe-key/dedupe-key";
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
@@ -204,7 +204,7 @@ describe(CloseExpiredDeploymentHandler.name, () => {
     const deploymentConfig = container.resolve(DeploymentConfigService);
     const readConfig = deploymentConfig.get.bind(deploymentConfig);
     vi.spyOn(deploymentConfig, "get").mockImplementation((key =>
-      key === "CLOSE_EXPIRED_DEPLOYMENTS_DRY_RUN" ? input.dryRun ?? "false" : readConfig(key)) as typeof deploymentConfig.get);
+      key === "CLOSE_EXPIRED_DEPLOYMENTS_DRY_RUN" ? (input.dryRun ?? "false") : readConfig(key)) as typeof deploymentConfig.get);
 
     const close = vi.spyOn(container.resolve(DeploymentWriterService), "close").mockResolvedValue(true);
     const singletonKey = DeploymentCloseJobService.singletonKey(setting.id);

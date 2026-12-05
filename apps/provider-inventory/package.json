@@ -15,13 +15,15 @@
     "migration:gen": "drizzle-kit generate",
     "prod": "node --permission --allow-fs-read=./dist/ --allow-fs-read=./env/ --allow-fs-read=./node_modules/ --allow-fs-read=../../node_modules/ --allow-fs-read=../../packages/env-loader/ --allow-fs-write=/tmp --enable-source-maps --require ./dist/instrumentation.js ./dist/server.js",
     "start": "tsup --watch",
-    "test": "vitest run --project unit --project integration --project functional",
+    "test": "bun run test:unit && bun run test:db",
     "test:ci-setup": "dc up -d --wait --wait-timeout 60 db",
     "test:ci-teardown": "dc down",
-    "test:cov": "vitest run --project unit --project integration --project functional --coverage",
+    "test:cov": "../../script/bun-canary test --preload ./test/setup-unit-env.ts --preload ./test/setup-unit-tests.ts --parallel --timeout 10000 src --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/unit --reporter=junit --reporter-outfile=junit.xml",
+    "test:db": "vitest run --project integration --project functional",
+    "test:db:cov": "vitest run --project integration --project functional --coverage --coverage.reportsDirectory=coverage/db --reporter=default --reporter=junit --outputFile.junit=junit-db.xml",
     "test:functional": "vitest run --project functional",
     "test:integration": "vitest run --project integration",
-    "test:unit": "vitest run --project unit",
+    "test:unit": "../../script/bun-canary test --preload ./test/setup-unit-env.ts --preload ./test/setup-unit-tests.ts --parallel --timeout 10000 src",
     "validate:types": "tsc --noEmit"
   },
   "dependencies": {
@@ -61,7 +63,6 @@
     "eslint-plugin-simple-import-sort": "^13.0.0",
     "tsup": "^8.5.1",
     "typescript": "~5.8.2",
-    "vitest": "^4.1.12",
-    "vitest-mock-extended": "^3.1.0"
+    "vitest": "^4.1.12"
   }
 }

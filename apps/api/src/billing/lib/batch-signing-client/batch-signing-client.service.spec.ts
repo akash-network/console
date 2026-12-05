@@ -1,12 +1,12 @@
 import { TxRaw } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { sha256 } from "@cosmjs/crypto";
 import { toHex } from "@cosmjs/encoding";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { Registry } from "@cosmjs/proto-signing";
 import type { Account, DeliverTxResponse, IndexedTx, SigningStargateClient } from "@cosmjs/stargate";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createAkashAddress } from "../../../../test/seeders";
 import { RpcMessageService } from "../../services";

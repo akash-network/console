@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { geoOrthographic } from "d3-geo";
-import { describe, expect, it } from "vitest";
 
 import {
   angleBetween,

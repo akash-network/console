@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import type { ListedDeploymentDto } from "@src/types/deployment";
@@ -160,7 +160,7 @@ describe(useLastConfiguration.name, () => {
     };
     const absent: DeploymentDefinition = { sdl: undefined, name: undefined, source: "absent" };
     const useDeploymentsListQuery = vi.fn<typeof DEPENDENCIES.useDeploymentsListQuery>(params => pages[params.state as keyof typeof pages]);
-    const useDeploymentDefinition = vi.fn<typeof DEPENDENCIES.useDeploymentDefinition>(dseq => (dseq ? input.definitions[dseq] ?? absent : absent));
+    const useDeploymentDefinition = vi.fn<typeof DEPENDENCIES.useDeploymentDefinition>(dseq => (dseq ? (input.definitions[dseq] ?? absent) : absent));
     const dependencies: typeof DEPENDENCIES = {
       useWallet: () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ hasWallet: input.hasWallet ?? true }),
       useDeploymentsListQuery,

@@ -1,10 +1,10 @@
 import { SinkTotalsSnapshot, SinkTransfer } from "@akashnetwork/database/dbSchemas/akash";
 import type { Block, Transaction, TransactionEvent, TransactionEventAttribute } from "@akashnetwork/database/dbSchemas/base";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
 import type { DecodedTxRaw } from "@cosmjs/proto-signing";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { Transaction as DbTransaction } from "sequelize";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { BlockResultsReader } from "@src/chain/blockResultsReader";
 import type { BlockResultType, EventType } from "@src/shared/types";

@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { ConsoleCloseReason } from "@akashnetwork/http-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DeploymentGroup, LeaseDto } from "@src/types/deployment";
 import type { WorkloadStatus } from "./DeploymentPlacements/placementModel";

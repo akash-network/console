@@ -1,9 +1,9 @@
 import "@src/app/providers/jobs.provider";
 
+import { afterEach, describe, expect, it } from "bun:test";
 import { addHours } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { EnableDeploymentAlertCommand } from "@src/billing/commands/enable-deployment-alert.command";
 import { JOB_NAME } from "@src/core";

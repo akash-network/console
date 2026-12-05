@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { HttpClient } from "@akashnetwork/http-sdk";
 import type { LoggerService } from "@akashnetwork/logging";
-import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { LeaseShellCode } from "@src/types/shell";
 import { fromBase64 } from "@src/utils/encoding";
@@ -91,7 +91,7 @@ describe(ProviderProxyService.name, () => {
       expect(result).toEqual({ ok: true });
       expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), expect.stringMatching(/123-1-1-logs-\d{4}-\d{2}-\d{2}\.txt/));
 
-      const savedBlob = (saveFile as Mock).mock.calls[0][0];
+      const savedBlob = (saveFile as ReturnType<typeof vi.fn>).mock.calls[0][0];
       const savedContent = await savedBlob.text();
 
       expect(savedContent).toContain("[web]: Server started on port 8080");
@@ -134,7 +134,7 @@ describe(ProviderProxyService.name, () => {
       expect(result).toEqual({ ok: true });
       expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), expect.stringMatching(/456-2-3-events-\d{4}-\d{2}-\d{2}\.txt/));
 
-      const savedBlob = (saveFile as Mock).mock.calls[0][0];
+      const savedBlob = (saveFile as ReturnType<typeof vi.fn>).mock.calls[0][0];
       const savedContent = await savedBlob.text();
       expect(savedContent).toContain("[web]: [Normal] [Started] [Pod] Container started successfully");
     });
@@ -202,7 +202,7 @@ describe(ProviderProxyService.name, () => {
       const result = await promise;
 
       expect(result).toEqual({ ok: true });
-      const savedBlob = (saveFile as Mock).mock.calls[0][0];
+      const savedBlob = (saveFile as ReturnType<typeof vi.fn>).mock.calls[0][0];
       const savedContent = await savedBlob.text();
       expect(savedContent).toBe("[web]: Server started on port 8080\n");
     });
@@ -848,13 +848,13 @@ describe(ProviderProxyService.name, () => {
       const firstMessagePromise = stream.next();
 
       await vi.waitFor(() => expect(createWebSocket).toHaveBeenCalledTimes(1));
-      const firstSocket = (createWebSocket as Mock).mock.results[0].value as WebSocket;
+      const firstSocket = (createWebSocket as ReturnType<typeof vi.fn>).mock.results[0].value as WebSocket;
       await dispatchWsEvent(firstSocket, new Event("open"));
       await dispatchWsEvent(firstSocket, new MessageEvent("message", { data: JSON.stringify({ type: "websocket", error: "tokenExpired" }) }));
 
       await vi.waitFor(() => expect(createWebSocket).toHaveBeenCalledTimes(2));
 
-      const secondSocket = (createWebSocket as Mock).mock.results[1].value as WebSocket;
+      const secondSocket = (createWebSocket as ReturnType<typeof vi.fn>).mock.results[1].value as WebSocket;
       await dispatchWsEvent(secondSocket, new Event("open"));
 
       const logMessage: LogEntryMessage = { name: "web-1", message: "after rotation", service: "web" };
@@ -864,7 +864,7 @@ describe(ProviderProxyService.name, () => {
 
       expect(result.value).toEqual({ message: logMessage });
       expect(ensureToken).toHaveBeenCalledTimes(2);
-      const secondHandshake = JSON.parse((secondSocket.send as Mock).mock.calls[0][0]);
+      const secondHandshake = JSON.parse((secondSocket.send as ReturnType<typeof vi.fn>).mock.calls[0][0]);
       expect(secondHandshake.auth).toEqual({ type: "jwt", token: "fresh-token" });
 
       await dispatchWsEvent(secondSocket, new Event("close"));
@@ -895,7 +895,7 @@ describe(ProviderProxyService.name, () => {
 
       for (let attempt = 0; attempt < 4; attempt++) {
         await vi.waitFor(() => expect(createWebSocket).toHaveBeenCalledTimes(attempt + 1));
-        const socket = (createWebSocket as Mock).mock.results[attempt].value as WebSocket;
+        const socket = (createWebSocket as ReturnType<typeof vi.fn>).mock.results[attempt].value as WebSocket;
         await dispatchWsEvent(socket, new Event("open"));
         await dispatchWsEvent(socket, new MessageEvent("message", { data: JSON.stringify({ type: "websocket", error: "tokenExpired" }) }));
       }
@@ -948,7 +948,7 @@ describe(ProviderProxyService.name, () => {
       session.send(new Uint8Array());
       await dispatchWsEvent(websocket, new Event("open"));
 
-      const sentMessage = JSON.parse((websocket.send as Mock).mock.calls[0][0]);
+      const sentMessage = JSON.parse((websocket.send as ReturnType<typeof vi.fn>).mock.calls[0][0]);
       expect(sentMessage.url).toBe(
         "https://provider.example.com/lease/100/2/3/shell?stdin=0&tty=0&podIndex=0&cmd0=sh&cmd1=-c&cmd2=command%20-v%20bash%20%3E%2Fdev%2Fnull%202%3E%261%20%26%26%20exec%20bash%20%7C%7C%20exec%20sh&service=web-service"
       );
@@ -971,7 +971,7 @@ describe(ProviderProxyService.name, () => {
       session.send(new Uint8Array());
       await dispatchWsEvent(websocket, new Event("open"));
 
-      const sentMessage = JSON.parse((websocket.send as Mock).mock.calls[0][0]);
+      const sentMessage = JSON.parse((websocket.send as ReturnType<typeof vi.fn>).mock.calls[0][0]);
       expect(sentMessage.url).toContain("cmd0=cat");
       expect(sentMessage.url).toContain("cmd1=%2Fapp%2Fconfig.json");
     });
@@ -994,7 +994,7 @@ describe(ProviderProxyService.name, () => {
       session.send(new Uint8Array());
       await dispatchWsEvent(websocket, new Event("open"));
 
-      const sentMessage = JSON.parse((websocket.send as Mock).mock.calls[0][0]);
+      const sentMessage = JSON.parse((websocket.send as ReturnType<typeof vi.fn>).mock.calls[0][0]);
       expect(sentMessage.url).toContain("stdin=1");
       expect(sentMessage.url).toContain("tty=1");
     });
@@ -1016,7 +1016,7 @@ describe(ProviderProxyService.name, () => {
       session.send(new Uint8Array());
       await dispatchWsEvent(websocket, new Event("open"));
 
-      const sentMessage = JSON.parse((websocket.send as Mock).mock.calls[0][0]);
+      const sentMessage = JSON.parse((websocket.send as ReturnType<typeof vi.fn>).mock.calls[0][0]);
       expect(sentMessage.url).toContain("cmd0=ls");
       expect(sentMessage.url).toContain("cmd1=-la");
       expect(sentMessage.url).toContain("cmd2=%2Fapp");
@@ -1038,7 +1038,7 @@ describe(ProviderProxyService.name, () => {
       session.send(new Uint8Array([1, 2, 3]));
       await dispatchWsEvent(websocket, new Event("open"));
 
-      const sentMessage = JSON.parse((websocket.send as Mock).mock.calls[0][0]);
+      const sentMessage = JSON.parse((websocket.send as ReturnType<typeof vi.fn>).mock.calls[0][0]);
       expect(sentMessage.auth).toEqual({
         type: "jwt",
         token: "token123"
@@ -1062,7 +1062,7 @@ describe(ProviderProxyService.name, () => {
       session.send(encoder.encode("echo hello"));
       await dispatchWsEvent(websocket, new Event("open"));
 
-      const sentMessage = JSON.parse((websocket.send as Mock).mock.calls[0][0]);
+      const sentMessage = JSON.parse((websocket.send as ReturnType<typeof vi.fn>).mock.calls[0][0]);
       expect(sentMessage.data).toBe("ZWNobyBoZWxsbw==");
     });
 
@@ -1082,7 +1082,7 @@ describe(ProviderProxyService.name, () => {
       session.send(new Uint8Array());
       await dispatchWsEvent(websocket, new Event("open"));
 
-      const sentMessage = JSON.parse((websocket.send as Mock).mock.calls[0][0]);
+      const sentMessage = JSON.parse((websocket.send as ReturnType<typeof vi.fn>).mock.calls[0][0]);
       expect(sentMessage.data).toBeUndefined();
     });
 
@@ -1130,8 +1130,8 @@ describe(ProviderProxyService.name, () => {
 
       expect(websocket.send).toHaveBeenCalledTimes(2);
 
-      const firstMessage = JSON.parse((websocket.send as Mock).mock.calls[0][0]);
-      const secondMessage = JSON.parse((websocket.send as Mock).mock.calls[1][0]);
+      const firstMessage = JSON.parse((websocket.send as ReturnType<typeof vi.fn>).mock.calls[0][0]);
+      const secondMessage = JSON.parse((websocket.send as ReturnType<typeof vi.fn>).mock.calls[1][0]);
 
       expect(firstMessage.data).toBe("Zmlyc3Q=");
       expect(secondMessage.data).toBe("c2Vjb25k");
@@ -1218,7 +1218,7 @@ describe(ProviderProxyService.name, () => {
         ensureToken: () => Promise.resolve("jwt-token")
       });
 
-      const [, payload, requestConfig] = (httpClient.post as Mock).mock.calls[0];
+      const [, payload, requestConfig] = (httpClient.post as ReturnType<typeof vi.fn>).mock.calls[0];
       expect(payload.method).toBe("POST");
       expect(payload.url).toBe("https://provider.test/lease/123/1/2/attestation/quote");
       expect(payload.auth).toEqual({ type: "jwt", token: "jwt-token" });

@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ManagedWalletHttpService } from "@akashnetwork/http-sdk";
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import type { Query, QueryClient } from "@tanstack/react-query";
 import type { InternalAxiosRequestConfig } from "axios";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { getActiveOrganizationCookieName } from "@src/lib/active-organization/active-organization-cookie";
 import type { ApiUrlService } from "@src/services/api-url/api-url.service";

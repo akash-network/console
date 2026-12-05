@@ -1,7 +1,7 @@
 import { DepositAuthorization, MsgAccountDeposit } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { MsgCloseDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgGrant, MsgRevoke } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { AllowanceChange } from "@src/billing/repositories/deployment-allowance-history/deployment-allowance-history.repository";
 import { replayAllowance } from "./deployment-allowance-replay";

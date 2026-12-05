@@ -1,5 +1,5 @@
 import { TooltipProvider } from "@akashnetwork/ui/components";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { ResetConfigurationButton } from "./ResetConfigurationButton";
 

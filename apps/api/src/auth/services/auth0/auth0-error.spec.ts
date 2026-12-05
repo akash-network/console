@@ -1,6 +1,6 @@
 import { ManagementApiError, ManagementClient, ResponseError } from "auth0";
+import { afterEach, describe, expect, it } from "bun:test";
 import nock from "nock";
-import { afterEach, describe, expect, it } from "vitest";
 
 import type { Auth0ApiError } from "./auth0-error";
 import { extractAuth0ErrorMessage, isAuth0ApiError } from "./auth0-error";

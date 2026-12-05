@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { InternalAxiosRequestConfig } from "axios";
 import { AxiosHeaders } from "axios";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import type { Mock } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 
 import { requestExecutionContext } from "@src/lib/nextjs/requestExecutionContext";
 import { createActiveOrganizationForwardingFetch, createActiveOrganizationForwardingInterceptor } from "./active-organization-forwarding.interceptor";

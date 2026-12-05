@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { PostgresError } from "postgres";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { organizationRules } from "@src/auth/services/ability/ability-rules";
 import type { AuthService } from "@src/auth/services/auth.service";
@@ -556,7 +556,7 @@ describe(ProjectService.name, () => {
     authService.ability = ability;
     const executionContextService = mock<ExecutionContextService>();
     executionContextService.get.mockImplementation(((key: string) =>
-      key === "ORGANIZATION_CONTEXT" ? context ?? undefined : undefined) as ExecutionContextService["get"]);
+      key === "ORGANIZATION_CONTEXT" ? (context ?? undefined) : undefined) as ExecutionContextService["get"]);
     const txService = mock<TxService>({ transaction: vi.fn(callback => callback()) });
     const config: OrganizationConfig = { TEAM_ORGANIZATIONS_PER_USER_LIMIT: 3, PROJECTS_PER_ORGANIZATION_LIMIT: input.projectLimit ?? 10 };
     const logger = mock<ReturnType<CreateLogger>>();

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { createRateLimitError, describeWait, describeWindow, findLastingRefusal, type RateLimitRefusal } from "./rate-limit-error";
 

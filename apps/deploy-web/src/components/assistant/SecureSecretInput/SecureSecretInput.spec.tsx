@@ -1,5 +1,5 @@
 import { createProxy } from "@akashnetwork/react-query-proxy";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { SdlSecretsSealContext } from "@src/utils/sdl/sealSdlSecrets";
 import type { SecureSecretInputState } from "./SecureSecretInput";

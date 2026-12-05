@@ -1,9 +1,9 @@
 import { DeploymentHttpService } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
+import { afterAll, describe, expect, it, vi } from "bun:test";
 import { subMinutes } from "date-fns";
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import type { ApiPgDatabase } from "@src/core";

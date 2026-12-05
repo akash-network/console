@@ -1,3 +1,5 @@
+import { bunTestAlias } from "@akashnetwork/dev-config/vitest/bun-test-alias.mjs";
+import { existsSync, readFileSync } from "fs";
 import path from "path";
 import swc, { type Options } from "unplugin-swc";
 import { defineConfig } from "vitest/config";
@@ -8,6 +10,13 @@ import tsconfig from "./tsconfig.build.json";
 
 /** Set when a fork starts, so date specs run behind UTC and across DST without switching the process zone inside a timed test. */
 const UNIT_TEST_TIMEZONE = "America/New_York";
+
+/** Specs that assert Node's own Intl and error text. bun test skips them (pathIgnorePatterns in bunfig.toml), so vitest runs them on Node. */
+const bunfigPathIgnorePatterns = /^pathIgnorePatterns = \[([^\]]*)\]/m.exec(readFileSync(path.resolve(__dirname, "bunfig.toml"), "utf8"))?.[1] ?? "";
+const nodeEngineUnitTests = [...bunfigPathIgnorePatterns.matchAll(/"([^"]+)"/g)].map(([, spec]) => spec);
+if (nodeEngineUnitTests.length === 0 || nodeEngineUnitTests.some(spec => !existsSync(path.resolve(__dirname, spec)))) {
+  throw new Error("bunfig.toml pathIgnorePatterns must list the unit specs vitest runs on Node, each an existing file");
+}
 
 export default defineConfig({
   /** unplugin-swc turns Vite's TypeScript transform off with `esbuild: false`, which Vite 8 ignores, so Oxc would transpile every file SWC already did. */
@@ -31,6 +40,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      ...bunTestAlias,
       "@src": path.resolve(__dirname, "./src"),
       "@test": path.resolve(__dirname, "./test")
     }
@@ -71,7 +81,16 @@ export default defineConfig({
           name: "unit",
           isolate: false,
           include: ["src/**/*.spec.ts", "test/services/**/*.spec.ts"],
-          exclude: isolatedUnitTests,
+          exclude: [...isolatedUnitTests, ...nodeEngineUnitTests],
+          env: { TZ: UNIT_TEST_TIMEZONE },
+          setupFiles: ["./test/setup-unit-env.ts", "./test/setup-shared-unit-tests.ts"]
+        }
+      },
+      {
+        extends: true,
+        test: {
+          name: "unit-node",
+          include: nodeEngineUnitTests,
           env: { TZ: UNIT_TEST_TIMEZONE },
           setupFiles: ["./test/setup-unit-env.ts", "./test/setup-shared-unit-tests.ts"]
         }

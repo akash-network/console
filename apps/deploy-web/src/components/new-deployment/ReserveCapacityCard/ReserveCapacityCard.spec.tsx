@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DEPENDENCIES } from "./ReserveCapacityCard";
 import { ReserveCapacityCard, STACK_CYCLE_MS, STACK_DROP_MS } from "./ReserveCapacityCard";

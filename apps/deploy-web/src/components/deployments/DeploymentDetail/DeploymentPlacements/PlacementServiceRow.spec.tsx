@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { TooltipProvider } from "@akashnetwork/ui/components";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { LeaseServiceStatus } from "@src/queries/useLeaseQuery";
 import type { PlacementServiceRowProps } from "./PlacementServiceRow";

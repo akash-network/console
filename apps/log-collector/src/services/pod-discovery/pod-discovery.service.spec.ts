@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { Context, CoreV1Api, KubeConfig, V1Pod, Watch } from "@kubernetes/client-node";
 import { container } from "tsyringe";
-import { mock } from "vitest-mock-extended";
 
 import { ConfigService } from "@src/services/config/config.service";
 import { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";

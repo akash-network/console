@@ -1,8 +1,8 @@
+import { describe, expect, it, onTestFinished } from "bun:test";
 import nock from "nock";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { container } from "tsyringe";
-import { describe, expect, it, onTestFinished } from "vitest";
 
 import { SLACK_WEBHOOK_HTTP_CLIENT } from "./slack-webhook-client.provider";
 

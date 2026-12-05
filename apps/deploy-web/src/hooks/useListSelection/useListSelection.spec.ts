@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test";
 import { range } from "lodash";
-import { describe, expect, it, vi } from "vitest";
 
 import type { UseListSelectionProps } from "./useListSelection";
 import { useListSelection } from "./useListSelection";

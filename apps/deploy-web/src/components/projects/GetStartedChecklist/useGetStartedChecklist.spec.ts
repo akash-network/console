@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { ApiKeyResponse } from "@akashnetwork/http-sdk";
 import type { AxiosInstance } from "axios";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";
@@ -206,7 +206,7 @@ describe(useGetStartedChecklist.name, () => {
 
     const useLeaseExistenceQuery = vi.fn<typeof DEPENDENCIES.useLeaseExistenceQuery>(() =>
       Object.assign(mock<ReturnType<typeof DEPENDENCIES.useLeaseExistenceQuery>>(), {
-        data: input.isLeaseLoading ? undefined : input.hasLease ?? false,
+        data: input.isLeaseLoading ? undefined : (input.hasLease ?? false),
         isLoading: input.isLeaseLoading ?? false
       })
     );

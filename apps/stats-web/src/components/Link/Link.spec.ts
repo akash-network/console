@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import NextLink from "next/link";
-import { describe, expect, it } from "vitest";
 
 import { Link } from "./Link";
 

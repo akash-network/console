@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import { PayloadType, type Unleash, type UnleashConfig, type Variant } from "unleash-client";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ClientInfoContextVariables } from "@src/middlewares/clientInfoMiddleware";
 import type { CoreConfig } from "../../config/env.config";
@@ -253,7 +253,7 @@ describe(FeatureFlagsService.name, () => {
   }) {
     const service = new FeatureFlagsService(
       mock<CoreConfigService>({
-        get: key =>
+        get: (key: string) =>
           (
             ({
               FEATURE_FLAGS_ENABLE_ALL: false,
@@ -267,7 +267,7 @@ describe(FeatureFlagsService.name, () => {
           )[key]
       }),
       mock<ExecutionContextService>({
-        get: key =>
+        get: (key: string) =>
           (
             ({
               CURRENT_USER: input.currentUser ?? { id: "123" },
@@ -302,7 +302,7 @@ describe(FeatureFlagsService.name, () => {
 
   function createUnleashMockClient(input?: { isEnabledFeatureFlag?: (featureFlag: FeatureFlagValue) => boolean; variant?: Variant }) {
     return mock<Unleash>({
-      once(event, callback) {
+      once(event: string | symbol, callback: () => void) {
         if (event === "synchronized") {
           process.nextTick(callback);
         }

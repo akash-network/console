@@ -1,8 +1,8 @@
+import { afterEach, describe, expect, it } from "bun:test";
 import { addMinutes } from "date-fns";
 import { eq } from "drizzle-orm";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
@@ -205,7 +205,7 @@ describe(DeleteUnbackedDeploymentSettingHandler.name, () => {
         .times(times)
         .reply(function reply(this: nock.ReplyFnContext) {
           const header = this.req.headers[BLOCK_HEIGHT_HEADER] as string | string[] | undefined;
-          pinned.push(Array.isArray(header) ? header[0] : header ?? "(none)");
+          pinned.push(Array.isArray(header) ? header[0] : (header ?? "(none)"));
 
           return [status, body as nock.Body];
         });

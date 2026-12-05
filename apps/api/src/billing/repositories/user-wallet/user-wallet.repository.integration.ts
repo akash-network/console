@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import subDays from "date-fns/subDays";
 import subMinutes from "date-fns/subMinutes";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { StripeTransactionRepository } from "@src/billing/repositories/stripe-transaction/stripe-transaction.repository";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";

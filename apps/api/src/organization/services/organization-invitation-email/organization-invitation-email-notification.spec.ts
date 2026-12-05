@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { addDays } from "date-fns";
-import { describe, expect, it } from "vitest";
 
 import { emailRecipientUserId } from "@src/notifications/lib/email-recipient-user-id/email-recipient-user-id";
 import type { OrganizationRole } from "@src/organization/model-schemas/organization-member/organization-member.schema";

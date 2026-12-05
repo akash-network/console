@@ -1,11 +1,11 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { BalanceHttpService } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { AxiosError, AxiosHeaders } from "axios";
+import type { Mock } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { BadGateway, BadRequest, InternalServerError, PaymentRequired, ServiceUnavailable } from "http-errors";
-import type { Mock } from "vitest";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
-import { mock } from "vitest-mock-extended";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { TxNotIncludedError, TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";
@@ -577,7 +577,7 @@ describe(ChainErrorService.name, () => {
     const billingConfigService = mock<BillingConfigService>();
     const txManagerService = mock<TxManagerService>();
 
-    (billingConfigService.get as Mock).mockImplementation((key: string) => {
+    (billingConfigService.get as Mock<(key: string) => unknown>).mockImplementation((key: string) => {
       if (key === "USDC_IBC_DENOMS") return USDC_IBC_DENOMS;
       if (key === "DEPLOYMENT_GRANT_DENOM") return "uakt";
       return undefined;

@@ -1,6 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
 import type dns from "node:dns";
 import net from "node:net";
-import { describe, expect, it, vi } from "vitest";
 
 import { createForbidPrivateNetworkLookup, PRIVATE_NETWORK_BLOCK_LIST } from "./createForbidPrivateNetworkLookup";
 

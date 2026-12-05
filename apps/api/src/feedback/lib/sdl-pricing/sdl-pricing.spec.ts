@@ -1,7 +1,7 @@
+import { describe, expect, it } from "bun:test";
 import { readFileSync } from "fs";
 import { load } from "js-yaml";
 import { join } from "path";
-import { describe, expect, it } from "vitest";
 
 import { DEFAULT_MAX_PRICE, keepsPlacementPricing, keepsPricing, withDefaultPricing } from "./sdl-pricing";
 

@@ -1,5 +1,5 @@
 import { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import { BidScreeningHttpService } from "./bid-screening-http.service";

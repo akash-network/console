@@ -1,6 +1,6 @@
+import { afterEach, describe, expect, it } from "bun:test";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { PLACEMENT_OPTIONS_CONFIG } from "@src/placement-options/providers/config.provider";
 import { app } from "@src/rest-app";

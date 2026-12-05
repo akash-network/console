@@ -1,8 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 
+import { afterEach, beforeAll, vi } from "bun:test";
 import { Blob } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeAll, vi } from "vitest";
 
 import { installZod3ErrorMessages } from "@src/lib/zod/zod3ErrorMessages/zod3ErrorMessages";
 
@@ -14,7 +14,8 @@ const { setTimeout: setRealTimeout, clearTimeout: clearRealTimeout } = globalThi
 const MS_PER_FRAME = 1000 / 60;
 
 Object.assign(globalThis, {
-  Blob,
+  // jsdom 20 (vitest) ships a Blob without text() or arrayBuffer(). jsdom 28 (bun test) has them, and bun hands only jsdom's Blob to its own URL and fetch.
+  ...(typeof globalThis.Blob?.prototype.arrayBuffer === "function" ? {} : { Blob }),
   ResizeObserver: class {
     observe() {}
     unobserve() {}

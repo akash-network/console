@@ -1,8 +1,8 @@
 import { IntlProvider } from "react-intl";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { TooltipProvider } from "@akashnetwork/ui/components";
+import { describe, expect, it, vi } from "bun:test";
 import { format, subDays } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { PlacementOffer } from "@src/queries/usePlacementOffers";
 import type { GpuVendor } from "@src/types/gpu";

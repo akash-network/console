@@ -1,10 +1,12 @@
 import "@akashnetwork/env-loader";
 
+import { bunTestAlias } from "@akashnetwork/dev-config/vitest/bun-test-alias.mjs";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
 
 const commonAlias: Record<string, string> = {
+  ...bunTestAlias,
   "@src": path.resolve("./src"),
   "@tests": path.resolve("./tests"),
   // see ./src/lib/auth0/setSession/setSession.ts for more details

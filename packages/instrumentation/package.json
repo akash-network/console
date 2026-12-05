@@ -19,7 +19,7 @@
   "scripts": {
     "format": "../../script/bun-canary fmt --no-script .",
     "lint": "../../script/bun-canary lint --no-script .",
-    "test": "vitest run",
+    "test": "../../script/bun-canary test --parallel src",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {
@@ -40,7 +40,6 @@
     "@akashnetwork/dev-config": "*",
     "drizzle-orm": "^0.45.2",
     "typescript": "~5.8.2",
-    "vitest": "^4.1.12",
-    "vitest-mock-extended": "^4.0.0"
+    "vitest": "^4.1.12"
   }
 }

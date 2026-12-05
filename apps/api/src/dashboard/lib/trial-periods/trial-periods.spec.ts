@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { addDays } from "date-fns";
-import { describe, expect, it } from "vitest";
 
 import type { DepositGrant } from "./trial-periods";
 import { findLastTrialHeightBetween, findTrialPeriods } from "./trial-periods";

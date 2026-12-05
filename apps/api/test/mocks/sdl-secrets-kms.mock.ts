@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { protos } from "@google-cloud/kms";
 import crc32c from "fast-crc32c";
 import { constants, generateKeyPairSync, privateDecrypt } from "node:crypto";
 import { container } from "tsyringe";
-import { mock } from "vitest-mock-extended";
 
 import type { SdlSecretsKmsClient, SdlSecretsKmsTarget } from "@src/deployment/providers/kms.provider";
 import { createSdlSecretsKmsTarget, SDL_SECRETS_KMS_TARGET } from "@src/deployment/providers/kms.provider";

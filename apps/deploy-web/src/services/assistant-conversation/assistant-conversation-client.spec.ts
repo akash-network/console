@@ -1,5 +1,5 @@
 import { ApiError, extractApiErrorCode } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AssistantStreamEvent } from "@src/types/assistant";
 import { AssistantConversationClient } from "./assistant-conversation-client";

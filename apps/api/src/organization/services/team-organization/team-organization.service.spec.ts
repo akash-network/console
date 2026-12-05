@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ApiKeyOutput } from "@src/auth/repositories/api-key/api-key.repository";
 import type { AuthService } from "@src/auth/services/auth.service";
@@ -381,7 +381,7 @@ describe(TeamOrganizationService.name, () => {
     const organizationRepository = mock<OrganizationRepository>({
       updateBy: vi.fn(async () => {
         calls.push("updateBy");
-        return input.renamed === null ? undefined : input.renamed ?? organization;
+        return input.renamed === null ? undefined : (input.renamed ?? organization);
       }) as OrganizationRepository["updateBy"]
     });
     organizationRepository.accessibleBy.mockReturnValue(organizationRepository);

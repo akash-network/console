@@ -1,8 +1,8 @@
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { type ApiPgDatabase, POSTGRES_DB, resolveTable } from "@src/core";
 import type { AskedValue } from "@src/template-marketplace/lib/asked-values/asked-values.schema";

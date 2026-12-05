@@ -1,11 +1,11 @@
 import { createMongoAbility, ForbiddenError } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { hoursToMilliseconds } from "date-fns";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import { UserWalletRepository } from "@src/billing/repositories";

@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createProxy } from "@akashnetwork/react-query-proxy";
 import { keepPreviousData, QueryClient, type QueryObserverBaseResult } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { SKIP_REPORTING_REFUSED_INPUT } from "@src/services/query-error-policy/query-error-policy";
 import { AUDITOR } from "@src/utils/deploymentData/v1beta3";
@@ -631,11 +631,9 @@ describe(countNotBiddingProviders.name, () => {
 
 describe(useCachedNotBiddingProviderCount.name, () => {
   it("adds up the flagged providers screening already found for every placement", async () => {
-    const screenProviders = vi.fn(
-      async (): Promise<ScreenedProvidersResponse> => ({
-        providers: [buildScreenedProvider({ isNotBidding: true }), buildScreenedProvider({ isNotBidding: false })]
-      })
-    );
+    const screenProviders = vi.fn(async (): Promise<ScreenedProvidersResponse> => ({
+      providers: [buildScreenedProvider({ isNotBidding: true }), buildScreenedProvider({ isNotBidding: false })]
+    }));
     const api = createProxy({ v1: { screenProviders } }) as unknown as ReturnType<
       NonNullable<NonNullable<NonNullable<Parameters<typeof setupQuery>[1]>["services"]>["api"]>
     >;

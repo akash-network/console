@@ -1,6 +1,6 @@
+import type { Mock } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 import type { Context, Next } from "hono";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
 
 import { contentTypeMiddleware } from "./contentTypeMiddleware";
 

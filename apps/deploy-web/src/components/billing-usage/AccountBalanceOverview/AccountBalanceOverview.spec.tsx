@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect } from "react";
 import { IntlProvider } from "react-intl";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { UrlService } from "@src/utils/urlUtils";
 import { AccountBalanceOverview, DEPENDENCIES } from "./AccountBalanceOverview";

@@ -1,7 +1,7 @@
 import type { Provider, ProviderSnapshot } from "@akashnetwork/database/dbSchemas/akash";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { subDays } from "date-fns";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";

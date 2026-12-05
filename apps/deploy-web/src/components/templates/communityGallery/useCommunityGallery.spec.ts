@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { EnhancedTemplateCategory } from "@src/queries/useTemplateQuery";
 import type { CommunityTemplateGallery } from "@src/types/marketplace-template";

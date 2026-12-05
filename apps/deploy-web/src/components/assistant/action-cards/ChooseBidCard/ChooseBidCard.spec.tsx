@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createProxy } from "@akashnetwork/react-query-proxy";
 import type { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AssistantActionOf } from "@src/types/assistant";
 import type { ApiProviderList } from "@src/types/provider";
@@ -200,6 +200,15 @@ describe("ChooseBidCard", () => {
       </TestContainerProvider>
     );
 
-    return { useDeploymentName, useProvidersByAddresses, chromeProps: () => ActionCardChrome.mock.lastCall![0], createLease, forgetEarlierOutcomes, markOutcomeHandled, queryClient, unmount };
+    return {
+      useDeploymentName,
+      useProvidersByAddresses,
+      chromeProps: () => ActionCardChrome.mock.lastCall![0],
+      createLease,
+      forgetEarlierOutcomes,
+      markOutcomeHandled,
+      queryClient,
+      unmount
+    };
   }
 });
