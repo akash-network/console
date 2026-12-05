@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import type { Request, Response } from "express";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { LoggerService } from "@src/common/services/logger/logger.service";
 import { LocalHttpLoggerMiddleware } from "./http-logger.middleware";

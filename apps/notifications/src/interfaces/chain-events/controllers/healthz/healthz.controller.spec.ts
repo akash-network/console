@@ -1,8 +1,8 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { ServiceUnavailableException } from "@nestjs/common";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { HealthzHelperService } from "@src/common/services/healthz-helper/healthz-helper.service";
 import { BrokerHealthzService } from "@src/infrastructure/broker/services/broker-healthz/broker-healthz.service";

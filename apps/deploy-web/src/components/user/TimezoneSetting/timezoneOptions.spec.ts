@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { formatTimezoneName, listTimezoneOptions } from "./timezoneOptions";
 
@@ -9,7 +9,7 @@ describe(listTimezoneOptions.name, () => {
   it("lists UTC first, then every zone the browser knows in its order", () => {
     const options = listTimezoneOptions("Europe/Paris", JULY);
 
-    expect(options.map(option => option.value)).toEqual(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+    expect(options.map(option => option.value)).toEqual([...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])]);
   });
 
   it("names each zone readably and hints its offset from UTC at the given time", () => {

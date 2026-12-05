@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { AffiliateRepository } from "@src/affiliate/repositories/affiliate/affiliate.repository";
 import { BILLING_CONFIG } from "@src/billing/providers";

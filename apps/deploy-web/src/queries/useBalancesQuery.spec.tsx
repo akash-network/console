@@ -1,8 +1,8 @@
 import { SANDBOX_ID } from "@akashnetwork/chain-sdk/web";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { NetworkStore } from "@akashnetwork/network-store";
 import { createProxy } from "@akashnetwork/react-query-proxy";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { UACT_DENOM, UAKT_DENOM, USDC_IBC_DENOMS } from "@src/config/denom.config";
 import { useBalances } from "./useBalancesQuery";

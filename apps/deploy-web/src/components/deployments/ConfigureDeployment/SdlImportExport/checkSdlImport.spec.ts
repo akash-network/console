@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { CustomValidationError } from "@src/utils/deploymentData";
 import { helloWorldTemplate } from "@src/utils/templates";

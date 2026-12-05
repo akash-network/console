@@ -1,7 +1,7 @@
 import type { AnyAbility } from "@casl/ability";
 import { ForbiddenError } from "@casl/ability";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";

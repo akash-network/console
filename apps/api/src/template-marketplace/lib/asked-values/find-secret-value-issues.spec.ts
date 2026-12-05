@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { AskedValue } from "./asked-values.schema";
 import { findSecretValueIssues, readSdlEnvValues } from "./find-secret-value-issues";

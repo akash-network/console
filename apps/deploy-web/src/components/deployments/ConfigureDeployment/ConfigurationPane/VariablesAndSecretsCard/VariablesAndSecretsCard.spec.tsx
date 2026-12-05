@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { EnvironmentVariableType, SdlBuilderFormValuesType } from "@src/types";

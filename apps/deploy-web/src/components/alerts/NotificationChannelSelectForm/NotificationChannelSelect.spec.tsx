@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { FormProvider, useForm, useFormContext } from "react-hook-form";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { NotificationChannelsOutput } from "@src/components/alerts/NotificationChannelsListContainer/NotificationChannelsListContainer";
 import type { FCWithChildren } from "@src/types/component";

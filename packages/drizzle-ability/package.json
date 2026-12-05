@@ -15,10 +15,10 @@
   },
   "main": "src/index.ts",
   "scripts": {
-    "format": "prettier --write ./*.{ts,json} **/*.{ts,json}",
-    "lint": "eslint .",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "format": "../../script/bun-canary fmt --no-script .",
+    "lint": "../../script/bun-canary lint --no-script .",
+    "test": "../../script/bun-canary test --parallel src",
+    "test:watch": "../../script/bun-canary test src --watch",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {
@@ -27,7 +27,6 @@
     "drizzle-orm": "^0.45.2"
   },
   "devDependencies": {
-    "@akashnetwork/dev-config": "*",
-    "vitest": "^4.1.12"
+    "@akashnetwork/dev-config": "*"
   }
 }

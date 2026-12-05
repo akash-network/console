@@ -1,6 +1,5 @@
+import { describe, expect, it, vi } from "bun:test";
 import { createStore, Provider } from "jotai";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
 
 import type { ListedDeploymentDto } from "@src/types/deployment";
 import { DEPENDENCIES, DeploymentArchive } from "./DeploymentArchive";
@@ -154,7 +153,7 @@ describe("DeploymentArchive", () => {
     expect(onRetry).not.toHaveBeenCalled();
   });
 
-  function lastRenderedDeployments(DeploymentsCollection: Mock) {
+  function lastRenderedDeployments(DeploymentsCollection: ReturnType<typeof vi.fn>) {
     return DeploymentsCollection.mock.lastCall?.[0].deployments as ListedDeploymentDto[];
   }
 

@@ -1,9 +1,9 @@
 import { serve } from "@hono/node-server";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Hono } from "hono";
 import type { AddressInfo } from "node:net";
 import { container } from "tsyringe";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { providerIncidents } from "@src/model-schemas/provider-incident/provider-incident.schema";
 import { providerInventory } from "@src/model-schemas/provider-inventory/provider-inventory.schema";

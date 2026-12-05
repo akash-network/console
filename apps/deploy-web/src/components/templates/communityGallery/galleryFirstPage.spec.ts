@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { toCategoriesAndTemplates } from "@src/queries/templateCategories";
 import type { CommunityTemplateGallery } from "@src/types/marketplace-template";

@@ -1,11 +1,13 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { z as openApiZ } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
+import type { CoreConfig } from "@src/core/providers/config.provider";
+import type { NotificationsConfig } from "@src/notifications/config/env.config";
 import { createRoute, HIDDEN_ROUTES, ORGANIZATION_AWARE_OPEN_ROUTES, UNDOCUMENTED_REQUEST_FIELDS } from "../../lib/create-route/create-route";
 import { OpenApiHonoHandler } from "../open-api-hono-handler/open-api-hono-handler";
 import { OpenApiDocsService } from "./openapi-docs.service";
@@ -552,8 +554,8 @@ describe("OpenApiDocsService", () => {
 
   function setup(input: { notificationsSwaggerPath?: string }) {
     const service = new OpenApiDocsService(
-      mock({ SERVER_ORIGIN: "https://api.test" }),
-      mock({ NOTIFICATIONS_API_BASE_URL: "https://notif.test", NOTIFICATIONS_SWAGGER_PATH: input.notificationsSwaggerPath ?? "" })
+      mock<CoreConfig>({ SERVER_ORIGIN: "https://api.test" }),
+      mock<NotificationsConfig>({ NOTIFICATIONS_API_BASE_URL: "https://notif.test", NOTIFICATIONS_SWAGGER_PATH: input.notificationsSwaggerPath ?? "" })
     );
     return { service };
   }

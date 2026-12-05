@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { HttpClient } from "@akashnetwork/http-sdk";
+import { describe, expect, it, vi } from "bun:test";
 import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core";
 import type { ConfidentialComputeConfig } from "../../config/env.config";

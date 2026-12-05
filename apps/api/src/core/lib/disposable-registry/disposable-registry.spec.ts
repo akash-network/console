@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
 
 import { DisposableRegistry } from "./disposable-registry";
 

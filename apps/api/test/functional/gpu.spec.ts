@@ -5,10 +5,10 @@ import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
 import type { ProviderSnapshot, ProviderSnapshotNode } from "@akashnetwork/database/dbSchemas/akash";
 import type { Day, Transaction } from "@akashnetwork/database/dbSchemas/base";
 import { faker } from "@faker-js/faker";
+import { afterAll, describe, expect, it } from "bun:test";
 import { sub } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, describe, expect, it } from "vitest";
 
 import { CORE_CONFIG } from "@src/core/providers/config.provider";
 import type { ListGpuResponse } from "@src/gpu/http-schemas/gpu.schema";

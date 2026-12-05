@@ -1,9 +1,8 @@
 import type { ComponentProps, ReactNode } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { TooltipProvider } from "@akashnetwork/ui/components";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { WalletBalance } from "@src/hooks/useWalletBalance";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
@@ -715,7 +714,11 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "configure_quotes_needs_funds",
+      variant: "not_enough_balance"
+    });
   });
 
   it("tells a trial whose free credit is used up to add credits, rather than how far it falls short", () => {
@@ -765,7 +768,11 @@ describe(ConfigureDeploymentForm.name, () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
     expect(screen.getByRole("alert")).not.toHaveTextContent("Your free trial credit is used up");
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "trial_unavailable" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "configure_quotes_needs_funds",
+      variant: "trial_unavailable"
+    });
   });
 
   it("reads the trial's remaining credit from the wallet when the refusal reports no amounts", () => {
@@ -779,7 +786,11 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is used up");
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "trial_credit_used_up" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "configure_quotes_needs_funds",
+      variant: "trial_credit_used_up"
+    });
   });
 
   it("prefers the amounts the refusal reports over the wallet balance", () => {
@@ -808,7 +819,10 @@ describe(ConfigureDeploymentForm.name, () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is below the deployment minimum");
     expect(analyticsService.track.mock.calls.filter(([event]) => event === "configure_needs_funds_shown")).toEqual([
-      ["configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance", requiredAmountUsd: 0.5, availableAmountUsd: 0.43 }]
+      [
+        "configure_needs_funds_shown",
+        { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance", requiredAmountUsd: 0.5, availableAmountUsd: 0.43 }
+      ]
     ]);
     expect(analyticsService.track).toHaveBeenCalledWith(
       "configure_needs_funds_add_credits_clicked",
@@ -1482,7 +1496,7 @@ describe(ConfigureDeploymentForm.name, () => {
       await userEvent.click(screen.getByRole("button", { name: "select provider" }));
       await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
-      const [sdl, options] = (flow.actions.deploy as Mock).mock.calls[0];
+      const [sdl, options] = (flow.actions.deploy as ReturnType<typeof vi.fn>).mock.calls[0];
       expect(sdl).toContain("HF_TOKEN=ac-secret://HF_TOKEN");
       expect(sdl).toContain("ADMIN_EMAIL=admin@northwind.dev");
       expect(sdl).not.toContain("hf_secret");
@@ -1529,7 +1543,7 @@ describe(ConfigureDeploymentForm.name, () => {
       await userEvent.click(screen.getByRole("button", { name: "select provider" }));
       await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
-      const [sdl, options] = (flow.actions.deploy as Mock).mock.calls[0];
+      const [sdl, options] = (flow.actions.deploy as ReturnType<typeof vi.fn>).mock.calls[0];
       expect(sdl).toContain("HF_TOKEN=ac-secret://HF_TOKEN");
       expect(options).toEqual({
         secrets: {},
@@ -1564,7 +1578,7 @@ describe(ConfigureDeploymentForm.name, () => {
       await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
       expect(lastPanesProps(ConfigureDeploymentPanes).sdl).toContain("ENABLE_SIGNUP=false");
-      expect((flow.actions.deploy as Mock).mock.calls[0][0]).toContain("ENABLE_SIGNUP=false");
+      expect((flow.actions.deploy as ReturnType<typeof vi.fn>).mock.calls[0][0]).toContain("ENABLE_SIGNUP=false");
     });
 
     it("starts over with an untouched yes/no as No when the configuration is reset", async () => {
@@ -1965,7 +1979,7 @@ describe(ConfigureDeploymentForm.name, () => {
     const ConfigureDeploymentPanes = vi.fn(
       input.Panes ?? (({ configurationActions }: ProbePanesProps) => <div data-testid="panes-mock">{configurationActions}</div>)
     );
-    const ConfigureDeploymentHeader = vi.fn(input.Header ?? (() => <div data-testid="header-mock" />));
+    const ConfigureDeploymentHeader = vi.fn<(props: HeaderProbeProps) => ReactNode>(input.Header ?? (() => <div data-testid="header-mock" />));
     const ConfigureWorkspace = vi.fn(input.Workspace ?? (() => <div data-testid="workspace-mock" />));
     const SdlImportExport = vi.fn(() => null);
     const enqueueSnackbar = vi.fn();
@@ -2140,7 +2154,7 @@ function sealedSdlOf(sdl: string) {
   return generateSdl(importDeploymentState(sdl).values, { sealSecrets: true });
 }
 
-function creditsAddedCallbackOf(openAddCredits: Mock) {
+function creditsAddedCallbackOf(openAddCredits: ReturnType<typeof vi.fn>) {
   return (openAddCredits.mock.calls[0][0] as { onCreditsAdded: () => void }).onCreditsAdded;
 }
 

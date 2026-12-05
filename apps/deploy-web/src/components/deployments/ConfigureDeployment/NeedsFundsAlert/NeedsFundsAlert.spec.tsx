@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { NeedsFundsVariant } from "../needsFundsVariant/needsFundsVariant";
 import { NeedsFundsAlert } from "./NeedsFundsAlert";

@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { HttpClient } from "@akashnetwork/http-sdk";
 import type { AxiosResponse } from "axios";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { cacheEngine } from "@src/caching/helpers";
 import type { ProviderConfigGpusType } from "@src/types/gpu";

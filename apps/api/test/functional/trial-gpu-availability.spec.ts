@@ -1,6 +1,6 @@
 import { Provider, ProviderAttributeSignature } from "@akashnetwork/database/dbSchemas/akash";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { TrialGpuAvailability } from "@src/gpu/http-schemas/gpu.schema";
 import { app, initDb } from "@src/rest-app";

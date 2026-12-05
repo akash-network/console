@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { spendShade } from "@src/components/billing-usage/spendShade";
 import type { DeploymentSpend, DeploymentSpendReport } from "@src/types/deployment-spend";

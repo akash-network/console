@@ -112,16 +112,16 @@ For local development and testing, you can override the automatic detection:
 
 ```bash
 # 1. Start development server
-npm run dev
+bun run dev
 
 # 2. Test the application
 npm test
 
 # 3. Build for production
-npm run build
+bun run build
 
 # 4. Test production build
-npm run prod
+bun run prod
 
 # 5. Build Docker image
 docker build -f apps/log-collector/Dockerfile -t log-collector:local .

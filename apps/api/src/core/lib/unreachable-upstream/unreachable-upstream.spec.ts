@@ -1,6 +1,6 @@
 import { SDKError } from "@akashnetwork/chain-sdk/web";
 import { AxiosError, AxiosHeaders } from "axios";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { isUnreachableUpstreamError } from "./unreachable-upstream";
 

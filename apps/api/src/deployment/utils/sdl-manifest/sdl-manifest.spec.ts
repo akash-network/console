@@ -1,6 +1,6 @@
 import type { GenerateManifestResult, Manifest, SDLInput } from "@akashnetwork/chain-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import { findMissingGlobalExposure, findRepeatedGpuAttribute, generateManifestReportingBuildFailures } from "./sdl-manifest";
 

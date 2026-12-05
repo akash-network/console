@@ -1,6 +1,6 @@
 import { DeploymentReclamation, MsgMintACT } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { RpcMessageService } from "./rpc-message.service";

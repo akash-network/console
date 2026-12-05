@@ -1,5 +1,5 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { container } from "tsyringe";
-import { mock } from "vitest-mock-extended";
 
 import { FileDestinationFactory } from "@src/factories/file-destination/file-destination.factory";
 import { PodEventsCollectorFactory } from "@src/factories/pod-events-collector/pod-events-collector.factory";
@@ -87,11 +87,19 @@ describe(K8sCollectorService.name, () => {
     mockPodEventsCollector.collectPodEvents.mockResolvedValue();
 
     const rejections: unknown[] = [];
-    const handler = (reason: unknown) => rejections.push(reason);
-    process.on("unhandledRejection", handler);
+    const startCollectionForPod = k8sCollectorService["startCollectionForPod"].bind(k8sCollectorService);
+    // bun test fails the test on an unhandled rejection instead of emitting "unhandledRejection", so the spec catches the collection promise the service leaves floating.
+    vi.spyOn(k8sCollectorService as unknown as { startCollectionForPod: typeof startCollectionForPod }, "startCollectionForPod").mockImplementation(
+      (podInfo, signal) => {
+        const collection = startCollectionForPod(podInfo, signal);
+        collection.catch(reason => rejections.push(reason));
+        return collection;
+      }
+    );
+    const callbackResults: unknown[] = [];
 
     podDiscoveryService.watchPods.mockImplementation(async (callback: PodCallback) => {
-      callback(pod, new AbortController().signal);
+      callbackResults.push(callback(pod, new AbortController().signal));
     });
 
     podLogsCollectorFactory.create.mockReturnValue(mockPodLogsCollector);
@@ -101,8 +109,7 @@ describe(K8sCollectorService.name, () => {
     await k8sCollectorService.start();
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    process.off("unhandledRejection", handler);
-
+    expect(callbackResults).toEqual([undefined]);
     expect(rejections[0]).toBe(collectionError);
     expect(loggerService.error).toHaveBeenCalledWith(
       expect.objectContaining({

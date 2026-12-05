@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { PricingContext } from "@src/hooks/usePricing/usePricing";
 import { DenomAmount, DEPENDENCIES } from "./DenomAmount";

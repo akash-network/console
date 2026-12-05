@@ -1,10 +1,10 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { StargateClient } from "@cosmjs/stargate";
 import { faker } from "@faker-js/faker";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { BlockchainClientService } from "./blockchain-client.service";

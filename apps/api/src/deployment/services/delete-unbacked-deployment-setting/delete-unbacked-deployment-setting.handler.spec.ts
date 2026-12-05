@@ -1,7 +1,7 @@
 import { SDKError, SDKErrorCode } from "@akashnetwork/chain-sdk/web";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { CreateLogger } from "@src/core";
 import type { DeploymentSettingRepository, DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
@@ -159,7 +159,9 @@ describe(DeleteUnbackedDeploymentSettingHandler.name, () => {
     const recordedAt = input.recordedAt === undefined ? RECORDED_AT : input.recordedAt;
     const deploymentSettingRepository = mock<DeploymentSettingRepository>();
     deploymentSettingRepository.findById.mockResolvedValue(
-      input.settingExists === false ? undefined : settingRecordedAt({ id: deploymentSettingId, dseq: input.storedDseq ?? DSEQ, recordedAt, lastWrittenAt: input.lastWrittenAt })
+      input.settingExists === false
+        ? undefined
+        : settingRecordedAt({ id: deploymentSettingId, dseq: input.storedDseq ?? DSEQ, recordedAt, lastWrittenAt: input.lastWrittenAt })
     );
 
     const deploymentPresenceService = mock<DeploymentPresenceService>();

@@ -1,8 +1,8 @@
 import { SANDBOX_ID } from "@akashnetwork/chain-sdk/web";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { HttpClient } from "@akashnetwork/http-sdk";
 import type { NetworkStore } from "@akashnetwork/network-store";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { UACT_DENOM, UAKT_DENOM } from "@src/config/denom.config";
 import type { MarketData } from "@src/types/dashboard";

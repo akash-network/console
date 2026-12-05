@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { usePopup } from "@akashnetwork/ui/context";
+import { describe, expect, it, vi } from "bun:test";
 import type { useNavigationGuard as useNavigationGuardOriginal } from "next-navigation-guard";
-import { describe, expect, it, vi } from "vitest";
 
 import type { NavigationGuardParams, UseNavigationGuardOptions } from "./useNavigationGuard";
 import { useNavigationGuard } from "./useNavigationGuard";

@@ -1,11 +1,11 @@
 import { ForbiddenError } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { getTableColumns, getTableName, is } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import { API_PG_TABLE_NAMES, resolveTable } from "@src/core/providers/postgres.provider";

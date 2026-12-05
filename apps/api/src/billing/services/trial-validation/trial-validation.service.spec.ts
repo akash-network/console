@@ -1,9 +1,9 @@
 import { MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { BidHttpService } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

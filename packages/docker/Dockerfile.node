@@ -13,32 +13,41 @@ ENV LIBC musl
 
 WORKDIR /app
 
-FROM base AS prepare
+# bun installs and builds; the production image runs on node and does not carry bun
+FROM base AS tooling
 
-COPY package*.json /app/
+COPY --from=oven/bun:1.4.4-alpine /usr/local/bin/bun /usr/local/bin/bun
+
+FROM tooling AS prepare
+
+COPY package.json bun.lock bunfig.toml /app/
 COPY $WORKSPACE/package.json /app/$WORKSPACE/
 COPY --parents packages/*/package.json /app
+COPY --parents packages/dev-config/eslint-plugin-akash/package.json packages/dev-config/secretlint-rule-akash-no-mnemonic/package.json /app
 # reset app version to 1.0.0 to avoid cache busting after every release
-RUN npm version --allow-same-version 1.0.0 -w $WORKSPACE --no-workspaces-update && \
-    node -e "const fs=require('fs'); const lockfile=require('./package-lock.json'); lockfile.packages['$WORKSPACE'].version='1.0.0';fs.writeFileSync('./package-lock.json', JSON.stringify(lockfile, null, 2));"
+RUN node -e "const fs=require('fs'); const f='./$WORKSPACE/package.json'; const p=JSON.parse(fs.readFileSync(f)); p.version='1.0.0'; fs.writeFileSync(f, JSON.stringify(p, null, 2));"
 
-COPY script/safe-deps-install.sh /app/script/safe-deps-install.sh
-
-FROM base AS development
+FROM tooling AS development
 
 COPY --from=prepare /app .
 
-RUN --mount=type=cache,id=npm-cache-${TARGETARCH},target=/root/.npm npm run safe-install -- --workspace $WORKSPACE
+RUN --mount=type=cache,id=bun-cache-${TARGETARCH},target=/root/.bun/install/cache bun install --frozen-lockfile --filter "./$WORKSPACE"
 COPY $WORKSPACE ./$WORKSPACE
 COPY packages ./packages
 
 ENV NODE_OPTIONS=$NODE_OPTIONS
 
-CMD ["npm", "run", "dev", "--workspace", "${WORKSPACE}"]
+CMD bun run --cwd "$WORKSPACE" dev
 
 FROM development AS builder
 
-RUN --mount=type=secret,id=github_pat,env=GITHUB_PAT npm run build --workspace $WORKSPACE
+RUN --mount=type=secret,id=github_pat,env=GITHUB_PAT bun run --cwd $WORKSPACE build
+
+FROM tooling AS prod-deps
+
+COPY --from=prepare /app .
+# webpack built apps are not fully bundled, so we need to install dependencies separately
+RUN --mount=type=cache,id=bun-cache-${TARGETARCH},target=/root/.bun/install/cache bun install --frozen-lockfile --production --filter "./$WORKSPACE"
 
 FROM base AS production
 
@@ -50,18 +59,17 @@ ENV APP_USER app
 RUN addgroup --system --gid $APP_GROUP_ID $APP_GROUP \
     && adduser --system --uid $APP_GROUP_ID --ingroup $APP_GROUP $APP_USER
 
-COPY --from=prepare /app .
-# webpack built apps are not fully bundled, so we need to install dependencies separately
-RUN --mount=type=cache,id=npm-cache-${TARGETARCH},target=/root/.npm npm run safe-install -- --workspace $WORKSPACE --omit=dev
+# --chown on each COPY: a `RUN chown -R` afterwards would store every file a second time in its own layer
+COPY --from=prod-deps --chown=$APP_USER:$APP_GROUP /app .
 
-COPY --from=builder /app/package*.json /app/
-COPY --from=builder /app/$WORKSPACE/package.json /app/$WORKSPACE/
-COPY --from=builder /app/$WORKSPACE/dist /app/$WORKSPACE/dist
-COPY --from=builder /app/$WORKSPACE/env /app/$WORKSPACE/env
-COPY --from=builder /app/packages /app/packages
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/package.json /app/
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/package.json /app/$WORKSPACE/
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/dist /app/$WORKSPACE/dist
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/env /app/$WORKSPACE/env
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/packages /app/packages
 
-# Set permissions for app user and add capabilities
-RUN chown -R $APP_USER:$APP_GROUP /app && \
+# Hand the app folders to the app user and add capabilities
+RUN chown $APP_USER:$APP_GROUP /app /app/$WORKSPACE && \
     apk add --no-cache libcap && \
     setcap cap_net_bind_service=+ep `readlink -f \`which node\``
 

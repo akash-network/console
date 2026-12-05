@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { TemplateOutput } from "@akashnetwork/http-sdk";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import { LEASE_CLOSED_EARLY_REASON } from "@src/components/feedback/deploymentOutcome/deploymentOutcome";
 import type { DeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";

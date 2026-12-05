@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from "react";
 import { FormProvider, useForm } from "react-hook-form";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { LOG_COLLECTOR_IMAGE } from "@src/config/log-collector.config";
 import type { SdlBuilderFormValuesType } from "@src/types";

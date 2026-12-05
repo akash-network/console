@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
 import { hash } from "bcryptjs";
+import { afterEach, describe, expect, it } from "bun:test";
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import type { ApiPgDatabase } from "@src/core";
 import { POSTGRES_DB } from "@src/core";

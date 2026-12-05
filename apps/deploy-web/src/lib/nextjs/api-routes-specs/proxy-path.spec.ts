@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
+import type { Mock } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 import type { NextApiResponse } from "next";
 import type { Socket } from "node:net";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { Session } from "@src/lib/auth0";
 import type { NextApiRequestWithServices } from "@src/lib/nextjs/defineApiHandler/defineApiHandler";
@@ -151,7 +151,7 @@ describe("proxy [...path] handler", () => {
     }
   );
 
-  function getForwardedHeaders(proxyRequest: Mock): Record<string, string> {
+  function getForwardedHeaders(proxyRequest: ReturnType<typeof vi.fn>): Record<string, string> {
     return proxyRequest.mock.calls[0]![2].headers as Record<string, string>;
   }
 

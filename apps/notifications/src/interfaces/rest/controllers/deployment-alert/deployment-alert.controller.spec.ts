@@ -1,9 +1,9 @@
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import { NotFoundException } from "@nestjs/common";
 import { Test, type TestingModule } from "@nestjs/testing";
+import { describe, expect, it } from "bun:test";
 import { Ok } from "ts-results";
-import { describe, expect, it } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
 
 import { AuthService } from "@src/interfaces/rest/services/auth/auth.service";
 import { DeploymentAlertService } from "@src/modules/alert/services/deployment-alert/deployment-alert.service";

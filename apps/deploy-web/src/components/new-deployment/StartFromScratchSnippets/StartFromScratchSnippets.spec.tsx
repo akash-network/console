@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { ContainerSdlSnippet, SshSessionSnippet, WELCOME_BANNER_ROTATION_MS } from "./StartFromScratchSnippets";
 

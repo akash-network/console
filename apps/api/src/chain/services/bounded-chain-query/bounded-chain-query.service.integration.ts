@@ -1,6 +1,6 @@
+import { beforeAll, describe, expect, it } from "bun:test";
 import { DatabaseError, QueryTypes } from "sequelize";
 import { container } from "tsyringe";
-import { beforeAll, describe, expect, it } from "vitest";
 
 import { CHAIN_DB } from "@src/chain/providers/sequelize.provider";
 import type { ChainConfigService } from "@src/chain/services/chain-config/chain-config.service";

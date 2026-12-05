@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import {
   describeDeploymentSize,
@@ -97,7 +97,10 @@ describe("trialResourceLimit", () => {
     });
 
     it("keeps the minimum for every replica of a service", () => {
-      const fitted = fitServicesToTrialResourceLimit([serviceOf({ cpu: 8, ram: 1 }), serviceOf({ cpu: 0.1, ram: 1, count: 5 })], { maxCpu: 2, maxMemoryGi: 16 });
+      const fitted = fitServicesToTrialResourceLimit([serviceOf({ cpu: 8, ram: 1 }), serviceOf({ cpu: 0.1, ram: 1, count: 5 })], {
+        maxCpu: 2,
+        maxMemoryGi: 16
+      });
 
       expect(fitted?.map(service => service.profile.cpu)).toEqual([1.5, 0.1]);
     });
@@ -142,10 +145,10 @@ describe("trialResourceLimit", () => {
     });
 
     it("keeps every service at the smallest size it can run with", () => {
-      const fitted = fitServicesToTrialResourceLimit(
-        [serviceOf({ cpu: 0.1, ram: 1, ramUnit: "Mi" }), serviceOf({ cpu: 10, ram: 64 })],
-        { maxCpu: 1, maxMemoryGi: 1 }
-      );
+      const fitted = fitServicesToTrialResourceLimit([serviceOf({ cpu: 0.1, ram: 1, ramUnit: "Mi" }), serviceOf({ cpu: 10, ram: 64 })], {
+        maxCpu: 1,
+        maxMemoryGi: 1
+      });
 
       expect(profilesOf(fitted)).toEqual([
         { cpu: 0.1, ram: 1, ramUnit: "Mi" },

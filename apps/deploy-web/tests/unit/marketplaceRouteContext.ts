@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createProxy } from "@akashnetwork/react-query-proxy";
 import type { IToggle } from "@unleash/nextjs";
-import { vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { vi } from "bun:test";
 
 import type { Session } from "@src/lib/auth0";
 import type { AppTypedContext } from "@src/lib/nextjs/defineServerSideProps/defineServerSideProps";

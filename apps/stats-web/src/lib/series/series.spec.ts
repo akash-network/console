@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { SeriesPoint } from "./series";
 import { axisTicks, daysOf, deltaPercent, fitSeries, labelIndexes, nearestIndex, sliceRange, summarize, toSeries } from "./series";

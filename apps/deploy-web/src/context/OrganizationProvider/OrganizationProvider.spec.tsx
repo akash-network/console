@@ -1,11 +1,11 @@
 import { useEffect } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import type { QueryObserverLoadingErrorResult, QueryObserverLoadingResult, QueryObserverSuccessResult, UseQueryResult } from "@tanstack/react-query";
 import { QueryClient, useQuery } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "bun:test";
 import { createStore } from "jotai";
 import type { NextRouter } from "next/router";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { getActiveOrganizationCookieName, readActiveOrganizationCookie } from "@src/lib/active-organization/active-organization-cookie";
 import { ORGANIZATIONS_QUERY_KEY } from "@src/queries/useOrganizationQueries";

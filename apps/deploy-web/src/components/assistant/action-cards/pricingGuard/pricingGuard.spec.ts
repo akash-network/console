@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { AssistantAction } from "@src/types/assistant";
 import { carriesPricingChange, keepsPricing } from "./pricingGuard";

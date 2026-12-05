@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { AskedValue } from "@src/template-marketplace/lib/asked-values/asked-values.schema";
 import { contentCarriedByLegacySave } from "./content-carried-by-legacy-save";

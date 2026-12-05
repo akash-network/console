@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import { createStore, Provider } from "jotai";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { DeploymentCloseReasonInput } from "@src/components/deployments/CloseDeploymentDialog/closeDeploymentReasons";
 import type { BulkCloseOutcome } from "@src/hooks/useCloseDeployments/useCloseDeployments";
@@ -941,7 +941,7 @@ describe(useDeploymentsListModel.name, () => {
 
     let current = input;
     const refetch = vi.fn();
-    const confirmCloseDeployment = vi.fn(async () => ("closeReason" in current ? current.closeReason ?? null : CLOSE_REASON));
+    const confirmCloseDeployment = vi.fn(async () => ("closeReason" in current ? (current.closeReason ?? null) : CLOSE_REASON));
     const recordCloseReason = vi.fn();
     const closeDeployments = vi.fn(async (dseqs: string[]) => current.closeOutcome ?? { closed: dseqs, closing: [] });
     const analyticsService = mock<AnalyticsService>();
@@ -952,7 +952,7 @@ describe(useDeploymentsListModel.name, () => {
       return {
         appliedSearch: current.appliedSearch ?? search.trim(),
         active: {
-          deployments: current.activeByPage ? current.activeByPage[pageIndex] ?? [] : current.active ?? [],
+          deployments: current.activeByPage ? (current.activeByPage[pageIndex] ?? []) : (current.active ?? []),
           total: current.activeTotal ?? null,
           hasNextPage: current.hasNextPage ?? false,
           isResolved: !current.isUnresolved,
@@ -987,7 +987,9 @@ describe(useDeploymentsListModel.name, () => {
       useCloseDeploymentConfirm,
       useListSelection: DEPENDENCIES.useListSelection,
       useProjectAccess: () =>
-        mock<ReturnType<typeof DEPENDENCIES.useProjectAccess>>({ canManageDeployments: projectId => projectId !== current.readOnlyProjectId }),
+        mock<ReturnType<typeof DEPENDENCIES.useProjectAccess>>({
+          canManageDeployments: (projectId: string | null | undefined) => projectId !== current.readOnlyProjectId
+        }),
       useDeploymentsListSource,
       useClosingDeployments: () => new Set(current.closingDseqs ?? []),
       useCloseDeployments: () => closeDeployments,

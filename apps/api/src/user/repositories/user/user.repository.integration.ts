@@ -1,9 +1,9 @@
 import { createMongoAbility, ForbiddenError } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it } from "bun:test";
 import subDays from "date-fns/subDays";
 import subHours from "date-fns/subHours";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { UserWalletRepository } from "@src/billing/repositories";
 import { UserRepository } from "./user.repository";

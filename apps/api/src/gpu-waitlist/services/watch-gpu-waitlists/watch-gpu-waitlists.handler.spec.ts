@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { CreateLogger, JobQueueService } from "@src/core";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";

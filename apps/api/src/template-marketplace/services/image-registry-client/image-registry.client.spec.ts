@@ -1,6 +1,6 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import nock from "nock";
 import type dns from "node:dns";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createPublicNetworkLookup } from "@src/template-marketplace/lib/public-network/public-network";
 import { type ImageDigestResolution, ImageRegistryClient, MAX_TOKEN_RESPONSE_BYTES } from "./image-registry.client";

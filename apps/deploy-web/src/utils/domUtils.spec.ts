@@ -1,5 +1,5 @@
-import { describe, expect, it, type Mock, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import { addScriptToHead, downloadCsv, downloadFile } from "@src/utils/domUtils";
 
@@ -37,8 +37,8 @@ describe("domUtils", () => {
       const appendChildMock = vi.fn();
       const removeChildMock = vi.fn();
 
-      (global.URL.createObjectURL as Mock) = createObjectURLMock;
-      (global.URL.revokeObjectURL as Mock) = revokeObjectURLMock;
+      (global.URL.createObjectURL as ReturnType<typeof vi.fn>) = createObjectURLMock;
+      (global.URL.revokeObjectURL as ReturnType<typeof vi.fn>) = revokeObjectURLMock;
 
       const originalCreateElement = document.createElement.bind(document);
       const linkMock = mock<HTMLLinkElement>({

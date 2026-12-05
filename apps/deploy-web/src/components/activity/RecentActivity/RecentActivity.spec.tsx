@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { Activity } from "@src/queries/useLatestActivitiesQuery";
 import type { DEPENDENCIES } from "./RecentActivity";
@@ -228,7 +228,7 @@ describe(RecentActivity.name, () => {
     let activities = input.activities ?? [buildActivity()];
     const useDeploymentNames = vi.fn((() =>
       mock<ReturnType<typeof DEPENDENCIES.useDeploymentNames>>({
-        getDeploymentName: dseq => input.names?.[String(dseq)] ?? null,
+        getDeploymentName: (dseq: string | number | null | undefined) => input.names?.[String(dseq)] ?? null,
         isLoading: false
       })) as typeof DEPENDENCIES.useDeploymentNames);
     const useActivityFeedQuery = vi.fn((() =>

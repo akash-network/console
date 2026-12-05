@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { CreateLogger } from "@akashnetwork/logging";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { PostgresError } from "postgres";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AffiliateRepository } from "@src/affiliate/repositories/affiliate/affiliate.repository";
 import type { ReferralRepository } from "@src/affiliate/repositories/referral/referral.repository";

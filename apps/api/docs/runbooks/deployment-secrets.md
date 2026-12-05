@@ -137,8 +137,8 @@ The re-key gives one user a new data key and re-seals every stored secret of the
 Before the first real use, walk the whole procedure on staging against a throwaway account. Nothing in the console UI writes a secret yet, so `apps/api/scripts/rehearseDeploymentSecrets.ts` records deployments carrying sealed secrets for that account, stored the way a create stores them but marked closed, so no sweep funds, reconciles or deletes them. A deployment created through `POST /v1/deployments` whose SDL carries env values stores secrets as well, so a real deploy from the account works too. Run the script locally with the environment's configuration, for example through `doppler run`:
 
 ```sh
-DEPLOYMENT_ENV=staging NETWORK=sandbox doppler run -p console-api -c staging-sandbox -- npm run rehearse:secrets -- seed --email <account email> --count 3 --confirm-database console-users-staging
-DEPLOYMENT_ENV=staging NETWORK=sandbox doppler run -p console-api -c staging-sandbox -- npm run rehearse:secrets -- inspect --email <account email>
+DEPLOYMENT_ENV=staging NETWORK=sandbox doppler run -p console-api -c staging-sandbox -- bun run rehearse:secrets seed --email <account email> --count 3 --confirm-database console-users-staging
+DEPLOYMENT_ENV=staging NETWORK=sandbox doppler run -p console-api -c staging-sandbox -- bun run rehearse:secrets inspect --email <account email>
 ```
 
 Set both to what the chosen configuration stands for: `staging-sandbox` is `staging` on `sandbox`, and `staging-mainnet` is `staging` on `mainnet`. They are what `@akashnetwork/env-loader` reads to load `env/.env.<DEPLOYMENT_ENV>` and `env/.env.<NETWORK>`, which hold the settings Doppler does not carry, so leaving them out fails the deployment config on a missing value such as `DEPLOY_WEB_BASE_URL`. Doppler's values still win over the files, and these two select files only: the write is gated on `--confirm-database` alone.
@@ -148,7 +148,7 @@ When the database answers only through a local proxy, rewrite the host the way t
 ```sh
 DEPLOYMENT_ENV=staging NETWORK=sandbox doppler run -p console-api -c staging-sandbox -- sh -c '
   export POSTGRES_DB_URI="$(printf "%s" "${POSTGRES_DB_URI%%\?*}" | sed -E "s#@[^@/]+/#@localhost:6543/#")?sslmode=disable"
-  npm run rehearse:secrets -- seed --email <account email> --count 3 --confirm-database console-users-staging
+  bun run rehearse:secrets seed --email <account email> --count 3 --confirm-database console-users-staging
 '
 ```
 
@@ -175,7 +175,7 @@ DEPLOYMENT_ENV=staging NETWORK=sandbox doppler run -p console-api -c staging-san
 4. On a rehearsal, delete the fixtures once the second run reports the retired key gone:
 
    ```sh
-   DEPLOYMENT_ENV=staging NETWORK=sandbox doppler run -p console-api -c staging-sandbox -- npm run rehearse:secrets -- cleanup --email <account email> --confirm-database console-users-staging
+   DEPLOYMENT_ENV=staging NETWORK=sandbox doppler run -p console-api -c staging-sandbox -- bun run rehearse:secrets cleanup --email <account email> --confirm-database console-users-staging
    ```
 
    It removes only the closed, definition-less rows the script recorded under its own name, and leaves the account's data key in place. Nothing to do after a real re-key, which writes no fixtures.

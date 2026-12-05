@@ -1,13 +1,13 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { subject } from "@casl/ability";
 import { faker } from "@faker-js/faker";
 import type { CallHandler, ExecutionContext } from "@nestjs/common";
 import { UnauthorizedException } from "@nestjs/common";
 import type { HttpArgumentsHost } from "@nestjs/common/interfaces";
+import { describe, expect, it } from "bun:test";
 import type { Request } from "express";
 import { firstValueFrom, of } from "rxjs";
 import type { Result } from "ts-results";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { AuthInterceptor, Unprotected } from "./auth.interceptor";
 

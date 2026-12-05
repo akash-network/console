@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { describe, expect, it } from "vitest";
 
 import { throttleLatest } from "./throttle-latest";
 

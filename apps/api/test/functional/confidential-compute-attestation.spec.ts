@@ -1,9 +1,9 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import jwt from "jsonwebtoken";
 import nock from "nock";
 import crypto from "node:crypto";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import { MAX_GPU_REPORTS, type VerifyAttestationResponse } from "@src/confidential-compute/http-schemas/attestation.schema";

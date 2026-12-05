@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { NextRouter } from "next/router";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { DEPENDENCIES } from "./AccountDeletedNotice";
 import { AccountDeletedNotice, markAccountDeleted } from "./AccountDeletedNotice";

@@ -9,11 +9,11 @@ vi.mock("@akashnetwork/logging/otel", () => ({
   createOtelLogger: () => mockLogger
 }));
 
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { Counter, Histogram } from "@opentelemetry/api";
 import createError from "http-errors";
 import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { TRIAL_BLOCKED_DOMAIN_MESSAGE } from "@src/billing/services/trial-eligibility/trial-eligibility.service";
 import type { MetricsService } from "@src/core";

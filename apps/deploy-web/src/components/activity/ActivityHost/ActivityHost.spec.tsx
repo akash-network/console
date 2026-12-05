@@ -1,8 +1,8 @@
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import { createProxy } from "@akashnetwork/react-query-proxy";
 import type { Query, QueryState } from "@tanstack/react-query";
 import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AppDIContainer } from "@src/context/ServicesProvider/ServicesProvider";
 import type { HeldActivityEvents } from "@src/hooks/useHeldActivityEvents/useHeldActivityEvents";
@@ -1198,7 +1198,7 @@ describe(ActivityHost.name, () => {
     const useDeploymentNames = vi.fn((() => {
       const loadedNames = names;
       return mock<ReturnType<typeof DEPENDENCIES.useDeploymentNames>>({
-        getDeploymentName: dseq => loadedNames?.[String(dseq)] ?? null,
+        getDeploymentName: (dseq: string | number | null | undefined) => loadedNames?.[String(dseq)] ?? null,
         isLoading: isLoadingNames
       });
     }) as typeof DEPENDENCIES.useDeploymentNames);

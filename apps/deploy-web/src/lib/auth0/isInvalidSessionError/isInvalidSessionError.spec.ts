@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { AccessTokenError, AccessTokenErrorCode } from "@src/lib/auth0";
 import { isInvalidSessionError } from "./isInvalidSessionError";

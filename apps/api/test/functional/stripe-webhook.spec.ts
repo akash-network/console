@@ -1,10 +1,10 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { addDays, subDays, subSeconds } from "date-fns";
 import { eq } from "drizzle-orm";
 import nock from "nock";
 import stripe from "stripe";
 import { container } from "tsyringe";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AffiliateRepository } from "@src/affiliate/repositories/affiliate/affiliate.repository";
 import { ReferralRepository } from "@src/affiliate/repositories/referral/referral.repository";

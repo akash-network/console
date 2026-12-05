@@ -1,7 +1,7 @@
 import { useEffect } from "react";
+import { describe, expect, it } from "bun:test";
 import type { OptionsObject, SnackbarMessage } from "notistack";
 import { useSnackbar } from "notistack";
-import { describe, expect, it } from "vitest";
 
 import { CustomSnackbarProvider } from "./CustomSnackbarProvider";
 

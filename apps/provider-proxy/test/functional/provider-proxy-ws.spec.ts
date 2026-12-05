@@ -1,8 +1,8 @@
 import { JwtTokenManager } from "@akashnetwork/chain-sdk";
 import { Secp256k1HdWallet } from "@cosmjs/amino";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { setTimeout } from "timers/promises";
 import type { TLSSocket } from "tls";
-import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
 import { MAX_CLIENT_MESSAGE_BYTES, MAX_PROVIDER_MESSAGE_BYTES } from "../../src/services/WebsocketServer";

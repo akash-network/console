@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { CumulativeUnbondingPoint } from "./cumulativeUnbondingModel";
 import { CUMULATIVE_SERIES, fitCumulativeLines, toCumulativeUnbondingPoints } from "./cumulativeUnbondingModel";

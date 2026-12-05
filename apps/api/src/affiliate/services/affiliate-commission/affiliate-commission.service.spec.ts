@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { CreateLogger } from "@akashnetwork/logging";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { addDays, addSeconds, subSeconds } from "date-fns";
 import createHttpError from "http-errors";
 import { PostgresError } from "postgres";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AffiliateOutput, AffiliateRepository } from "@src/affiliate/repositories/affiliate/affiliate.repository";
 import type { ReferralOutput, ReferralRepository } from "@src/affiliate/repositories/referral/referral.repository";
@@ -2825,7 +2825,7 @@ describe(AffiliateCommissionService.name, () => {
 
     const referredUsageService = mock<ReferredUsageService>();
     referredUsageService.hasConsumedAtLeast.mockImplementation(async (_referredUserId, _window, minCents) =>
-      input.referredUserConsumedCents === undefined ? input.hasConsumedBonusUsage ?? true : input.referredUserConsumedCents >= minCents
+      input.referredUserConsumedCents === undefined ? (input.hasConsumedBonusUsage ?? true) : input.referredUserConsumedCents >= minCents
     );
     referredUsageService.isIndexedThroughUtcDayOf.mockImplementation(async () => {
       if (input.isUsageIndexed === "error") throw new Error("chain index unavailable");

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import { PlacementOptionsHttpService } from "./placement-options-http.service";

@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { AccountStatusRefusalNotifier, createAccountStatusRefusalInterceptor } from "@src/services/account-status-refusal/account-status-refusal";
 import type { DEPENDENCIES } from "./AccountStatusSync";

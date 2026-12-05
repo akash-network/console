@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import type { ReadonlyURLSearchParams } from "next/navigation";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { TemplateOutputSummaryWithCategory } from "@src/queries/useTemplateQuery";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
@@ -230,7 +230,7 @@ describe(NewDeploymentPage.name, () => {
     const replace = vi.fn();
     const chooseProject = vi.fn();
     const searchParams = mock<ReadonlyURLSearchParams>();
-    searchParams.get.mockImplementation(key => (key === "projectId" ? input.requestedProjectId ?? null : null));
+    searchParams.get.mockImplementation(key => (key === "projectId" ? (input.requestedProjectId ?? null) : null));
     const useDeployTarget = vi.fn<typeof DEPENDENCIES.useDeployTarget>(() =>
       mock<ReturnType<typeof DEPENDENCIES.useDeployTarget>>({ project: input.targetProject, chooseProject })
     );

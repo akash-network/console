@@ -2,9 +2,9 @@ import { faker } from "@faker-js/faker";
 import { ConfigService } from "@nestjs/config";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, vi } from "bun:test";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import nock from "nock";
-import { describe, expect, it, vi } from "vitest";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import { BrokerService } from "@src/infrastructure/broker";

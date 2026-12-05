@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import type Stripe from "stripe";
-import { describe, expect, it } from "vitest";
 
 import { IDEMPOTENCY_KEY_MISMATCH_ERROR_MESSAGE, PAYMENT_IN_PROGRESS_ERROR_MESSAGE, StripeErrorService } from "./stripe-error.service";
 

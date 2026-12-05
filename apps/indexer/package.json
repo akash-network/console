@@ -17,17 +17,18 @@
   "scripts": {
     "build": "NODE_ENV=production tsup && tsc -p tsconfig.build.json",
     "build:container": "dc build indexer",
-    "dev": "npm run start",
-    "dev-nodc": "npm run start",
-    "format": "prettier --write ./*.{js,json} **/*.{ts,js,json}",
-    "lint": "eslint .",
+    "dev": "bun run start",
+    "dev-nodc": "bun run start",
+    "format": "../../script/bun-canary fmt --no-script .",
+    "lint": "../../script/bun-canary lint --no-script .",
     "migration:exec": "drizzle-kit migrate",
     "migration:pull": "drizzle-kit pull",
     "prod": "node --permission --allow-addons --allow-fs-read=./dist/ --allow-fs-read=./env/ --allow-fs-read=./node_modules/ --allow-fs-read=../../node_modules/ --allow-fs-read=../../packages/env-loader/ --allow-fs-read='./data/*' --allow-fs-write='./data/*' --max-old-space-size=8192 --enable-source-maps --require ./dist/instrumentation.js ./dist/index.js",
     "start": "tsup --watch",
-    "test": "vitest run",
-    "test:unit": "vitest run",
-    "test:watch": "vitest",
+    "test": "bun run test:unit",
+    "test:cov": "AKASH_DATABASE_CS=postgres://localhost:5432/indexer-unit-tests-never-connected ../../script/bun-canary test --preload ../../packages/dev-config/test/bun-node-parity.plugin.ts --preload ./test/bun-undici.ts --parallel src --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/unit --reporter=junit --reporter-outfile=junit.xml",
+    "test:unit": "AKASH_DATABASE_CS=postgres://localhost:5432/indexer-unit-tests-never-connected ../../script/bun-canary test --preload ../../packages/dev-config/test/bun-node-parity.plugin.ts --preload ./test/bun-undici.ts --parallel src",
+    "test:watch": "AKASH_DATABASE_CS=postgres://localhost:5432/indexer-unit-tests-never-connected ../../script/bun-canary test --preload ../../packages/dev-config/test/bun-node-parity.plugin.ts --preload ./test/bun-undici.ts src --watch",
     "validate:types": "tsc --noEmit"
   },
   "dependencies": {
@@ -73,14 +74,9 @@
     "@typescript-eslint/eslint-plugin": "^8.64.0",
     "drizzle-kit": "^0.31.10",
     "drizzle-orm": "^0.45.2",
-    "eslint": "^9.39.5",
-    "eslint-config-next": "^15.5.20",
     "eslint-plugin-simple-import-sort": "^13.0.0",
-    "prettier": "^3.3.0",
     "tsup": "^8.5.1",
     "typescript": "~5.8.2",
-    "vitest": "^4.1.12",
-    "vitest-mock-extended": "^4.0.0",
     "zod": "^4.6.7"
   }
 }

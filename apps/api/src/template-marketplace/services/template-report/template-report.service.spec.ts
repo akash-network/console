@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { TxService } from "@src/core/services";
@@ -133,7 +133,7 @@ describe(TemplateReportService.name, () => {
   ) {
     const steps: string[] = [];
     const reporter = mock<UserOutput>({ id: faker.string.uuid() });
-    const organizationId = input.organizationId === null ? undefined : input.organizationId ?? faker.string.uuid();
+    const organizationId = input.organizationId === null ? undefined : (input.organizationId ?? faker.string.uuid());
     const template: ReportableTemplate = { id: faker.string.uuid(), organizationId: faker.string.uuid(), currentVersionId: faker.string.uuid() };
     const filed: FiledTemplateReport = { id: faker.string.uuid(), reason: "malware_or_miner", createdAt: new Date() };
 

@@ -1,5 +1,5 @@
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "bun:test";
 import { container } from "tsyringe";
-import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import { BoundedChainQueryService } from "@src/chain/services/bounded-chain-query/bounded-chain-query.service";

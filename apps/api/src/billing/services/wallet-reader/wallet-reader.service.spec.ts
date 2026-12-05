@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { UserWalletOutput, UserWalletRepository } from "@src/billing/repositories";
@@ -142,7 +142,7 @@ describe(WalletReaderService.name, () => {
     const userWalletRepository = mock<UserWalletRepository>({
       findOneUsedBy: vi.fn().mockResolvedValue(input.wallet),
       findById: vi.fn().mockResolvedValue(input.walletById),
-      toPublic: (value, trialWindow) => ({
+      toPublic: (...[value, trialWindow]: Parameters<UserWalletRepository["toPublic"]>) => ({
         id: value.id,
         userId: value.userId,
         address: value.address,

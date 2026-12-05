@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, onTestFinished } from "bun:test";
 import { Op } from "sequelize";
 import { container } from "tsyringe";
-import { describe, expect, it, onTestFinished } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import { DeploymentSpendRepository } from "./deployment-spend.repository";

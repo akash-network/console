@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { ASSISTANT_REPORT_CONSENT_COPY } from "../assistantReportConsentCopy";
 import type { DEPENDENCIES } from "./ReportProblemDialog";

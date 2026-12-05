@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import type { InAppBrowser } from "@src/lib/in-app-browser/detectInAppBrowser";
 import { UNNAMED_ANDROID_WEBVIEW } from "@src/lib/in-app-browser/detectInAppBrowser";

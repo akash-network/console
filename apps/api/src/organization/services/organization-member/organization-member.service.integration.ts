@@ -1,9 +1,9 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { container } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import { SyncStripeCustomerEmailHandler } from "@src/billing/services/customer-email-sync/sync-stripe-customer-email.handler";

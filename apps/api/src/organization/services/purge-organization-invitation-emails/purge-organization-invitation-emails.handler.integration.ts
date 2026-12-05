@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { addHours, subHours } from "date-fns";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { JOB_NAME } from "@src/core";
 import { OrganizationInvitationEmailRepository } from "@src/organization/repositories/organization-invitation-email/organization-invitation-email.repository";

@@ -1,5 +1,5 @@
 import type { ResolverOptions } from "react-hook-form";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { z } from "zod";
 
 import { zodFormResolver } from "./zodFormResolver";

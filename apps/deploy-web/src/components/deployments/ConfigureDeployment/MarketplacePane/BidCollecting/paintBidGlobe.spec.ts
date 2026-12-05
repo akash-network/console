@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { GlobeShape } from "./bidGlobeScene";
 import { projectOnGlobe, RADIANS_PER_DEGREE } from "./globeGeometry";
@@ -21,14 +21,7 @@ describe(createBidGlobePainter.name, () => {
     expect(operations.slice(0, 3)).toEqual([op("save"), op("beginPath"), op("arc", 140, 140, expect.closeTo(112), 0, FULL_TURN)]);
     expect(gradients).toEqual([
       {
-        args: [
-          expect.closeTo(140 - 112 * 0.38),
-          expect.closeTo(140 - 112 * 0.42),
-          expect.closeTo(112 * 0.05),
-          140,
-          140,
-          expect.closeTo(112 * 1.05)
-        ],
+        args: [expect.closeTo(140 - 112 * 0.38), expect.closeTo(140 - 112 * 0.42), expect.closeTo(112 * 0.05), 140, 140, expect.closeTo(112 * 1.05)],
         stops: [
           [0, "#2a2a3c"],
           [0.55, "#111119"],

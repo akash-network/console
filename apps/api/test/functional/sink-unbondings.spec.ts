@@ -1,5 +1,5 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { SinkUnbondingsResponse } from "@src/dashboard/http-schemas/sink-unbondings/sink-unbondings.schema";
 import { app, initDb } from "@src/rest-app";

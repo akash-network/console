@@ -1,5 +1,5 @@
 import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { getActiveOrganizationCookieName } from "@src/lib/active-organization/active-organization-cookie";
 import { requestExecutionContext } from "@src/lib/nextjs/requestExecutionContext";

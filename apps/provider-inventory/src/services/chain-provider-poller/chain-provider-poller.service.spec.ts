@@ -1,6 +1,6 @@
 import type { ChainNodeWebSDK } from "@akashnetwork/chain-sdk/web";
-import { describe, expect, it } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { LoggerFactory } from "@src/providers/logger-factory.provider";
 import type { ChainProvider } from "@src/types/chain-provider";

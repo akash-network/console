@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { LoggerService } from "../logger/logger.service";
 import { HttpLoggerInterceptor } from "./http-logger.service";

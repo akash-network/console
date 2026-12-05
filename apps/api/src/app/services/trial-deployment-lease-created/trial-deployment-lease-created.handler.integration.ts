@@ -1,9 +1,9 @@
 import "@src/app/providers/jobs.provider";
 
+import { afterEach, describe, expect, it } from "bun:test";
 import { addHours, addMinutes } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { TrialDeploymentLeaseCreated } from "@src/billing/events/trial-deployment-lease-created";
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";

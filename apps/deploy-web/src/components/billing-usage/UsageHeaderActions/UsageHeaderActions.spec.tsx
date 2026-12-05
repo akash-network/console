@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ProjectScopeControl } from "@src/components/billing-usage/UsageContainer/UsageContainer";
 import type { UsageDatePreset } from "@src/components/billing-usage/UsageContainer/usageDatePresets";

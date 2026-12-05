@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { addHours } from "date-fns";
 import { eq, sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { type ApiPgDatabase, JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { TxService } from "@src/core/services";

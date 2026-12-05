@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { UACT_DENOM, UAKT_DENOM } from "@src/config/denom.config";
 import { averageBlockTime, getLeaseCostPerBlockUsdByDseq, getLeasesCostPerBlockUsd, getLiveEscrowBalance, perBlockToHourly } from "./priceUtils";

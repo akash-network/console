@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DEPENDENCIES } from "./OnboardingHeader";
 import { OnboardingHeader } from "./OnboardingHeader";

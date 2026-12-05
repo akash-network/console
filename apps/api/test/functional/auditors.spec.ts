@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { AuditorListResponse } from "@src/provider/http-schemas/auditor.schema";
 import { app } from "@src/rest-app";

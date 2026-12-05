@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ProjectDeploymentPreview, ProjectDeploymentStatus } from "@src/types/project";
 import { isProblemStatus, rankActiveDeployments, selectFolderSheets } from "./projectSummary";

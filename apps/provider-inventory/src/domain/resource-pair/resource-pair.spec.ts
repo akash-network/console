@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { availableCapacity, canAllocate, MAX_INT64 } from "./resource-pair";
 

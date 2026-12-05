@@ -1,7 +1,7 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { PG_BOSS_HANDLER } from "@src/infrastructure/broker/decorators/handler.decorator";

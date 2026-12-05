@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Counter } from "@opentelemetry/api";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { MetricsService } from "@src/core";
 import { WorkloadAbuseInstrumentationService } from "./workload-abuse-instrumentation.service";

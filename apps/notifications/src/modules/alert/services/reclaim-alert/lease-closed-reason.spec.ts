@@ -1,5 +1,5 @@
 import { LeaseClosedReason } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { getLeaseClosedReasonText, toLeaseClosedReason } from "./lease-closed-reason";
 

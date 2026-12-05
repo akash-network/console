@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { describe, expect, it } from "vitest";
 
 import { setup as sweepOnStart } from "../global-setup-db";
 

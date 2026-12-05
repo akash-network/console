@@ -17,14 +17,15 @@
     "build": "NODE_ENV=production tsup && tsc -p tsconfig.build.json",
     "build:container": "cd ../.. && docker build -f apps/log-collector/Dockerfile -t log-collector:local .",
     "dev": "tsup --watch",
-    "format": "prettier --write ./*.{js,json} **/*.{ts,js,json}",
-    "lint": "eslint .",
+    "format": "../../script/bun-canary fmt --no-script .",
+    "lint": "../../script/bun-canary lint --no-script .",
     "migration:gen": "drizzle-kit generate",
     "prod": "node dist/index.js",
-    "test": "vitest run",
-    "test:cov": "vitest run --coverage",
+    "test": "bun run test:unit",
+    "test:cov": "../../script/bun-canary test --preload ./test/setup.ts --parallel --timeout 10000 src --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/unit --reporter=junit --reporter-outfile=junit.xml",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "test:watch": "vitest --watch",
+    "test:unit": "../../script/bun-canary test --preload ./test/setup.ts --parallel --timeout 10000 src",
+    "test:watch": "../../script/bun-canary test --preload ./test/setup.ts --timeout 10000 src --watch",
     "validate:types": "tsc --noEmit"
   },
   "dependencies": {
@@ -46,7 +47,6 @@
     "tsup": "^8.5.1",
     "typescript": "~5.8.2",
     "unplugin-swc": "^1.5.9",
-    "vitest": "^4.1.12",
-    "vitest-mock-extended": "^4.0.0"
+    "vitest": "^4.1.12"
   }
 }

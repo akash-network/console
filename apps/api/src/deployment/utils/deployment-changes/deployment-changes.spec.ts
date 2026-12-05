@@ -1,6 +1,6 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { deploymentChangesOf } from "./deployment-changes";
 

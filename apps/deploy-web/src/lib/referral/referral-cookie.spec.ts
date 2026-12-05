@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { normalizeReferralCode, readReferralCode, readSignUpReferralCode, REFERRAL_COOKIE_NAME } from "./referral-cookie";
 

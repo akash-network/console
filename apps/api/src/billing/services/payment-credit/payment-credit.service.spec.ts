@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { subMinutes } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { PaymentCreditRepository } from "@src/billing/repositories/payment-credit/payment-credit.repository";
 import type { BalancesService } from "@src/billing/services/balances/balances.service";

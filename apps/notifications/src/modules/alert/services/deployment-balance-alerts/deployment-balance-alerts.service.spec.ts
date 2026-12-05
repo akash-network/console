@@ -1,9 +1,9 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import { ConfigModule } from "@nestjs/config";
 import { Test, type TestingModule } from "@nestjs/testing";
+import { describe, expect, it, vi } from "bun:test";
 import { Err, Ok } from "ts-results";
-import { describe, expect, it, type Mock, vi } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { RichError } from "@src/lib/rich-error/rich-error";
@@ -320,7 +320,7 @@ describe(DeploymentBalanceAlertsService.name, () => {
     conditionsMatcherService: ConditionsMatcherService;
     alertMessageService: MockProxy<AlertMessageService>;
     deploymentService: MockProxy<DeploymentService>;
-    onMessage: Mock;
+    onMessage: ReturnType<typeof vi.fn>;
   }> {
     const module: TestingModule = await Test.createTestingModule({
       imports: [ConfigModule.forFeature(moduleConfig)],

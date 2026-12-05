@@ -1,6 +1,6 @@
 import "reflect-metadata";
 
-import { afterAll, vi } from "vitest";
+import { afterAll, vi } from "bun:test";
 
 afterAll(() => {
   vi.restoreAllMocks();

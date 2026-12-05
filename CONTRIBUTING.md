@@ -18,10 +18,10 @@ Thank you for considering contributing to the Akash Network Console repository. 
 
 Akash Console repo is a monorepo which contains multiple applications under the `/apps` folder. There's also a `/packages` folder that contains re-used projects between applications. Please take the time to review all the available packages to make sure you don't duplicate code that is already available.
 
-Installing an npm package to console must be done at the root with the following example:
+The repo uses bun as its package manager. Add a package to a workspace from that workspace's folder, so `bun.lock` at the root picks it up:
 
 ```
-npm i -w ./apps/deploy-web name-of-the-package@version
+cd apps/deploy-web && bun add name-of-the-package@version
 ```
 
 ### IV. Commit Messages
@@ -40,7 +40,7 @@ feat(wallet): add a new function to compute wallet balance
 
 - **Apply Best Practices for Code Readability**: Ensure your code follows established best practices for coding standards, documentation, and formatting.
 - **Include Unit Tests (When Applicable)**: Verifiable unit tests aid in maintaining code quality and prevent additional bugs from being introduced.
-- **Linting**: Run `npm run lint:fix` to make sure your code is properly formatted.
+- **Linting**: Run `bun run lint:fix` to make sure your code is properly formatted.
 
 ### Big Features
 

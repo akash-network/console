@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { GalleryEntry } from "@src/components/templates/communityGallery/galleryEntries";
 import { COMMUNITY_CARD_NOTE, GalleryEntryCard, galleryEntryHref } from "./GalleryEntryCard";

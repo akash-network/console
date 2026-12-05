@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Tracer, TracerProvider } from "@opentelemetry/api";
 import { context, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
+import { describe, expect, it, onTestFinished } from "bun:test";
 import diagnosticsChannel from "node:diagnostics_channel";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { recordFinishedSpans } from "../testing/register-context-propagation";
 import type { PostgresJsQueryTrace } from "./postgres-js-instrumentation";

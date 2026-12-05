@@ -1,5 +1,6 @@
 {
   "extends": "./tsconfig.build.json",
+  "files": ["../../packages/dev-config/test/bun-test-matchers.d.ts", "../../packages/dev-config/test/bun-jest-dom.d.ts"],
   "include": [
     "next-env.d.ts",
     "**/*.ts",
@@ -7,6 +8,7 @@
     ".next/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "tests/unit/bun-resolve.ts"
   ],
 }

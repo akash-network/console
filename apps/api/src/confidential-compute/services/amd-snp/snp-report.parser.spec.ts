@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { parseSnpReport, SNP_REPORT_MIN_LENGTH, SnpReportParseError } from "./snp-report.parser";
 

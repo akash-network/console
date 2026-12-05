@@ -1,5 +1,6 @@
-import { queryObjects } from "node:v8";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 import type { WebSocketUsage } from "./WebsocketStats";
 import { ClientWebSocketStats, WebsocketStats } from "./WebsocketStats";
@@ -172,14 +173,16 @@ describe(WebsocketStats.name, () => {
     });
   });
 
-  it("releases closed connections while their totals persist", () => {
+  it("releases closed connections while their totals persist", async () => {
     const { wsStats } = setup();
-    const liveConnectionsBefore = queryObjects(ClientWebSocketStats, { format: "count" });
 
-    openUseAndClose(wsStats, { usage: "Shell", dataTransferred: 100 });
-    openUseAndClose(wsStats, { usage: "Shell", dataTransferred: 50 });
+    const closedConnections = [
+      openUseAndClose(wsStats, { usage: "Shell", dataTransferred: 100 }),
+      openUseAndClose(wsStats, { usage: "Shell", dataTransferred: 50 })
+    ];
+    await collectGarbage();
 
-    expect(queryObjects(ClientWebSocketStats, { format: "count" })).toBe(liveConnectionsBefore);
+    expect(closedConnections.map(connection => connection.deref())).toEqual([undefined, undefined]);
     expect(wsStats.getStats().usageStats.Shell).toEqual({ count: 2, data: 150 });
   });
 
@@ -188,6 +191,22 @@ describe(WebsocketStats.name, () => {
     client.setUsage(input.usage);
     client.logDataTransfer(input.dataTransferred);
     client.close();
+    return new WeakRef(client);
+  }
+
+  /** v8.queryObjects is missing from bun, so the spec forces a full collection on either runtime and reads the connections through WeakRefs. */
+  async function collectGarbage() {
+    // A WeakRef keeps its target alive until the current job ends.
+    await new Promise(resolve => setImmediate(resolve));
+
+    const bun = (globalThis as { Bun?: { gc(force: boolean): void } }).Bun;
+    if (bun) {
+      bun.gc(true);
+      return;
+    }
+
+    setFlagsFromString("--expose-gc");
+    (runInNewContext("gc") as () => void)();
   }
 
   function setup() {

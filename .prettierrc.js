@@ -1,7 +1,21 @@
-const config = require("@akashnetwork/dev-config/.prettierrc");
-
+/** The one format config for the repo: bun fmt and editors read it from every workspace. */
 module.exports = {
-  ...config,
+  printWidth: 160,
+  tabWidth: 2,
+  useTabs: false,
+  semi: true,
+  quoteProps: "as-needed",
+  jsxSingleQuote: false,
+  bracketSameLine: false,
+  trailingComma: "none",
+  requirePragma: false,
+  insertPragma: false,
+  singleQuote: false,
+  arrowParens: "avoid",
+  endOfLine: "lf",
+  htmlWhitespaceSensitivity: "strict",
+  plugins: ["prettier-plugin-tailwindcss"],
+  tailwindFunctions: ["cva"],
   overrides: [
     {
       files: "./apps/deploy-web/**",

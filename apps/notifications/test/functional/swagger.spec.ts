@@ -1,8 +1,8 @@
 import { Body, Controller, type INestApplication, Module, Post } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, onTestFinished } from "bun:test";
 import { createZodDto } from "nestjs-zod";
 import request from "supertest";
-import { describe, expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
 
 import { SwaggerSetup } from "@src/lib/bootstrap/swagger-setup/swagger-setup";

@@ -1,5 +1,5 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { MAX_ECHOED_REFERENCE_LENGTH, SdlReferenceService } from "@src/deployment/services/sdl-reference/sdl-reference.service";
 import { SdlPatchService } from "./sdl-patch.service";

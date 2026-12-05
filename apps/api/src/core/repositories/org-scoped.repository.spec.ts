@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ApiPgDatabase } from "@src/core/providers";
 import { ORGANIZATION_FORBIDDEN_ERROR_CODE, OrgScopedRepository } from "@src/core/repositories/org-scoped.repository";

@@ -1,6 +1,6 @@
 import { OpenAPIHono, z } from "@hono/zod-openapi";
+import { describe, expect, it, vi } from "bun:test";
 import type { MiddlewareHandler } from "hono";
-import { describe, expect, it, vi } from "vitest";
 
 import { createRoute } from "./create-route";
 

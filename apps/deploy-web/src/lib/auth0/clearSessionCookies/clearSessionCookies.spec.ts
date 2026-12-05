@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import type { NextApiRequest, NextApiResponse } from "next";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { clearSessionCookies } from "./clearSessionCookies";
 

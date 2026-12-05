@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ProjectBudget } from "@src/types/project-budget";
 import { budgetAccessFor, budgetStandingOf, budgetUsedPercent, formatSpendUsd, thisMonthSpendRange } from "./projectSpend";

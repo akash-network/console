@@ -1,7 +1,7 @@
 import React from "react";
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import type { PaymentRequest, PaymentRequestPaymentMethodEvent, Stripe } from "@stripe/stripe-js";
-import { describe, expect, it, vi } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { PaymentMethodSetupResult } from "../AddCreditsNewPaymentMethodFields/AddCreditsNewPaymentMethodFields";
 import { AddCreditsWalletButton, type DEPENDENCIES } from "./AddCreditsWalletButton";

@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { subDays, subHours } from "date-fns";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { type ApiPgDatabase, POSTGRES_DB, resolveTable } from "@src/core";
 import { TemplateVersionRepository } from "@src/template-marketplace/repositories/template-version/template-version.repository";
