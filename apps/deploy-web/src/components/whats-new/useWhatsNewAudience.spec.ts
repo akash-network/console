@@ -106,7 +106,13 @@ describe(useWhatsNewAudience.name, () => {
     expect(result.current).toBe(first);
   });
 
-  function setup(input: { accountCreatedAt?: string | null; consent: Consent | undefined; hasConsentFailed?: boolean; hasSidekick?: boolean; isSignedIn?: boolean }) {
+  function setup(input: {
+    accountCreatedAt?: string | null;
+    consent: Consent | undefined;
+    hasConsentFailed?: boolean;
+    hasSidekick?: boolean;
+    isSignedIn?: boolean;
+  }) {
     const accountCreatedAt = "accountCreatedAt" in input ? input.accountCreatedAt : BEFORE_ORGANIZATIONS;
     const user = accountCreatedAt === undefined ? undefined : { userId: input.isSignedIn === false ? undefined : "user-1", createdAt: accountCreatedAt };
     const privacy = mock<ReturnType<typeof DEPENDENCIES.useAssistantPrivacyQuery>>({

@@ -52,7 +52,9 @@ describe(TemplateInsightsTab.name, () => {
   });
 
   it("counts the period with its change against the one before", () => {
-    setup({ insights: buildInsights({ current: totals({ views: 1200, configureOpens: 40, deploys: 6, forks: 2 }), previous: totals({ views: 800, deploys: 6 }) }) });
+    setup({
+      insights: buildInsights({ current: totals({ views: 1200, configureOpens: 40, deploys: 6, forks: 2 }), previous: totals({ views: 800, deploys: 6 }) })
+    });
 
     expect(within(screen.getByRole("group", { name: "Views" })).getByText("1,200")).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Views" })).getByText("+50% vs the previous 30 days")).toBeInTheDocument();

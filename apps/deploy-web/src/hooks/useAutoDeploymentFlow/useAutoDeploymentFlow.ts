@@ -393,7 +393,9 @@ export function useAutoDeploymentFlow({ sdl, resumeLeases = [], flow }: Options,
 
   return {
     state:
-      projected === "error" ? { kind: "error", ...failureOf(flow, autoLease) } : { kind: projected, isWaitingForLateBids, hasBids: recommendedBidIds.length > 0 },
+      projected === "error"
+        ? { kind: "error", ...failureOf(flow, autoLease) }
+        : { kind: projected, isWaitingForLateBids, hasBids: recommendedBidIds.length > 0 },
     progressPercent,
     phases,
     matchedProviderAddress: autoLease ? autoLease.providers[0] ?? null : matchedProviderAddress,

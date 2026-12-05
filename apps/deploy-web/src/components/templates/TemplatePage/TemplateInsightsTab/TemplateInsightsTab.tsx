@@ -217,7 +217,11 @@ const DailyChart: FC<{ daily: DailyPoint[]; d: typeof DEPENDENCIES }> = ({ daily
   );
 };
 
-export const DayTooltip: FC<{ active?: boolean; payload?: Array<{ payload: { day: string; value: number } }>; measure: string }> = ({ active, payload, measure }) => {
+export const DayTooltip: FC<{ active?: boolean; payload?: Array<{ payload: { day: string; value: number } }>; measure: string }> = ({
+  active,
+  payload,
+  measure
+}) => {
   if (!active || !payload?.length) return null;
 
   const { day, value } = payload[0].payload;

@@ -779,7 +779,7 @@ describe(SigningClientService.name, () => {
   function setup(input?: { ttlMs?: number; deadlineMs?: number; singleAttempt?: boolean; gasRecoveryMultiplier?: number; rpcRequestTimeoutMs?: number }) {
     const ttlMs = input?.ttlMs ?? DEFAULT_TTL_MS;
     const rpcRequestTimeoutMs = input?.rpcRequestTimeoutMs ?? DEFAULT_RPC_REQUEST_TIMEOUT_MS;
-    const deadlineMs = input?.singleAttempt ? minSignAndBroadcastDeadlineMs(ttlMs, rpcRequestTimeoutMs) : (input?.deadlineMs ?? 600_000);
+    const deadlineMs = input?.singleAttempt ? minSignAndBroadcastDeadlineMs(ttlMs, rpcRequestTimeoutMs) : input?.deadlineMs ?? 600_000;
     const config = mock<AppConfigService>({
       get: vi.fn().mockImplementation(key => {
         const values = {

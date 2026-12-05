@@ -1189,7 +1189,10 @@ describe(ConfigureDeployment.name, () => {
 
       it.each([
         { label: "an awesome-akash template", input: { templateId: "tpl-1", isTemplateMarketplaceEnabled: true } },
-        { label: "a resumed draft", input: { templateId: "tpl-1", isTemplateMarketplaceEnabled: true, draftId: "resumed", drafts: { resumed: { sdl: "resumed: sdl" } } } },
+        {
+          label: "a resumed draft",
+          input: { templateId: "tpl-1", isTemplateMarketplaceEnabled: true, draftId: "resumed", drafts: { resumed: { sdl: "resumed: sdl" } } }
+        },
         {
           label: "a resumed draft of a Console template",
           input: {

@@ -425,7 +425,13 @@ describe(SpotlightTour.name, () => {
         />
       </>
     );
-    const initialState = { isOpen: input.isOpen ?? true, isOtherDialogOpen: false, otherDialogState: "open", otherDialogRole: "dialog", stepCount: steps.length };
+    const initialState = {
+      isOpen: input.isOpen ?? true,
+      isOtherDialogOpen: false,
+      otherDialogState: "open",
+      otherDialogRole: "dialog",
+      stepCount: steps.length
+    };
     const { rerender } = render(page(initialState));
 
     const rerenderWith = (state: Partial<typeof initialState>) => rerender(page({ ...initialState, ...state }));

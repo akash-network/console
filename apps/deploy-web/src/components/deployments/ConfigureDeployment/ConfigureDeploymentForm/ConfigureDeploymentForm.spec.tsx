@@ -715,7 +715,11 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "configure_quotes_needs_funds",
+      variant: "not_enough_balance"
+    });
   });
 
   it("tells a trial whose free credit is used up to add credits, rather than how far it falls short", () => {
@@ -765,7 +769,11 @@ describe(ConfigureDeploymentForm.name, () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
     expect(screen.getByRole("alert")).not.toHaveTextContent("Your free trial credit is used up");
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "trial_unavailable" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "configure_quotes_needs_funds",
+      variant: "trial_unavailable"
+    });
   });
 
   it("reads the trial's remaining credit from the wallet when the refusal reports no amounts", () => {
@@ -779,7 +787,11 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is used up");
-    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "trial_credit_used_up" });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_needs_funds_shown", {
+      category: "deployments",
+      context: "configure_quotes_needs_funds",
+      variant: "trial_credit_used_up"
+    });
   });
 
   it("prefers the amounts the refusal reports over the wallet balance", () => {
@@ -808,7 +820,10 @@ describe(ConfigureDeploymentForm.name, () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Your free trial credit is below the deployment minimum");
     expect(analyticsService.track.mock.calls.filter(([event]) => event === "configure_needs_funds_shown")).toEqual([
-      ["configure_needs_funds_shown", { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance", requiredAmountUsd: 0.5, availableAmountUsd: 0.43 }]
+      [
+        "configure_needs_funds_shown",
+        { category: "deployments", context: "configure_quotes_needs_funds", variant: "not_enough_balance", requiredAmountUsd: 0.5, availableAmountUsd: 0.43 }
+      ]
     ]);
     expect(analyticsService.track).toHaveBeenCalledWith(
       "configure_needs_funds_add_credits_clicked",

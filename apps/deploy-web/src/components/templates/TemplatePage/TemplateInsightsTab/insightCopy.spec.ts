@@ -20,7 +20,11 @@ describe("insight copy", () => {
   describe(describeHint.name, () => {
     it.each<[TemplateInsightHint, string, string]>([
       [hint({ kind: "few_get_a_provider", value: 0.4 }), "Many deployments don't get a provider", "Only 40% of the deployments in this period got a provider."],
-      [hint({ kind: "few_still_running", value: 0.3 }), "Many deployments stop within a day", "Only 30% were still running 24 hours after they got a provider."],
+      [
+        hint({ kind: "few_still_running", value: 0.3 }),
+        "Many deployments stop within a day",
+        "Only 30% were still running 24 hours after they got a provider."
+      ],
       [
         hint({ kind: "latest_version_gets_fewer_providers", value: 0.5, previousValue: 0.9, version: 3 }),
         "Version 3 gets a provider less often",

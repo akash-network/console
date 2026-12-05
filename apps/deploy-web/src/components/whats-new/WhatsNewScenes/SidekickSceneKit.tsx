@@ -138,7 +138,16 @@ function SidekickTopNav({ organization, active, launcherHighlight = 0, launcherP
           </span>
         ))}
         <span
-          style={{ height: 34, display: "inline-flex", alignItems: "center", gap: 4, padding: "0 10px", fontSize: 13.5, fontWeight: 500, color: COLOR.mutedForeground }}
+          style={{
+            height: 34,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            padding: "0 10px",
+            fontSize: 13.5,
+            fontWeight: 500,
+            color: COLOR.mutedForeground
+          }}
         >
           Settings
           <ChevronDown size={14} strokeWidth={1.75} style={ICON} />
@@ -244,10 +253,28 @@ export function SidekickProjectsPage({ organization, projects, dock, launcherHig
         <SceneFolder key={project.name} {...folderSlot(index, dock)} project={project} />
       ))}
       <div
-        style={{ position: "absolute", left: 0, right: 0, top: WINDOW.header, height: 64, background: COLOR.background, borderBottom: `1px solid ${COLOR.border}` }}
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: WINDOW.header,
+          height: 64,
+          background: COLOR.background,
+          borderBottom: `1px solid ${COLOR.border}`
+        }}
       >
         <span
-          style={{ position: "absolute", left: 32, top: 0, height: 64, display: "flex", alignItems: "center", fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em" }}
+          style={{
+            position: "absolute",
+            left: 32,
+            top: 0,
+            height: 64,
+            display: "flex",
+            alignItems: "center",
+            fontSize: 22,
+            fontWeight: 700,
+            letterSpacing: "-0.02em"
+          }}
         >
           Projects
         </span>
@@ -531,7 +558,17 @@ export function SidekickPanel({ openness, contextLabel, hasNewChat, isScrolledTo
       >
         <span style={{ fontSize: 16, fontWeight: 600 }}>Sidekick</span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 10, color: COLOR.mutedForeground }}>
-          <span style={{ height: 22, display: "inline-flex", alignItems: "center", padding: "0 9px", borderRadius: 6, border: `1px solid ${COLOR.border}`, fontSize: 12 }}>
+          <span
+            style={{
+              height: 22,
+              display: "inline-flex",
+              alignItems: "center",
+              padding: "0 9px",
+              borderRadius: 6,
+              border: `1px solid ${COLOR.border}`,
+              fontSize: 12
+            }}
+          >
             Beta
           </span>
           {hasNewChat && <SquarePen size={16} strokeWidth={1.75} style={ICON} />}
@@ -823,7 +860,10 @@ export function SidekickUpdateCard({ state, applyHighlight, applyPress, spinnerT
           <span style={buttonStyle("outline", { opacity: state === "applying" ? 0.5 : 1 })}>Cancel</span>
           <span
             data-scene-anchor="sidekick-apply"
-            style={buttonStyle("primary", { background: applyHighlight > 0 ? PRESSED_FOREGROUND : COLOR.foreground, transform: `scale(${1 - 0.05 * applyPress})` })}
+            style={buttonStyle("primary", {
+              background: applyHighlight > 0 ? PRESSED_FOREGROUND : COLOR.foreground,
+              transform: `scale(${1 - 0.05 * applyPress})`
+            })}
           >
             {state === "applying" && <LoaderCircle size={14} strokeWidth={1.75} style={{ ...ICON, transform: `rotate(${(spinnerTurn * 360) % 360}deg)` }} />}
             Apply update
