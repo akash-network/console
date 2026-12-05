@@ -94,6 +94,20 @@ describe(getExternalConfig.name, () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("does not also mark a dependency external once another internal package's own copy is bundled", async () => {
+    const { appDir } = setup({
+      internalPackages: {
+        "@akashnetwork/logging": { dependencies: { pino: "^9.5.0" } },
+        "@akashnetwork/instrumentation": { dependencies: { pino: "^9.5.0" } }
+      },
+      installed: { "packages/logging/node_modules/pino": "9.5.0", "node_modules/pino": "9.4.0" }
+    });
+
+    const config = await getExternalConfig({ dependencies: { "@akashnetwork/logging": "*", "@akashnetwork/instrumentation": "*" } }, appDir);
+
+    expect(config).toEqual({ noExternal: ["@akashnetwork/logging", "pino", "@akashnetwork/instrumentation"], external: [] });
+  });
+
   it("keeps env-loader and internal packages pinned to a version external", async () => {
     const { appDir } = setup({ internalPackages: {}, installed: {} });
 
