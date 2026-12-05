@@ -3,7 +3,7 @@ name: Diff bun lock
 on:
   # !!! ATTENTION: this workflow shares all secrets be mindful what you do here
   # It runs the base commit's copy of this file and only reads the PR's bun.lock as text: never run PR code here.
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] reads both lockfiles as text through the API, and never checks out or runs pull request code
     branches:
       - main
       - main-sdk-next
