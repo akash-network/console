@@ -12,8 +12,6 @@ import { getTrialEndsAt } from "@src/billing/lib/trial-window/trial-window";
 import type { TrialWindow, UserWalletOutput } from "@src/billing/repositories";
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { AUDITOR, TRIAL_ATTRIBUTE, TRIAL_REGISTERED_ATTRIBUTE } from "@src/deployment/config/provider.config";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
 import { groupSpecsRequestGpuInterconnect } from "@src/deployment/utils/gpu-interconnect/gpu-interconnect";
@@ -34,7 +32,6 @@ export class TrialValidationService {
     private readonly bidHttpService: BidHttpService,
     private readonly blockedGpuService: BlockedGpuService,
     private readonly userRepository: UserRepository,
-    private readonly featureFlagsService: FeatureFlagsService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: TrialValidationService.name });
@@ -164,12 +161,11 @@ export class TrialValidationService {
     }
   }
 
-  /** The gate is decided for the wallet's own user, so a create sent from a background job is judged as its request was rather than as the job's user. */
+  /** Checks the wallet's own user, so a create sent from a background job is judged as its request was rather than as the job's user. */
   @Trace()
   async validateFairUsePolicyAccepted(messages: EncodeObject[], userWallet: UserWalletOutput) {
     if (!userWallet.isTrialing) return;
     if (!messages.some(message => message.typeUrl === `/${MsgCreateDeployment.$type}`)) return;
-    if (!this.featureFlagsService.isEnabled(FeatureFlags.FAIR_USE_POLICY_GATE, { userId: userWallet.userId ?? undefined })) return;
 
     const user = userWallet.userId ? await this.userRepository.findById(userWallet.userId) : undefined;
 

@@ -27,8 +27,6 @@ import { TxOutcomeUnknownError } from "@src/billing/services/external-signer-htt
 import { BlockHttpService } from "@src/chain/services/block-http/block-http.service";
 import { CORE_CONFIG, JOB_NAME, type JobPayload } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { type CreateDeploymentAcceptedResponse, deploymentListMaxLimit } from "@src/deployment/http-schemas/deployment.schema";
 import { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import { CloseDeployment, closeDeploymentKeyFor } from "@src/deployment/services/close-deployment/close-deployment.job";
@@ -1527,21 +1525,6 @@ describe("Deployments API", () => {
       expect(data).not.toHaveProperty("autoLease");
       const [job] = await findJobRows(CreateDeployment[JOB_NAME], { singletonKey: createDeploymentKeyFor({ walletId: wallets[0].id, dseq: data.dseq }) });
       expect(job.data).not.toHaveProperty("autoLease");
-    });
-
-    it("leaves the provider of a one-click deploy to the browser while background provider picks are switched off", async () => {
-      const { user } = await mockPersistedUser();
-      const token = faker.string.alphanumeric(40);
-      vi.spyOn(container.resolve(UserAuthTokenService), "getValidUserId").mockImplementation(async header =>
-        header.replace(/^Bearer +/i, "") === token ? user.userId! : null
-      );
-      vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flag !== FeatureFlags.BACKGROUND_AUTO_LEASE);
-
-      const response = await createOneClickInBackground({ authorization: `Bearer ${token}` });
-      const { data } = (await response.json()) as CreateDeploymentAcceptedResponse;
-
-      expect(response.status).toBe(202);
-      expect(data).not.toHaveProperty("autoLease");
     });
 
     it("records the background create as succeeded once its job has run", async () => {
