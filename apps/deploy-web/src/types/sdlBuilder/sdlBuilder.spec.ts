@@ -735,6 +735,24 @@ describe("ServiceExposeHTTPProxySchema", () => {
     expect(result.error.issues).toContainEqual(expect.objectContaining({ path: ["bufferSize"] }));
   });
 
+  it("reports the cross-field and bound issues alongside a fractional proxy value", () => {
+    const result = ServiceExposeHTTPProxySchema.safeParse({ buffersNumber: 1.5 });
+
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues).toEqual([
+      expect.objectContaining({ path: ["buffersNumber"], message: "Expected integer, received float" }),
+      expect.objectContaining({ path: ["buffersNumber"], message: "Buffers number must be at least 2." }),
+      expect.objectContaining({ path: ["buffersSize"], message: "Buffers number and buffers size must be set together." })
+    ]);
+  });
+
+  it("accepts a whole-number proxy value", () => {
+    const result = ServiceExposeHTTPProxySchema.safeParse({ connectTimeout: 30 });
+
+    expect(result.success).toBe(true);
+  });
+
   it("rejects a busyBuffersSize outside the buffer bounds", () => {
     const result = ServiceExposeHTTPProxySchema.safeParse({ bufferSize: 4096, buffersNumber: 2, buffersSize: 4096, busyBuffersSize: 100000 });
 

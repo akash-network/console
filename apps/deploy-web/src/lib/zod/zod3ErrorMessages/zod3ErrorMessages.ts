@@ -33,7 +33,8 @@ export function installZod3ErrorMessages(): void {
 function invalidTypeMessage(expected: string, input: unknown): string {
   if (input === undefined) return "Required";
   if (expected === "int") return "Expected integer, received float";
-  return `Expected ${expected}, received ${parsedTypeOf(input)}`;
+  if (expected === "date" && input instanceof Date) return "Invalid date";
+  return `Expected ${expected === "record" ? "object" : expected}, received ${parsedTypeOf(input)}`;
 }
 
 function invalidValueMessage(issue: Extract<RawIssue, { code: "invalid_value" }>): string {

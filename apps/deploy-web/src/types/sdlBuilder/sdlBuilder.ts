@@ -164,34 +164,29 @@ function proxyBufferGroupIssue(proxy: ProxyBufferGroup): { path: string; message
   return undefined;
 }
 
+/** zod 4's `.int()` skips the proxy's cross-field checks while a field holds a fraction, where zod 3 reported both. */
+const proxyInteger = () => z.number().refine(Number.isInteger, { message: "Expected integer, received float" });
+
 export const ServiceExposeHTTPProxySchema = z
   .object({
     bufferingDisable: z.boolean().optional(),
-    bufferSize: z
-      .number()
-      .int()
+    bufferSize: proxyInteger()
       .min(0)
       .max(PROXY_BUFFER_SIZE_MAX, { message: `Buffer size must be at most ${PROXY_BUFFER_SIZE_MAX} bytes.` })
       .optional(),
-    buffersNumber: z
-      .number()
-      .int()
+    buffersNumber: proxyInteger()
       .min(2, { message: "Buffers number must be at least 2." })
       .max(PROXY_BUFFERS_NUMBER_MAX, { message: `Buffers number must be at most ${PROXY_BUFFERS_NUMBER_MAX}.` })
       .optional(),
-    buffersSize: z
-      .number()
-      .int()
+    buffersSize: proxyInteger()
       .min(1, { message: "Buffers size must be at least 1 byte." })
       .max(PROXY_BUFFERS_SIZE_MAX, { message: `Buffers size must be at most ${PROXY_BUFFERS_SIZE_MAX} bytes.` })
       .optional(),
-    busyBuffersSize: z
-      .number()
-      .int()
+    busyBuffersSize: proxyInteger()
       .min(0)
       .max(PROXY_BUSY_BUFFERS_SIZE_MAX, { message: `Busy buffers size must be at most ${PROXY_BUSY_BUFFERS_SIZE_MAX} bytes.` })
       .optional(),
-    connectTimeout: z.number().int().min(0).optional()
+    connectTimeout: proxyInteger().min(0).optional()
   })
   .superRefine((proxy, ctx) => {
     const hasNumber = proxy.buffersNumber !== undefined;

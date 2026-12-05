@@ -30,7 +30,9 @@ describe(installZod3ErrorMessages.name, () => {
     ["a boolean given for a number", z.number(), true, "Expected number, received boolean"],
     ["NaN given for a number", z.number(), NaN, "Expected number, received nan"],
     ["a non-numeric string coerced to a number", z.coerce.number(), "abc", "Expected number, received nan"],
-    ["a float given for an integer", z.number().int(), 1.5, "Expected integer, received float"]
+    ["a float given for an integer", z.number().int(), 1.5, "Expected integer, received float"],
+    ["an invalid date", z.date(), new Date(NaN), "Invalid date"],
+    ["a string given for a record", z.record(z.string(), z.string()), "x", "Expected object, received string"]
   ])("reports %s as zod 3 did", (_case, schema, input, message) => {
     expect(messagesOf(schema, input)).toEqual([message]);
   });
