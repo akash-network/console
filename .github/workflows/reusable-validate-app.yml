@@ -112,6 +112,13 @@ jobs:
           BRANCH_NAME_SAFE="${GITHUB_REF_NAME//\//-}"
           echo "BRANCH_NAME_SAFE=${BRANCH_NAME_SAFE:-main}" >> "$GITHUB_ENV"
 
+      # The tests environment below starts its script with bun, before setup-app-deps sets bun up
+      - name: Setup Bun
+        if: ${{ steps.tests_details.outputs.requires_env_setup == 'true' }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: "package.json"
+
       # Starts before the dependencies are restored so the containers come up while they do. node_modules does
       # not exist yet, so a shim puts the docker package's `dc` on PATH for the app's `test:ci-setup` script,
       # which creates the buildx builder it needs itself.
