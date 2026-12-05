@@ -7,5 +7,5 @@
     "isolatedModules": true
   },
   "include": ["src/**/*"],
-  "exclude": ["**/*.spec.ts", "vitest.config.ts"]
+  "exclude": ["**/*.spec.ts"]
 }

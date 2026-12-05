@@ -21,13 +21,12 @@
     "lint": "../../script/bun-canary lint --no-script .",
     "test": "bun run generate && ../../script/bun-canary test --parallel src",
     "test:cov": "bun run generate && ../../script/bun-canary test --parallel src --coverage",
-    "test:watch": "vitest",
+    "test:watch": "../../script/bun-canary test src --watch",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
     "typescript": "~5.8.2",
-    "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }
 }

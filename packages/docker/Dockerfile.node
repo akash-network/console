@@ -59,16 +59,17 @@ ENV APP_USER app
 RUN addgroup --system --gid $APP_GROUP_ID $APP_GROUP \
     && adduser --system --uid $APP_GROUP_ID --ingroup $APP_GROUP $APP_USER
 
-COPY --from=prod-deps /app .
+# --chown on each COPY: a `RUN chown -R` afterwards would store every file a second time in its own layer
+COPY --from=prod-deps --chown=$APP_USER:$APP_GROUP /app .
 
-COPY --from=builder /app/package.json /app/
-COPY --from=builder /app/$WORKSPACE/package.json /app/$WORKSPACE/
-COPY --from=builder /app/$WORKSPACE/dist /app/$WORKSPACE/dist
-COPY --from=builder /app/$WORKSPACE/env /app/$WORKSPACE/env
-COPY --from=builder /app/packages /app/packages
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/package.json /app/
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/package.json /app/$WORKSPACE/
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/dist /app/$WORKSPACE/dist
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/env /app/$WORKSPACE/env
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/packages /app/packages
 
-# Set permissions for app user and add capabilities
-RUN chown -R $APP_USER:$APP_GROUP /app && \
+# Hand the app folders to the app user and add capabilities
+RUN chown $APP_USER:$APP_GROUP /app /app/$WORKSPACE && \
     apk add --no-cache libcap && \
     setcap cap_net_bind_service=+ep `readlink -f \`which node\``
 

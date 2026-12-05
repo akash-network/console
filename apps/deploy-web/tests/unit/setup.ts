@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeAll, vi } from "bun:test";
 import { Blob } from "node:buffer";
 import { randomUUID } from "node:crypto";
+import { URL as NodeURL } from "node:url";
 
 import { installZod3ErrorMessages } from "@src/lib/zod/zod3ErrorMessages/zod3ErrorMessages";
 
@@ -14,8 +15,8 @@ const { setTimeout: setRealTimeout, clearTimeout: clearRealTimeout } = globalThi
 const MS_PER_FRAME = 1000 / 60;
 
 Object.assign(globalThis, {
-  // jsdom 20 (vitest) ships a Blob without text() or arrayBuffer(). jsdom 28 (bun test) has them, and bun hands only jsdom's Blob to its own URL and fetch.
-  ...(typeof globalThis.Blob?.prototype.arrayBuffer === "function" ? {} : { Blob }),
+  // jsdom 20 ships a Blob without text() or arrayBuffer()
+  Blob,
   ResizeObserver: class {
     observe() {}
     unobserve() {}
@@ -29,6 +30,9 @@ Object.assign(globalThis, {
 function requestFrameOnRealTimers(callback: FrameRequestCallback) {
   return Number(setRealTimeout(() => callback(performance.now()), MS_PER_FRAME));
 }
+
+// jsdom 20 has no object URLs; bun's jsdom environment fills them with calls into a newer jsdom, so use the runtime's own
+Object.assign(URL, { createObjectURL: NodeURL.createObjectURL, revokeObjectURL: NodeURL.revokeObjectURL });
 
 // jsdom 20 ships crypto.getRandomValues but not crypto.randomUUID
 if (typeof globalThis.crypto.randomUUID !== "function") {

@@ -37,7 +37,8 @@
         "vitest",
         "bun",
         "@secretlint/secretlint-rule-preset-recommend",
-        "@stryker-mutator/*"
+        "@stryker-mutator/*",
+        "prettier-plugin-tailwindcss"
       ]
     },
     "apps/api": {
@@ -109,6 +110,10 @@
       ]
     },
     "apps/log-collector": {
+      "entry": [
+        "src/**/*.spec.ts",
+        "test/setup.ts"
+      ],
       "project": [
         "src/**/*.ts",
         "test/**/*.ts"
@@ -153,13 +158,14 @@
         "tsup-plugins.ts",
         "vitest/mutation.mjs",
         "vitest/mutation.d.mts",
-        "eslint/*.mjs"
+        "eslint/*.mjs",
+        "test/bun-node-parity.plugin.ts",
+        "vitest/bun-test-alias.d.mts"
       ],
       "ignoreDependencies": [
         "next",
         "secretlint-rule-akash-no-mnemonic",
         "@next/eslint-plugin-next",
-        "prettier-plugin-tailwindcss",
         "@testing-library/jest-dom"
       ]
     },
@@ -198,13 +204,11 @@
     "packages/network-store": {},
     "packages/openapi-sdk": {
       "entry": [
-        ".eslintrc.js",
         "src/**/*.ts"
       ]
     },
     "packages/console-api-types": {
       "entry": [
-        ".eslintrc.js",
         "src/**/*.ts",
         "scripts/**/*.ts"
       ]
@@ -212,7 +216,12 @@
     "packages/react-query-proxy": {},
     "packages/ui": {
       "ignoreDependencies": [
-        "next"
+        "next",
+        "jsdom"
+      ],
+      "entry": [
+        "test-setup.ts",
+        "**/*.spec.{ts,tsx}"
       ]
     }
   },

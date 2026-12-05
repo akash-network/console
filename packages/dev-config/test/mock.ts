@@ -5,8 +5,8 @@ import { expect, type Mock, mock as fn } from "bun:test";
  * `mockFn<T>()` and `fn.calledWith(...args)`. A member you don't pass is created as a mock on first read.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyFn = (...args: any[]) => any;
+/** The function type bun:test's mock() accepts. */
+type AnyFn = NonNullable<Parameters<typeof fn>[0]>;
 
 export interface CalledWithMock<T extends AnyFn> extends Mock<T> {
   /** Answers calls whose arguments match: each argument is compared with ===, or with an expect.* matcher. The newest match wins. */

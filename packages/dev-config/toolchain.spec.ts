@@ -39,9 +39,9 @@ describe("toolchain", () => {
     const specs = gitFiles(/\.(spec|integration)\.tsx?$/);
     const offenders = specs.filter(file => {
       const source = readFileSync(join(root, file), "utf8");
-      const fromVitest = /from "vitest"/.test(source);
+      const fromVitest = /^import [^;]+ from "vitest";/m.test(source);
       const needsVitestHoisting = /vi\.(mock|hoisted|importActual|doMock|unmock)\(/.test(source);
-      return /from "vitest-mock-extended"/.test(source) || (fromVitest && !needsVitestHoisting);
+      return /^import [^;]+ from "vitest-mock-extended";/m.test(source) || (fromVitest && !needsVitestHoisting);
     });
 
     expect(offenders).toEqual([]);

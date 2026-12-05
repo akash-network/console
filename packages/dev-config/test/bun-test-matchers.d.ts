@@ -15,8 +15,6 @@
 import "bun:test";
 
 declare module "bun:test" {
-  // An augmentation repeats the interface's type parameters, used or not.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface Matchers<T> {
     toBe(expected: unknown): void;
     toEqual(expected: unknown): void;
@@ -26,13 +24,10 @@ declare module "bun:test" {
     toSatisfy<E>(predicate: (value: E) => boolean): void;
   }
 
-  // An augmentation repeats bun's type parameters verbatim, used or not.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface Test<T extends ReadonlyArray<unknown>> {
     each<Row extends Record<string, unknown>>(table: readonly Row[]): Test<[Row]>;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any
   interface Describe<T extends Readonly<any[]>> {
     each<Row extends Record<string, unknown>>(table: readonly Row[]): Describe<[Row]>;
   }

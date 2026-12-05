@@ -74,14 +74,15 @@ RUN apk add --no-cache libc6-compat \
     && addgroup --system --gid $APP_GROUP_ID $APP_GROUP \
     && adduser --system --uid $APP_GROUP_ID $APP_USER
 
-COPY --from=builder /app/$WORKSPACE/package.json ./$WORKSPACE/package.json
-COPY --from=builder /app/package.json .
-COPY --from=builder /app/$WORKSPACE/env ./$WORKSPACE/env
-COPY --from=builder /app/$WORKSPACE/public ./$WORKSPACE/public
-COPY --from=builder /app/$WORKSPACE/.next/standalone ./
-COPY --from=builder /app/$WORKSPACE/.next/static ./$WORKSPACE/.next/static
+# --chown on each COPY: a `RUN chown -R` afterwards would store every file a second time in its own layer
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/package.json ./$WORKSPACE/package.json
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/package.json .
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/env ./$WORKSPACE/env
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/public ./$WORKSPACE/public
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/.next/standalone ./
+COPY --from=builder --chown=$APP_USER:$APP_GROUP /app/$WORKSPACE/.next/static ./$WORKSPACE/.next/static
 
-RUN chown -R $APP_USER:$APP_GROUP /app
+RUN chown $APP_USER:$APP_GROUP /app /app/$WORKSPACE
 
 WORKDIR /app/$WORKSPACE
 
