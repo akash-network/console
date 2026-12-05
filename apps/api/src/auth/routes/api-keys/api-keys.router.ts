@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { ApiKeyController } from "@src/auth/controllers/api-key/api-key.controller";
 import {

@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { ProjectAccessSchema, ProjectGrantSchema, ProjectGrantsSchema } from "@src/organization/http-schemas/organization-member.schema";
 import { organizationRoleEnum } from "@src/organization/model-schemas/organization-member/organization-member.schema";
 
@@ -8,14 +9,14 @@ export const MAX_INVITATION_EMAILS_PER_REQUEST = 20;
 const OrganizationRoleSchema = z.enum(organizationRoleEnum.enumValues);
 
 export const OrganizationInvitationSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   email: z.string(),
   role: OrganizationRoleSchema,
   projectAccess: ProjectAccessSchema,
   projectGrants: z.array(ProjectGrantSchema),
-  invitedBy: z.object({ id: z.string().uuid(), username: z.string().nullable() }).nullable(),
-  createdAt: z.string().datetime(),
-  expiresAt: z.string().datetime()
+  invitedBy: z.object({ id: z.guid(), username: z.string().nullable() }).nullable(),
+  createdAt: isoDateTime(),
+  expiresAt: isoDateTime()
 });
 
 export const ListOrganizationInvitationsResponseSchema = z.object({
@@ -39,7 +40,7 @@ export const CreateOrganizationInvitationsRequestSchema = z.object({
 });
 
 export const OrganizationInvitationParamsSchema = z.object({
-  id: z.string().uuid()
+  id: z.guid()
 });
 
 export const OrganizationInvitationLinkResponseSchema = z.object({

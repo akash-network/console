@@ -671,7 +671,7 @@ describe(AssistantToolRunnerService.name, () => {
         event: "ASSISTANT_TOOL_ARGUMENTS_REJECTED",
         tool: "list_deployments",
         issues: [
-          { path: "state", code: "invalid_enum_value" },
+          { path: "state", code: "invalid_value" },
           { path: "search", code: "too_big" }
         ]
       });
@@ -691,7 +691,7 @@ describe(AssistantToolRunnerService.name, () => {
       expect(logger.warn).toHaveBeenCalledWith({
         event: "ASSISTANT_TOOL_ARGUMENTS_REJECTED",
         tool: "propose_redeploy_with_resources",
-        issues: [{ path: "services.*.memory", code: "invalid_string" }]
+        issues: [{ path: "services.*.memory", code: "invalid_format" }]
       });
       expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("sk-live-4242");
     });

@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { SDL_MAX_LENGTH } from "@src/deployment/config/sdl.config";
 import { AskedValuesSchema } from "@src/template-marketplace/lib/asked-values/asked-values.schema";
 import {
@@ -42,8 +43,8 @@ export const CreateUserTemplateRequestSchema = z
         }),
         readme: ReadmeSchema.optional(),
         askedValues: AskedValuesSchema.optional().openapi({ description: "The values the deployer fills in, bound to the SDL's env vars; none when left out" }),
-        projectId: z.string().uuid().optional().openapi({ description: "The project to file the template in, required when the caller may write to several" }),
-        copiedFromId: z.string().uuid().optional().openapi({
+        projectId: z.guid().optional().openapi({ description: "The project to file the template in, required when the caller may write to several" }),
+        copiedFromId: z.guid().optional().openapi({
           description: "The template this one was copied from, which the caller must be able to read; it counts as a fork of that template"
         })
       })
@@ -88,12 +89,12 @@ export const UpdateUserTemplateRequestSchema = z
 
 export const ListUserTemplatesQuerySchema = z.object({
   visibility: z.enum(templateVisibilityEnum.enumValues).optional(),
-  projectId: z.string().uuid().optional()
+  projectId: z.guid().optional()
 });
 
 export const UserTemplateListItemSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.guid(),
     title: z.string(),
     summary: z.string().nullable(),
     icon: z.string().nullable(),
@@ -101,16 +102,14 @@ export const UserTemplateListItemSchema = z
     visibility: z.enum(templateVisibilityEnum.enumValues),
     isListed: z.boolean(),
     moderationStatus: z.enum(templateModerationStatusEnum.enumValues),
-    projectId: z.string().uuid().nullable(),
-    copiedFromId: z.string().uuid().nullable(),
-    publishedAt: z
-      .string()
-      .datetime()
+    projectId: z.guid().nullable(),
+    copiedFromId: z.guid().nullable(),
+    publishedAt: isoDateTime()
       .nullable()
       .openapi({ description: "When the template first went public through the publish checks, kept after it is made private again; null before" }),
-    updatedAt: z.string().datetime(),
+    updatedAt: isoDateTime(),
     currentVersion: z
-      .object({ version: z.number().int().positive(), status: z.enum(templateVersionStatusEnum.enumValues), createdAt: z.string().datetime() })
+      .object({ version: z.number().int().positive(), status: z.enum(templateVersionStatusEnum.enumValues), createdAt: isoDateTime() })
       .nullable()
       .openapi({ description: "Null on a template an older API pod saved without a version" }),
     latestVersion: z

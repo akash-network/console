@@ -1,7 +1,8 @@
+import { z } from "@hono/zod-openapi";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 
 const ProviderOutagesResponseSchema = z.object({
@@ -9,8 +10,8 @@ const ProviderOutagesResponseSchema = z.object({
     z.object({
       provider: z.string(),
       hostUri: z.string(),
-      startedAt: z.string().datetime(),
-      lastAttemptAt: z.string().datetime()
+      startedAt: isoDateTime(),
+      lastAttemptAt: isoDateTime()
     })
   )
 });

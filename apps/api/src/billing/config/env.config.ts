@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import dotenv from "dotenv";
-import { z } from "zod";
 
 import { AUDITOR } from "@src/deployment/config/provider.config";
 
@@ -23,28 +23,28 @@ export const envSchema = z.object({
   DERIVATION_WALLET_MNEMONIC_V2: z.string().optional(),
   NETWORK: z.enum(["mainnet", "testnet", "sandbox"]),
   RPC_NODE_ENDPOINT: z.string(),
-  TRIAL_ALLOWANCE_EXPIRATION_DAYS: z.number({ coerce: true }).default(30),
-  TRIAL_DEPLOYMENT_ALLOWANCE_AMOUNT: z.number({ coerce: true }),
-  REFERRAL_TRIAL_DEPLOYMENT_ALLOWANCE_AMOUNT: z.number({ coerce: true }).optional().default(5000000),
-  AFFILIATE_COMMISSION_HOLD_SECONDS: z
-    .number({ coerce: true })
+  TRIAL_ALLOWANCE_EXPIRATION_DAYS: z.coerce.number().default(30),
+  TRIAL_DEPLOYMENT_ALLOWANCE_AMOUNT: z.coerce.number(),
+  REFERRAL_TRIAL_DEPLOYMENT_ALLOWANCE_AMOUNT: z.coerce.number().optional().default(5000000),
+  AFFILIATE_COMMISSION_HOLD_SECONDS: z.coerce
+    .number()
     .int()
     .min(0)
     .default(30 * 24 * 60 * 60),
-  AFFILIATE_FIRST_PURCHASE_BONUS_AMOUNT: z.number({ coerce: true }).int().min(0).default(500),
-  AFFILIATE_FIRST_PURCHASE_BONUS_MIN_PAYMENT_AMOUNT: z.number({ coerce: true }).int().min(0).default(2000),
-  AFFILIATE_FIRST_PURCHASE_BONUS_MIN_USAGE_AMOUNT: z.number({ coerce: true }).int().min(0).default(2000),
-  AFFILIATE_FIRST_PURCHASE_BONUS_MONTHLY_CAP: z.number({ coerce: true }).int().min(0).default(10),
-  AFFILIATE_SELF_JOIN_MIN_SPEND_AMOUNT: z.number({ coerce: true }).int().min(0).default(10000),
-  TRIAL_FEES_ALLOWANCE_AMOUNT: z.number({ coerce: true }),
-  TRIAL_DEPLOYMENT_CLEANUP_HOURS: z.number({ coerce: true }).default(24),
+  AFFILIATE_FIRST_PURCHASE_BONUS_AMOUNT: z.coerce.number().int().min(0).default(500),
+  AFFILIATE_FIRST_PURCHASE_BONUS_MIN_PAYMENT_AMOUNT: z.coerce.number().int().min(0).default(2000),
+  AFFILIATE_FIRST_PURCHASE_BONUS_MIN_USAGE_AMOUNT: z.coerce.number().int().min(0).default(2000),
+  AFFILIATE_FIRST_PURCHASE_BONUS_MONTHLY_CAP: z.coerce.number().int().min(0).default(10),
+  AFFILIATE_SELF_JOIN_MIN_SPEND_AMOUNT: z.coerce.number().int().min(0).default(10000),
+  TRIAL_FEES_ALLOWANCE_AMOUNT: z.coerce.number(),
+  TRIAL_DEPLOYMENT_CLEANUP_HOURS: z.coerce.number().default(24),
   DEPLOYMENT_GRANT_DENOM: z.enum(["uakt", "uact"]),
-  GAS_SAFETY_MULTIPLIER: z.number({ coerce: true }).default(1.8),
-  AVERAGE_GAS_PRICE: z.number({ coerce: true }).default(0.025),
-  FEE_ALLOWANCE_REFILL_THRESHOLD: z.number({ coerce: true }),
-  FEE_ALLOWANCE_REFILL_AMOUNT: z.number({ coerce: true }),
-  DEPLOYMENT_ALLOWANCE_REFILL_AMOUNT: z.number({ coerce: true }),
-  ALLOWANCE_REFILL_BATCH_SIZE: z.number({ coerce: true }).default(10),
+  GAS_SAFETY_MULTIPLIER: z.coerce.number().default(1.8),
+  AVERAGE_GAS_PRICE: z.coerce.number().default(0.025),
+  FEE_ALLOWANCE_REFILL_THRESHOLD: z.coerce.number(),
+  FEE_ALLOWANCE_REFILL_AMOUNT: z.coerce.number(),
+  DEPLOYMENT_ALLOWANCE_REFILL_AMOUNT: z.coerce.number(),
+  ALLOWANCE_REFILL_BATCH_SIZE: z.coerce.number().default(10),
   WALLET_BATCHING_INTERVAL_MS: z.number().optional().default(1000),
   STRIPE_SECRET_KEY: z.string(),
   STRIPE_PRODUCT_ID: z.string(),
@@ -59,25 +59,25 @@ export const envSchema = z.object({
     .string()
     .default(AUDITOR)
     .transform(val => (val ? val.split(",").map(addr => addr.trim()) : [])),
-  MANAGED_WALLET_TRIAL_MIN_TOP_UP_AMOUNT: z.number({ coerce: true }).min(20).default(20),
+  MANAGED_WALLET_TRIAL_MIN_TOP_UP_AMOUNT: z.coerce.number().min(20).default(20),
   /**
    * Minimum minutes between automatic card charges per wallet, in both auto-reload modes — the
    * default of 60 caps them at one per hour. 0 disables the cap (unlike
    * AUTO_TOP_UP_DEDUP_COOLDOWN_IN_MIN, which has no disable semantics).
    */
-  AUTO_RELOAD_CHARGE_COOLDOWN_IN_MIN: z.number({ coerce: true }).min(0).default(60),
+  AUTO_RELOAD_CHARGE_COOLDOWN_IN_MIN: z.coerce.number().min(0).default(60),
   /** Consecutive declines that pause auto top-up, kept low because card networks fine excessive reattempts of a declined payment. */
-  AUTO_RELOAD_MAX_CONSECUTIVE_DECLINES: z.number({ coerce: true }).int().min(1).default(4),
+  AUTO_RELOAD_MAX_CONSECUTIVE_DECLINES: z.coerce.number().int().min(1).default(4),
   /** Ceiling on the doubled charge cooldown, so raising the decline limit cannot stretch the gap past the daily safety-net check; it never shortens the base cooldown. */
-  AUTO_RELOAD_CHARGE_BACKOFF_MAX_IN_MIN: z.number({ coerce: true }).min(0).default(1440),
+  AUTO_RELOAD_CHARGE_BACKOFF_MAX_IN_MIN: z.coerce.number().min(0).default(1440),
   /** How long credits must keep reading sufficient before the low-credit email unlatches, so a single misread cannot unlatch it. */
-  CREDITS_LOW_RECOVERY_CONFIRM_WINDOW_MIN: z.number({ coerce: true }).min(0).default(30),
+  CREDITS_LOW_RECOVERY_CONFIRM_WINDOW_MIN: z.coerce.number().min(0).default(30),
   /** How long credits must keep reading low before the email goes out, so a single misread cannot send one. */
-  CREDITS_LOW_CONFIRM_WINDOW_MIN: z.number({ coerce: true }).min(0).default(30),
+  CREDITS_LOW_CONFIRM_WINDOW_MIN: z.coerce.number().min(0).default(30),
   /** The notified latch holds at least this long before a recovery can clear it, so closing deployments and redeploying cannot re-arm the email within hours. */
-  CREDITS_LOW_RESEND_COOLDOWN_H: z.number({ coerce: true }).min(0).default(168),
+  CREDITS_LOW_RESEND_COOLDOWN_H: z.coerce.number().min(0).default(168),
   /** Safety net only: a cached refusal is dropped as soon as any funding path rewrites the wallet row, so this bounds nothing but the residual race. */
-  DEPLOYMENT_CREATE_REFUSAL_CACHE_TTL_SECONDS: z.number({ coerce: true }).int().min(1).default(300),
+  DEPLOYMENT_CREATE_REFUSAL_CACHE_TTL_SECONDS: z.coerce.number().int().min(1).default(300),
   MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: z
     .string()
     .default("nvidia/b300,nvidia/b200,nvidia/h200,nvidia/h100,nvidia/pro6000se,nvidia/pro6000we,nvidia/a100,nvidia/rtx5090,nvidia/rtx4090,nvidia/rtx3090")
@@ -93,15 +93,15 @@ export const envSchema = z.object({
       message: "MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS entries must be in 'vendor/model' format"
     }),
   /** Max vCPUs per trial deployment, summed across all services and replicas; 0 disables the cap. */
-  MANAGED_WALLET_TRIAL_MAX_CPU: z.number({ coerce: true }).nonnegative().finite().default(4),
+  MANAGED_WALLET_TRIAL_MAX_CPU: z.coerce.number().nonnegative().finite().default(4),
   /** Max memory in Gi per trial deployment, summed across all services and replicas; 0 disables the cap. */
-  MANAGED_WALLET_TRIAL_MAX_MEMORY_GI: z.number({ coerce: true }).nonnegative().finite().default(16),
-  MASTER_WALLET_AKT_RESERVE: z.number({ coerce: true }).int().nonnegative().default(2_000_000_000),
-  MASTER_WALLET_MAX_MINT_UAKT: z.number({ coerce: true }).int().nonnegative().default(5_000_000_000),
+  MANAGED_WALLET_TRIAL_MAX_MEMORY_GI: z.coerce.number().nonnegative().finite().default(16),
+  MASTER_WALLET_AKT_RESERVE: z.coerce.number().int().nonnegative().default(2_000_000_000),
+  MASTER_WALLET_MAX_MINT_UAKT: z.coerce.number().int().nonnegative().default(5_000_000_000),
   TX_SIGNER_BASE_URL: z.string(),
   TX_SIGNER_API_KEY: z.string().min(32),
   /** Must stay above the signer's own `SIGN_AND_BROADCAST_DEADLINE_MS`, or aborting here abandons a tx the signer is still broadcasting. */
-  TX_SIGNER_REQUEST_TIMEOUT_MS: z.number({ coerce: true }).positive().default(180_000)
+  TX_SIGNER_REQUEST_TIMEOUT_MS: z.coerce.number().positive().default(180_000)
 });
 
 export type BillingConfig = z.infer<typeof envSchema>;

@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { PUBLISH_REQUIREMENT_KEYS } from "@src/template-marketplace/lib/publish-requirements/publish-requirements";
 import { MAX_TERMS_VERSION_LENGTH } from "@src/template-marketplace/model-schemas/template-terms-acceptance/template-terms-acceptance.schema";
 import { MarketplaceTemplateSchema, PublishCheckSchema } from "./marketplace-template.schema";
@@ -14,7 +15,7 @@ export const PublishReadinessSchema = z
       })
     ),
     checks: z.array(PublishCheckSchema).openapi({ description: "The publish checks run on the current version just now" }),
-    ranAt: z.string().datetime(),
+    ranAt: isoDateTime(),
     canPublish: z.boolean().openapi({ description: "Whether every requirement is met and every check passed" })
   })
   .openapi("TemplatePublishReadiness");

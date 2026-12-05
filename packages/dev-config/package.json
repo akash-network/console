@@ -11,7 +11,8 @@
   "author": "Akash Network",
   "scripts": {
     "format": "prettier --write ./*.{js,json} **/*.{js,json}",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run"
   },
   "dependencies": {
     "@eslint/eslintrc": "^3.3.6",
@@ -29,5 +30,8 @@
     "prettier-plugin-tailwindcss": "^0.6.1",
     "secretlint-rule-akash-no-mnemonic": "file:./secretlint-rule-akash-no-mnemonic",
     "typescript-eslint": "^8.64.0"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.12"
   }
 }

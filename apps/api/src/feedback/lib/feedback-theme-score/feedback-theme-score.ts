@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 export const FIRST_WEEK_DAYS = 7;
 export const MAX_LOW_RATING = 2;

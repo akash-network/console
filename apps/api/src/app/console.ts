@@ -1,11 +1,11 @@
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { createMongoAbility, type MongoAbility } from "@casl/ability";
+import { z } from "@hono/zod-openapi";
 import { context, trace } from "@opentelemetry/api";
 import { Command } from "commander";
 import { once } from "lodash";
 import { Err } from "ts-results";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { Auth0AccountLinkerService } from "@src/auth/services/auth0-account-linker/auth0-account-linker.service";
 import { MasterWalletMintController } from "@src/billing/controllers/master-wallet-mint/master-wallet-mint.controller";
@@ -61,7 +61,7 @@ program
 program
   .command("cleanup-stale-deployments")
   .description("Close deployments without leases created at least 10min ago")
-  .option("-c, --concurrency <number>", "How many owners' closes run concurrently", value => z.number({ coerce: true }).optional().default(10).parse(value))
+  .option("-c, --concurrency <number>", "How many owners' closes run concurrently", value => z.coerce.number().optional().default(10).parse(value))
   .option("-d, --dry-run", "Log which deployments would be closed without broadcasting", false)
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
@@ -156,8 +156,8 @@ program
   .option("-u, --until <date>", "End of the evidence window", value => z.coerce.date().parse(value))
   .option("-f, --fixture <path...>", "Replay a fixture file or a directory of fixture files")
   .option("-b, --bundled-fixtures", "Include the fixture corpus shipped with the repo", false)
-  .option("--accel-min-vram-mb <number>", "Override the accelerator memory threshold", value => z.number({ coerce: true }).parse(value))
-  .option("--artifact-min-mb <number>", "Override the artifact size threshold", value => z.number({ coerce: true }).parse(value))
+  .option("--accel-min-vram-mb <number>", "Override the accelerator memory threshold", value => z.coerce.number().parse(value))
+  .option("--artifact-min-mb <number>", "Override the artifact size threshold", value => z.coerce.number().parse(value))
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
       return container.resolve(WorkloadAbuseController).replayBehaviouralSignals({
@@ -183,7 +183,7 @@ program
 program
   .command("cleanup-provider-deployments")
   .description("Close trial deployments for a provider")
-  .option("-c, --concurrency <number>", "How many wallets are processed concurrently", value => z.number({ coerce: true }).optional().default(10).parse(value))
+  .option("-c, --concurrency <number>", "How many wallets are processed concurrently", value => z.coerce.number().optional().default(10).parse(value))
   .option("-d, --dry-run", "Dry run the trial provider cleanup", false)
   .option("-p, --provider <string>", "Provider address", value => z.string().parse(value))
   .action(async (options, command) => {
@@ -209,7 +209,7 @@ program
     "KMS key version to move every data key onto, which must be the one this console is configured to wrap under",
     value => z.string().min(1).parse(value)
   )
-  .option("-b, --batch-size <number>", "How many data keys are re-wrapped per transaction", value => z.number({ coerce: true }).int().positive().parse(value))
+  .option("-b, --batch-size <number>", "How many data keys are re-wrapped per transaction", value => z.coerce.number().int().positive().parse(value))
   .option("-d, --dry-run", "Report the census and what would be re-wrapped without writing anything", false)
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
@@ -220,10 +220,8 @@ program
 program
   .command("rekey-user-data-key")
   .description("Give one user a new data encryption key and re-seal their stored secrets under it, which is what contains a leaked data key")
-  .requiredOption("-u, --user-id <uuid>", "The user to re-key", value => z.string().uuid().parse(value))
-  .option("-b, --batch-size <number>", "How many of the user's deployments are read per page", value =>
-    z.number({ coerce: true }).int().positive().parse(value)
-  )
+  .requiredOption("-u, --user-id <uuid>", "The user to re-key", value => z.guid().parse(value))
+  .option("-b, --batch-size <number>", "How many of the user's deployments are read per page", value => z.coerce.number().int().positive().parse(value))
   .option("-d, --dry-run", "Open and count what would be re-sealed, without retiring the key or writing anything", false)
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
@@ -234,7 +232,7 @@ program
 program
   .command("reseal-team-deployment-secrets")
   .description("Move the hidden variables members sealed for their teams onto each team's own data key, once team_data_keys is on for everyone")
-  .option("-b, --batch-size <number>", "How many team deployments are read per page", value => z.number({ coerce: true }).int().positive().parse(value))
+  .option("-b, --batch-size <number>", "How many team deployments are read per page", value => z.coerce.number().int().positive().parse(value))
   .option("-d, --dry-run", "Open and count what would be re-sealed, without writing anything", false)
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {

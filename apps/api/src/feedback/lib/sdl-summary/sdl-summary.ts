@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 const ExposeSchema = z.object({
   port: z.number(),
@@ -14,7 +14,7 @@ const ServiceSchema = z.object({
   env: z.array(z.string()).nullish(),
   expose: z.array(ExposeSchema.passthrough()).nullish(),
   params: z
-    .object({ storage: z.record(z.object({ mount: z.string().optional(), readOnly: z.boolean().optional() }).passthrough()).optional() })
+    .object({ storage: z.record(z.string(), z.object({ mount: z.string().optional(), readOnly: z.boolean().optional() }).passthrough()).optional() })
     .passthrough()
     .nullish()
 });
@@ -36,12 +36,12 @@ const ComputeProfileSchema = z.object({
 });
 
 const SdlSchema = z.object({
-  services: z.record(ServiceSchema.passthrough()),
+  services: z.record(z.string(), ServiceSchema.passthrough()),
   profiles: z
-    .object({ compute: z.record(ComputeProfileSchema.passthrough()).optional() })
+    .object({ compute: z.record(z.string(), ComputeProfileSchema.passthrough()).optional() })
     .passthrough()
     .optional(),
-  deployment: z.record(z.record(z.object({ profile: z.string(), count: z.number() }).passthrough())).optional()
+  deployment: z.record(z.string(), z.record(z.string(), z.object({ profile: z.string(), count: z.number() }).passthrough())).optional()
 });
 
 export interface SdlServiceResources {
@@ -72,7 +72,7 @@ function envKeyOf(entry: string): string {
 }
 
 function gpuModelsOf(attributes: unknown): string[] {
-  const vendors = z.object({ vendor: z.record(z.array(z.object({ model: z.string() }).passthrough()).nullish()) }).safeParse(attributes);
+  const vendors = z.object({ vendor: z.record(z.string(), z.array(z.object({ model: z.string() }).passthrough()).nullish()) }).safeParse(attributes);
   if (!vendors.success) return [];
 
   return Object.entries(vendors.data.vendor).flatMap(([vendor, models]) => (models ?? []).map(({ model }) => `${vendor}/${model}`));

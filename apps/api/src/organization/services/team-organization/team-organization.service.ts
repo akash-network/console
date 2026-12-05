@@ -1,6 +1,6 @@
+import { z } from "@hono/zod-openapi";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import { WalletInitializerService } from "@src/billing/services/wallet-initializer/wallet-initializer.service";
@@ -24,7 +24,7 @@ export const PERSONAL_ORGANIZATION_ERROR_CODE = "personal_organization";
 export const FALLBACK_ORGANIZATION_SLUG_PREFIX = "organization";
 export const TEAM_SLUG_PREFIX = "team";
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 
 @singleton()
 export class TeamOrganizationService {

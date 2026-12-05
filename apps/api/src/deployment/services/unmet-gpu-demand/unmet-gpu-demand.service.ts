@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { JobQueueService } from "@src/core/services/job-queue/job-queue.service";

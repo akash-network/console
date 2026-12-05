@@ -8,22 +8,22 @@ export const DeploymentProjectParamsSchema = z.object({
 
 export const UpdateDeploymentProjectRequestSchema = z.object({
   data: z.object({
-    projectId: z.string().uuid()
+    projectId: z.guid()
   })
 });
 
 export const UpdateDeploymentProjectResponseSchema = z.object({
   data: z.object({
     dseq: DseqSchema,
-    projectId: z.string().uuid()
+    projectId: z.guid()
   })
 });
 
 export const GetDeploymentLocationResponseSchema = z.object({
   data: z.object({
-    organizationId: z.string().uuid(),
+    organizationId: z.guid(),
     organizationSlug: z.string(),
-    projectId: z.string().uuid().nullable()
+    projectId: z.guid().nullable()
   })
 });
 

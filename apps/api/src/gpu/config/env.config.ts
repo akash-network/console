@@ -1,4 +1,4 @@
-import z from "zod";
+import { z } from "@hono/zod-openapi";
 
 export const envSchema = z.object({
   PROVIDER_UPTIME_GRACE_PERIOD_MINUTES: z.number().default(3 * 60),

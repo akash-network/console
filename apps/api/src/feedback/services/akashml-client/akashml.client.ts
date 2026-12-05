@@ -1,10 +1,10 @@
 import type { HttpClient } from "@akashnetwork/http-sdk";
+import { z } from "@hono/zod-openapi";
 import { isAxiosError } from "axios";
 import { handleWhen, IterableBackoff, retry, type RetryPolicy } from "cockatiel";
 import { randomUUID } from "node:crypto";
 import { addAbortSignal, Readable } from "node:stream";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { AKASHML_HTTP_CLIENT } from "@src/feedback/providers/akashml-http-client.provider";
@@ -56,7 +56,7 @@ export interface ChatCompletion {
 export interface JsonOutputSchema<T> {
   name: string;
   jsonSchema: Record<string, unknown>;
-  parser: z.ZodType<T, z.ZodTypeDef, unknown>;
+  parser: z.ZodType<T, unknown>;
 }
 
 export type JsonCompletionRequest<T> = Omit<ChatCompletionRequest, "response_format" | "tools" | "tool_choice"> & { schema: JsonOutputSchema<T> };
@@ -282,7 +282,7 @@ async function readChatCompletionStream(body: Readable, onContentDelta: StreamCh
 }
 
 /** Tolerates text around the object, since some models wrap structured output in prose or reasoning. */
-export function parseJsonOutput<T>(content: string | null, parser: z.ZodType<T, z.ZodTypeDef, unknown>): T {
+export function parseJsonOutput<T>(content: string | null, parser: z.ZodType<T, unknown>): T {
   const start = content?.indexOf("{") ?? -1;
   const end = content?.lastIndexOf("}") ?? -1;
   if (!content || start === -1 || end < start) throw new AkashMlOutputError("AkashML answered without a JSON object");

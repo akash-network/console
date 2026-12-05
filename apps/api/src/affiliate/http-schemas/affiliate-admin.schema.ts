@@ -1,5 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
+
 const MAX_ACTOR_LENGTH = 255;
 const MAX_CODE_LENGTH = 32;
 
@@ -8,7 +10,7 @@ const ActorSchema = z.string().trim().min(1).max(MAX_ACTOR_LENGTH);
 export const ApproveAffiliateRequestSchema = z.object({
   data: z
     .object({
-      userId: z.string().uuid().optional(),
+      userId: z.guid().optional(),
       email: z.string().trim().email().optional(),
       code: z.string().trim().min(1).max(MAX_CODE_LENGTH).optional(),
       actor: ActorSchema
@@ -21,10 +23,10 @@ export const ApproveAffiliateRequestSchema = z.object({
 
 export const ApproveAffiliateResponseSchema = z.object({
   data: z.object({
-    id: z.string().uuid(),
-    userId: z.string().uuid(),
+    id: z.guid(),
+    userId: z.guid(),
     code: z.string(),
-    approvedAt: z.string().datetime()
+    approvedAt: isoDateTime()
   })
 });
 
@@ -40,9 +42,9 @@ export const RevokeAffiliateRequestSchema = z.object({
 
 export const RevokeAffiliateResponseSchema = z.object({
   data: z.object({
-    id: z.string().uuid(),
+    id: z.guid(),
     code: z.string(),
-    revokedAt: z.string().datetime()
+    revokedAt: isoDateTime()
   })
 });
 

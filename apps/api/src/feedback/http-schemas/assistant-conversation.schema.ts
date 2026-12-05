@@ -23,9 +23,9 @@ const ConversationContextSchema = z.object({
     .openapi({ description: "True while the configure page's form is open and the browser can read it and apply an edit to it" })
 });
 
-export const ConversationIdParamsSchema = z.object({ id: z.string().uuid() });
+export const ConversationIdParamsSchema = z.object({ id: z.guid() });
 
-export const AssistantTurnParamsSchema = z.object({ id: z.string().uuid(), turnId: z.string().uuid() });
+export const AssistantTurnParamsSchema = z.object({ id: z.guid(), turnId: z.guid() });
 
 const ClientHistorySchema = z
   .array(
@@ -48,7 +48,7 @@ export const StartAssistantConversationRequestSchema = z.object({
 
 export const StartAssistantConversationResponseSchema = z.object({
   data: z.object({
-    id: z.string().uuid(),
+    id: z.guid(),
     stored: z.boolean().openapi({
       description:
         "True when the user allowed review, so the API keeps the history. When false the API keeps nothing, and the client sends `history` with each message."
@@ -87,12 +87,12 @@ export const EndAssistantConversationRequestSchema = z.object({
 });
 
 export const EndAssistantConversationResponseSchema = z.object({
-  data: z.object({ id: z.string().uuid(), status: z.enum(["resolved", "unresolved"]) })
+  data: z.object({ id: z.guid(), status: z.enum(["resolved", "unresolved"]) })
 });
 
 export const RecordAssistantActionResultRequestSchema = z.object({
   data: z.object({
-    proposalId: z.string().uuid(),
+    proposalId: z.guid(),
     actionType: z.enum(ASSISTANT_ACTION_TYPES as [string, ...string[]]),
     decision: z.enum(["confirmed", "cancelled"]),
     outcome: z.enum(["succeeded", "failed"]).optional().openapi({ description: "How the confirmed request ended" }),
@@ -111,12 +111,12 @@ export const RateAssistantTurnRequestSchema = z.object({
 });
 
 export const RateAssistantTurnResponseSchema = z.object({
-  data: z.object({ turnId: z.string().uuid(), rating: z.enum(assistantTurnRatingEnum.enumValues).nullable() })
+  data: z.object({ turnId: z.guid(), rating: z.enum(assistantTurnRatingEnum.enumValues).nullable() })
 });
 
 export const CreateAssistantProblemReportRequestSchema = z.object({
   data: z.object({
-    turnId: z.string().uuid().optional().openapi({ description: "The `turnId` of the answer the user reported, from its `done` event" }),
+    turnId: z.guid().optional().openapi({ description: "The `turnId` of the answer the user reported, from its `done` event" }),
     note: z.string().trim().max(MAX_PROBLEM_REPORT_NOTE_LENGTH).optional(),
     copyVersion: z
       .string()
@@ -132,7 +132,7 @@ export const CreateAssistantProblemReportRequestSchema = z.object({
 });
 
 export const CreateAssistantProblemReportResponseSchema = z.object({
-  data: z.object({ id: z.string().uuid() })
+  data: z.object({ id: z.guid() })
 });
 
 export const ASSISTANT_LIVE_HELP_REASONS = ["provider_side_issue", "not_supported_here", "no_confident_answer", "user_asked_for_a_person"] as const;
@@ -163,7 +163,7 @@ export const AssistantStreamEventSchema = z
     }),
     z.object({
       type: z.literal("action_proposal"),
-      proposalId: z.string().uuid(),
+      proposalId: z.guid(),
       action: AssistantActionSchema,
       diagnosis: AssistantDiagnosisSchema.optional()
     }),
@@ -190,7 +190,7 @@ export const AssistantStreamEventSchema = z
         .openapi({
           description: `Signs the answer's text so far, up to its first ${MAX_ASSISTANT_HISTORY_MESSAGE_LENGTH} characters, which is all the client sends back with this answer in \`history\``
         }),
-      turnId: z.string().uuid().optional().openapi({ description: "Identifies this turn, to rate it or report a problem with it" })
+      turnId: z.guid().optional().openapi({ description: "Identifies this turn, to rate it or report a problem with it" })
     }),
     z.object({ type: z.literal("error"), code: z.enum(ASSISTANT_STREAM_ERROR_CODES), message: z.string() })
   ])

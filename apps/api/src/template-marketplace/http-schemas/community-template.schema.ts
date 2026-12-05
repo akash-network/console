@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { readableName, readableText } from "@src/core/lib/readable-text/readable-text";
 import { organizationTypeEnum } from "@src/organization/model-schemas/organization/organization.schema";
 import { TemplateHardwareSchema } from "@src/template/http-schemas/template.schema";
@@ -28,7 +29,7 @@ export const CommunityTemplateUsageSchema = z
 
 export const CommunityTemplateCardSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.guid(),
     title: z.string(),
     summary: z.string().nullable(),
     icon: z.string().nullable(),
@@ -42,8 +43,8 @@ export const CommunityTemplateCardSchema = z
     }),
     resources: TemplateHardwareSchema.nullable().openapi({ description: "What the current version asks for, null when its SDL cannot be read" }),
     versionCount: z.number().int().nonnegative().openapi({ description: "The versions that went live, the current one included" }),
-    publishedAt: z.string().datetime().openapi({ description: "When the template first went public" }),
-    updatedAt: z.string().datetime(),
+    publishedAt: isoDateTime().openapi({ description: "When the template first went public" }),
+    updatedAt: isoDateTime(),
     usage: CommunityTemplateUsageSchema,
     scores: TemplateScoresSchema
   })
@@ -54,7 +55,7 @@ export const ListCommunityTemplatesResponseSchema = z
     data: z.object({
       templates: z.array(CommunityTemplateCardSchema),
       officialUsage: z
-        .record(CommunityTemplateUsageSchema.extend({ scores: TemplateScoresSchema }).openapi("OfficialTemplateUsage"))
+        .record(z.string(), CommunityTemplateUsageSchema.extend({ scores: TemplateScoresSchema }).openapi("OfficialTemplateUsage"))
         .openapi({ description: "The same numbers for the awesome-akash templates, by template id; a template nobody deployed is missing" }),
       trendingRowMinTemplates: z.number().int().positive().openapi({ description: "The fewest trending templates worth a row of their own" })
     })
@@ -82,7 +83,7 @@ const PublisherProfileFields = {
   bio: z.string().nullable().openapi({ description: "Plain text written by the publisher, shown as stored" }),
   links: z.array(PublisherLinkSchema),
   verified: z.boolean().openapi({ description: "Whether Akash staff verified who the publisher is" }),
-  memberSince: z.string().datetime().openapi({ description: "When the person or the team joined Console" })
+  memberSince: isoDateTime().openapi({ description: "When the person or the team joined Console" })
 };
 
 export const TemplatePublisherPageSchema = z

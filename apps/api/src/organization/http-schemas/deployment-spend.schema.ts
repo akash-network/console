@@ -5,7 +5,7 @@ import { ListProjectSpendQuerySchema } from "@src/organization/http-schemas/proj
 export const ListDeploymentSpendQuerySchema = ListProjectSpendQuerySchema;
 
 const SpendProjectSchema = z.object({
-  projectId: z.string().uuid(),
+  projectId: z.guid(),
   name: z.string(),
   isDefault: z.boolean(),
   isDeleted: z.boolean()
@@ -13,14 +13,14 @@ const SpendProjectSchema = z.object({
 
 const DailyProjectSpendSchema = z.object({
   date: z.string().openapi({ description: "The UTC day (YYYY-MM-DD)", example: "2026-10-01" }),
-  projectId: z.string().uuid().nullable().openapi({ description: "Null for the deployments filed in no project" }),
+  projectId: z.guid().nullable().openapi({ description: "Null for the deployments filed in no project" }),
   consumedUsd: z.number().openapi({ description: "What the project's leases cost that day, including costs not settled yet" })
 });
 
 const DeploymentSpendSchema = z.object({
   dseq: z.string(),
   name: z.string().nullable(),
-  projectId: z.string().uuid().nullable().openapi({ description: "Null for a deployment filed in no project" }),
+  projectId: z.guid().nullable().openapi({ description: "Null for a deployment filed in no project" }),
   consumedUsd: z.number().openapi({ description: "What the deployment's leases cost over the range, including costs not settled yet" }),
   hours: z.number().openapi({ description: "How long the deployment held a lease over the range" }),
   gpuHours: z.number().openapi({ description: "Each of the deployment's leases' hours over the range times its GPU count, summed", example: 6 }),

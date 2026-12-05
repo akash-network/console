@@ -10,7 +10,7 @@ const attributeSchemaType = z.object({
       z.object({
         key: z.string(),
         description: z.string(),
-        value: z.any().nullable()
+        value: z.any().nullable().optional()
       })
     )
     .nullable()
