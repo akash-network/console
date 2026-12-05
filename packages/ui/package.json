@@ -19,8 +19,8 @@
     "./utils": "./utils/index.ts"
   },
   "scripts": {
-    "test": "../../script/bun-canary test --environment=jsdom --preload ./vitest-setup.ts --parallel",
-    "test:watch": "../../script/bun-canary test --environment=jsdom --preload ./vitest-setup.ts --watch",
+    "test": "../../script/bun-canary test --environment=jsdom --preload ./test-setup.ts --parallel",
+    "test:watch": "../../script/bun-canary test --environment=jsdom --preload ./test-setup.ts --watch",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {
@@ -80,7 +80,6 @@
     "tailwind-scrollbar": "^3.1.0",
     "tailwindcss": "^3.4.3",
     "tailwindcss-animate": "^1.0.7",
-    "typescript": "~5.8.2",
-    "vitest": "^4.1.12"
+    "typescript": "~5.8.2"
   }
 }

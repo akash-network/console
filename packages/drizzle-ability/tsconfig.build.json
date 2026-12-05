@@ -6,6 +6,6 @@
     "lib": ["ES2022"]
   },
   "include": ["**/*.ts"],
-  "exclude": ["vitest.config.ts"],
+  "exclude": [],
   "extends": "@akashnetwork/dev-config/tsconfig.base-node.json"
 }

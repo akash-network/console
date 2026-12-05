@@ -77,7 +77,6 @@
     "eslint-plugin-simple-import-sort": "^13.0.0",
     "tsup": "^8.5.1",
     "typescript": "~5.8.2",
-    "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }
 }
