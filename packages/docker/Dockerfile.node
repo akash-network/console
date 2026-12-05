@@ -23,6 +23,7 @@ FROM tooling AS prepare
 COPY package.json bun.lock bunfig.toml /app/
 COPY $WORKSPACE/package.json /app/$WORKSPACE/
 COPY --parents packages/*/package.json /app
+COPY --parents packages/dev-config/eslint-plugin-akash/package.json packages/dev-config/secretlint-rule-akash-no-mnemonic/package.json /app
 # reset app version to 1.0.0 to avoid cache busting after every release
 RUN node -e "const fs=require('fs'); const f='./$WORKSPACE/package.json'; const p=JSON.parse(fs.readFileSync(f)); p.version='1.0.0'; fs.writeFileSync(f, JSON.stringify(p, null, 2));"
 

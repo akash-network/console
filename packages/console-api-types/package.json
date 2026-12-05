@@ -12,12 +12,12 @@
   },
   "main": "src/index.ts",
   "scripts": {
-    "format": "prettier --write ./*.{ts,json} **/*.{ts,json}",
+    "format": "../../script/bun-canary fmt --no-script .",
     "generate": "bun run generate:console && bun run generate:notifications && bun run generate:notifications-internal",
     "generate:console": "openapi-typescript ../../apps/api/swagger/openapi.json -o src/schema.d.ts && node --experimental-strip-types scripts/gen-operations.ts ../../apps/api/swagger/openapi.json src/operations.gen.ts",
     "generate:notifications": "openapi-typescript ../../apps/notifications/swagger/swagger.json -o src/notifications/schema.d.ts && node --experimental-strip-types scripts/gen-operations.ts ../../apps/notifications/swagger/swagger.json src/notifications/operations.gen.ts",
     "generate:notifications-internal": "openapi-typescript ../../apps/notifications/swagger/swagger.internal.json -o src/notifications/internal/schema.d.ts && node --experimental-strip-types scripts/gen-operations.ts ../../apps/notifications/swagger/swagger.internal.json src/notifications/internal/operations.gen.ts",
-    "lint": "eslint .",
+    "lint": "../../script/bun-canary lint --no-script .",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "devDependencies": {

@@ -15,8 +15,8 @@
   "main": "src/index.js",
   "types": "index.d.ts",
   "scripts": {
-    "format": "prettier --write ./*.{ts,json} **/*.{ts,json}",
-    "lint": "eslint ."
+    "format": "../../script/bun-canary fmt --no-script .",
+    "lint": "../../script/bun-canary lint --no-script ."
   },
   "dependencies": {
     "@dotenvx/dotenvx": "^1.12.1",

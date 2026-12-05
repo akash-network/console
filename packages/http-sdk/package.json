@@ -11,8 +11,8 @@
   },
   "main": "src/index.ts",
   "scripts": {
-    "format": "prettier --write ./*.{ts,json} **/*.{ts,json}",
-    "lint": "eslint .",
+    "format": "../../script/bun-canary fmt --no-script .",
+    "lint": "../../script/bun-canary lint --no-script .",
     "test": "vitest run",
     "test:watch": "vitest",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
