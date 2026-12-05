@@ -39,6 +39,16 @@ export class DayRepository {
     return days.map(toCompletedDay);
   }
 
+  async findCompletedDaysBetween(from: Date, to?: Date): Promise<CompletedDay[]> {
+    const days = await Day.findAll({
+      ...COMPLETED_DAY_QUERY,
+      where: { date: to ? { [Op.between]: [from, to] } : { [Op.gte]: from } },
+      order: [["date", "ASC"]]
+    });
+
+    return days.map(toCompletedDay);
+  }
+
   async findLatestCompletedDay(): Promise<CompletedDay | undefined> {
     const day = await Day.findOne({ ...COMPLETED_DAY_QUERY, order: [["date", "DESC"]] });
 

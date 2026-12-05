@@ -69,18 +69,49 @@ describe(DayRepository.name, () => {
     });
   });
 
+  describe("findCompletedDaysBetween", () => {
+    it("returns the completed days from the first to the last date, both included, oldest first", async () => {
+      const { repository } = setup();
+      await seedDay({ date: "2041-01-01" });
+      const last = await seedDay({ date: "2041-01-04", aktPrice: 0.7 });
+      const first = await seedDay({ date: "2041-01-02", aktPrice: 0.5 });
+      await seedDay({ date: "2041-01-03", isCompleted: false });
+      await seedDay({ date: "2041-01-05" });
+
+      const days = await repository.findCompletedDaysBetween(new Date("2041-01-02T00:00:00.000Z"), new Date("2041-01-04T00:00:00.000Z"));
+
+      expect(days).toEqual([
+        { date: new Date("2041-01-02T00:00:00.000Z"), firstBlockHeight: first.firstBlockHeight, lastBlockHeight: first.lastBlockHeight, aktPrice: 0.5 },
+        { date: new Date("2041-01-04T00:00:00.000Z"), firstBlockHeight: last.firstBlockHeight, lastBlockHeight: last.lastBlockHeight, aktPrice: 0.7 }
+      ]);
+    });
+
+    it("returns every completed day from the first date on when no last date is given", async () => {
+      const { repository } = setup();
+      await seedDay({ date: "2095-01-01" });
+      await seedDay({ date: "2095-01-02" });
+      await seedDay({ date: "2095-01-03" });
+      await seedDay({ date: "2095-01-04", isLastBlockProcessed: false });
+
+      const days = await repository.findCompletedDaysBetween(new Date("2095-01-02T00:00:00.000Z"));
+
+      expect(days.slice(0, 2).map(day => day.date.toISOString().slice(0, 10))).toEqual(["2095-01-02", "2095-01-03"]);
+      expect(days.map(day => day.date.toISOString().slice(0, 10))).not.toContain("2095-01-04");
+    });
+  });
+
   describe("findLatestCompletedDay", () => {
     it("returns the most recent completed day, not the one in progress", async () => {
       const { repository } = setup();
-      await seedDay({ date: "2090-01-01" });
-      const latest = await seedDay({ date: "2090-01-02", aktPrice: 1.5 });
-      await seedDay({ date: "2090-01-03", isCompleted: false });
-      await seedDay({ date: "2090-01-04", isLastBlockProcessed: false });
+      await seedDay({ date: "2099-01-01" });
+      const latest = await seedDay({ date: "2099-01-02", aktPrice: 1.5 });
+      await seedDay({ date: "2099-01-03", isCompleted: false });
+      await seedDay({ date: "2099-01-04", isLastBlockProcessed: false });
 
       const day = await repository.findLatestCompletedDay();
 
       expect(day).toEqual({
-        date: new Date("2090-01-02T00:00:00.000Z"),
+        date: new Date("2099-01-02T00:00:00.000Z"),
         firstBlockHeight: latest.firstBlockHeight,
         lastBlockHeight: latest.lastBlockHeight,
         aktPrice: 1.5

@@ -1,15 +1,18 @@
+import { hoursToMilliseconds } from "date-fns";
 import { chunk } from "lodash";
 import { inject, singleton } from "tsyringe";
 
 import { type UserWalletOutput, UserWalletRepository } from "@src/billing/repositories";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
+import { StatsRepository } from "@src/dashboard/repositories/stats";
 import { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
-import { LeaseRepository } from "@src/deployment/repositories/lease/lease.repository";
+import { TrialCreditSpendOfDayService } from "@src/dashboard/services/trial-credit-spend-of-day/trial-credit-spend-of-day.service";
 import { type CompletedDay, DayRepository } from "@src/gpu/repositories/day.repository";
 
 const MAX_DAYS_PER_RUN = 90;
 const WALLET_LOOKUP_CHUNK_SIZE = 1000;
+const DAY_IN_MILLISECONDS = hoursToMilliseconds(24);
 
 @singleton()
 export class TrialCreditSpendRollupService {
@@ -17,8 +20,9 @@ export class TrialCreditSpendRollupService {
 
   constructor(
     private readonly dayRepository: DayRepository,
-    private readonly leaseRepository: LeaseRepository,
+    private readonly trialCreditSpendOfDayService: TrialCreditSpendOfDayService,
     private readonly userWalletRepository: UserWalletRepository,
+    private readonly statsRepository: StatsRepository,
     private readonly trialCreditSpendDayRepository: TrialCreditSpendDayRepository,
     private readonly coreConfig: CoreConfigService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
@@ -33,7 +37,7 @@ export class TrialCreditSpendRollupService {
 
     for (const day of days) {
       const date = toDateOnly(day.date);
-      const uusdSpent = await this.#sumTrialCreditSpend(day);
+      const uusdSpent = await this.trialCreditSpendOfDayService.sum(day, owners => this.#findLastTrialHeights(owners, day));
 
       if (!dryRun) await this.trialCreditSpendDayRepository.upsert({ network, date, uusdSpent });
       this.#logger.info({ event: "TRIAL_CREDIT_SPEND_ROLLED_UP", network, date, uusdSpent, dryRun });
@@ -51,30 +55,32 @@ export class TrialCreditSpendRollupService {
     return latestDay ? [latestDay] : [];
   }
 
-  async #sumTrialCreditSpend(day: CompletedDay): Promise<number> {
-    const spends = await this.leaseRepository.sumSpendByOwnerBetweenHeights({
-      firstHeight: day.firstBlockHeight,
-      lastHeight: day.lastBlockHeight,
-      aktPrice: day.aktPrice ?? 0
-    });
-    const uusdSpentByOwner = new Map(spends.map(spend => [spend.owner, spend.uusdSpent]));
-    let uusdSpentOnTrial = 0;
+  async #findLastTrialHeights(owners: string[], day: CompletedDay): Promise<Map<string, number>> {
+    const lastTrialHeights = new Map<string, number>();
 
-    for (const owners of chunk([...uusdSpentByOwner.keys()], WALLET_LOOKUP_CHUNK_SIZE)) {
-      const wallets = await this.userWalletRepository.findByAddresses(owners);
+    for (const addresses of chunk(owners, WALLET_LOOKUP_CHUNK_SIZE)) {
+      const wallets = await this.userWalletRepository.findByAddresses(addresses);
 
       for (const wallet of wallets) {
-        if (wallet.address && wasOnTrialOn(wallet, day.date)) uusdSpentOnTrial += uusdSpentByOwner.get(wallet.address) ?? 0;
+        const lastTrialHeight = await this.#findLastTrialHeight(wallet, day);
+
+        if (wallet.address && lastTrialHeight !== undefined) lastTrialHeights.set(wallet.address, lastTrialHeight);
       }
     }
 
-    return uusdSpentOnTrial;
+    return lastTrialHeights;
   }
-}
 
-/** A trial that ended during the day still counts for that whole day, since spend is only known per day. */
-function wasOnTrialOn(wallet: Pick<UserWalletOutput, "isTrialing" | "trialEndedAt">, dayStart: Date): boolean {
-  return !!wallet.isTrialing || (!!wallet.trialEndedAt && wallet.trialEndedAt >= dayStart);
+  /** The end of a trial is recorded just after the chain grant that ends it, so the trial covers the blocks before the first one at or after that time. */
+  async #findLastTrialHeight(wallet: Pick<UserWalletOutput, "isTrialing" | "trialEndedAt">, day: CompletedDay): Promise<number | undefined> {
+    if (wallet.isTrialing) return day.lastBlockHeight;
+    if (!wallet.trialEndedAt || wallet.trialEndedAt < day.date) return undefined;
+    if (wallet.trialEndedAt.getTime() >= day.date.getTime() + DAY_IN_MILLISECONDS) return day.lastBlockHeight;
+
+    const firstBlockAfterTrial = await this.statsRepository.findFirstBlockSince(wallet.trialEndedAt);
+
+    return firstBlockAfterTrial ? firstBlockAfterTrial.height - 1 : day.lastBlockHeight;
+  }
 }
 
 function toDateOnly(date: Date): string {

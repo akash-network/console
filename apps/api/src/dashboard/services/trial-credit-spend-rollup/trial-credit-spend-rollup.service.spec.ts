@@ -1,10 +1,13 @@
+import type { AkashBlock as Block } from "@akashnetwork/database/dbSchemas/akash";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { UserWalletRepository } from "@src/billing/repositories";
 import type { CreateLogger } from "@src/core";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
+import type { StatsRepository } from "@src/dashboard/repositories/stats";
 import type { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
+import { TrialCreditSpendOfDayService } from "@src/dashboard/services/trial-credit-spend-of-day/trial-credit-spend-of-day.service";
 import type { LeaseRepository, OwnerSpend } from "@src/deployment/repositories/lease/lease.repository";
 import type { CompletedDay, DayRepository } from "@src/gpu/repositories/day.repository";
 import { TrialCreditSpendRollupService } from "./trial-credit-spend-rollup.service";
@@ -80,16 +83,16 @@ describe(TrialCreditSpendRollupService.name, () => {
       expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-12-02", uusdSpent: 40 });
     });
 
-    it("counts a wallet whose trial ended during the day or later", async () => {
-      const endedThatDay = createUserWallet({ isTrialing: false, trialEndedAt: new Date("2026-12-02T00:00:00.000Z") });
+    it("counts the whole day of a wallet whose trial ended on a later day", async () => {
+      const endedNextMidnight = createUserWallet({ isTrialing: false, trialEndedAt: new Date("2026-12-03T00:00:00.000Z") });
       const endedLater = createUserWallet({ isTrialing: false, trialEndedAt: new Date("2026-12-09T10:00:00.000Z") });
-      const { service, trialCreditSpendDayRepository } = setup({
+      const { service, trialCreditSpendDayRepository, statsRepository } = setup({
         latestStoredDate: "2026-12-01",
         days: [DEC_2],
-        wallets: [endedThatDay, endedLater],
+        wallets: [endedNextMidnight, endedLater],
         spendByDay: {
           "2026-12-02": [
-            { owner: endedThatDay.address as string, uusdSpent: 10 },
+            { owner: endedNextMidnight.address as string, uusdSpent: 10 },
             { owner: endedLater.address as string, uusdSpent: 5 }
           ]
         }
@@ -98,6 +101,74 @@ describe(TrialCreditSpendRollupService.name, () => {
       await service.rollUp();
 
       expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-12-02", uusdSpent: 15 });
+      expect(statsRepository.findFirstBlockSince).not.toHaveBeenCalled();
+    });
+
+    it("counts a wallet whose trial ended during the day up to the block before the first one after its end", async () => {
+      const trialEndedAt = new Date("2026-12-02T15:00:00.000Z");
+      const endedThatDay = createUserWallet({ isTrialing: false, trialEndedAt });
+      const owner = endedThatDay.address as string;
+      const { service, trialCreditSpendDayRepository, statsRepository, leaseRepository } = setup({
+        latestStoredDate: "2026-12-01",
+        days: [DEC_2],
+        wallets: [endedThatDay],
+        firstHeightSince: 2600,
+        spendByDay: { "2026-12-02": [{ owner, uusdSpent: 900 }] },
+        spendsUpTo: [{ owner, lastHeight: 2599, uusdSpent: 6 }]
+      });
+
+      await service.rollUp();
+
+      expect(statsRepository.findFirstBlockSince).toHaveBeenCalledWith(trialEndedAt);
+      expect(leaseRepository.sumSpendByOwnerBetweenHeights).toHaveBeenLastCalledWith({ firstHeight: 2000, lastHeight: 2599, aktPrice: 0.5, owner });
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-12-02", uusdSpent: 6 });
+    });
+
+    it("counts nothing for a wallet whose trial ended at midnight, before the first block of the day", async () => {
+      const endedAtMidnight = createUserWallet({ isTrialing: false, trialEndedAt: new Date("2026-12-02T00:00:00.000Z") });
+      const owner = endedAtMidnight.address as string;
+      const { service, trialCreditSpendDayRepository } = setup({
+        latestStoredDate: "2026-12-01",
+        days: [DEC_2],
+        wallets: [endedAtMidnight],
+        firstHeightSince: 2000,
+        spendByDay: { "2026-12-02": [{ owner, uusdSpent: 900 }] }
+      });
+
+      await service.rollUp();
+
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-12-02", uusdSpent: 0 });
+    });
+
+    it("counts the whole day of a wallet whose trial ended after the last block of the day", async () => {
+      const endedAfterLastBlock = createUserWallet({ isTrialing: false, trialEndedAt: new Date("2026-12-02T23:59:59.999Z") });
+      const owner = endedAfterLastBlock.address as string;
+      const { service, trialCreditSpendDayRepository } = setup({
+        latestStoredDate: "2026-12-01",
+        days: [DEC_2],
+        wallets: [endedAfterLastBlock],
+        firstHeightSince: 3000,
+        spendByDay: { "2026-12-02": [{ owner, uusdSpent: 900 }] }
+      });
+
+      await service.rollUp();
+
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-12-02", uusdSpent: 900 });
+    });
+
+    it("counts the whole day of a wallet whose trial ended after the last indexed block", async () => {
+      const endedAfterIndex = createUserWallet({ isTrialing: false, trialEndedAt: new Date("2026-12-02T23:59:59.999Z") });
+      const owner = endedAfterIndex.address as string;
+      const { service, trialCreditSpendDayRepository } = setup({
+        latestStoredDate: "2026-12-01",
+        days: [DEC_2],
+        wallets: [endedAfterIndex],
+        spendByDay: { "2026-12-02": [{ owner, uusdSpent: 900 }] }
+      });
+
+      await service.rollUp();
+
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-12-02", uusdSpent: 900 });
     });
 
     it("leaves out a wallet whose trial ended before the day began", async () => {
@@ -186,10 +257,13 @@ describe(TrialCreditSpendRollupService.name, () => {
     days?: CompletedDay[];
     wallets?: ReturnType<typeof createUserWallet>[];
     spendByDay?: Record<string, OwnerSpend[]>;
+    spendsUpTo?: (OwnerSpend & { lastHeight: number })[];
+    firstHeightSince?: number;
   }) {
     const dayRepository = mock<DayRepository>();
     const leaseRepository = mock<LeaseRepository>();
     const userWalletRepository = mock<UserWalletRepository>();
+    const statsRepository = mock<StatsRepository>();
     const trialCreditSpendDayRepository = mock<TrialCreditSpendDayRepository>();
     const coreConfig = mock<CoreConfigService>();
     const logger = mock<ReturnType<CreateLogger>>();
@@ -200,7 +274,13 @@ describe(TrialCreditSpendRollupService.name, () => {
     trialCreditSpendDayRepository.findLatestDate.mockResolvedValue(input.latestStoredDate);
     dayRepository.findCompletedDaysAfter.mockResolvedValue(days);
     dayRepository.findLatestCompletedDay.mockResolvedValue(input.latestCompletedDay);
-    leaseRepository.sumSpendByOwnerBetweenHeights.mockImplementation(async ({ firstHeight }) => {
+    statsRepository.findFirstBlockSince.mockResolvedValue(input.firstHeightSince === undefined ? null : mock<Block>({ height: input.firstHeightSince }));
+    leaseRepository.sumSpendByOwnerBetweenHeights.mockImplementation(async ({ firstHeight, lastHeight, owner }) => {
+      if (owner)
+        return (input.spendsUpTo ?? [])
+          .filter(spend => spend.owner === owner && spend.lastHeight === lastHeight)
+          .map(({ uusdSpent }) => ({ owner, uusdSpent }));
+
       const day = [...days, input.latestCompletedDay].find(candidate => candidate?.firstBlockHeight === firstHeight);
       return (day && input.spendByDay?.[day.date.toISOString().slice(0, 10)]) || [];
     });
@@ -210,14 +290,15 @@ describe(TrialCreditSpendRollupService.name, () => {
 
     const service = new TrialCreditSpendRollupService(
       dayRepository,
-      leaseRepository,
+      new TrialCreditSpendOfDayService(leaseRepository),
       userWalletRepository,
+      statsRepository,
       trialCreditSpendDayRepository,
       coreConfig,
       createLogger
     );
 
-    return { service, dayRepository, leaseRepository, userWalletRepository, trialCreditSpendDayRepository, logger };
+    return { service, dayRepository, leaseRepository, userWalletRepository, statsRepository, trialCreditSpendDayRepository, logger };
   }
 });
 

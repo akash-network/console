@@ -12,15 +12,17 @@ import { createAkashAddress, createAkashBlock, createDeployment, createDeploymen
 import { seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
 
 const BLOCKS_IN_SEEDED_DAY = 101;
+const BLOCKS_BEFORE_TRIAL_END = 40;
 
 describe(TrialCreditSpendRollupService.name, () => {
   beforeAll(async () => {
     await container.resolve(CHAIN_DB).authenticate();
   });
 
-  it("stores what wallets on a trial paid on a completed day and leaves out everyone else's spend", async () => {
+  it("stores what wallets paid on a completed day while on their trial and leaves out everything else", async () => {
     const { service, repository, network } = setup();
     const day = await seedCompletedDay("2090-01-02");
+    await createAkashBlock({ height: day.firstBlockHeight + BLOCKS_BEFORE_TRIAL_END, datetime: new Date("2090-01-02T15:00:00.000Z") });
     const [trialing, endedThatDay, endedBefore, paying] = await Promise.all([
       seedUserWithWallet({ isTrialing: true }),
       seedUserWithWallet({ isTrialing: false, trialEndedAt: new Date("2090-01-02T15:00:00.000Z") }),
@@ -35,7 +37,7 @@ describe(TrialCreditSpendRollupService.name, () => {
 
     await service.rollUp();
 
-    expect(await repository.findAllOf(network)).toContainEqual({ date: "2090-01-02", uusdSpent: BLOCKS_IN_SEEDED_DAY * (3 + 5) });
+    expect(await repository.findAllOf(network)).toContainEqual({ date: "2090-01-02", uusdSpent: BLOCKS_IN_SEEDED_DAY * 3 + BLOCKS_BEFORE_TRIAL_END * 5 });
   });
 
   function setup() {

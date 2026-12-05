@@ -115,11 +115,13 @@ export class LeaseRepository implements DrainingDeploymentLeaseSource {
   async sumSpendByOwnerBetweenHeights({
     firstHeight,
     lastHeight,
-    aktPrice
+    aktPrice,
+    owner
   }: {
     firstHeight: number;
     lastHeight: number;
     aktPrice: number;
+    owner?: string;
   }): Promise<OwnerSpend[]> {
     return await this.#chainDb.query<OwnerSpend>(
       `/* lease:spendByOwnerBetweenHeights */
@@ -139,10 +141,11 @@ export class LeaseRepository implements DrainingDeploymentLeaseSource {
         FROM lease l
         WHERE l."createdHeight" <= :lastHeight
           AND (l."closedHeight" IS NULL OR l."closedHeight" > :firstHeight)
+          ${owner ? `AND l."owner" = :owner` : ""}
       ) counted
       WHERE counted."blockCount" > 0
       GROUP BY counted."owner"`,
-      { type: QueryTypes.SELECT, replacements: { firstHeight, lastHeight, aktPrice } }
+      { type: QueryTypes.SELECT, replacements: { firstHeight, lastHeight, aktPrice, owner } }
     );
   }
 

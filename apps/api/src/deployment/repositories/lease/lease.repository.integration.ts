@@ -495,6 +495,25 @@ describe(LeaseRepository.name, () => {
       expect(await spendOf(repository, range, owner)).toBe(2500);
     });
 
+    it("returns only the given owner's spend when one is named", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const owner = await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.lastHeight + 3000, price: 2 });
+      await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.lastHeight + 3000, price: 9 });
+
+      const spends = await repository.sumSpendByOwnerBetweenHeights({ ...range, aktPrice: 1, owner });
+
+      expect(spends).toEqual([{ owner, uusdSpent: 2000 }]);
+    });
+
+    it("returns nothing for a named owner with no lease open in the range", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.lastHeight + 3000, price: 2 });
+
+      const spends = await repository.sumSpendByOwnerBetweenHeights({ ...range, aktPrice: 1, owner: createAkashAddress() });
+
+      expect(spends).toEqual([]);
+    });
+
     async function spendOf(repository: LeaseRepository, range: { firstHeight: number; lastHeight: number }, owner: string) {
       const spends = await repository.sumSpendByOwnerBetweenHeights({ ...range, aktPrice: 1 });
 
