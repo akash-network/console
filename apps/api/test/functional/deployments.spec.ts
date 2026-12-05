@@ -138,7 +138,11 @@ describe("Deployments API", () => {
       return Promise.resolve(allWallets.find(wallet => wallet.address === query?.address));
     });
 
-    vi.spyOn(userWalletRepository, "findSeedVersionById").mockImplementation(async id => allWallets.find(wallet => wallet.id === id)?.seedVersion);
+    vi.spyOn(userWalletRepository, "findSigningSeedById").mockImplementation(async id => {
+      const wallet = allWallets.find(wallet => wallet.id === id);
+
+      return wallet && { seedVersion: wallet.seedVersion, seedMoveHeldSince: null };
+    });
 
     const fakeWalletRepository = {
       findByUserId: async (id: string) => {

@@ -1,0 +1,1 @@
+ALTER TABLE "user_wallets" ADD COLUMN "seed_move_held_since" timestamp with time zone;

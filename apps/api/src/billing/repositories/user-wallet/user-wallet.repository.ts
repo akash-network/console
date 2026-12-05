@@ -30,6 +30,10 @@ export type UserWalletOutput = Omit<DbUserWalletOutput, "feeAllowance" | "deploy
 
 export type WalletInitialized = Omit<UserWalletOutput, "address"> & { address: string };
 
+export type SigningSeed = Pick<DbUserWalletOutput, "seedVersion" | "seedMoveHeldSince">;
+
+export type SeedSwitch = { fromAddress: string; address: string; seedVersion: string };
+
 export function isWalletInitialized(wallet: UserWalletOutput): wallet is WalletInitialized {
   return !!wallet.address;
 }
@@ -142,11 +146,41 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
     return { wallet: this.requireWrittenRow(wallet), isNew: false };
   }
 
-  /** Read whatever the caller may see, since signing for a wallet needs its seed version before any ability applies. */
-  async findSeedVersionById(id: UserWalletOutput["id"]): Promise<string | undefined> {
-    const [wallet] = await this.cursor.select({ seedVersion: this.table.seedVersion }).from(this.table).where(eq(this.table.id, id));
+  /** Read whatever the caller may see, since signing for a wallet needs its seed before any ability applies. */
+  async findSigningSeedById(id: UserWalletOutput["id"]): Promise<SigningSeed | undefined> {
+    const [wallet] = await this.cursor
+      .select({ seedVersion: this.table.seedVersion, seedMoveHeldSince: this.table.seedMoveHeldSince })
+      .from(this.table)
+      .where(eq(this.table.id, id));
 
-    return wallet?.seedVersion;
+    return wallet;
+  }
+
+  /** Keeps the time of a hold that is already there, because a move waits out what was signed before the hold began. */
+  async holdForSeedMove(id: UserWalletOutput["id"]): Promise<Date | undefined> {
+    const [held] = await this.cursor
+      .update(this.table)
+      .set({ seedMoveHeldSince: sql`coalesce(${this.table.seedMoveHeldSince}, now())` })
+      .where(eq(this.table.id, id))
+      .returning({ seedMoveHeldSince: this.table.seedMoveHeldSince });
+
+    return held?.seedMoveHeldSince ?? undefined;
+  }
+
+  /** For a move given up before anything changed on chain, which leaves the wallet on the address and seed it had. */
+  async releaseSeedMoveHold(id: UserWalletOutput["id"]): Promise<void> {
+    await this.cursor.update(this.table).set({ seedMoveHeldSince: null }).where(eq(this.table.id, id));
+  }
+
+  /** Changes the address only while it is still the one the move read, and ends the hold in the same write, so the wallet is never signed for under a seed its address was not made from. */
+  async switchSeed(id: UserWalletOutput["id"], { fromAddress, address, seedVersion }: SeedSwitch): Promise<boolean> {
+    const switched = await this.cursor
+      .update(this.table)
+      .set({ address, seedVersion, seedMoveHeldSince: null })
+      .where(and(eq(this.table.id, id), eq(this.table.address, fromAddress)))
+      .returning({ id: this.table.id });
+
+    return switched.length > 0;
   }
 
   async create(input: Pick<DbCreateUserWalletInput, "userId" | "address">) {
