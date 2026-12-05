@@ -15,6 +15,7 @@ const AuthorizedGraphDataNamesConst = [
   "dailyUActSpent",
   "dailyUUsdcSpent",
   "dailyUUsdSpent",
+  "dailyUUsdSpentNetOfTrialCredits",
   "dailyLeaseCount",
   "totalUAktSpent",
   "totalUActSpent",
