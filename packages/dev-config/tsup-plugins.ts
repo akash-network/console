@@ -1,7 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { type Options } from "tsup";
 
 type Plugin = Required<Options>["plugins"][number];
@@ -101,7 +100,7 @@ interface ApplyDefaultsOptions extends Options {
   prependEffectsToEntries?: string[];
 }
 
-async function getExternalConfig(packageJson: Record<string, any>) {
+export async function getExternalConfig(packageJson: Record<string, any>, packageDir = process.cwd()) {
   const deps = { ...packageJson.dependencies, ...packageJson.peerDependencies };
   const bundledDeps = new Set<string>();
   const externalDeps = new Set<string>();
@@ -109,23 +108,29 @@ async function getExternalConfig(packageJson: Record<string, any>) {
   for (const dep of Object.keys(deps)) {
     const isInternal = dep !== "@akashnetwork/env-loader" && dep.startsWith("@akashnetwork/") && packageJson.dependencies[dep] === "*";
     if (!isInternal) {
-      externalDeps.add(dep);
+      if (!bundledDeps.has(dep)) {
+        externalDeps.add(dep);
+      }
       continue;
     }
 
     bundledDeps.add(dep);
 
-    const pkgJsonPath = fileURLToPath(import.meta.resolve(`${dep}/package.json`));
-    const pkgJson = JSON.parse(await fs.readFile(pkgJsonPath, "utf8"));
-    const depConfig = await getExternalConfig(pkgJson);
+    const depDir = findInstalledPackageDir(packageDir, dep);
+    if (!depDir) {
+      throw new Error(`Cannot find internal package "${dep}" from ${packageDir}`);
+    }
+    const pkgJson = JSON.parse(await fs.readFile(join(depDir, "package.json"), "utf8"));
+    const depConfig = await getExternalConfig(pkgJson, depDir);
     depConfig.noExternal.forEach(d => bundledDeps.add(d));
 
     depConfig.external.forEach(nestedDep => {
-      if (hasOwnCopyOfDependency(dep, nestedDep)) {
+      const ownCopyDir = join(depDir, "node_modules", nestedDep);
+      const needsBundling = existsSync(ownCopyDir) && !isSameVersionAsOwnDependency({ packageDir, deps, dependency: nestedDep, otherCopyDir: ownCopyDir });
+
+      if (needsBundling) {
         bundledDeps.add(nestedDep);
         externalDeps.delete(nestedDep);
-        // if package is not hoisted, we need to bundle it inside the app
-        // otherwise this package won't be found in runtime
         console.warn(
           `\x1b[33mWARN\x1b[0m: Bundling "${nestedDep}" internal package dependency of "${dep}" inside app. Use "npm ls ${nestedDep}" to check why it's not hoisted.`
         );
@@ -138,8 +143,28 @@ async function getExternalConfig(packageJson: Record<string, any>) {
   return { noExternal: [...bundledDeps], external: [...externalDeps] };
 }
 
-function hasOwnCopyOfDependency(packageName: string, dependency: string): boolean {
-  const pathToPackage = import.meta.resolve(join(packageName, "package.json"));
-  const possiblyInternalPackagePath = fileURLToPath(import.meta.resolve(join(pathToPackage, "..", "node_modules", dependency)));
-  return existsSync(possiblyInternalPackagePath);
+/** Bundling a copy the app also loads externally creates a second instance at runtime, which breaks libraries like zod that @hono/zod-openapi extends in place. */
+function isSameVersionAsOwnDependency(input: { packageDir: string; deps: Record<string, string>; dependency: string; otherCopyDir: string }): boolean {
+  if (!(input.dependency in input.deps)) {
+    return false;
+  }
+
+  const ownCopyDir = findInstalledPackageDir(input.packageDir, input.dependency);
+  return !!ownCopyDir && readPackageVersion(ownCopyDir) === readPackageVersion(input.otherCopyDir);
+}
+
+function findInstalledPackageDir(fromDir: string, packageName: string): string | undefined {
+  for (let dir = fromDir; ; dir = dirname(dir)) {
+    const candidate = join(dir, "node_modules", packageName);
+    if (existsSync(join(candidate, "package.json"))) {
+      return realpathSync(candidate);
+    }
+    if (dirname(dir) === dir) {
+      return undefined;
+    }
+  }
+}
+
+function readPackageVersion(packageDir: string): string {
+  return JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")).version;
 }
