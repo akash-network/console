@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { subDays, subHours } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { JOB_NAME } from "@src/core";

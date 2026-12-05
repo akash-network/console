@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { CUSTOM_STARTING_POINT, GpuQuoteDraft, QuoteStepId } from "../gpuQuoteDraft/gpuQuoteDraft";
 import { applyStartingPoint, createBlankDraft, listSteps, STARTER_PACKAGES } from "../gpuQuoteDraft/gpuQuoteDraft";

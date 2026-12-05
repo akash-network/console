@@ -19,8 +19,8 @@
     "./utils": "./utils/index.ts"
   },
   "scripts": {
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "../../script/bun-canary test --environment=jsdom --preload ./vitest-setup.ts --parallel",
+    "test:watch": "../../script/bun-canary test --environment=jsdom --preload ./vitest-setup.ts --watch",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {

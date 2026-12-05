@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
 
 import { collectFullErrorStack } from "./collect-full-error-stack";
 

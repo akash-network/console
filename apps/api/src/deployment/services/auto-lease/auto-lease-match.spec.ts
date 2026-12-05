@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { FIRST_BID_CEILING_MS, MATCH_DEADLINE_MS, pickFirstReachableBidders, requiredGseqsOf, unmatchedReasonOf } from "./auto-lease-match";
 

@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { ApiManagedWalletOutput } from "@akashnetwork/http-sdk";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import addDays from "date-fns/addDays";
 import addHours from "date-fns/addHours";
 import subDays from "date-fns/subDays";
 import subHours from "date-fns/subHours";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { DEPENDENCIES } from "./useTrialStatus";
 import { useTrialStatus } from "./useTrialStatus";

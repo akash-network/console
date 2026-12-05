@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DeploymentCloseReasonInput } from "@src/components/deployments/CloseDeploymentDialog/closeDeploymentReasons";
 import type { CloseOutcome } from "@src/hooks/useCloseDeployment/useCloseDeployment";

@@ -2,8 +2,8 @@ import { Deployment_State } from "@akashnetwork/chain-sdk/private-types/akash.v1
 import { GroupSpec, type QueryDeploymentResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import type { QueryOrdersResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { SDKError, SDKErrorCode } from "@akashnetwork/chain-sdk/web";
-import { describe, expect, it, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

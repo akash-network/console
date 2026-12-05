@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { InternalAxiosRequestConfig } from "axios";
 import { AxiosError } from "axios";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { CaptchaChallengeError } from "@src/components/turnstile/CaptchaChallengeError";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";

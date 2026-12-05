@@ -1,5 +1,5 @@
 import { toBech32 } from "@cosmjs/encoding";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { isValidBech32Address } from "./addresses";
 

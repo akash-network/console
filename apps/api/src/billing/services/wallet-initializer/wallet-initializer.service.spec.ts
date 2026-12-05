@@ -1,9 +1,9 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { Registry } from "@cosmjs/proto-signing";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
-import { mock } from "vitest-mock-extended";
 
 import { ReferralService } from "@src/affiliate/services/referral/referral.service";
 import { AuthService } from "@src/auth/services/auth.service";
@@ -834,7 +834,9 @@ describe(WalletInitializerService.name, () => {
   });
 
   function lockEnsuredWallet(getOrCreateWallet: UserWalletRepository["getOrCreate"] | undefined): UserWalletRepository["findOneByAndLock"] {
-    return vi.fn(async () => (await vi.mocked(getOrCreateWallet)?.mock.results.at(-1)?.value)?.wallet);
+    return vi.fn(
+      async () => (await (vi.mocked(getOrCreateWallet)?.mock.results.at(-1)?.value as ReturnType<UserWalletRepository["getOrCreate"]> | undefined))?.wallet
+    );
   }
 
   function setup(input?: {

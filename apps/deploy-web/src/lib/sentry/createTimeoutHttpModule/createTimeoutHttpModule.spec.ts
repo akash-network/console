@@ -1,7 +1,7 @@
 import { makeNodeTransport } from "@sentry/nextjs";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createTimeoutHttpModule } from "./createTimeoutHttpModule";
 

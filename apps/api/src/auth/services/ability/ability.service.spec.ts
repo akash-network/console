@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { subject } from "@casl/ability";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";

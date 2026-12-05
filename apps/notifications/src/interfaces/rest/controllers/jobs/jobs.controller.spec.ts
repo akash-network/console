@@ -1,6 +1,6 @@
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, vi } from "bun:test";
 import { hoursToMilliseconds } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import { BrokerService } from "@src/infrastructure/broker/services/broker/broker.service";

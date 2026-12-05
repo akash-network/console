@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { DeploymentHttpService, LeaseHttpService } from "@akashnetwork/http-sdk";
+import { afterEach, describe, expect, it, type Mock, vi } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
@@ -151,7 +151,7 @@ describe(DetectLeaseGpusHandler.name, () => {
 
     const config = container.resolve(DeploymentConfigService);
     const readConfig = config.get.bind(config);
-    vi.spyOn(config, "get").mockImplementation((key: Parameters<typeof readConfig>[0]) =>
+    (vi.spyOn(config, "get") as Mock<(key: Parameters<typeof readConfig>[0]) => ReturnType<typeof readConfig>>).mockImplementation(key =>
       key === "LEASE_GPU_DETECTION_ENABLED" ? (input.enabled === false ? "false" : "true") : readConfig(key)
     );
 

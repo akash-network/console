@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ProjectScope } from "@src/organization/types/organization-context";
 import { isProjectInScope, readableProjectIdsOf, writableProjectIdsOf } from "./project-scope";

@@ -1,8 +1,8 @@
 import { LoggerService } from "@akashnetwork/logging";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "bun:test";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { type ApiPgDatabase, JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";

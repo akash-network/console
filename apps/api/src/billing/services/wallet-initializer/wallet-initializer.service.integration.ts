@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { and, count, eq, inArray, isNull, max, min, type SQL } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TrialStarted } from "@src/billing/events/trial-started";
 import { ManagedUserWalletService } from "@src/billing/services/managed-user-wallet/managed-user-wallet.service";

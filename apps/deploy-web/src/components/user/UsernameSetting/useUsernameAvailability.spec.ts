@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { HttpClient } from "@akashnetwork/http-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { useUsernameAvailability } from "./useUsernameAvailability";
 

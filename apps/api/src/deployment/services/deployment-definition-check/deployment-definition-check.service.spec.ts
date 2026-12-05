@@ -1,9 +1,9 @@
 import type { SDLInput, ValidationError } from "@akashnetwork/chain-sdk";
 import { yaml } from "@akashnetwork/chain-sdk";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { AnyAbility } from "@casl/ability";
+import { describe, expect, it } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { WalletInitialized } from "@src/billing/repositories";
 import type { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";

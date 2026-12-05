@@ -1,6 +1,6 @@
 import { subject } from "@casl/ability";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { abilityFor } from "./request-ability";
 import type { OrganizationRole, ProjectScope } from "./request-identity";

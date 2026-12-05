@@ -1,6 +1,6 @@
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import { createProxy } from "@akashnetwork/react-query-proxy";
-import { describe, expect, it, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AppDIContainer } from "@src/context/ServicesProvider/ServicesProvider";
 import type { Activity, ActivityOfAnyType } from "@src/queries/useLatestActivitiesQuery";
@@ -425,7 +425,7 @@ describe(ActivityBell.name, () => {
     api.v1.markActivitiesSeen.useMutation.mockReturnValue(mock<ReturnType<typeof api.v1.markActivitiesSeen.useMutation>>({ mutate: markSeen }));
     const useDeploymentNames = vi.fn((() =>
       mock<ReturnType<typeof DEPENDENCIES.useDeploymentNames>>({
-        getDeploymentName: dseq => input.names?.[String(dseq)] ?? null,
+        getDeploymentName: (dseq: string | number | null | undefined) => input.names?.[String(dseq)] ?? null,
         isLoading: false
       })) as typeof DEPENDENCIES.useDeploymentNames);
     const activities = input.activities ?? [buildActivity()];

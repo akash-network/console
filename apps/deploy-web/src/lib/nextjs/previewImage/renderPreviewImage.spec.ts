@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { PreviewImageContent } from "@src/services/marketplace-preview-image/preview-image-content";
 import { toPublisherPreviewContent, toTemplatePreviewContent } from "@src/services/marketplace-preview-image/preview-image-content";
@@ -66,16 +66,14 @@ describe(renderPreviewImage.name, () => {
     const lines = Array.from({ length: Math.ceil(characters.length / CHARACTERS_PER_IMAGE) }, (_, index) =>
       characters.slice(index * CHARACTERS_PER_IMAGE, (index + 1) * CHARACTERS_PER_IMAGE).join("")
     );
-    const contents = lines.map(
-      (line): PreviewImageContent => ({
-        kind: "template",
-        title: line,
-        summary: line,
-        trustLabel: line,
-        publisher: { name: line, initials: line.slice(0, 2), isVerified: false },
-        hardware: [line]
-      })
-    );
+    const contents = lines.map((line): PreviewImageContent => ({
+      kind: "template",
+      title: line,
+      summary: line,
+      trustLabel: line,
+      publisher: { name: line, initials: line.slice(0, 2), isVerified: false },
+      hardware: [line]
+    }));
 
     const { images, requestsToOtherHosts } = await setup({ contents });
 

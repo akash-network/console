@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { CompiledSignature } from "@src/workload-abuse/config/env.config";
 import { sanitizeEvidenceText, scanForSignals, toVerdict, withoutFileContents } from "./evidence-scanner";

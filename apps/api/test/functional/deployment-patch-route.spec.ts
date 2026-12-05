@@ -1,9 +1,9 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import nock from "nock";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";

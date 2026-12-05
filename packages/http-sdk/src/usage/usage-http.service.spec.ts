@@ -1,5 +1,5 @@
 import type { InternalAxiosRequestConfig } from "axios";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { UsageHttpService } from "./usage-http.service";
 

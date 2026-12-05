@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ProviderConfigGpusType } from "@src/types/gpu";
 import { buildGpuCatalogIndex, resolveGpuModel } from "./gpu-model-resolver";

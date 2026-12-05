@@ -1,10 +1,10 @@
 import "@src/app/providers/jobs.provider";
 
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { subHours, subMinutes } from "date-fns";
 import { eq } from "drizzle-orm";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WalletCreditsLowCheck } from "@src/billing/events/wallet-credits-low-check";
 import { BalancesService } from "@src/billing/services/balances/balances.service";

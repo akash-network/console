@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
+import { describe, expect, it } from "bun:test";
 import { createStore, Provider as JotaiProvider } from "jotai";
-import { describe, expect, it } from "vitest";
 
 import { addCreditsRequestAtom } from "@src/store/addCreditsStore";
 import { useAddCredits } from "./useAddCredits";

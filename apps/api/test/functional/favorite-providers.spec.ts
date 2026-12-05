@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import { app } from "@src/rest-app";
@@ -206,7 +206,7 @@ describe("Favorite providers", () => {
       : undefined;
 
     vi.spyOn(userAuthTokenService, "getValidUserId").mockImplementation(async header =>
-      header.replace(/^Bearer +/i, "") === token ? user.userId! : (await otherTokens?.(header)) ?? null
+      header.replace(/^Bearer +/i, "") === token ? user.userId! : ((await otherTokens?.(header)) ?? null)
     );
 
     async function seed(providerAddress: string, createdAt?: Date) {

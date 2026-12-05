@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
-import { mock } from "vitest-mock-extended";
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { HealthzService } from "@src/healthz/services/healthz/healthz.service";
 import { HealthzController } from "./healthz.controller";

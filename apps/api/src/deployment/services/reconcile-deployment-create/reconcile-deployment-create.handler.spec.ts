@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { addMinutes, addSeconds, subMinutes } from "date-fns";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ActivityService } from "@src/activity/services/activity/activity.service";
 import type { JobQueueService } from "@src/core";
@@ -132,7 +132,7 @@ describe(ReconcileDeploymentCreateHandler.name, () => {
     const activityService = mock<ActivityService>();
     activityService.isPending.mockResolvedValue(input.pending ?? true);
     const jobQueueService = mock<JobQueueService>();
-    jobQueueService.findJob.mockResolvedValue(input.isCreateJobGone ? undefined : input.createJob ?? { completedOn: subMinutes(NOW, 20) });
+    jobQueueService.findJob.mockResolvedValue(input.isCreateJobGone ? undefined : (input.createJob ?? { completedOn: subMinutes(NOW, 20) }));
     const deploymentWriterService = mock<DeploymentWriterService>();
     deploymentWriterService.reconcileCreate.mockResolvedValue(input.isCreated ?? false);
 

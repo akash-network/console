@@ -1,10 +1,10 @@
 import "@src/app/providers/jobs.provider";
 
+import { afterEach, describe, expect, it } from "bun:test";
 import { addHours, subDays } from "date-fns";
 import { eq } from "drizzle-orm";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { WalletCreditsExhaustedCheck } from "@src/billing/events/wallet-credits-exhausted-check";
 import { WalletCreditsExhaustedCheckHandler } from "@src/billing/services/wallet-credits-exhausted-check/wallet-credits-exhausted-check.handler";

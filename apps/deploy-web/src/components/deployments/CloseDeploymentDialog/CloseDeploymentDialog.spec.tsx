@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 
 import type { CloseDeploymentTarget } from "./CloseDeploymentDialog";
 import { CloseDeploymentDialog, DEPENDENCIES } from "./CloseDeploymentDialog";

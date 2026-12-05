@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { BmeDashboardDataResponse } from "@src/dashboard/http-schemas/bme-dashboard-data/bme-dashboard-data.schema";
 import type { StatsService } from "@src/dashboard/services/stats/stats.service";

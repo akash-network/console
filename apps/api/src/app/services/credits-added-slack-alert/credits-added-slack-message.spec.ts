@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { CreditsAdded } from "@src/billing/events/credits-added";
 import type { EventPayload } from "@src/core";

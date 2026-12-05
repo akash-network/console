@@ -1,6 +1,6 @@
+import { afterEach, describe, expect, it, type Mock, vi } from "bun:test";
 import { addHours, subMinutes } from "date-fns";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { JOB_NAME } from "@src/core";
 import { ABUSE_LOCK_REASON } from "@src/workload-abuse/lib/abuse-lock-reason/abuse-lock-reason";
@@ -102,7 +102,9 @@ describe(TrialAbuseEnforcementJobService.name, () => {
     const detectionRepository = container.resolve(WorkloadAbuseDetectionRepository);
     const config = container.resolve(WorkloadAbuseConfigService);
     const readConfig = config.get.bind(config);
-    vi.spyOn(config, "get").mockImplementation(key => (key === "WORKLOAD_ABUSE_ENFORCEMENT_MODE" ? input.mode : readConfig(key)));
+    (vi.spyOn(config, "get") as Mock<(key: Parameters<typeof readConfig>[0]) => ReturnType<typeof readConfig>>).mockImplementation(key =>
+      key === "WORKLOAD_ABUSE_ENFORCEMENT_MODE" ? input.mode : readConfig(key)
+    );
 
     async function seedDetection(detection: {
       action: "enforcing" | "enforced" | "enforcement_failed";

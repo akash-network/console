@@ -1,8 +1,8 @@
 import type { ComponentProps, PropsWithChildren, ReactElement, ReactNode } from "react";
 import type { FieldErrors } from "react-hook-form";
 import { FormProvider, useForm, useFormContext } from "react-hook-form";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { PlacementType, SdlBuilderFormValuesType, ServiceType } from "@src/types";

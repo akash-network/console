@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import type { ApiPgDatabase } from "@src/core";

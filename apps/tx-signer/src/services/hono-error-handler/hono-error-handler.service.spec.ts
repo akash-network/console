@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import { TxNotIncludedError, TxOutcomeUnknownError } from "../../lib/signing-client/tx-outcome.error";
 import { MessageExecutionFailedError } from "../../lib/signing-stargate-client-factory/message-execution-failed.error";

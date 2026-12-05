@@ -1,6 +1,6 @@
 import type { AkashBlock as Block } from "@akashnetwork/database/dbSchemas/akash";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { UserWalletRepository } from "@src/billing/repositories";
 import type { CreateLogger } from "@src/core";

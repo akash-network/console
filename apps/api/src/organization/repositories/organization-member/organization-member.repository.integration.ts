@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { TxService } from "@src/core/services/tx/tx.service";

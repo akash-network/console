@@ -1,8 +1,8 @@
 import { context, SpanStatusCode, trace } from "@akashnetwork/instrumentation";
 import { recordFinishedSpans } from "@akashnetwork/instrumentation/testing";
+import { describe, expect, it, onTestFinished } from "bun:test";
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it, onTestFinished } from "vitest";
 
 import { POSTGRES_DB } from "./postgres.provider";
 

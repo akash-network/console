@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it } from "vitest";
 
 import { activityErrorOf } from "./activity-error";
 

@@ -1,7 +1,7 @@
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import { QueryClient } from "@tanstack/react-query";
 import { AxiosError, AxiosHeaders } from "axios";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { getActiveOrganizationCookieName } from "@src/lib/active-organization/active-organization-cookie";
 import { TabOrganization } from "@src/services/tab-organization/tab-organization";

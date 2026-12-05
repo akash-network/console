@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test";
 import { Container } from "lucide-react";
-import { describe, expect, it, vi } from "vitest";
 
 import { StartFromScratchCard } from "./StartFromScratchCard";
 

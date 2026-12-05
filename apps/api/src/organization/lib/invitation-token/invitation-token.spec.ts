@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
 
 import { createInvitationToken, hashInvitationToken, INVITATION_TOKEN_PATTERN, invitationUrl } from "./invitation-token";
 

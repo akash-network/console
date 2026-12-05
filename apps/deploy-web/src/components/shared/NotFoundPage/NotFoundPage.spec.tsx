@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import type { NextRouter } from "next/router";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { CONSOLE_AIR_REPO_URL, DEPENDENCIES, NotFoundPage } from "./NotFoundPage";
 

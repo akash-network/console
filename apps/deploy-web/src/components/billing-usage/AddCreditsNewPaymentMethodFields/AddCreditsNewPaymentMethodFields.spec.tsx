@@ -1,7 +1,7 @@
 import React from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Stripe, StripeAddressElement, StripePaymentElement } from "@stripe/stripe-js";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { StripeLoadResult } from "@src/services/stripe/stripe.service";
 import type { DEPENDENCIES, PaymentMethodSourceHandle } from "./AddCreditsNewPaymentMethodFields";

@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { RootContainer } from "../ServicesProvider/ServicesContext";
 import { BlockchainStatusProvider, DEPENDENCIES, useBlockchainStatus } from "./BlockchainStatusProvider";
@@ -52,7 +52,7 @@ describe(BlockchainStatusProvider.name, () => {
   });
 
   it("shares the latest height the status endpoint reported and when it arrived", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-10-31T12:00:00Z") });
+    vi.setSystemTime(new Date("2026-10-31T12:00:00Z"));
     setup({ isBlockchainReachable: true, latestBlockHeight: 1234 });
 
     await waitFor(() => expect(screen.getByTestId("latest-block")).toHaveTextContent(`1234@${new Date("2026-10-31T12:00:00Z").getTime()}`));

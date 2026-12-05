@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AssistantActionOf } from "@src/types/assistant";
 import type { ActionCardChromeProps } from "../ActionCardChrome/ActionCardChrome";

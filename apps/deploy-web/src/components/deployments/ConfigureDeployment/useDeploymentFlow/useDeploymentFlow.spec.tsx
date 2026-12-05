@@ -1,8 +1,8 @@
 import type { PropsWithChildren } from "react";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { createStore, Provider as JotaiStoreProvider } from "jotai";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
 
 import { QueryKeys } from "@src/queries/queryKeys";
 import type { Activity } from "@src/queries/useLatestActivitiesQuery";

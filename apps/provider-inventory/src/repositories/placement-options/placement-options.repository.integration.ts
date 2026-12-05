@@ -1,8 +1,8 @@
 import "@src/providers";
 
+import { beforeEach, describe, expect, it } from "bun:test";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { container } from "tsyringe";
-import { beforeEach, describe, expect, it } from "vitest";
 
 import { providerInventory } from "@src/model-schemas/provider-inventory/provider-inventory.schema";
 import { DRIZZLE_DB } from "@src/providers/drizzle.provider";

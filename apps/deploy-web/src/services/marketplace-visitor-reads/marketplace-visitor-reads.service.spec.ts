@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { TemplateHttpService, TemplateOutput } from "@akashnetwork/http-sdk";
 import type { LoggerService } from "@akashnetwork/logging";
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import { AxiosError, AxiosHeaders } from "axios";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { createApiSdk } from "@src/services/api-sdk/createApiSdk";
 import { MarketplaceVisitorReadsService, MAX_VISITOR_READ_LIFETIME_MS, VISITOR_READ_TIMEOUT_MS } from "./marketplace-visitor-reads.service";

@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import MemoryCacheEngine from "@src/caching/memoryCacheEngine";
 import { LOGGER_FACTORY } from "@src/core";

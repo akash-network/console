@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";

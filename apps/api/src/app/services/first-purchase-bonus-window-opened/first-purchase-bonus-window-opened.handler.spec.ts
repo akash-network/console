@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { addDays, addMilliseconds, subDays } from "date-fns";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { FirstPurchaseBonusWindowOpened } from "@src/billing/events/first-purchase-bonus-window-opened";
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";

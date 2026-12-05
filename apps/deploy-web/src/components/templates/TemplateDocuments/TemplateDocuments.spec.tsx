@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ApiTemplate } from "@src/types";
 import { rehypeRemoveDeployBadge } from "../rehypeRemoveDeployBadge/rehypeRemoveDeployBadge";

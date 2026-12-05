@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DEPENDENCIES, WalletBalanceAlert } from "./WalletBalanceAlertDialog";
 import { getWalletBalanceAlertInitialValues, WalletBalanceAlertDialog } from "./WalletBalanceAlertDialog";

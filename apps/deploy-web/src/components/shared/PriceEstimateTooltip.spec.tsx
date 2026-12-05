@@ -1,6 +1,6 @@
 import { IntlProvider } from "react-intl";
 import { TooltipProvider } from "@akashnetwork/ui/components";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { PriceEstimateTooltip } from "./PriceEstimateTooltip";
 

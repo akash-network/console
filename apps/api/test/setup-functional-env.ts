@@ -1,8 +1,8 @@
 import "reflect-metadata";
 
+import { expect } from "bun:test";
 import dotenv from "dotenv";
 import dotenvExpand from "dotenv-expand";
-import { expect } from "vitest";
 
 import { installZod3ErrorMessages } from "@src/core/lib/zod3-error-messages/zod3-error-messages";
 import { localConfig } from "./services/local.config";

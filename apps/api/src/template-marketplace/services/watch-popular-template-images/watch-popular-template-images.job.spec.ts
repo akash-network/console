@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { nextImageWatchWindowAt, WatchPopularTemplateImages, watchPopularTemplateImagesKeyFor } from "./watch-popular-template-images.job";
 

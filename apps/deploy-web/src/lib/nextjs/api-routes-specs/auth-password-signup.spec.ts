@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
+import { describe, expect, it, vi } from "bun:test";
 import type { NextApiResponse } from "next";
 import { Err, Ok } from "ts-results";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { Session } from "@src/lib/auth0";
 import { BROWSER_TIMEZONE_COOKIE_NAME } from "@src/lib/browser-timezone/browser-timezone-cookie";

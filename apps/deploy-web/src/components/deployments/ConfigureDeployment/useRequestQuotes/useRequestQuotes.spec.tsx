@@ -1,9 +1,9 @@
 import type { PropsWithChildren, ReactNode } from "react";
 import type { FieldErrors, FieldValues, UseFormReturn } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { Button, Snackbar } from "@akashnetwork/ui/components";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { ServiceType } from "@src/types";

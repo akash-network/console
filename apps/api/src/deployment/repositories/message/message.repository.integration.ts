@@ -1,7 +1,7 @@
 import { MsgCreateBid, MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import { MessageRepository } from "./message.repository";

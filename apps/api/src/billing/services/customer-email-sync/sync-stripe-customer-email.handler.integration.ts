@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it } from "bun:test";
 import { subDays } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
 
 import { JOB_NAME } from "@src/core";
 import { SyncStripeCustomerEmail, SyncStripeCustomerEmailHandler } from "./sync-stripe-customer-email.handler";

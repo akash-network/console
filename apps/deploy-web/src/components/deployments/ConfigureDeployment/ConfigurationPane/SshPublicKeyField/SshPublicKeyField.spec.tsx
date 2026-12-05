@@ -1,9 +1,9 @@
 import type { PropsWithChildren } from "react";
 import type { FieldPath, UseFormGetFieldState } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { SnackbarProvider } from "notistack";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { SdlBuilderFormValuesType } from "@src/types";

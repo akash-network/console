@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { VIOLATION_REPORT_SAMPLE_RATE } from "./lib/csp/csp";
 import { middleware } from "./middleware";

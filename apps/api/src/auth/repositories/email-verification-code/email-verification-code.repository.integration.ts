@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { UserRepository } from "@src/user/repositories/user/user.repository";
 import { EmailVerificationCodeRepository } from "./email-verification-code.repository";

@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import { createStore, Provider } from "jotai";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { deployTargetProjectIdAtom } from "@src/store/deployTargetStore";
 import type { Project } from "@src/types/project";
@@ -204,7 +204,7 @@ describe(useDeployTarget.name, () => {
           isLoading: input.isLoadingAccess ?? false,
           isError: input.isAccessError ?? false,
           retry: retryAccess,
-          canManageDeployments: projectId => projectId !== input.viewedProjectId
+          canManageDeployments: (projectId: string | null | undefined) => projectId !== input.viewedProjectId
         })
     };
     const store = createStore();

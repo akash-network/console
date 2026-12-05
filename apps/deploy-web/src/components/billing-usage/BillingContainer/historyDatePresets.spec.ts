@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { differenceInCalendarDays } from "date-fns";
-import { describe, expect, it } from "vitest";
 
 import { getHistoryPresetRange } from "./historyDatePresets";
 

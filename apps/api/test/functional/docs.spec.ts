@@ -1,9 +1,9 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import nock from "nock";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { OpenAPIObject } from "openapi3-ts/oas30";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OpenApiDocsService } from "@src/core/services/openapi-docs/openapi-docs.service";
 import { NOTIFICATIONS_CONFIG } from "@src/notifications/providers/notifications-config.provider";

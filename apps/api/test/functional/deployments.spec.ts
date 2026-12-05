@@ -1,16 +1,16 @@
 import { manifestToSortedJSON, type SDLInput, yaml } from "@akashnetwork/chain-sdk";
 import { Deployment } from "@akashnetwork/database/dbSchemas/akash";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Bid, DeploymentInfo } from "@akashnetwork/http-sdk";
 import { createMongoAbility, type MongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import createError, { NotFound } from "http-errors";
 import nock from "nock";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
 import { startJobQueues } from "@src/app/providers/jobs.provider";

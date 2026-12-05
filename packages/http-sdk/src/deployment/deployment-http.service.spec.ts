@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { HttpClient } from "../utils/httpClient";
 import { DeploymentHttpService } from "./deployment-http.service";

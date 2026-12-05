@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { hydrate, QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { ITemplate } from "@src/types";
 import { loadTemplateRouteProps } from "./loadTemplateRouteProps";

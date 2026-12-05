@@ -1,7 +1,7 @@
 import type { ChainNodeWebSDK } from "@akashnetwork/chain-sdk/web";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
+import { beforeEach, describe, expect, it, vi } from "bun:test";
 import { container, Lifecycle } from "tsyringe";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
 
 import { CHAIN_SDK } from "@src/providers/chain-sdk.provider";
 import { PG_CLIENT } from "@src/providers/postgres.provider";

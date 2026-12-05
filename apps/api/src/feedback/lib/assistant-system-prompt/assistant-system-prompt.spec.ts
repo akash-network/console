@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { ASSISTANT_TRIAL_GPU_DISABLED_RULES, buildAssistantSystemPrompt } from "./assistant-system-prompt";
 

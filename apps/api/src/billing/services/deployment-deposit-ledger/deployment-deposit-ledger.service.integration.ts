@@ -1,7 +1,7 @@
 import { MsgAccountDeposit, Scope } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import type { EncodeObject } from "@cosmjs/proto-signing";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";

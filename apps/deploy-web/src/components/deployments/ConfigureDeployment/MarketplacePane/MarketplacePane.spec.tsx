@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { PlacementOffer } from "@src/queries/usePlacementOffers";
 import type { GpuVendor } from "@src/types/gpu";
@@ -227,7 +227,11 @@ describe(MarketplacePane.name, () => {
     it("names the first bidder for a beat before the table takes over", () => {
       vi.useFakeTimers();
       const bidder = buildOffer({ offerState: "submitted" });
-      const { BidCollecting, MarketplaceProvidersTable, rerender } = setup({ variant: "expanded", phase: "quoting", offers: [buildOffer({ offerState: "searching" })] });
+      const { BidCollecting, MarketplaceProvidersTable, rerender } = setup({
+        variant: "expanded",
+        phase: "quoting",
+        offers: [buildOffer({ offerState: "searching" })]
+      });
 
       rerender({ offers: [buildOffer({ offerState: "unavailable" }), bidder] });
 

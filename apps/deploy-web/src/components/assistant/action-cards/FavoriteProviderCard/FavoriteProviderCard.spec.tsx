@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ApiProviderList } from "@src/types/provider";
 import { UrlService } from "@src/utils/urlUtils";
@@ -14,7 +14,10 @@ const PROVIDER = "akash1q7spv2cw06yszgfp4f9ed59lkka6ytn8g4tkjf";
 
 describe(FavoriteProviderCard.name, () => {
   it("names the provider with a link to its page", () => {
-    const { chromeProps, decision, useProvidersByAddresses } = setup({ favorites: [], provider: { name: "Fast GPUs", hostUri: "https://provider.fast.example:8443" } });
+    const { chromeProps, decision, useProvidersByAddresses } = setup({
+      favorites: [],
+      provider: { name: "Fast GPUs", hostUri: "https://provider.fast.example:8443" }
+    });
 
     expect(chromeProps()).toEqual(
       expect.objectContaining({ title: "Add to favorite providers", tier: "confirm", decision, confirmLabel: "Add to favorites", isConfirmDisabled: false })

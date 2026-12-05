@@ -1,6 +1,6 @@
 import { createProxy } from "@akashnetwork/react-query-proxy";
 import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { BillingDetails, BillingDetailsInput } from "@src/types/billingDetails";
 import { useBillingDetailsQuery, useUpdateBillingDetailsMutation } from "./useBillingDetailsQueries";

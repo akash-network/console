@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { beforeAll, describe, expect, it } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import { GrantMessageRepository } from "./grant-message.repository";

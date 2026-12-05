@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { autoTopUpChargeFailedNotification } from "./auto-top-up-charge-failed-notification";
 

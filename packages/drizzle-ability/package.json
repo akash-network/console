@@ -17,7 +17,7 @@
   "scripts": {
     "format": "../../script/bun-canary fmt --no-script .",
     "lint": "../../script/bun-canary lint --no-script .",
-    "test": "vitest run",
+    "test": "../../script/bun-canary test --parallel src",
     "test:watch": "vitest",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },

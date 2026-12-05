@@ -154,16 +154,29 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ strategy.job-total }}
+          APP_PATH: apps/${{ inputs.app }}
         run: | # shell
-          shard_args=()
-          if (( SHARD_COUNT > 1 )); then
-            shard_args=(--shard="$SHARD/$SHARD_COUNT")
-            # merge-test-reports turns the shards' blob reports back into one coverage and junit report.
-            if [[ "$GITHUB_EVENT_NAME" != "merge_group" ]]; then
-              shard_args+=(--reporter=blob --outputFile.blob="test-reports/blob-$SHARD-$SHARD_COUNT.json")
-            fi
+          status=0
+          # Unit suites run on bun test and take seconds, so only the first shard runs them; shards split the
+          # database suites (`test:db`, `test:db:cov`), which still run on vitest.
+          if (( SHARD == 1 )); then
+            bun run --cwd "$APP_PATH" "$TEST_SCRIPT_NAME" || status=$?
           fi
-          bun run --cwd "apps/$APP_TO_VALIDATE" "$TEST_SCRIPT_NAME" "${shard_args[@]}"
+
+          db_script="${TEST_SCRIPT_NAME/test/test:db}"
+          if jq -e --arg script "$db_script" '.scripts[$script]' "$APP_PATH/package.json" > /dev/null; then
+            shard_args=()
+            if (( SHARD_COUNT > 1 )); then
+              shard_args=(--shard="$SHARD/$SHARD_COUNT")
+              # merge-test-reports turns the shards' blob reports back into one coverage and junit report.
+              if [[ "$GITHUB_EVENT_NAME" != "merge_group" ]]; then
+                shard_args+=(--reporter=blob --outputFile.blob="test-reports/blob-$SHARD-$SHARD_COUNT.json")
+              fi
+            fi
+            bun run --cwd "$APP_PATH" "$db_script" "${shard_args[@]}" || status=$?
+          fi
+
+          exit $status
 
       - name: Teardown tests environment
         if: ${{ always() && steps.tests_details.outputs.requires_env_setup == 'true' }}
@@ -186,7 +199,7 @@ jobs:
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
         with:
           report_type: test_results
-          files: ./junit.xml
+          files: ./junit.xml,./junit-db.xml,./junit-node.xml,./junit-e2e-helpers.xml
           name: ${{ inputs.app }}-test-results
           flags: ${{ inputs.app }}
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -198,7 +211,8 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: failed-test-results-${{ inputs.app }}-attempt-${{ github.run_attempt }}
-          path: apps/${{ inputs.app }}/junit.xml
+          path: |
+            apps/${{ inputs.app }}/junit*.xml
           if-no-files-found: warn
           retention-days: 1
 
@@ -236,14 +250,19 @@ jobs:
 
       - name: Merge test reports
         working-directory: apps/${{ inputs.app }}
-        run: bunx vitest run --merge-reports=test-reports --coverage --reporter=default --reporter=junit
+        run: bunx vitest run --merge-reports=test-reports --coverage --coverage.reportsDirectory=coverage/db --reporter=default --reporter=junit --outputFile.junit=junit-db.xml
+
+      # The shards only uploaded the database suites; the unit suites take seconds on bun, so their coverage is measured here.
+      - name: Measure unit test coverage
+        working-directory: apps/${{ inputs.app }}
+        run: bun run test:cov
 
       - name: Upload test results to Codecov
         if: ${{ !cancelled() && needs.tests.result == 'success' }}
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
         with:
           report_type: test_results
-          files: ./junit.xml
+          files: ./junit.xml,./junit-db.xml,./junit-node.xml,./junit-e2e-helpers.xml
           name: ${{ inputs.app }}-test-results
           flags: ${{ inputs.app }}
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -253,7 +272,8 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: failed-test-results-${{ inputs.app }}-attempt-${{ github.run_attempt }}
-          path: apps/${{ inputs.app }}/junit.xml
+          path: |
+            apps/${{ inputs.app }}/junit*.xml
           if-no-files-found: warn
           retention-days: 1
 

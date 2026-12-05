@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { protos } from "@google-cloud/kms";
+import { afterEach, describe, expect, it } from "bun:test";
 import crc32c from "fast-crc32c";
 import { compactDecrypt, CompactEncrypt, decodeProtectedHeader } from "jose";
 import { constants, generateKeyPairSync, privateDecrypt, randomBytes, randomUUID } from "node:crypto";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

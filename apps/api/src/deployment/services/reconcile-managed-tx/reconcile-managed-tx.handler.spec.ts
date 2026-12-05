@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { LandedTx, TxPresenceService } from "@src/chain/services/tx-presence/tx-presence.service";
 import type { DeploymentSettingRepository, FundingClaim } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";

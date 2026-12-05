@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { ORGANIZATIONS_RELEASE_ID, organizationsRelease } from "./organizationsRelease";
 import { TOUR_TARGET } from "./tourTargets";

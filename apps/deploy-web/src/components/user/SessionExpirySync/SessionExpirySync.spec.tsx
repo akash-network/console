@@ -1,7 +1,7 @@
 import { useState } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { SessionExpiryNotifier } from "@src/services/session-expiry-notifier/session-expiry-notifier.service";
 import type { DEPENDENCIES } from "./SessionExpirySync";

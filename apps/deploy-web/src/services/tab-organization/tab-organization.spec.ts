@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { InternalAxiosRequestConfig } from "axios";
 import { AxiosHeaders } from "axios";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import type { Mock } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createTabOrganizationFetch, createTabOrganizationInterceptor, TabOrganization } from "./tab-organization";
 

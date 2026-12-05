@@ -1,6 +1,6 @@
 import { useFormContext } from "react-hook-form";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ChildrenProps } from "@src/components/alerts/DeploymentAlertsContainer/DeploymentAlertsContainer";
 import type { PanelProps, Props } from "@src/components/deployments/DeploymentAlerts/DeploymentAlerts";

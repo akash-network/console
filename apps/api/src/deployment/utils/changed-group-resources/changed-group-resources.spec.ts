@@ -1,6 +1,6 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import { generateManifest } from "@akashnetwork/chain-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { SdlManifest } from "@src/deployment/services/sdl/sdl.service";
 import { findGroupWithChangedResources, type OnChainGroupSpec } from "./changed-group-resources";

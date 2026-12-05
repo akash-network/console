@@ -1,6 +1,7 @@
 {
   "exclude": [
     "node_modules",
+    "vitest.config.ts"
   ],
   "extends": "./tsconfig.build.json",
   "compileOnSave": false

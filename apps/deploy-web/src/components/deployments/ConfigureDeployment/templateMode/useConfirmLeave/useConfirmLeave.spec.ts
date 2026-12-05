@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { usePopup } from "@akashnetwork/ui/context";
+import { describe, expect, it, vi } from "bun:test";
 import type { NavigationGuard, useNavigationGuard as useNavigationGuardLibrary } from "next-navigation-guard";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { useNavigationGuard } from "@src/hooks/useNavigationGuard/useNavigationGuard";
 import type { DEPENDENCIES } from "./useConfirmLeave";

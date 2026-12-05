@@ -1,8 +1,8 @@
 import type { InternalAxiosRequestConfig } from "axios";
 import { AxiosError, AxiosHeaders } from "axios";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { BrokenCircuitError } from "cockatiel";
 import { setTimeout as wait } from "timers/promises";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFetchAdapter } from "./createFetchAdapter";
 

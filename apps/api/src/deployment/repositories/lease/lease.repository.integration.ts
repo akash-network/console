@@ -1,7 +1,7 @@
 import { Lease } from "@akashnetwork/database/dbSchemas/akash";
 import { faker } from "@faker-js/faker";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "bun:test";
 import { container } from "tsyringe";
-import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import { LeaseRepository } from "./lease.repository";

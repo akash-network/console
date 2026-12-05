@@ -2,9 +2,9 @@ import { registerContextPropagation } from "@akashnetwork/instrumentation/testin
 import { LoggerService } from "@akashnetwork/logging";
 import { collectOtel } from "@akashnetwork/logging/otel";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { subDays } from "date-fns";
 import { container } from "tsyringe";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import { app } from "@src/rest-app";

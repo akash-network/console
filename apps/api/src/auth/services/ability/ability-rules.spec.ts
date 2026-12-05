@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { DrizzleAbility } from "@akashnetwork/drizzle-ability";
 import type { MongoAbility } from "@casl/ability";
 import { createMongoAbility, subject } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { PgDialect, type PgTableWithColumns } from "drizzle-orm/pg-core";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { ApiKeys } from "@src/auth/model-schemas";
 import { PaymentMethods, StripeTransactions, UserWallets, WalletSetting } from "@src/billing/model-schemas";

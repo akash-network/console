@@ -1,6 +1,6 @@
 import { IntlProvider } from "react-intl";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 
 import type { PricingContext } from "@src/hooks/usePricing/usePricing";
 import { DEPENDENCIES, PriceValue } from "./PriceValue";

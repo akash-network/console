@@ -13,11 +13,13 @@
     "lint": "../../script/bun-canary lint --no-script .",
     "prod": "node --permission --allow-fs-read=./dist/ --allow-fs-read=./env/ --allow-fs-read=./node_modules/ --allow-fs-read=../../node_modules/ --allow-fs-read=../../packages/env-loader/ --enable-source-maps --require ./dist/instrumentation.js ./dist/server.js",
     "start": "tsup --watch",
-    "test": "vitest run --project unit --project functional",
-    "test:cov": "vitest run --project unit --project functional --coverage",
+    "test": "bun run test:unit && bun run test:db",
+    "test:cov": "../../script/bun-canary test --parallel --timeout 10000 src --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/unit --reporter=junit --reporter-outfile=junit.xml",
+    "test:db": "vitest run --project functional",
+    "test:db:cov": "vitest run --project functional --coverage --coverage.reportsDirectory=coverage/db --reporter=default --reporter=junit --outputFile.junit=junit-db.xml",
     "test:e2e": "vitest run --project e2e",
     "test:functional": "vitest run --project functional",
-    "test:unit": "vitest run --project unit",
+    "test:unit": "../../script/bun-canary test --parallel --timeout 10000 src",
     "validate:types": "tsc --noEmit"
   },
   "dependencies": {
@@ -46,7 +48,6 @@
     "eslint-plugin-simple-import-sort": "^13.0.0",
     "tsup": "^8.5.1",
     "typescript": "~5.8.2",
-    "vitest": "^4.1.12",
-    "vitest-mock-extended": "^4.0.0"
+    "vitest": "^4.1.12"
   }
 }

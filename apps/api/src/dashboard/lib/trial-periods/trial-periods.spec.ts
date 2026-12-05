@@ -1,5 +1,5 @@
 import { addDays, addSeconds } from "date-fns";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { DepositGrant } from "./trial-periods";
 import { findLastTrialHeightBetween, findRepeatedLimitGrants, findTrialPeriods } from "./trial-periods";

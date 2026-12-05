@@ -13,7 +13,7 @@
   "scripts": {
     "format": "../../script/bun-canary fmt --no-script .",
     "lint": "../../script/bun-canary lint --no-script .",
-    "test": "vitest run",
+    "test": "../../script/bun-canary test --parallel src",
     "test:watch": "vitest",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
@@ -25,8 +25,7 @@
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
-    "vitest": "^4.1.12",
-    "vitest-mock-extended": "^4.0.0"
+    "vitest": "^4.1.12"
   },
   "peerDependencies": {
     "@cosmjs/proto-signing": "~0.38.0",

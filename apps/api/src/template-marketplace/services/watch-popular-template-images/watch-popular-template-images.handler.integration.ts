@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
 
 import { JOB_NAME, JobQueueService } from "@src/core";
 import { TEMPLATE_MARKETPLACE_CONFIG, type TemplateMarketplaceConfig } from "@src/template-marketplace/providers/config.provider";

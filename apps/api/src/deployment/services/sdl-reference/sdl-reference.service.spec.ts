@@ -1,7 +1,7 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import { yaml } from "@akashnetwork/chain-sdk";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { SdlReferenceResolver } from "./sdl-reference.service";
 import { MAX_SDL_REFERENCE_NAME_LENGTH, SdlReferenceService } from "./sdl-reference.service";
@@ -262,7 +262,7 @@ describe(SdlReferenceService.name, () => {
       expect(error.message).toContain(String(error.params.serviceName));
     });
 
-    it.each([42, null, { nested: true }, ["array"], true])("refuses a resolver's non-string value %j", resolved => {
+    it.each([[42], [null], [{ nested: true }], [["array"]], [true]])("refuses a resolver's non-string value %j", resolved => {
       const { service } = setup({ resolvers: [{ kind: "probe", resolve: () => resolved as unknown as string }] });
       const sdl = sdlWithEnv(["A=ac-probe://TOKEN"]);
 

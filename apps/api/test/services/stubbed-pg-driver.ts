@@ -1,7 +1,7 @@
+import { vi } from "bun:test";
 import { getTableColumns, type Table } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { vi } from "vitest";
 
 type Row = Record<string, unknown>;
 

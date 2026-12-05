@@ -1,5 +1,5 @@
 import { useFieldArray, useForm } from "react-hook-form";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { ConfigureFormRegistry } from "@src/components/assistant/configureFormRegistry/configureFormRegistry";
 import type { SdlBuilderFormValuesType } from "@src/types";

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { decayOf, scoreLookbackDays, scoreTemplate, scoreTemplates, type ScoringSettings, type StillRunningUserDays } from "./template-scores";
 

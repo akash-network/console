@@ -1,9 +1,9 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { Transform, Writable } from "node:stream";
 import type { LoggerOptions } from "pino";
 import pino from "pino";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { config } from "../../config";
 import type { Logger } from "./logger.service";

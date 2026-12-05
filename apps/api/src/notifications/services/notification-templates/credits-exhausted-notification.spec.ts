@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { addHours, subMinutes } from "date-fns";
-import { describe, expect, it } from "vitest";
 
 import { creditsExhaustedNotification } from "./credits-exhausted-notification";
 

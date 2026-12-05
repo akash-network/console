@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
+import { describe, expect, it } from "bun:test";
 import type { GetServerSidePropsContext } from "next";
 import { Err, Ok } from "ts-results";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AppTypedContext } from "@src/lib/nextjs/defineServerSideProps/defineServerSideProps";
 import type { TurnstileVerifierService } from "@src/services/turnstile-verifier/turnstile-verifier.service";

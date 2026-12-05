@@ -1,12 +1,12 @@
 import { AuthInfo, SimulateResponse, TxBody, TxRaw } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { toBase64 } from "@cosmjs/encoding";
 import type { EncodeObject, Registry } from "@cosmjs/proto-signing";
 import type { Account } from "@cosmjs/stargate";
 import type { Comet38Client, RpcClient } from "@cosmjs/tendermint-rpc";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { SimulateRequest } from "cosmjs-types/cosmos/tx/v1beta1/service";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { createAkashAddress } from "../../../test/seeders";
 import type { Wallet } from "../wallet/wallet";

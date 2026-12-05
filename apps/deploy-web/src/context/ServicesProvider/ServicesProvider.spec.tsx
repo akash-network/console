@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { services as rootContainer } from "@src/services/app-di-container/browser-di-container";
 import { ServicesProvider, useServices } from "./ServicesProvider";

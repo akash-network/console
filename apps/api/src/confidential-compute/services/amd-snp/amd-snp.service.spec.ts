@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterAll, beforeAll, describe, expect, it, vi } from "bun:test";
 import { execFileSync } from "node:child_process";
 import crypto, { X509Certificate } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core";
 import { envSchema } from "../../config/env.config";

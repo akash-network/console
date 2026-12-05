@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi } from "bun:test";
 
 export function stubResolvedTimezone(timeZone: string | undefined) {
   const resolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;

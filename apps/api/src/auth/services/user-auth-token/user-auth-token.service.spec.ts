@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { exportJWK, generateKeyPair, type JWK, type JWTPayload, type KeyLike, SignJWT, UnsecuredJWT } from "jose";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthConfigService } from "../auth-config/auth-config.service";
 import { UserAuthTokenService } from "./user-auth-token.service";
@@ -181,7 +181,7 @@ describe(UserAuthTokenService.name, () => {
     let fetchCount = 0;
     const jwksServer = createServer((request, response) => {
       fetchCount++;
-      response.writeHead(request.url === JWKS_PATH ? input.jwksStatus ?? 200 : 404, { "Content-Type": "application/json" });
+      response.writeHead(request.url === JWKS_PATH ? (input.jwksStatus ?? 200) : 404, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ keys: servedKeys }));
     });
     await new Promise<void>(resolve => jwksServer.listen(0, "127.0.0.1", resolve));

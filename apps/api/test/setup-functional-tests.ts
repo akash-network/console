@@ -1,7 +1,7 @@
 import "reflect-metadata";
 
+import { afterAll, afterEach, beforeAll, beforeEach, expect } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, beforeEach, expect } from "vitest";
 
 import { cacheEngine } from "@src/caching/helpers";
 import MemoryCacheEngine from "@src/caching/memoryCacheEngine";
@@ -84,9 +84,9 @@ expect.extend({
     }
   },
 
-  dateTimeZ(received: string) {
+  dateTimeZ(received: unknown) {
     const pattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})Z$/;
-    const pass = pattern.test(received);
+    const pass = pattern.test(String(received));
 
     return {
       pass,

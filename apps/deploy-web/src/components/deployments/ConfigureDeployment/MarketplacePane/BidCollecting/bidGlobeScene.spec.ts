@@ -1,18 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { BidGlobeFrame, BidGlobeScene, GlobeShape, LocatedProvider } from "./bidGlobeScene";
 import { advanceBidGlobeScene, buildGlobeField, composeGlobeOverlay, createBidGlobeScene, viewAt } from "./bidGlobeScene";
 import type { GeoPoint } from "./globeGeometry";
-import {
-  angleBetween,
-  easeInOutCubic,
-  easeOutBack,
-  hashToUnit,
-  interpolateGreatCircle,
-  projectOnGlobe,
-  RADIANS_PER_DEGREE,
-  toGeoPoint
-} from "./globeGeometry";
+import { angleBetween, easeInOutCubic, easeOutBack, hashToUnit, interpolateGreatCircle, projectOnGlobe, RADIANS_PER_DEGREE, toGeoPoint } from "./globeGeometry";
 
 const VIEWER = toGeoPoint(-0.7, 0);
 const FRONT: LocatedProvider = { id: "front", lat: 0, lng: 0 };

@@ -2,9 +2,9 @@ import { DepositAuthorization } from "@akashnetwork/chain-sdk/private-types/akas
 import { MsgGrant } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { Day } from "@akashnetwork/database/dbSchemas/base";
 import { faker } from "@faker-js/faker";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { addDays } from "date-fns";
 import { container } from "tsyringe";
-import { beforeAll, describe, expect, it } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";

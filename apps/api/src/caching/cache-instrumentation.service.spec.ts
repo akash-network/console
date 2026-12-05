@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { ObservableGauge, ObservableResult } from "@opentelemetry/api";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { MetricsService } from "@src/core/services/metrics/metrics.service";
 import { CacheInstrumentationService } from "./cache-instrumentation.service";
@@ -32,7 +32,7 @@ describe(CacheInstrumentationService.name, () => {
     metricsService.getMeter.mockReturnValue(mock());
     metricsService.createObservableGauge.mockImplementation((_meter, name) =>
       mock<ObservableGauge>({
-        addCallback: callback => {
+        addCallback: (callback: (result: ObservableResult) => void) => {
           gauges[name] = { callback };
         }
       })

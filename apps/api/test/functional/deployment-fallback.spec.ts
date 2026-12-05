@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { app, initDb } from "@src/rest-app";
 import type { RestAkashDeploymentListResponse } from "@src/types/rest/akashDeploymentListResponse";

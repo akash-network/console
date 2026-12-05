@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { UserOutput } from "@src/user/repositories/user/user.repository";

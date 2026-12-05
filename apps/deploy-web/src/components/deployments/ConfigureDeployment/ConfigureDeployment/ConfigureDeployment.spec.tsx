@@ -1,11 +1,11 @@
 import type { PropsWithChildren, ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { TemplateOutput } from "@akashnetwork/http-sdk";
 import { ApiError } from "@akashnetwork/openapi-sdk";
+import { describe, expect, it, vi } from "bun:test";
 import { createStore, Provider as JotaiStoreProvider } from "jotai";
 import type { ReadonlyURLSearchParams } from "next/navigation";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { useMarkAutoDeployStart, useTakeAutoDeployStart } from "@src/hooks/useAutoDeployStart/useAutoDeployStart";
 import type { Activity } from "@src/queries/useLatestActivitiesQuery";

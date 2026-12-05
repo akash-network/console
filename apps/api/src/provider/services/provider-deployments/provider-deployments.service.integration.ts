@@ -1,9 +1,9 @@
 import type { Lease } from "@akashnetwork/database/dbSchemas/akash";
 import type { Block } from "@akashnetwork/database/dbSchemas/base";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import type { CreationAttributes } from "sequelize";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
 import { ProviderDeploymentsService } from "./provider-deployments.service";

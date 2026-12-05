@@ -1,8 +1,8 @@
 import type { JwtTokenManager, JwtTokenPayload } from "@akashnetwork/chain-sdk";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { DirectSecp256k1HdWallet } from "@cosmjs/proto-signing";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { Wallet } from "../../../billing/lib/wallet/wallet";
 import type { TxManagerService } from "../../../billing/services/tx-manager/tx-manager.service";

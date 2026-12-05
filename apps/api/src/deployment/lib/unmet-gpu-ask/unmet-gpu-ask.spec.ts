@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
 
 import type { GpuAsk, GpuAskSource } from "./unmet-gpu-ask";
 import { classifyEmptyScreening, countGpus, findGpuAsks, findRegionArea, MAX_ASKED_GPUS, toAskToken, toDedupeKey } from "./unmet-gpu-ask";

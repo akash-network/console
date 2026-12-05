@@ -1,6 +1,6 @@
 import "reflect-metadata";
 
-import { afterAll, beforeAll, expect } from "vitest";
+import { afterAll, beforeAll, expect } from "bun:test";
 
 import { TestDatabaseService } from "./services/test-database.service";
 

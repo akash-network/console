@@ -1,5 +1,5 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { findGpuServices, findGpuServicesInAnyPlacement } from "./sdl-gpu-services";
 

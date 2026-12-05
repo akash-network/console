@@ -1,12 +1,12 @@
 import type { JwtTokenPayload } from "@akashnetwork/chain-sdk";
 import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { ProviderAttributesSchema } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
 import { AxiosError } from "axios";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import createError, { type HttpError } from "http-errors";
 import { Ok } from "ts-results";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { cacheEngine } from "@src/caching/helpers";
 import type { CreateLogger } from "@src/core";

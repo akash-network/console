@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { Hole } from "./spotlightHole";
 import { blockersAround, glideHole, hasReached, holeAround, isSameHole, roundedRectPath, roundToPixels } from "./spotlightHole";

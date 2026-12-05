@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import yaml from "js-yaml";
-import { describe, expect, it } from "vitest";
 
 import { hardcodedTemplates } from "@src/utils/templates";
 import type { OnboardingModelTemplate, OnboardingSlot, OnboardingTemplate, TrialLimits } from "./onboarding-catalog";

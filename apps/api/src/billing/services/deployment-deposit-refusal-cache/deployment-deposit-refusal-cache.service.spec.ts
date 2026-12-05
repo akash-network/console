@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { cacheRegistry } from "@src/caching/cache-registry";
 import type { BillingConfigService } from "../billing-config/billing-config.service";

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createProxy } from "@akashnetwork/react-query-proxy";
+import { describe, expect, it, vi } from "bun:test";
 import { createStore, Provider as JotaiProvider } from "jotai";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import { createApiSdk } from "@src/services/api-sdk/createApiSdk";

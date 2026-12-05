@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
+import { describe, expect, it, vi } from "bun:test";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { Err, Ok } from "ts-results";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { Session } from "@src/lib/auth0";
 import type { RefreshedTokens, SessionService } from "@src/services/session/session.service";

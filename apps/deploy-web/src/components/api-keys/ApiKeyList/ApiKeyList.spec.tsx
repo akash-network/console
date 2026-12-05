@@ -1,7 +1,7 @@
 import type { ApiKeyResponse } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { addDays, subHours } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
 
 import type { ProjectOutput } from "@src/types/project";
 import { ALL_PROJECTS_LABEL, ApiKeyList, UNKNOWN_PROJECT_LABEL } from "./ApiKeyList";

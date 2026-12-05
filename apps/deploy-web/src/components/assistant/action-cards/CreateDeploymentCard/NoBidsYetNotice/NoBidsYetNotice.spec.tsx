@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { NO_BIDS_TIMEOUT_MS } from "@src/components/deployments/ConfigureDeployment/useDeploymentFlow/useDeploymentFlow";
 import { BID_POLL_INTERVAL } from "@src/queries/useListBids";
@@ -78,7 +78,12 @@ describe(NoBidsYetNotice.name, () => {
     const continueConversation = vi.fn();
     const useListBids = vi.fn<typeof DEPENDENCIES.useListBids>(() => mock<BidsQuery>({ data: input.bids ? { data: input.bids } : undefined }));
     const { unmount } = render(
-      <NoBidsYetNotice dseq="1234" name="llama-chat" continueConversation={input.withoutConversation ? undefined : continueConversation} dependencies={{ useListBids }} />
+      <NoBidsYetNotice
+        dseq="1234"
+        name="llama-chat"
+        continueConversation={input.withoutConversation ? undefined : continueConversation}
+        dependencies={{ useListBids }}
+      />
     );
 
     return { continueConversation, useListBids, unmount };

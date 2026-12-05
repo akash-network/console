@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { ProviderConfig } from "@src/provider/providers/config.provider";
 import { ProviderInventoryHttpService } from "./provider-inventory-http.service";

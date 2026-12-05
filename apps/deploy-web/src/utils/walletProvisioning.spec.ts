@@ -1,6 +1,6 @@
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import { AxiosError } from "axios";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { isWalletProvisioning } from "./walletProvisioning";
 

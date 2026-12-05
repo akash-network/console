@@ -1,6 +1,6 @@
 import React from "react";
 import type { PaymentMethod } from "@akashnetwork/http-sdk";
-import { describe, expect, it, type Mock, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { DEPENDENCIES, PaymentMethodCard } from "./PaymentMethodCard";
 
@@ -57,7 +57,7 @@ describe(PaymentMethodCard.name, () => {
         onRemove
       });
 
-      const buttonProps = (dependencies.Button as Mock).mock.calls[0][0];
+      const buttonProps = (dependencies.Button as ReturnType<typeof vi.fn>).mock.calls[0][0];
       act(() => {
         buttonProps.onClick({ stopPropagation: vi.fn() });
       });
@@ -68,7 +68,7 @@ describe(PaymentMethodCard.name, () => {
     it("passes disabled state to Button when isRemoving is true", () => {
       const { dependencies } = setup({ isRemoving: true });
 
-      const buttonProps = (dependencies.Button as Mock).mock.calls[0][0];
+      const buttonProps = (dependencies.Button as ReturnType<typeof vi.fn>).mock.calls[0][0];
       expect(buttonProps.disabled).toBe(true);
     });
   });
@@ -80,7 +80,7 @@ describe(PaymentMethodCard.name, () => {
         method: createMockPaymentMethod({ id: "pm_sel" })
       });
 
-      const radioProps = (dependencies.RadioGroupItem as Mock).mock.calls[0][0];
+      const radioProps = (dependencies.RadioGroupItem as ReturnType<typeof vi.fn>).mock.calls[0][0];
       expect(radioProps.value).toBe("pm_sel");
       expect(radioProps.id).toBe("pm_sel");
     });
@@ -129,10 +129,10 @@ describe(PaymentMethodCard.name, () => {
     input: {
       method?: PaymentMethod;
       isRemoving?: boolean;
-      onRemove?: Mock;
+      onRemove?: ReturnType<typeof vi.fn>;
       isSelectable?: boolean;
       isSelected?: boolean;
-      onSelect?: Mock;
+      onSelect?: ReturnType<typeof vi.fn>;
       showValidationBadge?: boolean;
     } = {}
   ) {

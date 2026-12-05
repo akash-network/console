@@ -2,13 +2,13 @@ import type { paths } from "@akashnetwork/console-api-types";
 import { operations } from "@akashnetwork/console-api-types";
 import { createApi } from "@akashnetwork/openapi-sdk";
 import { z } from "@hono/zod-openapi";
+import { describe, expect, it } from "bun:test";
 import { ConstantBackoff, handleWhenResult, retry } from "cockatiel";
 import { CompactEncrypt } from "jose";
 import { load as parseYaml } from "js-yaml";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { describe, expect, it } from "vitest";
 
 describe("Managed Wallet API Deployment Flow", () => {
   it("executes a full deployment cycle with provider", { timeout: 2 * 60 * 1000 }, async () => {

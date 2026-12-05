@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { buildSecurityTxt, MAX_SECURITY_TXT_VALIDITY_DAYS, SECURITY_CONTACT_URL, SECURITY_POLICY_URL } from "./security-txt";
 

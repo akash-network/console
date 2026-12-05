@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, beforeAll, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { app } from "@src/rest-app";
 import { createProductUpdateUnsubscribeToken } from "@src/user/lib/product-update-unsubscribe-token/product-update-unsubscribe-token";

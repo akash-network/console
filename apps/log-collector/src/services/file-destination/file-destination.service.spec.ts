@@ -1,10 +1,11 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import type { Mock } from "bun:test";
 import type * as fsGlobal from "fs";
 import type { ReadStream, WriteStream } from "fs";
 import type * as pathGlobal from "path";
 import type * as readlineGlobal from "readline";
 import { container } from "tsyringe";
-import type { MockProxy } from "vitest-mock-extended";
-import { mock } from "vitest-mock-extended";
 
 import { ConfigService } from "@src/services/config/config.service";
 import { LoggerService } from "@src/services/logger/logger.service";
@@ -92,15 +93,17 @@ describe(FileDestinationService.name, () => {
       mockReadline.createInterface.mockReturnValue(mockRl);
       mockPath.join.mockReturnValue(expectedPath);
 
-      (mockRl.on as ReturnType<typeof vi.fn>).mockImplementation((event: string, callback: (...args: unknown[]) => void) => {
-        if (event === "line") {
-          callback("2024-01-15T10:30:45.123456789Z INFO First line");
-          callback("2024-01-15T10:30:46.123456789Z INFO Second line");
-        } else if (event === "close") {
-          callback("close");
+      (mockRl.on as Mock<(event: string, callback: (...args: unknown[]) => void) => readlineGlobal.Interface>).mockImplementation(
+        (event: string, callback: (...args: unknown[]) => void) => {
+          if (event === "line") {
+            callback("2024-01-15T10:30:45.123456789Z INFO First line");
+            callback("2024-01-15T10:30:46.123456789Z INFO Second line");
+          } else if (event === "close") {
+            callback("close");
+          }
+          return mockRl;
         }
-        return mockRl;
-      });
+      );
 
       const result = await fileDestinationService.getLastLogLines();
 
@@ -123,16 +126,18 @@ describe(FileDestinationService.name, () => {
       mockReadline.createInterface.mockReturnValue(mockRl);
       mockPath.join.mockReturnValue(expectedPath);
 
-      (mockRl.on as ReturnType<typeof vi.fn>).mockImplementation((event: string, callback: (...args: unknown[]) => void) => {
-        if (event === "line") {
-          callback("2024-01-15T10:30:45.123456789Z INFO First line");
-          callback("2024-01-15T10:30:46.123456789Z INFO Second line");
-          callback("2024-01-15T10:30:46.133456789Z INFO Third line");
-        } else if (event === "close") {
-          callback("close");
+      (mockRl.on as Mock<(event: string, callback: (...args: unknown[]) => void) => readlineGlobal.Interface>).mockImplementation(
+        (event: string, callback: (...args: unknown[]) => void) => {
+          if (event === "line") {
+            callback("2024-01-15T10:30:45.123456789Z INFO First line");
+            callback("2024-01-15T10:30:46.123456789Z INFO Second line");
+            callback("2024-01-15T10:30:46.133456789Z INFO Third line");
+          } else if (event === "close") {
+            callback("close");
+          }
+          return mockRl;
         }
-        return mockRl;
-      });
+      );
 
       const result = await fileDestinationService.getLastLogLines();
 
@@ -152,14 +157,16 @@ describe(FileDestinationService.name, () => {
       const mockReadStream = mock<ReadStream>();
       const mockRl = mock<readlineGlobal.Interface>();
 
-      (mockRl.on as ReturnType<typeof vi.fn>).mockImplementation((event: string, callback: (...args: unknown[]) => void) => {
-        if (event === "line") {
-          callback("");
-        } else if (event === "close") {
-          callback("close");
+      (mockRl.on as Mock<(event: string, callback: (...args: unknown[]) => void) => readlineGlobal.Interface>).mockImplementation(
+        (event: string, callback: (...args: unknown[]) => void) => {
+          if (event === "line") {
+            callback("");
+          } else if (event === "close") {
+            callback("close");
+          }
+          return mockRl;
         }
-        return mockRl;
-      });
+      );
       mockFs.createReadStream.mockReturnValue(mockReadStream);
       mockReadline.createInterface.mockReturnValue(mockRl);
       mockPath.join.mockReturnValue(expectedPath);
@@ -181,12 +188,14 @@ describe(FileDestinationService.name, () => {
       mockReadline.createInterface.mockReturnValue(mockRl);
       mockPath.join.mockReturnValue(expectedPath);
 
-      (mockRl.on as ReturnType<typeof vi.fn>).mockImplementation((event: string, callback: (...args: unknown[]) => void) => {
-        if (event === "error") {
-          callback(new Error("File read error"));
+      (mockRl.on as Mock<(event: string, callback: (...args: unknown[]) => void) => readlineGlobal.Interface>).mockImplementation(
+        (event: string, callback: (...args: unknown[]) => void) => {
+          if (event === "error") {
+            callback(new Error("File read error"));
+          }
+          return mockRl;
         }
-        return mockRl;
-      });
+      );
 
       const result = await fileDestinationService.getLastLogLines();
 

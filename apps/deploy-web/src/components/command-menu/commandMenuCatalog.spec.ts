@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { COMMAND_PAGES, DEPLOYMENT_START_COMMANDS, goToShortcut, MENU_TOGGLE_SHORTCUT, SHOW_SHORTCUTS_SHORTCUT } from "./commandMenuCatalog";
 

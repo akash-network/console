@@ -1,7 +1,7 @@
 import type { GetLatestBlockResponse } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { cacheEngine } from "@src/caching/helpers";
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";

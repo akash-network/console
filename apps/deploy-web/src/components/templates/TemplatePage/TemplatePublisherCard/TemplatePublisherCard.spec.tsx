@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { TemplatePublisherCardProps } from "./TemplatePublisherCard";
 import { TemplatePublisherCard } from "./TemplatePublisherCard";

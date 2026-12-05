@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
 import { AxiosError, AxiosHeaders } from "axios";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { Session } from "@src/lib/auth0";
 import type { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";

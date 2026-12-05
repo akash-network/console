@@ -1,5 +1,5 @@
 import { CustomTooltip, TooltipProvider } from "@akashnetwork/ui/components";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { AccountSpendGate as RealAccountSpendGate } from "@src/components/user/AccountActionGate/AccountActionGate";
 import type { AccountStatus } from "@src/types/user";

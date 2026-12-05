@@ -2,8 +2,9 @@ import type { PropsWithChildren } from "react";
 import { useMemo, useState } from "react";
 import type { FieldError, FieldPath, Mode, Resolver } from "react-hook-form";
 import { FormProvider, useFieldArray, useForm } from "react-hook-form";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
@@ -753,7 +754,7 @@ describe(ImageCard.name, () => {
     const seeded = defaultServiceWithPlacement({
       image: input.image ?? "",
       hasCredentials,
-      credentials: hasCredentials ? input.credentials ?? { host: "docker.io", username: "", password: "" } : undefined
+      credentials: hasCredentials ? (input.credentials ?? { host: "docker.io", username: "", password: "" }) : undefined
     });
     const withKey = (service: ServiceType, sshPubKey: string | undefined) => (sshPubKey ? withServiceSshKey(service, sshPubKey) : service);
     const otherServices = input.otherService

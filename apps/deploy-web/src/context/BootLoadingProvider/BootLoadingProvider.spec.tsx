@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { BOOT_LOADING_FADE_MS, BOOT_LOADING_GRACE_MS, BootLoading, BootLoadingProvider } from "./BootLoadingProvider";
 

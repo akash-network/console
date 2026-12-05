@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { secondsInDay } from "date-fns/constants";
-import { describe, expect, it } from "vitest";
 
 import { CustomerTransactionsCsvExportQuerySchema, CustomerTransactionsQuerySchema, PaymentMethodDetailsSchema, PaymentMethodSchema } from "./stripe.schema";
 

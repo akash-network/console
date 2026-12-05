@@ -1,6 +1,6 @@
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import type { Octokit } from "@octokit/rest";
-import { describe, expect, it } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { CreateLogger } from "@src/core";
 import type { GithubChainRegistryChainResponse } from "@src/types";

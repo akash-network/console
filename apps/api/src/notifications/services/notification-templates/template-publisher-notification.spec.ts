@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { PUBLISHER_NOTICE_KINDS, type PublisherNoticeKind } from "@src/template-marketplace/lib/publisher-notice/publisher-notice";
 import { type TemplatePublisherNoticeVars, templatePublisherNotification } from "./template-publisher-notification";

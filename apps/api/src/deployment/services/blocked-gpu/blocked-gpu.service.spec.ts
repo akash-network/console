@@ -1,7 +1,7 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import { MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";

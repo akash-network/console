@@ -1,6 +1,6 @@
 import type { paths } from "@akashnetwork/console-api-types";
-import { describe, expect, it } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import { type DEPENDENCIES, H100PriceStatus } from "./H100PriceStatus";
 

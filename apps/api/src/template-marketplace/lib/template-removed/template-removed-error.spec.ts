@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { createTemplateRemovedError, TEMPLATE_REMOVED_ERROR_CODE } from "./template-removed-error";
 

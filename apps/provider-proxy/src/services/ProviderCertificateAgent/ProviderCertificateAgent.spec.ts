@@ -1,3 +1,5 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import type { X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import https from "node:https";
@@ -5,10 +7,8 @@ import type { AddressInfo } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import type { TLSSocket } from "node:tls";
 import tls from "node:tls";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
-import { createX509CertPair } from "../../../test/seeders/createX509CertPair";
+import { createTlsServerCertPair } from "../../../test/seeders/createTlsServerCertPair";
 import type { CertificateValidator, CertValidationResult } from "../CertificateValidator/CertificateValidator";
 import { ProviderCertificateAgent, ProviderCertificateRejectedError, verifyProviderCertificate } from "./ProviderCertificateAgent";
 
@@ -197,7 +197,7 @@ describe(ProviderCertificateAgent.name, () => {
   });
 
   async function setup() {
-    const { cert, key } = await createX509CertPair({ commonName: "akash1provider" });
+    const { cert, key } = await createTlsServerCertPair({ commonName: "akash1provider" });
     const received: { authorization?: string; body: string }[] = [];
     const server = https.createServer({ key, cert: cert.toJSON() }, async (req, res) => {
       let body = "";

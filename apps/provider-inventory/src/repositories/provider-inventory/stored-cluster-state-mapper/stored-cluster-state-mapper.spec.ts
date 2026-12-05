@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ClusterState, GpuInfo, NodeState, RawPair } from "@src/types/inventory";
 import { mapToStoredClusterState } from "./stored-cluster-state-mapper";

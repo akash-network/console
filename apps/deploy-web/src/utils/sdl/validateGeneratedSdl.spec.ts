@@ -1,5 +1,5 @@
 import type { ValidationError } from "@akashnetwork/chain-sdk/web";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { defaultServiceWithPlacement } from "./data";
 import { generateSdl } from "./sdlGenerator";

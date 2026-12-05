@@ -1,11 +1,11 @@
 import { generateManifest, type SDLInput, yaml } from "@akashnetwork/chain-sdk";
 import { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { serve } from "@hono/node-server";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Hono } from "hono";
 import type { AddressInfo } from "node:net";
 import { container } from "tsyringe";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { BidScreeningResponse } from "@src/http-schemas/bid-screening.schema";
 import { providerInventory } from "@src/model-schemas/provider-inventory/provider-inventory.schema";

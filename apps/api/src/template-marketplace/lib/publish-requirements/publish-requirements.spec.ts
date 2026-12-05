@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { MAX_TERMS_VERSION_LENGTH } from "../../model-schemas/template-terms-acceptance/template-terms-acceptance.schema";
 import { areRequirementsMet, COMMUNITY_TEMPLATE_TERMS_VERSION, evaluatePublishRequirements, type PublishRequirementFacts } from "./publish-requirements";

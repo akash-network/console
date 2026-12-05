@@ -1,0 +1,4 @@
+# bun test settings for the deploy-web unit suites. Install settings live in the root bunfig.toml.
+[test]
+# The same exclusions as vitest.config.ts.
+coveragePathIgnorePatterns = ["src/**/Editor/monaco-*.ts", "src/**/Editor/*.worker.ts", "src/queries/queryKeys.ts", "tests/**", "node_modules/**"]

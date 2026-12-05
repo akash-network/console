@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { HttpClient } from "@akashnetwork/http-sdk";
 import type { AxiosRequestConfig } from "axios";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AuthConfigService } from "@src/auth/services/auth-config/auth-config.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

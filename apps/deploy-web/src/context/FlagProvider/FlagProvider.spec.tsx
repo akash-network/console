@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { FlagProvider as UnleashFlagProvider } from "@unleash/nextjs";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { FLAG_CONTEXT_USER_SYNC_DEPENDENCIES, Props, WAIT_FOR_FEATURE_FLAGS_DEPENDENCIES } from "./FlagProvider";
 import { FlagContextUserSync, FlagProvider, UNLEASH_READY_TIMEOUT_MS, WaitForFeatureFlags } from "./FlagProvider";

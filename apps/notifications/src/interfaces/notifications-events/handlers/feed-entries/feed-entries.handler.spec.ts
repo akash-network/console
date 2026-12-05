@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { FeedEntriesCommandDto } from "@src/modules/notifications/dto/FeedEntriesCommand.dto";
 import type { ActivityFeedService } from "@src/modules/notifications/services/activity-feed/activity-feed.service";
@@ -10,7 +10,10 @@ describe(FeedEntriesHandler.name, () => {
   describe("add", () => {
     it("files each entry in its user's feed under its own summary", async () => {
       const { handler, activityFeedService } = setup();
-      const entries = [generateFeedEntry({ dseq: "1001", summary: "Deployment 1001 is now closed" }), generateFeedEntry({ summary: "Deployment 2002 is now closed" })];
+      const entries = [
+        generateFeedEntry({ dseq: "1001", summary: "Deployment 1001 is now closed" }),
+        generateFeedEntry({ summary: "Deployment 2002 is now closed" })
+      ];
 
       await handler.add({ feedEntries: entries });
 

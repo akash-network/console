@@ -1,6 +1,6 @@
 import type { Bid, QueryBidsResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import { describe, expect, it, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ChainSDK } from "@src/chain/providers/chain-sdk.provider";
 import { MAX_ASKED_GPUS } from "@src/deployment/lib/unmet-gpu-ask/unmet-gpu-ask";

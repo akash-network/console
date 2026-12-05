@@ -1,5 +1,5 @@
 import { AxiosError } from "axios";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { CaptchaChallengeError } from "@src/components/turnstile/CaptchaChallengeError";
 import { DEPENDENCIES, RemoteApiError } from "./RemoteApiError";

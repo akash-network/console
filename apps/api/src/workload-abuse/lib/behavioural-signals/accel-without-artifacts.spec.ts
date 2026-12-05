@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ProbeEvidenceAccelerator, ProbeEvidenceArtifact, ProbeEvidenceProcessOrigin } from "@src/workload-abuse/model-schemas";
 import { evaluateAccelWithoutArtifacts } from "./accel-without-artifacts";

@@ -15,10 +15,10 @@
  */
 import { config } from "@dotenvx/dotenvx";
 import { AppsV1Api, CoreV1Api, Exec, KubeConfig, RbacAuthorizationV1Api } from "@kubernetes/client-node";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { beforeAll, describe, expect, it } from "vitest";
 
 config({ path: path.resolve(__dirname, "../../k8s/.env.local"), quiet: true });
 

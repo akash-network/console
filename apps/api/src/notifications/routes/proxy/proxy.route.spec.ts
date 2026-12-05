@@ -1,11 +1,11 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import { createAdaptorServer } from "@hono/node-server";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ApiKeyOutput } from "@src/auth/repositories/api-key/api-key.repository";
 import type { AuthService } from "@src/auth/services/auth.service";

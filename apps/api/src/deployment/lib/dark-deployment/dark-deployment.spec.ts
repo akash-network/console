@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ActiveLeaseOnProvider } from "@src/deployment/repositories/lease/lease.repository";
 import type { ProviderOutage } from "@src/deployment/services/provider-outages-http/provider-outages-http.service";

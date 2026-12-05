@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { Hono } from "hono";
 import createError from "http-errors";
-import { describe, expect, it } from "vitest";
 
 import type { AppEnv } from "@src/types/app-context";
 import { HonoErrorHandlerService } from "./hono-error-handler.service";

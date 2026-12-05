@@ -1,9 +1,9 @@
 import type { JwtTokenAccessScope } from "@akashnetwork/chain-sdk";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import createError from "http-errors";
 import { Ok } from "ts-results";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";

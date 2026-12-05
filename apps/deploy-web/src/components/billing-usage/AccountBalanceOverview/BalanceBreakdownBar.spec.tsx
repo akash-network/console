@@ -1,5 +1,5 @@
 import { IntlProvider } from "react-intl";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { BalanceBreakdownBar, buildBalanceSegments } from "./BalanceBreakdownBar";
 import type { EscrowedDeployment } from "./useAccountBalanceOverview";

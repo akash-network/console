@@ -1,9 +1,9 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type * as unleashModule from "@unleash/nextjs";
 import type { IToggle } from "@unleash/nextjs";
+import { describe, expect, it, vi } from "bun:test";
 import type { GetServerSidePropsContext } from "next";
-import { describe, expect, it, type Mock, vi } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
-import { mock } from "vitest-mock-extended";
 
 import type { ServerEnvConfig } from "@src/config/env-config.schema";
 import { FeatureFlagService } from "./feature-flag.service";
@@ -114,7 +114,7 @@ describe(FeatureFlagService.name, () => {
   });
 
   type UnleashClient = ReturnType<typeof unleashModule.flagsClient>;
-  function setup(options?: { enableAll?: boolean; isEnabled?: Mock }): {
+  function setup(options?: { enableAll?: boolean; isEnabled?: ReturnType<typeof vi.fn> }): {
     service: FeatureFlagService;
     unleash: typeof unleashModule;
     flagsClient: MockProxy<UnleashClient>;

@@ -11,7 +11,7 @@ import type {
   Storage as SdkStorage,
   StorageInfo
 } from "@akashnetwork/chain-sdk/private-types/provider.akash.v1";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { mapProviderStatusToClusterState, parseQuantity } from "./stream-status-mapper";
 

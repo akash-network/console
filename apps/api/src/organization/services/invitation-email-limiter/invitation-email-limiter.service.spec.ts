@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { addSeconds, subHours } from "date-fns";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { JobQueueService } from "@src/core";
 import type { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
@@ -149,7 +149,9 @@ describe(InvitationEmailLimiter.name, () => {
     const organizationId = faker.string.uuid();
     const senderId = faker.string.uuid();
     const emailRepository = mock<OrganizationInvitationEmailRepository>();
-    emailRepository.findSendsSince.mockImplementation(async filter => ("organizationId" in filter ? input.organizationSends ?? [] : input.senderSends ?? []));
+    emailRepository.findSendsSince.mockImplementation(async filter =>
+      "organizationId" in filter ? (input.organizationSends ?? []) : (input.senderSends ?? [])
+    );
     const organizationRepository = mock<OrganizationRepository>();
     const userRepository = mock<UserRepository>();
     const jobQueueService = mock<JobQueueService>();

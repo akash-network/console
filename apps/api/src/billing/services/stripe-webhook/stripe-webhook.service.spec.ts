@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import type Stripe from "stripe";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { AutoRechargeSucceeded } from "@src/billing/events/auto-recharge-succeeded";
 import { CreditsAdded } from "@src/billing/events/credits-added";

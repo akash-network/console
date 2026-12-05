@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { TxService } from "@src/core/services";
@@ -361,7 +361,7 @@ describe(DataKeyRekeyService.name, () => {
     let scans = 0;
     const deploymentSettingRepository = mock<DeploymentSettingRepository>();
     deploymentSettingRepository.findStoredSecretsByUserIteratively.mockImplementation(async function* () {
-      const scanned = scans++ === 0 ? input.deployments ?? [] : input.deploymentsAfter ?? [];
+      const scanned = scans++ === 0 ? (input.deployments ?? []) : (input.deploymentsAfter ?? []);
 
       if (scanned.length) yield scanned;
     });

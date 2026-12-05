@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import createError from "http-errors";
 import Stripe from "stripe";
-import { describe, expect, it } from "vitest";
 
 import { CARD_DECLINED_ERROR_CODE, toCardDecline } from "./card-decline";
 

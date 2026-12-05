@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { GetUsers200ResponseOneOfInner } from "auth0";
+import { vi } from "bun:test";
 import type { Hono } from "hono";
 import { decode } from "jsonwebtoken";
 import { container } from "tsyringe";
-import { vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import { AuthService } from "@src/auth/services/auth.service";

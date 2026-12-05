@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { AppError, ErrorResponse } from "@src/types";
 import { extractErrorData, extractErrorMessage, isHttpErrorResponse } from "./errorUtils";

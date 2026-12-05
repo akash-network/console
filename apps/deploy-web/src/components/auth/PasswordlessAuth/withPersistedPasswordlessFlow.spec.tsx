@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { EMAIL_CODE_FLOW_STORAGE_KEY, type PassedFlowProps, withPersistedPasswordlessFlow } from "./withPersistedPasswordlessFlow";
 

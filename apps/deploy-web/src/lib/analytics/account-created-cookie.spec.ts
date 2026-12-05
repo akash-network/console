@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import type { NextApiResponse } from "next";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { ACCOUNT_CREATED_COOKIE, setAccountCreatedCookie } from "./account-created-cookie";
 

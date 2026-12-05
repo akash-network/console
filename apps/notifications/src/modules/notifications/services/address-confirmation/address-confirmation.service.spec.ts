@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { ConfigService } from "@nestjs/config";
+import { describe, expect, it } from "bun:test";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { LoggerService } from "@src/common/services/logger/logger.service";
 import type * as schema from "@src/modules/notifications/model-schemas";
@@ -312,7 +312,7 @@ describe(AddressConfirmationService.name, () => {
     const webUrl = "webUrl" in input ? input.webUrl : WEB_URL;
     configService.get.mockImplementation((key: string) => (key === "notifications.CONSOLE_WEB_URL" ? webUrl : undefined));
     pendingAddressRepository.countConfirmationEmailsSince.mockImplementation(async sentTo =>
-      "userId" in sentTo ? input.sentByUser ?? 0 : input.sentToAddress ?? 0
+      "userId" in sentTo ? (input.sentByUser ?? 0) : (input.sentToAddress ?? 0)
     );
     const service = new AddressConfirmationService(pendingAddressRepository, emailSenderService, configService, loggerService);
     const channel = { id: faker.string.uuid(), userId: faker.string.uuid() };

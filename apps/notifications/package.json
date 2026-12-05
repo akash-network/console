@@ -23,16 +23,17 @@
     "start:debug": "node --inspect --enable-source-maps dist/main.js",
     "start:dev": "tsup --watch",
     "start:prod": "bun run prod",
-    "test": "vitest run --project=unit --project=functional",
+    "test": "bun run test:unit && bun run test:db",
     "test:ci-setup": "dc up -d --wait --wait-timeout 60 db",
     "test:ci-teardown": "dc down",
-    "test:cov": "vitest run --project=unit --project=functional --coverage",
+    "test:cov": "../../script/bun-canary test --preload ./test/setup-env.ts --parallel --path-ignore-patterns=\"**/*.repository.spec.ts\" src --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/unit --reporter=junit --reporter-outfile=junit.xml",
+    "test:db": "vitest run --project=functional",
+    "test:db:cov": "vitest run --project=functional --coverage --coverage.reportsDirectory=coverage/db --reporter=default --reporter=junit --outputFile.junit=junit-db.xml",
     "test:functional": "vitest run --project=functional",
     "test:functional:cov": "vitest run --project=functional --coverage",
     "test:functional:watch": "vitest --project=functional",
-    "test:unit": "vitest run --project=unit",
-    "test:unit:cov": "vitest run --project=unit --coverage",
-    "test:unit:watch": "vitest --project=unit",
+    "test:unit": "../../script/bun-canary test --preload ./test/setup-env.ts --parallel --path-ignore-patterns=\"**/*.repository.spec.ts\" src",
+    "test:unit:watch": "../../script/bun-canary test --preload ./test/setup-env.ts --path-ignore-patterns=\"**/*.repository.spec.ts\" src --watch",
     "test:watch": "vitest",
     "validate:types": "tsc --noEmit"
   },
@@ -100,7 +101,6 @@
     "typescript": "~5.8.2",
     "unplugin-swc": "^1.5.9",
     "vitest": "^4.1.12",
-    "vitest-mock-extended": "^4.0.0",
     "zod-schema-faker": "^3.0.1"
   }
 }

@@ -1,6 +1,6 @@
 import type { MouseEventHandler } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { AddCreditsRequest } from "@src/store/addCreditsStore";
@@ -51,7 +51,7 @@ describe("AddFundsButton", () => {
     const useServices: typeof DEPENDENCIES.useServices = () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService });
     const useAddCredits: typeof DEPENDENCIES.useAddCredits = () => openAddCredits;
     const useAddFundsVerifiedLoginRequiredEventHandler: typeof DEPENDENCIES.useAddFundsVerifiedLoginRequiredEventHandler =
-      () => (callback: MouseEventHandler) => (input?.isGateOpen ?? true ? callback : () => undefined);
+      () => (callback: MouseEventHandler) => ((input?.isGateOpen ?? true) ? callback : () => undefined);
 
     render(
       <AddFundsButton

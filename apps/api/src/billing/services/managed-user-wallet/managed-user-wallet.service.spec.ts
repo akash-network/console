@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { AuthzHttpService, ExactDepositDeploymentGrant } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import addDays from "date-fns/addDays";
 import subDays from "date-fns/subDays";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { BillingConfig } from "@src/billing/providers";
 import type { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";

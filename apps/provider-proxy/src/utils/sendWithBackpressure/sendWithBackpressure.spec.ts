@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import type { Socket } from "net";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 import type WebSocket from "ws";
 
 import { CLIENT_SEND_HIGH_WATER_BYTES, sendWithBackpressure } from "./sendWithBackpressure";

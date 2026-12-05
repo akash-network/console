@@ -1,5 +1,4 @@
-import type { Mock } from "vitest";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import { COMMAND_PAGES, DEPLOYMENT_START_COMMANDS } from "./commandMenuCatalog";
 import type { GlobalShortcutHandlers } from "./useGlobalShortcuts";
@@ -306,7 +305,7 @@ describe(useGlobalShortcuts.name, () => {
       platform.mockRestore();
       now.mockRestore();
     });
-    const handlers: ReturnType<typeof createHandlers> & { onOpenAssistant?: Mock } = {
+    const handlers: ReturnType<typeof createHandlers> & { onOpenAssistant?: ReturnType<typeof vi.fn> } = {
       ...createHandlers(),
       onOpenAssistant: input.withAssistant ? vi.fn() : undefined
     };

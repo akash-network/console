@@ -1,8 +1,8 @@
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import { createProxy } from "@akashnetwork/react-query-proxy";
 import { QueryClient } from "@tanstack/react-query";
-import type { MockInstance } from "vitest";
-import { describe, expect, it, vi } from "vitest";
+import type { Mock } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ProjectMember, ProjectRole } from "@src/types/project";
 import {
@@ -71,7 +71,7 @@ describe(useProjectMembersQuery.name, () => {
     });
   });
 
-  function expectAccessQueriesInvalidated(invalidateQueries: MockInstance<QueryClient["invalidateQueries"]>) {
+  function expectAccessQueriesInvalidated(invalidateQueries: Mock<QueryClient["invalidateQueries"]>) {
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["v1", "listProjectMembers"] });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["v1", "listOrganizationActivities"] });
   }

@@ -1,5 +1,5 @@
 import type { OpenAPIObject } from "@nestjs/swagger";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { filterDocumentByScope } from "./swagger-scope-filter";
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { CommandSection, SearchableItem } from "./commandMenuSearch";
 import { applyScope, cycleScope, parseQuery, rankSections, scoreItem, scoreText } from "./commandMenuSearch";

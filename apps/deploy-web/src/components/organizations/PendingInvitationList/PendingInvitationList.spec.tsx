@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { OrganizationInvitationOutput } from "@src/types/organizationMembership";
 import type { DEPENDENCIES } from "./PendingInvitationList";
@@ -136,7 +136,7 @@ describe("PendingInvitationList", () => {
     const user = userEvent.setup();
     const writeText = vi
       .spyOn(navigator.clipboard, "writeText")
-      .mockImplementation(() => (input.isCopied ?? true ? Promise.resolve() : Promise.reject(new Error("Not allowed"))));
+      .mockImplementation(() => ((input.isCopied ?? true) ? Promise.resolve() : Promise.reject(new Error("Not allowed"))));
     writeText.mockClear();
     const enqueueSnackbar = vi.fn();
 

@@ -1,9 +1,9 @@
 import React from "react";
 import ReactMarkdown from "react-markdown";
+import { describe, expect, it } from "bun:test";
 import rehypeHighlight from "rehype-highlight";
 import rehypeRaw from "rehype-raw";
 import remarkGfm from "remark-gfm";
-import { describe, expect, it } from "vitest";
 
 import Markdown from "./Markdown";
 

@@ -1,6 +1,6 @@
 import type { Manifest } from "@akashnetwork/chain-sdk";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import { deriveDeploymentName, MAX_DEPLOYMENT_NAME_LENGTH } from "./deployment-name";
 

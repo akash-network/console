@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import type { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
 import type { ApiKeyExpiryReminderScheduler } from "@src/auth/services/api-key-expiry-reminder/api-key-expiry-reminder-scheduler.service";
@@ -184,7 +184,7 @@ describe(ApiKeyService.name, () => {
   ) {
     const user = createUser();
     const ability = createMongoAbility();
-    const organizationContext = input.organizationContext === null ? undefined : input.organizationContext ?? createOrganizationContext();
+    const organizationContext = input.organizationContext === null ? undefined : (input.organizationContext ?? createOrganizationContext());
     const apiKeyRepository = mock<ApiKeyRepository>();
     apiKeyRepository.accessibleBy.mockReturnValue(apiKeyRepository);
     const projectRepository = mock<ProjectRepository>();

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { buildUserBlockSlackMessage, USER_BLOCK_HEADLINE } from "./user-block-slack-message";
 

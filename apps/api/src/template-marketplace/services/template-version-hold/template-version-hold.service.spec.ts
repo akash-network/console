@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { OFFICIAL_TEMPLATE_HOLD_REASON } from "@src/template-marketplace/lib/version-hold/version-hold-reasons";
 import type { TemplateMarketplaceConfig } from "@src/template-marketplace/providers/config.provider";

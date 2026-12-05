@@ -1,8 +1,8 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { groupBy } from "lodash";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WalletCreditsExhaustedCheck } from "@src/billing/events/wallet-credits-exhausted-check";
 import { UserWalletRepository } from "@src/billing/repositories";

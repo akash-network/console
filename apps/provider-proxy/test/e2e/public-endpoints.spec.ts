@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "bun:test";
 
 import { describeComparableShapes } from "./setup/describeComparableShapes";
 import { fetchAvailableProviders, fetchProvider, findProviderWithTrustedCertificate, type Provider } from "./setup/fetchProvider";

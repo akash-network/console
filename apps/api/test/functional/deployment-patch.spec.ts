@@ -1,13 +1,13 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import { generateManifest, manifestToSortedJSON, yaml } from "@akashnetwork/chain-sdk";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, beforeAll, describe, expect, it, type Mock, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import { CompactEncrypt } from "jose";
 import nock from "nock";
 import { createHash, randomUUID } from "node:crypto";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { ApiKeyAuthService } from "@src/auth/services/api-key/api-key-auth.service";
@@ -717,7 +717,9 @@ describe("PATCH /v1/deployments/{dseq}", () => {
     const config = container.resolve(DeploymentConfigService);
     const passThrough = config.get.bind(config);
 
-    vi.spyOn(config, "get").mockImplementation((key: Parameters<typeof passThrough>[0]) => (key === "SDL_SECRETS_MAX_COUNT" ? maxCount : passThrough(key)));
+    (vi.spyOn(config, "get") as Mock<(key: Parameters<typeof passThrough>[0]) => ReturnType<typeof passThrough>>).mockImplementation(key =>
+      key === "SDL_SECRETS_MAX_COUNT" ? maxCount : passThrough(key)
+    );
   }
 
   async function manifestOf(sdl: string) {

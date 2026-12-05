@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import type { SchemaObject } from "openapi3-ts/oas30";
-import { describe, expect, it } from "vitest";
 
 import { projectedToSchema } from "./openapi-projection";
 

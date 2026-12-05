@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { FeedbackClassificationService } from "@src/feedback/services/feedback-classification/feedback-classification.service";
 import { ClassifyFeedback, ClassifyFeedbackHandler, classifyFeedbackOptionsFor } from "./classify-feedback.handler";

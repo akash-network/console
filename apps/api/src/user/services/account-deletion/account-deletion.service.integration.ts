@@ -1,4 +1,5 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { createHash } from "crypto";
 import { addMinutes, subHours } from "date-fns";
 import { eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -6,7 +7,6 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import nock from "nock";
 import { setTimeout as delay } from "node:timers/promises";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DeploymentDepositRepository } from "@src/billing/repositories/deployment-deposit/deployment-deposit.repository";
 import { SyncStripeCustomerEmailHandler } from "@src/billing/services/customer-email-sync/sync-stripe-customer-email.handler";

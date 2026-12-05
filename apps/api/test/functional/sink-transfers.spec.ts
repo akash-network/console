@@ -1,5 +1,5 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { app, initDb } from "@src/rest-app";
 

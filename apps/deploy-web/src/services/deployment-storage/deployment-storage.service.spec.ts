@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { NetworkStore } from "@akashnetwork/network-store";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { toBase64 } from "@src/utils/encoding";
 import type { LocalDeploymentData } from "./deployment-storage.service";

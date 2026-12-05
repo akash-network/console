@@ -1,10 +1,10 @@
 import { JwtTokenManager } from "@akashnetwork/chain-sdk";
 import { Secp256k1HdWallet } from "@cosmjs/amino";
 import { fromBech32, toBech32 } from "@cosmjs/encoding";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { IncomingMessage, ServerResponse } from "http";
 import { setTimeout as wait } from "timers/promises";
 import type { TLSSocket } from "tls";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createX509CertPair } from "../seeders/createX509CertPair";
 import { generateBech32, registerProviderHost, startChainApiServer, stopChainAPIServer } from "../setup/chainApiServer";

@@ -1,8 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
 import type { ServerType } from "@hono/node-server";
-import type { Mock } from "vitest";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { shutdownServer } from "./shutdown-server";
 
@@ -46,7 +45,7 @@ describe(shutdownServer.name, () => {
       listening: true,
       close: vi.fn().mockImplementation(() => {
         throw error;
-      }) as Mock
+      })
     });
     const appLogger = mock<LoggerService>();
     const onShutdown = vi.fn();

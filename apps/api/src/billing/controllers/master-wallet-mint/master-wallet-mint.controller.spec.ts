@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { Ok } from "ts-results";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { MasterWalletMintService } from "@src/billing/services/master-wallet-mint/master-wallet-mint.service";
 import { MasterWalletMintController } from "./master-wallet-mint.controller";

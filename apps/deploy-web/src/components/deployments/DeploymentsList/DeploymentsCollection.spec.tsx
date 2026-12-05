@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { App } from "@src/components/apps/appBuild/appBuild";
 import type { DeploymentsViewMode } from "@src/store/deploymentsViewStore";
@@ -181,7 +181,9 @@ describe("DeploymentsCollection", () => {
       </tr>
     ));
     const useProjectAccess: typeof DEPENDENCIES.useProjectAccess = () =>
-      mock<ReturnType<typeof DEPENDENCIES.useProjectAccess>>({ canManageDeployments: projectId => projectId !== input.viewedProjectId });
+      mock<ReturnType<typeof DEPENDENCIES.useProjectAccess>>({
+        canManageDeployments: (projectId: string | null | undefined) => projectId !== input.viewedProjectId
+      });
 
     render(
       <DeploymentsCollection

@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { TxService } from "@src/core/services";
 import { FeedbackSubmissionRepository } from "@src/feedback/repositories/feedback-submission/feedback-submission.repository";

@@ -19,8 +19,8 @@
     "format": "../../script/bun-canary fmt --no-script .",
     "generate": "node --experimental-strip-types scripts/generate.ts && bun run format",
     "lint": "../../script/bun-canary lint --no-script .",
-    "test": "bun run generate && vitest run",
-    "test:cov": "bun run test -- --coverage",
+    "test": "bun run generate && ../../script/bun-canary test --parallel src",
+    "test:cov": "bun run generate && ../../script/bun-canary test --parallel src --coverage",
     "test:watch": "vitest",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },

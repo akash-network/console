@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { DeploymentHttpService } from "@akashnetwork/http-sdk";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { addMinutes, addSeconds, subMinutes } from "date-fns";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ActivityService } from "@src/activity/services/activity/activity.service";
 import type { JobQueueService } from "@src/core";
@@ -140,7 +140,7 @@ describe(ReconcileDeploymentCloseHandler.name, () => {
     const activityService = mock<ActivityService>();
     activityService.isPending.mockResolvedValue(input.pending ?? true);
     const jobQueueService = mock<JobQueueService>();
-    jobQueueService.findJob.mockResolvedValue(input.isCloseJobGone ? undefined : input.closeJob ?? { completedOn: subMinutes(NOW, 10) });
+    jobQueueService.findJob.mockResolvedValue(input.isCloseJobGone ? undefined : (input.closeJob ?? { completedOn: subMinutes(NOW, 10) }));
     const deploymentHttpService = mock<DeploymentHttpService>();
     deploymentHttpService.findByOwnerAndDseq.mockResolvedValue(
       createDeploymentInfoSeed({ owner: DATA.owner, dseq: DATA.dseq, state: input.deploymentState ?? "active" })

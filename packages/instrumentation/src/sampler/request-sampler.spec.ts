@@ -1,6 +1,6 @@
 import { ROOT_CONTEXT, SpanKind, trace, TraceFlags } from "@opentelemetry/api";
 import { tracing } from "@opentelemetry/sdk-node";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { requestSampler } from "./request-sampler";
 

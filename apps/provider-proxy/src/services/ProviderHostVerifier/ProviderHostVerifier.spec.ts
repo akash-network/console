@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
+import { describe, expect, it } from "bun:test";
 import { setTimeout } from "timers/promises";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ProviderInventoryService } from "../ProviderInventoryService/ProviderInventoryService";
 import type { ProviderService } from "../ProviderService/ProviderService";

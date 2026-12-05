@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { SpanKind } from "@akashnetwork/instrumentation";
 import { recordFinishedSpans } from "@akashnetwork/instrumentation/testing";
 import type { LoggerService } from "@akashnetwork/logging";
 import { HttpLoggerInterceptor } from "@akashnetwork/logging/hono";
 import { collectOtel } from "@akashnetwork/logging/otel";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, onTestFinished } from "bun:test";
 
 import { WebsocketStats } from "./services/WebsocketStats";
 import { createApp } from "./app";

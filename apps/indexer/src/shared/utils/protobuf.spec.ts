@@ -4,7 +4,7 @@ import * as v1beta3 from "@akashnetwork/akash-api/v1beta3";
 import * as prevV1beta4 from "@akashnetwork/akash-api/v1beta4";
 import { MsgCloseDeployment as MsgCloseDeploymentV1beta4 } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import type { GeneratedType } from "@cosmjs/proto-signing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { decodeMsg, uint8arrayToString } from "./protobuf";
 

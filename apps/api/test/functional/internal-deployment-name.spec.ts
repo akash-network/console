@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, describe, expect, it } from "vitest";
 
 import { CORE_CONFIG } from "@src/core/providers/config.provider";
 import { app } from "@src/rest-app";

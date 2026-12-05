@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { DeploymentsListSource, DeploymentsListSourceInput } from "@src/components/deployments/DeploymentsList/useApiDeploymentsListSource";
 import type { DeploymentManagement } from "@src/hooks/useCanManageDeployment/useCanManageDeployment";
@@ -383,6 +383,18 @@ describe(useCommandMenuItems.name, () => {
         .find(item => item.label === label)
         ?.run();
 
-    return { sections, itemsOf, run, push, onShowShortcuts, setTheme, openAddCredits, runWhenEmailVerified, startDeployment, useApiDeploymentsListSource, useCanManageDeployment };
+    return {
+      sections,
+      itemsOf,
+      run,
+      push,
+      onShowShortcuts,
+      setTheme,
+      openAddCredits,
+      runWhenEmailVerified,
+      startDeployment,
+      useApiDeploymentsListSource,
+      useCanManageDeployment
+    };
   }
 });

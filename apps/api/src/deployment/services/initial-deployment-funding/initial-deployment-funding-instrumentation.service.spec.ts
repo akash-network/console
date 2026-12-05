@@ -9,10 +9,10 @@ vi.mock("@akashnetwork/logging/otel", () => ({
   createOtelLogger: () => mockLogger
 }));
 
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import type { Counter, Histogram } from "@opentelemetry/api";
 import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { MetricsService } from "@src/core";
 import { classifyFailure, type FundingSkipReason, InitialDeploymentFundingInstrumentationService } from "./initial-deployment-funding-instrumentation.service";

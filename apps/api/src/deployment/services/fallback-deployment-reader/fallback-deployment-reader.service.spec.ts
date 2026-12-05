@@ -1,7 +1,7 @@
 import type { Deployment, DeploymentGroup, DeploymentGroupResource } from "@akashnetwork/database/dbSchemas/akash";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { USDC_IBC_DENOMS } from "@src/billing/config/network.config";
 import type { CoreConfig } from "@src/core/providers/config.provider";

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { TemplatePublishCheck } from "@src/types/marketplace-template";
 import { UrlService } from "@src/utils/urlUtils";

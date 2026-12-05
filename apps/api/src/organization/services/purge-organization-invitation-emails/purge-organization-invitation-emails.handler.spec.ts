@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { CreateLogger, JobQueueService } from "@src/core";
 import type { OrganizationInvitationEmailRepository } from "@src/organization/repositories/organization-invitation-email/organization-invitation-email.repository";

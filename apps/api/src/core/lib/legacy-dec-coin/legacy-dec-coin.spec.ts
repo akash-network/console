@@ -1,5 +1,5 @@
 import { Coin, DecCoin } from "@akashnetwork/akash-api/cosmos/base/v1beta1";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { installExactLegacyDecCoinCodec, legacyDecFromAtomics, legacyDecToAtomics } from "./legacy-dec-coin";
 

@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { ApiKeyResponse } from "@akashnetwork/http-sdk";
 import { QueryClient } from "@tanstack/react-query";
 import type { AxiosResponse } from "axios";
 import { AxiosError } from "axios";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { differenceInCalendarDays } from "date-fns";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { ALL_PROJECTS_LABEL } from "@src/components/api-keys/ApiKeyList/ApiKeyList";
 import type { NewApiKey } from "@src/queries/useApiKeysQuery";

@@ -1,6 +1,6 @@
 import "reflect-metadata";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { TopUpSummarizer } from "./top-up-summarizer";
 

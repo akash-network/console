@@ -1,5 +1,5 @@
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { OrganizationMemberOutput } from "@src/types/organizationMembership";
 import { getGrantableProjectRoles, getMembersOnEveryProject, getProjectAccessErrorMessage, holdsProjectGrants } from "./projectAccess";

@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { listSdlImportChanges } from "./sdlImportChanges";
 
@@ -161,12 +161,12 @@ describe(listSdlImportChanges.name, () => {
       "services:",
       ...services.flatMap(name => [
         `  ${name}:`,
-        `    image: ${name === firstService ? input.image ?? "nginx:1" : "nginx:1"}`,
+        `    image: ${name === firstService ? (input.image ?? "nginx:1") : "nginx:1"}`,
         "    expose:",
         ...(name === firstService && input.expose ? input.expose : ["      - port: 80", "        as: 80", "        to:", "          - global: true"]),
         ...(name === firstService && input.env ? ["    env:", ...input.env] : []),
         ...(storage.length > 0 ? ["    params:", "      storage:", ...storage.flatMap(volume => [`        ${volume}:`, `          mount: /${volume}`])] : []),
-        ...(name === firstService ? input.serviceExtra ?? [] : [])
+        ...(name === firstService ? (input.serviceExtra ?? []) : [])
       ]),
       "profiles:",
       "  compute:",
@@ -176,7 +176,7 @@ describe(listSdlImportChanges.name, () => {
         "        cpu:",
         "          units: 0.5",
         "        memory:",
-        `          size: ${name === firstService ? input.memory ?? "512Mi" : "512Mi"}`,
+        `          size: ${name === firstService ? (input.memory ?? "512Mi") : "512Mi"}`,
         "        storage:",
         "          - size: 512Mi",
         ...storage.flatMap(volume => [
@@ -197,7 +197,7 @@ describe(listSdlImportChanges.name, () => {
       "deployment:",
       ...services.flatMap(name => [
         `  ${name}:`,
-        ...placements.flatMap(placement => [`    ${placement}:`, `      profile: ${name}`, `      count: ${name === firstService ? input.count ?? 1 : 1}`])
+        ...placements.flatMap(placement => [`    ${placement}:`, `      profile: ${name}`, `      count: ${name === firstService ? (input.count ?? 1) : 1}`])
       ])
     ].join("\n");
   }

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useForm } from "react-hook-form";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { Form, FormControl, FormField, FormItem, FormLabel } from "./form";
 import { FormInput, Input, Textarea } from "./input";
