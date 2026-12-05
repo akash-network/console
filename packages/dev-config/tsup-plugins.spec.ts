@@ -78,6 +78,22 @@ describe(getExternalConfig.name, () => {
     expect(config.external.sort()).toEqual(["axios", "pino"]);
   });
 
+  it("keeps a nested internal package's own copy external when the app has the same version installed", async () => {
+    const { appDir, warn } = setup({
+      internalPackages: {
+        "@akashnetwork/instrumentation": { dependencies: { "@akashnetwork/logging": "*" } },
+        "@akashnetwork/logging": { dependencies: { zod: "^4.6.7" } }
+      },
+      installed: { "packages/logging/node_modules/zod": "4.6.7", "apps/app/node_modules/zod": "4.6.7" }
+    });
+
+    const config = await getExternalConfig({ dependencies: { "@akashnetwork/instrumentation": "*", zod: "^4.6.7" } }, appDir);
+
+    expect(config.noExternal.sort()).toEqual(["@akashnetwork/instrumentation", "@akashnetwork/logging"]);
+    expect(config.external).toEqual(["zod"]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("keeps env-loader and internal packages pinned to a version external", async () => {
     const { appDir } = setup({ internalPackages: {}, installed: {} });
 

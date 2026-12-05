@@ -100,8 +100,14 @@ interface ApplyDefaultsOptions extends Options {
   prependEffectsToEntries?: string[];
 }
 
-export async function getExternalConfig(packageJson: Record<string, any>, packageDir = process.cwd()) {
+interface App {
+  dir: string;
+  dependencies: Record<string, string>;
+}
+
+export async function getExternalConfig(packageJson: Record<string, any>, packageDir = process.cwd(), app?: App) {
   const deps = { ...packageJson.dependencies, ...packageJson.peerDependencies };
+  const bundlingApp = app ?? { dir: packageDir, dependencies: deps };
   const bundledDeps = new Set<string>();
   const externalDeps = new Set<string>();
 
@@ -121,12 +127,12 @@ export async function getExternalConfig(packageJson: Record<string, any>, packag
       throw new Error(`Cannot find internal package "${dep}" from ${packageDir}`);
     }
     const pkgJson = JSON.parse(await fs.readFile(join(depDir, "package.json"), "utf8"));
-    const depConfig = await getExternalConfig(pkgJson, depDir);
+    const depConfig = await getExternalConfig(pkgJson, depDir, bundlingApp);
     depConfig.noExternal.forEach(d => bundledDeps.add(d));
 
     depConfig.external.forEach(nestedDep => {
       const ownCopyDir = join(depDir, "node_modules", nestedDep);
-      const needsBundling = existsSync(ownCopyDir) && !isSameVersionAsOwnDependency({ packageDir, deps, dependency: nestedDep, otherCopyDir: ownCopyDir });
+      const needsBundling = existsSync(ownCopyDir) && !isSameVersionAsAppDependency(bundlingApp, nestedDep, ownCopyDir);
 
       if (needsBundling) {
         bundledDeps.add(nestedDep);
@@ -144,13 +150,13 @@ export async function getExternalConfig(packageJson: Record<string, any>, packag
 }
 
 /** Bundling a copy the app also loads externally creates a second instance at runtime, which breaks libraries like zod that @hono/zod-openapi extends in place. */
-function isSameVersionAsOwnDependency(input: { packageDir: string; deps: Record<string, string>; dependency: string; otherCopyDir: string }): boolean {
-  if (!(input.dependency in input.deps)) {
+function isSameVersionAsAppDependency(app: App, dependency: string, otherCopyDir: string): boolean {
+  if (!(dependency in app.dependencies)) {
     return false;
   }
 
-  const ownCopyDir = findInstalledPackageDir(input.packageDir, input.dependency);
-  return !!ownCopyDir && readPackageVersion(ownCopyDir) === readPackageVersion(input.otherCopyDir);
+  const appCopyDir = findInstalledPackageDir(app.dir, dependency);
+  return !!appCopyDir && readPackageVersion(appCopyDir) === readPackageVersion(otherCopyDir);
 }
 
 function findInstalledPackageDir(fromDir: string, packageName: string): string | undefined {
