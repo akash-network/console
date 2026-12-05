@@ -49,9 +49,10 @@ Before pushing, run these in the affected app:
 
 #### Unit Tests
 
-Unit tests run on **`bun test`** (the pinned canary, through `script/bun-canary`). Specs import from `bun:test` (`describe`, `it`, `expect`, `vi`); a spec that uses `vi.mock`/`vi.hoisted` imports from `vitest` instead, which bun maps to `bun:test`. The suites that need Postgres (integration, functional) and Stryker's mutation runs still run on **Vitest**, which loads `bun:test` through the alias in each `vitest.config.ts`, so a unit spec must pass on both.
+Unit tests run on **`bun test`** (the pinned canary, through `script/bun-canary`). Specs import from `bun:test` (`describe`, `it`, `expect`, `vi`); a spec that uses `vi.mock`/`vi.hoisted` imports from `vitest` instead, which bun maps to `bun:test`. The suites that need Postgres (integration, functional) and Stryker's mutation runs still run on **Vitest** in the workspaces that have a `vitest.config.ts` (api, deploy-web, notifications, provider-inventory, provider-proxy, tx-signer). It loads `bun:test` through an alias, so a unit spec there must pass on both. The other workspaces run on bun only.
 
 - **Engine differences.** `bun test` runs specs on JavaScriptCore, and production runs on Node. A spec that asserts Node's own output (date formatting through `Intl`, timezone names, error message text) goes in its app's `bunfig.toml` under `pathIgnorePatterns`, and vitest runs it on Node (`unit-node` in `apps/api`). `packages/dev-config/test/bun-node-parity.plugin.ts` makes modules load as they do on Node: legacy decorator metadata, nock over https, and the Node builds of jose and stripe.
+- **deploy-web shares one window per worker.** Its jsdom suite runs with `--no-isolate`, as vitest ran it with `isolate: false`: `tests/unit/setup.ts` cleans up the DOM, timers and URL after each test, and a spec must not leave other global state behind. Both runners use the root jsdom 20.
 - **Types.** `bun:test` types come from `bun-types/test` alone, through `packages/dev-config/test/bun-test-matchers.d.ts`, which the dev-config base tsconfigs list in `files`. Don't add `@types/bun`: its globals (such as `Request`) replace Node's in code that runs on Node. DOM workspaces also list `bun-jest-dom.d.ts` for jest-dom's matchers.
 
 **In applications:**
@@ -156,7 +157,7 @@ node ../../script/mutation-report.mjs reports/mutation/mutation.json --min 80
 
 ### Linting
 
-`bun lint` (the pinned canary, `script/bun-canary lint`) runs the ESLint flat configs: the shared ones in `packages/dev-config`, each workspace's `eslint.config.mjs`, and the custom rules in `eslint-plugin-akash` (e.g. `akash/operation-id-format`). `bun fmt` formats with the `.prettierrc.js` settings. On commit, `lint-staged`/`husky` runs `bun lint --fix`, `bun fmt` and secretlint (whose `akash-no-mnemonic` rule blocks committed mnemonics) on the staged files.
+`bun lint` (the pinned canary, `script/bun-canary lint`) runs the ESLint flat configs: the shared ones in `packages/dev-config`, each workspace's `eslint.config.mjs`, and the custom rules in `eslint-plugin-akash` (e.g. `akash/operation-id-format`). `bun fmt` formats with the settings in the root `.prettierrc.js`, the only format config in the repo. On commit, `lint-staged`/`husky` runs `bun lint --fix`, `bun fmt` and secretlint (whose `akash-no-mnemonic` rule blocks committed mnemonics) on the staged files.
 
 ### Commits
 

@@ -2,7 +2,7 @@ import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { StargateClient } from "@cosmjs/stargate";
 import { faker } from "@faker-js/faker";
 import type { ConfigService } from "@nestjs/config";
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { LoggerService } from "@src/common/services/logger/logger.service";
 import type { ChainEventsConfig } from "@src/modules/chain/config";
@@ -10,6 +10,10 @@ import type { BlockCursorRepository } from "@src/modules/chain/repositories/bloc
 import { BlockCursorInitializerService } from "./block-cursor-initializer.service";
 
 describe(BlockCursorInitializerService.name, () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("initializes block cursor with current chain height", async () => {
     const { service, stargateClient, blockCursorRepository, height } = setup();
 
@@ -26,7 +30,10 @@ describe(BlockCursorInitializerService.name, () => {
 
     stargateClient.getHeight.mockRejectedValueOnce(new Error("ECONNREFUSED")).mockRejectedValueOnce(new Error("ECONNREFUSED")).mockResolvedValue(height);
 
-    await service.onModuleInit();
+    vi.useFakeTimers();
+    const initialized = service.onModuleInit();
+    await vi.runAllTimersAsync();
+    await initialized;
 
     expect(stargateClient.getHeight).toHaveBeenCalledTimes(3);
     expect(blockCursorRepository.ensureInitialized).toHaveBeenCalledWith(height);
@@ -37,8 +44,13 @@ describe(BlockCursorInitializerService.name, () => {
 
     stargateClient.getHeight.mockRejectedValue(new Error("ECONNREFUSED"));
 
-    await expect(service.onModuleInit()).rejects.toThrow("ECONNREFUSED");
-  }, 15_000);
+    vi.useFakeTimers();
+    const initialized = service.onModuleInit();
+    const rejection = expect(initialized).rejects.toThrow("ECONNREFUSED");
+    await vi.runAllTimersAsync();
+    await rejection;
+    expect(stargateClient.getHeight).toHaveBeenCalledTimes(6);
+  });
 
   it("resets cursor to current chain height when START_FROM_LATEST_BLOCK is true", async () => {
     const { service, stargateClient, blockCursorRepository, loggerService, height } = setup({ startFromLatestBlock: true });

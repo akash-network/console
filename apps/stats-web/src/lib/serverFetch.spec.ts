@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 const currentHeaders = vi.hoisted(() => {
   return { ref: {} as Record<string, string | null> };

@@ -21,7 +21,7 @@
     "format": "../../script/bun-canary fmt --no-script .",
     "lint": "../../script/bun-canary lint --no-script .",
     "test": "../../script/bun-canary test --parallel src",
-    "test:watch": "vitest",
+    "test:watch": "../../script/bun-canary test src --watch",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {
@@ -34,8 +34,7 @@
     "@types/http-errors": "^2.0.4",
     "@types/node": "^22.8.6",
     "drizzle-orm": "^0.45.2",
-    "pino-pretty": "^11.3.0",
-    "vitest": "^4.1.12"
+    "pino-pretty": "^11.3.0"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.9.0",

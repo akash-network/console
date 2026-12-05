@@ -84,7 +84,8 @@ RUN chmod +x /entrypoint.sh
 # Create and configure log directories with proper ownership
 # Application logs are stored in /app/apps/log-collector/log
 RUN mkdir -p /app/apps/log-collector/log && chown -R appuser:appuser /app/apps/log-collector/log
-RUN chown -R appuser:appuser /app
+# Every COPY above sets the owner; chown the folders only, since `chown -R` would store every file a second time
+RUN find /app -type d -exec chown appuser:appuser {} +
 
 # Create Fluent Bit directories for storage, database, and logs
 # - /var/lib/fluent-bit/storage: Persistent storage for file tracking

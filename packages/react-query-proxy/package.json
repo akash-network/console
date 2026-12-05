@@ -13,7 +13,7 @@
     "format": "../../script/bun-canary fmt --no-script .",
     "lint": "../../script/bun-canary lint --no-script .",
     "test": "../../script/bun-canary test --parallel src",
-    "test:watch": "vitest",
+    "test:watch": "../../script/bun-canary test src --watch",
     "validate:types": "tsc --noEmit && echo"
   },
   "dependencies": {
@@ -22,7 +22,6 @@
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
     "eslint-plugin-simple-import-sort": "^13.0.0",
-    "typescript": "~5.8.2",
-    "vitest": "^4.1.12"
+    "typescript": "~5.8.2"
   }
 }

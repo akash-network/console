@@ -14,7 +14,7 @@
     "format": "../../script/bun-canary fmt --no-script .",
     "lint": "../../script/bun-canary lint --no-script .",
     "test": "../../script/bun-canary test --parallel src",
-    "test:watch": "vitest",
+    "test:watch": "../../script/bun-canary test src --watch",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {
@@ -24,8 +24,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@akashnetwork/dev-config": "*",
-    "vitest": "^4.1.12"
+    "@akashnetwork/dev-config": "*"
   },
   "peerDependencies": {
     "@cosmjs/proto-signing": "~0.38.0",
