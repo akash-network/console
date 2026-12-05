@@ -8,18 +8,25 @@ import { ZoomableChart } from "@/components/graph/ZoomableChart";
 import { Link } from "@/components/Link/Link";
 import { DeltaLabel, Eyebrow, LoadError, Panel } from "@/components/stats/Panel";
 import { RangePicker } from "@/components/stats/Toggles";
+import { useFlag } from "@/hooks/useFlag";
 import type { GraphKind, GraphMetric, GraphSources } from "@/lib/graphMetrics/graphMetrics";
-import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics } from "@/lib/graphMetrics/graphMetrics";
+import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics, selectEnabledGraphMetrics, toMetricSeries } from "@/lib/graphMetrics/graphMetrics";
 import type { RangeKey, SeriesPoint } from "@/lib/series/series";
-import { daysOf, deltaPercent, sliceRange, summarize, toSeries } from "@/lib/series/series";
+import { daysOf, deltaPercent, sliceRange, summarize } from "@/lib/series/series";
 import { EMPTY_VALUE, formatLongDate, formatPercent } from "@/lib/statsFormat/statsFormat";
 import { cn } from "@/lib/utils";
 import { useBmeDashboardData, useDashboardData, useGraphSnapshot, useProviderGraphSnapshot, useSinkDashboardData } from "@/queries";
 
-const METRIC_GROUPS = groupGraphMetrics(GRAPH_METRICS);
+type MetricGroups = ReturnType<typeof groupGraphMetrics>;
 
 export function GraphPage({ kind, urlParam }: { kind: GraphKind; urlParam: string }) {
-  const metric = findGraphMetric(kind, urlParam) ?? GRAPH_METRICS[0];
+  const isDailyNetSpendGraphEnabled = useFlag("daily_net_spend_graph");
+  const metrics = useMemo(
+    () => selectEnabledGraphMetrics(GRAPH_METRICS, { daily_net_spend_graph: isDailyNetSpendGraphEnabled }),
+    [isDailyNetSpendGraphEnabled]
+  );
+  const metricGroups = useMemo(() => groupGraphMetrics(metrics), [metrics]);
+  const metric = findGraphMetric(kind, urlParam, metrics) ?? metrics[0];
   const [range, setRange] = useState<RangeKey>("1Y");
   const { series, isError, refetch } = useMetricSeries(metric);
   const { data: dashboard } = useDashboardData();
@@ -29,7 +36,7 @@ export function GraphPage({ kind, urlParam }: { kind: GraphKind; urlParam: strin
 
   return (
     <div className="grid items-start gap-4 pt-7 lg:grid-cols-[264px_minmax(0,1fr)]">
-      <GraphSidebar activeMetric={metric} sources={{ dashboard, bme, sink }} />
+      <GraphSidebar activeMetric={metric} metricGroups={metricGroups} sources={{ dashboard, bme, sink }} />
 
       <div className="flex min-w-0 flex-col gap-4">
         <Panel className="flex flex-col gap-4 px-5 py-[22px] sm:px-6">
@@ -78,7 +85,7 @@ function useMetricSeries(metric: GraphMetric) {
   const providerGraphQuery = useProviderGraphSnapshot(metric.snapshot, { enabled: isProviderGraph });
   const { data, isError, refetch } = isProviderGraph ? providerGraphQuery : graphQuery;
   const series = useMemo(() => {
-    const points = data ? toSeries(data, metric.scale) : [];
+    const points = data ? toMetricSeries(metric, data) : [];
 
     return points.length ? points : undefined;
   }, [data, metric]);
@@ -86,7 +93,7 @@ function useMetricSeries(metric: GraphMetric) {
   return { series, isError, refetch: () => refetch() };
 }
 
-function GraphSidebar({ activeMetric, sources }: { activeMetric: GraphMetric; sources: GraphSources }) {
+function GraphSidebar({ activeMetric, metricGroups, sources }: { activeMetric: GraphMetric; metricGroups: MetricGroups; sources: GraphSources }) {
   const router = useRouter();
   const metricListRef = useRef<HTMLDivElement>(null);
 
@@ -106,7 +113,7 @@ function GraphSidebar({ activeMetric, sources }: { activeMetric: GraphMetric; so
           onChange={event => router.push(event.target.value)}
           className="h-10 rounded-md border bg-card px-3 text-sm text-foreground outline-none focus:border-akash"
         >
-          {METRIC_GROUPS.map(group => (
+          {metricGroups.map(group => (
             <optgroup key={group.name} label={group.name}>
               {group.metrics.map(metric => (
                 <option key={graphMetricHref(metric)} value={graphMetricHref(metric)}>
@@ -120,7 +127,7 @@ function GraphSidebar({ activeMetric, sources }: { activeMetric: GraphMetric; so
 
       <Panel className="sticky top-[92px] hidden max-h-[calc(100vh-116px)] overflow-y-auto p-2 lg:block">
         <div ref={metricListRef} className="flex flex-col">
-          {METRIC_GROUPS.map(group => (
+          {metricGroups.map(group => (
             <div key={group.name} className="flex flex-col">
               <Eyebrow className="px-3 pb-2 pt-3.5 text-[10px]">{group.name}</Eyebrow>
               {group.metrics.map(metric => {

@@ -1,5 +1,9 @@
+import type { SeriesPoint } from "@/lib/series/series";
+import { toCompletedDaysSeries, toSeries } from "@/lib/series/series";
 import { formatBytes, formatCompact, formatNumber, formatUsd } from "@/lib/statsFormat/statsFormat";
 import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
+import type { FeatureFlag } from "@/types/feature-flags";
+import type { GraphResponse } from "@/types/snapshots";
 import {
   BmeSnapshots,
   BmeSnapshotsUrlParam,
@@ -32,6 +36,8 @@ export type GraphMetric = {
   formatValue: (value: number) => string;
   formatAxisValue: (value: number) => string;
   readCurrent: (sources: GraphSources) => number | undefined;
+  endsOnCompletedDay?: boolean;
+  featureFlag?: FeatureFlag;
 };
 
 const asIs = (value: number) => value;
@@ -77,6 +83,17 @@ export const GRAPH_METRICS: GraphMetric[] = [
     title: "Daily spend (USD)",
     description: "USD paid to providers per day across all leases, with ACT and AKT converted to USD.",
     readCurrent: fromNow(now => fromMicro(now.dailyUUsdSpent))
+  },
+  {
+    ...graph(SnapshotsUrlParam.dailyNetUsdSpent, Snapshots.dailyUUsdSpentNetOfTrialCredits),
+    ...usd,
+    group: "Spend",
+    label: "Daily net spend",
+    title: "Daily net spend (USD)",
+    description: "USD paid to providers per day, net of Console free-trial credits. Starts in December 2025.",
+    readCurrent: () => undefined,
+    endsOnCompletedDay: true,
+    featureFlag: "daily_net_spend_graph"
   },
   {
     ...graph(SnapshotsUrlParam.totalUSDSpent, Snapshots.totalUUsdSpent),
@@ -295,8 +312,16 @@ function solanaMigrationMetrics(): GraphMetric[] {
   }));
 }
 
-export function findGraphMetric(kind: GraphKind, urlParam: string) {
-  return GRAPH_METRICS.find(metric => metric.kind === kind && metric.urlParam === urlParam);
+export function selectEnabledGraphMetrics(metrics: GraphMetric[], isFlagEnabled: Record<FeatureFlag, boolean>) {
+  return metrics.filter(metric => !metric.featureFlag || isFlagEnabled[metric.featureFlag]);
+}
+
+export function findGraphMetric(kind: GraphKind, urlParam: string, metrics: GraphMetric[] = GRAPH_METRICS) {
+  return metrics.find(metric => metric.kind === kind && metric.urlParam === urlParam);
+}
+
+export function toMetricSeries(metric: Pick<GraphMetric, "scale" | "endsOnCompletedDay">, graph: GraphResponse): SeriesPoint[] {
+  return metric.endsOnCompletedDay ? toCompletedDaysSeries(graph, metric.scale) : toSeries(graph, metric.scale);
 }
 
 export function graphMetricHref(metric: Pick<GraphMetric, "kind" | "urlParam">) {
