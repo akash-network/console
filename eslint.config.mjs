@@ -3,7 +3,7 @@ import tsConfig from "@akashnetwork/dev-config/eslint/typescript.mjs";
 
 /**
  * Workspaces that own an eslint.config.mjs lint themselves — via their own `lint`
- * script (locally and in CI's `npm run lint -w <workspace>`) and via lint-staged,
+ * script (locally and in CI's `bun run --cwd <workspace> lint`) and via lint-staged,
  * which resolves each staged file against its owning config. The root config is
  * only the fallback for root-level files and config-less packages, so it must
  * ignore the self-configured workspaces; otherwise a root-cwd `eslint .` would

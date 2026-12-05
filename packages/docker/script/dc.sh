@@ -94,8 +94,8 @@ for arg in "$@"; do
   esac
 done
 
-if [ "$npm_command" = "run-script" ]; then
-  COMMAND_PREFIX="npm run dc --"
+if [ -n "$npm_lifecycle_event" ]; then
+  COMMAND_PREFIX="bun run dc"
 else
   COMMAND_PREFIX="./dc.sh"
 fi
@@ -109,7 +109,7 @@ TARGET_PLATFORM="${TARGET_PLATFORM:-}"
 export DOCKER_DEFAULT_PLATFORM="${TARGET_PLATFORM}"
 BUILDKIT_CACHE_SCOPE="${DOCKER_BUILDKIT_CACHE_SCOPE:-main}"
 BUILDKIT_CACHE_SCOPE="${BUILDKIT_CACHE_SCOPE// /-}"
-# uses cache fallback scope in case package-lock.json changed in a branch PR
+# uses cache fallback scope in case bun.lock changed in a branch PR
 BUILDKIT_CACHE_FALLBACK_SCOPE="${DOCKER_BUILDKIT_CACHE_FALLBACK_SCOPE:-$BUILDKIT_CACHE_SCOPE}"
 BUILDKIT_CACHE_FALLBACK_SCOPE="${BUILDKIT_CACHE_FALLBACK_SCOPE// /-}"
 REQUESTED_SERVICES=()

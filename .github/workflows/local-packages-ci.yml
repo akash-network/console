@@ -34,7 +34,7 @@ jobs:
 
       - name: Static analysis
         if: github.event_name != 'merge_group'
-        run: npm run lint -w ./packages --if-present -- --quiet
+        run: bun run --filter './packages/*' lint --quiet
 
       - name: Ensure there are no leftovers
         if: github.event_name == 'pull_request'
@@ -43,10 +43,10 @@ jobs:
           for dir in ./packages/*/; do
             workspace_args+=(--workspace "${dir%/}")
           done
-          npm run knip -- "${workspace_args[@]}"
+          bun run knip "${workspace_args[@]}"
 
       - name: Type checking
-        run: npm run validate:types -w ./packages --if-present
+        run: bun run --filter './packages/*' validate:types
 
       - name: Run local package tests
-        run: npm run test -w ./packages --if-present
+        run: bun run --filter './packages/*' test

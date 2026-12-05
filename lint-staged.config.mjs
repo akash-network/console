@@ -42,13 +42,13 @@ function eslintCommandsByOwningConfig(files) {
 export default {
   "*": "secretlint --no-glob",
   "*.{mjs,js,jsx,ts,tsx}": files => [...eslintCommandsByOwningConfig(files), `prettier --write ${files.map(toArg).join(" ")}`],
-  "package.json": "npx sort-package-json",
-  "package-lock.json,**/*/package.json": "npm ci --dry-run --ignore-scripts > /dev/null",
-  "./packages/ui/**/*.ts": "npm run validate:types -w packages/ui",
-  "./packages/net/**/*.ts": "npm run validate:types -w packages/net",
-  "./packages/network-store/**/*.ts": "npm run validate:types -w packages/network-store",
-  "./packages/http-sdk/**/*.ts": "npm run validate:types -w packages/http-sdk",
-  "./packages/logging/**/*.ts": "npm run validate:types -w packages/logging",
-  "./packages/drizzle-ability/**/*.ts": "npm run validate:types -w packages/drizzle-ability",
-  "./packages/database/**/*.ts": "npm run validate:types -w packages/database"
+  "package.json": "bunx sort-package-json",
+  "bun.lock,**/*/package.json": "bun install --frozen-lockfile --ignore-scripts > /dev/null",
+  "./packages/ui/**/*.ts": "bun run --cwd packages/ui validate:types",
+  "./packages/net/**/*.ts": "bun run --cwd packages/net validate:types",
+  "./packages/network-store/**/*.ts": "bun run --cwd packages/network-store validate:types",
+  "./packages/http-sdk/**/*.ts": "bun run --cwd packages/http-sdk validate:types",
+  "./packages/logging/**/*.ts": "bun run --cwd packages/logging validate:types",
+  "./packages/drizzle-ability/**/*.ts": "bun run --cwd packages/drizzle-ability validate:types",
+  "./packages/database/**/*.ts": "bun run --cwd packages/database validate:types"
 };

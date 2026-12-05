@@ -8,9 +8,9 @@ const USAGE = `Lets addresses deploy on the sandbox E2E provider (provider-01.sa
 The provider only bids for tenants holding a fee grant from the granter wallet; this gives an address a 1uakt grant
 that never expires, or revokes it. Granting and revoking ask for the granter mnemonic (hidden input), or read it from stdin.
 
-  npm run sandbox-provider-access -w apps/deploy-web -- <akash1...> [<akash1...> ...]   allow these addresses
-  npm run sandbox-provider-access -w apps/deploy-web -- --revoke <akash1...> [...]      remove their access
-  npm run sandbox-provider-access -w apps/deploy-web -- --list                          show who is allowed`;
+  bun run --cwd apps/deploy-web sandbox-provider-access <akash1...> [<akash1...> ...]   allow these addresses
+  bun run --cwd apps/deploy-web sandbox-provider-access --revoke <akash1...> [...]      remove their access
+  bun run --cwd apps/deploy-web sandbox-provider-access --list                          show who is allowed`;
 
 const GRANTER = process.env.EXPECTED_GRANTER ?? "akash1xgt2r8pmte6k6tp8uk62cad9ssjep6m0hlvcy0";
 const RPC_URL = "https://rpc.sandbox-2.aksh.pw:443";

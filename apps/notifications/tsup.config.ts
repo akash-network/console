@@ -46,7 +46,7 @@ export default defineConfig(async overrideOptions =>
         }
       }
     } as Options["swc"],
-    onSuccess: overrideOptions.watch && !isProduction ? "npm run prod" : undefined,
+    onSuccess: overrideOptions.watch && !isProduction ? "bun run prod" : undefined,
     ...overrideOptions
   })
 );

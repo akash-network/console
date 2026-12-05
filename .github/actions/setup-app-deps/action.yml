@@ -1,5 +1,5 @@
 name: 'Setup app dependencies'
-description: 'Sets up Node.js and installs dependencies with caching'
+description: 'Sets up Node.js and Bun and installs dependencies with caching'
 
 inputs:
   app:
@@ -19,6 +19,11 @@ runs:
       with:
         node-version-file: "package.json"
 
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version-file: "package.json"
+
     - name: Restore root node_modules cache
       if: inputs.setup-only-nodejs == 'false' && inputs.app != 'all'
       uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
@@ -28,7 +33,7 @@ runs:
           node_modules
           apps/${{ inputs.app }}/node_modules
           packages/*/node_modules
-        key: ${{ inputs.app }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+        key: ${{ inputs.app }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
 
     - name: Install dependencies
       if: inputs.setup-only-nodejs == 'false' && steps.cache.outputs.cache-hit != 'true'
@@ -37,7 +42,7 @@ runs:
         APP_UNDER_TEST: ${{ inputs.app }}
       run: |
         if [[ "$APP_UNDER_TEST" == "all" ]]; then
-          npm run safe-install
+          bun install --frozen-lockfile
         else
-          npm run safe-install -- --include-workspace-root -w "apps/$APP_UNDER_TEST"
+          bun install --frozen-lockfile --filter . --filter "./apps/$APP_UNDER_TEST"
         fi
