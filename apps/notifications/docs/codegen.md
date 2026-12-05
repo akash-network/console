@@ -12,7 +12,7 @@ To generate Swagger documentation:
 
 ```bash
 # Generate Swagger docs
-npm run sdk:gen:swagger
+bun run sdk:gen:swagger
 ```
 
 This will:
@@ -37,7 +37,7 @@ Generate TypeScript SDK clients from the API:
 
 ```bash
 # Generate React Query client SDK
-npm run sdk:gen:react-query
+bun run sdk:gen:react-query
 ```
 
 React client sdk actually supports both cases:

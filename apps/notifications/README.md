@@ -21,7 +21,7 @@ The Notifications Service is a key component of the Akash Console application, r
 ## Project Setup
 
 ```bash
-$ npm install
+$ bun install
 ```
 
 ## Docs and OpenAPI
@@ -40,26 +40,30 @@ $ npm install
 
 ```bash
 # development
-$ npm run start
+$ bun run start
 
 # watch mode
-$ npm run start:dev
+$ bun run start:dev
 
 # production mode
-$ npm run start:prod
+$ bun run start:prod
 ```
 
 ## Run Tests
 
 ```bash
-# unit tests
-$ npm run test
+# unit tests (bun test, no database)
+$ bun run test:unit
 
-# e2e tests
-$ npm run test:e2e
+# functional and repository tests (vitest, need Postgres: bun run test:ci-setup)
+$ bun run test:db
 
-# test coverage
-$ npm run test:cov
+# both
+$ bun run test
+
+# coverage
+$ bun run test:cov
+$ bun run test:db:cov
 ```
 
 ## Testing Patterns
