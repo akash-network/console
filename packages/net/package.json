@@ -16,9 +16,9 @@
   },
   "main": "src/index.ts",
   "scripts": {
-    "format": "prettier --write ./*.{ts,json} './src/**/*.{ts,json}'",
+    "format": "../../script/bun-canary fmt --no-script .",
     "generate": "node --experimental-strip-types scripts/generate.ts && bun run format",
-    "lint": "eslint .",
+    "lint": "../../script/bun-canary lint --no-script .",
     "test": "bun run generate && vitest run",
     "test:cov": "bun run test -- --coverage",
     "test:watch": "vitest",

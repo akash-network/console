@@ -12,8 +12,8 @@
     "./plans.ts": "./plans.ts"
   },
   "scripts": {
-    "format": "prettier --write ./*.{ts,json} **/*.{ts,json}",
-    "lint": "eslint .",
+    "format": "../../script/bun-canary fmt --no-script .",
+    "lint": "../../script/bun-canary lint --no-script .",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {

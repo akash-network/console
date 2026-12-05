@@ -3,10 +3,11 @@
   "private": true,
   "workspaces": [
     "./packages/*",
-    "./apps/*"
+    "./apps/*",
+    "./packages/dev-config/eslint-plugin-akash",
+    "./packages/dev-config/secretlint-rule-akash-no-mnemonic"
   ],
   "scripts": {
-    "preinstall": "node -e \"if(!(process.env.npm_config_user_agent||'').startsWith('bun/')){console.error('This repo uses bun: run bun install. npm and yarn are not used.');process.exit(1)}\"",
     "api:dev": "turbo dev --filter=\"./apps/api\"",
     "console:dev": "turbo dev --filter=\"./apps/deploy-web/\" --filter=\"./apps/api\" --filter=\"./apps/provider-proxy/\" --filter=\"./apps/notifications/\" --filter=\"./apps/tx-signer/\"",
     "console:dev:full-no-db": "cross-env SKIP_DC_DB=true turbo dev-nodc --filter=\"./apps/deploy-web/\" --filter=\"./apps/api\" --filter=\"./apps/indexer\" --filter=\"./apps/provider-proxy/\"",
@@ -16,14 +17,15 @@
     "dc:down": "dc down",
     "dc:up:db": "dc up -d db",
     "dc:up:dev": "dc up",
-    "format": "prettier --write ./*.{js,json} **/*.{ts,tsx,js,json}",
+    "format": "script/bun-canary fmt --no-script --changed",
+    "format:check": "script/bun-canary fmt --no-script --check --changed",
     "indexer:dev": "turbo dev --filter=\"./apps/indexer\"",
+    "preinstall": "node -e \"if(!(process.env.npm_config_user_agent||'').startsWith('bun/')){console.error('This repo uses bun: run bun install. npm and yarn are not used.');process.exit(1)}\"",
     "knip": "knip",
     "lint": "bun run --filter \"./apps/*\" --filter \"./packages/*\" lint --quiet",
     "lint:fix": "bun run --filter \"./apps/*\" --filter \"./packages/*\" lint --fix",
     "lint:secrets": "secretlint \"**/*\"",
     "prepare": "husky || true",
-    "pretty": "prettier --write \"./**/*.{js,jsx,mjs,cjs,ts,tsx,json}\"",
     "safe-install": "bun install --frozen-lockfile",
     "sdk:gen": "bun run --cwd apps/api sdk:gen:swagger && bun run --cwd packages/console-api-types generate",
     "stats:dev": "turbo dev --filter=\"./apps/stats-web/\" --filter=\"./apps/api\"",
@@ -44,8 +46,9 @@
     "@stryker-mutator/core": "^10.0.0",
     "@stryker-mutator/vitest-runner": "^10.0.0",
     "@tailwindcss/typography": "^0.5.13",
+    "bun": "1.4.5-canary.20261203.1",
+    "bun-types": "1.4.5-canary.20261203T141404",
     "cross-env": "^7.0.3",
-    "eslint": "^9.39.5",
     "eslint-plugin-import-x": "^4.18.1",
     "husky": "^9.1.6",
     "jsdom": "^20.0.3",
@@ -56,9 +59,7 @@
     "sort-package-json": "^2.14.0",
     "tsup": "^8.5.1",
     "turbo": "^2.9.18",
-    "vitest": "^4.1.12",
-    "bun": "1.4.5-canary.20261203.1",
-    "bun-types": "1.4.5-canary.20261203T141404"
+    "vitest": "^4.1.12"
   },
   "packageManager": "bun@1.4.4",
   "engines": {
