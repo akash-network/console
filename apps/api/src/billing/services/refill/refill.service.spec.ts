@@ -327,6 +327,7 @@ describe(RefillService.name, () => {
 
       await service.topUpWallet(amountUsd, { userId }, { endTrial: false, payment });
 
+      expect(userWalletRepository.claimActivation).toHaveBeenCalledWith(existingWallet.id, { endTrial: false });
       expect(balancesService.refreshUserWalletLimits).toHaveBeenCalledWith(existingWallet, { endTrial: false });
     });
 
@@ -343,7 +344,7 @@ describe(RefillService.name, () => {
       await service.topUpWallet(amountUsd, { userId }, { payment });
 
       expect(walletInitializerService.ensureWallet).toHaveBeenCalledWith(userId);
-      expect(userWalletRepository.claimActivation).toHaveBeenCalledWith(wallet.id);
+      expect(userWalletRepository.claimActivation).toHaveBeenCalledWith(wallet.id, { endTrial: true });
       expect(paymentCreditService.creditOnce).toHaveBeenCalledWith(expect.objectContaining({ wallet: { id: wallet.id, address: wallet.address } }));
       expect(balancesService.refreshUserWalletLimits).toHaveBeenCalledWith(activatedWallet, { endTrial: true });
       expect(analyticsService.track).toHaveBeenCalledWith(userId, "balance_top_up", expect.objectContaining({ amount_cents: amountUsd, amount_usd: 1 }));

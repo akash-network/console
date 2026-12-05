@@ -144,11 +144,12 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
     return this.toOutput(item);
   }
 
-  /** Atomically stamps `activatedAt` if unset (no-op returning undefined once activated). Used by the real-funding path, where paying activates a wallet that never started a trial. */
-  async claimActivation(id: UserWalletOutput["id"]): Promise<UserWalletOutput | undefined> {
+  /** Atomically stamps `activatedAt` if unset (no-op returning undefined once activated); the wallet a payment activates never started a trial, so ending its trial here records no trial end. */
+  async claimActivation(id: UserWalletOutput["id"], { endTrial }: { endTrial: boolean }): Promise<UserWalletOutput | undefined> {
+    const activatedAt = new Date();
     const [claimed] = await this.cursor
       .update(this.table)
-      .set({ activatedAt: new Date() })
+      .set(endTrial ? { activatedAt, isTrialing: false } : { activatedAt })
       .where(this.whereAccessibleBy(and(eq(this.table.id, id), isNull(this.table.activatedAt))))
       .returning();
 
@@ -283,7 +284,7 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
         deploymentAllowance: "0",
         feeAllowance: "0",
         isTrialing: false,
-        trialEndedAt: sql`CASE WHEN ${this.table.isTrialing} THEN ${lockedAt.toISOString()}::timestamptz ELSE ${this.table.trialEndedAt} END`,
+        trialEndedAt: sql`CASE WHEN ${this.table.isTrialing} AND ${this.table.activatedAt} IS NOT NULL THEN ${lockedAt.toISOString()}::timestamptz ELSE ${this.table.trialEndedAt} END`,
         abuseLockedAt: lockedAt,
         abuseLockedReason: reason,
         updatedAt: sql`now()`

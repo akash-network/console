@@ -184,7 +184,7 @@ describe(UserRepository.name, () => {
 
       const activatedTrialUser = await createTestUser({ lastFingerprint: fingerprint });
       const activatedWallet = await seedOwnWalletOf(activatedTrialUser.id);
-      await userWalletRepository.claimActivation(activatedWallet.id);
+      await userWalletRepository.claimActivation(activatedWallet.id, { endTrial: false });
 
       const registeredOnlyUser = await createTestUser({ lastFingerprint: fingerprint });
       await seedOwnWalletOf(registeredOnlyUser.id);
@@ -203,12 +203,12 @@ describe(UserRepository.name, () => {
       const createActivatedTeamWallet = async (createdByUserId: string) => {
         const team = await seedOrganization({ createdByUserId, type: "team" });
         const { wallet } = await userWalletRepository.getOrCreateForOrganization({ organizationId: team.id, createdByUserId });
-        await userWalletRepository.claimActivation(wallet.id);
+        await userWalletRepository.claimActivation(wallet.id, { endTrial: false });
       };
 
       const trialUser = await createTestUser({ lastFingerprint: fingerprint });
       const trialWallet = await seedOwnWalletOf(trialUser.id);
-      await userWalletRepository.claimActivation(trialWallet.id);
+      await userWalletRepository.claimActivation(trialWallet.id, { endTrial: false });
       await createActivatedTeamWallet(trialUser.id);
       await createActivatedTeamWallet(trialUser.id);
 
