@@ -17,15 +17,15 @@ describe(DeploymentArchiveReaderService.name, () => {
     it("reads the page of closed deployments from the console's index in the order and at the offset asked for", async () => {
       const { service, fallbackDeploymentReaderService, owner, wallet } = setup();
 
-      await service.list({ owner, wallet, skip: 25, limit: 10, reverse: true });
+      await service.list({ owners: [owner], wallet, skip: 25, limit: 10, reverse: true });
 
-      expect(fallbackDeploymentReaderService.findClosedPage).toHaveBeenCalledWith({ owner, skip: 25, limit: 10, reverse: true, search: undefined });
+      expect(fallbackDeploymentReaderService.findClosedPage).toHaveBeenCalledWith({ owners: [owner], skip: 25, limit: 10, reverse: true, search: undefined });
     });
 
     it("returns the deployments of the page in the order the index gave them", async () => {
       const { service, owner, wallet } = setup({ dseqs: ["300", "200", "100"] });
 
-      const { deployments } = await service.list({ owner, wallet, skip: 0, limit: 10, reverse: true });
+      const { deployments } = await service.list({ owners: [owner], wallet, skip: 0, limit: 10, reverse: true });
 
       expect(deployments.map(item => item.deployment.id.dseq)).toEqual(["300", "200", "100"]);
     });
@@ -33,7 +33,7 @@ describe(DeploymentArchiveReaderService.name, () => {
     it("answers with the count of closed deployments the index gave alongside the page", async () => {
       const { service, owner, wallet } = setup({ dseqs: ["100"], total: 62 });
 
-      const { total } = await service.list({ owner, wallet, skip: 0, limit: 1, reverse: true });
+      const { total } = await service.list({ owners: [owner], wallet, skip: 0, limit: 1, reverse: true });
 
       expect(total).toBe(62);
     });
@@ -41,7 +41,7 @@ describe(DeploymentArchiveReaderService.name, () => {
     it("reports another page while the count reaches past the pages read so far", async () => {
       const { service, owner, wallet } = setup({ dseqs: ["100"], total: 3 });
 
-      const { hasMore } = await service.list({ owner, wallet, skip: 1, limit: 1, reverse: true });
+      const { hasMore } = await service.list({ owners: [owner], wallet, skip: 1, limit: 1, reverse: true });
 
       expect(hasMore).toBe(true);
     });
@@ -49,7 +49,7 @@ describe(DeploymentArchiveReaderService.name, () => {
     it("reports no further page once the pages read so far reach the count", async () => {
       const { service, owner, wallet } = setup({ dseqs: ["100"], total: 2 });
 
-      const { hasMore } = await service.list({ owner, wallet, skip: 1, limit: 1, reverse: true });
+      const { hasMore } = await service.list({ owners: [owner], wallet, skip: 1, limit: 1, reverse: true });
 
       expect(hasMore).toBe(false);
     });
@@ -57,10 +57,29 @@ describe(DeploymentArchiveReaderService.name, () => {
     it("reads the leases of the whole page from the index in one read", async () => {
       const { service, fallbackLeaseReaderService, owner, wallet } = setup({ dseqs: ["100", "200"] });
 
-      await service.list({ owner, wallet, skip: 0, limit: 10, reverse: true });
+      await service.list({ owners: [owner], wallet, skip: 0, limit: 10, reverse: true });
 
       expect(fallbackLeaseReaderService.findByDeployments).toHaveBeenCalledTimes(1);
-      expect(fallbackLeaseReaderService.findByDeployments).toHaveBeenCalledWith({ owner, dseqs: ["100", "200"] });
+      expect(fallbackLeaseReaderService.findByDeployments).toHaveBeenCalledWith({ owners: [owner], dseqs: ["100", "200"] });
+    });
+
+    it("reads the page and its leases across every address asked for, keeping apart two deployments that share a dseq", async () => {
+      const [owner, addressLeft] = [createAkashAddress(), createAkashAddress()];
+      const leases = [createLeaseApiResponse({ owner, dseq: "100", gseq: 1 }), createLeaseApiResponse({ owner: addressLeft, dseq: "100", gseq: 2 })];
+      const { service, wallet, fallbackDeploymentReaderService, fallbackLeaseReaderService } = setup({ leases });
+      fallbackDeploymentReaderService.findClosedPage.mockResolvedValue({
+        deployments: [owner, addressLeft].map(address => createDeploymentInfoSeed({ owner: address, dseq: "100", state: "closed" })),
+        total: 2
+      });
+
+      const { deployments } = await service.list({ owners: [owner, addressLeft], wallet, skip: 0, limit: 10, reverse: true });
+
+      expect(fallbackDeploymentReaderService.findClosedPage).toHaveBeenCalledWith(expect.objectContaining({ owners: [owner, addressLeft] }));
+      expect(fallbackLeaseReaderService.findByDeployments).toHaveBeenCalledWith({ owners: [owner, addressLeft], dseqs: ["100", "100"] });
+      expect(deployments.map(item => [item.deployment.id.owner, item.leases.map(lease => lease.id.gseq)])).toEqual([
+        [owner, [1]],
+        [addressLeft, [2]]
+      ]);
     });
 
     it("gives each deployment the leases the index holds for it alone, and none to one it holds no lease for", async () => {
@@ -68,7 +87,7 @@ describe(DeploymentArchiveReaderService.name, () => {
       const leases = [createLeaseApiResponse({ owner, dseq: "100", gseq: 1 }), createLeaseApiResponse({ owner, dseq: "100", gseq: 2 })];
       const { service, wallet } = setup({ owner, dseqs: ["100", "200"], leases });
 
-      const { deployments } = await service.list({ owner, wallet, skip: 0, limit: 10, reverse: true });
+      const { deployments } = await service.list({ owners: [owner], wallet, skip: 0, limit: 10, reverse: true });
 
       expect(deployments.map(item => item.leases.map(lease => lease.id.gseq))).toEqual([[1, 2], []]);
     });
@@ -80,7 +99,7 @@ describe(DeploymentArchiveReaderService.name, () => {
       const leaseGpus = new Map([["100", new Map([[`${lease.lease.id.gseq}/${lease.lease.id.oseq}/${lease.lease.id.provider}`, { offeredGpus }]])]]);
       const { service, leaseGpuService, wallet } = setup({ owner, dseqs: ["100"], leases: [lease], leaseGpus });
 
-      const { deployments } = await service.list({ owner, wallet, skip: 0, limit: 10, reverse: true });
+      const { deployments } = await service.list({ owners: [owner], wallet, skip: 0, limit: 10, reverse: true });
 
       expect(leaseGpuService.findForDeployments).toHaveBeenCalledWith({ wallet, dseqs: ["100"] });
       expect(deployments[0].leases[0]).toMatchObject({ offeredGpus });
@@ -92,7 +111,7 @@ describe(DeploymentArchiveReaderService.name, () => {
         settings: { "100": { name: "web" } }
       });
 
-      const { deployments } = await service.list({ owner, wallet, skip: 0, limit: 10, reverse: true });
+      const { deployments } = await service.list({ owners: [owner], wallet, skip: 0, limit: 10, reverse: true });
 
       expect(deploymentSettingRepository.accessibleBy).toHaveBeenCalledWith(authService.ability, "read");
       expect(scopedDeploymentSettingRepository.findListedSettings).toHaveBeenCalledWith({ wallet, dseqs: ["100", "200"] });
@@ -104,7 +123,7 @@ describe(DeploymentArchiveReaderService.name, () => {
     it("reads no names to search by when the caller searches for nothing", async () => {
       const { service, scopedDeploymentSettingRepository, owner, wallet } = setup();
 
-      await service.list({ owner, wallet, skip: 0, limit: 10, reverse: true });
+      await service.list({ owners: [owner], wallet, skip: 0, limit: 10, reverse: true });
 
       expect(scopedDeploymentSettingRepository.findDseqsByNameContaining).not.toHaveBeenCalled();
     });
@@ -112,7 +131,7 @@ describe(DeploymentArchiveReaderService.name, () => {
     it("looks the search up among the names of the caller's own deployments, under their ability, whatever case it was typed in", async () => {
       const { service, deploymentSettingRepository, scopedDeploymentSettingRepository, authService, owner, wallet } = setup();
 
-      await service.list({ owner, wallet, skip: 0, limit: 10, reverse: true, search: "WeB" });
+      await service.list({ owners: [owner], wallet, skip: 0, limit: 10, reverse: true, search: "WeB" });
 
       expect(deploymentSettingRepository.accessibleBy.mock.calls).toEqual([
         [authService.ability, "read"],
@@ -124,10 +143,10 @@ describe(DeploymentArchiveReaderService.name, () => {
     it("asks the index for the closed deployments whose dseq contains the search or whose name matched it", async () => {
       const { service, fallbackDeploymentReaderService, owner, wallet } = setup({ namedDseqs: ["123", "456"] });
 
-      await service.list({ owner, wallet, skip: 0, limit: 10, reverse: false, search: "WeB" });
+      await service.list({ owners: [owner], wallet, skip: 0, limit: 10, reverse: false, search: "WeB" });
 
       expect(fallbackDeploymentReaderService.findClosedPage).toHaveBeenCalledWith({
-        owner,
+        owners: [owner],
         skip: 0,
         limit: 10,
         reverse: false,

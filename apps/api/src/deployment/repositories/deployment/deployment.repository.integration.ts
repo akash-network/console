@@ -390,7 +390,7 @@ describe(DeploymentRepository.name, () => {
       const { repository, owner } = setup();
       await seedClosedDeployments(owner, ["9", "100", "10"]);
 
-      const { deployments } = await repository.findClosedPage({ owner, skip: 0, limit: 10, reverse: true });
+      const { deployments } = await repository.findClosedPage({ owners: [owner], skip: 0, limit: 10, reverse: true });
 
       expect(deployments.map(deployment => deployment.dseq)).toEqual(["100", "10", "9"]);
     });
@@ -399,7 +399,7 @@ describe(DeploymentRepository.name, () => {
       const { repository, owner } = setup();
       await seedClosedDeployments(owner, ["100", "9", "10"]);
 
-      const { deployments } = await repository.findClosedPage({ owner, skip: 0, limit: 10, reverse: false });
+      const { deployments } = await repository.findClosedPage({ owners: [owner], skip: 0, limit: 10, reverse: false });
 
       expect(deployments.map(deployment => deployment.dseq)).toEqual(["9", "10", "100"]);
     });
@@ -410,7 +410,7 @@ describe(DeploymentRepository.name, () => {
       await createDeployment({ owner, dseq: "2", closedHeight: undefined });
       await seedClosedDeployments(createAkashAddress(), ["3"]);
 
-      const { deployments, total } = await repository.findClosedPage({ owner, skip: 0, limit: 10, reverse: true });
+      const { deployments, total } = await repository.findClosedPage({ owners: [owner], skip: 0, limit: 10, reverse: true });
 
       expect(deployments.map(deployment => deployment.dseq)).toEqual(["1"]);
       expect(total).toBe(1);
@@ -420,7 +420,7 @@ describe(DeploymentRepository.name, () => {
       const { repository, owner } = setup();
       await seedClosedDeployments(owner, ["1", "2", "3", "4"]);
 
-      const { deployments, total } = await repository.findClosedPage({ owner, skip: 1, limit: 2, reverse: false });
+      const { deployments, total } = await repository.findClosedPage({ owners: [owner], skip: 1, limit: 2, reverse: false });
 
       expect(deployments.map(deployment => deployment.dseq)).toEqual(["2", "3"]);
       expect(total).toBe(4);
@@ -430,7 +430,7 @@ describe(DeploymentRepository.name, () => {
       const { repository, owner } = setup();
       await seedClosedDeployments(owner, ["1", "2"]);
 
-      const { deployments, total } = await repository.findClosedPage({ owner, skip: 10, limit: 2, reverse: false });
+      const { deployments, total } = await repository.findClosedPage({ owners: [owner], skip: 10, limit: 2, reverse: false });
 
       expect(deployments).toEqual([]);
       expect(total).toBe(2);
@@ -439,7 +439,7 @@ describe(DeploymentRepository.name, () => {
     it("counts nothing for an owner with no closed deployment", async () => {
       const { repository, owner } = setup();
 
-      await expect(repository.findClosedPage({ owner, skip: 0, limit: 10, reverse: false })).resolves.toEqual({ deployments: [], total: 0 });
+      await expect(repository.findClosedPage({ owners: [owner], skip: 0, limit: 10, reverse: false })).resolves.toEqual({ deployments: [], total: 0 });
     });
 
     it("returns each deployment with its groups and their resources", async () => {
@@ -448,7 +448,7 @@ describe(DeploymentRepository.name, () => {
       const group = await createDeploymentGroup({ deploymentId: deployment.id, owner, dseq: deployment.dseq, gseq: 1 });
       await createDeploymentGroupResource({ deploymentGroupId: group.id, cpuUnits: 500, gpuVendor: "nvidia", gpuModel: "h100" });
 
-      const { deployments } = await repository.findClosedPage({ owner, skip: 0, limit: 10, reverse: false });
+      const { deployments } = await repository.findClosedPage({ owners: [owner], skip: 0, limit: 10, reverse: false });
 
       expect(deployments[0].deploymentGroups).toHaveLength(1);
       expect(deployments[0].deploymentGroups[0].deploymentGroupResources).toMatchObject([{ cpuUnits: 500, gpuVendor: "nvidia", gpuModel: "h100" }]);
@@ -459,7 +459,7 @@ describe(DeploymentRepository.name, () => {
       await seedClosedDeployments(owner, ["1234", "5678", "9123"]);
 
       const { deployments, total } = await repository.findClosedPage({
-        owner,
+        owners: [owner],
         skip: 0,
         limit: 10,
         reverse: false,
@@ -475,7 +475,7 @@ describe(DeploymentRepository.name, () => {
       await seedClosedDeployments(owner, ["1234", "5678", "9999"]);
 
       const { deployments } = await repository.findClosedPage({
-        owner,
+        owners: [owner],
         skip: 0,
         limit: 10,
         reverse: false,
@@ -490,7 +490,7 @@ describe(DeploymentRepository.name, () => {
       await seedClosedDeployments(owner, ["1234"]);
 
       const { deployments, total } = await repository.findClosedPage({
-        owner,
+        owners: [owner],
         skip: 0,
         limit: 10,
         reverse: false,
@@ -506,13 +506,41 @@ describe(DeploymentRepository.name, () => {
       await seedClosedDeployments(owner, ["1234", "5678"]);
 
       const { total } = await repository.findClosedPage({
-        owner,
+        owners: [owner],
         skip: 10,
         limit: 10,
         reverse: false,
         search: { dseqContaining: "123", dseqs: ["5678"] }
       });
 
+      expect(total).toBe(2);
+    });
+
+    it("pages the closed deployments of every owner asked for as one list in dseq order, with one count", async () => {
+      const { repository, owner } = setup();
+      const addressLeft = createAkashAddress();
+      await seedClosedDeployments(owner, ["300", "100"]);
+      await seedClosedDeployments(addressLeft, ["200", "50"]);
+      await seedClosedDeployments(createAkashAddress(), ["250"]);
+
+      const { deployments, total } = await repository.findClosedPage({ owners: [owner, addressLeft], skip: 1, limit: 2, reverse: true });
+
+      expect(deployments.map(deployment => [deployment.owner, deployment.dseq])).toEqual([
+        [addressLeft, "200"],
+        [owner, "100"]
+      ]);
+      expect(total).toBe(4);
+    });
+
+    it("counts the closed deployments of every owner asked for on a page past the end of them", async () => {
+      const { repository, owner } = setup();
+      const addressLeft = createAkashAddress();
+      await seedClosedDeployments(owner, ["300"]);
+      await seedClosedDeployments(addressLeft, ["200"]);
+
+      const { deployments, total } = await repository.findClosedPage({ owners: [owner, addressLeft], skip: 10, limit: 2, reverse: true });
+
+      expect(deployments).toEqual([]);
       expect(total).toBe(2);
     });
 

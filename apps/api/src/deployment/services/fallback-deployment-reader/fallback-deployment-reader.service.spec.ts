@@ -14,7 +14,7 @@ describe(FallbackDeploymentReaderService.name, () => {
   describe("findClosedPage", () => {
     it("reads the page and its count with the query it was given", async () => {
       const { service, deploymentRepository } = setup();
-      const query = { owner: createAkashAddress(), skip: 25, limit: 25, reverse: true, search: { dseqContaining: "12", dseqs: ["99"] } };
+      const query = { owners: [createAkashAddress()], skip: 25, limit: 25, reverse: true, search: { dseqContaining: "12", dseqs: ["99"] } };
 
       await service.findClosedPage(query);
 
@@ -25,7 +25,7 @@ describe(FallbackDeploymentReaderService.name, () => {
       const { service, deploymentRepository } = setup();
       deploymentRepository.findClosedPage.mockResolvedValue({ deployments: [], total: 62 });
 
-      const { total } = await service.findClosedPage({ owner: createAkashAddress(), skip: 0, limit: 25, reverse: true });
+      const { total } = await service.findClosedPage({ owners: [createAkashAddress()], skip: 0, limit: 25, reverse: true });
 
       expect(total).toBe(62);
     });
@@ -57,7 +57,7 @@ describe(FallbackDeploymentReaderService.name, () => {
       });
       deploymentRepository.findClosedPage.mockResolvedValue({ deployments: [deployment], total: 1 });
 
-      const { deployments } = await service.findClosedPage({ owner, skip: 0, limit: 25, reverse: true });
+      const { deployments } = await service.findClosedPage({ owners: [owner], skip: 0, limit: 25, reverse: true });
 
       expect(deployments).toEqual([
         {
