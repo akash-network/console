@@ -45,7 +45,7 @@
     "@tailwindcss/typography": "^0.5.13",
     "cross-env": "^7.0.3",
     "eslint": "^9.39.5",
-    "eslint-plugin-import-x": "^4.17.1",
+    "eslint-plugin-import-x": "^4.18.1",
     "husky": "^9.1.6",
     "jsdom": "^20.0.3",
     "knip": "^6.4.1",
@@ -87,6 +87,15 @@
     },
     "@akashnetwork/akash-api": {
       "protobufjs": "^7.6.3"
+    },
+    "@stryker-mutator/core": {
+      "minimatch": "^11.0.8"
+    },
+    "cacache": {
+      "glob": "^14.0.6"
+    },
+    "@sentry/bundler-plugins": {
+      "glob": "^14.0.6"
     }
   },
   "trustedDependencies": [
