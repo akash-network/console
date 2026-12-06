@@ -100,6 +100,18 @@ describe(ReconcileDeploymentAllowanceHandler.name, () => {
       expect(chain.limit).toBe(readLimit + credit);
     });
 
+    it("replays the window on the address the write names and restores it on the address the wallet has since moved to", async () => {
+      const { chain, wallet, readHeight, index, check, handle, grant } = await setup();
+      const movedWallet = { id: wallet.id, address: createAkashAddress() };
+      await index.deposit({ height: readHeight + 2, amount: 7_000_000 });
+      const { write, ...rest } = await check({ landedAt: readHeight + 4 });
+
+      await handle({ ...rest, wallet: movedWallet, write: { ...write, grantee: wallet.address } });
+
+      expect(chain.limit).toBe(readLimit + credit - 7_000_000);
+      expect(grant).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ address: movedWallet.address, derivationIndex: wallet.id }));
+    });
+
     it("changes nothing for deposits outside the window or not drawn on the grant", async () => {
       const { chain, readHeight, granter, wallet, index, check, handle, findChecksOf, followUpHash, grant } = await setup();
       const otherGrantee = createAkashAddress();

@@ -1184,6 +1184,13 @@
       "when": 1796501290573,
       "tag": "0168_user_wallet_seed_move_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1796534776302,
+      "tag": "0169_user_wallet_seed_moves",
+      "breakpoints": true
     }
   ]
 }

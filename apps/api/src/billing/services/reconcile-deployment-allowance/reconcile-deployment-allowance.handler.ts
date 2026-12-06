@@ -97,7 +97,7 @@ export class ReconcileDeploymentAllowanceHandler implements JobHandler<Reconcile
   async #overwrittenBy({ wallet, write }: AllowanceCheck, tx: IndexedTx): Promise<number> {
     const changes = await this.deploymentAllowanceHistoryRepository.findChanges({
       granter: write.granter ?? (await this.fundingWalletRegistry.getGranterAddressByWalletId(wallet.id)),
-      grantee: wallet.address,
+      grantee: write.grantee ?? wallet.address,
       msgTypeUrl: DEPOSIT_GRANT_MSG_TYPE_URL,
       afterHeight: write.readHeight,
       before: tx

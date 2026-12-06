@@ -64,6 +64,7 @@ export class FundingWalletMoveService {
     const wallet = await this.userWalletRepository.findById(userWalletId);
 
     if (!rotation || !wallet?.address) return "nothing_to_move";
+    if (wallet.seedMoveHeldSince) throw createError(503, "This user wallet is moving to another seed", { userWalletId });
 
     const movedWallet = { id: wallet.id, address: wallet.address };
     const started = await this.#findOrStart(movedWallet, rotation);
