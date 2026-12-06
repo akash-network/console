@@ -8,7 +8,7 @@ import { TxOutcomeUnknownError } from "@src/billing/services/external-signer-htt
 import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
-import type { LeaseService, QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
+import { LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE, type LeaseService, type QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
 import {
   ACCESS_REVOKED_ERROR_CODE,
   type MemberDeploymentAccessService
@@ -119,6 +119,24 @@ describe(CreateLeaseHandler.name, () => {
     expect(activityService.settle).toHaveBeenCalledTimes(1);
     expect(activityService.settle).toHaveBeenCalledWith("activity-1", failedLeaseActivityOf(KEY, refused));
     expect(logger.warn).toHaveBeenCalledWith({ event: "BACKGROUND_LEASE_REFUSED", activityId: "activity-1", dseq: "100", error: refused });
+  });
+
+  it.each([
+    { attempt: "the first attempt", retryCount: 0 },
+    { attempt: "a retry", retryCount: 3 },
+    { attempt: "the last attempt", retryCount: 6 }
+  ])("records a lease that closed before its provider received the manifest as failed on $attempt and ends the job without a retry", async ({ retryCount }) => {
+    const { handler, leaseService, activityService, logger } = setup();
+    const closed = createError(409, "The lease for deployment 100 was created, but it closed before provider akash1provider received its manifest.", {
+      errorCode: LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE
+    });
+    leaseService.createQueuedLeases.mockRejectedValue(closed);
+
+    await handler.handle(PAYLOAD, { id: "job-1", retryCount, retryLimit: 6 });
+
+    expect(activityService.settle).toHaveBeenCalledTimes(1);
+    expect(activityService.settle).toHaveBeenCalledWith("activity-1", failedLeaseActivityOf(KEY, closed));
+    expect(logger.warn).toHaveBeenCalledWith({ event: "BACKGROUND_LEASE_REFUSED", activityId: "activity-1", dseq: "100", error: closed });
   });
 
   it("records a wallet it can no longer read as failed on the first attempt and ends the job", async () => {

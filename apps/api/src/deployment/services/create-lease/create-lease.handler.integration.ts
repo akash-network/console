@@ -179,6 +179,24 @@ describe(CreateLeaseHandler.name, () => {
     });
   });
 
+  it("records a lease that closed while its manifest went undelivered as failed on the retry that finds it closed, and ends the job", async () => {
+    const { createInBackground, findActivity, awaitCompleted, providerService, leaseHttpService, bidHttpService, wallet, leases } = await setup();
+    const closedBid = createBid({ owner: wallet.address!, ...leases[0] });
+    closedBid.bid.state = "closed";
+    const closedLease = createLeaseApiResponse({ owner: wallet.address!, ...leases[0], state: "closed" });
+    providerService.sendManifest.mockImplementationOnce(async () => {
+      leaseHttpService.list.mockResolvedValue({ leases: [closedLease], pagination: { next_key: null, total: "1" } });
+      bidHttpService.list.mockResolvedValue([closedBid]);
+      throw createError(502, "Provider is temporarily unavailable");
+    });
+
+    await createInBackground({ retryLimit: 3, retryDelay: 1 });
+
+    const job = await awaitCompleted();
+    expect(job.retry_count).toBe(1);
+    expect(await findActivity()).toMatchObject({ status: "failed", meta: { error: { code: LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE } } });
+  });
+
   it("keeps the activity pending while the lease still has retries to come", async () => {
     const { createInBackground, findActivity, waitForJobIn, providerService } = await setup();
     providerService.sendManifest.mockRejectedValue(createError(503, "Provider service is temporarily unavailable"));
@@ -202,7 +220,8 @@ describe(CreateLeaseHandler.name, () => {
       ? [createLeaseApiResponse({ owner: wallet.address!, dseq, gseq: 1, oseq: 1, provider: leases[0].provider, state: input.leaseOnChain })]
       : [];
 
-    vi.spyOn(container.resolve(LeaseHttpService), "list").mockResolvedValue({ leases: onChain, pagination: { next_key: null, total: String(onChain.length) } });
+    const leaseHttpService = container.resolve(LeaseHttpService);
+    vi.spyOn(leaseHttpService, "list").mockResolvedValue({ leases: onChain, pagination: { next_key: null, total: String(onChain.length) } });
     const bidHttpService = container.resolve(BidHttpService);
     vi.spyOn(bidHttpService, "list").mockResolvedValue([]);
     const signerService = container.resolve(ManagedSignerService);
@@ -220,6 +239,7 @@ describe(CreateLeaseHandler.name, () => {
       wallet,
       actorId,
       leases,
+      leaseHttpService: vi.mocked(leaseHttpService),
       bidHttpService: vi.mocked(bidHttpService),
       signerService: vi.mocked(signerService),
       providerService: vi.mocked(providerService),
