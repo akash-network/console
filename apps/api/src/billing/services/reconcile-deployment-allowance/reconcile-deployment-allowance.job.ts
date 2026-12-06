@@ -10,6 +10,8 @@ export type AllowanceWrite = {
   sentAt: string;
   /** The funding wallet whose grant was read and written, since the wallet backing the user may have changed by the time the write is checked; absent on a write recorded before a wallet could move. */
   granter?: string;
+  /** The address whose grant was read and written when that is no longer the wallet's own, as for a revoke on the address a wallet left for another seed. */
+  grantee?: string;
 };
 
 export type AllowanceCheck = {

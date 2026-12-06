@@ -65,6 +65,17 @@ describe(FundingWalletMoveService.name, () => {
     });
   });
 
+  describe("while the user wallet is moving to another seed", () => {
+    it("refuses to move a balance whose address is about to change", async () => {
+      const { service, balancesService, fundingWalletMoveRepository } = setup({ walletHeldSince: new Date(NOW.getTime() - 60_000) });
+
+      await expect(service.moveToActive(7)).rejects.toMatchObject({ status: 503, message: "This user wallet is moving to another seed", userWalletId: 7 });
+
+      expect(balancesService.retrieveDeploymentLimitAtLatestHeight).not.toHaveBeenCalled();
+      expect(fundingWalletMoveRepository.createUnlessStarted).not.toHaveBeenCalled();
+    });
+  });
+
   describe("while a grant signed before the promotion can still land", () => {
     it("refuses to move and says when it may", async () => {
       const { service, fundingWalletMoveRepository } = setup({ drainingForMs: LATE_GRANTS_END_MS - 1 });
@@ -625,6 +636,7 @@ describe(FundingWalletMoveService.name, () => {
       active?: null;
       drainingForMs?: number;
       wallet?: null | { address: null };
+      walletHeldSince?: Date;
       chain?: {
         depositLimit?: number;
         hasUsedUpDepositGrant?: boolean;
@@ -645,7 +657,7 @@ describe(FundingWalletMoveService.name, () => {
     const chain = { depositLimit: 0, readHeight: 1000, feeLimit: 0, ...input.chain };
     const draining: FundingWalletOutput = { id: crypto.randomUUID(), network: NETWORK, address: createAkashAddress(), status: "draining" };
     const active: FundingWalletOutput = { id: crypto.randomUUID(), network: NETWORK, address: createAkashAddress(), status: "active" };
-    const wallet = mock<UserWalletOutput>({ id: 7, address: createAkashAddress() });
+    const wallet = mock<UserWalletOutput>({ id: 7, address: createAkashAddress(), seedMoveHeldSince: input.walletHeldSince ?? null });
     const blankMove: FundingWalletMoveOutput = {
       id: crypto.randomUUID(),
       userWalletId: wallet.id,

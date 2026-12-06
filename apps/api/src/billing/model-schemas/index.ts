@@ -7,5 +7,6 @@ export * from "./first-purchase-bonus-win-back/first-purchase-bonus-win-back.sch
 export * from "./payment-credit/payment-credit.schema";
 export * from "./refund-debit/refund-debit.schema";
 export * from "./funding-wallet/funding-wallet.schema";
+export * from "./user-wallet-seed-move/user-wallet-seed-move.schema";
 export * from "./balance-snapshot/balance-snapshot.schema";
 export * from "./signed-transaction-audit/signed-transaction-audit.schema";
