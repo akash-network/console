@@ -19,6 +19,7 @@ import { FundingWalletSweepService } from "@src/billing/services/funding-wallet-
 import { GpuWinBackCatchUpService } from "@src/billing/services/gpu-win-back-catch-up/gpu-win-back-catch-up.service";
 import { ReturnedEscrowService } from "@src/billing/services/returned-escrow/returned-escrow.service";
 import { SignedTransactionAuditService } from "@src/billing/services/signed-transaction-audit/signed-transaction-audit.service";
+import { UserWalletSeedMoveQueueService } from "@src/billing/services/user-wallet-seed-move-queue/user-wallet-seed-move-queue.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { TopUpDeploymentsController } from "@src/deployment/controllers/deployment/top-up-deployments.controller";
 import { GpuBotController } from "@src/deployment/controllers/gpu-bot/gpu-bot.controller";
@@ -305,6 +306,16 @@ program
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
       return container.resolve(FundingWalletSweepService).sweep(options.address);
+    });
+  });
+
+program
+  .command("move-user-wallet-to-current-seed")
+  .description("Hold a user wallet and queue its move to the address the current seed gives it; a wallet with a running deployment stays where it is")
+  .requiredOption("-a, --address <string>", "Address the user wallet has now", parseAkashAddress)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container.resolve(UserWalletSeedMoveQueueService).queue(options.address);
     });
   });
 
