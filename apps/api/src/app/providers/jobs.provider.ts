@@ -14,6 +14,7 @@ import { ReconcileDeploymentAllowanceHandler } from "@src/billing/services/recon
 import { ReconcileDeploymentDepositHandler } from "@src/billing/services/reconcile-deployment-deposit/reconcile-deployment-deposit.handler";
 import { CreditReturnedEscrowHandler } from "@src/billing/services/returned-escrow/credit-returned-escrow.handler";
 import { AuditSignedTransactionsHandler } from "@src/billing/services/signed-transaction-audit/audit-signed-transactions.handler";
+import { MoveUserWalletToCurrentSeedHandler } from "@src/billing/services/user-wallet-seed-move/move-user-wallet-to-current-seed.handler";
 import { WalletBalanceReloadCheckHandler } from "@src/billing/services/wallet-balance-reload-check/wallet-balance-reload-check.handler";
 import { WalletCreditsExhaustedCheckHandler } from "@src/billing/services/wallet-credits-exhausted-check/wallet-credits-exhausted-check.handler";
 import { WalletCreditsLowCheckHandler } from "@src/billing/services/wallet-credits-low-check/wallet-credits-low-check.handler";
@@ -145,6 +146,7 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(ReconcileDeploymentDepositHandler),
     container.resolve(ReconcileDeploymentAllowanceHandler),
     container.resolve(MoveUserToActiveFundingWalletHandler),
+    container.resolve(MoveUserWalletToCurrentSeedHandler),
     container.resolve(CreditReturnedEscrowHandler),
     container.resolve(TakeBalanceSnapshotHandler),
     container.resolve(AuditSignedTransactionsHandler),
