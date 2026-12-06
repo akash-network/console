@@ -1,0 +1,319 @@
+import createError from "http-errors";
+import { inject, singleton } from "tsyringe";
+
+import { type CreateLogger, JobQueueService, LOGGER_FACTORY } from "@src/core";
+import { TxService } from "@src/core/services/tx/tx.service";
+import { BUILD_RUNNER_SCRIPT, buildRunnerEnv } from "@src/git-deployment/lib/build-runner/build-runner";
+import { matchesReportToken, mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
+import { parseRepositoryReference } from "@src/git-deployment/lib/repository-reference/repository-reference";
+import type { AppBuildStatus, AppBuildTrigger } from "@src/git-deployment/model-schemas";
+import { InjectAppRuntime } from "@src/git-deployment/providers/app-runtime.provider";
+import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
+import { type AppOutput, AppRepository } from "@src/git-deployment/repositories/app/app.repository";
+import { type AppBuildOutput, AppBuildRepository, UNFINISHED_BUILD_STATUSES } from "@src/git-deployment/repositories/app-build/app-build.repository";
+import { GithubInstallationRepository } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
+import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
+import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-runtime";
+import { type GithubCommit, GithubService } from "@src/git-deployment/services/github/github.service";
+import { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
+
+const WATCH_INTERVAL_MS = 5_000;
+const MINUTE_MS = 60_000;
+const ESCAPE = String.fromCharCode(27);
+const NUL = String.fromCharCode(0);
+const TERMINAL_CONTROL_SEQUENCES = new RegExp(`${ESCAPE}\\[[0-9;?]*[ -/]*[@-~]|${NUL}`, "g");
+const LOG_CUT_NOTICE = "\n[The build log reached its size limit and was cut here]\n";
+
+export const BUILD_FAILED_MESSAGE = "The build failed. The build log shows what went wrong.";
+export const NO_IMAGE_MESSAGE = "The build finished without pushing an image.";
+export const SUPERSEDED_MESSAGE = "Replaced by a newer deployment.";
+export const NOT_READY_MESSAGE = "The deployment did not become ready in time.";
+export const STOPPED_MESSAGE = "The app stopped before it became ready. Check that it listens on the port set for this App.";
+
+type QueuedBuild = { trigger: AppBuildTrigger; branch: string; commit: GithubCommit };
+
+/** Carries a build from a commit to a running deployment. Every step re-reads the build and moves it on only from the status it expects, so a retry or a late report changes nothing. */
+@singleton()
+export class AppBuildService {
+  readonly #logger: ReturnType<CreateLogger>;
+
+  constructor(
+    private readonly appRepository: AppRepository,
+    private readonly appBuildRepository: AppBuildRepository,
+    private readonly githubInstallationRepository: GithubInstallationRepository,
+    private readonly githubService: GithubService,
+    private readonly imageRegistryService: ImageRegistryService,
+    private readonly jobQueueService: JobQueueService,
+    private readonly txService: TxService,
+    @InjectAppRuntime() private readonly runtime: AppRuntime,
+    @InjectGitDeploymentConfig() private readonly config: GitDeploymentConfig,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger
+  ) {
+    this.#logger = createLogger({ context: AppBuildService.name });
+  }
+
+  /** One build at a time per App: a newer commit replaces whatever has not finished. */
+  async queue(app: AppOutput, { trigger, branch, commit }: QueuedBuild): Promise<AppBuildOutput> {
+    return await this.txService.transaction(async () => {
+      await this.cancelUnfinished(app);
+      const build = await this.appBuildRepository.create({
+        appId: app.id,
+        trigger,
+        branch,
+        commitSha: commit.sha,
+        commitMessage: commit.message,
+        commitAuthor: commit.author
+      });
+      await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId: build.id, step: "start" }));
+
+      return build;
+    });
+  }
+
+  /** Points production back at an image that was already built, so nothing is built again. */
+  async queueRollback(app: AppOutput, target: AppBuildOutput): Promise<AppBuildOutput> {
+    return await this.txService.transaction(async () => {
+      await this.cancelUnfinished(app);
+      const build = await this.appBuildRepository.create({
+        appId: app.id,
+        trigger: "rollback",
+        status: "deploying",
+        branch: target.branch,
+        commitSha: target.commitSha,
+        commitMessage: target.commitMessage,
+        commitAuthor: target.commitAuthor,
+        image: target.image,
+        startedAt: new Date()
+      });
+      await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId: build.id, step: "deploy" }));
+
+      return build;
+    });
+  }
+
+  /** Build leases are stopped only once the cancellation has committed, so a failed transaction never stops a build that is still recorded as running. */
+  async cancelUnfinished(app: AppOutput): Promise<void> {
+    const unfinished = await this.appBuildRepository.findUnfinishedByAppId(app.id);
+
+    for (const build of unfinished) {
+      const cancelled = await this.appBuildRepository.transition(build.id, UNFINISHED_BUILD_STATUSES, {
+        status: "cancelled",
+        error: SUPERSEDED_MESSAGE,
+        finishedAt: new Date()
+      });
+
+      if (cancelled?.buildRef) this.txService.afterCommit(() => void this.#stopBuild(app, cancelled.buildRef));
+    }
+  }
+
+  async start(buildId: string): Promise<void> {
+    const build = await this.appBuildRepository.findById(buildId);
+    const app = build?.status === "queued" ? await this.#findApp(build.appId) : undefined;
+
+    if (!build || !app) return;
+
+    const { token, hash } = mintReportToken();
+    const timeoutMinutes = this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES;
+    const building = await this.txService.transaction(async () => {
+      const moved = await this.appBuildRepository.transition(buildId, ["queued"], { status: "building", reportTokenHash: hash, startedAt: new Date() });
+
+      if (moved) {
+        await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "expire" }), { startAfter: new Date(Date.now() + timeoutMinutes * MINUTE_MS) });
+      }
+
+      return moved;
+    });
+
+    if (!building) return;
+
+    try {
+      const buildRef = await this.runtime.startBuild(app, {
+        buildId,
+        builderImage: this.config.GIT_DEPLOYMENTS_BUILDER_IMAGE,
+        script: BUILD_RUNNER_SCRIPT,
+        env: await this.#runnerEnvFor(app, building, token)
+      });
+      const recorded = await this.appBuildRepository.transition(buildId, ["building"], { buildRef });
+
+      if (!recorded) await this.#stopBuild(app, buildRef);
+    } catch (error) {
+      this.#logger.error({ event: "APP_BUILD_START_FAILED", buildId, error });
+      await this.#fail(buildId, ["building"], `The build could not start: ${messageOf(error)}`);
+    }
+  }
+
+  /** A chunk carries the offset the build believes it has reached, so one Console already holds, in whole or in part, is not stored twice. */
+  async appendLogs(buildId: string, token: string, offset: number, chunk: Buffer): Promise<void> {
+    const build = await this.#authenticateReport(buildId, token);
+    const alreadyStored = build.logsReceivedBytes - offset;
+
+    if (alreadyStored < 0) throw createError(409, "The build log is missing the part before this chunk");
+    if (build.status !== "building" || alreadyStored >= chunk.length) return;
+
+    const fresh = chunk.subarray(alreadyStored);
+
+    await this.appBuildRepository.appendLogs(buildId, {
+      receivedBytes: build.logsReceivedBytes,
+      chunkBytes: fresh.length,
+      text: this.#storedTextOf(fresh, build.logsReceivedBytes)
+    });
+  }
+
+  /** The build's word is only a signal: success counts once the registry itself answers for the image. */
+  async reportResult(buildId: string, token: string, status: "succeeded" | "failed"): Promise<void> {
+    const build = await this.#authenticateReport(buildId, token);
+
+    if (build.status !== "building") return;
+
+    const image = status === "succeeded" ? await this.imageRegistryService.findPushedImage({ appId: build.appId, buildId }) : undefined;
+
+    if (!image) {
+      await this.#failAndStop(build, status === "succeeded" ? NO_IMAGE_MESSAGE : BUILD_FAILED_MESSAGE);
+      return;
+    }
+
+    await this.txService.transaction(async () => {
+      const deploying = await this.appBuildRepository.transition(buildId, ["building"], { status: "deploying", image });
+
+      if (deploying) await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "deploy" }));
+    });
+  }
+
+  async deploy(buildId: string): Promise<void> {
+    const build = await this.appBuildRepository.findById(buildId);
+    const app = build?.status === "deploying" ? await this.#findApp(build.appId) : undefined;
+
+    if (!build?.image || !app) return;
+
+    await this.#stopBuild(app, build.buildRef);
+
+    try {
+      const productionDeploymentRef = await this.runtime.deploy(app, { image: build.image, credentials: this.imageRegistryService.credentials });
+      const deadline = new Date(Date.now() + this.config.GIT_DEPLOYMENTS_DEPLOY_TIMEOUT_MINUTES * MINUTE_MS).toISOString();
+
+      await this.appRepository.unscoped("git-deployment-builds").updateById(app.id, { productionDeploymentRef });
+      await this.#watchLater(buildId, deadline);
+    } catch (error) {
+      this.#logger.error({ event: "APP_DEPLOY_FAILED", buildId, error });
+      await this.#fail(buildId, ["deploying"], `The deployment could not be updated: ${messageOf(error)}`);
+    }
+  }
+
+  async watch(buildId: string, deadline: string | undefined): Promise<void> {
+    const build = await this.appBuildRepository.findById(buildId);
+    const app = build?.status === "deploying" ? await this.#findApp(build.appId) : undefined;
+
+    if (!build || !app || !deadline) return;
+
+    const { state, url } = await this.runtime.getStatus(app);
+
+    if (state === "ready") {
+      await this.txService.transaction(async () => {
+        const ready = await this.appBuildRepository.transition(buildId, ["deploying"], { status: "ready", finishedAt: new Date() });
+
+        if (ready) await this.appRepository.unscoped("git-deployment-builds").updateById(app.id, { productionBuildId: buildId, productionUrl: url });
+      });
+      return;
+    }
+
+    if (state === "gone") return await this.#fail(buildId, ["deploying"], STOPPED_MESSAGE);
+    if (Date.now() >= Date.parse(deadline)) return await this.#fail(buildId, ["deploying"], NOT_READY_MESSAGE);
+
+    await this.#watchLater(buildId, deadline);
+  }
+
+  async expire(buildId: string): Promise<void> {
+    const build = await this.appBuildRepository.findById(buildId);
+
+    if (build?.status !== "building") return;
+
+    await this.#failAndStop(build, `The build reached its time limit of ${this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES} minutes.`);
+  }
+
+  async #runnerEnvFor(app: AppOutput, build: AppBuildOutput, reportToken: string): Promise<Record<string, string>> {
+    const reference = parseRepositoryReference(app.repository);
+    const callbackBaseUrl = this.config.GIT_DEPLOYMENTS_CALLBACK_BASE_URL;
+
+    if (!reference) throw new Error("The repository name of this App cannot be read");
+    if (!callbackBaseUrl) throw new Error("Console has no address for builds to report to");
+
+    return buildRunnerEnv({
+      repository: app.repository,
+      cloneUrl: this.githubService.cloneUrl(reference),
+      gitToken: await this.#gitTokenFor(app),
+      commitSha: build.commitSha,
+      image: this.imageRegistryService.pushReferenceOf({ appId: app.id, buildId: build.id }),
+      registryCredentials: this.imageRegistryService.credentials,
+      insecureRegistryHost: this.imageRegistryService.insecureHost,
+      reportUrl: `${callbackBaseUrl}/v1/app-builds/${build.id}`,
+      reportToken,
+      timeoutSeconds: this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES * 60,
+      maxSourceKb: this.config.GIT_DEPLOYMENTS_MAX_SOURCE_KB,
+      keepAlive: this.runtime.keepsFinishedBuildsAlive
+    });
+  }
+
+  async #gitTokenFor(app: AppOutput): Promise<string | undefined> {
+    if (!app.githubInstallationId) return undefined;
+
+    const installation = await this.githubInstallationRepository.unscoped("git-deployment-builds").findById(app.githubInstallationId);
+    const reference = parseRepositoryReference(app.repository);
+
+    if (!installation || installation.removedAt || !reference) throw new Error("GitHub access to this repository was removed");
+
+    return await this.githubService.createInstallationToken(installation.installationId, reference);
+  }
+
+  #storedTextOf(fresh: Buffer, receivedBytes: number): string {
+    const limit = this.config.GIT_DEPLOYMENTS_MAX_BUILD_LOG_BYTES;
+
+    if (receivedBytes >= limit) return "";
+
+    const room = limit - receivedBytes;
+    const kept = fresh.subarray(0, room).toString("utf8").replace(TERMINAL_CONTROL_SEQUENCES, "");
+
+    return fresh.length >= room ? `${kept}${LOG_CUT_NOTICE}` : kept;
+  }
+
+  async #authenticateReport(buildId: string, token: string): Promise<AppBuildOutput> {
+    const build = await this.appBuildRepository.findById(buildId);
+
+    if (!build || !matchesReportToken(token, build.reportTokenHash)) throw createError(401, "Unknown build or token");
+
+    return build;
+  }
+
+  async #findApp(appId: string): Promise<AppOutput | undefined> {
+    return await this.appRepository.unscoped("git-deployment-builds").findById(appId);
+  }
+
+  async #watchLater(buildId: string, deadline: string): Promise<void> {
+    await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "watch", deadline }), { startAfter: new Date(Date.now() + WATCH_INTERVAL_MS) });
+  }
+
+  async #failAndStop(build: AppBuildOutput, message: string): Promise<void> {
+    await this.#fail(build.id, ["building"], message);
+    const app = build.buildRef ? await this.#findApp(build.appId) : undefined;
+
+    if (app && build.buildRef) await this.#stopBuild(app, build.buildRef);
+  }
+
+  async #fail(buildId: string, from: readonly AppBuildStatus[], error: string): Promise<void> {
+    await this.appBuildRepository.transition(buildId, from, { status: "failed", error, finishedAt: new Date() });
+  }
+
+  /** A build lease that cannot be stopped now still ends on its own runtime limit, so stopping never fails the step that asked for it. */
+  async #stopBuild(app: AppOutput, buildRef: string | null): Promise<void> {
+    if (!buildRef) return;
+
+    try {
+      await this.runtime.stopBuild(app, buildRef);
+    } catch (error) {
+      this.#logger.error({ event: "APP_BUILD_STOP_FAILED", appId: app.id, buildRef, error });
+    }
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

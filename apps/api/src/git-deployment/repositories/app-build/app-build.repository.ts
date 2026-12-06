@@ -1,0 +1,74 @@
+import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { singleton } from "tsyringe";
+
+import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
+import { type AbilityParams, BaseRepository } from "@src/core/repositories/base.repository";
+import { TxService } from "@src/core/services";
+import type { AppBuildStatus } from "@src/git-deployment/model-schemas";
+
+type Table = ApiPgTables["AppBuilds"];
+export type AppBuildInput = Partial<Table["$inferInsert"]>;
+export type AppBuildOutput = Table["$inferSelect"];
+export type AppBuildSummary = Omit<AppBuildOutput, "logs" | "reportTokenHash">;
+
+export const UNFINISHED_BUILD_STATUSES: readonly AppBuildStatus[] = ["queued", "building", "deploying"];
+
+/** Rows are reached through their App, whose repository applies the caller's organization and project scope. */
+@singleton()
+export class AppBuildRepository extends BaseRepository<Table, AppBuildInput, AppBuildOutput> {
+  constructor(
+    @InjectPg() protected readonly pg: ApiPgDatabase,
+    @InjectPgTable("AppBuilds") protected readonly table: Table,
+    protected readonly txManager: TxService
+  ) {
+    super(pg, table, txManager, "AppBuild", "AppBuilds");
+  }
+
+  accessibleBy(...abilityParams: AbilityParams) {
+    return new AppBuildRepository(this.pg, this.table, this.txManager).withAbility(...abilityParams) as this;
+  }
+
+  async findNewestFirstByAppId(appId: string, limit: number): Promise<AppBuildSummary[]> {
+    return await this.cursor
+      .select(summaryColumnsOf(this.table))
+      .from(this.table)
+      .where(eq(this.table.appId, appId))
+      .orderBy(desc(this.table.createdAt))
+      .limit(limit);
+  }
+
+  async findUnfinishedByAppId(appId: string): Promise<AppBuildOutput[]> {
+    return await this.cursor
+      .select()
+      .from(this.table)
+      .where(and(eq(this.table.appId, appId), inArray(this.table.status, [...UNFINISHED_BUILD_STATUSES])));
+  }
+
+  /** Moves a build on only from the statuses named, so two writers racing on one build cannot both win. */
+  async transition(id: string, from: readonly AppBuildStatus[], payload: AppBuildInput): Promise<AppBuildOutput | undefined> {
+    const [row] = await this.cursor
+      .update(this.table)
+      .set({ ...payload, updatedAt: sql`now()` })
+      .where(and(eq(this.table.id, id), inArray(this.table.status, [...from])))
+      .returning();
+
+    return row;
+  }
+
+  /** Appends only when the build has sent exactly `receivedBytes` so far, so a chunk applied by an earlier attempt is not applied twice. */
+  async appendLogs(id: string, { receivedBytes, text, chunkBytes }: { receivedBytes: number; text: string; chunkBytes: number }): Promise<boolean> {
+    const rows = await this.cursor
+      .update(this.table)
+      .set({ logs: sql`${this.table.logs} || ${text}`, logsReceivedBytes: receivedBytes + chunkBytes, updatedAt: sql`now()` })
+      .where(and(eq(this.table.id, id), eq(this.table.logsReceivedBytes, receivedBytes)))
+      .returning({ id: this.table.id });
+
+    return rows.length > 0;
+  }
+}
+
+function summaryColumnsOf(table: Table) {
+  const { logs: _logs, reportTokenHash: _reportTokenHash, ...columns } = getTableColumns(table);
+
+  return columns;
+}

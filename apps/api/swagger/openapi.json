@@ -44108,6 +44108,1948 @@
           }
         }
       }
+    },
+    "/v1/app-repositories/preview": {
+      "post": {
+        "operationId": "previewAppRepository",
+        "summary": "Read what Console needs to import a GitHub repository",
+        "description": "Answers with the repository's branches and the framework Console recognises, without creating anything.",
+        "tags": [
+          "Apps"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "repository": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "A GitHub repository, as `owner/name` or as its `https://github.com/owner/name` address.",
+                        "example": "akash-network/console"
+                      },
+                      "githubInstallationId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The connected GitHub installation that can read the repository. Leave out for a public repository, which then gets no automatic deploys."
+                      }
+                    },
+                    "required": [
+                      "repository"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What Console found in the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "repository": {
+                          "type": "string"
+                        },
+                        "isPrivate": {
+                          "type": "boolean"
+                        },
+                        "defaultBranch": {
+                          "type": "string"
+                        },
+                        "branches": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "preset": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label"
+                          ]
+                        },
+                        "suggestedName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "repository",
+                        "isPrivate",
+                        "defaultBranch",
+                        "branches",
+                        "preset",
+                        "suggestedName"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The repository is not a GitHub repository name or address"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "The repository does not exist or cannot be read"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/apps": {
+      "post": {
+        "operationId": "createApp",
+        "summary": "Import a GitHub repository as an App and deploy it",
+        "description": "Console builds the newest commit of the production branch into an image and deploys it. The answer carries the first build, which reports progress.",
+        "tags": [
+          "Apps"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "repository": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "A GitHub repository, as `owner/name` or as its `https://github.com/owner/name` address.",
+                        "example": "akash-network/console"
+                      },
+                      "githubInstallationId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The connected GitHub installation that can read the repository. Leave out for a public repository, which then gets no automatic deploys."
+                      },
+                      "branch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255,
+                        "description": "The production branch. Defaults to the repository's default branch."
+                      },
+                      "projectId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "port": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535,
+                        "default": 8080,
+                        "description": "The port the app listens on. Console passes it to the app as `PORT`."
+                      },
+                      "cpu": {
+                        "type": "number",
+                        "minimum": 0.1,
+                        "maximum": 64,
+                        "default": 0.5
+                      },
+                      "memory": {
+                        "type": "string",
+                        "pattern": "^\\d+(Mi|Gi)$",
+                        "default": "512Mi"
+                      },
+                      "storage": {
+                        "type": "string",
+                        "pattern": "^\\d+(Mi|Gi)$",
+                        "default": "1Gi"
+                      },
+                      "env": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "default": {}
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "repository"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The App, with its first build queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "projectId": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "repository": {
+                          "type": "string"
+                        },
+                        "repositoryAccess": {
+                          "type": "string",
+                          "enum": [
+                            "installation",
+                            "public",
+                            "disconnected"
+                          ],
+                          "description": "`public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying."
+                        },
+                        "productionBranch": {
+                          "type": "string"
+                        },
+                        "preset": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "port": {
+                          "type": "number"
+                        },
+                        "cpu": {
+                          "type": "number"
+                        },
+                        "memory": {
+                          "type": "string"
+                        },
+                        "storage": {
+                          "type": "string"
+                        },
+                        "autoDeploy": {
+                          "type": "boolean"
+                        },
+                        "productionUrl": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "productionDeploymentId": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The dseq of the production deployment, once there is one."
+                        },
+                        "latestBuild": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "trigger": {
+                              "type": "string",
+                              "enum": [
+                                "import",
+                                "push",
+                                "manual",
+                                "rollback"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "queued",
+                                "building",
+                                "deploying",
+                                "ready",
+                                "failed",
+                                "cancelled"
+                              ]
+                            },
+                            "branch": {
+                              "type": "string"
+                            },
+                            "commitSha": {
+                              "type": "string"
+                            },
+                            "commitMessage": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "commitAuthor": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "hasImage": {
+                              "type": "boolean",
+                              "description": "True once the build pushed an image, which is what makes it a rollback target."
+                            },
+                            "isProduction": {
+                              "type": "boolean",
+                              "description": "True for the build production is running."
+                            },
+                            "error": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "startedAt": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "finishedAt": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "trigger",
+                            "status",
+                            "branch",
+                            "commitSha",
+                            "commitMessage",
+                            "commitAuthor",
+                            "hasImage",
+                            "isProduction",
+                            "error",
+                            "startedAt",
+                            "finishedAt",
+                            "createdAt"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "projectId",
+                        "name",
+                        "repository",
+                        "repositoryAccess",
+                        "productionBranch",
+                        "preset",
+                        "port",
+                        "cpu",
+                        "memory",
+                        "storage",
+                        "autoDeploy",
+                        "productionUrl",
+                        "productionDeploymentId",
+                        "latestBuild",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body, or the branch does not exist"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "The repository does not exist or cannot be read"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      },
+      "get": {
+        "operationId": "listApps",
+        "summary": "List the organization's Apps, newest first",
+        "tags": [
+          "Apps"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Apps the caller can read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "projectId": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "repository": {
+                            "type": "string"
+                          },
+                          "repositoryAccess": {
+                            "type": "string",
+                            "enum": [
+                              "installation",
+                              "public",
+                              "disconnected"
+                            ],
+                            "description": "`public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying."
+                          },
+                          "productionBranch": {
+                            "type": "string"
+                          },
+                          "preset": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "port": {
+                            "type": "number"
+                          },
+                          "cpu": {
+                            "type": "number"
+                          },
+                          "memory": {
+                            "type": "string"
+                          },
+                          "storage": {
+                            "type": "string"
+                          },
+                          "autoDeploy": {
+                            "type": "boolean"
+                          },
+                          "productionUrl": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "productionDeploymentId": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "The dseq of the production deployment, once there is one."
+                          },
+                          "latestBuild": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "trigger": {
+                                "type": "string",
+                                "enum": [
+                                  "import",
+                                  "push",
+                                  "manual",
+                                  "rollback"
+                                ]
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "queued",
+                                  "building",
+                                  "deploying",
+                                  "ready",
+                                  "failed",
+                                  "cancelled"
+                                ]
+                              },
+                              "branch": {
+                                "type": "string"
+                              },
+                              "commitSha": {
+                                "type": "string"
+                              },
+                              "commitMessage": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "commitAuthor": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "hasImage": {
+                                "type": "boolean",
+                                "description": "True once the build pushed an image, which is what makes it a rollback target."
+                              },
+                              "isProduction": {
+                                "type": "boolean",
+                                "description": "True for the build production is running."
+                              },
+                              "error": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "startedAt": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "finishedAt": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "trigger",
+                              "status",
+                              "branch",
+                              "commitSha",
+                              "commitMessage",
+                              "commitAuthor",
+                              "hasImage",
+                              "isProduction",
+                              "error",
+                              "startedAt",
+                              "finishedAt",
+                              "createdAt"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "projectId",
+                          "name",
+                          "repository",
+                          "repositoryAccess",
+                          "productionBranch",
+                          "preset",
+                          "port",
+                          "cpu",
+                          "memory",
+                          "storage",
+                          "autoDeploy",
+                          "productionUrl",
+                          "productionDeploymentId",
+                          "latestBuild",
+                          "createdAt",
+                          "updatedAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/apps/{id}": {
+      "get": {
+        "operationId": "getApp",
+        "summary": "Read an App",
+        "tags": [
+          "Apps"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The App with its latest build",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "projectId": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "repository": {
+                          "type": "string"
+                        },
+                        "repositoryAccess": {
+                          "type": "string",
+                          "enum": [
+                            "installation",
+                            "public",
+                            "disconnected"
+                          ],
+                          "description": "`public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying."
+                        },
+                        "productionBranch": {
+                          "type": "string"
+                        },
+                        "preset": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "port": {
+                          "type": "number"
+                        },
+                        "cpu": {
+                          "type": "number"
+                        },
+                        "memory": {
+                          "type": "string"
+                        },
+                        "storage": {
+                          "type": "string"
+                        },
+                        "autoDeploy": {
+                          "type": "boolean"
+                        },
+                        "productionUrl": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "productionDeploymentId": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The dseq of the production deployment, once there is one."
+                        },
+                        "latestBuild": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "trigger": {
+                              "type": "string",
+                              "enum": [
+                                "import",
+                                "push",
+                                "manual",
+                                "rollback"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "queued",
+                                "building",
+                                "deploying",
+                                "ready",
+                                "failed",
+                                "cancelled"
+                              ]
+                            },
+                            "branch": {
+                              "type": "string"
+                            },
+                            "commitSha": {
+                              "type": "string"
+                            },
+                            "commitMessage": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "commitAuthor": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "hasImage": {
+                              "type": "boolean",
+                              "description": "True once the build pushed an image, which is what makes it a rollback target."
+                            },
+                            "isProduction": {
+                              "type": "boolean",
+                              "description": "True for the build production is running."
+                            },
+                            "error": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "startedAt": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "finishedAt": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "trigger",
+                            "status",
+                            "branch",
+                            "commitSha",
+                            "commitMessage",
+                            "commitAuthor",
+                            "hasImage",
+                            "isProduction",
+                            "error",
+                            "startedAt",
+                            "finishedAt",
+                            "createdAt"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "projectId",
+                        "name",
+                        "repository",
+                        "repositoryAccess",
+                        "productionBranch",
+                        "preset",
+                        "port",
+                        "cpu",
+                        "memory",
+                        "storage",
+                        "autoDeploy",
+                        "productionUrl",
+                        "productionDeploymentId",
+                        "latestBuild",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "App not found"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteApp",
+        "summary": "Delete an App and close what it runs",
+        "description": "Stops any build in progress and closes the production deployment before the App is removed.",
+        "tags": [
+          "Apps"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The App is deleted"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "App not found"
+          }
+        }
+      }
+    },
+    "/v1/apps/{id}/builds": {
+      "get": {
+        "operationId": "listAppBuilds",
+        "summary": "List an App's deployment history, newest first",
+        "tags": [
+          "Apps"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The App's most recent builds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "trigger": {
+                            "type": "string",
+                            "enum": [
+                              "import",
+                              "push",
+                              "manual",
+                              "rollback"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "building",
+                              "deploying",
+                              "ready",
+                              "failed",
+                              "cancelled"
+                            ]
+                          },
+                          "branch": {
+                            "type": "string"
+                          },
+                          "commitSha": {
+                            "type": "string"
+                          },
+                          "commitMessage": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "commitAuthor": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "hasImage": {
+                            "type": "boolean",
+                            "description": "True once the build pushed an image, which is what makes it a rollback target."
+                          },
+                          "isProduction": {
+                            "type": "boolean",
+                            "description": "True for the build production is running."
+                          },
+                          "error": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "startedAt": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "finishedAt": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "trigger",
+                          "status",
+                          "branch",
+                          "commitSha",
+                          "commitMessage",
+                          "commitAuthor",
+                          "hasImage",
+                          "isProduction",
+                          "error",
+                          "startedAt",
+                          "finishedAt",
+                          "createdAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "App not found"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createAppBuild",
+        "summary": "Build and deploy the newest commit of the production branch",
+        "description": "Replaces any build of this App that has not finished.",
+        "tags": [
+          "Apps"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The queued build",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "import",
+                            "push",
+                            "manual",
+                            "rollback"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "queued",
+                            "building",
+                            "deploying",
+                            "ready",
+                            "failed",
+                            "cancelled"
+                          ]
+                        },
+                        "branch": {
+                          "type": "string"
+                        },
+                        "commitSha": {
+                          "type": "string"
+                        },
+                        "commitMessage": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "commitAuthor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasImage": {
+                          "type": "boolean",
+                          "description": "True once the build pushed an image, which is what makes it a rollback target."
+                        },
+                        "isProduction": {
+                          "type": "boolean",
+                          "description": "True for the build production is running."
+                        },
+                        "error": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "startedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "finishedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "trigger",
+                        "status",
+                        "branch",
+                        "commitSha",
+                        "commitMessage",
+                        "commitAuthor",
+                        "hasImage",
+                        "isProduction",
+                        "error",
+                        "startedAt",
+                        "finishedAt",
+                        "createdAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "App not found"
+          }
+        }
+      }
+    },
+    "/v1/apps/{id}/builds/{buildId}": {
+      "get": {
+        "operationId": "getAppBuild",
+        "summary": "Read a build with its log",
+        "tags": [
+          "Apps"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "buildId",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The build and the log it has written so far",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "import",
+                            "push",
+                            "manual",
+                            "rollback"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "queued",
+                            "building",
+                            "deploying",
+                            "ready",
+                            "failed",
+                            "cancelled"
+                          ]
+                        },
+                        "branch": {
+                          "type": "string"
+                        },
+                        "commitSha": {
+                          "type": "string"
+                        },
+                        "commitMessage": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "commitAuthor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasImage": {
+                          "type": "boolean",
+                          "description": "True once the build pushed an image, which is what makes it a rollback target."
+                        },
+                        "isProduction": {
+                          "type": "boolean",
+                          "description": "True for the build production is running."
+                        },
+                        "error": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "startedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "finishedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "logs": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "trigger",
+                        "status",
+                        "branch",
+                        "commitSha",
+                        "commitMessage",
+                        "commitAuthor",
+                        "hasImage",
+                        "isProduction",
+                        "error",
+                        "startedAt",
+                        "finishedAt",
+                        "createdAt",
+                        "logs"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "App or build not found"
+          }
+        }
+      }
+    },
+    "/v1/apps/{id}/builds/{buildId}/rollback": {
+      "post": {
+        "operationId": "createAppBuildRollback",
+        "summary": "Point production back at an earlier build",
+        "description": "Deploys the image that build produced, so nothing is built again.",
+        "tags": [
+          "Apps"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "buildId",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The deployment that rolls production back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "import",
+                            "push",
+                            "manual",
+                            "rollback"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "queued",
+                            "building",
+                            "deploying",
+                            "ready",
+                            "failed",
+                            "cancelled"
+                          ]
+                        },
+                        "branch": {
+                          "type": "string"
+                        },
+                        "commitSha": {
+                          "type": "string"
+                        },
+                        "commitMessage": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "commitAuthor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasImage": {
+                          "type": "boolean",
+                          "description": "True once the build pushed an image, which is what makes it a rollback target."
+                        },
+                        "isProduction": {
+                          "type": "boolean",
+                          "description": "True for the build production is running."
+                        },
+                        "error": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "startedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "finishedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "trigger",
+                        "status",
+                        "branch",
+                        "commitSha",
+                        "commitMessage",
+                        "commitAuthor",
+                        "hasImage",
+                        "isProduction",
+                        "error",
+                        "startedAt",
+                        "finishedAt",
+                        "createdAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "App or build not found"
+          },
+          "409": {
+            "description": "The build never became ready, or production already runs it"
+          }
+        }
+      }
+    },
+    "/v1/github/installations": {
+      "get": {
+        "operationId": "listGithubInstallations",
+        "summary": "List the GitHub accounts connected to the organization",
+        "tags": [
+          "GitHub"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connected GitHub accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "isConfigured": {
+                          "type": "boolean",
+                          "description": "False in an environment with no GitHub App, where only public repositories can be imported."
+                        },
+                        "installations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "accountLogin": {
+                                "type": "string"
+                              },
+                              "accountType": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "accountLogin",
+                              "accountType"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "isConfigured",
+                        "installations"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createGithubInstallation",
+        "summary": "Finish connecting a GitHub account",
+        "description": "Takes what GitHub sent the user back with, and connects the installation once GitHub confirms that the user can manage it.",
+        "tags": [
+          "GitHub"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "installationId": {
+                        "type": "string",
+                        "pattern": "^\\d{1,20}$"
+                      },
+                      "code": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "state": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "installationId",
+                      "code",
+                      "state"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The connected GitHub account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "accountLogin": {
+                          "type": "string"
+                        },
+                        "accountType": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "accountLogin",
+                        "accountType"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The connection was started elsewhere, has expired, or GitHub refused the authorization"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "The user's GitHub account cannot manage this installation"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/github/install-urls": {
+      "post": {
+        "operationId": "createGithubInstallUrl",
+        "summary": "Start connecting a GitHub account",
+        "description": "Answers with the address of GitHub's own screen, where the user installs the app and picks the repositories Console may read.",
+        "tags": [
+          "GitHub"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Where to send the user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "description": "GitHub's own screen for installing the app and choosing repositories."
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "503": {
+            "description": "This Console environment has no GitHub App"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/github/installations/{id}/repositories": {
+      "get": {
+        "operationId": "listGithubInstallationRepositories",
+        "summary": "List the repositories a connected GitHub account lets Console read",
+        "tags": [
+          "GitHub"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repositories chosen on GitHub",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "isPrivate": {
+                            "type": "boolean"
+                          },
+                          "defaultBranch": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "isPrivate",
+                          "defaultBranch"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "The GitHub account is not connected to the organization"
+          }
+        }
+      }
+    },
+    "/v1/app-builds/{buildId}/logs": {
+      "post": {
+        "summary": "Receive a part of a build's log from its build lease",
+        "tags": [
+          "Apps"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "buildId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0
+            },
+            "required": false,
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The part is stored, or was stored before"
+          },
+          "401": {
+            "description": "Unknown build or token"
+          },
+          "409": {
+            "description": "An earlier part of the log is missing"
+          }
+        }
+      }
+    },
+    "/v1/app-builds/{buildId}/result": {
+      "post": {
+        "summary": "Receive the outcome of a build from its build lease",
+        "tags": [
+          "Apps"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "buildId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "succeeded",
+                      "failed"
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The outcome is recorded, or the build had already ended"
+          },
+          "401": {
+            "description": "Unknown build or token"
+          }
+        }
+      }
+    },
+    "/v1/github/webhooks": {
+      "post": {
+        "summary": "Receive events from the Console GitHub App",
+        "tags": [
+          "GitHub"
+        ],
+        "security": [],
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The event is handled, or was handled before"
+          },
+          "400": {
+            "description": "The delivery carries no id or event name"
+          },
+          "401": {
+            "description": "Invalid signature"
+          }
+        }
+      }
     }
   },
   "components": {

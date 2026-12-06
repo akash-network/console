@@ -1,0 +1,53 @@
+import { z } from "zod";
+
+function blankToUndefined(value: unknown): unknown {
+  return value === "" ? undefined : value;
+}
+
+function optionalString() {
+  return z.preprocess(blankToUndefined, z.string().optional());
+}
+
+function positiveInt(defaultValue: number) {
+  return z.coerce.number().int().positive().optional().default(defaultValue);
+}
+
+function booleanFlag() {
+  return z
+    .enum(["true", "false"])
+    .optional()
+    .default("false")
+    .transform(value => value === "true");
+}
+
+export const envSchema = z.object({
+  /** `docker` builds and runs Apps on the local Docker daemon, for development without a chain; every deployed environment runs `akash`. */
+  GIT_DEPLOYMENTS_RUNTIME: z.enum(["akash", "docker"]).optional().default("akash"),
+  GIT_DEPLOYMENTS_BUILDER_IMAGE: z.string().optional().default("heroku/builder:24"),
+  GIT_DEPLOYMENTS_BUILD_CPU: z.coerce.number().positive().optional().default(2),
+  GIT_DEPLOYMENTS_BUILD_MEMORY: z.string().optional().default("4Gi"),
+  GIT_DEPLOYMENTS_BUILD_STORAGE: z.string().optional().default("20Gi"),
+  GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES: positiveInt(30),
+  GIT_DEPLOYMENTS_DEPLOY_TIMEOUT_MINUTES: positiveInt(10),
+  GIT_DEPLOYMENTS_MAX_BUILD_LOG_BYTES: positiveInt(10 * 1024 * 1024),
+  GIT_DEPLOYMENTS_MAX_SOURCE_KB: positiveInt(1024 * 1024),
+  /** Where builds push images, deployments pull them from, and the API reads an image's digest. */
+  GIT_DEPLOYMENTS_REGISTRY_HOST: optionalString(),
+  GIT_DEPLOYMENTS_REGISTRY_USERNAME: optionalString(),
+  GIT_DEPLOYMENTS_REGISTRY_PASSWORD: optionalString(),
+  GIT_DEPLOYMENTS_REGISTRY_INSECURE: booleanFlag(),
+  /** Public origin of this API, which a build reports its logs and result to. */
+  GIT_DEPLOYMENTS_CALLBACK_BASE_URL: z.preprocess(blankToUndefined, z.string().url().optional()),
+  GITHUB_APP_ID: optionalString(),
+  GITHUB_APP_SLUG: optionalString(),
+  GITHUB_APP_PRIVATE_KEY: optionalString(),
+  GITHUB_APP_CLIENT_ID: optionalString(),
+  GITHUB_APP_CLIENT_SECRET: optionalString(),
+  GITHUB_APP_WEBHOOK_SECRET: optionalString(),
+  /** Shared with the template gallery. Here it only lifts GitHub's anonymous rate limit when reading public repositories. */
+  GITHUB_PAT: optionalString(),
+  GITHUB_API_URL: z.string().url().optional().default("https://api.github.com"),
+  GITHUB_WEB_URL: z.string().url().optional().default("https://github.com")
+});
+
+export type GitDeploymentConfig = z.infer<typeof envSchema>;

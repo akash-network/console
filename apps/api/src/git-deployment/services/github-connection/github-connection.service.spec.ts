@@ -1,0 +1,194 @@
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
+
+import type { AuthService } from "@src/auth/services/auth.service";
+import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import { readInstallState, signInstallState } from "@src/git-deployment/lib/install-state/install-state";
+import type { GithubInstallationRepository } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
+import type { GithubService } from "@src/git-deployment/services/github/github.service";
+import { GithubConnectionService } from "./github-connection.service";
+
+import { createGithubInstallation, createGithubRepository } from "@test/seeders/git-deployment.seeder";
+import { createOrganizationContext } from "@test/seeders/organization-context.seeder";
+import { createUser } from "@test/seeders/user.seeder";
+
+const CLIENT_SECRET = "client-secret";
+const NOW = 1_700_000_000_000;
+const THIRTY_MINUTES_MS = 30 * 60 * 1000;
+const NOT_CONFIGURED = { status: 503, message: "GitHub is not connected to this Console environment", errorCode: "github_app_not_configured" };
+const STATE_INVALID = {
+  status: 400,
+  message: "This GitHub connection was started from another session or has expired. Start connecting again.",
+  errorCode: "github_install_state_invalid"
+};
+
+describe(GithubConnectionService.name, () => {
+  describe("get", () => {
+    it("returns the connected installations of a configured environment", async () => {
+      const { service, githubInstallationRepository } = setup({});
+      const installations = [createGithubInstallation(), createGithubInstallation()];
+      githubInstallationRepository.findConnected.mockResolvedValue(installations);
+
+      expect(await service.get()).toEqual({ isConfigured: true, installations });
+    });
+
+    it("returns isConfigured false when the GitHub App is not configured", async () => {
+      const { service, githubInstallationRepository } = setup({ isAppConfigured: false });
+      githubInstallationRepository.findConnected.mockResolvedValue([]);
+
+      expect(await service.get()).toEqual({ isConfigured: false, installations: [] });
+    });
+  });
+
+  describe("createInstallUrl", () => {
+    it("returns GitHub's install URL with a state naming the user and organization, valid for thirty minutes", () => {
+      const { service, githubService, user, organizationId } = setup({});
+      githubService.installUrl.mockReturnValue("https://github.com/apps/akash-console/installations/new?state=signed");
+
+      const url = service.createInstallUrl();
+
+      expect(url).toBe("https://github.com/apps/akash-console/installations/new?state=signed");
+      expect(githubService.installUrl).toHaveBeenCalledTimes(1);
+      expect(readInstallState(CLIENT_SECRET, githubService.installUrl.mock.calls[0][0], NOW)).toEqual({ userId: user.id, organizationId, expiresAt: NOW + THIRTY_MINUTES_MS });
+    });
+
+    it("throws a 503 when the GitHub App is not configured", () => {
+      const { service } = setup({ isAppConfigured: false });
+
+      expect(() => service.createInstallUrl()).toThrow(expect.objectContaining(NOT_CONFIGURED));
+    });
+
+    it("throws a 400 when no organization is active", () => {
+      const { service } = setup({ hasOrganization: false });
+
+      expect(() => service.createInstallUrl()).toThrow(expect.objectContaining({ status: 400, message: "Choose an organization before connecting GitHub" }));
+    });
+  });
+
+  describe("connect", () => {
+    it("connects the installation the user reaches on GitHub, attributed to that user", async () => {
+      const { service, githubService, githubInstallationRepository, user, signState } = setup({});
+      const account = { installationId: "222", accountLogin: "akash-network", accountType: "Organization" };
+      const connected = createGithubInstallation({ ...account, userId: user.id });
+      githubService.findInstallationOfUser.mockResolvedValue(account);
+      githubInstallationRepository.connect.mockResolvedValue(connected);
+
+      const installation = await service.connect({ installationId: "222", code: "oauth-code", state: signState({}) });
+
+      expect(installation).toBe(connected);
+      expect(githubService.findInstallationOfUser).toHaveBeenCalledWith("oauth-code", "222");
+      expect(githubInstallationRepository.connect).toHaveBeenCalledWith({ ...account, userId: user.id });
+    });
+
+    it("throws a 400 for a state started by another user", async () => {
+      const { service, githubService, signState } = setup({});
+
+      await expect(service.connect({ installationId: "222", code: "oauth-code", state: signState({ userId: "another-user" }) })).rejects.toMatchObject(STATE_INVALID);
+      expect(githubService.findInstallationOfUser).not.toHaveBeenCalled();
+    });
+
+    it("throws a 400 for a state started in another organization", async () => {
+      const { service, signState } = setup({});
+
+      await expect(
+        service.connect({ installationId: "222", code: "oauth-code", state: signState({ organizationId: "another-organization" }) })
+      ).rejects.toMatchObject(STATE_INVALID);
+    });
+
+    it("throws a 400 for an expired state", async () => {
+      const { service, signState } = setup({});
+
+      await expect(service.connect({ installationId: "222", code: "oauth-code", state: signState({ expiresAt: NOW }) })).rejects.toMatchObject(STATE_INVALID);
+    });
+
+    it("throws a 400 for a state that is not signed by Console", async () => {
+      const { service } = setup({});
+
+      await expect(service.connect({ installationId: "222", code: "oauth-code", state: "forged.state" })).rejects.toMatchObject(STATE_INVALID);
+    });
+
+    it("throws a 403 when the user cannot reach the installation on GitHub", async () => {
+      const { service, githubService, githubInstallationRepository, signState } = setup({});
+      githubService.findInstallationOfUser.mockResolvedValue(undefined);
+
+      await expect(service.connect({ installationId: "222", code: "oauth-code", state: signState({}) })).rejects.toMatchObject({
+        status: 403,
+        message: "Your GitHub account cannot manage this installation",
+        errorCode: "github_installation_forbidden"
+      });
+      expect(githubInstallationRepository.connect).not.toHaveBeenCalled();
+    });
+
+    it("throws a 503 when the GitHub App is not configured", async () => {
+      const { service } = setup({ isAppConfigured: false });
+
+      await expect(service.connect({ installationId: "222", code: "oauth-code", state: "payload.signature" })).rejects.toMatchObject(NOT_CONFIGURED);
+    });
+
+    it("throws a 400 when no organization is active", async () => {
+      const { service, signState } = setup({ hasOrganization: false });
+
+      await expect(service.connect({ installationId: "222", code: "oauth-code", state: signState({}) })).rejects.toMatchObject({
+        status: 400,
+        message: "Choose an organization before connecting GitHub"
+      });
+    });
+  });
+
+  describe("listRepositories", () => {
+    it("returns the repositories of a connected installation", async () => {
+      const { service, githubService, githubInstallationRepository } = setup({});
+      const installation = createGithubInstallation({ installationId: "222" });
+      const repositories = [createGithubRepository(), createGithubRepository({ isPrivate: true })];
+      githubInstallationRepository.findConnectedById.mockResolvedValue(installation);
+      githubService.listInstallationRepositories.mockResolvedValue(repositories);
+
+      expect(await service.listRepositories(installation.id)).toBe(repositories);
+      expect(githubInstallationRepository.findConnectedById).toHaveBeenCalledWith(installation.id);
+      expect(githubService.listInstallationRepositories).toHaveBeenCalledWith("222");
+    });
+
+    it("throws a 404 for an installation not connected to the organization", async () => {
+      const { service, githubService, githubInstallationRepository } = setup({});
+      githubInstallationRepository.findConnectedById.mockResolvedValue(undefined);
+
+      await expect(service.listRepositories("4c6d0f8e-5a3b-4f8e-9d2c-1b7a6e5f4d3c")).rejects.toMatchObject({
+        status: 404,
+        message: "This GitHub account is not connected to the organization",
+        errorCode: "github_installation_not_found"
+      });
+      expect(githubService.listInstallationRepositories).not.toHaveBeenCalled();
+    });
+  });
+
+  function setup(input: { isAppConfigured?: boolean; hasOrganization?: boolean }) {
+    const user = createUser();
+    const organizationContext = createOrganizationContext();
+    const githubInstallationRepository = mock<GithubInstallationRepository>();
+    const githubService = mock<GithubService>({
+      app:
+        input.isAppConfigured === false
+          ? undefined
+          : { appId: "12345", slug: "akash-console", privateKey: "private-key", clientId: "client-id", clientSecret: CLIENT_SECRET, webhookSecret: "webhook-secret" }
+    });
+    const authService = mock<AuthService>({ currentUser: user });
+    const executionContextService = mock<ExecutionContextService>();
+    executionContextService.get.calledWith("ORGANIZATION_CONTEXT").mockReturnValue(input.hasOrganization === false ? undefined : organizationContext);
+    const dateNow = vi.spyOn(Date, "now").mockReturnValue(NOW);
+    onTestFinished(() => dateNow.mockRestore());
+    const signState = (overrides: { userId?: string; organizationId?: string; expiresAt?: number }) =>
+      signInstallState(CLIENT_SECRET, { userId: user.id, organizationId: organizationContext.organizationId, expiresAt: NOW + 1, ...overrides });
+    const service = new GithubConnectionService(githubInstallationRepository, githubService, authService, executionContextService);
+
+    return {
+      service,
+      githubInstallationRepository,
+      githubService,
+      authService,
+      executionContextService,
+      user,
+      organizationId: organizationContext.organizationId,
+      signState
+    };
+  }
+});

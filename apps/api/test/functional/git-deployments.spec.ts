@@ -1,0 +1,889 @@
+import { faker } from "@faker-js/faker";
+import { serve, type ServerType } from "@hono/node-server";
+import { eq } from "drizzle-orm";
+import nock from "nock";
+import { generateKeyPairSync } from "node:crypto";
+import { container } from "tsyringe";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
+import type { ApiPgDatabase } from "@src/core";
+import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import type {
+  AppBuildResponse,
+  AppBuildWithLogsResponse,
+  AppResponse,
+  ListAppBuildsResponse,
+  ListAppsResponse
+} from "@src/git-deployment/http-schemas/app.schema";
+import type { GithubInstallUrlResponse, ListGithubRepositoriesResponse } from "@src/git-deployment/http-schemas/github.schema";
+import { signInstallState } from "@src/git-deployment/lib/install-state/install-state";
+import { mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
+import { APP_RUNTIME } from "@src/git-deployment/providers/app-runtime.provider";
+import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
+import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
+import { BUILD_FAILED_MESSAGE, NO_IMAGE_MESSAGE, SUPERSEDED_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
+import { ProjectRepository } from "@src/organization/repositories/project/project.repository";
+import { app } from "@src/rest-app";
+import type { UserOutput } from "@src/user/repositories";
+
+import { createGithubInstallationId, seedApp, seedAppBuild, seedGithubInstallation } from "@test/seeders/db/git-deployment.seeder";
+import { fileIntoPersonalOrganization } from "@test/seeders/db/organization.seeder";
+import { seedUser } from "@test/seeders/db/user-with-wallet.seeder";
+import { buildRefOf, FakeAppRuntime } from "@test/services/fake-app-runtime";
+import { FAKE_GITHUB_OAUTH_CODE, FakeGithub } from "@test/services/fake-github";
+import { expectJobCompleted, makeJobDue, useJobWorkers } from "@test/services/job-queue-harness";
+
+const JOB = AdvanceAppBuild[JOB_NAME];
+const REGISTRY_HOST = "registry.git-deployments.test";
+const WEB_URL = "http://console.git-deployments.test";
+const GITHUB_APP_SLUG = "akash-console-functional";
+const GITHUB_APP_CLIENT_SECRET = faker.string.alphanumeric(32);
+const WEBHOOK_SECRET = faker.string.alphanumeric(32);
+const NEXT_APP = { "package.json": JSON.stringify({ name: "web", dependencies: { next: "15.0.0" } }), "pages/index.js": "export default () => 'hi';\n" };
+
+const FLAG_GATED_ROUTES = [
+  { method: "POST", path: "/v1/app-repositories/preview" },
+  { method: "POST", path: "/v1/apps" },
+  { method: "GET", path: "/v1/apps" },
+  { method: "GET", path: "/v1/apps/{id}" },
+  { method: "DELETE", path: "/v1/apps/{id}" },
+  { method: "GET", path: "/v1/apps/{id}/builds" },
+  { method: "POST", path: "/v1/apps/{id}/builds" },
+  { method: "GET", path: "/v1/apps/{id}/builds/{buildId}" },
+  { method: "POST", path: "/v1/apps/{id}/builds/{buildId}/rollback" },
+  { method: "GET", path: "/v1/github/installations" },
+  { method: "POST", path: "/v1/github/install-urls" },
+  { method: "POST", path: "/v1/github/installations" },
+  { method: "GET", path: "/v1/github/installations/{id}/repositories" }
+];
+
+const runtime = new FakeAppRuntime();
+container.register(APP_RUNTIME, { useValue: runtime });
+
+const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceAppBuildHandler)]);
+
+describe("Git deployments", () => {
+  let server: ServerType;
+  let apiUrl: string;
+  let github: FakeGithub;
+
+  beforeAll(async () => {
+    ({ server, url: apiUrl } = await startApiServer());
+    github = await new FakeGithub({ consoleUrl: WEB_URL, webhookUrl: `${apiUrl}/v1/github/webhooks`, webhookSecret: WEBHOOK_SECRET }).start();
+    configureGitDeployments(github.url, apiUrl);
+    const { startWorkers } = await jobWorkers();
+    await startWorkers();
+  }, 30_000);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    nock.cleanAll();
+  });
+
+  afterAll(async () => {
+    await new Promise(resolve => server.close(resolve));
+    await github.close();
+  });
+
+  describe("when git_deployments is off", () => {
+    it.each(FLAG_GATED_ROUTES)("answers $method $path like an unknown path", async ({ method, path }) => {
+      const { owner, request } = await setup({ gitDeploymentsOn: false });
+      const body = method === "GET" ? undefined : {};
+
+      const response = await request(
+        path.replace(/\{[^}]+\}/g, () => faker.string.uuid()),
+        { method, token: owner.token, body }
+      );
+      const unknownPathResponse = await request(`/v1/${faker.string.alphanumeric(24)}`, { method, token: owner.token, body });
+
+      expect(response.status).toBe(404);
+      expect(await response.text()).toBe(await unknownPathResponse.text());
+    });
+
+    it("keeps the build reports and GitHub webhooks answering, since machines carry no flag", async () => {
+      const { reportLogs, reportResult } = await setup({ gitDeploymentsOn: false });
+      const buildId = faker.string.uuid();
+
+      const responses = await Promise.all([
+        reportLogs(buildId, { offset: 0, chunk: "Fetching\n", token: "unknown" }),
+        reportResult(buildId, { status: "succeeded", token: "unknown" }),
+        github.deliver("ping", { zen: "Keep it logically awesome." }, faker.string.uuid(), "not-the-webhook-secret")
+      ]);
+
+      expect(responses.map(({ status }) => status)).toEqual([401, 401, 401]);
+    });
+  });
+
+  describe("GitHub connection", () => {
+    it("connects the installation a user comes back with from GitHub's install screen", async () => {
+      const { owner, request, findInstallations } = await setup();
+
+      const installUrlResponse = await request("/v1/github/install-urls", { method: "POST", token: owner.token });
+      const { data } = (await installUrlResponse.json()) as GithubInstallUrlResponse;
+      const callback = await followInstallScreen(data.url);
+      const response = await request("/v1/github/installations", { method: "POST", token: owner.token, body: { data: callback } });
+
+      const installUrl = new URL(data.url);
+      expect(installUrlResponse.status).toBe(201);
+      expect(`${installUrl.origin}${installUrl.pathname}`).toBe(`${github.url}/apps/${GITHUB_APP_SLUG}/installations/new`);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({ data: { id: expect.any(String), accountLogin: github.accountLogin, accountType: "Organization" } });
+      expect(await findInstallations(owner.organization.id)).toEqual([
+        expect.objectContaining({ installationId: String(github.installationId), userId: owner.user.id, removedAt: null })
+      ]);
+    });
+
+    it("refuses a connection started by another user", async () => {
+      const { owner, signUp, request, findInstallations } = await setup();
+      const someoneElse = await signUp();
+
+      const response = await request("/v1/github/installations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { installationId: String(github.installationId), code: FAKE_GITHUB_OAUTH_CODE, state: installStateFor(someoneElse) } }
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "github_install_state_invalid" });
+      expect(await findInstallations(owner.organization.id)).toEqual([]);
+    });
+
+    it("refuses an authorization code GitHub does not accept", async () => {
+      const { owner, request } = await setup();
+
+      const response = await request("/v1/github/installations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { installationId: String(github.installationId), code: "not-a-github-code", state: installStateFor(owner) } }
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "github_authorization_refused" });
+    });
+
+    it("refuses an installation the user cannot manage on GitHub", async () => {
+      const { owner, request, findInstallations } = await setup();
+
+      const response = await request("/v1/github/installations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { installationId: createGithubInstallationId(), code: FAKE_GITHUB_OAUTH_CODE, state: installStateFor(owner) } }
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "github_installation_forbidden" });
+      expect(await findInstallations(owner.organization.id)).toEqual([]);
+    });
+
+    it("lists the GitHub accounts connected to the organization", async () => {
+      const { owner, signUp, request } = await setup();
+      const neighbour = await signUp();
+      const connected = await seedGithubInstallation({ organizationId: owner.organization.id, accountLogin: "acme" });
+      await seedGithubInstallation({ organizationId: owner.organization.id, removedAt: new Date() });
+      await seedGithubInstallation({ organizationId: neighbour.organization.id });
+
+      const response = await request("/v1/github/installations", { token: owner.token });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        data: { isConfigured: true, installations: [{ id: connected.id, accountLogin: "acme", accountType: "Organization" }] }
+      });
+    });
+
+    it("lists the repositories a connected installation lets Console read", async () => {
+      const { owner, request, connectFakeInstallation } = await setup();
+      const installation = await connectFakeInstallation(owner);
+      const privateRepository = createFakeRepository({ isPrivate: true });
+      const publicRepository = createFakeRepository();
+
+      const response = await request(`/v1/github/installations/${installation.id}/repositories`, { token: owner.token });
+
+      expect(response.status).toBe(200);
+      expect(((await response.json()) as ListGithubRepositoriesResponse).data).toEqual(
+        expect.arrayContaining([
+          { name: privateRepository, isPrivate: true, defaultBranch: "main" },
+          { name: publicRepository, isPrivate: false, defaultBranch: "main" }
+        ])
+      );
+    });
+
+    it("answers 404 for the repositories of an installation connected to another organization", async () => {
+      const { owner, signUp, request, connectFakeInstallation } = await setup();
+      const neighbour = await signUp();
+      const neighboursInstallation = await connectFakeInstallation(neighbour);
+
+      const response = await request(`/v1/github/installations/${neighboursInstallation.id}/repositories`, { token: owner.token });
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: "github_installation_not_found" });
+    });
+  });
+
+  describe("POST /v1/app-repositories/preview", () => {
+    it("reads a private repository through the organization's installation", async () => {
+      const { owner, request, connectFakeInstallation } = await setup();
+      const installation = await connectFakeInstallation(owner);
+      const repository = createFakeRepository({ isPrivate: true });
+      github.commit(repository, { "README.md": "Staging\n" }, "Start staging", "staging");
+
+      const response = await request("/v1/app-repositories/preview", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { repository: `https://github.com/${repository}`, githubInstallationId: installation.id } }
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        data: {
+          repository,
+          isPrivate: true,
+          defaultBranch: "main",
+          branches: ["main", "staging"],
+          preset: { id: "nextjs", label: "Next.js" },
+          suggestedName: repository.split("/")[1]
+        }
+      });
+    });
+
+    it("answers a private repository read without an installation like a missing one", async () => {
+      const { owner, request } = await setup();
+      const repository = createFakeRepository({ isPrivate: true });
+
+      const response = await request("/v1/app-repositories/preview", { method: "POST", token: owner.token, body: { data: { repository } } });
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: "app_repository_not_found" });
+    });
+
+    it("answers 400 for something that names no GitHub repository", async () => {
+      const { owner, request } = await setup();
+
+      const response = await request("/v1/app-repositories/preview", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { repository: "not a repository" } }
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "app_repository_invalid" });
+    });
+  });
+
+  describe("POST /v1/apps", () => {
+    it("builds a private repository and deploys it once its build reports back", async () => {
+      const { owner, request, reportLogs, reportResult, connectFakeInstallation, servePushedImage, waitForProduction } = await setup();
+      const installation = await connectFakeInstallation(owner);
+      const repository = createFakeRepository({ isPrivate: true });
+      const url = faker.internet.url();
+
+      const created = await request("/v1/apps", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { name: "web", repository, githubInstallationId: installation.id } }
+      });
+      const { data: createdApp } = (await created.json()) as AppResponse;
+      const buildId = createdApp.latestBuild?.id ?? "";
+      runtime.serve(createdApp.id, { state: "ready", url });
+      const digest = servePushedImage(createdApp.id, buildId);
+      await expectJobCompleted(JOB, { data: { buildId, step: "start" } });
+      const token = runtime.reportTokenOf(buildId) ?? "";
+      const logsResponse = await reportLogs(buildId, { offset: 0, chunk: "Building with Cloud Native Buildpacks\n", token });
+      const resultResponse = await reportResult(buildId, { status: "succeeded", token });
+      await waitForProduction(createdApp.id, buildId, owner.token);
+
+      expect(created.status).toBe(201);
+      expect(createdApp).toMatchObject({
+        name: "web",
+        repository,
+        repositoryAccess: "installation",
+        productionBranch: "main",
+        preset: "nextjs",
+        port: 8080,
+        productionUrl: null,
+        latestBuild: { id: buildId, trigger: "import", status: "queued", branch: "main" }
+      });
+      expect([logsResponse.status, resultResponse.status]).toEqual([204, 204]);
+      expect(runtime.releasesOf(createdApp.id)).toEqual([{ image: `${REGISTRY_HOST}/apps/${createdApp.id}@${digest}`, credentials: undefined }]);
+      expect(await readApp(createdApp.id, owner.token)).toMatchObject({
+        productionUrl: url,
+        productionDeploymentId: expect.stringMatching(/^\d+$/),
+        latestBuild: { id: buildId, status: "ready", hasImage: true, isProduction: true, error: null }
+      });
+      expect(await readBuild(createdApp.id, buildId, owner.token)).toMatchObject({ logs: "Building with Cloud Native Buildpacks\n", status: "ready" });
+    });
+
+    it("answers a private repository named without an installation like a missing one", async () => {
+      const { owner, request, findAppsOf } = await setup();
+      const repository = createFakeRepository({ isPrivate: true });
+
+      const response = await request("/v1/apps", { method: "POST", token: owner.token, body: { data: { name: "web", repository } } });
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: "app_repository_not_found" });
+      expect(await findAppsOf(owner.organization.id)).toEqual([]);
+    });
+
+    it("answers 400 for a branch the repository does not have", async () => {
+      const { owner, request, findAppsOf } = await setup();
+      const repository = createFakeRepository();
+
+      const response = await request("/v1/apps", { method: "POST", token: owner.token, body: { data: { name: "web", repository, branch: "release" } } });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "app_branch_not_found" });
+      expect(await findAppsOf(owner.organization.id)).toEqual([]);
+    });
+
+    it("answers 404 for an installation connected to another organization", async () => {
+      const { owner, signUp, request } = await setup();
+      const neighbour = await signUp();
+      const neighboursInstallation = await connectFakeInstallationOf(neighbour.organization.id);
+      const repository = createFakeRepository({ isPrivate: true });
+
+      const response = await request("/v1/apps", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { name: "web", repository, githubInstallationId: neighboursInstallation.id } }
+      });
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: "github_installation_not_found" });
+    });
+  });
+
+  describe("POST /v1/app-builds/{buildId}/logs", () => {
+    it("stores each part of the log once, however often the build sends it", async () => {
+      const { owner, reportLogs, seedBuildingBuild, findBuild } = await setup();
+      const { build, token } = await seedBuildingBuild(owner);
+
+      const responses = [
+        await reportLogs(build.id, { offset: 0, chunk: "Fetching\n", token }),
+        await reportLogs(build.id, { offset: 0, chunk: "Fetching\n", token }),
+        await reportLogs(build.id, { offset: 9, chunk: "Building\n", token })
+      ];
+
+      expect(responses.map(({ status }) => status)).toEqual([204, 204, 204]);
+      expect(await findBuild(build.id)).toMatchObject({ logs: "Fetching\nBuilding\n", logsReceivedBytes: 18 });
+    });
+
+    it("answers 409 for a part that starts past the end of the stored log", async () => {
+      const { owner, reportLogs, seedBuildingBuild, findBuild } = await setup();
+      const { build, token } = await seedBuildingBuild(owner);
+
+      const response = await reportLogs(build.id, { offset: 64, chunk: "Building\n", token });
+
+      expect(response.status).toBe(409);
+      expect(await findBuild(build.id)).toMatchObject({ logs: "", logsReceivedBytes: 0 });
+    });
+  });
+
+  describe("POST /v1/app-builds/{buildId}/result", () => {
+    it("fails a build whose runner reports a failure and stops its lease", async () => {
+      const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
+      const { build, token } = await seedBuildingBuild(owner);
+
+      const response = await reportResult(build.id, { status: "failed", token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", error: BUILD_FAILED_MESSAGE, finishedAt: expect.any(Date) });
+      expect(runtime.hasStoppedBuild(buildRefOf(build.id))).toBe(true);
+    });
+
+    it("fails a build that reports success without an image in the registry", async () => {
+      const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
+      nock(`http://${REGISTRY_HOST}`).head(`/v2/apps/${builtApp.id}/manifests/${build.id}`).reply(404);
+
+      const response = await reportResult(build.id, { status: "succeeded", token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", error: NO_IMAGE_MESSAGE, image: null });
+    });
+
+    it("ignores the result of a build that already ended", async () => {
+      const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
+      const { build, token } = await seedBuildingBuild(owner, { status: "cancelled" });
+
+      const response = await reportResult(build.id, { status: "succeeded", token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toEqual(build);
+    });
+  });
+
+  describe.each([
+    {
+      report: "logs",
+      send: (setupResult: Setup, buildId: string, token?: string) => setupResult.reportLogs(buildId, { offset: 0, chunk: "Fetching\n", token })
+    },
+    { report: "result", send: (setupResult: Setup, buildId: string, token?: string) => setupResult.reportResult(buildId, { status: "failed", token }) }
+  ])("POST /v1/app-builds/{buildId}/$report", ({ send }) => {
+    it("refuses a report made with another build's token", async () => {
+      const setupResult = await setup();
+      const { build } = await setupResult.seedBuildingBuild(setupResult.owner);
+      const { token: otherBuildsToken } = await setupResult.seedBuildingBuild(setupResult.owner);
+
+      const response = await send(setupResult, build.id, otherBuildsToken);
+
+      expect(response.status).toBe(401);
+      expect(await setupResult.findBuild(build.id)).toEqual(build);
+    });
+
+    it("refuses a report made without a token", async () => {
+      const setupResult = await setup();
+      const { build } = await setupResult.seedBuildingBuild(setupResult.owner);
+
+      const response = await send(setupResult, build.id);
+
+      expect(response.status).toBe(401);
+      expect(await setupResult.findBuild(build.id)).toEqual(build);
+    });
+  });
+
+  describe("POST /v1/github/webhooks", () => {
+    it("builds the pushed commit of every app following the production branch", async () => {
+      const { owner, seedFollowingApp, findBuildsOf } = await setup();
+      const { followingApp, repository } = await seedFollowingApp(owner);
+      const sha = github.commit(repository, { "pages/about.js": "export default () => 'about';\n" }, "Add an about page");
+
+      const response = await github.deliver("push", github.pushEventOf(repository, { sha, message: "Add an about page" }));
+
+      expect(response.status).toBe(204);
+      expect(await findBuildsOf(followingApp.id)).toEqual([
+        expect.objectContaining({ trigger: "push", branch: "main", commitSha: sha, commitMessage: "Add an about page", commitAuthor: "Ada Lovelace" })
+      ]);
+    });
+
+    it("refuses a delivery whose signature does not hold and builds nothing", async () => {
+      const { owner, seedFollowingApp, findBuildsOf } = await setup();
+      const { followingApp, repository } = await seedFollowingApp(owner);
+      const sha = github.commit(repository, { "pages/about.js": "export default () => 'about';\n" }, "Add an about page");
+
+      const response = await github.deliver(
+        "push",
+        github.pushEventOf(repository, { sha, message: "Add an about page" }),
+        faker.string.uuid(),
+        "forged-secret"
+      );
+
+      expect(response.status).toBe(401);
+      expect(await findBuildsOf(followingApp.id)).toEqual([]);
+    });
+
+    it("builds a redelivered push once", async () => {
+      const { owner, seedFollowingApp, findBuildsOf } = await setup();
+      const { followingApp, repository } = await seedFollowingApp(owner);
+      const sha = github.commit(repository, { "pages/about.js": "export default () => 'about';\n" }, "Add an about page");
+      const deliveryId = faker.string.uuid();
+
+      const first = await github.deliver("push", github.pushEventOf(repository, { sha, message: "Add an about page" }), deliveryId);
+      const redelivered = await github.deliver("push", github.pushEventOf(repository, { sha, message: "Add an about page" }), deliveryId);
+
+      expect([first.status, redelivered.status]).toEqual([204, 204]);
+      expect(await findBuildsOf(followingApp.id)).toHaveLength(1);
+    });
+
+    it("builds nothing for a commit that asks to skip CI", async () => {
+      const { owner, seedFollowingApp, findBuildsOf } = await setup();
+      const { followingApp, repository } = await seedFollowingApp(owner);
+      const sha = github.commit(repository, { "README.md": "Docs\n" }, "Update the docs [skip ci]");
+
+      const response = await github.deliver("push", github.pushEventOf(repository, { sha, message: "Update the docs [skip ci]" }));
+
+      expect(response.status).toBe(204);
+      expect(await findBuildsOf(followingApp.id)).toEqual([]);
+    });
+
+    it("builds nothing for a push to another branch than the production one", async () => {
+      const { owner, seedFollowingApp, findBuildsOf } = await setup();
+      const { followingApp, repository } = await seedFollowingApp(owner);
+      const sha = github.commit(repository, { "README.md": "Preview\n" }, "Try something", "preview");
+
+      const response = await github.deliver("push", github.pushEventOf(repository, { sha, message: "Try something", branch: "preview" }));
+
+      expect(response.status).toBe(204);
+      expect(await findBuildsOf(followingApp.id)).toEqual([]);
+    });
+
+    it("answers 400 to a delivery that names no event", async () => {
+      const response = await fetch(`${apiUrl}/v1/github/webhooks`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+
+      expect(response.status).toBe(400);
+    });
+
+    it("leaves the apps of a deleted installation disconnected", async () => {
+      const { owner, request, findInstallations } = await setup();
+      const installation = await seedGithubInstallation({ organizationId: owner.organization.id });
+      const disconnectedApp = await seedOwnApp(owner, { githubInstallationId: installation.id });
+
+      const response = await github.deliver("installation", { action: "deleted", installation: { id: Number(installation.installationId) } });
+
+      expect(response.status).toBe(204);
+      expect(await findInstallations(owner.organization.id)).toEqual([expect.objectContaining({ id: installation.id, removedAt: expect.any(Date) })]);
+      expect(await readApp(disconnectedApp.id, owner.token)).toMatchObject({ repositoryAccess: "disconnected" });
+      expect(await request("/v1/github/installations", { token: owner.token }).then(answer => answer.json())).toMatchObject({ data: { installations: [] } });
+    });
+  });
+
+  describe("POST /v1/apps/{id}/builds/{buildId}/rollback", () => {
+    it("points production back at an earlier build without building it again", async () => {
+      const { owner, request, seedDeployedApp, waitForProduction, findApp } = await setup();
+      const { deployedApp, earlier } = await seedDeployedApp(owner);
+      runtime.serve(deployedApp.id, { state: "ready", url: deployedApp.productionUrl ?? "" });
+
+      const response = await request(`/v1/apps/${deployedApp.id}/builds/${earlier.id}/rollback`, { method: "POST", token: owner.token });
+      const { data: rollback } = (await response.json()) as AppBuildResponse;
+      await waitForProduction(deployedApp.id, rollback.id, owner.token);
+
+      expect(response.status).toBe(201);
+      expect(rollback).toMatchObject({ trigger: "rollback", status: "deploying", commitSha: earlier.commitSha, hasImage: true, isProduction: false });
+      expect(runtime.runOf(rollback.id)).toBeUndefined();
+      expect(runtime.releasesOf(deployedApp.id)).toEqual([{ image: earlier.image, credentials: undefined }]);
+      expect(await findApp(deployedApp.id)).toMatchObject({ productionBuildId: rollback.id, productionDeploymentRef: deployedApp.productionDeploymentRef });
+    });
+
+    it("refuses a build that never became ready", async () => {
+      const { owner, request, seedDeployedApp } = await setup();
+      const { deployedApp } = await seedDeployedApp(owner);
+      const failed = await seedAppBuild({ appId: deployedApp.id, status: "failed" });
+
+      const response = await request(`/v1/apps/${deployedApp.id}/builds/${failed.id}/rollback`, { method: "POST", token: owner.token });
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "app_build_not_deployable" });
+    });
+
+    it("refuses the build production already runs", async () => {
+      const { owner, request, seedDeployedApp } = await setup();
+      const { deployedApp, live } = await seedDeployedApp(owner);
+
+      const response = await request(`/v1/apps/${deployedApp.id}/builds/${live.id}/rollback`, { method: "POST", token: owner.token });
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "app_build_already_live" });
+    });
+  });
+
+  describe("POST /v1/apps/{id}/builds", () => {
+    it("builds the newest commit of the production branch and replaces the unfinished build", async () => {
+      const { owner, request, seedFollowingApp, findBuild } = await setup();
+      const { followingApp, repository } = await seedFollowingApp(owner);
+      const unfinished = await seedAppBuild({ appId: followingApp.id, status: "queued" });
+      const sha = github.commit(repository, { "pages/about.js": "export default () => 'about';\n" }, "Ship the about page");
+
+      const response = await request(`/v1/apps/${followingApp.id}/builds`, { method: "POST", token: owner.token });
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({
+        data: expect.objectContaining({ trigger: "manual", status: "queued", branch: "main", commitSha: sha, commitMessage: "Ship the about page" })
+      });
+      expect(await findBuild(unfinished.id)).toMatchObject({ status: "cancelled", error: SUPERSEDED_MESSAGE });
+    });
+  });
+
+  describe("DELETE /v1/apps/{id}", () => {
+    it("closes what the app runs and deletes it with its builds", async () => {
+      const { owner, request, seedBuildingBuild, findApp, findBuildsOf } = await setup();
+      const { app: builtApp } = await seedBuildingBuild(owner);
+
+      const response = await request(`/v1/apps/${builtApp.id}`, { method: "DELETE", token: owner.token });
+
+      expect(response.status).toBe(204);
+      expect(runtime.hasRemoved(builtApp.id)).toBe(true);
+      expect(await findApp(builtApp.id)).toBeUndefined();
+      expect(await findBuildsOf(builtApp.id)).toEqual([]);
+    });
+  });
+
+  describe("reading apps", () => {
+    it("lists the organization's apps newest first with their latest build", async () => {
+      const { owner, signUp, request } = await setup();
+      const neighbour = await signUp();
+      const older = await seedOwnApp(owner, { createdAt: new Date(Date.now() - 60_000) });
+      const newer = await seedOwnApp(owner, { createdAt: new Date() });
+      await seedOwnApp(neighbour);
+      const latestBuild = await seedAppBuild({ appId: newer.id, status: "building" });
+
+      const response = await request("/v1/apps", { token: owner.token });
+      const { data } = (await response.json()) as ListAppsResponse;
+
+      expect(response.status).toBe(200);
+      expect(data.map(({ id }) => id)).toEqual([newer.id, older.id]);
+      expect(data.map(({ latestBuild: build }) => build?.id ?? null)).toEqual([latestBuild.id, null]);
+      expect(data.map(({ repositoryAccess }) => repositoryAccess)).toEqual(["public", "public"]);
+    });
+
+    it("lists an app's builds newest first", async () => {
+      const { owner, request } = await setup();
+      const listedApp = await seedOwnApp(owner);
+      const now = Date.now();
+      const first = await seedAppBuild({ appId: listedApp.id, status: "failed", createdAt: new Date(now - 60_000) });
+      const second = await seedAppBuild({ appId: listedApp.id, status: "ready", createdAt: new Date(now) });
+
+      const response = await request(`/v1/apps/${listedApp.id}/builds`, { token: owner.token });
+      const { data } = (await response.json()) as ListAppBuildsResponse;
+
+      expect(response.status).toBe(200);
+      expect(data.map(({ id, status }) => ({ id, status }))).toEqual([
+        { id: second.id, status: "ready" },
+        { id: first.id, status: "failed" }
+      ]);
+    });
+
+    it("answers 404 for a build of another app", async () => {
+      const { owner, request } = await setup();
+      const [requestedApp, otherApp] = await Promise.all([seedOwnApp(owner), seedOwnApp(owner)]);
+      const otherAppsBuild = await seedAppBuild({ appId: otherApp.id });
+
+      const response = await request(`/v1/apps/${requestedApp.id}/builds/${otherAppsBuild.id}`, { token: owner.token });
+
+      expect(response.status).toBe(404);
+    });
+
+    it.each([
+      { method: "GET", path: "/v1/apps/{id}" },
+      { method: "GET", path: "/v1/apps/{id}/builds" },
+      { method: "GET", path: "/v1/apps/{id}/builds/{buildId}" },
+      { method: "POST", path: "/v1/apps/{id}/builds" },
+      { method: "POST", path: "/v1/apps/{id}/builds/{buildId}/rollback" },
+      { method: "DELETE", path: "/v1/apps/{id}" }
+    ])("answers $method $path with 404 to another organization", async ({ method, path }) => {
+      const { owner, signUp, request, seedDeployedApp, findApp } = await setup();
+      const outsider = await signUp();
+      const { deployedApp, earlier } = await seedDeployedApp(owner);
+
+      const response = await request(path.replace("{id}", deployedApp.id).replace("{buildId}", earlier.id), { method, token: outsider.token });
+
+      expect(response.status).toBe(404);
+      expect(await findApp(deployedApp.id)).toEqual(deployedApp);
+    });
+  });
+
+  type Setup = Awaited<ReturnType<typeof setup>>;
+
+  function configureGitDeployments(githubUrl: string, callbackBaseUrl: string) {
+    const { privateKey } = generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      publicKeyEncoding: { type: "spki", format: "pem" }
+    });
+
+    Object.assign(process.env, {
+      GIT_DEPLOYMENTS_REGISTRY_HOST: REGISTRY_HOST,
+      GIT_DEPLOYMENTS_REGISTRY_INSECURE: "true",
+      GIT_DEPLOYMENTS_REGISTRY_USERNAME: "",
+      GIT_DEPLOYMENTS_REGISTRY_PASSWORD: "",
+      GIT_DEPLOYMENTS_CALLBACK_BASE_URL: callbackBaseUrl,
+      GITHUB_API_URL: githubUrl,
+      GITHUB_WEB_URL: githubUrl,
+      GITHUB_APP_ID: "1",
+      GITHUB_APP_SLUG: GITHUB_APP_SLUG,
+      GITHUB_APP_PRIVATE_KEY: privateKey,
+      GITHUB_APP_CLIENT_ID: "functional-client-id",
+      GITHUB_APP_CLIENT_SECRET: GITHUB_APP_CLIENT_SECRET,
+      GITHUB_APP_WEBHOOK_SECRET: WEBHOOK_SECRET
+    });
+  }
+
+  async function startApiServer() {
+    return await new Promise<{ server: ServerType; url: string }>(resolve => {
+      const started = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, ({ port }) => resolve({ server: started, url: `http://127.0.0.1:${port}` }));
+    });
+  }
+
+  async function followInstallScreen(url: string) {
+    const screen = await (await fetch(url)).text();
+    const callback = new URL(/href="([^"]+)"/.exec(screen)?.[1] ?? WEB_URL);
+
+    return {
+      installationId: callback.searchParams.get("installation_id"),
+      code: callback.searchParams.get("code"),
+      state: callback.searchParams.get("state")
+    };
+  }
+
+  function installStateFor({ user, organization }: { user: { id: string }; organization: { id: string } }) {
+    return signInstallState(GITHUB_APP_CLIENT_SECRET, { userId: user.id, organizationId: organization.id, expiresAt: Date.now() + 60_000 });
+  }
+
+  function createFakeRepository({ isPrivate = false }: { isPrivate?: boolean } = {}) {
+    const repository = `${github.accountLogin}/${faker.string.alphanumeric({ length: 12, casing: "lower" })}`;
+    github.createRepository(repository, NEXT_APP, { isPrivate });
+
+    return repository;
+  }
+
+  async function connectFakeInstallationOf(organizationId: string) {
+    return await seedGithubInstallation({ organizationId, installationId: String(github.installationId), accountLogin: github.accountLogin });
+  }
+
+  async function seedOwnApp({ user, organization, projectId }: Member, overrides: Partial<Parameters<typeof seedApp>[0]> = {}) {
+    return await seedApp({ organizationId: organization.id, projectId, userId: user.id, ...overrides });
+  }
+
+  async function readApp(appId: string, token: string) {
+    const response = await fetch(`${apiUrl}/v1/apps/${appId}`, { headers: { authorization: `Bearer ${token}` } });
+
+    return ((await response.json()) as AppResponse).data;
+  }
+
+  async function readBuild(appId: string, buildId: string, token: string) {
+    const response = await fetch(`${apiUrl}/v1/apps/${appId}/builds/${buildId}`, { headers: { authorization: `Bearer ${token}` } });
+
+    return ((await response.json()) as AppBuildWithLogsResponse).data;
+  }
+
+  type Member = { user: UserOutput; organization: { id: string }; projectId: string | null; token: string };
+
+  async function setup(input: { gitDeploymentsOn?: boolean } = {}) {
+    const db = container.resolve<ApiPgDatabase>(POSTGRES_DB);
+    const appsTable = resolveTable("Apps");
+    const appBuildsTable = resolveTable("AppBuilds");
+    const installationsTable = resolveTable("GithubInstallations");
+    const tokens = new Map<string, string>();
+    vi.spyOn(container.resolve(UserAuthTokenService), "getValidUserId").mockImplementation(
+      async header => tokens.get(header.replace(/^Bearer +/i, "")) ?? null
+    );
+    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(
+      flag => flag !== FeatureFlags.GIT_DEPLOYMENTS || (input.gitDeploymentsOn ?? true)
+    );
+
+    async function signUp(): Promise<Member> {
+      const user = await seedUser({ userId: `auth0|${faker.string.alphanumeric(24)}`, username: `user-${faker.string.alphanumeric(12)}`, emailVerified: true });
+      const organization = await fileIntoPersonalOrganization(user);
+      const project = await container.resolve(ProjectRepository).findDefaultByOrganizationId(organization.id);
+      const token = faker.string.alphanumeric(40);
+      tokens.set(token, user.userId ?? "");
+
+      return { user, organization, projectId: project?.id ?? null, token };
+    }
+
+    async function request(path: string, init: { method?: string; token?: string; body?: unknown } = {}) {
+      return await fetch(`${apiUrl}${path}`, {
+        method: init.method ?? "GET",
+        headers: { "content-type": "application/json", ...(init.token && { authorization: `Bearer ${init.token}` }) },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body)
+      });
+    }
+
+    async function reportLogs(buildId: string, { offset, chunk, token }: { offset: number; chunk: string; token?: string }) {
+      return await fetch(`${apiUrl}/v1/app-builds/${buildId}/logs?offset=${offset}`, {
+        method: "POST",
+        headers: { "content-type": "text/plain", ...(token && { "x-console-build-token": token }) },
+        body: chunk
+      });
+    }
+
+    async function reportResult(buildId: string, { status, token }: { status: "succeeded" | "failed"; token?: string }) {
+      return await fetch(`${apiUrl}/v1/app-builds/${buildId}/result`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(token && { "x-console-build-token": token }) },
+        body: JSON.stringify({ status })
+      });
+    }
+
+    async function connectFakeInstallation(member: Member) {
+      return await connectFakeInstallationOf(member.organization.id);
+    }
+
+    async function seedBuildingBuild(member: Member, overrides: Partial<Parameters<typeof seedAppBuild>[0]> = {}) {
+      const builtApp = await seedOwnApp(member);
+      const { token, hash } = mintReportToken();
+      const buildId = faker.string.uuid();
+      const build = await seedAppBuild({
+        id: buildId,
+        appId: builtApp.id,
+        status: "building",
+        reportTokenHash: hash,
+        buildRef: buildRefOf(buildId),
+        startedAt: new Date(),
+        ...overrides
+      });
+
+      return { app: builtApp, build, token };
+    }
+
+    async function seedFollowingApp(member: Member) {
+      const repository = createFakeRepository({ isPrivate: true });
+      const installation = await connectFakeInstallation(member);
+      const followingApp = await seedOwnApp(member, { repository, githubInstallationId: installation.id });
+
+      return { followingApp, repository };
+    }
+
+    async function seedDeployedApp(member: Member) {
+      const deployedApp = await seedOwnApp(member, { productionDeploymentRef: faker.string.numeric(7), productionUrl: faker.internet.url() });
+      const imageOf = () => `${REGISTRY_HOST}/apps/${deployedApp.id}@sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
+      const now = Date.now();
+      const earlier = await seedAppBuild({ appId: deployedApp.id, status: "ready", image: imageOf(), createdAt: new Date(now - 120_000) });
+      const live = await seedAppBuild({ appId: deployedApp.id, status: "ready", image: imageOf(), createdAt: new Date(now - 60_000) });
+      const [withProduction] = await db.update(appsTable).set({ productionBuildId: live.id }).where(eq(appsTable.id, deployedApp.id)).returning();
+
+      return { deployedApp: withProduction, earlier, live };
+    }
+
+    function servePushedImage(appId: string, buildId: string) {
+      const digest = `sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
+      nock(`http://${REGISTRY_HOST}`).head(`/v2/apps/${appId}/manifests/${buildId}`).reply(200, "", { "Docker-Content-Digest": digest });
+
+      return digest;
+    }
+
+    async function waitForProduction(appId: string, buildId: string, token: string) {
+      await expectJobCompleted(JOB, { data: { buildId, step: "deploy" } });
+      await makeJobDue(JOB, { data: { buildId, step: "watch" }, state: "created" });
+      await vi.waitFor(async () => expect((await readApp(appId, token)).latestBuild).toMatchObject({ id: buildId, status: "ready" }), {
+        timeout: 20_000,
+        interval: 250
+      });
+    }
+
+    async function findApp(id: string) {
+      const [row] = await db.select().from(appsTable).where(eq(appsTable.id, id));
+
+      return row;
+    }
+
+    async function findAppsOf(organizationId: string) {
+      return await db.select().from(appsTable).where(eq(appsTable.organizationId, organizationId));
+    }
+
+    async function findBuild(id: string) {
+      const [row] = await db.select().from(appBuildsTable).where(eq(appBuildsTable.id, id));
+
+      return row;
+    }
+
+    async function findBuildsOf(appId: string) {
+      return await db.select().from(appBuildsTable).where(eq(appBuildsTable.appId, appId));
+    }
+
+    async function findInstallations(organizationId: string) {
+      return await db.select().from(installationsTable).where(eq(installationsTable.organizationId, organizationId));
+    }
+
+    const owner = await signUp();
+
+    return {
+      owner,
+      signUp,
+      request,
+      reportLogs,
+      reportResult,
+      connectFakeInstallation,
+      seedBuildingBuild,
+      seedFollowingApp,
+      seedDeployedApp,
+      servePushedImage,
+      waitForProduction,
+      findApp,
+      findAppsOf,
+      findBuild,
+      findBuildsOf,
+      findInstallations
+    };
+  }
+});
