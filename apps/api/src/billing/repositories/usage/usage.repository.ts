@@ -2,7 +2,8 @@ import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { QueryTypes, Sequelize } from "sequelize";
 import { inject, singleton } from "tsyringe";
 
-import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
+import { type UserWalletOutput, UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
+import { UserWalletSeedMoveRepository } from "@src/billing/repositories/user-wallet-seed-move/user-wallet-seed-move.repository";
 import { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import { CHAIN_DB } from "@src/chain/providers/sequelize.provider";
 
@@ -29,13 +30,13 @@ export class UsageRepository {
   constructor(
     @inject(CHAIN_DB) chainDb: Sequelize,
     private readonly userWalletRepository: UserWalletRepository,
+    private readonly userWalletSeedMoveRepository: UserWalletSeedMoveRepository,
     private readonly txManagerService: TxManagerService
   ) {
     this.#chainDb = chainDb;
   }
 
-  async getHistory(address: string, startDate: string, endDate: string) {
-    const addresses = await this.resolveAddresses(address);
+  async getHistory(addresses: string[], startDate: string, endDate: string) {
     const query = `/* billing-usage:history */
       WITH date_range AS (
         SELECT generate_series(
@@ -132,31 +133,32 @@ export class UsageRepository {
     }));
   }
 
-  /** A wallet made before the derivation migration also spent from its earlier address, so its history reads both. */
-  async resolveAddresses(address: string): Promise<string[]> {
+  /** The addresses a wallet left for another seed tell which addresses are one customer, so they are only included for a caller allowed to know that. */
+  async resolveAddresses(address: string, { includesAddressesLeft }: { includesAddressesLeft: boolean }): Promise<string[]> {
     const userWallet = await this.userWalletRepository.findOneByAddress(address);
 
     if (!userWallet) {
       return [address];
     }
 
-    const walletCreatedBeforeMigration = userWallet.createdAt && userWallet.createdAt < WALLET_MIGRATION_DATE;
+    const [addressesLeft, addressBeforeMigration] = await Promise.all([
+      includesAddressesLeft ? this.userWalletSeedMoveRepository.findAddressesLeftBy({ id: userWallet.id, address }) : [],
+      this.#findAddressBeforeMigration(userWallet)
+    ]);
 
-    if (!walletCreatedBeforeMigration) {
-      return [address];
+    return [...new Set([address, ...addressesLeft, ...addressBeforeMigration])];
+  }
+
+  async #findAddressBeforeMigration(userWallet: Pick<UserWalletOutput, "id" | "address" | "createdAt">): Promise<string[]> {
+    if (!userWallet.createdAt || userWallet.createdAt >= WALLET_MIGRATION_DATE) {
+      return [];
     }
 
     try {
-      const prevAddress = await this.txManagerService.getDerivedWalletAddress(userWallet.id, { walletVersion: "v1" });
-
-      if (prevAddress === address) {
-        return [address];
-      }
-
-      return [address, prevAddress];
+      return [await this.txManagerService.getDerivedWalletAddress(userWallet.id, { walletVersion: "v1" })];
     } catch (error) {
-      this.logger.error({ event: "FAILED_TO_DERIVE_OLD_WALLET_ADDRESS", address, walletId: userWallet.id, error });
-      return [address];
+      this.logger.error({ event: "FAILED_TO_DERIVE_OLD_WALLET_ADDRESS", address: userWallet.address, walletId: userWallet.id, error });
+      return [];
     }
   }
 }

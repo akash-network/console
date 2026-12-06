@@ -3,15 +3,17 @@ import type { Block, Day } from "@akashnetwork/database/dbSchemas/base";
 import type { CreationAttributes } from "sequelize";
 import { Op } from "sequelize";
 import { container } from "tsyringe";
-import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import type { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
+import type { UserWalletSeedMoveRepository } from "@src/billing/repositories/user-wallet-seed-move/user-wallet-seed-move.repository";
 import type { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import { CHAIN_DB } from "@src/chain";
-import { UsageRepository } from "./usage.repository";
+import { UsageRepository, WALLET_MIGRATION_DATE } from "./usage.repository";
 
 import { createAkashAddress, createAkashBlock, createDay, createDeployment, createDeploymentGroup, createLease, createProvider } from "@test/seeders";
+import { createUserWallet } from "@test/seeders/user-wallet.seeder";
 
 describe(UsageRepository.name, () => {
   describe("getHistory", () => {
@@ -74,7 +76,7 @@ describe(UsageRepository.name, () => {
       const startDate = "2023-01-01";
       const endDate = "2023-01-03";
 
-      const results = await usageRepository.getHistory(testAddress, startDate, endDate);
+      const results = await usageRepository.getHistory([testAddress], startDate, endDate);
 
       expect(results).toHaveLength(3);
       expect(results[0]).toMatchObject({
@@ -125,7 +127,7 @@ describe(UsageRepository.name, () => {
         denom: "uakt"
       });
 
-      const results = await usageRepository.getHistory(testAddress, startDate, endDate);
+      const results = await usageRepository.getHistory([testAddress], startDate, endDate);
 
       expect(results).toHaveLength(2);
 
@@ -171,7 +173,7 @@ describe(UsageRepository.name, () => {
         denom: "uusdc"
       });
 
-      const results = await usageRepository.getHistory(testAddress, startDate, endDate);
+      const results = await usageRepository.getHistory([testAddress], startDate, endDate);
 
       expect(results).toHaveLength(1);
       expect(results[0]).toMatchObject({
@@ -218,7 +220,7 @@ describe(UsageRepository.name, () => {
         denom: "uusdc"
       });
 
-      const results = await usageRepository.getHistory(testAddress, startDate, endDate);
+      const results = await usageRepository.getHistory([testAddress], startDate, endDate);
 
       expect(results).toHaveLength(1);
       expect(results[0]).toMatchObject({
@@ -263,7 +265,7 @@ describe(UsageRepository.name, () => {
         denom: "uakt"
       });
 
-      const results = await usageRepository.getHistory(testAddress, startDate, endDate);
+      const results = await usageRepository.getHistory([testAddress], startDate, endDate);
 
       expect(results).toHaveLength(1);
       expect(results[0]).toMatchObject({
@@ -272,99 +274,17 @@ describe(UsageRepository.name, () => {
       });
     });
 
-    it("includes leases from old wallet address for pre-migration wallets", async () => {
-      const oldAddress = createAkashAddress();
-      const { usageRepository, userWalletRepository, txManagerService } = setup();
-      const startDate = "2023-01-01";
-      const endDate = "2023-01-01";
-
-      (userWalletRepository.findOneByAddress as Mock).mockResolvedValue({
-        id: 1,
-        address: testAddress,
-        createdAt: new Date("2024-11-01")
-      });
-      (txManagerService.getDerivedWalletAddress as Mock).mockResolvedValue(oldAddress);
-
-      await createTestDay({
-        date: new Date("2023-01-01"),
-        firstBlockHeight: 100,
-        lastBlockHeight: 200,
-        lastBlockHeightYet: 200,
-        aktPrice: 2.5
-      });
-
+    it("includes leases from every address asked for", async () => {
+      const addressLeft = createAkashAddress();
+      const { usageRepository } = setup();
+      await createTestDay({ date: new Date("2023-01-01"), firstBlockHeight: 100, lastBlockHeight: 200, lastBlockHeightYet: 200, aktPrice: 2.5 });
       await createTestBlock({ height: 150 });
+      await createTestLease({ owner: testAddress, createdHeight: 50, closedHeight: 250, price: 1000000, denom: "uakt" });
+      await createTestLease({ owner: addressLeft, createdHeight: 50, closedHeight: 250, price: 2000000, denom: "uakt" });
 
-      await createTestLease({
-        owner: testAddress,
-        createdHeight: 50,
-        closedHeight: 250,
-        price: 1000000,
-        denom: "uakt"
-      });
+      const results = await usageRepository.getHistory([testAddress, addressLeft], "2023-01-01", "2023-01-01");
 
-      await createTestLease({
-        owner: oldAddress,
-        createdHeight: 50,
-        closedHeight: 250,
-        price: 2000000,
-        denom: "uakt"
-      });
-
-      const results = await usageRepository.getHistory(testAddress, startDate, endDate);
-
-      expect(results).toHaveLength(1);
-      expect(results[0]).toMatchObject({
-        activeDeployments: 2,
-        dailyAktSpent: 300
-      });
-    });
-
-    it("does not include old wallet for post-migration wallets", async () => {
-      const oldAddress = createAkashAddress();
-      const { usageRepository, userWalletRepository } = setup();
-      const startDate = "2023-01-01";
-      const endDate = "2023-01-01";
-
-      (userWalletRepository.findOneByAddress as Mock).mockResolvedValue({
-        id: 1,
-        address: testAddress,
-        createdAt: new Date("2025-12-01")
-      });
-
-      await createTestDay({
-        date: new Date("2023-01-01"),
-        firstBlockHeight: 100,
-        lastBlockHeight: 200,
-        lastBlockHeightYet: 200,
-        aktPrice: 2.5
-      });
-
-      await createTestBlock({ height: 150 });
-
-      await createTestLease({
-        owner: testAddress,
-        createdHeight: 50,
-        closedHeight: 250,
-        price: 1000000,
-        denom: "uakt"
-      });
-
-      await createTestLease({
-        owner: oldAddress,
-        createdHeight: 50,
-        closedHeight: 250,
-        price: 2000000,
-        denom: "uakt"
-      });
-
-      const results = await usageRepository.getHistory(testAddress, startDate, endDate);
-
-      expect(results).toHaveLength(1);
-      expect(results[0]).toMatchObject({
-        activeDeployments: 1,
-        dailyAktSpent: 100
-      });
+      expect(results).toEqual([expect.objectContaining({ activeDeployments: 2, dailyAktSpent: 300 })]);
     });
 
     async function createTestDay(overrides: Partial<CreationAttributes<Day>> = {}) {
@@ -416,21 +336,96 @@ describe(UsageRepository.name, () => {
     }
   });
 
+  describe("resolveAddresses", () => {
+    it("answers with the address alone when no wallet has it", async () => {
+      const { usageRepository, userWalletSeedMoveRepository } = setup();
+      const address = createAkashAddress();
+
+      await expect(usageRepository.resolveAddresses(address, { includesAddressesLeft: true })).resolves.toEqual([address]);
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).not.toHaveBeenCalled();
+    });
+
+    it("lists the address the wallet has, then the ones it left, then the one from before the migration", async () => {
+      const { usageRepository, userWalletRepository, userWalletSeedMoveRepository, txManagerService } = setup();
+      const wallet = createUserWallet({ createdAt: new Date("2024-11-01") });
+      const [addressLeft, addressBeforeMigration] = [createAkashAddress(), createAkashAddress()];
+      userWalletRepository.findOneByAddress.mockResolvedValue(wallet);
+      userWalletSeedMoveRepository.findAddressesLeftBy.mockResolvedValue([addressLeft]);
+      txManagerService.getDerivedWalletAddress.mockResolvedValue(addressBeforeMigration);
+
+      await expect(usageRepository.resolveAddresses(wallet.address!, { includesAddressesLeft: true })).resolves.toEqual([
+        wallet.address,
+        addressLeft,
+        addressBeforeMigration
+      ]);
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).toHaveBeenCalledWith({ id: wallet.id, address: wallet.address });
+      expect(txManagerService.getDerivedWalletAddress).toHaveBeenCalledWith(wallet.id, { walletVersion: "v1" });
+    });
+
+    it("leaves out the addresses the wallet left for a caller not allowed to know them", async () => {
+      const { usageRepository, userWalletRepository, userWalletSeedMoveRepository, txManagerService } = setup();
+      const wallet = createUserWallet({ createdAt: new Date("2024-11-01") });
+      const addressBeforeMigration = createAkashAddress();
+      userWalletRepository.findOneByAddress.mockResolvedValue(wallet);
+      userWalletSeedMoveRepository.findAddressesLeftBy.mockResolvedValue([createAkashAddress()]);
+      txManagerService.getDerivedWalletAddress.mockResolvedValue(addressBeforeMigration);
+
+      const addresses = await usageRepository.resolveAddresses(wallet.address!, { includesAddressesLeft: false });
+
+      expect(addresses).toEqual([wallet.address, addressBeforeMigration]);
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).not.toHaveBeenCalled();
+    });
+
+    it("lists an address once when the wallet left the one from before the migration in a move", async () => {
+      const { usageRepository, userWalletRepository, userWalletSeedMoveRepository, txManagerService } = setup();
+      const wallet = createUserWallet({ createdAt: new Date("2024-11-01") });
+      const addressBeforeMigration = createAkashAddress();
+      userWalletRepository.findOneByAddress.mockResolvedValue(wallet);
+      userWalletSeedMoveRepository.findAddressesLeftBy.mockResolvedValue([addressBeforeMigration]);
+      txManagerService.getDerivedWalletAddress.mockResolvedValue(addressBeforeMigration);
+
+      await expect(usageRepository.resolveAddresses(wallet.address!, { includesAddressesLeft: true })).resolves.toEqual([
+        wallet.address,
+        addressBeforeMigration
+      ]);
+    });
+
+    it("lists one address when the earlier derivation gives the one the wallet has", async () => {
+      const { usageRepository, userWalletRepository, txManagerService } = setup();
+      const wallet = createUserWallet({ createdAt: new Date("2024-11-01") });
+      userWalletRepository.findOneByAddress.mockResolvedValue(wallet);
+      txManagerService.getDerivedWalletAddress.mockResolvedValue(wallet.address!);
+
+      await expect(usageRepository.resolveAddresses(wallet.address!, { includesAddressesLeft: true })).resolves.toEqual([wallet.address]);
+    });
+
+    it("derives no earlier address for a wallet made since the migration", async () => {
+      const { usageRepository, userWalletRepository, txManagerService } = setup();
+      const wallet = createUserWallet({ createdAt: WALLET_MIGRATION_DATE });
+      userWalletRepository.findOneByAddress.mockResolvedValue(wallet);
+
+      await expect(usageRepository.resolveAddresses(wallet.address!, { includesAddressesLeft: true })).resolves.toEqual([wallet.address]);
+      expect(txManagerService.getDerivedWalletAddress).not.toHaveBeenCalled();
+    });
+
+    it("keeps the addresses the wallet left when the one from before the migration cannot be derived", async () => {
+      const { usageRepository, userWalletRepository, userWalletSeedMoveRepository, txManagerService } = setup();
+      const wallet = createUserWallet({ createdAt: new Date("2024-11-01") });
+      const addressLeft = createAkashAddress();
+      userWalletRepository.findOneByAddress.mockResolvedValue(wallet);
+      userWalletSeedMoveRepository.findAddressesLeftBy.mockResolvedValue([addressLeft]);
+      txManagerService.getDerivedWalletAddress.mockRejectedValue(new Error("derivation failed"));
+
+      await expect(usageRepository.resolveAddresses(wallet.address!, { includesAddressesLeft: true })).resolves.toEqual([wallet.address, addressLeft]);
+    });
+  });
+
   function setup() {
-    const userWalletRepository = {
-      findOneByAddress: vi.fn().mockResolvedValue(undefined)
-    } as unknown as UserWalletRepository;
+    const userWalletRepository = mock<UserWalletRepository>({ findOneByAddress: vi.fn().mockResolvedValue(undefined) });
+    const userWalletSeedMoveRepository = mock<UserWalletSeedMoveRepository>({ findAddressesLeftBy: vi.fn().mockResolvedValue([]) });
+    const txManagerService = mock<TxManagerService>({ getDerivedWalletAddress: vi.fn().mockResolvedValue("") });
+    const usageRepository = new UsageRepository(container.resolve(CHAIN_DB), userWalletRepository, userWalletSeedMoveRepository, txManagerService);
 
-    const txManagerService = {
-      getDerivedWalletAddress: vi.fn().mockResolvedValue("")
-    } as unknown as TxManagerService;
-
-    const usageRepository = new UsageRepository(container.resolve(CHAIN_DB), userWalletRepository, txManagerService);
-
-    return {
-      usageRepository,
-      userWalletRepository,
-      txManagerService
-    };
+    return { usageRepository, userWalletRepository, userWalletSeedMoveRepository, txManagerService };
   }
 });

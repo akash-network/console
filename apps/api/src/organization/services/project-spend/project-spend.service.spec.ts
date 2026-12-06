@@ -7,9 +7,8 @@ import { organizationRules } from "@src/auth/services/ability/ability-rules";
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { DeploymentDepositRepository } from "@src/billing/repositories/deployment-deposit/deployment-deposit.repository";
 import type { DeploymentSpendRepository } from "@src/billing/repositories/deployment-spend/deployment-spend.repository";
+import type { UsageRepository } from "@src/billing/repositories/usage/usage.repository";
 import type { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
-import type { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
-import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import { GpuFormattingService } from "@src/gpu/services/gpu-formatting/gpu-formatting.service";
@@ -221,47 +220,24 @@ describe(ProjectSpendService.name, () => {
       expect(deploymentSpendRepository.findDeposits).toHaveBeenCalledWith({ owners: [wallet.address], from: RANGE_START, to: RANGE_END });
     });
 
-    it("also reads the earlier address of a wallet made before the derivation migration", async () => {
-      const wallet = createUserWallet({ createdAt: new Date("2025-06-01"), organizationId: faker.string.uuid() });
-      const earlierAddress = createAkashAddress();
-      const { service, deploymentSpendRepository, txManagerService } = setup({ role: "owner", wallet });
-      txManagerService.getDerivedWalletAddress.mockResolvedValue(earlierAddress);
+    it("also reads every address the usage history counts for the wallet", async () => {
+      const addressLeft = createAkashAddress();
+      const { service, wallet, deploymentSpendRepository, usageRepository } = setup({ role: "owner", addressesLeft: [addressLeft] });
 
       await service.report(RANGE);
 
-      expect(txManagerService.getDerivedWalletAddress).toHaveBeenCalledWith(wallet.id, { walletVersion: "v1" });
-      expect(deploymentSpendRepository.findConsumedByDeployment).toHaveBeenCalledWith({ owners: [wallet.address, earlierAddress], ...RANGE });
-    });
-
-    it("reads one address when the earlier derivation gives the same one", async () => {
-      const wallet = createUserWallet({ createdAt: new Date("2025-06-01"), organizationId: faker.string.uuid() });
-      const { service, deploymentSpendRepository, txManagerService } = setup({ role: "owner", wallet });
-      txManagerService.getDerivedWalletAddress.mockResolvedValue(wallet.address!);
-
-      await service.report(RANGE);
-
-      expect(deploymentSpendRepository.findConsumedByDeployment).toHaveBeenCalledWith({ owners: [wallet.address], ...RANGE });
-    });
-
-    it("falls back to the current address when the earlier one cannot be derived", async () => {
-      const wallet = createUserWallet({ createdAt: new Date("2025-06-01"), organizationId: faker.string.uuid() });
-      const error = new Error("derivation failed");
-      const { service, deploymentSpendRepository, txManagerService, logger } = setup({ role: "owner", wallet });
-      txManagerService.getDerivedWalletAddress.mockRejectedValue(error);
-
-      await service.report(RANGE);
-
-      expect(deploymentSpendRepository.findConsumedByDeployment).toHaveBeenCalledWith({ owners: [wallet.address], ...RANGE });
-      expect(logger.error).toHaveBeenCalledWith({ event: "PROJECT_SPEND_EARLIER_ADDRESS_UNAVAILABLE", walletId: wallet.id, error });
+      expect(usageRepository.resolveAddresses).toHaveBeenCalledWith(wallet.address, { includesAddressesLeft: true });
+      expect(deploymentSpendRepository.findConsumedByDeployment).toHaveBeenCalledWith({ owners: [wallet.address, addressLeft], ...RANGE });
+      expect(deploymentSpendRepository.findDeposits).toHaveBeenCalledWith({ owners: [wallet.address, addressLeft], from: RANGE_START, to: RANGE_END });
     });
 
     it("reads the chain index for no address when the organization has no wallet address", async () => {
-      const { service, deploymentSpendRepository, userWalletRepository, txManagerService } = setup({ role: "owner" });
+      const { service, deploymentSpendRepository, userWalletRepository, usageRepository } = setup({ role: "owner" });
       userWalletRepository.findOneBy.mockResolvedValue(createUserWallet({ address: null }));
 
       await service.report(RANGE);
 
-      expect(txManagerService.getDerivedWalletAddress).not.toHaveBeenCalled();
+      expect(usageRepository.resolveAddresses).not.toHaveBeenCalled();
       expect(deploymentSpendRepository.findConsumedByDeployment).toHaveBeenCalledWith({ owners: [], ...RANGE });
     });
 
@@ -476,6 +452,7 @@ describe(ProjectSpendService.name, () => {
     grantedProjectIndexes?: number[];
     projectScope?: ProjectScope;
     wallet?: ReturnType<typeof createUserWallet>;
+    addressesLeft?: string[];
     withoutContext?: boolean;
   }) {
     const organizationId = input.organizationId ?? faker.string.uuid();
@@ -516,25 +493,24 @@ describe(ProjectSpendService.name, () => {
       findDailyConsumption: vi.fn().mockResolvedValue([]),
       findGpuUsage: vi.fn().mockResolvedValue([])
     });
-    const txManagerService = mock<TxManagerService>();
+    const usageRepository = mock<UsageRepository>({
+      resolveAddresses: vi.fn(async address => [address, ...(input.addressesLeft ?? [])])
+    });
     const authService = mock<AuthService>();
     authService.ability = ability;
     const executionContextService = mock<ExecutionContextService>({
       get: vi.fn().mockReturnValue(input.withoutContext ? undefined : context) as ExecutionContextService["get"]
     });
-    const logger = mock<ReturnType<CreateLogger>>();
-
     const service = new ProjectSpendService(
       projectRepository,
       userWalletRepository,
       deploymentDepositRepository,
       deploymentSettingRepository,
       deploymentSpendRepository,
-      txManagerService,
+      usageRepository,
       authService,
       executionContextService,
-      new GpuFormattingService(),
-      () => logger
+      new GpuFormattingService()
     );
 
     return {
@@ -547,8 +523,7 @@ describe(ProjectSpendService.name, () => {
       deploymentDepositRepository,
       deploymentSettingRepository,
       deploymentSpendRepository,
-      txManagerService,
-      logger
+      usageRepository
     };
   }
 });

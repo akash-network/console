@@ -227,14 +227,14 @@ export class DeploymentRepository {
     return await Deployment.count({ where: { owner, closedHeight: state === "active" ? null : { [Op.ne]: null } } });
   }
 
-  async countActiveByOwner(owner: string, window?: DeploymentActivityWindow): Promise<number> {
-    if (!window) {
-      return await this.countByOwnerAndState(owner, "active");
-    }
+  async countActiveByOwner(owner: string): Promise<number> {
+    return await this.countByOwnerAndState(owner, "active");
+  }
 
+  async countActiveInWindow(owners: string[], window: DeploymentActivityWindow): Promise<number> {
     return await Deployment.count({
       where: {
-        owner,
+        owner: owners,
         "$createdBlock.datetime$": { [Op.lt]: startOfDayAfter(window.endDate) },
         [Op.or]: [{ closedHeight: null }, { "$closedBlock.datetime$": { [Op.gte]: window.startDate } }]
       },

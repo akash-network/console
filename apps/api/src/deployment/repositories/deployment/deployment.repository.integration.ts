@@ -521,56 +521,56 @@ describe(DeploymentRepository.name, () => {
     }
   });
 
-  describe("countActiveByOwner", () => {
+  describe("countActiveInWindow", () => {
     const WINDOW = { startDate: "2025-03-01", endDate: "2025-03-31" };
 
     it("counts a deployment that is still open inside the window", async () => {
       const { repository, owner } = setup();
       await seedDeployment({ owner, createdOn: "2025-03-05" });
 
-      await expect(repository.countActiveByOwner(owner, WINDOW)).resolves.toBe(1);
+      await expect(repository.countActiveInWindow([owner], WINDOW)).resolves.toBe(1);
     });
 
     it("counts a deployment that closed inside the window", async () => {
       const { repository, owner } = setup();
       await seedDeployment({ owner, createdOn: "2025-03-05", closedOn: "2025-03-10" });
 
-      await expect(repository.countActiveByOwner(owner, WINDOW)).resolves.toBe(1);
+      await expect(repository.countActiveInWindow([owner], WINDOW)).resolves.toBe(1);
     });
 
     it("counts a deployment that spans the whole window", async () => {
       const { repository, owner } = setup();
       await seedDeployment({ owner, createdOn: "2025-02-01", closedOn: "2025-04-10" });
 
-      await expect(repository.countActiveByOwner(owner, WINDOW)).resolves.toBe(1);
+      await expect(repository.countActiveInWindow([owner], WINDOW)).resolves.toBe(1);
     });
 
     it("counts a deployment created on the last day of the window", async () => {
       const { repository, owner } = setup();
       await seedDeployment({ owner, createdOn: "2025-03-31" });
 
-      await expect(repository.countActiveByOwner(owner, WINDOW)).resolves.toBe(1);
+      await expect(repository.countActiveInWindow([owner], WINDOW)).resolves.toBe(1);
     });
 
     it("counts a deployment closed on the first day of the window", async () => {
       const { repository, owner } = setup();
       await seedDeployment({ owner, createdOn: "2025-02-01", closedOn: "2025-03-01" });
 
-      await expect(repository.countActiveByOwner(owner, WINDOW)).resolves.toBe(1);
+      await expect(repository.countActiveInWindow([owner], WINDOW)).resolves.toBe(1);
     });
 
     it("leaves out a deployment that closed before the window", async () => {
       const { repository, owner } = setup();
       await seedDeployment({ owner, createdOn: "2025-02-01", closedOn: "2025-02-20" });
 
-      await expect(repository.countActiveByOwner(owner, WINDOW)).resolves.toBe(0);
+      await expect(repository.countActiveInWindow([owner], WINDOW)).resolves.toBe(0);
     });
 
     it("leaves out a deployment created after the window", async () => {
       const { repository, owner } = setup();
       await seedDeployment({ owner, createdOn: "2025-04-05" });
 
-      await expect(repository.countActiveByOwner(owner, WINDOW)).resolves.toBe(0);
+      await expect(repository.countActiveInWindow([owner], WINDOW)).resolves.toBe(0);
     });
 
     it("counts only the deployments of the owner asked for", async () => {
@@ -578,7 +578,7 @@ describe(DeploymentRepository.name, () => {
       await seedDeployment({ owner, createdOn: "2025-03-05" });
       await seedDeployment({ owner: createAkashAddress(), createdOn: "2025-03-05" });
 
-      await expect(repository.countActiveByOwner(owner, WINDOW)).resolves.toBe(1);
+      await expect(repository.countActiveInWindow([owner], WINDOW)).resolves.toBe(1);
     });
 
     it("counts every deployment overlapping the window, whatever its state", async () => {
@@ -587,10 +587,22 @@ describe(DeploymentRepository.name, () => {
       await seedDeployment({ owner, createdOn: "2025-03-03", closedOn: "2025-03-20" });
       await seedDeployment({ owner, createdOn: "2025-01-10", closedOn: "2025-01-20" });
 
-      await expect(repository.countActiveByOwner(owner, WINDOW)).resolves.toBe(2);
+      await expect(repository.countActiveInWindow([owner], WINDOW)).resolves.toBe(2);
     });
 
-    it("counts only the deployments still open when no window is given", async () => {
+    it("counts the deployments of every owner asked for", async () => {
+      const { repository, owner } = setup();
+      const addressLeft = createAkashAddress();
+      await seedDeployment({ owner, createdOn: "2025-03-05" });
+      await seedDeployment({ owner: addressLeft, createdOn: "2025-03-02", closedOn: "2025-03-04" });
+      await seedDeployment({ owner: createAkashAddress(), createdOn: "2025-03-05" });
+
+      await expect(repository.countActiveInWindow([owner, addressLeft], WINDOW)).resolves.toBe(2);
+    });
+  });
+
+  describe("countActiveByOwner", () => {
+    it("counts only the deployments still open", async () => {
       const { repository, owner } = setup();
       await seedDeployment({ owner, createdOn: "2025-03-02" });
       await seedDeployment({ owner, createdOn: "2025-03-03", closedOn: "2025-03-20" });

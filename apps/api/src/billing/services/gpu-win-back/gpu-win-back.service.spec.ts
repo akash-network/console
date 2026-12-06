@@ -250,7 +250,7 @@ describe(GpuWinBackService.name, () => {
 
       await service.check(userId, NOW);
 
-      expect(usageRepository.resolveAddresses).toHaveBeenCalledWith(wallet.address);
+      expect(usageRepository.resolveAddresses).toHaveBeenCalledWith(wallet.address, { includesAddressesLeft: true });
       expect(deploymentRepository.findGpuDeploymentActivity).toHaveBeenCalledWith([wallet.address, earlierAddress]);
     });
 

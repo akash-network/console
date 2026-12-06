@@ -3,14 +3,19 @@ import { addDays, format } from "date-fns";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { AuthService } from "@src/auth/services/auth.service";
 import type { DeploymentSpendRepository } from "@src/billing/repositories/deployment-spend/deployment-spend.repository";
 import type { BillingUsageRawResult, UsageRepository } from "@src/billing/repositories/usage/usage.repository";
+import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
+import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { DeploymentRepository } from "@src/deployment/repositories/deployment/deployment.repository";
 import { GpuFormattingService } from "@src/gpu/services/gpu-formatting/gpu-formatting.service";
 import { UsageService } from "./usage.service";
 
 import { createAkashAddress } from "@test/seeders";
 import { createBillingUsage } from "@test/seeders/billing-usage.seeder";
+import { createUser } from "@test/seeders/user.seeder";
+import { createUserWallet } from "@test/seeders/user-wallet.seeder";
 
 describe(UsageService.name, () => {
   describe("getHistory", () => {
@@ -18,7 +23,7 @@ describe(UsageService.name, () => {
       const { address, startDate, endDate, data, service, usageRepository } = setup();
       const result = await service.getHistory(address, startDate, endDate);
 
-      expect(usageRepository.getHistory).toHaveBeenCalledWith(address, startDate, endDate);
+      expect(usageRepository.getHistory).toHaveBeenCalledWith([address], startDate, endDate);
       expect(result).toEqual(data);
     });
 
@@ -30,8 +35,53 @@ describe(UsageService.name, () => {
 
       const result = await service.getHistory(address, startDate, endDate);
 
-      expect(usageRepository.getHistory).toHaveBeenCalledWith(address, startDate, endDate);
+      expect(usageRepository.getHistory).toHaveBeenCalledWith([address], startDate, endDate);
       expect(result).toEqual([]);
+    });
+  });
+
+  describe("when the wallet has left addresses for another seed", () => {
+    it("reads what it spent from them when a user of that wallet asks", async () => {
+      const addressLeft = createAkashAddress();
+      const { address, startDate, endDate, service, usageRepository, walletReaderService, caller } = setup({ caller: "uses_the_wallet" });
+      usageRepository.resolveAddresses.mockResolvedValue([address, addressLeft]);
+
+      await service.getHistory(address, startDate, endDate);
+
+      expect(walletReaderService.findReadableWalletByUserId).toHaveBeenCalledWith(caller?.id);
+      expect(usageRepository.resolveAddresses).toHaveBeenCalledWith(address, { includesAddressesLeft: true });
+      expect(usageRepository.getHistory).toHaveBeenCalledWith([address, addressLeft], startDate, endDate);
+    });
+
+    it("reads the history, the deployments and the gpu usage of the same addresses for the stats", async () => {
+      const addressLeft = createAkashAddress();
+      const { address, startDate, endDate, service, usageRepository, deploymentRepository, deploymentSpendRepository } = setup({ caller: "uses_the_wallet" });
+      usageRepository.resolveAddresses.mockResolvedValue([address, addressLeft]);
+
+      await service.getHistoryStats(address, startDate, endDate);
+
+      expect(usageRepository.resolveAddresses).toHaveBeenCalledTimes(1);
+      expect(usageRepository.resolveAddresses).toHaveBeenCalledWith(address, { includesAddressesLeft: true });
+      expect(usageRepository.getHistory).toHaveBeenCalledWith([address, addressLeft], startDate, endDate);
+      expect(deploymentRepository.countActiveInWindow).toHaveBeenCalledWith([address, addressLeft], { startDate, endDate });
+      expect(deploymentSpendRepository.findGpuUsage).toHaveBeenCalledWith({ owners: [address, addressLeft], startDate, endDate });
+    });
+
+    it.each(["uses_another_wallet", "has_no_wallet"] as const)("does not tell a caller who %s which addresses they are", async caller => {
+      const { address, startDate, endDate, service, usageRepository } = setup({ caller });
+
+      await service.getHistory(address, startDate, endDate);
+
+      expect(usageRepository.resolveAddresses).toHaveBeenCalledWith(address, { includesAddressesLeft: false });
+    });
+
+    it("does not tell a caller who is not signed in which addresses they are", async () => {
+      const { address, startDate, endDate, service, usageRepository, walletReaderService } = setup();
+
+      await service.getHistoryStats(address, startDate, endDate);
+
+      expect(usageRepository.resolveAddresses).toHaveBeenCalledWith(address, { includesAddressesLeft: false });
+      expect(walletReaderService.findReadableWalletByUserId).not.toHaveBeenCalled();
     });
   });
 
@@ -43,8 +93,8 @@ describe(UsageService.name, () => {
         });
         const result = await service.getHistoryStats(address, startDate, endDate);
 
-        expect(usageRepository.getHistory).toHaveBeenCalledWith(address, startDate, endDate);
-        expect(deploymentRepository.countActiveByOwner).toHaveBeenCalledWith(address, { startDate, endDate });
+        expect(usageRepository.getHistory).toHaveBeenCalledWith([address], startDate, endDate);
+        expect(deploymentRepository.countActiveInWindow).toHaveBeenCalledWith([address], { startDate, endDate });
 
         expect(result).toEqual({
           totalSpent: 15.55,
@@ -77,7 +127,7 @@ describe(UsageService.name, () => {
 
       it("should handle zero total leases", async () => {
         const { address, startDate, endDate, service, deploymentRepository } = setup();
-        deploymentRepository.countActiveByOwner.mockResolvedValue(0);
+        deploymentRepository.countActiveInWindow.mockResolvedValue(0);
 
         const result = await service.getHistoryStats(address, startDate, endDate);
 
@@ -100,8 +150,8 @@ describe(UsageService.name, () => {
         });
         const result = await service.getHistoryStats(address, startDate, endDate);
 
-        expect(usageRepository.getHistory).toHaveBeenCalledWith(address, startDate, endDate);
-        expect(deploymentRepository.countActiveByOwner).toHaveBeenCalledWith(address, { startDate, endDate });
+        expect(usageRepository.getHistory).toHaveBeenCalledWith([address], startDate, endDate);
+        expect(deploymentRepository.countActiveInWindow).toHaveBeenCalledWith([address], { startDate, endDate });
 
         expect(result).toEqual({
           totalSpent: 0,
@@ -152,8 +202,18 @@ describe(UsageService.name, () => {
 
         await service.getHistoryStats(address, startDate, endDate);
 
-        expect(usageRepository.resolveAddresses).toHaveBeenCalledWith(address);
+        expect(usageRepository.resolveAddresses).toHaveBeenCalledWith(address, { includesAddressesLeft: false });
         expect(deploymentSpendRepository.findGpuUsage).toHaveBeenCalledWith({ owners: [address, earlierAddress], startDate, endDate });
+      });
+
+      it("counts the deployments of every address the wallet spent from over the range", async () => {
+        const addressLeft = createAkashAddress();
+        const { address, startDate, endDate, service, usageRepository, deploymentRepository } = setup();
+        usageRepository.resolveAddresses.mockResolvedValue([address, addressLeft]);
+
+        await service.getHistoryStats(address, startDate, endDate);
+
+        expect(deploymentRepository.countActiveInWindow).toHaveBeenCalledWith([address, addressLeft], { startDate, endDate });
       });
 
       it("reports the gpu usage when the history has no day", async () => {
@@ -192,7 +252,7 @@ describe(UsageService.name, () => {
         ];
 
         usageRepository.getHistory.mockResolvedValue(mockUsageData);
-        deploymentRepository.countActiveByOwner.mockRejectedValue(new Error("Lease DB error"));
+        deploymentRepository.countActiveInWindow.mockRejectedValue(new Error("Lease DB error"));
 
         await expect(service.getHistoryStats(address, startDate, endDate)).rejects.toThrow("Lease DB error");
       });
@@ -224,7 +284,7 @@ describe(UsageService.name, () => {
         ];
 
         usageRepository.getHistory.mockResolvedValue(mockUsageData);
-        deploymentRepository.countActiveByOwner.mockResolvedValue(1000);
+        deploymentRepository.countActiveInWindow.mockResolvedValue(1000);
 
         const result = await service.getHistoryStats(address, startDate, endDate);
 
@@ -236,8 +296,18 @@ describe(UsageService.name, () => {
     });
   });
 
-  function setup(input?: { usageData?: BillingUsageRawResult[]; totalDeployments?: number }) {
+  function setup(input?: {
+    usageData?: BillingUsageRawResult[];
+    totalDeployments?: number;
+    caller?: "uses_the_wallet" | "uses_another_wallet" | "has_no_wallet";
+  }) {
     const address = createAkashAddress();
+    const caller = input?.caller ? createUser() : undefined;
+    const walletOfCaller = {
+      uses_the_wallet: createUserWallet({ address }),
+      uses_another_wallet: createUserWallet({ address: createAkashAddress() }),
+      has_no_wallet: undefined
+    }[input?.caller ?? "has_no_wallet"];
     const startDate = faker.date.past();
     const totalDeployments = input?.totalDeployments ?? faker.number.int({ min: 1, max: 20 });
 
@@ -280,14 +350,24 @@ describe(UsageService.name, () => {
     });
 
     const deploymentRepository = mock<DeploymentRepository>({
-      countActiveByOwner: vi.fn().mockResolvedValue(totalDeployments)
+      countActiveInWindow: vi.fn().mockResolvedValue(totalDeployments)
     });
 
     const deploymentSpendRepository = mock<DeploymentSpendRepository>({
       findGpuUsage: vi.fn().mockResolvedValue([])
     });
 
-    const service = new UsageService(usageRepository, deploymentRepository, deploymentSpendRepository, new GpuFormattingService());
+    const walletReaderService = mock<WalletReaderService>({ findReadableWalletByUserId: vi.fn().mockResolvedValue(walletOfCaller) });
+    const authService = new AuthService(mock<ExecutionContextService>({ get: vi.fn().mockReturnValue(caller) as ExecutionContextService["get"] }));
+
+    const service = new UsageService(
+      usageRepository,
+      deploymentRepository,
+      deploymentSpendRepository,
+      new GpuFormattingService(),
+      walletReaderService,
+      authService
+    );
 
     return {
       address,
@@ -298,6 +378,8 @@ describe(UsageService.name, () => {
       usageRepository,
       deploymentRepository,
       deploymentSpendRepository,
+      walletReaderService,
+      caller,
       totalDeployments
     };
   }
