@@ -1,9 +1,6 @@
 import { ExponentialBackoff, handleWhen, retry, type RetryPolicy } from "cockatiel";
 import { LRUCache } from "lru-cache";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import { createGunzip } from "node:zlib";
-import { Parser, type ReadEntry } from "tar";
+import { entries } from "tar";
 
 import type { CreateLogger } from "@src/core";
 import type { CacheLimits } from "../../../caching/cache-registry.ts";
@@ -37,6 +34,13 @@ const RETRY_MAX_DELAY_MS = 10_000;
 const PERMANENTLY_UNAVAILABLE_STATUSES = new Set([404, 410]);
 
 class ArchiveNotAvailableError extends Error {}
+
+/** tar only warns about a truncated or unrecognized archive, which here is a broken download that has to fail so it is retried. */
+function rejectDamagedArchive(code: string, message: string): void {
+  if (code === "TAR_BAD_ARCHIVE") {
+    throw new Error(`${code}: ${message}`);
+  }
+}
 
 export interface DirectoryEntry {
   name: string;
@@ -192,71 +196,39 @@ export class GitHubArchiveService {
         throw new Error(`Archive download from ${url} returned no body`);
       }
 
-      return await this.#extractArchive(Readable.from(streamWhileMakingProgress(response.body, restartStallTimer)), fileFilter);
+      return await this.#extractArchive(streamWhileMakingProgress(response.body, restartStallTimer), fileFilter);
     } finally {
       clearTimeout(stallTimer);
     }
   }
 
-  async #extractArchive(source: Readable, fileFilter?: (relativePath: string) => boolean): Promise<ParsedArchive> {
+  async #extractArchive(source: AsyncIterable<Uint8Array>, fileFilter?: (relativePath: string) => boolean): Promise<ParsedArchive> {
     const files = new Map<string, string>();
     const dirChildren = new Map<string, Map<string, DirectoryEntry>>();
-    let rootPrefix = "";
-    let rootDetected = false;
+    let rootPrefix: string | undefined;
     let retainedBytes = 0;
 
-    const parser = new Parser({
-      onReadEntry: (entry: ReadEntry) => {
-        if (!rootDetected) {
-          const slashIndex = entry.path.indexOf("/");
-          rootPrefix = slashIndex !== -1 ? entry.path.slice(0, slashIndex + 1) : "";
-          rootDetected = true;
-        }
+    for await (const entry of entries(source, { onwarn: rejectDamagedArchive })) {
+      rootPrefix ??= entry.path.slice(0, entry.path.indexOf("/") + 1);
+      const relativePath = entry.path.startsWith(rootPrefix) ? entry.path.slice(rootPrefix.length) : entry.path;
 
-        const relativePath = entry.path.startsWith(rootPrefix) ? entry.path.slice(rootPrefix.length) : entry.path;
-
-        if (!relativePath) {
-          entry.resume();
-          return;
-        }
-
-        const isDir = entry.type === "Directory";
-
-        this.#registerInParentDirectory(dirChildren, relativePath, isDir);
-        retainedBytes += Buffer.byteLength(relativePath);
-
-        if (isDir) {
-          const cleanPath = relativePath.endsWith("/") ? relativePath.slice(0, -1) : relativePath;
-          if (!dirChildren.has(cleanPath)) {
-            dirChildren.set(cleanPath, new Map());
-          }
-          entry.resume();
-          return;
-        }
-
-        if (fileFilter && !fileFilter(relativePath)) {
-          entry.resume();
-          return;
-        }
-
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-        entry.on("end", () => {
-          const content = Buffer.concat(chunks);
-          retainedBytes += content.byteLength;
-          files.set(relativePath, content.toString("utf-8"));
-        });
-        entry.on("error", error => {
-          this.#logger.warn({
-            event: "ARCHIVE_READ_STREAM_ERROR",
-            relativePath,
-            error
-          });
-        });
+      if (!relativePath) {
+        continue;
       }
-    });
 
-    await pipeline(source, createGunzip(), parser);
+      const isDir = entry.type === "Directory";
+
+      this.#registerInParentDirectory(dirChildren, relativePath, isDir);
+      retainedBytes += Buffer.byteLength(relativePath);
+
+      if (isDir || (fileFilter && !fileFilter(relativePath))) {
+        continue;
+      }
+
+      const content = await entry.bytes();
+      retainedBytes += content.byteLength;
+      files.set(relativePath, Buffer.from(content).toString());
+    }
 
     const directories = new Map<string, DirectoryEntry[]>();
     for (const [dirPath, childMap] of dirChildren) {
