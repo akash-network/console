@@ -1,7 +1,7 @@
 import { subject } from "@casl/ability";
 import { addDays } from "date-fns";
 import createError from "http-errors";
-import { inject, singleton } from "tsyringe";
+import { singleton } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import { type CountedDeposit, DeploymentDepositRepository } from "@src/billing/repositories/deployment-deposit/deployment-deposit.repository";
@@ -11,10 +11,8 @@ import {
   type DeploymentGpuUsage,
   DeploymentSpendRepository
 } from "@src/billing/repositories/deployment-spend/deployment-spend.repository";
-import { WALLET_MIGRATION_DATE } from "@src/billing/repositories/usage/usage.repository";
+import { UsageRepository } from "@src/billing/repositories/usage/usage.repository";
 import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
-import { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
-import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { DeploymentSettingRepository, type NamedDeploymentFiling } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import { GpuFormattingService } from "@src/gpu/services/gpu-formatting/gpu-formatting.service";
@@ -56,22 +54,17 @@ const NO_SPEND: SpendAmounts = { committedCents: 0, consumedCents: 0, estimatedC
 
 @singleton()
 export class ProjectSpendService {
-  private readonly logger: ReturnType<CreateLogger>;
-
   constructor(
     private readonly projectRepository: ProjectRepository,
     private readonly userWalletRepository: UserWalletRepository,
     private readonly deploymentDepositRepository: DeploymentDepositRepository,
     private readonly deploymentSettingRepository: DeploymentSettingRepository,
     private readonly deploymentSpendRepository: DeploymentSpendRepository,
-    private readonly txManagerService: TxManagerService,
+    private readonly usageRepository: UsageRepository,
     private readonly authService: AuthService,
     private readonly executionContextService: ExecutionContextService,
-    private readonly gpuFormattingService: GpuFormattingService,
-    @inject(LOGGER_FACTORY) createLogger: CreateLogger
-  ) {
-    this.logger = createLogger({ context: ProjectSpendService.name });
-  }
+    private readonly gpuFormattingService: GpuFormattingService
+  ) {}
 
   async report(range: SpendRange): Promise<ProjectSpendReport> {
     const organizationId = this.#activeOrganizationId();
@@ -179,22 +172,11 @@ export class ProjectSpendService {
     return deposits.filter(deposit => !countedKeys.has(depositKeyOf(deposit)));
   }
 
-  /** A wallet made before the derivation migration also spent from its earlier address, as the usage history counts it. */
+  /** A wallet also spent from every address it has left, as the usage history counts it for the wallet's own users. */
   async #ownersOf(organizationId: string): Promise<string[]> {
     const wallet = await this.userWalletRepository.findOneBy({ organizationId });
 
-    if (!wallet?.address) return [];
-
-    if (wallet.createdAt >= WALLET_MIGRATION_DATE) return [wallet.address];
-
-    try {
-      const earlierAddress = await this.txManagerService.getDerivedWalletAddress(wallet.id, { walletVersion: "v1" });
-
-      return [...new Set([wallet.address, earlierAddress])];
-    } catch (error) {
-      this.logger.error({ event: "PROJECT_SPEND_EARLIER_ADDRESS_UNAVAILABLE", walletId: wallet.id, error });
-      return [wallet.address];
-    }
+    return wallet?.address ? await this.usageRepository.resolveAddresses(wallet.address, { includesAddressesLeft: true }) : [];
   }
 
   #activeOrganizationId(): string {

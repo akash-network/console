@@ -47,6 +47,45 @@ describe(UserWalletSeedMoveRepository.name, () => {
     });
   });
 
+  describe("findAddressesLeftBy", () => {
+    it("lists every address the user wallet moved away from, newest first", async () => {
+      const { repository, moveInput, backdate } = setup();
+      const userWalletId = faker.number.int({ min: 1_000_000, max: 2_000_000_000 });
+      const first = await repository.createUnlessStarted(moveInput({ userWalletId, status: "completed" }));
+      await backdate(first);
+      const second = await repository.createUnlessStarted(
+        moveInput({ userWalletId, fromAddress: first.toAddress, toAddress: createAkashAddress(), status: "completed" })
+      );
+
+      await expect(repository.findAddressesLeftBy({ id: userWalletId, address: second.toAddress })).resolves.toEqual([first.toAddress, first.fromAddress]);
+    });
+
+    it("leaves out the address the user wallet still has while its move has not changed it", async () => {
+      const { repository, moveInput } = setup();
+      const userWalletId = faker.number.int({ min: 1_000_000, max: 2_000_000_000 });
+      const move = await repository.createUnlessStarted(moveInput({ userWalletId, status: "revoking" }));
+
+      await expect(repository.findAddressesLeftBy({ id: userWalletId, address: move.fromAddress })).resolves.toEqual([]);
+    });
+
+    it("lists an address once when the user wallet left it on more than one network", async () => {
+      const { repository, moveInput } = setup();
+      const userWalletId = faker.number.int({ min: 1_000_000, max: 2_000_000_000 });
+      const move = await repository.createUnlessStarted(moveInput({ userWalletId, status: "completed" }));
+      await repository.createUnlessStarted(moveInput({ userWalletId, network: "other", toAddress: move.toAddress, status: "completed" }));
+
+      await expect(repository.findAddressesLeftBy({ id: userWalletId, address: move.toAddress })).resolves.toEqual([move.fromAddress]);
+    });
+
+    it("lists nothing for a user wallet that never moved", async () => {
+      const { repository, moveInput } = setup();
+      const userWalletId = faker.number.int({ min: 1_000_000, max: 2_000_000_000 });
+      const move = await repository.createUnlessStarted(moveInput({ userWalletId, status: "completed" }));
+
+      await expect(repository.findAddressesLeftBy({ id: userWalletId + 1, address: move.toAddress })).resolves.toEqual([]);
+    });
+  });
+
   describe("findUnsettledOf", () => {
     it.each(["revoking", "revoked", "crediting", "failed"] as const)("finds a %s move of that user wallet on that network only", async status => {
       const { repository, moveInput } = setup();

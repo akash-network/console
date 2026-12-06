@@ -1,8 +1,10 @@
 import { singleton } from "tsyringe";
 
+import { AuthService } from "@src/auth/services/auth.service";
 import { UsageHistoryResponse, UsageHistoryStats } from "@src/billing/http-schemas/usage.schema";
 import { DeploymentSpendRepository } from "@src/billing/repositories/deployment-spend/deployment-spend.repository";
 import { UsageRepository } from "@src/billing/repositories/usage/usage.repository";
+import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import { DeploymentRepository } from "@src/deployment/repositories/deployment/deployment.repository";
 import { GpuFormattingService } from "@src/gpu/services/gpu-formatting/gpu-formatting.service";
 
@@ -14,18 +16,21 @@ export class UsageService {
     private readonly usageRepository: UsageRepository,
     private readonly deploymentRepository: DeploymentRepository,
     private readonly deploymentSpendRepository: DeploymentSpendRepository,
-    private readonly gpuFormattingService: GpuFormattingService
+    private readonly gpuFormattingService: GpuFormattingService,
+    private readonly walletReaderService: WalletReaderService,
+    private readonly authService: AuthService
   ) {}
 
   async getHistory(address: string, startDate: string, endDate: string): Promise<UsageHistoryResponse> {
-    return await this.usageRepository.getHistory(address, startDate, endDate);
+    return await this.usageRepository.getHistory(await this.#ownersOf(address), startDate, endDate);
   }
 
   async getHistoryStats(address: string, startDate: string, endDate: string): Promise<UsageHistoryStats> {
+    const owners = await this.#ownersOf(address);
     const [historyData, totalDeployments, gpuUsage] = await Promise.all([
-      this.getHistory(address, startDate, endDate),
-      this.deploymentRepository.countActiveByOwner(address, { startDate, endDate }),
-      this.#gpuUsageOf(address, { startDate, endDate })
+      this.usageRepository.getHistory(owners, startDate, endDate),
+      this.deploymentRepository.countActiveInWindow(owners, { startDate, endDate }),
+      this.#gpuUsageOf(owners, { startDate, endDate })
     ]);
 
     if (historyData.length === 0) {
@@ -52,8 +57,19 @@ export class UsageService {
     };
   }
 
-  async #gpuUsageOf(address: string, range: { startDate: string; endDate: string }): Promise<GpuUsage> {
-    const owners = await this.usageRepository.resolveAddresses(address);
+  /** Usage is answered to anyone about any address, so only a caller asking about the wallet they use is shown what it spent from the addresses it left. */
+  async #ownersOf(address: string): Promise<string[]> {
+    return await this.usageRepository.resolveAddresses(address, { includesAddressesLeft: await this.#isWalletOfCaller(address) });
+  }
+
+  async #isWalletOfCaller(address: string): Promise<boolean> {
+    const caller = this.authService.safeCurrentUser;
+    const wallet = caller && (await this.walletReaderService.findReadableWalletByUserId(caller.id));
+
+    return wallet?.address === address;
+  }
+
+  async #gpuUsageOf(owners: string[], range: { startDate: string; endDate: string }): Promise<GpuUsage> {
     const usage = await this.deploymentSpendRepository.findGpuUsage({ owners, ...range });
     const gpuHours = usage.reduce((sum, { gpuHours }) => sum + gpuHours, 0);
 

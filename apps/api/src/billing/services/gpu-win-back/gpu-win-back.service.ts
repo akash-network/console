@@ -82,7 +82,7 @@ export class GpuWinBackService {
     const lastTrialEmailAt = this.#lastTrialEmailAt(getTrialStartedAt(wallet));
     if (!hasPaid && wallet.isTrialing && lastTrialEmailAt > now) return await this.#recheckAt(userId, lastTrialEmailAt);
 
-    const owners = await this.usageRepository.resolveAddresses(wallet.address);
+    const owners = await this.usageRepository.resolveAddresses(wallet.address, { includesAddressesLeft: true });
     const { latestGpuDeploymentCreatedAt, hasOpenDeployment } = await this.deploymentRepository.findGpuDeploymentActivity(owners);
     if (!latestGpuDeploymentCreatedAt) return INELIGIBLE;
 

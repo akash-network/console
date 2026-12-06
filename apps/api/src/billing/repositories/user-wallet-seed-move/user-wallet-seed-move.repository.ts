@@ -30,6 +30,8 @@ export type UserWalletSeedMoveInput = Pick<
 
 export type UserWalletSeedMoveSource = Pick<UserWalletSeedMoveOutput, "userWalletId" | "network" | "fromAddress">;
 
+export type UserWalletOnAddress = { id: UserWalletSeedMoveOutput["userWalletId"]; address: string };
+
 export type UserWalletSeedMovePatch = Partial<Pick<UserWalletSeedMoveOutput, "status" | "revokeSentAt" | "revokeTxHash" | "failure">>;
 
 @singleton()
@@ -54,6 +56,17 @@ export class UserWalletSeedMoveRepository {
       .limit(1);
 
     return move;
+  }
+
+  /** The addresses this user wallet had before, newest first: what it deployed and spent before each move is still recorded on them. */
+  async findAddressesLeftBy(wallet: UserWalletOnAddress): Promise<string[]> {
+    const moves = await this.#cursor
+      .select({ address: this.table.fromAddress })
+      .from(this.table)
+      .where(and(eq(this.table.userWalletId, wallet.id), ne(this.table.fromAddress, wallet.address)))
+      .orderBy(desc(this.table.createdAt));
+
+    return [...new Set(moves.map(({ address }) => address))];
   }
 
   /** Returns the move that already exists for this user wallet and the address it leaves rather than a second one, since its saved read is the balance being moved. */
