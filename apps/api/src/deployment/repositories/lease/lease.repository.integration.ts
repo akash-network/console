@@ -239,7 +239,7 @@ describe(LeaseRepository.name, () => {
       await seedLease(first, { providerAddress: secondProvider, gseq: 2 });
       await seedLease(second, { providerAddress: firstProvider, gseq: 1, closedHeight: 10_000 });
 
-      const leases = await repository.findByDeployments({ owner, dseqs: [first.dseq, second.dseq] });
+      const leases = await repository.findByDeployments({ owners: [owner], dseqs: [first.dseq, second.dseq] });
 
       expect(leases.map(lease => [lease.dseq, lease.gseq])).toEqual(
         expect.arrayContaining([
@@ -260,7 +260,7 @@ describe(LeaseRepository.name, () => {
       await seedLease(asked, { providerAddress: provider });
       await seedLease(other, { providerAddress: provider });
 
-      const leases = await repository.findByDeployments({ owner, dseqs: [asked.dseq] });
+      const leases = await repository.findByDeployments({ owners: [owner], dseqs: [asked.dseq] });
 
       expect(leases.map(lease => lease.dseq)).toEqual([asked.dseq]);
     });
@@ -273,9 +273,24 @@ describe(LeaseRepository.name, () => {
       await seedLease(mine, { providerAddress: provider });
       await seedLease(theirs, { providerAddress: provider });
 
-      const leases = await repository.findByDeployments({ owner: mine.owner, dseqs: [mine.dseq] });
+      const leases = await repository.findByDeployments({ owners: [mine.owner], dseqs: [mine.dseq] });
 
       expect(leases.map(lease => lease.owner)).toEqual([mine.owner]);
+    });
+
+    it("returns the leases of every owner asked about", async () => {
+      const { repository } = setup();
+      const provider = await seedProvider();
+      const current = await seedDeployment({ owner: createAkashAddress() });
+      const earlier = await seedDeployment({ owner: createAkashAddress() });
+      const other = await seedDeployment({ owner: createAkashAddress(), dseq: earlier.dseq });
+      await Promise.all([current, earlier, other].map(deployment => seedLease(deployment, { providerAddress: provider })));
+
+      const leases = await repository.findByDeployments({ owners: [current.owner, earlier.owner], dseqs: [current.dseq, earlier.dseq] });
+
+      expect(leases.map(lease => `${lease.owner}/${lease.dseq}`).sort()).toEqual(
+        [`${current.owner}/${current.dseq}`, `${earlier.owner}/${earlier.dseq}`].sort()
+      );
     });
 
     it("orders a deployment's leases by group and then by order", async () => {
@@ -286,7 +301,7 @@ describe(LeaseRepository.name, () => {
       await seedLease(deployment, { providerAddress: provider, gseq: 1, oseq: 2 });
       await seedLease(deployment, { providerAddress: provider, gseq: 1, oseq: 1 });
 
-      const leases = await repository.findByDeployments({ owner: deployment.owner, dseqs: [deployment.dseq] });
+      const leases = await repository.findByDeployments({ owners: [deployment.owner], dseqs: [deployment.dseq] });
 
       expect(leases.map(lease => [lease.gseq, lease.oseq])).toEqual([
         [1, 1],
@@ -298,7 +313,7 @@ describe(LeaseRepository.name, () => {
     it("returns nothing when no deployment is given", async () => {
       const { repository } = setup();
 
-      await expect(repository.findByDeployments({ owner: createAkashAddress(), dseqs: [] })).resolves.toEqual([]);
+      await expect(repository.findByDeployments({ owners: [createAkashAddress()], dseqs: [] })).resolves.toEqual([]);
     });
   });
 

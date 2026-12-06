@@ -240,12 +240,13 @@ export class LeaseRepository implements DrainingDeploymentLeaseSource {
   }
 
   /** Every lease of a page of deployments in one read rather than one per deployment, open or closed, in the order the chain keys them. */
-  async findByDeployments({ owner, dseqs }: { owner: string; dseqs: string[] }): Promise<Lease[]> {
+  async findByDeployments({ owners, dseqs }: { owners: string[]; dseqs: string[] }): Promise<Lease[]> {
     if (!dseqs.length) return [];
 
     return await Lease.findAll({
-      where: { owner, dseq: { [Op.in]: dseqs } },
+      where: { owner: { [Op.in]: owners }, dseq: { [Op.in]: dseqs } },
       order: [
+        ["owner", "ASC"],
         ["dseq", "ASC"],
         ["gseq", "ASC"],
         ["oseq", "ASC"],

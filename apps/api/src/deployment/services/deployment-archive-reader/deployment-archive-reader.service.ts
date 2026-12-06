@@ -10,8 +10,9 @@ import { FallbackDeploymentReaderService } from "@src/deployment/services/fallba
 import { FallbackLeaseReaderService } from "@src/deployment/services/fallback-lease-reader/fallback-lease-reader.service";
 import { LeaseGpuService } from "@src/deployment/services/lease-gpu/lease-gpu.service";
 
+/** The wallet's address first, then the ones it left for another seed, where what it deployed before is still recorded. */
 export interface ArchivePageQuery {
-  owner: string;
+  owners: string[];
   wallet: DeploymentWallet;
   skip: number;
   limit: number;
@@ -31,7 +32,7 @@ export class DeploymentArchiveReaderService {
   ) {}
 
   async list({
-    owner,
+    owners,
     wallet,
     skip,
     limit,
@@ -39,7 +40,7 @@ export class DeploymentArchiveReaderService {
     search
   }: ArchivePageQuery): Promise<{ deployments: ListDeploymentsItem[]; total: number; hasMore: boolean }> {
     const { deployments: page, total } = await this.fallbackDeploymentReaderService.findClosedPage({
-      owner,
+      owners,
       skip,
       limit,
       reverse,
@@ -47,17 +48,18 @@ export class DeploymentArchiveReaderService {
     });
     const dseqs = page.map(({ deployment }) => deployment.id.dseq);
     const [leases, settings, leaseGpus] = await Promise.all([
-      this.fallbackLeaseReaderService.findByDeployments({ owner, dseqs }),
+      this.fallbackLeaseReaderService.findByDeployments({ owners, dseqs }),
       this.deploymentSettingRepository.accessibleBy(this.authService.ability, "read").findListedSettings({ wallet, dseqs }),
       this.leaseGpuService.findForDeployments({ wallet, dseqs })
     ]);
-    const leasesByDseq = groupByDseq(leases.map(({ lease }) => lease));
+    const leasesByDeployment = groupByDeployment(leases.map(({ lease }) => lease));
 
     return {
       deployments: page.map(deployment => {
         const { dseq } = deployment.deployment.id;
+        const leasesOfDeployment = leasesByDeployment.get(deploymentKeyOf(deployment.deployment.id)) ?? [];
 
-        return toDeploymentListItem({ deployment, leases: leasesByDseq.get(dseq) ?? [], setting: settings.get(dseq), leaseGpus: leaseGpus.get(dseq) });
+        return toDeploymentListItem({ deployment, leases: leasesOfDeployment, setting: settings.get(dseq), leaseGpus: leaseGpus.get(dseq) });
       }),
       total,
       hasMore: skip + page.length < total
@@ -75,12 +77,18 @@ export class DeploymentArchiveReaderService {
   }
 }
 
-function groupByDseq(leases: RpcLease["lease"][]): Map<string, RpcLease["lease"][]> {
-  const byDseq = new Map<string, RpcLease["lease"][]>();
+function groupByDeployment(leases: RpcLease["lease"][]): Map<string, RpcLease["lease"][]> {
+  const byDeployment = new Map<string, RpcLease["lease"][]>();
 
   for (const lease of leases) {
-    byDseq.set(lease.id.dseq, [...(byDseq.get(lease.id.dseq) ?? []), lease]);
+    const key = deploymentKeyOf(lease.id);
+    byDeployment.set(key, [...(byDeployment.get(key) ?? []), lease]);
   }
 
-  return byDseq;
+  return byDeployment;
+}
+
+/** A dseq is only unique under its owner, and a page can hold deployments of more than one address. */
+function deploymentKeyOf({ owner, dseq }: { owner: string; dseq: string }): string {
+  return `${owner}/${dseq}`;
 }

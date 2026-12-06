@@ -46,8 +46,8 @@ export class FallbackLeaseReaderService {
     };
   }
 
-  async findByDeployments({ owner, dseqs }: { owner: string; dseqs: string[] }): Promise<FallbackLeaseListResponse["leases"]> {
-    const leases = await this.leaseRepository.findByDeployments({ owner, dseqs });
+  async findByDeployments({ owners, dseqs }: { owners: string[]; dseqs: string[] }): Promise<FallbackLeaseListResponse["leases"]> {
+    const leases = await this.leaseRepository.findByDeployments({ owners, dseqs });
 
     return leases.map(lease => this.transformLease(lease));
   }

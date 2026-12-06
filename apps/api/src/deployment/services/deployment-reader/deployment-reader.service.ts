@@ -20,6 +20,7 @@ import { inject, singleton } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import type { WalletInitialized } from "@src/billing/repositories";
+import { UserWalletSeedMoveRepository } from "@src/billing/repositories/user-wallet-seed-move/user-wallet-seed-move.repository";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import { Memoize } from "@src/caching/helpers";
@@ -88,6 +89,7 @@ export class DeploymentReaderService {
     private readonly leaseGpuService: LeaseGpuService,
     private readonly deploymentArchiveReaderService: DeploymentArchiveReaderService,
     private readonly signerService: ManagedSignerService,
+    private readonly userWalletSeedMoveRepository: UserWalletSeedMoveRepository,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: DeploymentReaderService.name });
@@ -97,7 +99,7 @@ export class DeploymentReaderService {
     const wallet = await this.walletReaderService.getReadableWalletByUserId(userId);
     assert(await this.signerService.isDeploymentInProjectScope(wallet, dseq, "read"), 404, "Deployment not found");
     const [deployment, recorded, leaseGpus] = await Promise.all([
-      this.findByWalletAndDseq(wallet, dseq),
+      this.#findOnAnyAddressOfWallet(wallet, dseq),
       this.findRecorded(wallet, dseq),
       this.leaseGpuService.findForDeployments({ wallet, dseqs: [dseq] })
     ]);
@@ -174,6 +176,28 @@ export class DeploymentReaderService {
     };
   }
 
+  /** A deployment on an address the wallet left is read with no lease status, because nothing of the wallet's runs there for a provider to report on. */
+  async #findOnAnyAddressOfWallet(wallet: WalletInitialized, dseq: string): Promise<DeploymentResponse> {
+    const onAddressItHas = await nullWhenNotFound(this.findByWalletAndDseq(wallet, dseq));
+    if (onAddressItHas) return onAddressItHas;
+
+    const onAddressLeft = await this.#findOnAddressLeft(wallet, owner => this.#findOnChain(owner, dseq));
+    assert(onAddressLeft, 404, "Deployment not found");
+    const { deployment, leases, escrow_account } = onAddressLeft;
+
+    return { deployment, leases: leases.map(lease => ({ ...lease, status: null })), escrow_account };
+  }
+
+  /** What a wallet deployed before it moved to another seed is still on the address it had then; only reads look there, since nothing can be signed for an address the wallet left. */
+  async #findOnAddressLeft<T>(wallet: WalletInitialized, findOn: (owner: string) => Promise<T>): Promise<T | null> {
+    for (const addressLeft of await this.userWalletSeedMoveRepository.findAddressesLeftBy(wallet)) {
+      const found = await nullWhenNotFound(findOn(addressLeft));
+      if (found) return found;
+    }
+
+    return null;
+  }
+
   /**
    * The same deployment with every lease status left null rather than asked of its provider: the chain reads
    * still refuse a dseq the owner does not hold, so the 404 a write depends on is unchanged.
@@ -213,7 +237,12 @@ export class DeploymentReaderService {
     const wallet = await this.walletReaderService.getReadableWalletByUserId(userId);
     assert(await this.signerService.isDeploymentInProjectScope(wallet, dseq, "read"), 404, "Deployment not found");
 
-    return await this.#findInfoOnChain(wallet.address, dseq);
+    const info =
+      (await nullWhenNotFound(this.#findInfoOnChain(wallet.address, dseq))) ??
+      (await this.#findOnAddressLeft(wallet, owner => this.#findInfoOnChain(owner, dseq)));
+    assert(info, 404, "Deployment not found");
+
+    return info;
   }
 
   /** One page per requested state, read concurrently, because the chain filters a lease list by a single state. */
@@ -224,8 +253,11 @@ export class DeploymentReaderService {
     }
 
     const states = query.state ? [...new Set(query.state)] : [undefined];
+    const owners = [wallet.address, ...(await this.userWalletSeedMoveRepository.findAddressesLeftBy(wallet))];
     const pages = await Promise.all(
-      states.map(state => this.getLeaseList({ owner: wallet.address, dseq: query.dseq, provider: query.provider, state, pagination: { limit: query.limit } }))
+      owners.flatMap(owner =>
+        states.map(state => this.getLeaseList({ owner, dseq: query.dseq, provider: query.provider, state, pagination: { limit: query.limit } }))
+      )
     );
     const leases = pages.flatMap(page => page.leases.map(({ lease }) => lease));
     const reachableDseqs = new Set(await this.signerService.filterDeploymentsInProjectScope(wallet, [...new Set(leases.map(({ id }) => id.dseq))], "read"));
@@ -312,7 +344,8 @@ export class DeploymentReaderService {
     const { address: owner } = wallet;
 
     if (state === "closed") {
-      const archive = await this.#listArchiveFromIndex({ owner, wallet, skip, limit, reverse, search });
+      const owners = [owner, ...(await this.userWalletSeedMoveRepository.findAddressesLeftBy(wallet))];
+      const archive = await this.#listArchiveFromIndex({ owners, wallet, skip, limit, reverse, search });
       if (archive) return archive;
     }
 
@@ -356,7 +389,7 @@ export class DeploymentReaderService {
     } catch (error) {
       if (!(error instanceof ConnectionError)) throw error;
 
-      this.logger.warn({ event: "DEPLOYMENT_ARCHIVE_INDEX_UNREACHABLE", owner: query.owner, error });
+      this.logger.warn({ event: "DEPLOYMENT_ARCHIVE_INDEX_UNREACHABLE", owners: query.owners, error });
       return null;
     }
   }
@@ -770,4 +803,14 @@ function totalCovering({ countedTotal, skip, pageLength }: { countedTotal: numbe
   }
 
   return pageLength ? Math.max(countedTotal, skip + pageLength) : countedTotal;
+}
+
+async function nullWhenNotFound<T>(read: Promise<T>): Promise<T | null> {
+  try {
+    return await read;
+  } catch (error) {
+    if (isHttpError(error) && error.status === 404) return null;
+
+    throw error;
+  }
 }

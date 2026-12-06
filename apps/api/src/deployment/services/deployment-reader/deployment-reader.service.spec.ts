@@ -6,6 +6,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { PersonalWallet } from "@src/billing/repositories";
+import type { UserWalletSeedMoveRepository } from "@src/billing/repositories/user-wallet-seed-move/user-wallet-seed-move.repository";
 import type { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
@@ -33,6 +34,8 @@ import { createDeploymentListResponseSeed } from "@test/seeders/deployment-list-
 import { createLeaseApiResponse } from "@test/seeders/lease-api-response.seeder";
 import { createInitializedUserWallet } from "@test/seeders/user-wallet.seeder";
 
+const NOT_FOUND_ON_CHAIN = { code: 5, message: "deployment not found", details: [] };
+
 describe(DeploymentReaderService.name, () => {
   describe("findByUserIdAndDseq", () => {
     it("answers not found before asking the chain anything when the caller's projects do not reach the deployment", async () => {
@@ -43,6 +46,65 @@ describe(DeploymentReaderService.name, () => {
       expect(signerService.isDeploymentInProjectScope).toHaveBeenCalledWith(wallet, "12345", "read");
       expect(deploymentHttpService.findByOwnerAndDseq).not.toHaveBeenCalled();
       expect(scopedDeploymentSettingRepository.findOneOfWallet).not.toHaveBeenCalled();
+    });
+
+    it("reads a deployment the wallet made on an address it left, asking no provider for a lease status", async () => {
+      const wallet = createInitializedUserWallet();
+      const addressLeft = createAkashAddress();
+      const deploymentInfo = createDeploymentInfoSeed({ owner: addressLeft, dseq: "12345", state: "closed" });
+      const lease = createLeaseApiResponse({ owner: addressLeft, dseq: "12345", state: "active" });
+      const { service, deploymentHttpService, leaseHttpService, providerService, userWalletSeedMoveRepository } = setup({
+        wallet,
+        addressesLeft: [createAkashAddress(), addressLeft],
+        leases: [lease]
+      });
+      deploymentHttpService.findByOwnerAndDseq.mockImplementation(async owner => (owner === addressLeft ? deploymentInfo : NOT_FOUND_ON_CHAIN));
+
+      const result = await service.findByUserIdAndDseq(wallet.userId, "12345");
+
+      expect(result).toMatchObject({
+        deployment: deploymentInfo.deployment,
+        escrow_account: deploymentInfo.escrow_account,
+        leases: [{ ...lease.lease, status: null }],
+        name: null
+      });
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).toHaveBeenCalledWith(wallet);
+      expect(leaseHttpService.list).toHaveBeenCalledWith({ owner: addressLeft, dseq: "12345" });
+      expect(providerService.getLeaseStatus).not.toHaveBeenCalled();
+    });
+
+    it("answers not found for a deployment on none of the addresses the wallet has had", async () => {
+      const { service, deploymentHttpService, wallet } = setup({ addressesLeft: [createAkashAddress()] });
+      deploymentHttpService.findByOwnerAndDseq.mockResolvedValue(NOT_FOUND_ON_CHAIN);
+
+      await expect(service.findByUserIdAndDseq(wallet.userId, "12345")).rejects.toMatchObject({ status: 404, message: "Deployment not found" });
+      expect(deploymentHttpService.findByOwnerAndDseq).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not look on the addresses the wallet left when the one it has holds the deployment", async () => {
+      const { service, userWalletSeedMoveRepository, wallet } = setup({ addressesLeft: [createAkashAddress()] });
+
+      await service.findByUserIdAndDseq(wallet.userId, "12345");
+
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).not.toHaveBeenCalled();
+    });
+
+    it("fails rather than looking on another address when the chain refuses the read for another reason", async () => {
+      const { service, deploymentHttpService, userWalletSeedMoveRepository, wallet } = setup({ addressesLeft: [createAkashAddress()] });
+      deploymentHttpService.findByOwnerAndDseq.mockResolvedValue({ code: 13, message: "internal", details: [] });
+
+      await expect(service.findByUserIdAndDseq(wallet.userId, "12345")).rejects.toMatchObject({ status: 500 });
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).not.toHaveBeenCalled();
+    });
+
+    it("fails when an address the wallet left cannot be read, rather than answering not found", async () => {
+      const wallet = createInitializedUserWallet();
+      const { service, deploymentHttpService } = setup({ wallet, addressesLeft: [createAkashAddress()] });
+      deploymentHttpService.findByOwnerAndDseq.mockImplementation(async owner =>
+        owner === wallet.address ? NOT_FOUND_ON_CHAIN : { code: 13, message: "internal", details: [] }
+      );
+
+      await expect(service.findByUserIdAndDseq(wallet.userId, "12345")).rejects.toMatchObject({ status: 500 });
     });
 
     it("returns what the console recorded alongside the deployment", async () => {
@@ -313,6 +375,35 @@ describe(DeploymentReaderService.name, () => {
       await expect(service.findInfoByUserIdAndDseq(wallet.userId, "12345")).rejects.toMatchObject({ status: 404, message: "Deployment not found" });
     });
 
+    it("reads a deployment the wallet made on an address it left", async () => {
+      const wallet = createInitializedUserWallet();
+      const addressLeft = createAkashAddress();
+      const deploymentInfo = createDeploymentInfoSeed({ owner: addressLeft, dseq: "12345", state: "closed" });
+      const { service, deploymentHttpService, userWalletSeedMoveRepository } = setup({ wallet, addressesLeft: [addressLeft] });
+      deploymentHttpService.findByOwnerAndDseq.mockImplementation(async owner => (owner === addressLeft ? deploymentInfo : NOT_FOUND_ON_CHAIN));
+
+      const result = await service.findInfoByUserIdAndDseq(wallet.userId, "12345");
+
+      expect(result).toEqual(deploymentInfo);
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).toHaveBeenCalledWith(wallet);
+    });
+
+    it("answers not found for a deployment on none of the addresses the wallet has had", async () => {
+      const { service, deploymentHttpService, wallet } = setup({ addressesLeft: [createAkashAddress()] });
+      deploymentHttpService.findByOwnerAndDseq.mockResolvedValue(NOT_FOUND_ON_CHAIN);
+
+      await expect(service.findInfoByUserIdAndDseq(wallet.userId, "12345")).rejects.toMatchObject({ status: 404, message: "Deployment not found" });
+      expect(deploymentHttpService.findByOwnerAndDseq).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not look on the addresses the wallet left when the one it has holds the deployment", async () => {
+      const { service, userWalletSeedMoveRepository, wallet } = setup({ addressesLeft: [createAkashAddress()] });
+
+      await service.findInfoByUserIdAndDseq(wallet.userId, "12345");
+
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).not.toHaveBeenCalled();
+    });
+
     it("answers from the database when the chain cannot be reached", async () => {
       const wallet = createInitializedUserWallet();
       const fallbackDeploymentInfo = createDeploymentInfoSeed({ owner: wallet.address, dseq: "12345" });
@@ -337,6 +428,31 @@ describe(DeploymentReaderService.name, () => {
 
       expect(result).toEqual([lease.lease]);
       expect(leaseHttpService.list).toHaveBeenCalledWith({ owner: wallet.address, dseq: "12345", provider, state: undefined, pagination: { limit: 10 } });
+    });
+
+    it("also lists the leases on the addresses the wallet left, after the ones on the address it has", async () => {
+      const wallet = createInitializedUserWallet();
+      const addressLeft = createAkashAddress();
+      const current = createLeaseApiResponse({ owner: wallet.address, dseq: "222" });
+      const earlier = createLeaseApiResponse({ owner: addressLeft, dseq: "111", state: "closed" });
+      const { service, leaseHttpService, userWalletSeedMoveRepository } = setup({ wallet, addressesLeft: [addressLeft] });
+      leaseHttpService.list.mockImplementation(async ({ owner }) => ({
+        leases: owner === addressLeft ? [earlier] : [current],
+        pagination: { next_key: null, total: "1" }
+      }));
+
+      const result = await service.listLeasesByUserId(wallet.userId, { limit: 1 });
+
+      expect(result).toEqual([current.lease, earlier.lease]);
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).toHaveBeenCalledWith(wallet);
+      expect(leaseHttpService.list).toHaveBeenCalledTimes(2);
+      expect(leaseHttpService.list).toHaveBeenCalledWith({
+        owner: addressLeft,
+        dseq: undefined,
+        provider: undefined,
+        state: undefined,
+        pagination: { limit: 1 }
+      });
     });
 
     it("reads one page per requested state and joins them", async () => {
@@ -775,7 +891,7 @@ describe(DeploymentReaderService.name, () => {
       await service.list({ query: { userId: wallet.userId }, state: "closed", skip: 25, limit: 10, reverse: true });
 
       expect(deploymentArchiveReaderService.list).toHaveBeenCalledWith({
-        owner: wallet.address,
+        owners: [wallet.address],
         wallet,
         skip: 25,
         limit: 10,
@@ -785,6 +901,28 @@ describe(DeploymentReaderService.name, () => {
       expect(deploymentHttpService.findAll).not.toHaveBeenCalled();
       expect(leaseHttpService.list).not.toHaveBeenCalled();
       expect(deploymentRepository.countByOwnerAndState).not.toHaveBeenCalled();
+    });
+
+    it("also lists the archive of the addresses the wallet left", async () => {
+      const wallet = createInitializedUserWallet();
+      const addressLeft = createAkashAddress();
+      const { service, deploymentArchiveReaderService, userWalletSeedMoveRepository } = setup({ wallet, addressesLeft: [addressLeft] });
+
+      await service.list({ query: { userId: wallet.userId }, state: "closed", skip: 0, limit: 10 });
+
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).toHaveBeenCalledWith(wallet);
+      expect(deploymentArchiveReaderService.list).toHaveBeenCalledWith(expect.objectContaining({ owners: [wallet.address, addressLeft] }));
+    });
+
+    it("lists what is running from the address the wallet has alone", async () => {
+      const wallet = createInitializedUserWallet();
+      const { service, deploymentHttpService, userWalletSeedMoveRepository } = setup({ wallet, listedDseqs: ["100"], addressesLeft: [createAkashAddress()] });
+
+      await service.list({ query: { userId: wallet.userId }, state: "active", skip: 0, limit: 10 });
+
+      expect(userWalletSeedMoveRepository.findAddressesLeftBy).not.toHaveBeenCalled();
+      expect(deploymentHttpService.findAll).toHaveBeenCalledTimes(1);
+      expect(deploymentHttpService.findAll).toHaveBeenCalledWith(expect.objectContaining({ owner: wallet.address }));
     });
 
     it("hands a search of the archive to the console's index rather than sweeping the chain", async () => {
@@ -808,7 +946,7 @@ describe(DeploymentReaderService.name, () => {
       expect(deploymentHttpService.findAll).toHaveBeenCalledWith(expect.objectContaining({ owner: wallet.address, state: "closed" }));
       expect(result.deployments.map(({ deployment }) => deployment.id.dseq)).toEqual(["100"]);
       expect(result.total).toBeNull();
-      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "DEPLOYMENT_ARCHIVE_INDEX_UNREACHABLE", owner: wallet.address }));
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "DEPLOYMENT_ARCHIVE_INDEX_UNREACHABLE", owners: [wallet.address] }));
     });
 
     it("fails the archive on an index error other than it being unreachable", async () => {
@@ -1326,6 +1464,7 @@ describe(DeploymentReaderService.name, () => {
       providers?: ProviderList[];
       archived?: Awaited<ReturnType<DeploymentArchiveReaderService["list"]>>;
       archiveError?: Error;
+      addressesLeft?: string[];
     } = {}
   ) {
     const defaultWallet = createInitializedUserWallet();
@@ -1416,6 +1555,9 @@ describe(DeploymentReaderService.name, () => {
         ? vi.fn().mockRejectedValue(input.archiveError)
         : vi.fn().mockResolvedValue(input.archived ?? { deployments: [], total: 0, hasMore: false })
     });
+    const userWalletSeedMoveRepository = mock<UserWalletSeedMoveRepository>({
+      findAddressesLeftBy: vi.fn().mockResolvedValue(input.addressesLeft ?? [])
+    });
     const createLogger = vi.fn<CreateLogger>(() => mocks.logger);
     const signerService = mock<ManagedSignerService>({
       isDeploymentInProjectScope: vi.fn().mockResolvedValue(input.inProjectScope ?? true),
@@ -1436,6 +1578,7 @@ describe(DeploymentReaderService.name, () => {
       leaseGpuService,
       deploymentArchiveReaderService,
       signerService,
+      userWalletSeedMoveRepository,
       createLogger
     );
 
@@ -1450,7 +1593,8 @@ describe(DeploymentReaderService.name, () => {
       deploymentRepository,
       authService,
       leaseGpuService,
-      deploymentArchiveReaderService
+      deploymentArchiveReaderService,
+      userWalletSeedMoveRepository
     };
   }
 });

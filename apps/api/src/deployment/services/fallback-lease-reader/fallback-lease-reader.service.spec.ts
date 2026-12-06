@@ -15,10 +15,10 @@ describe(FallbackLeaseReaderService.name, () => {
       const { service, leaseRepository } = setup();
       const owner = createAkashAddress();
 
-      await service.findByDeployments({ owner, dseqs: ["1", "2"] });
+      await service.findByDeployments({ owners: [owner], dseqs: ["1", "2"] });
 
       expect(leaseRepository.findByDeployments).toHaveBeenCalledTimes(1);
-      expect(leaseRepository.findByDeployments).toHaveBeenCalledWith({ owner, dseqs: ["1", "2"] });
+      expect(leaseRepository.findByDeployments).toHaveBeenCalledWith({ owners: [owner], dseqs: ["1", "2"] });
     });
 
     it("rebuilds each indexed lease in the shape the chain lists it, keeping the bid it was created from", async () => {
@@ -42,7 +42,7 @@ describe(FallbackLeaseReaderService.name, () => {
         ]
       });
 
-      const leases = await service.findByDeployments({ owner, dseqs: ["123"] });
+      const leases = await service.findByDeployments({ owners: [owner], dseqs: ["123"] });
 
       expect(leases).toEqual([
         {
@@ -72,7 +72,7 @@ describe(FallbackLeaseReaderService.name, () => {
     it("reports a lease the index has not seen close as active", async () => {
       const { service } = setup({ leases: [indexedLease({ closedHeight: undefined })] });
 
-      const [{ lease, escrow_payment }] = await service.findByDeployments({ owner: createAkashAddress(), dseqs: ["1"] });
+      const [{ lease, escrow_payment }] = await service.findByDeployments({ owners: [createAkashAddress()], dseqs: ["1"] });
 
       expect(lease.state).toBe("active");
       expect(lease.closed_on).toBe("0");

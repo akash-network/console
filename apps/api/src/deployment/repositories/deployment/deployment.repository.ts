@@ -91,7 +91,7 @@ export interface ClosedDeploymentSearch {
 }
 
 export interface ClosedDeploymentPageQuery {
-  owner: string;
+  owners: string[];
   skip: number;
   limit: number;
   reverse: boolean;
@@ -99,9 +99,9 @@ export interface ClosedDeploymentPageQuery {
 }
 
 /** The search is optional, so a null pattern turns its whole condition off rather than the query being assembled from pieces. */
-const CLOSED_DEPLOYMENTS_OF_OWNER = `
+const CLOSED_DEPLOYMENTS_OF_OWNERS = `
   FROM deployment d
-  WHERE d."owner" = $1
+  WHERE d."owner" = ANY($1::text[])
     AND d."closedHeight" IS NOT NULL
     AND ($2::text IS NULL OR d."dseq" LIKE $2 OR d."dseq" = ANY($3::text[]))`;
 
@@ -388,12 +388,12 @@ export class DeploymentRepository {
   }
 
   /** The page and its count come from one statement, so they always agree; only a page past the end needs a second read to be counted. */
-  async findClosedPage({ owner, skip, limit, reverse, search }: ClosedDeploymentPageQuery): Promise<{ deployments: Deployment[]; total: number }> {
-    const filter = [owner, search ? containsPattern(search.dseqContaining) : null, search?.dseqs ?? []];
+  async findClosedPage({ owners, skip, limit, reverse, search }: ClosedDeploymentPageQuery): Promise<{ deployments: Deployment[]; total: number }> {
+    const filter = [owners, search ? containsPattern(search.dseqContaining) : null, search?.dseqs ?? []];
     const page = await this.#chainDb.query<{ id: string; total: number }>(
       `/* deployment:closedPageByOwner */
       SELECT d."id", (COUNT(*) OVER ())::int AS "total"
-      ${CLOSED_DEPLOYMENTS_OF_OWNER}
+      ${CLOSED_DEPLOYMENTS_OF_OWNERS}
       ORDER BY d."dseq"::numeric ${reverse ? "DESC" : "ASC"}
       LIMIT $4 OFFSET $5`,
       { bind: [...filter, limit, skip], type: QueryTypes.SELECT }
@@ -410,7 +410,7 @@ export class DeploymentRepository {
     const [{ total }] = await this.#chainDb.query<{ total: number }>(
       `/* deployment:closedCountByOwner */
       SELECT COUNT(*)::int AS "total"
-      ${CLOSED_DEPLOYMENTS_OF_OWNER}`,
+      ${CLOSED_DEPLOYMENTS_OF_OWNERS}`,
       { bind: filter, type: QueryTypes.SELECT }
     );
 
