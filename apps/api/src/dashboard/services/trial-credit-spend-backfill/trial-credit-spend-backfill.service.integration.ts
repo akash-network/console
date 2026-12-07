@@ -1,3 +1,4 @@
+import { DepositAuthorization } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { MsgGrant } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { Day } from "@akashnetwork/database/dbSchemas/base";
 import { faker } from "@faker-js/faker";
@@ -24,6 +25,7 @@ import { createAddressReferenceInDatabase } from "@test/seeders/address-referenc
 
 const BLOCKS_IN_SEEDED_DAY = 101;
 const BLOCKS_BEFORE_PAID_GRANT = 40;
+const BLOCKS_BEFORE_TOP_UP = 25;
 const TRIAL_GRANT_DAYS = 30;
 const PAID_GRANT_DAYS = 3650;
 
@@ -32,12 +34,31 @@ describe(TrialCreditSpendBackfillService.name, () => {
     await container.resolve(CHAIN_DB).authenticate();
   });
 
-  it("stores what the wallets the granter put on a trial paid on a past day while on it and leaves out everything else", async () => {
+  it("stores what the wallets the granters put on a trial paid on a past day while on it and leaves out everything else", async () => {
     const { service, repository, network } = setup();
     const day = await seedCompletedDay("2091-01-02");
-    const granter = createAkashAddress();
+    const [granter, laterGranter] = [createAkashAddress(), createAkashAddress()];
     const [trialing, convertedThatDay, convertedBefore, grantedByAnother, selfCustody] = Array.from({ length: 5 }, () => createAkashAddress());
+    const [trialingOnLaterGranter, reissuedThatDay, toppedUpThatDay] = Array.from({ length: 3 }, () => createAkashAddress());
     await seedGrant({ granter, grantee: trialing, height: day.firstBlockHeight - 900, expiresInDays: TRIAL_GRANT_DAYS, isFirstOfGranter: true });
+    await seedGrant({
+      granter: laterGranter,
+      grantee: trialingOnLaterGranter,
+      height: day.firstBlockHeight - 500,
+      expiresInDays: TRIAL_GRANT_DAYS,
+      isFirstOfGranter: true
+    });
+    await seedGrant({ granter, grantee: reissuedThatDay, height: day.firstBlockHeight - 400, expiresInDays: TRIAL_GRANT_DAYS, limit: "10000000" });
+    await seedGrant({ granter, grantee: reissuedThatDay, height: day.firstBlockHeight + 10, expiresInDays: PAID_GRANT_DAYS, limit: "10000000" });
+    await seedGrant({ granter, grantee: toppedUpThatDay, height: day.firstBlockHeight - 300, expiresInDays: TRIAL_GRANT_DAYS, limit: "100000000" });
+    await createDeployment({ owner: toppedUpThatDay, dseq: faker.string.numeric(10), createdHeight: day.firstBlockHeight - 200 });
+    await seedGrant({
+      granter,
+      grantee: toppedUpThatDay,
+      height: day.firstBlockHeight + BLOCKS_BEFORE_TOP_UP,
+      expiresInDays: PAID_GRANT_DAYS,
+      limit: "100000000"
+    });
     await seedGrant({ granter, grantee: convertedThatDay, height: day.firstBlockHeight - 850, expiresInDays: TRIAL_GRANT_DAYS });
     await seedGrant({ granter, grantee: convertedThatDay, height: day.firstBlockHeight + BLOCKS_BEFORE_PAID_GRANT, expiresInDays: PAID_GRANT_DAYS });
     await seedGrant({ granter, grantee: convertedBefore, height: day.firstBlockHeight - 800, expiresInDays: TRIAL_GRANT_DAYS });
@@ -48,12 +69,18 @@ describe(TrialCreditSpendBackfillService.name, () => {
     await seedLeaseOpenThrough(day, { owner: convertedBefore, price: 700 });
     await seedLeaseOpenThrough(day, { owner: grantedByAnother, price: 900 });
     await seedLeaseOpenThrough(day, { owner: selfCustody, price: 1100 });
+    await seedLeaseOpenThrough(day, { owner: trialingOnLaterGranter, price: 13 });
+    await seedLeaseOpenThrough(day, { owner: reissuedThatDay, price: 17 });
+    await seedLeaseOpenThrough(day, { owner: toppedUpThatDay, price: 19 });
     const date = new Date("2091-01-02T00:00:00.000Z");
 
-    const result = await service.backfill({ granter, from: date, to: date });
+    const result = await service.backfill({ granters: [granter, laterGranter], from: date, to: date });
 
     expect(result).toEqual({ dayCount: 1 });
-    expect(await repository.findAllOf(network)).toContainEqual({ date: "2091-01-02", uusdSpent: BLOCKS_IN_SEEDED_DAY * 3 + BLOCKS_BEFORE_PAID_GRANT * 5 });
+    expect(await repository.findAllOf(network)).toContainEqual({
+      date: "2091-01-02",
+      uusdSpent: BLOCKS_IN_SEEDED_DAY * (3 + 13 + 17) + BLOCKS_BEFORE_PAID_GRANT * 5 + BLOCKS_BEFORE_TOP_UP * 19
+    });
   });
 
   function setup() {
@@ -84,12 +111,18 @@ async function seedCompletedDay(date: string) {
   return { firstBlockHeight, lastBlockHeight };
 }
 
-async function seedGrant(input: { granter: string; grantee: string; height: number; expiresInDays: number; isFirstOfGranter?: boolean }) {
+async function seedGrant(input: { granter: string; grantee: string; height: number; expiresInDays: number; limit?: string; isFirstOfGranter?: boolean }) {
   const grantedAt = new Date("2090-12-20T12:00:00.000Z");
+  const authorization = input.limit
+    ? {
+        typeUrl: `/${DepositAuthorization.$type}`,
+        value: DepositAuthorization.encode(DepositAuthorization.fromPartial({ spendLimits: [{ denom: "uact", amount: input.limit }] })).finish()
+      }
+    : undefined;
   const data = MsgGrant.encode({
     granter: input.granter,
     grantee: input.grantee,
-    grant: { authorization: undefined, expiration: addDays(grantedAt, input.expiresInDays) }
+    grant: { authorization, expiration: addDays(grantedAt, input.expiresInDays) }
   }).finish();
 
   await createAkashBlock({ height: input.height, datetime: grantedAt });

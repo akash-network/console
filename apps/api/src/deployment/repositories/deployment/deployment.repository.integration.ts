@@ -181,6 +181,74 @@ describe(DeploymentRepository.name, () => {
     });
   });
 
+  describe("findSpansWithDeployment", () => {
+    it("keeps a span its owner created a deployment in, as the object it was given", async () => {
+      const { repository, base, owner } = setup();
+      await createDeployment({ owner, createdHeight: base + 5 });
+      const span = { owner, firstHeight: base, lastHeight: base + 10, label: "kept" };
+
+      const spans = await repository.findSpansWithDeployment([span]);
+
+      expect(spans).toEqual([span]);
+      expect(spans[0]).toBe(span);
+    });
+
+    it.each([
+      { case: "one block before the span", offset: -1, isKept: false },
+      { case: "at the first height of the span", offset: 0, isKept: true },
+      { case: "at the last height of the span", offset: 10, isKept: true },
+      { case: "one block after the span", offset: 11, isKept: false }
+    ])("counts a deployment created $case: $isKept", async ({ offset, isKept }) => {
+      const { repository, base, owner } = setup();
+      await createDeployment({ owner, createdHeight: base + offset });
+
+      const spans = await repository.findSpansWithDeployment([{ owner, firstHeight: base, lastHeight: base + 10 }]);
+
+      expect(spans).toHaveLength(isKept ? 1 : 0);
+    });
+
+    it("leaves out a span in which only another owner deployed", async () => {
+      const { repository, base, owner } = setup();
+      await createDeployment({ owner: createAkashAddress(), createdHeight: base + 5 });
+
+      const spans = await repository.findSpansWithDeployment([{ owner, firstHeight: base, lastHeight: base + 10 }]);
+
+      expect(spans).toEqual([]);
+    });
+
+    it("answers each span of a batch by its own owner and heights, in the order given", async () => {
+      const { repository, base, owner } = setup();
+      const otherOwner = createAkashAddress();
+      await Promise.all([
+        createDeployment({ owner, createdHeight: base + 5 }),
+        createDeployment({ owner, createdHeight: base + 6 }),
+        createDeployment({ owner: otherOwner, createdHeight: base + 25 })
+      ]);
+      const batch = [
+        { owner: otherOwner, firstHeight: base + 20, lastHeight: base + 30 },
+        { owner, firstHeight: base + 20, lastHeight: base + 30 },
+        { owner: otherOwner, firstHeight: base, lastHeight: base + 10 },
+        { owner, firstHeight: base, lastHeight: base + 10 }
+      ];
+
+      const spans = await repository.findSpansWithDeployment(batch);
+
+      expect(spans).toEqual([batch[0], batch[3]]);
+    });
+
+    it("returns nothing for an empty batch", async () => {
+      const { repository } = setup();
+
+      await expect(repository.findSpansWithDeployment([])).resolves.toEqual([]);
+    });
+
+    it("refuses a height that is not a whole number", async () => {
+      const { repository, base, owner } = setup();
+
+      await expect(repository.findSpansWithDeployment([{ owner, firstHeight: base, lastHeight: Number.NaN }])).rejects.toThrow("Expected a block height");
+    });
+  });
+
   describe("findLeaseStates", () => {
     it("tells a deployment with an open lease, one whose leases all closed and one never leased apart", async () => {
       const { repository, owner, base } = setup();
