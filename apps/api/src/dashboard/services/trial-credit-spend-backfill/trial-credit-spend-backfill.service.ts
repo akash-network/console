@@ -1,3 +1,4 @@
+import { DepositAuthorization } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { MsgGrant } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { inject, singleton } from "tsyringe";
 
@@ -11,6 +12,9 @@ import { type CompletedDay, DayRepository } from "@src/gpu/repositories/day.repo
 
 /** Keeps each read of the grant messages to a span of the chain the index returns in a few seconds. */
 const MAX_GRANT_SCAN_HEIGHT_SPAN = 400_000;
+
+/** Grants made before November 2025 carry the older type, which keeps its limit in the same field. */
+const DEPOSIT_AUTHORIZATION_TYPE_URLS = new Set([`/${DepositAuthorization.$type}`, "/akash.deployment.v1beta3.DepositDeploymentAuthorization"]);
 
 @singleton()
 export class TrialCreditSpendBackfillService {
@@ -27,13 +31,13 @@ export class TrialCreditSpendBackfillService {
     this.#logger = createLogger({ context: TrialCreditSpendBackfillService.name });
   }
 
-  /** Console records when a trial ended only from the day that column shipped, so earlier days are told apart by the deposit grants the funding wallet made on chain. */
-  async backfill({ granter, from, to, dryRun = false }: { granter: string; from: Date; to?: Date; dryRun?: boolean }): Promise<{ dayCount: number }> {
+  /** Console records when a trial ended only from the day that column shipped, so earlier days are told apart by the deposit grants the funding wallets made on chain. */
+  async backfill({ granters, from, to, dryRun = false }: { granters: string[]; from: Date; to?: Date; dryRun?: boolean }): Promise<{ dayCount: number }> {
     const network = this.coreConfig.get("NETWORK");
     const days = await this.dayRepository.findCompletedDaysBetween(from, to);
     if (!days.length) return { dayCount: 0 };
 
-    const trialPeriods = await this.#findTrialPeriods(granter, days[days.length - 1].lastBlockHeight);
+    const trialPeriods = await this.#findTrialPeriods(granters, days[days.length - 1].lastBlockHeight);
 
     for (const day of days) {
       const date = day.date.toISOString().slice(0, 10);
@@ -46,23 +50,28 @@ export class TrialCreditSpendBackfillService {
     return { dayCount: days.length };
   }
 
-  async #findTrialPeriods(granter: string, lastHeight: number): Promise<Map<string, TrialPeriod>> {
-    const firstHeight = await this.grantMessageRepository.findFirstHeightOf(granter);
-    const grants = firstHeight === undefined ? [] : await this.#findGrantsOf(granter, { firstHeight, lastHeight });
+  async #findTrialPeriods(granters: string[], lastHeight: number): Promise<Map<string, TrialPeriod>> {
+    const firstHeights = await Promise.all(granters.map(granter => this.grantMessageRepository.findFirstHeightOf(granter)));
+    const knownFirstHeights = firstHeights.filter(height => height !== undefined);
+    const grants = knownFirstHeights.length ? await this.#findGrantsOf(new Set(granters), { firstHeight: Math.min(...knownFirstHeights), lastHeight }) : [];
 
-    if (!grants.length) throw new Error(`${granter} made no grant up to height ${lastHeight}, so no wallet can be told apart as on its trial`);
+    if (!grants.length) throw new Error(`${granters.join(", ")} made no grant up to height ${lastHeight}, so no wallet can be told apart as on its trial`);
 
     return findTrialPeriods(grants);
   }
 
-  async #findGrantsOf(granter: string, heights: { firstHeight: number; lastHeight: number }): Promise<DepositGrant[]> {
+  async #findGrantsOf(granters: Set<string>, heights: { firstHeight: number; lastHeight: number }): Promise<DepositGrant[]> {
     const grants: DepositGrant[] = [];
 
     for (let firstHeight = heights.firstHeight; firstHeight <= heights.lastHeight; firstHeight += MAX_GRANT_SCAN_HEIGHT_SPAN) {
       const lastHeight = Math.min(firstHeight + MAX_GRANT_SCAN_HEIGHT_SPAN - 1, heights.lastHeight);
       const messages = await this.grantMessageRepository.findBetweenHeights({ firstHeight, lastHeight });
 
-      grants.push(...messages.flatMap(message => toGrantsOf(granter, message)));
+      for (const message of messages) {
+        const grant = toGrantOf(granters, message);
+
+        if (grant) grants.push(grant);
+      }
     }
 
     return grants;
@@ -82,10 +91,17 @@ function findLastTrialHeights(owners: string[], trialPeriods: Map<string, TrialP
   return lastTrialHeights;
 }
 
-function toGrantsOf(granter: string, message: GrantMessage): DepositGrant[] {
-  const grant = MsgGrant.decode(message.data);
+function toGrantOf(granters: Set<string>, message: GrantMessage): DepositGrant | undefined {
+  const { granter, grantee, grant } = MsgGrant.decode(message.data);
+  if (!granters.has(granter)) return undefined;
 
-  return grant.granter === granter
-    ? [{ grantee: grant.grantee, height: message.height, grantedAt: message.grantedAt, expiresAt: grant.grant?.expiration }]
-    : [];
+  return { grantee, height: message.height, grantedAt: message.grantedAt, expiresAt: grant?.expiration, limit: findDepositLimit(grant?.authorization) };
+}
+
+function findDepositLimit(authorization: NonNullable<MsgGrant["grant"]>["authorization"]): string | undefined {
+  if (!authorization || !DEPOSIT_AUTHORIZATION_TYPE_URLS.has(authorization.typeUrl)) return undefined;
+
+  const { spendLimit, spendLimits } = DepositAuthorization.decode(authorization.value);
+
+  return spendLimits[0]?.amount ?? spendLimit?.amount;
 }

@@ -50,6 +50,69 @@ describe("trial periods", () => {
       expect(periods.get(grantee)).toEqual({ firstHeight: 100, endHeight: 250 });
     });
 
+    it("keeps the trial running through a paid grant that repeats the limit of the grant before it", () => {
+      const grantee = createAkashAddress();
+
+      const periods = findTrialPeriods([trialGrant(grantee, 100, "10000000"), paidGrant(grantee, 105, "10000000")]);
+
+      expect(periods.get(grantee)).toEqual({ firstHeight: 100 });
+    });
+
+    it("keeps the trial running through a grant that never expires and repeats the limit of the grant before it", () => {
+      const grantee = createAkashAddress();
+
+      const periods = findTrialPeriods([trialGrant(grantee, 100, "10000000"), { grantee, height: 250, grantedAt: GRANTED_AT, limit: "10000000" }]);
+
+      expect(periods.get(grantee)).toEqual({ firstHeight: 100 });
+    });
+
+    it("ends the trial at the first paid grant that changes the limit, after one that repeated it", () => {
+      const grantee = createAkashAddress();
+
+      const periods = findTrialPeriods([
+        trialGrant(grantee, 100, "10000000"),
+        paidGrant(grantee, 105, "10000000"),
+        paidGrant(grantee, 300, "4000000"),
+        paidGrant(grantee, 400, "4000000")
+      ]);
+
+      expect(periods.get(grantee)).toEqual({ firstHeight: 100, endHeight: 300 });
+    });
+
+    it("compares a paid grant with the limit of the trial grant right before it, not the first one", () => {
+      const grantee = createAkashAddress();
+
+      const periods = findTrialPeriods([trialGrant(grantee, 100, "10000000"), trialGrant(grantee, 180, "7000000"), paidGrant(grantee, 250, "10000000")]);
+
+      expect(periods.get(grantee)).toEqual({ firstHeight: 100, endHeight: 250 });
+    });
+
+    it("ends the trial at a paid grant when neither it nor the grant before it carries a limit", () => {
+      const grantee = createAkashAddress();
+
+      const periods = findTrialPeriods([trialGrant(grantee, 100), paidGrant(grantee, 250)]);
+
+      expect(periods.get(grantee)).toEqual({ firstHeight: 100, endHeight: 250 });
+    });
+
+    it("keeps each wallet's own limit when telling a repeated limit apart", () => {
+      const [reissued, converted] = [createAkashAddress(), createAkashAddress()];
+
+      const periods = findTrialPeriods([
+        trialGrant(reissued, 100, "10000000"),
+        trialGrant(converted, 110, "5000000"),
+        paidGrant(converted, 200, "10000000"),
+        paidGrant(reissued, 210, "10000000")
+      ]);
+
+      expect(periods).toEqual(
+        new Map([
+          [reissued, { firstHeight: 100 }],
+          [converted, { firstHeight: 110, endHeight: 200 }]
+        ])
+      );
+    });
+
     it("never puts on trial a wallet whose first grant is a paid one", () => {
       const grantee = createAkashAddress();
 
@@ -99,10 +162,10 @@ describe("trial periods", () => {
   });
 });
 
-function trialGrant(grantee: string, height: number): DepositGrant {
-  return { grantee, height, grantedAt: GRANTED_AT, expiresAt: addDays(GRANTED_AT, 30) };
+function trialGrant(grantee: string, height: number, limit?: string): DepositGrant {
+  return { grantee, height, grantedAt: GRANTED_AT, expiresAt: addDays(GRANTED_AT, 30), limit };
 }
 
-function paidGrant(grantee: string, height: number): DepositGrant {
-  return { grantee, height, grantedAt: GRANTED_AT, expiresAt: addDays(GRANTED_AT, 3650) };
+function paidGrant(grantee: string, height: number, limit?: string): DepositGrant {
+  return { grantee, height, grantedAt: GRANTED_AT, expiresAt: addDays(GRANTED_AT, 3650), limit };
 }

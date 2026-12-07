@@ -1,3 +1,4 @@
+import { DepositAuthorization } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { MsgGrant } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { addDays } from "date-fns";
 import { describe, expect, it, vi } from "vitest";
@@ -33,7 +34,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
       });
       const to = new Date("2026-03-03T00:00:00.000Z");
 
-      const result = await service.backfill({ granter: GRANTER, from: FROM, to });
+      const result = await service.backfill({ granters: [GRANTER], from: FROM, to });
 
       expect(dayRepository.findCompletedDaysBetween).toHaveBeenCalledWith(FROM, to);
       expect(trialCreditSpendDayRepository.upsert.mock.calls.map(([day]) => day)).toEqual([
@@ -57,7 +58,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
         }
       });
 
-      await service.backfill({ granter: GRANTER, from: FROM });
+      await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-02", uusdSpent: 42 });
     });
@@ -73,7 +74,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
         spendByDay: { "2026-03-02": [{ owner: grantee, uusdSpent: 900 }] }
       });
 
-      await service.backfill({ granter: GRANTER, from: FROM });
+      await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-02", uusdSpent: 0 });
     });
@@ -90,10 +91,101 @@ describe(TrialCreditSpendBackfillService.name, () => {
         spendsUpTo: [{ owner: converted, lastHeight: 2499, uusdSpent: 12 }]
       });
 
-      await service.backfill({ granter: GRANTER, from: FROM });
+      await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(trialCreditSpendDayRepository.upsert.mock.calls.map(([day]) => day.uusdSpent)).toEqual([12, 0]);
       expect(leaseRepository.sumSpendByOwnerBetweenHeights).toHaveBeenCalledWith({ firstHeight: 2000, lastHeight: 2499, aktPrice: 0.5, owner: converted });
+    });
+
+    it("keeps counting a wallet whose trial limit is granted again for ten years, and stops at the grant that changes the limit", async () => {
+      const reissued = createAkashAddress();
+      const { service, trialCreditSpendDayRepository } = setup({
+        days: [MAR_2, MAR_3],
+        grantMessages: [
+          trialGrantMessage({ grantee: reissued, height: 1500, limit: "10000000" }),
+          paidGrantMessage({ grantee: reissued, height: 1510, limit: "10000000" }),
+          paidGrantMessage({ grantee: reissued, height: 3000, limit: "25000000" })
+        ],
+        spendByDay: {
+          "2026-03-02": [{ owner: reissued, uusdSpent: 30 }],
+          "2026-03-03": [{ owner: reissued, uusdSpent: 800 }]
+        }
+      });
+
+      await service.backfill({ granters: [GRANTER], from: FROM });
+
+      expect(trialCreditSpendDayRepository.upsert.mock.calls.map(([day]) => day.uusdSpent)).toEqual([30, 0]);
+    });
+
+    it.each([
+      { case: "the older authorization type", typeUrl: "/akash.deployment.v1beta3.DepositDeploymentAuthorization", limitField: "spendLimit" as const },
+      { case: "the single limit of the current type", typeUrl: "/akash.escrow.v1.DepositAuthorization", limitField: "spendLimit" as const },
+      { case: "the limit list of the current type", typeUrl: "/akash.escrow.v1.DepositAuthorization", limitField: "spendLimits" as const }
+    ])("reads the limit of a grant from $case", async ({ typeUrl, limitField }) => {
+      const reissued = createAkashAddress();
+      const { service, trialCreditSpendDayRepository } = setup({
+        days: [MAR_2],
+        grantMessages: [
+          trialGrantMessage({ grantee: reissued, height: 1500, limit: "10000000", typeUrl, limitField }),
+          paidGrantMessage({ grantee: reissued, height: 1510, limit: "10000000", typeUrl, limitField })
+        ],
+        spendByDay: { "2026-03-02": [{ owner: reissued, uusdSpent: 30 }] }
+      });
+
+      await service.backfill({ granters: [GRANTER], from: FROM });
+
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-02", uusdSpent: 30 });
+    });
+
+    it("ends the trial at a paid grant whose authorization it cannot read a limit from", async () => {
+      const converted = createAkashAddress();
+      const { service, trialCreditSpendDayRepository } = setup({
+        days: [MAR_2],
+        grantMessages: [
+          trialGrantMessage({ grantee: converted, height: 1500, limit: "10000000", typeUrl: "/cosmos.authz.v1beta1.GenericAuthorization" }),
+          paidGrantMessage({ grantee: converted, height: 1510, limit: "10000000", typeUrl: "/cosmos.authz.v1beta1.GenericAuthorization" })
+        ],
+        spendByDay: { "2026-03-02": [{ owner: converted, uusdSpent: 30 }] }
+      });
+
+      await service.backfill({ granters: [GRANTER], from: FROM });
+
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-02", uusdSpent: 0 });
+    });
+
+    it("counts the wallets every listed granter put on a trial", async () => {
+      const laterGranter = createAkashAddress();
+      const [firstTrialing, secondTrialing] = [createAkashAddress(), createAkashAddress()];
+      const { service, trialCreditSpendDayRepository } = setup({
+        days: [MAR_2],
+        grantMessages: [
+          trialGrantMessage({ grantee: firstTrialing, height: 1500 }),
+          trialGrantMessage({ grantee: secondTrialing, height: 1600, granter: laterGranter })
+        ],
+        spendByDay: {
+          "2026-03-02": [
+            { owner: firstTrialing, uusdSpent: 40 },
+            { owner: secondTrialing, uusdSpent: 2 }
+          ]
+        }
+      });
+
+      await service.backfill({ granters: [GRANTER, laterGranter], from: FROM });
+
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-02", uusdSpent: 42 });
+    });
+
+    it("reads the grant messages from the earliest first block of the listed granters, skipping a granter that never appears on chain", async () => {
+      const [laterGranter, unknownGranter] = [createAkashAddress(), createAkashAddress()];
+      const { service, grantMessageRepository } = setup({
+        days: [MAR_2],
+        firstGranterHeights: { [GRANTER]: 2500, [laterGranter]: 1200, [unknownGranter]: null },
+        grantMessages: [trialGrantMessage({ height: 2600 })]
+      });
+
+      await service.backfill({ granters: [GRANTER, unknownGranter, laterGranter], from: FROM });
+
+      expect(grantMessageRepository.findBetweenHeights.mock.calls.map(([heights]) => heights)).toEqual([{ firstHeight: 1200, lastHeight: 2999 }]);
     });
 
     it("leaves out a wallet on the days before its trial started", async () => {
@@ -107,7 +199,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
         }
       });
 
-      await service.backfill({ granter: GRANTER, from: FROM });
+      await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(trialCreditSpendDayRepository.upsert.mock.calls.map(([day]) => day.uusdSpent)).toEqual([0, 9]);
     });
@@ -115,7 +207,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     it("prices each day's leases over that day's blocks at that day's AKT price", async () => {
       const { service, leaseRepository } = setup({ days: [MAR_2, MAR_3], grantMessages: [trialGrantMessage({ height: 1500 })] });
 
-      await service.backfill({ granter: GRANTER, from: FROM });
+      await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(leaseRepository.sumSpendByOwnerBetweenHeights.mock.calls.map(([range]) => range)).toEqual([
         { firstHeight: 2000, lastHeight: 2999, aktPrice: 0.5 },
@@ -126,7 +218,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     it("prices AKT leases at zero on a day that has no AKT price", async () => {
       const { service, leaseRepository } = setup({ days: [{ ...MAR_2, aktPrice: null }], grantMessages: [trialGrantMessage({ height: 1500 })] });
 
-      await service.backfill({ granter: GRANTER, from: FROM });
+      await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(leaseRepository.sumSpendByOwnerBetweenHeights).toHaveBeenCalledWith({ firstHeight: 2000, lastHeight: 2999, aktPrice: 0 });
     });
@@ -135,7 +227,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
       const lastDay = aDay("2026-03-02", { firstBlockHeight: 900_000, lastBlockHeight: 900_500, aktPrice: 1 });
       const { service, grantMessageRepository } = setup({ days: [lastDay], firstGranterHeight: 100, grantMessages: [trialGrantMessage({ height: 150 })] });
 
-      await service.backfill({ granter: GRANTER, from: FROM });
+      await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(grantMessageRepository.findFirstHeightOf).toHaveBeenCalledWith(GRANTER);
       expect(grantMessageRepository.findBetweenHeights.mock.calls.map(([heights]) => heights)).toEqual([
@@ -148,7 +240,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     it("reads a single block when the granter's first block is the last block of the range", async () => {
       const { service, grantMessageRepository } = setup({ days: [MAR_2], firstGranterHeight: 2999, grantMessages: [trialGrantMessage({ height: 2999 })] });
 
-      await service.backfill({ granter: GRANTER, from: FROM });
+      await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(grantMessageRepository.findBetweenHeights.mock.calls.map(([heights]) => heights)).toEqual([{ firstHeight: 2999, lastHeight: 2999 }]);
     });
@@ -156,7 +248,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     it("refuses to store anything when the granter never appears on chain", async () => {
       const { service, trialCreditSpendDayRepository, grantMessageRepository } = setup({ days: [MAR_2], firstGranterHeight: null });
 
-      await expect(service.backfill({ granter: GRANTER, from: FROM })).rejects.toThrow(`${GRANTER} made no grant up to height 2999`);
+      await expect(service.backfill({ granters: [GRANTER], from: FROM })).rejects.toThrow(`${GRANTER} made no grant up to height 2999`);
 
       expect(grantMessageRepository.findBetweenHeights).not.toHaveBeenCalled();
       expect(trialCreditSpendDayRepository.upsert).not.toHaveBeenCalled();
@@ -168,15 +260,24 @@ describe(TrialCreditSpendBackfillService.name, () => {
         grantMessages: [trialGrantMessage({ height: 1500, granter: createAkashAddress() })]
       });
 
-      await expect(service.backfill({ granter: GRANTER, from: FROM })).rejects.toThrow("so no wallet can be told apart as on its trial");
+      await expect(service.backfill({ granters: [GRANTER], from: FROM })).rejects.toThrow("so no wallet can be told apart as on its trial");
 
       expect(trialCreditSpendDayRepository.upsert).not.toHaveBeenCalled();
+    });
+
+    it("names every listed granter when none of them made a grant", async () => {
+      const laterGranter = createAkashAddress();
+      const { service } = setup({ days: [MAR_2] });
+
+      await expect(service.backfill({ granters: [GRANTER, laterGranter], from: FROM })).rejects.toThrow(
+        `${GRANTER}, ${laterGranter} made no grant up to height 2999`
+      );
     });
 
     it("stores nothing and reads no grants when the range has no completed day", async () => {
       const { service, trialCreditSpendDayRepository, grantMessageRepository, dayRepository } = setup({ days: [] });
 
-      const result = await service.backfill({ granter: GRANTER, from: FROM });
+      const result = await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(dayRepository.findCompletedDaysBetween).toHaveBeenCalledWith(FROM, undefined);
       expect(grantMessageRepository.findFirstHeightOf).not.toHaveBeenCalled();
@@ -187,7 +288,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     it("files the days under the network it runs on", async () => {
       const { service, trialCreditSpendDayRepository } = setup({ network: "sandbox", days: [MAR_2], grantMessages: [trialGrantMessage({ height: 1500 })] });
 
-      await service.backfill({ granter: GRANTER, from: FROM });
+      await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "sandbox", date: "2026-03-02", uusdSpent: 0 });
     });
@@ -200,7 +301,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
         spendByDay: { "2026-03-02": [{ owner: trialing, uusdSpent: 40 }] }
       });
 
-      await service.backfill({ granter: GRANTER, from: FROM, dryRun: true });
+      await service.backfill({ granters: [GRANTER], from: FROM, dryRun: true });
 
       expect(trialCreditSpendDayRepository.upsert).not.toHaveBeenCalled();
       expect(logger.info).toHaveBeenCalledWith({ event: "TRIAL_CREDIT_SPEND_BACKFILLED", network: "mainnet", date: "2026-03-02", uusdSpent: 40, dryRun: true });
@@ -209,7 +310,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     it("logs each stored day", async () => {
       const { service, logger } = setup({ days: [MAR_2], grantMessages: [trialGrantMessage({ height: 1500 })] });
 
-      await service.backfill({ granter: GRANTER, from: FROM });
+      await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(logger.info).toHaveBeenCalledWith({ event: "TRIAL_CREDIT_SPEND_BACKFILLED", network: "mainnet", date: "2026-03-02", uusdSpent: 0, dryRun: false });
     });
@@ -219,6 +320,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     network?: "mainnet" | "sandbox" | "testnet";
     days: CompletedDay[];
     firstGranterHeight?: number | null;
+    firstGranterHeights?: Record<string, number | null>;
     grantMessages?: GrantMessage[];
     spendByDay?: Record<string, OwnerSpend[]>;
     spendsUpTo?: (OwnerSpend & { lastHeight: number })[];
@@ -233,7 +335,11 @@ describe(TrialCreditSpendBackfillService.name, () => {
 
     coreConfig.get.mockReturnValue(input.network ?? "mainnet");
     dayRepository.findCompletedDaysBetween.mockResolvedValue(input.days);
-    grantMessageRepository.findFirstHeightOf.mockResolvedValue(input.firstGranterHeight === null ? undefined : input.firstGranterHeight ?? 1000);
+    grantMessageRepository.findFirstHeightOf.mockImplementation(async granter => {
+      const firstHeight = input.firstGranterHeights ? input.firstGranterHeights[granter] : input.firstGranterHeight;
+
+      return firstHeight === null ? undefined : firstHeight ?? 1000;
+    });
     grantMessageRepository.findBetweenHeights.mockImplementation(async ({ firstHeight, lastHeight }) =>
       (input.grantMessages ?? []).filter(message => message.height >= firstHeight && message.height <= lastHeight)
     );
@@ -264,21 +370,40 @@ function aDay(date: string, heights: Pick<CompletedDay, "firstBlockHeight" | "la
   return { date: new Date(`${date}T00:00:00.000Z`), ...heights };
 }
 
-function trialGrantMessage(input: { grantee?: string; height: number; granter?: string }): GrantMessage {
+interface GrantMessageInput {
+  grantee?: string;
+  height: number;
+  granter?: string;
+  limit?: string;
+  typeUrl?: string;
+  limitField?: "spendLimit" | "spendLimits";
+}
+
+function trialGrantMessage(input: GrantMessageInput): GrantMessage {
   return grantMessage({ ...input, daysUntilExpiry: 30 });
 }
 
-function paidGrantMessage(input: { grantee?: string; height: number; granter?: string }): GrantMessage {
+function paidGrantMessage(input: GrantMessageInput): GrantMessage {
   return grantMessage({ ...input, daysUntilExpiry: 3650 });
 }
 
-function grantMessage(input: { grantee?: string; height: number; granter?: string; daysUntilExpiry: number }): GrantMessage {
+function grantMessage(input: GrantMessageInput & { daysUntilExpiry: number }): GrantMessage {
   const grantedAt = new Date("2026-03-01T12:00:00.000Z");
   const data = MsgGrant.encode({
     granter: input.granter ?? GRANTER,
     grantee: input.grantee ?? createAkashAddress(),
-    grant: { authorization: undefined, expiration: addDays(grantedAt, input.daysUntilExpiry) }
+    grant: { authorization: input.limit ? depositAuthorization(input.limit, input) : undefined, expiration: addDays(grantedAt, input.daysUntilExpiry) }
   }).finish();
 
   return { height: input.height, grantedAt, data };
+}
+
+function depositAuthorization(limit: string, input: Pick<GrantMessageInput, "typeUrl" | "limitField">) {
+  const coin = { denom: "uact", amount: limit };
+  const limits = input.limitField === "spendLimit" ? { spendLimit: coin } : { spendLimit: { denom: "uact", amount: "0" }, spendLimits: [coin] };
+
+  return {
+    typeUrl: input.typeUrl ?? `/${DepositAuthorization.$type}`,
+    value: DepositAuthorization.encode(DepositAuthorization.fromPartial(limits)).finish()
+  };
 }

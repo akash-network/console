@@ -143,10 +143,8 @@ program
 
 program
   .command("backfill-trial-credit-spend")
-  .description("Store what wallets on a free trial paid to providers on past days, told apart by the deposit grants the funding wallet made on chain")
-  .requiredOption("-g, --granter <address>", "Address of the funding wallet whose deposit grants put a wallet on its trial", value =>
-    z.string().min(1).parse(value)
-  )
+  .description("Store what wallets on a free trial paid to providers on past days, told apart by the deposit grants the funding wallets made on chain")
+  .requiredOption("-g, --granter <address...>", "Address of each funding wallet whose deposit grants put a wallet on its trial")
   .requiredOption("-f, --from <date>", "First day to store, as YYYY-MM-DD", value => z.coerce.date().parse(value))
   .option("-t, --to <date>", "Last day to store, as YYYY-MM-DD; defaults to the latest completed day", value => z.coerce.date().parse(value))
   .option("-d, --dry-run", "Compute and log the figures without storing them", false)
@@ -154,7 +152,7 @@ program
     await executeCliHandler(command.name(), async () => {
       return container
         .resolve(TrialCreditSpendBackfillService)
-        .backfill({ granter: options.granter, from: options.from, to: options.to, dryRun: options.dryRun });
+        .backfill({ granters: options.granter, from: options.from, to: options.to, dryRun: options.dryRun });
     });
   });
 
