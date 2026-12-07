@@ -39,6 +39,10 @@ type Leases = CreateLeaseRequest["leases"];
 
 export const LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE = "lease_closed_before_manifest";
 
+export function isLeaseClosedBeforeManifest(error: unknown): boolean {
+  return isHttpError(error) && error.errorCode === LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE;
+}
+
 /** The wallet a lease is signed with and the member acting through it, who is not the wallet's user on a team wallet. */
 export type LeaseSigner = { wallet: WalletInitialized; userId: string };
 

@@ -6,7 +6,7 @@ import { ActivityService } from "@src/activity/services/activity/activity.servic
 import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import { type CreateLogger, type JobHandler, type JobMeta, type JobPayload, type JobPermissions, LOGGER_FACTORY } from "@src/core";
 import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
-import { LeaseService, type QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
+import { isLeaseClosedBeforeManifest, LeaseService, type QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
 import { isAccessRevoked, MemberDeploymentAccessService } from "@src/deployment/services/member-deployment-access/member-deployment-access.service";
 import { createdLeaseActivityOf, failedLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
 import { isManifestInvalid } from "@src/provider/services/provider/provider.service";
@@ -85,9 +85,9 @@ function isLastAttempt(job?: JobMeta): boolean {
   return !job || job.retryCount >= job.retryLimit;
 }
 
-/** Access the member lost and a manifest the provider found invalid are final on any attempt, since no retry changes either; any other refusal is final only on the first attempt, since a later one may be refused over a lease an earlier attempt landed out of sight, and a manifest the provider did not receive is retried because its lease already exists. */
+/** Access the member lost, a manifest the provider found invalid and a lease that closed before its manifest arrived are final on any attempt, since no retry changes any of them; any other refusal is final only on the first attempt, since a later one may be refused over a lease an earlier attempt landed out of sight, and a manifest the provider did not receive is retried because its lease already exists. */
 function isFinal(error: unknown, job?: JobMeta): boolean {
-  if (isAccessRevoked(error) || isManifestInvalid(error)) return true;
+  if (isAccessRevoked(error) || isManifestInvalid(error) || isLeaseClosedBeforeManifest(error)) return true;
   if (!isHttpError(error) || error.status >= 500 || job?.retryCount) return false;
 
   return (error as { errorCode?: string }).errorCode !== "manifest_not_delivered";
