@@ -63,8 +63,12 @@ export class TrialCreditSpendBackfillService {
 
   async #findTrialPeriods(granters: string[], lastHeight: number): Promise<Map<string, TrialPeriod>> {
     const firstHeights = await Promise.all(granters.map(granter => this.grantMessageRepository.findFirstHeightOf(granter)));
+    const unknownGranters = granters.filter((_, index) => firstHeights[index] === undefined);
+
+    if (unknownGranters.length) throw new Error(`${unknownGranters.join(", ")} never appears on chain, so the wallets it put on a trial would be left out`);
+
     const knownFirstHeights = firstHeights.filter(height => height !== undefined);
-    const grants = knownFirstHeights.length ? await this.#findGrantsOf(new Set(granters), { firstHeight: Math.min(...knownFirstHeights), lastHeight }) : [];
+    const grants = await this.#findGrantsOf(new Set(granters), { firstHeight: Math.min(...knownFirstHeights), lastHeight });
 
     if (!grants.length) throw new Error(`${granters.join(", ")} made no grant up to height ${lastHeight}, so no wallet can be told apart as on its trial`);
 

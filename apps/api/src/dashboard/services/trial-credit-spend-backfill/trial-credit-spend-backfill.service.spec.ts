@@ -322,17 +322,42 @@ describe(TrialCreditSpendBackfillService.name, () => {
       expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-02", uusdSpent: 42 });
     });
 
-    it("reads the grant messages from the earliest first block of the listed granters, skipping a granter that never appears on chain", async () => {
-      const [laterGranter, unknownGranter] = [createAkashAddress(), createAkashAddress()];
+    it("reads the grant messages from the earliest first block of the listed granters", async () => {
+      const [laterGranter, latestGranter] = [createAkashAddress(), createAkashAddress()];
       const { service, grantMessageRepository } = setup({
+        days: [MAR_2],
+        firstGranterHeights: { [GRANTER]: 2500, [laterGranter]: 1200, [latestGranter]: 2700 },
+        grantMessages: [trialGrantMessage({ height: 2600 })]
+      });
+
+      await service.backfill({ granters: [GRANTER, laterGranter, latestGranter], from: FROM });
+
+      expect(grantMessageRepository.findBetweenHeights.mock.calls.map(([heights]) => heights)).toEqual([{ firstHeight: 1200, lastHeight: 2999 }]);
+    });
+
+    it("refuses to store anything when one of the listed granters never appears on chain, naming only that granter", async () => {
+      const [laterGranter, unknownGranter] = [createAkashAddress(), createAkashAddress()];
+      const { service, grantMessageRepository, trialCreditSpendDayRepository } = setup({
         days: [MAR_2],
         firstGranterHeights: { [GRANTER]: 2500, [laterGranter]: 1200, [unknownGranter]: null },
         grantMessages: [trialGrantMessage({ height: 2600 })]
       });
 
-      await service.backfill({ granters: [GRANTER, unknownGranter, laterGranter], from: FROM });
+      await expect(service.backfill({ granters: [GRANTER, unknownGranter, laterGranter], from: FROM })).rejects.toThrow(
+        new Error(`${unknownGranter} never appears on chain, so the wallets it put on a trial would be left out`)
+      );
 
-      expect(grantMessageRepository.findBetweenHeights.mock.calls.map(([heights]) => heights)).toEqual([{ firstHeight: 1200, lastHeight: 2999 }]);
+      expect(grantMessageRepository.findBetweenHeights).not.toHaveBeenCalled();
+      expect(trialCreditSpendDayRepository.upsert).not.toHaveBeenCalled();
+    });
+
+    it("names every listed granter that never appears on chain", async () => {
+      const [unknownGranter, otherUnknownGranter] = [createAkashAddress(), createAkashAddress()];
+      const { service } = setup({ days: [MAR_2], firstGranterHeights: { [GRANTER]: 2500, [unknownGranter]: null, [otherUnknownGranter]: null } });
+
+      await expect(service.backfill({ granters: [unknownGranter, GRANTER, otherUnknownGranter], from: FROM })).rejects.toThrow(
+        `${unknownGranter}, ${otherUnknownGranter} never appears on chain`
+      );
     });
 
     it("leaves out a wallet on the days before its trial started", async () => {
@@ -395,7 +420,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     it("refuses to store anything when the granter never appears on chain", async () => {
       const { service, trialCreditSpendDayRepository, grantMessageRepository } = setup({ days: [MAR_2], firstGranterHeight: null });
 
-      await expect(service.backfill({ granters: [GRANTER], from: FROM })).rejects.toThrow(`${GRANTER} made no grant up to height 2999`);
+      await expect(service.backfill({ granters: [GRANTER], from: FROM })).rejects.toThrow(`${GRANTER} never appears on chain`);
 
       expect(grantMessageRepository.findBetweenHeights).not.toHaveBeenCalled();
       expect(trialCreditSpendDayRepository.upsert).not.toHaveBeenCalled();
