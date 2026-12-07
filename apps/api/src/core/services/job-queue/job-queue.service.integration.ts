@@ -1,10 +1,10 @@
 import { LoggerService } from "@akashnetwork/logging";
 import { AxiosError, AxiosHeaders } from "axios";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "bun:test";
 import { addMinutes, addSeconds, secondsToMilliseconds } from "date-fns";
 import { sql } from "drizzle-orm";
 import { PgBoss, type Queue as PgBossQueue } from "pg-boss";
 import { container } from "tsyringe";
-import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { ApiPgDatabase } from "@src/core";
 import { type EnqueueOptions, type Job, JOB_NAME, type JobHandler, JobQueueService, PG_BOSS_FEATURES_KEPT_OFF, PG_BOSS_TOKEN, POSTGRES_DB } from "@src/core";

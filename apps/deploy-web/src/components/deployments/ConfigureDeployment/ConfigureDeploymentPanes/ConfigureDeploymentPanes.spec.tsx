@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "bun:test";
 import { createStore, Provider as JotaiStoreProvider } from "jotai";
-import { describe, expect, it, vi } from "vitest";
 
 import type { DeploymentFlowPhase, PendingClose } from "../useDeploymentFlow/useDeploymentFlow";
 import type { DEPENDENCIES } from "./ConfigureDeploymentPanes";

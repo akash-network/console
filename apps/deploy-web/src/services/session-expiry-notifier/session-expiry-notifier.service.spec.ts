@@ -1,5 +1,5 @@
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createSessionExpiryFetch, createSessionExpiryResponseInterceptor, SessionExpiryNotifier } from "./session-expiry-notifier.service";
 

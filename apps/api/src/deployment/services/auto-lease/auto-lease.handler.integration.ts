@@ -1,10 +1,10 @@
 import "@src/app/providers/jobs.provider";
 
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Bid } from "@akashnetwork/http-sdk";
+import { describe, expect, it, vi } from "bun:test";
 import { addSeconds, subMinutes } from "date-fns";
 import { container } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
 import { BidService } from "@src/bid/services/bid/bid.service";
@@ -128,7 +128,7 @@ describe(AutoLeaseHandler.name, () => {
     );
     vi.spyOn(container.resolve(ProviderProxyService), "request").mockImplementation(async (_url, { providerIdentity }) => {
       if (!reachable.has(providerIdentity.owner)) throw new Error("provider unreachable");
-      return {};
+      return {} as never;
     });
   }
 });

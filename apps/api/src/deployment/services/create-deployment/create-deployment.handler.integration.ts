@@ -1,10 +1,10 @@
 import "@src/app/providers/jobs.provider";
 
+import { afterEach, describe, expect, it, type Mock, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import createError from "http-errors";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
 import { AbilityService } from "@src/auth/services/ability/ability.service";
@@ -283,7 +283,7 @@ describe(CreateDeploymentHandler.name, () => {
     });
   });
 
-  function sendsFor(broadcast: MockInstance<ManagedSignerService["executeDecodedTxByUserWallet"]>, walletId: number) {
+  function sendsFor(broadcast: Mock<ManagedSignerService["executeDecodedTxByUserWallet"]>, walletId: number) {
     return broadcast.mock.calls.filter(([signingWallet]) => signingWallet.id === walletId);
   }
 

@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { addDays } from "date-fns";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { hashInvitationToken } from "@src/organization/lib/invitation-token/invitation-token";
 import { OrganizationInvitationRepository } from "./organization-invitation.repository";

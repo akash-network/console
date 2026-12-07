@@ -1,0 +1,11 @@
+[install]
+# npm-style flat node_modules, same layout the apps were built against
+linker = "hoisted"
+exact = true
+# same supply-chain guard .npmrc had (min-release-age=7): skip versions published less than 7 days ago
+minimumReleaseAge = 604800
+# the pinned bun canary is chosen on purpose, so it skips the guard too
+minimumReleaseAgeExcludes = [
+  "@akashnetwork/akash-api", "@akashnetwork/chain-sdk",
+  "bun", "bun-types", "@types/bun", "@oven/bun-darwin-aarch64", "@oven/bun-darwin-x64", "@oven/bun-freebsd-aarch64", "@oven/bun-freebsd-x64", "@oven/bun-linux-aarch64", "@oven/bun-linux-aarch64-android", "@oven/bun-linux-aarch64-musl", "@oven/bun-linux-x64", "@oven/bun-linux-x64-android", "@oven/bun-linux-x64-musl", "@oven/bun-windows-aarch64", "@oven/bun-windows-x64"
+]

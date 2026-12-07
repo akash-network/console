@@ -1,5 +1,5 @@
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { addCreditsContentOf, creditsRefusalOf, isClientRefusal, isStaleProviderVersion, sdlRefusalOf } from "./updateDeploymentFailure";
 

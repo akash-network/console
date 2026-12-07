@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { toMilestoneCards, toMilestoneMarkers, toUnbondingCohortRows } from "./migrationMilestonesModel";
 
@@ -64,7 +64,10 @@ describe("migrationMilestonesModel", () => {
     });
 
     it("shows no share before any AKT unstaked after the announcement finishes unbonding", () => {
-      const cohorts = [cohort({ liquidUakt: 100_000_000, sentFromLiquidUakt: 100_000_000 }), cohort({ firstUnbondedAfter: "announcement", sentUakt: 5_000_000 })];
+      const cohorts = [
+        cohort({ liquidUakt: 100_000_000, sentFromLiquidUakt: 100_000_000 }),
+        cohort({ firstUnbondedAfter: "announcement", sentUakt: 5_000_000 })
+      ];
 
       const cards = toMilestoneCards(unbondings({ cohorts }), 0.5);
 

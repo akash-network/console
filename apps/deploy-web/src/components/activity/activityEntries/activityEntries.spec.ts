@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { Activity } from "@src/queries/useLatestActivitiesQuery";
 import { activityEntriesOf, type ActivityEntrySystemIcon } from "./activityEntries";

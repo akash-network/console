@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import type { PaymentMethodRepository, StripeTransactionRepository, WalletSettingRepository } from "@src/billing/repositories";
 import type { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";

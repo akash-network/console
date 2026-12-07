@@ -1,12 +1,12 @@
 import "@src/app/providers/jobs.provider";
 
 import { BidHttpService, LeaseHttpService } from "@akashnetwork/http-sdk";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import createError from "http-errors";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";

@@ -1,6 +1,6 @@
+import { afterAll, vi } from "bun:test";
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterAll, vi } from "vitest";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import type { ApiPgDatabase } from "@src/core";

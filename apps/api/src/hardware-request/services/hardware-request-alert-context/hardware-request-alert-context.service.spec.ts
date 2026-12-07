@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import { gpuRequestRoutingPolicySchema } from "@src/hardware-request/lib/gpu-request-routing-policy/gpu-request-routing-policy";
 import type { GpuRequestRoutingService } from "@src/hardware-request/services/gpu-request-routing/gpu-request-routing.service";

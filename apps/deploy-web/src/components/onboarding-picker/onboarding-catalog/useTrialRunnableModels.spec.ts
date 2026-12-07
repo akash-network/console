@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { AxiosInstance } from "axios";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { BrowserEnvConfig } from "@src/config/browser-env.config";
 import type { TrialGpuAvailability } from "@src/types/gpu";

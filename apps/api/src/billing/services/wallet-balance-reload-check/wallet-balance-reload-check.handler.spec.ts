@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { addMilliseconds, millisecondsInHour, millisecondsInMinute } from "date-fns";
 import Stripe from "stripe";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { WalletBalanceReloadCheck } from "@src/billing/events/wallet-balance-reload-check";
 import { usdToCents } from "@src/billing/lib/currency/currency";

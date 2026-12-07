@@ -19,8 +19,8 @@
     "./utils": "./utils/index.ts"
   },
   "scripts": {
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "../../script/bun-canary test --environment=jsdom --preload ./test-setup.ts --parallel",
+    "test:watch": "../../script/bun-canary test --environment=jsdom --preload ./test-setup.ts --watch",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {
@@ -77,12 +77,9 @@
     "autoprefixer": "^10.4.16",
     "jsdom": "^25.0.0",
     "postcss": "^8.5.33",
-    "prettier": "^3.3.0",
-    "prettier-plugin-tailwindcss": "^0.6.1",
     "tailwind-scrollbar": "^3.1.0",
     "tailwindcss": "^3.4.3",
     "tailwindcss-animate": "^1.0.7",
-    "typescript": "~5.8.2",
-    "vitest": "^4.1.12"
+    "typescript": "~5.8.2"
   }
 }

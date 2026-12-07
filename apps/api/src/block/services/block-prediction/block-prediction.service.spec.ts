@@ -1,7 +1,7 @@
 import type { AkashBlock } from "@akashnetwork/database/dbSchemas/akash";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import { addSeconds, subSeconds } from "date-fns";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AkashBlockRepository } from "@src/block/repositories/akash-block/akash-block.repository";
 import { BlockPredictionService } from "./block-prediction.service";

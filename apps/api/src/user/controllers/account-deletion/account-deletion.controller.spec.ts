@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { UserOutput } from "@src/user/repositories/user/user.repository";
@@ -112,7 +112,7 @@ describe(AccountDeletionController.name, () => {
   });
 
   function setup(input: { isEnabled?: boolean; user?: UserOutput | null } = {}) {
-    const user = input.user === null ? undefined : input.user ?? createUser();
+    const user = input.user === null ? undefined : (input.user ?? createUser());
     const authService = mock<AuthService>({ safeCurrentUser: user });
 
     const accountDeletionService = mock<AccountDeletionService>();

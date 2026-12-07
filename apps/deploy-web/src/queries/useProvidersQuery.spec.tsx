@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { QueryClient } from "@tanstack/react-query";
 import type { AxiosInstance } from "axios";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ProviderLookupService } from "@src/services/provider-lookup/provider-lookup.service";
 import type { ProviderProxyService } from "@src/services/provider-proxy/provider-proxy.service";

@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { INVALID_EMAIL_MESSAGE } from "@src/components/organizations/emailAddress";
 import type { Project } from "@src/types/project";

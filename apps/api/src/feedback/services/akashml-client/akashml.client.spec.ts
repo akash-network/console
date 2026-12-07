@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { HttpClient } from "@akashnetwork/http-sdk";
 import { z } from "@hono/zod-openapi";
 import { AxiosError, AxiosHeaders, type AxiosResponse } from "axios";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { PassThrough, Readable } from "node:stream";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core";
 import { envSchema } from "@src/feedback/config/env.config";

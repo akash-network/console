@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { container } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import type { AuthService } from "@src/auth/services/auth.service";

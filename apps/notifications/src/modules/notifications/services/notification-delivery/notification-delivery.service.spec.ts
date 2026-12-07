@@ -1,7 +1,7 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
 import { Test } from "@nestjs/testing";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { NotificationDeliveryRepository } from "../../repositories/notification-delivery/notification-delivery.repository";

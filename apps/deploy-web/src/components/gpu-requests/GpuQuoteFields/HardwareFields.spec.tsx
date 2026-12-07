@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { GpuQuoteDraft } from "../gpuQuoteDraft/gpuQuoteDraft";
 import { configurationStartingPoint, createBlankDraft, CUSTOM_STARTING_POINT, STARTER_PACKAGES } from "../gpuQuoteDraft/gpuQuoteDraft";

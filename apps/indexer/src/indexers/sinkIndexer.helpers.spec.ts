@@ -1,6 +1,6 @@
 import type { TransactionEvent } from "@akashnetwork/database/dbSchemas/base";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { EventType } from "@src/shared/types";
 import { findBlockLevelSinkTotalsEvents, findLastSinkTotalsEvent, parseSinkTotals, SINK_TOTALS_UPDATED_EVENT_TYPE } from "./sinkIndexer.helpers";

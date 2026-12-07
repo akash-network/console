@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from "react";
+import { describe, expect, it } from "bun:test";
 import { createStore, Provider as JotaiStoreProvider } from "jotai";
-import { describe, expect, it } from "vitest";
 
 import type { HeldActivityEvents } from "./useHeldActivityEvents";
 import { useHoldActivityEvents, useTakeHeldActivityEvents } from "./useHeldActivityEvents";

@@ -1,8 +1,8 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { Test, type TestingModule } from "@nestjs/testing";
+import { describe, expect, it, vi } from "bun:test";
 import { Pool } from "pg";
 import { PgBoss } from "pg-boss";
-import { describe, expect, it, vi } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
 
 import { PgBossHandlerService } from "@src/infrastructure/broker/services/pg-boss-handler/pg-boss-handler.service";
 import { StateService } from "./state.service";

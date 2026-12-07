@@ -3,15 +3,17 @@
   "version": "1.14.1",
   "private": true,
   "scripts": {
-    "build": "npm run build-env-schemas && next build",
+    "build": "bun run build-env-schemas && next build",
     "build:container": "dc build stats-web --build-arg DEPLOYMENT_ENV=production",
     "build-env-schemas": "tsc src/config/env-config.schema.ts --outDir . --skipLibCheck --target es2023 --moduleResolution node",
     "dev": "next dev",
     "dev:inspect": "cross-env NODE_OPTIONS=\"--inspect\" ../../node_modules/.bin/next start -p 3001",
-    "format": "prettier --write ./*.{ts,js,json} **/*.{ts,tsx,js,json}",
-    "lint": "eslint .",
+    "format": "../../script/bun-canary fmt --no-script .",
+    "lint": "../../script/bun-canary lint --no-script .",
     "start": "next start",
-    "test:unit": "NODE_ENV=test vitest run",
+    "test": "bun run test:unit",
+    "test:cov": "NODE_ENV=test ../../script/bun-canary test --parallel src --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/unit --reporter=junit --reporter-outfile=junit.xml",
+    "test:unit": "NODE_ENV=test ../../script/bun-canary test --parallel src",
     "validate:types": "tsc --noEmit"
   },
   "dependencies": {
@@ -56,16 +58,10 @@
     "@types/react-dom": "^18.3.0",
     "@typescript-eslint/eslint-plugin": "^8.64.0",
     "autoprefixer": "^10.4.16",
-    "eslint": "^9.39.5",
-    "eslint-config-next": "^15.5.20",
     "eslint-plugin-simple-import-sort": "^13.0.0",
     "postcss": "^8.5.33",
     "postcss-nesting": "^12.0.1",
-    "prettier": "^3.3.0",
-    "prettier-plugin-tailwindcss": "^0.6.1",
     "tailwindcss": "^3.3.5",
-    "typescript": "~5.8.2",
-    "vitest": "^4.1.12",
-    "vitest-mock-extended": "^4.0.0"
+    "typescript": "~5.8.2"
   }
 }

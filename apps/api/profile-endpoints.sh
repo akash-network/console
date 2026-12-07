@@ -8,7 +8,7 @@
 #   2. Install clinic and autocannon globally:
 #        npm install -g clinic autocannon
 #   3. Build the API first:
-#        cd apps/api && npm run build:app
+#        cd apps/api && bun run build:app
 #   4. PostgreSQL running locally with akash-mainnet and console-users databases
 #   5. Environment configured via apps/api/env/.env.local (see .env.example)
 #

@@ -12,10 +12,10 @@ import {
 } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { fromBase64, fromHex, toBase64 } from "@cosmjs/encoding";
 import type { Registry } from "@cosmjs/proto-signing";
+import { afterAll, afterEach, describe, expect, it } from "bun:test";
 import { SimulateRequest } from "cosmjs-types/cosmos/tx/v1beta1/service";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { TxController } from "@src/controllers/tx/tx.controller";
 import { app } from "@src/index";

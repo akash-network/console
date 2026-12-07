@@ -60,6 +60,7 @@ jobs:
               "package-lock.json",
               "yarn.lock",
               "bun.lockb",
+              "bun.lock",
             ]);
             const generatedApiArtifacts = new Set([
               "apps/api/swagger/openapi.json",

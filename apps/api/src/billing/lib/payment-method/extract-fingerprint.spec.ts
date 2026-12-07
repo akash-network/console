@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import crypto from "crypto";
 import type Stripe from "stripe";
-import { describe, expect, it } from "vitest";
 
 import { extractFingerprint } from "./extract-fingerprint";
 

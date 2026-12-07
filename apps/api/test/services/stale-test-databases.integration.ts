@@ -1,6 +1,6 @@
+import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { dropDatabases, findStaleTestDatabases, markLastUsed, staleCutoffs, sweepStaleTestDatabases } from "./stale-test-databases";
 

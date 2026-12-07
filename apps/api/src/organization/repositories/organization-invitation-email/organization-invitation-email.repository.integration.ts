@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import { subHours } from "date-fns";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
 
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { OrganizationInvitationEmailRepository } from "./organization-invitation-email.repository";

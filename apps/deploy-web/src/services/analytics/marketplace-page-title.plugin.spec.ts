@@ -1,5 +1,5 @@
 import type { Types } from "@amplitude/analytics-browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { createMarketplacePageTitlePlugin, toTrackedPageTitle } from "./marketplace-page-title.plugin";
 

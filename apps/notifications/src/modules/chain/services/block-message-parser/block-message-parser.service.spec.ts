@@ -1,10 +1,10 @@
 import { MsgCloseDeployment, MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import type { DecodedTxRaw } from "@cosmjs/proto-signing";
 import { faker } from "@faker-js/faker";
 import type { TestingModule } from "@nestjs/testing";
 import { Test } from "@nestjs/testing";
-import { describe, expect, it } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { CosmjsDecodingService } from "../cosmjs-decoding/cosmjs-decoding.service";

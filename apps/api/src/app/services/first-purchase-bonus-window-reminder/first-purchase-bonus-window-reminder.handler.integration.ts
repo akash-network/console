@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { addDays, subDays } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { StripeTransactionRepository } from "@src/billing/repositories";
 import { FirstPurchaseBonusWinBackRepository } from "@src/billing/repositories/first-purchase-bonus-win-back/first-purchase-bonus-win-back.repository";

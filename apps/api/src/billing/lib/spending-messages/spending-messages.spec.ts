@@ -1,7 +1,7 @@
 import { MsgAccountDeposit, MsgCreateCertificate } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { MsgCloseDeployment, MsgCreateDeployment, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { isAccountDepositMessage, isCreateDeploymentMessage, isNonSpendingMessage, isSpendingMessage, parseCoinAmount } from "./spending-messages";
 

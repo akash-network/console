@@ -1,6 +1,6 @@
 import type { Baggage, SpanContext } from "@opentelemetry/api";
 import { context, propagation, ROOT_CONTEXT, trace, TraceFlags } from "@opentelemetry/api";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "bun:test";
 
 import { registerContextPropagation } from "../../testing/register-context-propagation";
 import { dropCallerLogIdentity } from "./drop-caller-log-identity";

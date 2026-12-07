@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Span } from "@opentelemetry/api";
 import { trace } from "@opentelemetry/api";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import { Hono } from "hono";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { redactSpanUrlCredentials } from "./redact-span-url.middleware";
 

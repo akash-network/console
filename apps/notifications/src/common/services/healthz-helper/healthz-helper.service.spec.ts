@@ -1,6 +1,6 @@
 import { ServiceUnavailableException } from "@nestjs/common";
 import { Test, type TestingModule } from "@nestjs/testing";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { HealthzService, HealthzStatus } from "@src/common/types/healthz.type";
 import { HealthzHelperService } from "./healthz-helper.service";

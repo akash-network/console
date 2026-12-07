@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { CreateLogger } from "@src/core";
 import { envSchema } from "@src/feedback/config/env.config";
@@ -216,11 +216,10 @@ describe(FeedbackJevClassifierService.name, () => {
   function setup(input: { values?: Record<string, number>; themeValues?: Record<string, number>; candidates?: FeedbackThemeOutput[] }) {
     const typeSafeClient = mock<TypeSafeClient>();
     typeSafeClient.isAvailable.mockReturnValue(true);
-    typeSafeClient.judge.mockImplementation(
-      async (request: JevRequest): Promise<JevJudgments> =>
-        request.questions === ITEM_QUESTIONS
-          ? { model: "jev-1.14.0", values: input.values ?? {}, inputTokens: 200 }
-          : { model: "jev-1.14.0", values: input.themeValues ?? {}, inputTokens: 100 }
+    typeSafeClient.judge.mockImplementation(async (request: JevRequest): Promise<JevJudgments> =>
+      request.questions === ITEM_QUESTIONS
+        ? { model: "jev-1.14.0", values: input.values ?? {}, inputTokens: 200 }
+        : { model: "jev-1.14.0", values: input.themeValues ?? {}, inputTokens: 100 }
     );
     const akashMlClient = mock<AkashMlClient>();
     akashMlClient.completeJson.mockResolvedValue(SUMMARY);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { MAX_TEMPLATE_CATEGORIES, TEMPLATE_CATEGORY_OPTIONS } from "./templateCatalog";
 

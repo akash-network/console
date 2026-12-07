@@ -1,9 +1,9 @@
 import type { ReactElement, ReactNode } from "react";
 import { useFormContext } from "react-hook-form";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { ApiError } from "@akashnetwork/openapi-sdk";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import yaml from "js-yaml";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { DeployTarget } from "@src/hooks/useDeployTarget/useDeployTarget";
 import type { SdlBuilderFormValuesType } from "@src/types";
@@ -1076,7 +1076,7 @@ describe(ConfigureTemplateForm.name, () => {
         intent={intent}
         suggestedTitle={suggestion.title}
         suggestedSummary={suggestion.summary}
-        initialSdl={input.restoredDraft?.sdl ?? (input.hasNoInitialSdl ? undefined : template?.currentVersion?.sdl ?? input.sdl ?? SDL)}
+        initialSdl={input.restoredDraft?.sdl ?? (input.hasNoInitialSdl ? undefined : (template?.currentVersion?.sdl ?? input.sdl ?? SDL))}
         initialName={input.initialName ?? template?.title}
         template={shownTemplate}
         askedValues={template?.currentVersion?.askedValues ?? []}

@@ -10,10 +10,10 @@
   "author": "Akash Network",
   "main": "src/index.ts",
   "scripts": {
-    "format": "prettier --write ./*.{ts,json} **/*.{ts,json}",
-    "lint": "eslint .",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "format": "../../script/bun-canary fmt --no-script .",
+    "lint": "../../script/bun-canary lint --no-script .",
+    "test": "../../script/bun-canary test --parallel src",
+    "test:watch": "../../script/bun-canary test src --watch",
     "validate:types": "tsc --noEmit && echo"
   },
   "dependencies": {
@@ -21,11 +21,7 @@
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
-    "eslint": "^9.39.5",
-    "eslint-config-next": "^15.5.20",
     "eslint-plugin-simple-import-sort": "^13.0.0",
-    "prettier": "^3.3.0",
-    "typescript": "~5.8.2",
-    "vitest": "^4.1.12"
+    "typescript": "~5.8.2"
   }
 }

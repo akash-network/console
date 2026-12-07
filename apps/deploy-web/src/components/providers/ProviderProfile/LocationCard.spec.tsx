@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 import type { feature } from "topojson-client";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { DEPENDENCIES } from "./LocationCard";
 import { LocationCard, projectLocator } from "./LocationCard";

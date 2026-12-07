@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import { ORGANIZATIONS_RELEASE_ID, ORGANIZATIONS_RELEASED_AT } from "./organizationsRelease";
 import { SIDEKICK_RELEASE_ID } from "./sidekickRelease";
@@ -106,7 +106,13 @@ describe(useWhatsNewAudience.name, () => {
     expect(result.current).toBe(first);
   });
 
-  function setup(input: { accountCreatedAt?: string | null; consent: Consent | undefined; hasConsentFailed?: boolean; hasSidekick?: boolean; isSignedIn?: boolean }) {
+  function setup(input: {
+    accountCreatedAt?: string | null;
+    consent: Consent | undefined;
+    hasConsentFailed?: boolean;
+    hasSidekick?: boolean;
+    isSignedIn?: boolean;
+  }) {
     const accountCreatedAt = "accountCreatedAt" in input ? input.accountCreatedAt : BEFORE_ORGANIZATIONS;
     const user = accountCreatedAt === undefined ? undefined : { userId: input.isSignedIn === false ? undefined : "user-1", createdAt: accountCreatedAt };
     const privacy = mock<ReturnType<typeof DEPENDENCIES.useAssistantPrivacyQuery>>({

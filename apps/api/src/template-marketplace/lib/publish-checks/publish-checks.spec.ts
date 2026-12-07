@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { SDL_MAX_LENGTH } from "@src/deployment/config/sdl.config";
 import type { AskedValue } from "@src/template-marketplace/lib/asked-values/asked-values.schema";

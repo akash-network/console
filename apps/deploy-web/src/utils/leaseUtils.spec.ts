@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { DeploymentGroup, LeaseDto } from "@src/types/deployment";
 import { hasLiveGpuLease, keepSelectedLease } from "./leaseUtils";

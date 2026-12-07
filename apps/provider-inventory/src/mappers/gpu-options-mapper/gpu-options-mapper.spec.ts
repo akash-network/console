@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { AvailableGpu } from "@src/repositories/placement-options/placement-options.repository";
 import { mapToGpuVendorOptions } from "./gpu-options-mapper";

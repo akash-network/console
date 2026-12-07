@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { PlacementOffer } from "@src/queries/usePlacementOffers";
 import type { ApiProviderLocation } from "@src/types/provider";
@@ -49,7 +49,7 @@ describe(BidCollecting.name, () => {
     expect(screen.getByRole("status")).toHaveTextContent("First bid received");
     expect(screen.getByText("From Europlots")).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
-    expect(progressFill().style.width).toBe("100.0%");
+    expect(progressFill()).toHaveStyle({ width: "100.0%" });
   });
 
   it("runs the clock until the first bid lands", () => {
@@ -68,7 +68,10 @@ describe(BidCollecting.name, () => {
       locations: [location({ owner: "akash1located", ipLat: "48.85", ipLon: "-2.35" }), location({ owner: "akash1unparsable", ipLat: "", ipLon: "north" })]
     });
 
-    expect(BidCollectingGlobe).toHaveBeenCalledWith(expect.objectContaining({ providers: [{ id: "akash1located", lat: 48.85, lng: -2.35 }] }), expect.anything());
+    expect(BidCollectingGlobe).toHaveBeenCalledWith(
+      expect.objectContaining({ providers: [{ id: "akash1located", lat: 48.85, lng: -2.35 }] }),
+      expect.anything()
+    );
   });
 
   it("leaves the globe empty until the provider locations load", () => {

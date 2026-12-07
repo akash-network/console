@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { Category, TemplateSource } from "../../types/template";
 import { TemplateProcessorService } from "./template-processor.service";

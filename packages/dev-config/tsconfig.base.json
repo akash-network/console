@@ -12,5 +12,8 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "sourceMap": true
-  }
+  },
+  "files": [
+    "./test/bun-test-matchers.d.ts"
+  ]
 }

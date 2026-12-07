@@ -104,3 +104,7 @@ profile-results.json
 
 .stryker-tmp/
 **/reports/mutation/
+
+# bun is the only package manager (bun.lock)
+package-lock.json
+yarn.lock

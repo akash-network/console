@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { ApiKeyResponse } from "@akashnetwork/http-sdk";
+import { describe, expect, it, vi } from "bun:test";
 import { addDays } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { NewApiKey } from "@src/queries/useApiKeysQuery";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";

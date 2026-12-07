@@ -1,4 +1,4 @@
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 
 import type { DEPENDENCIES } from "@src/hooks/useDeploymentStatus/useDeploymentStatus";
 import type { Activity } from "@src/queries/useLatestActivitiesQuery";

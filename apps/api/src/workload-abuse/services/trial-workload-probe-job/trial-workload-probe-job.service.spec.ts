@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { addMinutes, subHours } from "date-fns";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger, JobQueueService } from "@src/core";
 import type { DeploymentSettingRepository, LiveTrialDeployment } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";

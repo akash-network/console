@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ProviderSummary } from "@src/components/providers/providerSummary/providerSummary";
 import { UrlService } from "@src/utils/urlUtils";

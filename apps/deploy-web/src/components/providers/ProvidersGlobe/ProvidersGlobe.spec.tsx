@@ -1,5 +1,7 @@
 import type { ComponentProps } from "react";
 import { createRef } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import type {
   BufferGeometry,
   Camera,
@@ -15,8 +17,6 @@ import type {
   WebGLRenderer
 } from "three";
 import { AdditiveBlending, BackSide, DoubleSide, Mesh, PerspectiveCamera, SRGBColorSpace } from "three";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { GlobeProvider } from "./clusterProviders";
 import type { ProvidersGlobeHandle } from "./ProvidersGlobe";

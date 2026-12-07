@@ -1,9 +1,9 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { protos } from "@google-cloud/kms";
+import { describe, expect, it, vi } from "bun:test";
 import crc32c from "fast-crc32c";
 import { compactDecrypt, decodeProtectedHeader } from "jose";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { TxService } from "@src/core/services";
@@ -503,7 +503,7 @@ describe(DataKeyRewrapService.name, () => {
     let scans = 0;
     const deploymentSettingRepository = mock<DeploymentSettingRepository>();
     deploymentSettingRepository.findStoredSecretsIteratively.mockImplementation(async function* () {
-      const scanned = scans++ === 0 ? input.storedSecrets ?? [] : input.storedSecretsAfter ?? input.storedSecrets ?? [];
+      const scanned = scans++ === 0 ? (input.storedSecrets ?? []) : (input.storedSecretsAfter ?? input.storedSecrets ?? []);
 
       if (scanned.length) yield scanned.map(row => ({ ...row, updatedAt: row.updatedAt ?? null }));
     });

@@ -61,6 +61,7 @@ jobs:
               - ".github/workflows/local-packages-ci.yml"
             value:
               - "${{ inputs.path }}/**"
-              - package-lock.json
+              - bun.lock
+              - bunfig.toml
               - *local_deps
               - ${{ contains(inputs.path, 'apps/') && '*app_workflows' || '*package_workflows' }}

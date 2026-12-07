@@ -1,6 +1,6 @@
 import { generateManifest, type SDLInput, yaml } from "@akashnetwork/chain-sdk";
 import { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import {
   BidScreeningRequestSchema,

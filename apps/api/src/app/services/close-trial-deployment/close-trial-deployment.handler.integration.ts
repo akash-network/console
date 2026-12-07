@@ -1,10 +1,10 @@
 import "@src/app/providers/jobs.provider";
 
 import { DeploymentHttpService } from "@akashnetwork/http-sdk";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { minutesToMilliseconds } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { deploymentCloseDedupeKeyOf } from "@src/activity/lib/dedupe-key/dedupe-key";
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";

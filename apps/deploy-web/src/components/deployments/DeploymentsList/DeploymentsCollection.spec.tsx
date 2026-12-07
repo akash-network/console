@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DeploymentsViewMode } from "@src/store/deploymentsViewStore";
 import type { ListedDeploymentDto } from "@src/types/deployment";
@@ -139,7 +139,9 @@ describe("DeploymentsCollection", () => {
     const DeploymentCard = vi.fn(() => <div>card</div>);
     const DeploymentRow = vi.fn(() => <tr />);
     const useProjectAccess: typeof DEPENDENCIES.useProjectAccess = () =>
-      mock<ReturnType<typeof DEPENDENCIES.useProjectAccess>>({ canManageDeployments: projectId => projectId !== input.viewedProjectId });
+      mock<ReturnType<typeof DEPENDENCIES.useProjectAccess>>({
+        canManageDeployments: (projectId: string | null | undefined) => projectId !== input.viewedProjectId
+      });
 
     render(
       <DeploymentsCollection

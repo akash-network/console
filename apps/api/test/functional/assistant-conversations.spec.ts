@@ -1,9 +1,9 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import { load } from "js-yaml";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
@@ -875,7 +875,7 @@ describe("Assistant conversations", () => {
       : undefined;
 
     vi.spyOn(userAuthTokenService, "getValidUserId").mockImplementation(async header =>
-      header.replace(/^Bearer +/i, "") === token ? user.userId! : (await otherTokens?.(header)) ?? null
+      header.replace(/^Bearer +/i, "") === token ? user.userId! : ((await otherTokens?.(header)) ?? null)
     );
     vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(
       flag => flag === FeatureFlags.USER_FEEDBACK_LOOP && input.flagOn !== false

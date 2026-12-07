@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { subHours } from "date-fns";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StripeTransactionRepository, UserWalletRepository } from "@src/billing/repositories";
 import { PaymentCreditRepository } from "@src/billing/repositories/payment-credit/payment-credit.repository";

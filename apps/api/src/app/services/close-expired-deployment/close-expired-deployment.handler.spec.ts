@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { hoursToMilliseconds, minutesToMilliseconds } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { UserWalletRepository } from "@src/billing/repositories";
 import type { ChainErrorService } from "@src/billing/services/chain-error/chain-error.service";
@@ -258,7 +258,7 @@ describe(CloseExpiredDeploymentHandler.name, () => {
     const createLogger = vi.fn<CreateLogger>(() => logger);
 
     deploymentSettingRepository.findOneBy.mockResolvedValue(input.setting);
-    const wallet = createUserWallet({ address: input.address === null ? null : input.address ?? createAkashAddress() });
+    const wallet = createUserWallet({ address: input.address === null ? null : (input.address ?? createAkashAddress()) });
     const teamWallet = { ...createUserWallet({ address: createAkashAddress(), organizationId: faker.string.uuid() }), userId: null };
     const ownerWallet = input.ownerWallet === "team" ? teamWallet : wallet;
     deploymentSettingRepository.findOwnerWalletId.mockResolvedValue(input.hasOwnerWallet === false ? undefined : ownerWallet.id);

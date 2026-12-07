@@ -1,8 +1,8 @@
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import type { HttpClient } from "@akashnetwork/http-sdk";
 import type { AxiosRequestConfig } from "axios";
+import { describe, expect, it, vi } from "bun:test";
 import type { Result } from "ts-results";
-import { describe, expect, it, vi } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
 
 import { Session } from "@src/lib/auth0";
 import type { UserSettings } from "@src/types/user";
@@ -215,7 +215,11 @@ describe(SessionService.name, () => {
     it("returns account_unavailable pointing to log in, another email or support when the email cannot be used and sign-in fails", async () => {
       const { service, consoleApiHttpClient, externalHttpClient } = setup();
       consoleApiHttpClient.post.mockResolvedValueOnce(accountUnavailableSignupResponse());
-      externalHttpClient.post.mockResolvedValueOnce({ status: 403, data: { error: "invalid_grant", error_description: "Wrong email or password." }, headers: {} });
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 403,
+        data: { error: "invalid_grant", error_description: "Wrong email or password." },
+        headers: {}
+      });
 
       const result = await service.signUp({ email: "user@example.com", password: "Password123!" });
 
@@ -233,7 +237,11 @@ describe(SessionService.name, () => {
     it("returns signup_failed with the sign-in message when the account is created but sign-in fails", async () => {
       const { service, consoleApiHttpClient, externalHttpClient } = setup();
       consoleApiHttpClient.post.mockResolvedValueOnce({ status: 204, data: undefined, headers: {} });
-      externalHttpClient.post.mockResolvedValueOnce({ status: 403, data: { error: "invalid_grant", error_description: "Wrong email or password." }, headers: {} });
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 403,
+        data: { error: "invalid_grant", error_description: "Wrong email or password." },
+        headers: {}
+      });
 
       const result = await service.signUp({ email: "user@example.com", password: "Password123!" });
 
@@ -250,7 +258,11 @@ describe(SessionService.name, () => {
       });
       const existingEmail = setup();
       existingEmail.consoleApiHttpClient.post.mockResolvedValueOnce(accountUnavailableSignupResponse());
-      existingEmail.externalHttpClient.post.mockResolvedValueOnce({ status: 401, data: { error: "unauthorized", error_description: "user is blocked" }, headers: {} });
+      existingEmail.externalHttpClient.post.mockResolvedValueOnce({
+        status: 401,
+        data: { error: "unauthorized", error_description: "user is blocked" },
+        headers: {}
+      });
 
       const refusedResult = await refusedEmail.service.signUp({ email: "user@refused.example", password: "Password123!" });
       const existingResult = await existingEmail.service.signUp({ email: "user@example.com", password: "Password123!" });

@@ -1,5 +1,5 @@
+import { describe, expect, it, vi } from "bun:test";
 import { setTimeout as wait } from "node:timers/promises";
-import { describe, expect, it, vi } from "vitest";
 
 import { createFilterUnique, forEachInChunks } from "./array";
 

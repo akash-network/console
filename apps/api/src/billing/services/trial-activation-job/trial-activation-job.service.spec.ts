@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { ActivateTrial } from "@src/billing/events/activate-trial";
 import type { TrialEligibilityService } from "@src/billing/services/trial-eligibility/trial-eligibility.service";

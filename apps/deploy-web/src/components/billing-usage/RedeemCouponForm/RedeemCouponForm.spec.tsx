@@ -1,9 +1,9 @@
 import React from "react";
 import { useForm } from "react-hook-form";
 import { IntlProvider } from "react-intl";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { handleCouponError } from "@src/utils/stripeErrorHandler";
 import type { DEPENDENCIES } from "./RedeemCouponForm";

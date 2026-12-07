@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { ClusterState, GpuInfo, NodeState } from "@src/types/inventory";
 import { isEqualClusterState } from "./is-equal-cluster-state";

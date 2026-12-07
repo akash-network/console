@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { DeploymentCost } from "../../useDeploymentCost/useDeploymentCost";
 import type { QuoteExpiry } from "../../useQuoteExpiry/useQuoteExpiry";

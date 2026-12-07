@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { getBlockDownloadRange, MAX_DOWNLOAD_GROUP_SIZE } from "./blockDownloadRange";
 

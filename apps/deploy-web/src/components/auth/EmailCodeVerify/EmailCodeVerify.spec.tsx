@@ -1,8 +1,8 @@
 import { forwardRef, useImperativeHandle } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { InternalAxiosRequestConfig } from "axios";
 import { AxiosError } from "axios";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { AuthService } from "@src/services/auth/auth/auth.service";

@@ -1,6 +1,6 @@
 import { LeaseClosedReason } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { LoggerService } from "@src/common/services/logger/logger.service";
 import type { AlertRepository, GeneralAlertOutput } from "@src/modules/alert/repositories/alert/alert.repository";
@@ -21,7 +21,12 @@ describe(LeaseClosedAlertService.name, () => {
 
       expect(alertRepository.findDeploymentClosedAlertsByOwnerAndDseq).not.toHaveBeenCalled();
       expect(closureAlertService.recordLeaseClosure).not.toHaveBeenCalled();
-      expect(loggerService.debug).toHaveBeenCalledWith({ event: "LEASE_CLOSED_ALERT_SKIPPED", reason: "CLOSED_BY_OWNER", owner: event.owner, dseq: event.dseq });
+      expect(loggerService.debug).toHaveBeenCalledWith({
+        event: "LEASE_CLOSED_ALERT_SKIPPED",
+        reason: "CLOSED_BY_OWNER",
+        owner: event.owner,
+        dseq: event.dseq
+      });
     });
 
     it("skips when no deployment-closed alert exists for the owner and dseq", async () => {

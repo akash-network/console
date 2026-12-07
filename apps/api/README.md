@@ -9,8 +9,8 @@
 1. Make sure you have a valid [Akash database](../README.md#how-to-run) first.
 2. Make sure you have a valid User database. If the user database is empty, the necessary tables will be created automatically.
 3. Create a `.env` file with the necessary [environment variables](#environment-variables).
-4. Run `npm install` to install dependencies.
-5. Start the app with `npm start`.
+4. Run `bun install` to install dependencies.
+5. Start the app with `bun run start`.
 
 You can make sure the api is working by accessing the status endpoint: `http://localhost:3080/status`
 
@@ -20,63 +20,59 @@ The API uses [Vitest](https://vitest.dev/) for unit, integration, and functional
 
 ### Running tests
 
-To execute unit, integration, and functional tests, run:
+Unit tests run on `bun test`. Tests that need PostgreSQL (functional and integration) and mutation testing run on
+vitest. To run everything, run:
 
 ```shell
-npm test
+bun run test
 ```
 
 To run **unit** tests exclusively, use:
 
 ```shell
-npm run test:unit
+bun run test:unit
 ```
 
-This runs both `unit` and `unit-isolated`. When invoking Vitest directly, use
-`--project='unit*'` to include both projects.
+`bun test` reads its preloads from `bunfig.toml`. The specs listed there under `pathIgnorePatterns` assert Node's own
+date formats and error messages, which Bun words differently, so `bun test` skips them and vitest runs them on Node as
+the `unit-node` project, which is part of `bun run test:db`.
 
-Ordinary unit tests share workers and their module cache. Tests that mock modules
-or register on the root `tsyringe` container belong in
-`test/isolated-unit-tests.json`; ESLint checks this boundary. A shared test may
-still use `container.createChildContainer()`, since the child is discarded with
-the test. Prefer constructing the subject with mocked dependencies. Restore any
-shared application state changed by a test. The shared setup restores Vitest
-spies, environment stubs, global stubs, and real timers after each file.
+Tests that mock modules or register on the root `tsyringe` container belong in `test/isolated-unit-tests.json`;
+ESLint checks this boundary, which matters when vitest runs the unit specs in shared workers (`bunx vitest run
+--project='unit*'`, mutation testing). A shared test may still use `container.createChildContainer()`, since the child
+is discarded with the test. Prefer constructing the subject with mocked dependencies. Restore any shared application
+state changed by a test.
 
 To check for dependencies on test order, run:
 
 ```shell
-npm run test:unit -- --maxWorkers=1 --sequence.shuffle --sequence.seed=42
+bun run test:unit --randomize --seed=42
 ```
 
 Database tests clone migration-specific templates. Old templates remain available
 for concurrent runs on other branches and are removed when the local test cluster
 is reset. Use PostgreSQL's UTC timezone to match CI.
 
-To run only **functional** tests, use:
+To run only the **database** suites (functional, integration and `unit-node`), or only the functional ones, use:
 
 ```shell
-npm run test:functional
+bun run test:db
+bun run test:functional
 ```
 
 #### Watch Mode
 
-To automatically re-run tests upon any changes, use the following watch mode commands:
-
 ```shell
-npm test:watch
-npm run test:unit:watch
-npm run test:functional:watch
+bun run test:unit:watch
+bun run test:functional:watch
 ```
 
 #### Collecting Coverage
 
-To collect and view test coverage, use the following commands:
-
 ```shell
-npm test:coverage
-npm run test:unit:coverage
-npm run test:functional:coverage
+bun run test:cov            # unit tests, bun
+bun run test:db:cov         # database suites, vitest
+bun run test:functional:cov
 ```
 
 ### Contributing to Tests
@@ -108,9 +104,9 @@ The in-app assistant's `search_docs` tool answers from two sources: the Console 
 To move to a newer skill version:
 
 1. Set `version` and `commit` in the manifest to the new release tag and its commit (`gh api repos/akash-network/akash-skill/git/ref/tags/<tag>`).
-2. Run `npm run knowledge:refresh`. It fetches the selected files at that commit and rewrites the generated file. To try an unpublished version first, pass a local checkout: `npm run knowledge:refresh -- /path/to/akash-skill`.
+2. Run `bun run knowledge:refresh`. It fetches the selected files at that commit and rewrites the generated file. To try an unpublished version first, pass a local checkout: `bun run knowledge:refresh /path/to/akash-skill`.
 3. If it fails, it lists every section that is missing, too long, or trips a guard. Update the section headings, add a correction, or drop the section, then run it again.
-4. Review the diff of the generated file, bump `ASSISTANT_KNOWLEDGE_PACK_VERSION`, and run the unit tests and `npm run eval:assistant` (needs `AKASHML_API_KEY`).
+4. Review the diff of the generated file, bump `ASSISTANT_KNOWLEDGE_PACK_VERSION`, and run the unit tests and `bun run eval:assistant` (needs `AKASHML_API_KEY`).
 
 ## Changes from **beta** to **v1** (February 2024)
 

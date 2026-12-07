@@ -1,7 +1,7 @@
 import { type Bid, BidHttpService, LeaseHttpService, type RpcLease } from "@akashnetwork/http-sdk";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";

@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { installZod3ErrorMessages, zod3ErrorMessages } from "./zod3-error-messages";

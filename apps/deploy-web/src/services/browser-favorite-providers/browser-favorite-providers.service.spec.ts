@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { NetworkStore } from "@akashnetwork/network-store";
 import { toBech32 } from "@cosmjs/encoding";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it } from "bun:test";
 
 import { BrowserFavoriteProvidersService } from "./browser-favorite-providers.service";
 

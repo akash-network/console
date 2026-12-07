@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { subDays } from "date-fns";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
@@ -104,7 +104,13 @@ describe("Marketplace template insights", () => {
         { kind: "page_view", viewedOn: dayOf(subDays(today, 9)), viewers: 4 },
         { kind: "page_view", viewedOn: dayOf(today), viewers: 5, network: "sandbox" }
       ]);
-      await seedDeployment(template.id, { versionId: first.id, organizationId: outsider.organizationId, deployedAt: subDays(today, 3), leasedAt: subDays(today, 3), stillRunning: true });
+      await seedDeployment(template.id, {
+        versionId: first.id,
+        organizationId: outsider.organizationId,
+        deployedAt: subDays(today, 3),
+        leasedAt: subDays(today, 3),
+        stillRunning: true
+      });
       await seedDeployment(template.id, { versionId: second.id, organizationId: outsider.organizationId, deployedAt: today, leasedAt: today });
       await seedDeployment(template.id, { versionId: second.id, organizationId: outsider.organizationId, deployedAt: today });
       await seedDeployment(template.id, { versionId: second.id, organizationId: team.id, deployedAt: today, leasedAt: today });

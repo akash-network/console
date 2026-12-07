@@ -1,7 +1,7 @@
+import { mock, mockDeep } from "@akashnetwork/dev-config/test/mock";
 import type { OnChange } from "@monaco-editor/react";
+import { describe, expect, it, vi } from "bun:test";
 import type * as monacoModule from "monaco-editor";
-import { describe, expect, it, type Mock, vi } from "vitest";
-import { mock, mockDeep } from "vitest-mock-extended";
 
 import { DEPENDENCIES, SDLEditor, type SdlEditorRefType } from "./SDLEditor";
 
@@ -424,7 +424,7 @@ deployment:
     };
 
     return {
-      Editor: Editor as unknown as Mock,
+      Editor: Editor as unknown as ReturnType<typeof vi.fn>,
       mockEditor,
       mockMonaco,
       mockModel,

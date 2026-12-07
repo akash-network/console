@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";

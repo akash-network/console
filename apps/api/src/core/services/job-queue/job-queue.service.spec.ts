@@ -1,14 +1,14 @@
+import { mock, mockDeep, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { type MongoAbility, subject } from "@casl/ability";
 import { faker } from "@faker-js/faker";
 import type { Span, Tracer } from "@opentelemetry/api";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { AxiosError, AxiosHeaders } from "axios";
+import { describe, expect, expectTypeOf, it, type Mock, vi } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
 import createError from "http-errors";
 import type { JobWithMetadata, PgBoss, QueueResult, WorkWithMetadataHandler } from "pg-boss";
 import type { Sql } from "postgres";
-import { describe, expect, expectTypeOf, it, vi } from "vitest";
-import { mock, mockDeep, type MockProxy } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { CoreConfigService } from "../core-config/core-config.service";
@@ -636,7 +636,7 @@ describe(JobQueueService.name, () => {
 
       const job = { id: "1", retryCount: 2, retryLimit: 5, data: { message: "Job 1", userId: "user-1" } };
 
-      vi.spyOn(pgBoss, "work").mockImplementation(async (queueName: string, options: unknown, processFn: WorkWithMetadataHandler<unknown>) => {
+      spyOnWork(pgBoss).mockImplementation(async (queueName, options, processFn) => {
         await processFn([job as JobWithMetadata<unknown>]);
         return "work-id";
       });
@@ -683,7 +683,7 @@ describe(JobQueueService.name, () => {
 
       const job = { id: "1", retryCount: 2, retryLimit: 5, data: { message: "Job 1", userId: "user-1" } };
 
-      vi.spyOn(pgBoss, "work").mockImplementation(async (queueName: string, options: unknown, processFn: WorkWithMetadataHandler<unknown>) => {
+      spyOnWork(pgBoss).mockImplementation(async (queueName, options, processFn) => {
         await processFn([job as JobWithMetadata<unknown>]);
         return "work-id";
       });
@@ -709,7 +709,7 @@ describe(JobQueueService.name, () => {
       const { service, pgBoss, logger } = setup();
       const job = { id: "1", retryCount: 5, retryLimit: 5, data: { message: "Job 1", userId: "user-1" } };
 
-      vi.spyOn(pgBoss, "work").mockImplementation(async (queueName: string, options: unknown, processFn: WorkWithMetadataHandler<unknown>) => {
+      spyOnWork(pgBoss).mockImplementation(async (queueName, options, processFn) => {
         await processFn([job as JobWithMetadata<unknown>]);
         return "work-id";
       });
@@ -1071,7 +1071,7 @@ describe(JobQueueService.name, () => {
       const { service, pgBoss } = setup();
       const job = { id: "1", retryCount: 2, retryLimit: 5, data: { message: "Job 1", userId: "user-1" } };
 
-      vi.spyOn(pgBoss, "work").mockImplementation(async (queueName: string, options: unknown, processFn: WorkWithMetadataHandler<unknown>) => {
+      spyOnWork(pgBoss).mockImplementation(async (queueName, options, processFn) => {
         await processFn([job as JobWithMetadata<unknown>]);
         return "work-id";
       });
@@ -1307,9 +1307,14 @@ describe(JobQueueService.name, () => {
     return new AxiosError("Request failed with status code 503", "ERR_BAD_RESPONSE", config, {}, response);
   }
 
+  /** pg-boss's work() is overloaded and bun:test checks an implementation against every overload; the service always passes options, so the spy is typed to that overload. */
+  function spyOnWork(pgBoss: PgBoss) {
+    return vi.spyOn(pgBoss, "work") as Mock<(queueName: string, options: unknown, processFn: WorkWithMetadataHandler<unknown>) => Promise<string>>;
+  }
+
   function deliverOneJob(pgBoss: PgBoss, data: Record<string, unknown>) {
     const job = { id: "1", retryCount: 0, retryLimit: 5, data };
-    vi.spyOn(pgBoss, "work").mockImplementation(async (queueName: string, options: unknown, processFn: WorkWithMetadataHandler<unknown>) => {
+    spyOnWork(pgBoss).mockImplementation(async (queueName, options, processFn) => {
       await processFn([job as JobWithMetadata<unknown>]);
       return "work-id";
     });

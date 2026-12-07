@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { AxiosResponse } from "axios";
 import { AxiosError } from "axios";
+import { describe, expect, it } from "bun:test";
 import yaml from "js-yaml";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { LeaseServiceStatus } from "@src/queries/useLeaseQuery";
 import type { DeploymentGroup, DetectedLeaseGpus, OfferedLeaseGpus } from "@src/types/deployment";

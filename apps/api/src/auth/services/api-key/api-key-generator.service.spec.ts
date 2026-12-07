@@ -1,6 +1,6 @@
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
 
 import { ApiKeyGeneratorService } from "@src/auth/services/api-key/api-key-generator.service";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";

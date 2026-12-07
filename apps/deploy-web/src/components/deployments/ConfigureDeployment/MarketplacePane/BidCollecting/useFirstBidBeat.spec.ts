@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { PlacementOffer } from "@src/queries/usePlacementOffers";
 import { FIRST_BID_BEAT_MS, useFirstBidBeat } from "./useFirstBidBeat";

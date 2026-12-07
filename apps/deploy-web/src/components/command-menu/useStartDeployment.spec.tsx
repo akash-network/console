@@ -1,8 +1,8 @@
 import React from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { usePopup } from "@akashnetwork/ui/context";
+import { describe, expect, it, vi } from "bun:test";
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { DeploymentStart } from "./useStartDeployment";
 import { useStartDeployment } from "./useStartDeployment";

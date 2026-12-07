@@ -1,10 +1,10 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import nock from "nock";
 import { randomUUID } from "node:crypto";
 import { container } from "tsyringe";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
 import { startJobQueues } from "@src/app/providers/jobs.provider";
@@ -315,13 +315,13 @@ describe("PATCH /v1/deployments/{dseq}?async=true", () => {
         findByUserId: async () => wallets,
         findOneByUserId: async () => wallets[0],
         findOneUsedBy: async () => wallets[0],
-        findById: async id => wallets.find(wallet => wallet.id === id)
+        findById: async (id: number) => wallets.find(wallet => wallet.id === id)
       })
     );
     const unscopedWallets = userWalletRepository.unscoped.bind(userWalletRepository);
     vi.spyOn(userWalletRepository, "unscoped").mockImplementation(reason =>
       reason === "member-access-validation"
-        ? mock<UserWalletRepository>({ findById: async id => wallets.find(wallet => wallet.id === id) })
+        ? mock<UserWalletRepository>({ findById: async (id: number) => wallets.find(wallet => wallet.id === id) })
         : unscopedWallets(reason)
     );
     const broadcast = vi.spyOn(signerService, "executeDecodedTxByUserWallet").mockResolvedValue({

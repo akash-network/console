@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility, type MongoAbility, type RawRuleOf } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { BillingConfig } from "@src/billing/providers";
@@ -1386,12 +1386,12 @@ describe(TemplateWriterService.name, () => {
     const template = input.template ?? createTemplateRow();
     marketplaceTemplateService.findReadable.mockResolvedValue(template);
     templateVersionRepository.findByTemplateAndVersion.mockResolvedValue(
-      input.base === null ? undefined : input.base ?? createVersion({ templateId: template.id })
+      input.base === null ? undefined : (input.base ?? createVersion({ templateId: template.id }))
     );
     const transactionSteps: string[] = [];
     repository.findAndLockForWrite.mockImplementation(async () => {
       transactionSteps.push("findAndLockForWrite");
-      return input.locked === null ? undefined : input.locked ?? template;
+      return input.locked === null ? undefined : (input.locked ?? template);
     });
     const activeOrganizationId = input.activeOrganizationId === undefined ? template.organizationId : input.activeOrganizationId;
     const executionContextService = mock<ExecutionContextService>();

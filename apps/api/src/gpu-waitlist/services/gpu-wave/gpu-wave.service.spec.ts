@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { CreateLogger, JobQueueService } from "@src/core";
 import type { TxService } from "@src/core/services/tx/tx.service";
@@ -32,7 +32,9 @@ describe(GpuWaveService.name, () => {
 
       expect(recipients).toEqual(["a", "b", "c"]);
       expect(jobQueueService.enqueue).toHaveBeenCalledTimes(3);
-      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new GpuAvailableNoticeJob({ entryId: entries[0].id, waveNumber: 5, pricePerGpuUsdPerHour: 2.5, pickedGpuCount: entries[0].gpuCount }));
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(
+        new GpuAvailableNoticeJob({ entryId: entries[0].id, waveNumber: 5, pricePerGpuUsdPerHour: 2.5, pickedGpuCount: entries[0].gpuCount })
+      );
     });
 
     it("skips trial users and keeps their place", async () => {
@@ -261,7 +263,10 @@ describe(GpuWaveService.name, () => {
     const updatedEntries = new Map<string, Partial<GpuWaitlistEntryRow>>();
     unscopedEntryRepository.updateById.mockImplementation((async (id: string, payload: Partial<GpuWaitlistEntryRow>) => {
       insideTransactionAtCall.push(insideTransaction);
-      Object.assign(input.entries.find(candidate => candidate.id === id)!, payload);
+      Object.assign(
+        input.entries.find(candidate => candidate.id === id)!,
+        payload
+      );
       updatedEntries.set(id, payload);
     }) as GpuWaitlistEntryRepository["updateById"]);
     const entryRepository = mock<GpuWaitlistEntryRepository>({

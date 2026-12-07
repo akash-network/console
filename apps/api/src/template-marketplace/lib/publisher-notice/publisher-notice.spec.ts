@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { PublishCheck, PublishCheckResults } from "@src/template-marketplace/lib/publish-checks/publish-check-results";
 import { templateModerationActionEnum } from "@src/template-marketplace/model-schemas/template-moderation-event/template-moderation-event.schema";

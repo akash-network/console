@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { HttpClient } from "@akashnetwork/http-sdk";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { hoursToMilliseconds } from "date-fns";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core";
 import { BUNDLED_CUDA_MINIMUM_DRIVERS } from "@src/gpu/lib/cuda-version/cuda-version";

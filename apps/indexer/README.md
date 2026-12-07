@@ -12,7 +12,7 @@
 
 1. Make sure you have a valid [Akash database](../README.md#how-to-run) first.
 2. Create a `.env` file with the necessary [environment variables](#environment-variables).
-3. Run `npm install` to install dependencies.
+3. Run `bun install` to install dependencies.
 4. Start the app with `npm start`.
 
 You can make sure the api is working by accessing the status endpoint: `http://localhost:3079/status`

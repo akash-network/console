@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { addDays, addMilliseconds } from "date-fns";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { VerifiedEmailService } from "@src/auth/services/verified-email/verified-email.service";
@@ -722,7 +722,7 @@ describe(InvitationAcceptanceService.name, () => {
         findPreviewByTokenHash: vi.fn().mockResolvedValue(input.preview),
         findPendingSentTo: vi.fn().mockResolvedValue(input.receivedInvitations ?? []),
         findOneBy: vi.fn().mockResolvedValue(input.invitation),
-        findOneByAndLock: vi.fn().mockResolvedValue(input.lockedInvitation === undefined ? input.invitation : input.lockedInvitation ?? undefined)
+        findOneByAndLock: vi.fn().mockResolvedValue(input.lockedInvitation === undefined ? input.invitation : (input.lockedInvitation ?? undefined))
       }),
       members: mock<OrganizationMemberRepository>({
         createUnlessExists: vi.fn().mockResolvedValue(input.isAlreadyMember ? undefined : { id: faker.string.uuid() }),
@@ -745,17 +745,17 @@ describe(InvitationAcceptanceService.name, () => {
       projectMemberRepository.unscoped.calledWith(reason).mockReturnValue(unscopedRepositories.projectMembers);
     }
     const organizationRepository = mock<OrganizationRepository>({
-      findOneByAndLock: vi.fn().mockResolvedValue(input.organization === undefined ? createOrganization() : input.organization ?? undefined)
+      findOneByAndLock: vi.fn().mockResolvedValue(input.organization === undefined ? createOrganization() : (input.organization ?? undefined))
     });
     const userRepository = mock<UserRepository>();
     const authService = mock<AuthService>({ currentUser: invitee });
     const executionContextService = mock<ExecutionContextService>();
     executionContextService.get
       .calledWith("ORGANIZATION_CONTEXT")
-      .mockReturnValue(input.context === undefined ? createOrganizationContext() : input.context ?? undefined);
+      .mockReturnValue(input.context === undefined ? createOrganizationContext() : (input.context ?? undefined));
     const txService = mock<TxService>({ transaction: vi.fn(cb => cb()) });
     const organizationActivityService = mock<OrganizationActivityService>();
-    const verifiedEmail = input.verifiedEmail === undefined ? input.invitation?.email ?? faker.internet.email().toLowerCase() : input.verifiedEmail;
+    const verifiedEmail = input.verifiedEmail === undefined ? (input.invitation?.email ?? faker.internet.email().toLowerCase()) : input.verifiedEmail;
     const verifiedEmailService = mock<VerifiedEmailService>({
       getVerifiedEmail: vi.fn().mockResolvedValue(verifiedEmail),
       getRecentVerifiedEmail: vi.fn().mockResolvedValue(verifiedEmail)

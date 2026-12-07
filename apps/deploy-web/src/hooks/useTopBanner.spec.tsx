@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createStore, Provider as JotaiProvider } from "jotai";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { OrganizationOutput } from "@src/types/organization";
 import type { AccountStatus } from "@src/types/user";

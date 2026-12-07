@@ -1,7 +1,7 @@
 import React from "react";
 import { IntlProvider } from "react-intl";
+import { describe, expect, it, vi } from "bun:test";
 import { getDaysInMonth } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
 
 import type { DeploymentSpendSection } from "@src/components/billing-usage/DeploymentSpendList/DeploymentSpendList";
 import type { ProjectSpendSection } from "@src/components/billing-usage/ProjectSpendList/ProjectSpendList";

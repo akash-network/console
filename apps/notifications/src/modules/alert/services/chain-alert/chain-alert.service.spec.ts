@@ -1,6 +1,6 @@
+import type { MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { Test, type TestingModule } from "@nestjs/testing";
-import { describe, expect, it, type Mock, vi } from "vitest";
-import type { MockProxy } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { EventClosedDeploymentDto } from "@src/modules/alert/dto/event-closed-deployment.dto";
@@ -366,7 +366,7 @@ describe(ChainAlertService.name, () => {
     conditionsMatcher: MockProxy<ConditionsMatcherService>;
     alertMessageService: MockProxy<AlertMessageService>;
     closureAlertService: MockProxy<ClosureAlertService>;
-    onMessage: Mock;
+    onMessage: ReturnType<typeof vi.fn>;
   }> {
     const module: TestingModule = await Test.createTestingModule({
       providers: [

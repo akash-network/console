@@ -1,6 +1,6 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { StripeService } from "@src/billing/services/stripe/stripe.service";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";

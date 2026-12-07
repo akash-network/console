@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createMongoAbility, type MongoAbility, type RawRuleOf } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import createError from "http-errors";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { StripeTransactionRepository } from "@src/billing/repositories/stripe-transaction/stripe-transaction.repository";
@@ -359,7 +359,7 @@ describe(TemplatePublishService.name, () => {
     publishers.findPublishingOrganization.mockResolvedValue(
       input.organization === null
         ? undefined
-        : input.organization ?? { name: "Sam Rivera", slug: "personal-0123456789ab", type: "personal", ownerUsername: "sam" }
+        : (input.organization ?? { name: "Sam Rivera", slug: "personal-0123456789ab", type: "personal", ownerUsername: "sam" })
     );
     publishers.findOrCreate.mockImplementation(async () => {
       steps.push("findOrCreate");

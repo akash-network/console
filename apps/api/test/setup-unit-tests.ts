@@ -1,7 +1,7 @@
 import "reflect-metadata";
 
+import { afterAll } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll } from "vitest";
 
 afterAll(async () => {
   try {

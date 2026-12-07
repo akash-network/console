@@ -4,7 +4,7 @@ This file aggregates all RFC (Request for Comments) contribution guidelines that
 
 ## General Project Description
 
-This is a **monorepo** project using **npm workspaces**. All projects use **strict TypeScript** configuration (`"strict": true` in all `tsconfig.json` files), ensuring type safety across the entire codebase.
+This is a **monorepo** project using **bun workspaces** (bun is the package manager and script runner; `bun.lock`). All projects use **strict TypeScript** configuration (`"strict": true` in all `tsconfig.json` files), ensuring type safety across the entire codebase.
 
 ### Project Structure
 
@@ -42,33 +42,34 @@ The monorepo contains multiple applications and shared packages:
 ### Running Tests
 
 Before pushing, run these in the affected app:
-1. `npm test` (the app's full suite: unit, plus integration and functional where the app has them)
-2. `npm run lint -- --quiet`
-3. `npx tsc --noEmit`
+1. `bun run test` (the app's full suite: unit, plus integration and functional where the app has them)
+2. `bun run lint --quiet`
+3. `bunx tsc --noEmit`
 4. The mutation check on the changed lines (see [Mutation Testing](#mutation-testing))
 
 #### Unit Tests
 
-All applications and packages use **Vitest** for unit testing.
+Unit tests run on **`bun test`** (the pinned canary, through `script/bun-canary`). Specs import from `bun:test` (`describe`, `it`, `expect`, `vi`); a spec that uses `vi.mock`/`vi.hoisted` imports from `vitest` instead, which bun maps to `bun:test`. The suites that need Postgres (integration, functional) and Stryker's mutation runs still run on **Vitest** in the workspaces that have a `vitest.config.ts` (api, deploy-web, notifications, provider-inventory, provider-proxy, tx-signer). It loads `bun:test` through an alias, so a unit spec there must pass on both. The other workspaces run on bun only.
+
+- **Engine differences.** `bun test` runs specs on JavaScriptCore, and production runs on Node. A spec that asserts Node's own output (date formatting through `Intl`, timezone names, error message text) goes in its app's `bunfig.toml` under `pathIgnorePatterns`, and vitest runs it on Node (`unit-node` in `apps/api`). `packages/dev-config/test/bun-node-parity.plugin.ts` makes modules load as they do on Node: legacy decorator metadata, nock over https, and the Node builds of jose and stripe.
+- **deploy-web shares one window per worker.** Its jsdom suite runs with `--no-isolate`, as vitest ran it with `isolate: false`: `tests/unit/setup.ts` cleans up the DOM, timers and URL after each test, and a spec must not leave other global state behind. Both runners use the root jsdom 20.
+- **Types.** `bun:test` types come from `bun-types/test` alone, through `packages/dev-config/test/bun-test-matchers.d.ts`, which the dev-config base tsconfigs list in `files`. Don't add `@types/bun`: its globals (such as `Request`) replace Node's in code that runs on Node. DOM workspaces also list `bun-jest-dom.d.ts` for jest-dom's matchers.
 
 **In applications:**
 ```bash
 # Run all unit tests
 cd apps/<app-name>
-npm run test:unit
-
-# Run with watch mode
-npm run test:unit -- --watch
+bun run test:unit
 ```
 
 **In packages:**
 ```bash
 # Run tests for all packages
-npm run test -w ./packages
+bun run --filter './packages/*' test
 
 # Run tests for a specific package
 cd packages/<package-name>
-npm test
+bun run test
 ```
 
 #### Integration Tests
@@ -79,9 +80,9 @@ Integration tests run against real infrastructure (database, etc.) and are curre
 - **Running**:
   ```bash
   cd apps/api
-  npm run test:integration
+  bun run test:integration
   ```
-- **Setup**: Requires Docker services running via `npm run test:ci-setup`
+- **Setup**: Requires Docker services running via `bun run test:ci-setup`
 - **Vitest project**: Configured as a separate `integration` project in `vitest.config.ts` with its own setup files and extended timeouts (60s test, 60s hook)
 
 #### Functional Tests
@@ -90,10 +91,10 @@ Functional tests are available in `apps/api`, `apps/notifications`, `apps/provid
 
 ```bash
 cd apps/<app-name>
-npm run test:functional
+bun run test:functional
 
 # With watch mode
-npm run test:functional -- --watch
+bun run test:functional --watch
 ```
 
 **CI Setup/Teardown for Functional Tests:**
@@ -103,17 +104,17 @@ Some services require Docker services to be running before functional tests can 
 - **`apps/api`**:
   ```bash
   cd apps/api
-  npm run test:ci-setup    # Start required Docker services
-  npm run test:functional # Run functional tests
-  npm run test:ci-teardown # Stop Docker services
+  bun run test:ci-setup    # Start required Docker services
+  bun run test:functional # Run functional tests
+  bun run test:ci-teardown # Stop Docker services
   ```
 
 - **`apps/notifications`**:
   ```bash
   cd apps/notifications
-  npm run test:ci-setup     # Start database service
-  npm run test:functional  # Run functional tests
-  npm run test:ci-teardown # Stop Docker services
+  bun run test:ci-setup     # Start database service
+  bun run test:functional  # Run functional tests
+  bun run test:ci-teardown # Stop Docker services
   ```
 
 These scripts use Docker Compose (`dc`) to manage test dependencies. The setup script starts services in detached mode (`-d`), and teardown stops all services.
@@ -124,11 +125,11 @@ E2E tests are available in `apps/api`, `apps/deploy-web`, `apps/provider-proxy`:
 
 ```bash
 cd apps/deploy-web
-npm run test:e2e
+bun run test:e2e
 ```
 
 E2E tests in deploy-web require:
-- Playwright browsers installed: `npx playwright install`
+- Playwright browsers installed: `bunx playwright install`
 - Test environment variables configured in `env/.env.test` file (see app-specific documentation)
 
 #### Running All Tests
@@ -136,7 +137,7 @@ E2E tests in deploy-web require:
 To run the app's full suite (unit, plus integration and functional where the app has them):
 ```bash
 cd apps/<app-name>
-npm test
+bun run test
 ```
 
 #### Mutation Testing
@@ -148,7 +149,7 @@ CI runs Stryker on the lines a PR changes in each app and fails when the mutatio
 node script/mutation-targets.mjs apps/<app-name> origin/main
 
 cd apps/<app-name>
-env <testEnv> npx stryker run ../../stryker.config.mjs --mutate '<mutate>' --testFiles '<testFiles>'
+env <testEnv> bunx stryker run ../../stryker.config.mjs --mutate '<mutate>' --testFiles '<testFiles>'
 
 # The score CI gates on (killed over reached mutants), which differs from the one Stryker prints
 node ../../script/mutation-report.mjs reports/mutation/mutation.json --min 80
@@ -156,7 +157,7 @@ node ../../script/mutation-report.mjs reports/mutation/mutation.json --min 80
 
 ### Linting
 
-ESLint config lives in `packages/dev-config`, with custom rules in `eslint-plugin-akash` (e.g. `akash/operation-id-format`). On commit, `lint-staged`/`husky` runs ESLint and secretlint, whose `akash-no-mnemonic` rule blocks committed mnemonics.
+`bun lint` (the pinned canary, `script/bun-canary lint`) runs the ESLint flat configs: the shared ones in `packages/dev-config`, each workspace's `eslint.config.mjs`, and the custom rules in `eslint-plugin-akash` (e.g. `akash/operation-id-format`). `bun fmt` formats with the settings in the root `.prettierrc.js`, the only format config in the repo. On commit, `lint-staged`/`husky` runs `bun lint --fix`, `bun fmt` and secretlint (whose `akash-no-mnemonic` rule blocks committed mnemonics) on the staged files.
 
 ### Commits
 
@@ -208,7 +209,7 @@ myRouter.openapi(myRoute, async function routeGetExample(c) {
 
 - **Naming**: `*.spec.ts` (not `*.test.ts`)
 - **Location**: Colocated next to source files (not in `__tests__/` directories)
-- **Mocking**: Use `vitest-mock-extended` (`mock()`, `MockProxy<T>`)
+- **Mocking**: Use `mock()`, `mockDeep()` and `MockProxy<T>` from `@akashnetwork/dev-config/test/mock`
 - **Environment**: `@akashnetwork/env-loader` loads vars from `env/.env.*.test` files
 
 ## `setup` function instead of `beforeEach` in unit & service level tests

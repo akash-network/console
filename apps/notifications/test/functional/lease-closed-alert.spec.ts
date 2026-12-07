@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import nock from "nock";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import { BrokerService } from "@src/infrastructure/broker";
@@ -319,7 +319,9 @@ describe("lease closed alerts", () => {
         await closureAlerts.flush({ notificationChannelId });
       }
 
-      return publish.mock.calls.filter(([eventName]) => eventName === eventKeyRegistry.createNotification).map(([, message]) => message as NotificationCommandDto);
+      return publish.mock.calls
+        .filter(([eventName]) => eventName === eventKeyRegistry.createNotification)
+        .map(([, message]) => message as NotificationCommandDto);
     }
 
     return {

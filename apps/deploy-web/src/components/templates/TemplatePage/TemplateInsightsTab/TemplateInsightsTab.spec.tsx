@@ -1,7 +1,7 @@
 import { type ComponentPropsWithoutRef, forwardRef, type ReactElement } from "react";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import type { BarChart } from "recharts";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { TemplateInsights, TemplateInsightTotals } from "@src/types/marketplace-template";
 import { DayTooltip, DEPENDENCIES, TemplateInsightsTab } from "./TemplateInsightsTab";
@@ -52,7 +52,9 @@ describe(TemplateInsightsTab.name, () => {
   });
 
   it("counts the period with its change against the one before", () => {
-    setup({ insights: buildInsights({ current: totals({ views: 1200, configureOpens: 40, deploys: 6, forks: 2 }), previous: totals({ views: 800, deploys: 6 }) }) });
+    setup({
+      insights: buildInsights({ current: totals({ views: 1200, configureOpens: 40, deploys: 6, forks: 2 }), previous: totals({ views: 800, deploys: 6 }) })
+    });
 
     expect(within(screen.getByRole("group", { name: "Views" })).getByText("1,200")).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Views" })).getByText("+50% vs the previous 30 days")).toBeInTheDocument();

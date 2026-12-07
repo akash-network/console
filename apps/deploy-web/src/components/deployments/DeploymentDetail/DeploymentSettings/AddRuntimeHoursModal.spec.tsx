@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import { MAX_RUNTIME_LIMIT_HOURS } from "@src/utils/runtimeLimitUtils";
 import type { DEPENDENCIES } from "./AddRuntimeHoursModal";

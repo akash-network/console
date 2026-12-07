@@ -2,13 +2,13 @@ import type { SDLInput, ValidationError } from "@akashnetwork/chain-sdk";
 import { yaml } from "@akashnetwork/chain-sdk";
 import { DeploymentReclamation } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { MsgCloseDeployment, MsgCreateDeployment, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import type { BalanceHttpService, DeploymentHttpService } from "@akashnetwork/http-sdk";
 import type { AnyAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import createError, { NotFound } from "http-errors";
 import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
 
 import { ACTIVITIES_DEDUPE_KEY_INDEX } from "@src/activity/model-schemas";
 import type { ActivityService } from "@src/activity/services/activity/activity.service";
@@ -3310,7 +3310,7 @@ describe(DeploymentWriterService.name, () => {
     const acceptCreate = vi.spyOn(service, "acceptCreate");
     const created = create();
     await created.catch(() => undefined);
-    const { accepted } = await acceptCreate.mock.results[0].value;
+    const { accepted } = await (acceptCreate.mock.results[0].value as ReturnType<DeploymentWriterService["acceptCreate"]>);
 
     return { accepted: accepted as AcceptedDeploymentCreate, created };
   }

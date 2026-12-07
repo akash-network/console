@@ -1,5 +1,5 @@
 import { HttpLoggerInterceptor } from "@akashnetwork/logging/hono";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { CertificateValidator } from "./services/CertificateValidator/CertificateValidator";
 import { ProviderInventoryService } from "./services/ProviderInventoryService/ProviderInventoryService";

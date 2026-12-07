@@ -4,6 +4,8 @@
 # This stage compiles TypeScript and installs all dependencies
 FROM node:24.22.3-slim AS builder
 
+COPY --from=oven/bun:1.4.4-slim /usr/local/bin/bun /usr/local/bin/bun
+
 # Install bash for better shell scripting support
 RUN apt-get update && apt-get install -y bash
 SHELL ["/bin/bash", "-c"]
@@ -11,14 +13,19 @@ SHELL ["/bin/bash", "-c"]
 WORKDIR /app
 
 # Copy package files first for better Docker layer caching
-COPY package*.json ./
+COPY package.json bun.lock bunfig.toml ./
 COPY apps/log-collector/package.json ./apps/log-collector/
 COPY --parents packages/*/package.json ./
-RUN npm ci
+COPY --parents packages/dev-config/eslint-plugin-akash/package.json packages/dev-config/secretlint-rule-akash-no-mnemonic/package.json ./
+RUN bun install --frozen-lockfile --filter ./apps/log-collector
 
 # Copy source code and build the application
 COPY . .
-RUN npm run build -w apps/log-collector
+RUN bun run --cwd apps/log-collector build
+
+# production dependencies only, installed with bun so the runtime image needs no package manager
+FROM builder AS prod-deps
+RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules && bun install --frozen-lockfile --production --filter ./apps/log-collector
 
 # ----------- PRODUCTION STAGE ----------
 # Final production image with minimal dependencies
@@ -54,10 +61,10 @@ WORKDIR /app
 
 # Copy production dependencies from builder stage
 # Only production packages are installed to minimize image size
-COPY --from=builder --chown=appuser:appuser /app/package*.json ./
+COPY --from=builder --chown=appuser:appuser /app/package.json ./
 COPY --from=builder --chown=appuser:appuser /app/apps/log-collector/package.json ./apps/log-collector/
 COPY --from=builder --chown=appuser:appuser /app/packages/env-loader ./packages/env-loader/
-RUN npm ci --omit=dev -w apps/log-collector
+COPY --from=prod-deps --chown=appuser:appuser /app/node_modules ./node_modules
 
 # Copy compiled application from builder stage
 COPY --from=builder --chown=appuser:appuser /app/apps/log-collector/dist ./apps/log-collector/dist/
@@ -77,7 +84,8 @@ RUN chmod +x /entrypoint.sh
 # Create and configure log directories with proper ownership
 # Application logs are stored in /app/apps/log-collector/log
 RUN mkdir -p /app/apps/log-collector/log && chown -R appuser:appuser /app/apps/log-collector/log
-RUN chown -R appuser:appuser /app
+# Every COPY above sets the owner; chown the folders only, since `chown -R` would store every file a second time
+RUN find /app -type d -exec chown appuser:appuser {} +
 
 # Create Fluent Bit directories for storage, database, and logs
 # - /var/lib/fluent-bit/storage: Persistent storage for file tracking

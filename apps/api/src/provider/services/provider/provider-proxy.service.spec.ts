@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { createHttpClient, type HttpClient } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it } from "bun:test";
 import nock from "nock";
-import { describe, expect, it } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { ProviderProxyPayload } from "./provider-proxy.service";
 import { MAX_PROVIDER_RESPONSE_BYTES, ProviderProxyService } from "./provider-proxy.service";

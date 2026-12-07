@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { forgetInvitationToken, INVITATION_TOKEN_STORAGE_KEY, readStoredInvitationToken, storeInvitationToken } from "./invitation-token-storage";
 

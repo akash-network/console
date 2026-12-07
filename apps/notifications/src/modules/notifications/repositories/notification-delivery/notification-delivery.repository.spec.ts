@@ -1,9 +1,9 @@
 import { faker } from "@faker-js/faker";
 import { ConfigModule } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "bun:test";
 import { subHours, subMinutes } from "date-fns";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { DRIZZLE_PROVIDER_TOKEN } from "@src/infrastructure/db/config/db.config";
 import { register } from "@src/infrastructure/db/db.module";

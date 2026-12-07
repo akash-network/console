@@ -37,7 +37,7 @@ jobs:
         env:
           GITHUB_PAT: ${{ secrets.TEMPLATES_GITHUB_PAT || secrets.GITHUB_TOKEN }}
         run: |
-          npm run build:akash-templates --workspace=apps/api
+          bun run --cwd apps/api build:akash-templates
           find apps/api/dist/.data/templates -type f ! -path "*/v1/*" -delete;
           echo '/*.json
           Access-Control-Allow-Origin: *
@@ -52,4 +52,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.TEMPLATES_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           ls -l dist/.data/templates/*
-          npx -y wrangler@latest pages deploy dist/.data/templates/ --project-name=akash-templates
+          bunx wrangler@latest pages deploy dist/.data/templates/ --project-name=akash-templates

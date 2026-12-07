@@ -1,8 +1,8 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { LoggerService } from "@akashnetwork/logging";
 import { AxiosError } from "axios";
+import { describe, expect, it, vi } from "bun:test";
 import type { GetServerSidePropsContext, GetServerSidePropsResult } from "next";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 import type { z } from "zod";
 import { z as zod, ZodError } from "zod";
 

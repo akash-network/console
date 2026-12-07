@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ProviderSearchPage, ProviderSearchParams } from "@src/queries/useProvidersQuery";
 import type { DashboardData } from "@src/types/dashboard";

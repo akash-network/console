@@ -1,6 +1,6 @@
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { RecordableDefinition } from "./recordableDefinition";
 import type { SdlSecretsSealContext } from "./sealSdlSecrets";

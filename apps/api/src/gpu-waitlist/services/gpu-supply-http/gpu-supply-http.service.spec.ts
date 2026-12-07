@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import { GpuSupplyHttpService } from "./gpu-supply-http.service";

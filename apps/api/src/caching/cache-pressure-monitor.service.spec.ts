@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { Counter } from "@opentelemetry/api";
 import { getHeapStatistics } from "node:v8";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { MetricsService } from "@src/core/services/metrics/metrics.service";

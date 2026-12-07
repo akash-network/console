@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import type dns from "node:dns";
-import { describe, expect, it } from "vitest";
 
 import { assertPublicHost, createForbidPrivateNetworkLookup } from "./private-network";
 

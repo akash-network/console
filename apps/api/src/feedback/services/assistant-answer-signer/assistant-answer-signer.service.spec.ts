@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { envSchema } from "@src/feedback/config/env.config";
 import { MAX_ASSISTANT_HISTORY_MESSAGE_LENGTH } from "@src/feedback/http-schemas/assistant-conversation.schema";

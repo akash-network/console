@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { EnvironmentVariableType } from "@src/types/sdlBuilder/sdlBuilder";
 import { holdsVariablesProtectedByDefault } from "./protectedVariables";

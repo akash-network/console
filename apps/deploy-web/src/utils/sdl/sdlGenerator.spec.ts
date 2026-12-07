@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import yaml from "js-yaml";
-import { describe, expect, it } from "vitest";
 
 import { LOG_COLLECTOR_IMAGE } from "@src/config/log-collector.config";
 import type { PlacementType, SdlBuilderFormValuesType, ServiceExposeHTTPProxyType, ServiceType } from "@src/types";

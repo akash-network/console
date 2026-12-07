@@ -1,7 +1,7 @@
 import { MsgGrant } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 import { addDays } from "date-fns";
-import { describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
@@ -233,7 +233,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
 
     coreConfig.get.mockReturnValue(input.network ?? "mainnet");
     dayRepository.findCompletedDaysBetween.mockResolvedValue(input.days);
-    grantMessageRepository.findFirstHeightOf.mockResolvedValue(input.firstGranterHeight === null ? undefined : input.firstGranterHeight ?? 1000);
+    grantMessageRepository.findFirstHeightOf.mockResolvedValue(input.firstGranterHeight === null ? undefined : (input.firstGranterHeight ?? 1000));
     grantMessageRepository.findBetweenHeights.mockImplementation(async ({ firstHeight, lastHeight }) =>
       (input.grantMessages ?? []).filter(message => message.height >= firstHeight && message.height <= lastHeight)
     );
