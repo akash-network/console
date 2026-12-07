@@ -71,7 +71,7 @@ export class TrialCreditSpendBackfillService {
     return findTrialPeriods(grants, await this.#findReissuedGrants(grants));
   }
 
-  /** A repeated limit is the same credit issued again only while the wallet has deployed nothing since the grant before it; once it has, the limit was drawn on and the grant tops it up. */
+  /** A repeated limit is the same credit issued again only while the wallet has deployed nothing since the grant before it; a deployment in the block of either grant counts as one, since its place in the block is not indexed. */
   async #findReissuedGrants(grants: DepositGrant[]): Promise<Set<DepositGrant>> {
     const reissuedGrants = new Set<DepositGrant>();
 
@@ -79,8 +79,8 @@ export class TrialCreditSpendBackfillService {
       const spans = repeatedLimitGrants.map(({ grant, previousHeight }) => ({
         grant,
         owner: grant.grantee,
-        afterHeight: previousHeight,
-        untilHeight: grant.height
+        firstHeight: previousHeight,
+        lastHeight: grant.height
       }));
       const grantsAfterDeploying = new Set((await this.deploymentRepository.findSpansWithDeployment(spans)).map(span => span.grant));
 
@@ -127,7 +127,14 @@ function toGrantOf(granters: Set<string>, message: GrantMessage): DepositGrant |
   const { granter, grantee, grant } = MsgGrant.decode(message.data);
   if (!granters.has(granter)) return undefined;
 
-  return { grantee, height: message.height, grantedAt: message.grantedAt, expiresAt: grant?.expiration, limit: findDepositLimit(grant?.authorization) };
+  return {
+    granter,
+    grantee,
+    height: message.height,
+    grantedAt: message.grantedAt,
+    expiresAt: grant?.expiration,
+    limit: findDepositLimit(grant?.authorization)
+  };
 }
 
 /** Names every coin with its denom, so two limits compare equal only when they allow the same spend; a grant fills either the list or the single limit. */

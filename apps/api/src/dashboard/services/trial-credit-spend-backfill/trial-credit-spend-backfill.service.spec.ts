@@ -107,7 +107,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
           paidGrantMessage({ grantee: reissued, height: 1510, limit: "10000000" }),
           paidGrantMessage({ grantee: reissued, height: 3000, limit: "25000000" })
         ],
-        deploymentHeights: { [reissued]: [1500, 1511] },
+        deploymentHeights: { [reissued]: [1499, 1511] },
         spendByDay: {
           "2026-03-02": [{ owner: reissued, uusdSpent: 30 }],
           "2026-03-03": [{ owner: reissued, uusdSpent: 800 }]
@@ -120,7 +120,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     });
 
     it.each([
-      { case: "right after the grant before it", deploymentHeight: 1501 },
+      { case: "in the block of the grant before it", deploymentHeight: 1500 },
       { case: "in the block of the repeated grant", deploymentHeight: 2500 }
     ])("stops counting a wallet at a paid grant that repeats its limit once the wallet deployed $case", async ({ deploymentHeight }) => {
       const toppedUp = createAkashAddress();
@@ -181,8 +181,26 @@ describe(TrialCreditSpendBackfillService.name, () => {
 
       expect(deploymentRepository.findSpansWithDeployment.mock.calls.map(([spans]) => spans.length)).toEqual([1000, 1]);
       expect(deploymentRepository.findSpansWithDeployment.mock.calls[1][0]).toEqual([
-        expect.objectContaining({ owner: grantees[1000], afterHeight: 1500, untilHeight: 1510 })
+        expect.objectContaining({ owner: grantees[1000], firstHeight: 1500, lastHeight: 1510 })
       ]);
+    });
+
+    it("stops counting a wallet at a paid grant that repeats the limit another funding wallet gave it", async () => {
+      const laterGranter = createAkashAddress();
+      const converted = createAkashAddress();
+      const { service, trialCreditSpendDayRepository, deploymentRepository } = setup({
+        days: [MAR_3],
+        grantMessages: [
+          trialGrantMessage({ grantee: converted, height: 1500, limit: "100000000" }),
+          paidGrantMessage({ grantee: converted, height: 1510, limit: "100000000", granter: laterGranter })
+        ],
+        spendByDay: { "2026-03-03": [{ owner: converted, uusdSpent: 800 }] }
+      });
+
+      await service.backfill({ granters: [GRANTER, laterGranter], from: FROM });
+
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-03", uusdSpent: 0 });
+      expect(deploymentRepository.findSpansWithDeployment).not.toHaveBeenCalled();
     });
 
     it("looks for no deployment when no paid grant repeats a limit", async () => {
@@ -475,7 +493,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
       (input.grantMessages ?? []).filter(message => message.height >= firstHeight && message.height <= lastHeight)
     );
     deploymentRepository.findSpansWithDeployment.mockImplementation(async spans =>
-      spans.filter(span => (input.deploymentHeights?.[span.owner] ?? []).some(height => height > span.afterHeight && height <= span.untilHeight))
+      spans.filter(span => (input.deploymentHeights?.[span.owner] ?? []).some(height => height >= span.firstHeight && height <= span.lastHeight))
     );
     leaseRepository.sumSpendByOwnerBetweenHeights.mockImplementation(async ({ firstHeight, lastHeight, owner }) => {
       if (owner)

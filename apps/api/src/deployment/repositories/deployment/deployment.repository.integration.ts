@@ -185,7 +185,7 @@ describe(DeploymentRepository.name, () => {
     it("keeps a span its owner created a deployment in, as the object it was given", async () => {
       const { repository, base, owner } = setup();
       await createDeployment({ owner, createdHeight: base + 5 });
-      const span = { owner, afterHeight: base, untilHeight: base + 10, label: "kept" };
+      const span = { owner, firstHeight: base, lastHeight: base + 10, label: "kept" };
 
       const spans = await repository.findSpansWithDeployment([span]);
 
@@ -194,15 +194,15 @@ describe(DeploymentRepository.name, () => {
     });
 
     it.each([
-      { case: "at the height the span starts after", offset: 0, isKept: false },
-      { case: "one block into the span", offset: 1, isKept: true },
+      { case: "one block before the span", offset: -1, isKept: false },
+      { case: "at the first height of the span", offset: 0, isKept: true },
       { case: "at the last height of the span", offset: 10, isKept: true },
       { case: "one block after the span", offset: 11, isKept: false }
     ])("counts a deployment created $case: $isKept", async ({ offset, isKept }) => {
       const { repository, base, owner } = setup();
       await createDeployment({ owner, createdHeight: base + offset });
 
-      const spans = await repository.findSpansWithDeployment([{ owner, afterHeight: base, untilHeight: base + 10 }]);
+      const spans = await repository.findSpansWithDeployment([{ owner, firstHeight: base, lastHeight: base + 10 }]);
 
       expect(spans).toHaveLength(isKept ? 1 : 0);
     });
@@ -211,7 +211,7 @@ describe(DeploymentRepository.name, () => {
       const { repository, base, owner } = setup();
       await createDeployment({ owner: createAkashAddress(), createdHeight: base + 5 });
 
-      const spans = await repository.findSpansWithDeployment([{ owner, afterHeight: base, untilHeight: base + 10 }]);
+      const spans = await repository.findSpansWithDeployment([{ owner, firstHeight: base, lastHeight: base + 10 }]);
 
       expect(spans).toEqual([]);
     });
@@ -225,10 +225,10 @@ describe(DeploymentRepository.name, () => {
         createDeployment({ owner: otherOwner, createdHeight: base + 25 })
       ]);
       const batch = [
-        { owner: otherOwner, afterHeight: base + 20, untilHeight: base + 30 },
-        { owner, afterHeight: base + 20, untilHeight: base + 30 },
-        { owner: otherOwner, afterHeight: base, untilHeight: base + 10 },
-        { owner, afterHeight: base, untilHeight: base + 10 }
+        { owner: otherOwner, firstHeight: base + 20, lastHeight: base + 30 },
+        { owner, firstHeight: base + 20, lastHeight: base + 30 },
+        { owner: otherOwner, firstHeight: base, lastHeight: base + 10 },
+        { owner, firstHeight: base, lastHeight: base + 10 }
       ];
 
       const spans = await repository.findSpansWithDeployment(batch);
@@ -245,7 +245,7 @@ describe(DeploymentRepository.name, () => {
     it("refuses a height that is not a whole number", async () => {
       const { repository, base, owner } = setup();
 
-      await expect(repository.findSpansWithDeployment([{ owner, afterHeight: base, untilHeight: Number.NaN }])).rejects.toThrow("Expected a block height");
+      await expect(repository.findSpansWithDeployment([{ owner, firstHeight: base, lastHeight: Number.NaN }])).rejects.toThrow("Expected a block height");
     });
   });
 

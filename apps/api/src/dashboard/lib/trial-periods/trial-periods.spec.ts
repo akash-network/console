@@ -7,6 +7,7 @@ import { findLastTrialHeightBetween, findRepeatedLimitGrants, findTrialPeriods }
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 
 const GRANTED_AT = new Date("2026-03-01T12:00:00.000Z");
+const GRANTER = createAkashAddress();
 const TRIAL_GRANT_DAYS = 30;
 
 describe("trial periods", () => {
@@ -30,7 +31,7 @@ describe("trial periods", () => {
     it("ends the trial at the wallet's first grant that never expires", () => {
       const grantee = createAkashAddress();
 
-      const periods = findTrialPeriods([trialGrant(grantee, 100), { grantee, height: 250, grantedAt: GRANTED_AT }]);
+      const periods = findTrialPeriods([trialGrant(grantee, 100), { granter: GRANTER, grantee, height: 250, grantedAt: GRANTED_AT }]);
 
       expect(periods.get(grantee)).toEqual({ firstHeight: 100, endHeight: 250 });
     });
@@ -100,7 +101,7 @@ describe("trial periods", () => {
     ])("counts a first grant that expires $daysUntilExpiry days out as a trial grant: $isTrial", ({ daysUntilExpiry, isTrial }) => {
       const grantee = createAkashAddress();
 
-      const periods = findTrialPeriods([{ grantee, height: 100, grantedAt: GRANTED_AT, expiresAt: addDays(GRANTED_AT, daysUntilExpiry) }]);
+      const periods = findTrialPeriods([{ granter: GRANTER, grantee, height: 100, grantedAt: GRANTED_AT, expiresAt: addDays(GRANTED_AT, daysUntilExpiry) }]);
 
       expect(periods.has(grantee)).toBe(isTrial);
     });
@@ -118,7 +119,7 @@ describe("trial periods", () => {
 
     it("returns a grant that never expires and repeats the limit of the grant before it", () => {
       const grantee = createAkashAddress();
-      const repeated = { grantee, height: 250, grantedAt: GRANTED_AT, limit: "10000000uact" };
+      const repeated = { granter: GRANTER, grantee, height: 250, grantedAt: GRANTED_AT, limit: "10000000uact" };
 
       const repeatedLimitGrants = findRepeatedLimitGrants([trialGrant(grantee, 100, { limit: "10000000uact" }), repeated]);
 
@@ -129,7 +130,7 @@ describe("trial periods", () => {
       const grantee = createAkashAddress();
       const repeated = paidGrant(grantee, 300, { limit: "10000000uact" });
 
-      const repeatedLimitGrants = findRepeatedLimitGrants([{ grantee, height: 250, grantedAt: GRANTED_AT, limit: "10000000uact" }, repeated]);
+      const repeatedLimitGrants = findRepeatedLimitGrants([{ granter: GRANTER, grantee, height: 250, grantedAt: GRANTED_AT, limit: "10000000uact" }, repeated]);
 
       expect(repeatedLimitGrants).toEqual([{ grant: repeated, previousHeight: 250 }]);
     });
@@ -140,6 +141,17 @@ describe("trial periods", () => {
       const repeatedLimitGrants = findRepeatedLimitGrants([
         trialGrant(grantee, 100, { limit: "10000000uact" }),
         paidGrant(grantee, 105, { limit: "30000000uact" })
+      ]);
+
+      expect(repeatedLimitGrants).toEqual([]);
+    });
+
+    it("leaves out a paid grant that repeats the limit another granter gave the wallet", () => {
+      const grantee = createAkashAddress();
+
+      const repeatedLimitGrants = findRepeatedLimitGrants([
+        trialGrant(grantee, 100, { limit: "100000000uact" }),
+        paidGrant(grantee, 105, { limit: "100000000uact", granter: createAkashAddress() })
       ]);
 
       expect(repeatedLimitGrants).toEqual([]);
@@ -233,11 +245,11 @@ describe("trial periods", () => {
 });
 
 function trialGrant(grantee: string, height: number, input: { limit?: string } = {}): DepositGrant {
-  return { grantee, height, grantedAt: GRANTED_AT, expiresAt: addDays(GRANTED_AT, TRIAL_GRANT_DAYS), limit: input.limit };
+  return { granter: GRANTER, grantee, height, grantedAt: GRANTED_AT, expiresAt: addDays(GRANTED_AT, TRIAL_GRANT_DAYS), limit: input.limit };
 }
 
-function paidGrant(grantee: string, height: number, input: { limit?: string; grantedAt?: Date } = {}): DepositGrant {
+function paidGrant(grantee: string, height: number, input: { limit?: string; grantedAt?: Date; granter?: string } = {}): DepositGrant {
   const grantedAt = input.grantedAt ?? GRANTED_AT;
 
-  return { grantee, height, grantedAt, expiresAt: addDays(grantedAt, 3650), limit: input.limit };
+  return { granter: input.granter ?? GRANTER, grantee, height, grantedAt, expiresAt: addDays(grantedAt, 3650), limit: input.limit };
 }
