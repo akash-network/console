@@ -20,15 +20,7 @@ type Props = {
 };
 
 /** Opens the assistant about one deployment with the question ready to send, or sends it at once with `sendsQuestion`; renders nothing while the assistant is off. */
-export const AskAssistantButton: FC<Props> = ({
-  dseq,
-  question,
-  label,
-  variant = "outline",
-  size = "sm",
-  sendsQuestion,
-  dependencies: d = DEPENDENCIES
-}) => {
+export const AskAssistantButton: FC<Props> = ({ dseq, question, label, variant = "outline", size = "sm", sendsQuestion, dependencies: d = DEPENDENCIES }) => {
   const isEnabled = d.useFlag("user_feedback_loop");
   const { open } = d.useAssistantPanel();
 
