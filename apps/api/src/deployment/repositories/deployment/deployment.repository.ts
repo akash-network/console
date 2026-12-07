@@ -74,6 +74,13 @@ export interface DeploymentLeaseState extends DeploymentKey {
   hasOpenLease: boolean;
 }
 
+/** Covers the blocks after `afterHeight` up to and including `untilHeight`. */
+export interface OwnerHeightSpan {
+  owner: string;
+  afterHeight: number;
+  untilHeight: number;
+}
+
 export interface GpuDeploymentActivity {
   latestGpuDeploymentCreatedAt: Date | null;
   hasOpenDeployment: boolean;
@@ -147,6 +154,28 @@ export class DeploymentRepository {
         type: QueryTypes.SELECT
       }
     );
+  }
+
+  /** Keeps the spans in which their owner created a deployment, which is when a wallet draws on its deposit limit. */
+  async findSpansWithDeployment<T extends OwnerHeightSpan>(spans: T[]): Promise<T[]> {
+    if (spans.length === 0) return [];
+
+    const rows = await this.#chainDb.query<{ index: number }>(
+      `/* deployment:spansWithDeployment */
+      SELECT (s.ordinal - 1)::int AS "index"
+      FROM unnest($1::text[], $2::int[], $3::int[]) WITH ORDINALITY AS s(owner, after_height, until_height, ordinal)
+      WHERE EXISTS (
+        SELECT 1 FROM deployment d
+        WHERE d."owner" = s.owner AND d."createdHeight" > s.after_height AND d."createdHeight" <= s.until_height
+      )
+      ORDER BY s.ordinal`,
+      {
+        bind: [spans.map(span => span.owner), spans.map(span => asHeight(span.afterHeight)), spans.map(span => asHeight(span.untilHeight))],
+        type: QueryTypes.SELECT
+      }
+    );
+
+    return rows.map(({ index }) => spans[index]);
   }
 
   /** A deployment counts as a gpu one only once a lease gave it a gpu, and it is dated by the block that created the deployment. */

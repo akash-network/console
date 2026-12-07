@@ -5,7 +5,7 @@ export interface DepositGrant {
   height: number;
   grantedAt: Date;
   expiresAt?: Date;
-  /** What the wallet may still spend once the grant lands, in the smallest unit of the grant's denom. */
+  /** What the wallet may still spend once the grant lands: the amount and denom of every coin of its limit. */
   limit?: string;
 }
 
@@ -14,32 +14,47 @@ export interface TrialPeriod {
   endHeight?: number;
 }
 
+export interface RepeatedLimitGrant {
+  grant: DepositGrant;
+  previousHeight: number;
+}
+
 /** A trial grant expires within weeks, while a paid one runs for ten years or never expires. */
 const MAX_TRIAL_GRANT_DAYS = 400;
 
-/** Expects the grants oldest first: a wallet is on its trial from its first grant, when that is a trial grant, until its first payment. */
-export function findTrialPeriods(grants: DepositGrant[]): Map<string, TrialPeriod> {
+/** Expects the grants oldest first: a wallet is on its trial from its first grant, when that is a trial grant, until its first paid grant that is not a reissued one. */
+export function findTrialPeriods(grants: DepositGrant[], reissuedGrants: ReadonlySet<DepositGrant> = new Set()): Map<string, TrialPeriod> {
   const periods = new Map<string, TrialPeriod>();
   const neverOnTrial = new Set<string>();
-  const previousLimits = new Map<string, string | undefined>();
 
   for (const grant of grants) {
     const period = periods.get(grant.grantee);
 
     if (period) {
-      if (isPayment(grant, previousLimits.get(grant.grantee))) period.endHeight ??= grant.height;
-      previousLimits.set(grant.grantee, grant.limit);
+      if (!isTrialGrant(grant) && !reissuedGrants.has(grant)) period.endHeight ??= grant.height;
     } else if (isTrialGrant(grant)) {
-      if (!neverOnTrial.has(grant.grantee)) {
-        periods.set(grant.grantee, { firstHeight: grant.height });
-        previousLimits.set(grant.grantee, grant.limit);
-      }
+      if (!neverOnTrial.has(grant.grantee)) periods.set(grant.grantee, { firstHeight: grant.height });
     } else {
       neverOnTrial.add(grant.grantee);
     }
   }
 
   return periods;
+}
+
+/** Expects the grants oldest first: a paid grant that repeats the limit of the grant before it adds no credit only if the wallet spent none of that limit in between, which the caller has to check. */
+export function findRepeatedLimitGrants(grants: DepositGrant[]): RepeatedLimitGrant[] {
+  const previousGrants = new Map<string, DepositGrant>();
+  const repeatedLimitGrants: RepeatedLimitGrant[] = [];
+
+  for (const grant of grants) {
+    const previous = previousGrants.get(grant.grantee);
+
+    if (previous && !isTrialGrant(grant) && repeatsRunningLimitOf(previous, grant)) repeatedLimitGrants.push({ grant, previousHeight: previous.height });
+    previousGrants.set(grant.grantee, grant);
+  }
+
+  return repeatedLimitGrants;
 }
 
 /** The last height of the range the wallet was still on its trial at, or nothing when it was not on its trial anywhere in the range. */
@@ -54,7 +69,9 @@ function isTrialGrant(grant: DepositGrant): boolean {
   return !!grant.expiresAt && differenceInDays(grant.expiresAt, grant.grantedAt) <= MAX_TRIAL_GRANT_DAYS;
 }
 
-/** A paid grant that repeats the limit before it re-issues the same credit, as the switch to ACT did for every wallet, so no payment landed. */
-function isPayment(grant: DepositGrant, previousLimit: string | undefined): boolean {
-  return !isTrialGrant(grant) && (grant.limit === undefined || grant.limit !== previousLimit);
+/** A grant that had expired left the wallet nothing, so the same limit granted after it is new credit. */
+function repeatsRunningLimitOf(previous: DepositGrant, grant: DepositGrant): boolean {
+  const wasStillRunning = !previous.expiresAt || previous.expiresAt > grant.grantedAt;
+
+  return grant.limit !== undefined && grant.limit === previous.limit && wasStillRunning;
 }

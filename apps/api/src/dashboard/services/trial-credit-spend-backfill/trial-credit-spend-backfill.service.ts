@@ -1,17 +1,27 @@
 import { DepositAuthorization } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { MsgGrant } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
+import { chunk } from "lodash";
 import { inject, singleton } from "tsyringe";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
-import { type DepositGrant, findLastTrialHeightBetween, findTrialPeriods, type TrialPeriod } from "@src/dashboard/lib/trial-periods/trial-periods";
+import {
+  type DepositGrant,
+  findLastTrialHeightBetween,
+  findRepeatedLimitGrants,
+  findTrialPeriods,
+  type TrialPeriod
+} from "@src/dashboard/lib/trial-periods/trial-periods";
 import { type GrantMessage, GrantMessageRepository } from "@src/dashboard/repositories/grant-message/grant-message.repository";
 import { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { TrialCreditSpendOfDayService } from "@src/dashboard/services/trial-credit-spend-of-day/trial-credit-spend-of-day.service";
+import { DeploymentRepository } from "@src/deployment/repositories/deployment/deployment.repository";
 import { type CompletedDay, DayRepository } from "@src/gpu/repositories/day.repository";
 
 /** Keeps each read of the grant messages to a span of the chain the index returns in a few seconds. */
 const MAX_GRANT_SCAN_HEIGHT_SPAN = 400_000;
+
+const MAX_REPEATED_LIMIT_GRANTS_PER_QUERY = 1_000;
 
 /** Grants made before November 2025 carry the older type, which keeps its limit in the same field. */
 const DEPOSIT_AUTHORIZATION_TYPE_URLS = new Set([`/${DepositAuthorization.$type}`, "/akash.deployment.v1beta3.DepositDeploymentAuthorization"]);
@@ -25,6 +35,7 @@ export class TrialCreditSpendBackfillService {
     private readonly trialCreditSpendOfDayService: TrialCreditSpendOfDayService,
     private readonly grantMessageRepository: GrantMessageRepository,
     private readonly trialCreditSpendDayRepository: TrialCreditSpendDayRepository,
+    private readonly deploymentRepository: DeploymentRepository,
     private readonly coreConfig: CoreConfigService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
@@ -57,7 +68,28 @@ export class TrialCreditSpendBackfillService {
 
     if (!grants.length) throw new Error(`${granters.join(", ")} made no grant up to height ${lastHeight}, so no wallet can be told apart as on its trial`);
 
-    return findTrialPeriods(grants);
+    return findTrialPeriods(grants, await this.#findReissuedGrants(grants));
+  }
+
+  /** A repeated limit is the same credit issued again only while the wallet has deployed nothing since the grant before it; once it has, the limit was drawn on and the grant tops it up. */
+  async #findReissuedGrants(grants: DepositGrant[]): Promise<Set<DepositGrant>> {
+    const reissuedGrants = new Set<DepositGrant>();
+
+    for (const repeatedLimitGrants of chunk(findRepeatedLimitGrants(grants), MAX_REPEATED_LIMIT_GRANTS_PER_QUERY)) {
+      const spans = repeatedLimitGrants.map(({ grant, previousHeight }) => ({
+        grant,
+        owner: grant.grantee,
+        afterHeight: previousHeight,
+        untilHeight: grant.height
+      }));
+      const grantsAfterDeploying = new Set((await this.deploymentRepository.findSpansWithDeployment(spans)).map(span => span.grant));
+
+      for (const { grant } of repeatedLimitGrants) {
+        if (!grantsAfterDeploying.has(grant)) reissuedGrants.add(grant);
+      }
+    }
+
+    return reissuedGrants;
   }
 
   async #findGrantsOf(granters: Set<string>, heights: { firstHeight: number; lastHeight: number }): Promise<DepositGrant[]> {
@@ -98,10 +130,12 @@ function toGrantOf(granters: Set<string>, message: GrantMessage): DepositGrant |
   return { grantee, height: message.height, grantedAt: message.grantedAt, expiresAt: grant?.expiration, limit: findDepositLimit(grant?.authorization) };
 }
 
+/** Names every coin with its denom, so two limits compare equal only when they allow the same spend; a grant fills either the list or the single limit. */
 function findDepositLimit(authorization: NonNullable<MsgGrant["grant"]>["authorization"]): string | undefined {
   if (!authorization || !DEPOSIT_AUTHORIZATION_TYPE_URLS.has(authorization.typeUrl)) return undefined;
 
   const { spendLimit, spendLimits } = DepositAuthorization.decode(authorization.value);
+  const coins = spendLimits.length ? spendLimits : spendLimit ? [spendLimit] : [];
 
-  return spendLimits[0]?.amount ?? spendLimit?.amount;
+  return coins.map(({ amount, denom }) => `${amount}${denom}`).join(",") || undefined;
 }

@@ -9,6 +9,7 @@ import type { CoreConfigService } from "@src/core/services/core-config/core-conf
 import type { GrantMessage, GrantMessageRepository } from "@src/dashboard/repositories/grant-message/grant-message.repository";
 import type { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { TrialCreditSpendOfDayService } from "@src/dashboard/services/trial-credit-spend-of-day/trial-credit-spend-of-day.service";
+import type { DeploymentRepository } from "@src/deployment/repositories/deployment/deployment.repository";
 import type { LeaseRepository, OwnerSpend } from "@src/deployment/repositories/lease/lease.repository";
 import type { CompletedDay, DayRepository } from "@src/gpu/repositories/day.repository";
 import { TrialCreditSpendBackfillService } from "./trial-credit-spend-backfill.service";
@@ -97,7 +98,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
       expect(leaseRepository.sumSpendByOwnerBetweenHeights).toHaveBeenCalledWith({ firstHeight: 2000, lastHeight: 2499, aktPrice: 0.5, owner: converted });
     });
 
-    it("keeps counting a wallet whose trial limit is granted again for ten years, and stops at the grant that changes the limit", async () => {
+    it("keeps counting a wallet whose trial limit is granted again for ten years before it deployed, and stops at the grant that changes the limit", async () => {
       const reissued = createAkashAddress();
       const { service, trialCreditSpendDayRepository } = setup({
         days: [MAR_2, MAR_3],
@@ -106,6 +107,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
           paidGrantMessage({ grantee: reissued, height: 1510, limit: "10000000" }),
           paidGrantMessage({ grantee: reissued, height: 3000, limit: "25000000" })
         ],
+        deploymentHeights: { [reissued]: [1500, 1511] },
         spendByDay: {
           "2026-03-02": [{ owner: reissued, uusdSpent: 30 }],
           "2026-03-03": [{ owner: reissued, uusdSpent: 800 }]
@@ -115,6 +117,87 @@ describe(TrialCreditSpendBackfillService.name, () => {
       await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(trialCreditSpendDayRepository.upsert.mock.calls.map(([day]) => day.uusdSpent)).toEqual([30, 0]);
+    });
+
+    it.each([
+      { case: "right after the grant before it", deploymentHeight: 1501 },
+      { case: "in the block of the repeated grant", deploymentHeight: 2500 }
+    ])("stops counting a wallet at a paid grant that repeats its limit once the wallet deployed $case", async ({ deploymentHeight }) => {
+      const toppedUp = createAkashAddress();
+      const { service, trialCreditSpendDayRepository } = setup({
+        days: [MAR_2, MAR_3],
+        grantMessages: [
+          trialGrantMessage({ grantee: toppedUp, height: 1500, limit: "100000000" }),
+          paidGrantMessage({ grantee: toppedUp, height: 2500, limit: "100000000" })
+        ],
+        deploymentHeights: { [toppedUp]: [deploymentHeight] },
+        spendByDay: {
+          "2026-03-02": [{ owner: toppedUp, uusdSpent: 30 }],
+          "2026-03-03": [{ owner: toppedUp, uusdSpent: 800 }]
+        },
+        spendsUpTo: [{ owner: toppedUp, lastHeight: 2499, uusdSpent: 12 }]
+      });
+
+      await service.backfill({ granters: [GRANTER], from: FROM });
+
+      expect(trialCreditSpendDayRepository.upsert.mock.calls.map(([day]) => day.uusdSpent)).toEqual([12, 0]);
+    });
+
+    it("tells a repeated limit apart for each wallet by its own deployments", async () => {
+      const [reissued, toppedUp] = [createAkashAddress(), createAkashAddress()];
+      const { service, trialCreditSpendDayRepository } = setup({
+        days: [MAR_3],
+        grantMessages: [
+          trialGrantMessage({ grantee: reissued, height: 1500, limit: "10000000" }),
+          trialGrantMessage({ grantee: toppedUp, height: 1500, limit: "10000000" }),
+          paidGrantMessage({ grantee: reissued, height: 1510, limit: "10000000" }),
+          paidGrantMessage({ grantee: toppedUp, height: 1510, limit: "10000000" })
+        ],
+        deploymentHeights: { [toppedUp]: [1505] },
+        spendByDay: {
+          "2026-03-03": [
+            { owner: reissued, uusdSpent: 40 },
+            { owner: toppedUp, uusdSpent: 7000 }
+          ]
+        }
+      });
+
+      await service.backfill({ granters: [GRANTER], from: FROM });
+
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-03", uusdSpent: 40 });
+    });
+
+    it("looks for deployments of the wallets with a repeated limit 1,000 grants at a time", async () => {
+      const grantees = Array.from({ length: 1001 }, () => createAkashAddress());
+      const { service, deploymentRepository } = setup({
+        days: [MAR_2],
+        grantMessages: [
+          ...grantees.map(grantee => trialGrantMessage({ grantee, height: 1500, limit: "10000000" })),
+          ...grantees.map(grantee => paidGrantMessage({ grantee, height: 1510, limit: "10000000" }))
+        ]
+      });
+
+      await service.backfill({ granters: [GRANTER], from: FROM });
+
+      expect(deploymentRepository.findSpansWithDeployment.mock.calls.map(([spans]) => spans.length)).toEqual([1000, 1]);
+      expect(deploymentRepository.findSpansWithDeployment.mock.calls[1][0]).toEqual([
+        expect.objectContaining({ owner: grantees[1000], afterHeight: 1500, untilHeight: 1510 })
+      ]);
+    });
+
+    it("looks for no deployment when no paid grant repeats a limit", async () => {
+      const converted = createAkashAddress();
+      const { service, deploymentRepository } = setup({
+        days: [MAR_2],
+        grantMessages: [
+          trialGrantMessage({ grantee: converted, height: 1500, limit: "10000000" }),
+          paidGrantMessage({ grantee: converted, height: 1510, limit: "30000000" })
+        ]
+      });
+
+      await service.backfill({ granters: [GRANTER], from: FROM });
+
+      expect(deploymentRepository.findSpansWithDeployment).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -135,6 +218,52 @@ describe(TrialCreditSpendBackfillService.name, () => {
       await service.backfill({ granters: [GRANTER], from: FROM });
 
       expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-02", uusdSpent: 30 });
+    });
+
+    it("reads the same limit from a limit list and from the single limit that replaced it", async () => {
+      const reissued = createAkashAddress();
+      const { service, trialCreditSpendDayRepository } = setup({
+        days: [MAR_2],
+        grantMessages: [
+          trialGrantMessage({ grantee: reissued, height: 1500, limit: "10000000", limitField: "spendLimits" }),
+          paidGrantMessage({ grantee: reissued, height: 1510, limit: "10000000", limitField: "spendLimit" })
+        ],
+        spendByDay: { "2026-03-02": [{ owner: reissued, uusdSpent: 30 }] }
+      });
+
+      await service.backfill({ granters: [GRANTER], from: FROM });
+
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-02", uusdSpent: 30 });
+    });
+
+    it.each([
+      { case: "the same amount in another denom", trialCoins: [{ denom: "uakt", amount: "10000000" }], paidCoins: [{ denom: "uact", amount: "10000000" }] },
+      {
+        case: "a second coin of another amount",
+        trialCoins: [
+          { denom: "uact", amount: "10000000" },
+          { denom: "uakt", amount: "500" }
+        ],
+        paidCoins: [
+          { denom: "uact", amount: "10000000" },
+          { denom: "uakt", amount: "900" }
+        ]
+      },
+      { case: "no limit at all, like the grant before it", trialCoins: [], paidCoins: [] }
+    ])("ends the trial at a paid grant whose limit carries $case", async ({ trialCoins, paidCoins }) => {
+      const converted = createAkashAddress();
+      const { service, trialCreditSpendDayRepository } = setup({
+        days: [MAR_2],
+        grantMessages: [
+          trialGrantMessage({ grantee: converted, height: 1500, coins: trialCoins }),
+          paidGrantMessage({ grantee: converted, height: 1510, coins: paidCoins })
+        ],
+        spendByDay: { "2026-03-02": [{ owner: converted, uusdSpent: 30 }] }
+      });
+
+      await service.backfill({ granters: [GRANTER], from: FROM });
+
+      expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-03-02", uusdSpent: 0 });
     });
 
     it("ends the trial at a paid grant whose authorization it cannot read a limit from", async () => {
@@ -322,6 +451,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     firstGranterHeight?: number | null;
     firstGranterHeights?: Record<string, number | null>;
     grantMessages?: GrantMessage[];
+    deploymentHeights?: Record<string, number[]>;
     spendByDay?: Record<string, OwnerSpend[]>;
     spendsUpTo?: (OwnerSpend & { lastHeight: number })[];
   }) {
@@ -329,6 +459,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     const leaseRepository = mock<LeaseRepository>();
     const grantMessageRepository = mock<GrantMessageRepository>();
     const trialCreditSpendDayRepository = mock<TrialCreditSpendDayRepository>();
+    const deploymentRepository = mock<DeploymentRepository>();
     const coreConfig = mock<CoreConfigService>();
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
@@ -342,6 +473,9 @@ describe(TrialCreditSpendBackfillService.name, () => {
     });
     grantMessageRepository.findBetweenHeights.mockImplementation(async ({ firstHeight, lastHeight }) =>
       (input.grantMessages ?? []).filter(message => message.height >= firstHeight && message.height <= lastHeight)
+    );
+    deploymentRepository.findSpansWithDeployment.mockImplementation(async spans =>
+      spans.filter(span => (input.deploymentHeights?.[span.owner] ?? []).some(height => height > span.afterHeight && height <= span.untilHeight))
     );
     leaseRepository.sumSpendByOwnerBetweenHeights.mockImplementation(async ({ firstHeight, lastHeight, owner }) => {
       if (owner)
@@ -358,11 +492,12 @@ describe(TrialCreditSpendBackfillService.name, () => {
       new TrialCreditSpendOfDayService(leaseRepository),
       grantMessageRepository,
       trialCreditSpendDayRepository,
+      deploymentRepository,
       coreConfig,
       createLogger
     );
 
-    return { service, dayRepository, leaseRepository, grantMessageRepository, trialCreditSpendDayRepository, logger };
+    return { service, dayRepository, leaseRepository, grantMessageRepository, trialCreditSpendDayRepository, deploymentRepository, logger };
   }
 });
 
@@ -370,11 +505,17 @@ function aDay(date: string, heights: Pick<CompletedDay, "firstBlockHeight" | "la
   return { date: new Date(`${date}T00:00:00.000Z`), ...heights };
 }
 
+interface Coin {
+  denom: string;
+  amount: string;
+}
+
 interface GrantMessageInput {
   grantee?: string;
   height: number;
   granter?: string;
   limit?: string;
+  coins?: Coin[];
   typeUrl?: string;
   limitField?: "spendLimit" | "spendLimits";
 }
@@ -389,18 +530,21 @@ function paidGrantMessage(input: GrantMessageInput): GrantMessage {
 
 function grantMessage(input: GrantMessageInput & { daysUntilExpiry: number }): GrantMessage {
   const grantedAt = new Date("2026-03-01T12:00:00.000Z");
+  const coins = input.coins ?? (input.limit ? [{ denom: "uact", amount: input.limit }] : undefined);
   const data = MsgGrant.encode({
     granter: input.granter ?? GRANTER,
     grantee: input.grantee ?? createAkashAddress(),
-    grant: { authorization: input.limit ? depositAuthorization(input.limit, input) : undefined, expiration: addDays(grantedAt, input.daysUntilExpiry) }
+    grant: { authorization: coins ? depositAuthorization(coins, input) : undefined, expiration: addDays(grantedAt, input.daysUntilExpiry) }
   }).finish();
 
   return { height: input.height, grantedAt, data };
 }
 
-function depositAuthorization(limit: string, input: Pick<GrantMessageInput, "typeUrl" | "limitField">) {
-  const coin = { denom: "uact", amount: limit };
-  const limits = input.limitField === "spendLimit" ? { spendLimit: coin } : { spendLimit: { denom: "uact", amount: "0" }, spendLimits: [coin] };
+function depositAuthorization(coins: Coin[], input: Pick<GrantMessageInput, "typeUrl" | "limitField">) {
+  const limits =
+    input.limitField === "spendLimit"
+      ? { spendLimit: coins[0] }
+      : { spendLimit: coins.length ? { denom: "uakt", amount: "0" } : undefined, spendLimits: coins };
 
   return {
     typeUrl: input.typeUrl ?? `/${DepositAuthorization.$type}`,
