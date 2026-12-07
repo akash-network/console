@@ -157,6 +157,19 @@ describe("trial periods", () => {
       expect(repeatedLimitGrants).toEqual([]);
     });
 
+    it("compares a paid grant with the last grant of its own granter when another granter granted in between", () => {
+      const grantee = createAkashAddress();
+      const repeated = paidGrant(grantee, 120, { limit: "100000000uact" });
+
+      const repeatedLimitGrants = findRepeatedLimitGrants([
+        trialGrant(grantee, 100, { limit: "100000000uact" }),
+        paidGrant(grantee, 110, { limit: "5000000uact", granter: createAkashAddress() }),
+        repeated
+      ]);
+
+      expect(repeatedLimitGrants).toEqual([{ grant: repeated, previousHeight: 100 }]);
+    });
+
     it("leaves out a trial grant that repeats the limit", () => {
       const grantee = createAkashAddress();
 

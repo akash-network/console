@@ -43,16 +43,17 @@ export function findTrialPeriods(grants: DepositGrant[], reissuedGrants: Readonl
   return periods;
 }
 
-/** Expects the grants oldest first: a paid grant that repeats the limit its granter gave the wallet right before adds no credit only if the wallet spent none of that limit in between, which the caller has to check. */
+/** Expects the grants oldest first: a paid grant that repeats the limit its granter last gave the wallet adds no credit only if the wallet spent none of that limit in between, which the caller has to check. */
 export function findRepeatedLimitGrants(grants: DepositGrant[]): RepeatedLimitGrant[] {
-  const previousGrants = new Map<string, DepositGrant>();
+  const previousGrantsOfGranter = new Map<string, DepositGrant>();
   const repeatedLimitGrants: RepeatedLimitGrant[] = [];
 
   for (const grant of grants) {
-    const previous = previousGrants.get(grant.grantee);
+    const granterAndGrantee = `${grant.granter}:${grant.grantee}`;
+    const previous = previousGrantsOfGranter.get(granterAndGrantee);
 
     if (previous && !isTrialGrant(grant) && repeatsRunningLimitOf(previous, grant)) repeatedLimitGrants.push({ grant, previousHeight: previous.height });
-    previousGrants.set(grant.grantee, grant);
+    previousGrantsOfGranter.set(granterAndGrantee, grant);
   }
 
   return repeatedLimitGrants;
@@ -70,9 +71,9 @@ function isTrialGrant(grant: DepositGrant): boolean {
   return !!grant.expiresAt && differenceInDays(grant.expiresAt, grant.grantedAt) <= MAX_TRIAL_GRANT_DAYS;
 }
 
-/** A grant that had expired left the wallet nothing, and one from another granter is a limit of its own, so the same number granted after either is new credit. */
+/** A grant that had expired left the wallet nothing, so the same limit granted after it is new credit. */
 function repeatsRunningLimitOf(previous: DepositGrant, grant: DepositGrant): boolean {
   const wasStillRunning = !previous.expiresAt || previous.expiresAt > grant.grantedAt;
 
-  return grant.limit !== undefined && grant.limit === previous.limit && grant.granter === previous.granter && wasStillRunning;
+  return grant.limit !== undefined && grant.limit === previous.limit && wasStillRunning;
 }
