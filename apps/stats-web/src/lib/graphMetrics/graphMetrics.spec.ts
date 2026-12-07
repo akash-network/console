@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { GraphMetric } from "./graphMetrics";
-import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics } from "./graphMetrics";
+import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics, selectEnabledGraphMetrics, toMetricSeries } from "./graphMetrics";
 
 import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
 import { BmeSnapshotsUrlParam, ProviderSnapshotsUrlParam, SinkSnapshotsUrlParam, SnapshotsUrlParam } from "@/types/snapshots";
@@ -70,8 +70,85 @@ describe("graphMetrics", () => {
 
   it("reads nothing before the dashboard data loads", () => {
     expect(GRAPH_METRICS.filter(metric => metric.kind === "graph" || metric.kind === "provider-graph").map(metric => metric.readCurrent({}))).toEqual(
-      Array(18).fill(undefined)
+      Array(19).fill(undefined)
     );
+  });
+
+  describe("daily net spend", () => {
+    it("sits right after daily spend in the Spend group", () => {
+      const spendLabels = groupGraphMetrics(GRAPH_METRICS)
+        .find(group => group.name === "Spend")!
+        .metrics.map(metric => metric.label);
+
+      expect(spendLabels.slice(0, 2)).toEqual(["Daily spend", "Daily net spend"]);
+    });
+
+    it("reads its series from the net of trial credits snapshot and formats it as USD", () => {
+      const metric = findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!;
+
+      expect(metric.snapshot).toBe("dailyUUsdSpentNetOfTrialCredits");
+      expect(metric.scale(2_500_000)).toBe(2.5);
+      expect(metric.formatValue(8232)).toBe("$8,232");
+      expect(metric.csvUnit).toBe("USD");
+    });
+
+    it("says what it leaves out", () => {
+      const metric = findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!;
+
+      expect(metric.title).toBe("Daily net spend (USD)");
+      expect(metric.description).toBe("USD paid to providers per day, net of Console free-trial credits. Starts in December 2025.");
+    });
+
+    it("has no current value in the dashboard data", () => {
+      expect(findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!.readCurrent({ dashboard })).toBeUndefined();
+    });
+
+    it("keeps its last completed day under that day instead of treating it as today", () => {
+      const metric = findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!;
+      const graph = {
+        snapshots: [
+          { date: "2026-12-02T00:00:00.000Z", value: 2_000_000 },
+          { date: "2026-12-03T00:00:00.000Z", value: 3_000_000 }
+        ],
+        currentValue: 3_000_000,
+        compareValue: 2_000_000
+      };
+
+      expect(toMetricSeries(metric, graph)).toEqual([
+        { time: Date.UTC(2026, 11, 2), value: 2 },
+        { time: Date.UTC(2026, 11, 3), value: 3 }
+      ]);
+    });
+  });
+
+  describe(selectEnabledGraphMetrics.name, () => {
+    it("leaves out the daily net spend graph while its flag is off", () => {
+      const metrics = selectEnabledGraphMetrics(GRAPH_METRICS, { daily_net_spend_graph: false });
+
+      expect(metrics).toHaveLength(GRAPH_METRICS.length - 1);
+      expect(findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent, metrics)).toBeUndefined();
+      expect(findGraphMetric("graph", SnapshotsUrlParam.dailyUsdSpent, metrics)?.label).toBe("Daily spend");
+    });
+
+    it("keeps every graph once the flag is on", () => {
+      expect(selectEnabledGraphMetrics(GRAPH_METRICS, { daily_net_spend_graph: true })).toEqual(GRAPH_METRICS);
+    });
+  });
+
+  describe(toMetricSeries.name, () => {
+    it("swaps the last snapshot for the current value on a graph that includes today", () => {
+      const metric = findGraphMetric("graph", SnapshotsUrlParam.dailyUsdSpent)!;
+      const graph = {
+        snapshots: [
+          { date: "2026-12-03T00:00:00.000Z", value: 3_000_000 },
+          { date: "2026-12-04T04:00:00.000Z", value: 100_000 }
+        ],
+        currentValue: 2_500_000,
+        compareValue: 3_000_000
+      };
+
+      expect(toMetricSeries(metric, graph).map(point => point.value)).toEqual([3, 2.5]);
+    });
   });
 
   it.each([
