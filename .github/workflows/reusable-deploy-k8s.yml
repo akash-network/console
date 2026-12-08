@@ -19,6 +19,7 @@ on:
           - console-api
           - tx-signer
           - indexer
+          - chain-indexer
           - notifications
           - provider-proxy
           - provider-inventory
