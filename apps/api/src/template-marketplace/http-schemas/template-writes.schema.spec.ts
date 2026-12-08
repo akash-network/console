@@ -100,8 +100,8 @@ describe("template write schemas", () => {
       expect(parse(request, { askedValues: [{ ...askedValue, help: `Your ${RIGHT_TO_LEFT_OVERRIDE}eman` }] }).success).toBe(false);
     });
 
-    it("default to none when a template is created without them", () => {
-      expect(CreateUserTemplateRequestSchema.parse({ data: { title: "Web", sdl: SDL } }).data.askedValues).toEqual([]);
+    it("may be left out when a template is created", () => {
+      expect(CreateUserTemplateRequestSchema.parse({ data: { title: "Web", sdl: SDL } }).data.askedValues).toBeUndefined();
     });
   });
 
