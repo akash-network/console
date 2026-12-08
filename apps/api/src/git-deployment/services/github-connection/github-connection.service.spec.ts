@@ -49,7 +49,11 @@ describe(GithubConnectionService.name, () => {
 
       expect(url).toBe("https://github.com/apps/akash-console/installations/new?state=signed");
       expect(githubService.installUrl).toHaveBeenCalledTimes(1);
-      expect(readInstallState(CLIENT_SECRET, githubService.installUrl.mock.calls[0][0], NOW)).toEqual({ userId: user.id, organizationId, expiresAt: NOW + THIRTY_MINUTES_MS });
+      expect(readInstallState(CLIENT_SECRET, githubService.installUrl.mock.calls[0][0], NOW)).toEqual({
+        userId: user.id,
+        organizationId,
+        expiresAt: NOW + THIRTY_MINUTES_MS
+      });
     });
 
     it("throws a 503 when the GitHub App is not configured", () => {
@@ -83,7 +87,9 @@ describe(GithubConnectionService.name, () => {
     it("throws a 400 for a state started by another user", async () => {
       const { service, githubService, signState } = setup({});
 
-      await expect(service.connect({ installationId: "222", code: "oauth-code", state: signState({ userId: "another-user" }) })).rejects.toMatchObject(STATE_INVALID);
+      await expect(service.connect({ installationId: "222", code: "oauth-code", state: signState({ userId: "another-user" }) })).rejects.toMatchObject(
+        STATE_INVALID
+      );
       expect(githubService.findInstallationOfUser).not.toHaveBeenCalled();
     });
 
@@ -169,7 +175,14 @@ describe(GithubConnectionService.name, () => {
       app:
         input.isAppConfigured === false
           ? undefined
-          : { appId: "12345", slug: "akash-console", privateKey: "private-key", clientId: "client-id", clientSecret: CLIENT_SECRET, webhookSecret: "webhook-secret" }
+          : {
+              appId: "12345",
+              slug: "akash-console",
+              privateKey: "private-key",
+              clientId: "client-id",
+              clientSecret: CLIENT_SECRET,
+              webhookSecret: "webhook-secret"
+            }
     });
     const authService = mock<AuthService>({ currentUser: user });
     const executionContextService = mock<ExecutionContextService>();

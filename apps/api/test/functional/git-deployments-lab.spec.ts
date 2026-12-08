@@ -33,14 +33,32 @@ http
 `;
 
 const NODE_APP = (greeting: string) => ({
-  "package.json": JSON.stringify({ name: "hello-akash", version: "1.0.0", private: true, scripts: { start: "node server.js" }, engines: { node: "22.x" } }, null, 2),
-  "package-lock.json": JSON.stringify({ name: "hello-akash", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "hello-akash", version: "1.0.0", engines: { node: "22.x" } } } }, null, 2),
+  "package.json": JSON.stringify(
+    { name: "hello-akash", version: "1.0.0", private: true, scripts: { start: "node server.js" }, engines: { node: "22.x" } },
+    null,
+    2
+  ),
+  "package-lock.json": JSON.stringify(
+    {
+      name: "hello-akash",
+      version: "1.0.0",
+      lockfileVersion: 3,
+      requires: true,
+      packages: { "": { name: "hello-akash", version: "1.0.0", engines: { node: "22.x" } } }
+    },
+    null,
+    2
+  ),
   "server.js": SERVER_JS(greeting),
   Procfile: "web: node server.js\n"
 });
 
 if (IS_LAB) {
-  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    publicKeyEncoding: { type: "spki", format: "pem" }
+  });
 
   Object.assign(process.env, {
     GIT_DEPLOYMENTS_RUNTIME: "docker",
@@ -68,7 +86,9 @@ describe.runIf(IS_LAB)("git deployments lab server", () => {
     "serves the api until the stop file appears",
     async () => {
       const tokens = new Map<string, string>();
-      vi.spyOn(container.resolve(UserAuthTokenService), "getValidUserId").mockImplementation(async header => tokens.get(header.replace(/^Bearer +/i, "")) ?? null);
+      vi.spyOn(container.resolve(UserAuthTokenService), "getValidUserId").mockImplementation(
+        async header => tokens.get(header.replace(/^Bearer +/i, "")) ?? null
+      );
       vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockReturnValue(true);
       await startJobQueues();
       await container.resolve(JobQueueService).startWorkers({ concurrency: 2, pollingIntervalSeconds: 0.5 });
@@ -103,7 +123,11 @@ describe.runIf(IS_LAB)("git deployments lab server", () => {
       rmSync(`${STATE_DIR}/stop`, { force: true });
       writeFileSync(
         `${STATE_DIR}/state.json`,
-        JSON.stringify({ apiUrl: `http://localhost:${API_PORT}`, pushUrl: `http://127.0.0.1:${API_PORT + 2}`, githubUrl: github.url, webUrl: WEB_URL, actor }, null, 2)
+        JSON.stringify(
+          { apiUrl: `http://localhost:${API_PORT}`, pushUrl: `http://127.0.0.1:${API_PORT + 2}`, githubUrl: github.url, webUrl: WEB_URL, actor },
+          null,
+          2
+        )
       );
 
       const startedAt = Date.now();

@@ -200,7 +200,11 @@ function toAccountInstallation({ id, account }: InstallationPayload): GithubAcco
 function githubError(status: number) {
   const isRateLimited = status === 403 || status === 429;
 
-  return createError(isRateLimited ? 429 : 502, isRateLimited ? "GitHub is limiting requests right now. Try again in a few minutes." : `GitHub answered with status ${status}`, {
-    errorCode: isRateLimited ? "github_rate_limited" : "github_unavailable"
-  });
+  return createError(
+    isRateLimited ? 429 : 502,
+    isRateLimited ? "GitHub is limiting requests right now. Try again in a few minutes." : `GitHub answered with status ${status}`,
+    {
+      errorCode: isRateLimited ? "github_rate_limited" : "github_unavailable"
+    }
+  );
 }

@@ -8,7 +8,11 @@ const IMAGE = { appId: "app-1", buildId: "build-1" };
 const DIGEST = "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945";
 const MANIFEST_TYPES =
   "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json";
-const NOT_CONFIGURED = { status: 503, message: "Git deployments have no image registry in this Console environment", errorCode: "image_registry_not_configured" };
+const NOT_CONFIGURED = {
+  status: 503,
+  message: "Git deployments have no image registry in this Console environment",
+  errorCode: "image_registry_not_configured"
+};
 
 describe(ImageRegistryService.name, () => {
   describe("pushReferenceOf", () => {

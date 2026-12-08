@@ -181,7 +181,7 @@ export class AppService {
     const rootFiles = new Set(await this.githubService.listRootFiles(reference, branch, token));
     const present = PRESET_PROBE_FILES.filter(file => rootFiles.has(file));
     const contents = await Promise.all(
-      present.map(async file => (PRESET_MANIFEST_FILES.includes(file) ? ((await this.githubService.readFile(reference, file, branch, token)) ?? "") : ""))
+      present.map(async file => (PRESET_MANIFEST_FILES.includes(file) ? (await this.githubService.readFile(reference, file, branch, token)) ?? "" : ""))
     );
 
     return detectPreset(Object.fromEntries(present.map((file, index) => [file, contents[index]])));

@@ -1,7 +1,18 @@
 export type AppPreset = { id: string; label: string };
 
 /** The files detection reads, each fetched once and bounded in size by the caller. */
-export const PRESET_PROBE_FILES = ["package.json", "requirements.txt", "pyproject.toml", "go.mod", "Gemfile", "pom.xml", "build.gradle", "Cargo.toml", "composer.json", "Dockerfile"] as const;
+export const PRESET_PROBE_FILES = [
+  "package.json",
+  "requirements.txt",
+  "pyproject.toml",
+  "go.mod",
+  "Gemfile",
+  "pom.xml",
+  "build.gradle",
+  "Cargo.toml",
+  "composer.json",
+  "Dockerfile"
+] as const;
 
 export type PresetProbeFile = (typeof PRESET_PROBE_FILES)[number];
 
@@ -43,7 +54,12 @@ export const GENERIC_PRESET: AppPreset = { id: "buildpacks", label: "Other (dete
 
 /** Repository content is untrusted, so a file that cannot be read as expected means "not detected", never an error. */
 export function detectPreset(files: RepositoryFiles): AppPreset {
-  return javascriptPresetOf(files["package.json"]) ?? pythonPresetOf(files) ?? LANGUAGE_MARKERS.find(({ file }) => files[file] !== undefined)?.preset ?? GENERIC_PRESET;
+  return (
+    javascriptPresetOf(files["package.json"]) ??
+    pythonPresetOf(files) ??
+    LANGUAGE_MARKERS.find(({ file }) => files[file] !== undefined)?.preset ??
+    GENERIC_PRESET
+  );
 }
 
 function javascriptPresetOf(packageJson: string | undefined): AppPreset | undefined {
@@ -75,5 +91,10 @@ function pythonPresetOf(files: RepositoryFiles): AppPreset | undefined {
 
   const text = manifests.join("\n").toLowerCase();
 
-  return PYTHON_FRAMEWORKS.find(({ dependency }) => new RegExp(`(^|[^a-z0-9_-])${dependency}([^a-z0-9_-]|$)`).test(text))?.preset ?? { id: "python", label: "Python" };
+  return (
+    PYTHON_FRAMEWORKS.find(({ dependency }) => new RegExp(`(^|[^a-z0-9_-])${dependency}([^a-z0-9_-]|$)`).test(text))?.preset ?? {
+      id: "python",
+      label: "Python"
+    }
+  );
 }

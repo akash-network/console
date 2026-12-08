@@ -93,14 +93,21 @@ describe(GithubService.name, () => {
           body: { client_id: "Iv1.client-id", client_secret: "client-secret", code: "oauth-code" },
           signal: expect.any(AbortSignal)
         },
-        { url: `${API_URL}/user/installations?per_page=100`, headers: { ...GITHUB_HEADERS, Authorization: "Bearer user-token" }, signal: expect.any(AbortSignal) }
+        {
+          url: `${API_URL}/user/installations?per_page=100`,
+          headers: { ...GITHUB_HEADERS, Authorization: "Bearer user-token" },
+          signal: expect.any(AbortSignal)
+        }
       ]);
     });
 
     it("returns undefined when the user cannot reach the installation", async () => {
       const { service } = setup({
         settings: APP_SETTINGS,
-        responses: [jsonResponse({ access_token: "user-token" }), jsonResponse({ installations: [{ id: 111, account: { login: "someone-else", type: "User" } }] })]
+        responses: [
+          jsonResponse({ access_token: "user-token" }),
+          jsonResponse({ installations: [{ id: 111, account: { login: "someone-else", type: "User" } }] })
+        ]
       });
 
       expect(await service.findInstallationOfUser("oauth-code", "222")).toBeUndefined();
@@ -248,7 +255,9 @@ describe(GithubService.name, () => {
     });
 
     it("reads anonymously when there is no token at all", async () => {
-      const { service, requests } = setup({ responses: [jsonResponse({ id: 42, full_name: "akash-network/console", default_branch: "main", private: false })] });
+      const { service, requests } = setup({
+        responses: [jsonResponse({ id: 42, full_name: "akash-network/console", default_branch: "main", private: false })]
+      });
 
       await service.findRepository(REPOSITORY);
 

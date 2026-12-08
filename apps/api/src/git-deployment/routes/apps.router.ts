@@ -51,7 +51,8 @@ const createAppRoute = createRoute({
   operationId: "createApp",
   path: "/v1/apps",
   summary: "Import a GitHub repository as an App and deploy it",
-  description: "Console builds the newest commit of the production branch into an image and deploys it. The answer carries the first build, which reports progress.",
+  description:
+    "Console builds the newest commit of the production branch into an image and deploys it. The answer carries the first build, which reports progress.",
   tags: TAGS,
   security: SECURITY_BEARER_OR_API_KEY,
   featureFlag: FeatureFlags.GIT_DEPLOYMENTS,

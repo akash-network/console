@@ -174,7 +174,9 @@ describe(GithubWebhookService.name, () => {
       const { service, txService } = setup({});
       const payload = JSON.stringify(pushPayload({}));
 
-      await expect(service.receive({ id: "delivery-1", event: "push", payload, signature: signGithubPayload("another-secret", payload) })).rejects.toMatchObject({
+      await expect(
+        service.receive({ id: "delivery-1", event: "push", payload, signature: signGithubPayload("another-secret", payload) })
+      ).rejects.toMatchObject({
         status: 401,
         message: "Invalid signature"
       });
@@ -230,7 +232,14 @@ describe(GithubWebhookService.name, () => {
       app:
         input.isAppConfigured === false
           ? undefined
-          : { appId: "12345", slug: "akash-console", privateKey: "private-key", clientId: "client-id", clientSecret: "client-secret", webhookSecret: WEBHOOK_SECRET }
+          : {
+              appId: "12345",
+              slug: "akash-console",
+              privateKey: "private-key",
+              clientId: "client-id",
+              clientSecret: "client-secret",
+              webhookSecret: WEBHOOK_SECRET
+            }
     });
     const githubWebhookDeliveryRepository = mock<GithubWebhookDeliveryRepository>();
     githubWebhookDeliveryRepository.recordOnce.mockResolvedValue(input.isNewDelivery ?? true);

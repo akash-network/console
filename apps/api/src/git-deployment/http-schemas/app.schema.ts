@@ -46,7 +46,14 @@ export const CreateAppRequestSchema = z.object({
     githubInstallationId: GithubInstallationIdSchema.optional(),
     branch: BranchSchema.optional().openapi({ description: "The production branch. Defaults to the repository's default branch." }),
     projectId: z.string().uuid().optional(),
-    port: z.number().int().min(1).max(65535).optional().default(8080).openapi({ description: "The port the app listens on. Console passes it to the app as `PORT`." }),
+    port: z
+      .number()
+      .int()
+      .min(1)
+      .max(65535)
+      .optional()
+      .default(8080)
+      .openapi({ description: "The port the app listens on. Console passes it to the app as `PORT`." }),
     cpu: z.number().min(0.1).max(64).optional().default(0.5),
     memory: z
       .string()
@@ -84,7 +91,8 @@ export const AppSchema = z.object({
   name: z.string(),
   repository: z.string(),
   repositoryAccess: z.enum(["installation", "public", "disconnected"]).openapi({
-    description: "`public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying."
+    description:
+      "`public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying."
   }),
   productionBranch: z.string(),
   preset: z.string().nullable(),
