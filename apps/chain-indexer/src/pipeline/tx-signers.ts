@@ -3,6 +3,7 @@ import { decodePubkey } from "@cosmjs/proto-signing";
 import type { SignerInfo } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 
 import { AKASH_ADDRESS_PREFIX } from "@src/genesis/genesis-address";
+import { stripNulCharacters } from "@src/lib/strip-nul-characters";
 import { decodeIfBase64 } from "@src/pipeline/decode-if-base64";
 import type { RpcEvent } from "@src/rpc/rpc-types";
 
@@ -45,6 +46,6 @@ function readAccountSequenceAddresses(txEvents: readonly RpcEvent[]): string[] {
     .filter(attribute => decodeIfBase64(attribute.key) === ACCOUNT_SEQUENCE_ATTRIBUTE && attribute.value)
     .map(attribute => {
       const accountSequence = decodeIfBase64(attribute.value as string);
-      return accountSequence.slice(0, accountSequence.lastIndexOf("/"));
+      return stripNulCharacters(accountSequence.slice(0, accountSequence.lastIndexOf("/")));
     });
 }

@@ -66,7 +66,7 @@ describe(BlockCommitterService.name, () => {
       feePayer: "akash1payer",
       feeGranter: "akash1granter",
       memo: "hello",
-      timeoutHeight: 99,
+      timeoutHeight: "99",
       signers: [{ address: "akash1signer", sequence: "4" }],
       codespace: "sdk",
       errorLog: "insufficient funds"

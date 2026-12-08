@@ -116,7 +116,7 @@ describe(BlockDecoderService.name, () => {
 
     expect(tx).toMatchObject({
       memo: "invoice 7",
-      timeoutHeight: 2000,
+      timeoutHeight: "2000",
       feePayer: "akash1payer",
       feeGranter: "akash1granter",
       signers: [{ address: "akash1signer", sequence: "9" }]
@@ -138,6 +138,33 @@ describe(BlockDecoderService.name, () => {
     const [tx] = decoder.decode(buildBlock({ txs: [buildMsgSendTx().toString("base64")] }), buildBlockResults([txResult])).transactions;
 
     expect(tx).toMatchObject({ code: 5, codespace: "sdk", errorLog: "insufficient funds: 1uakt is smaller than 5uakt" });
+  });
+
+  it("keeps a uint64 timeout height exactly and clamps an out-of-range gas value", () => {
+    const { decoder } = setup();
+    const rawTx = buildMsgSendTx(undefined, undefined, { timeoutHeight: 18_446_744_073_709_551_615n });
+    const txResult = { code: 0, gas_used: "1", gas_wanted: "18446744073709551615" };
+
+    const [tx] = decoder.decode(buildBlock({ txs: [rawTx.toString("base64")] }), buildBlockResults([txResult])).transactions;
+
+    expect(tx).toMatchObject({ timeoutHeight: "18446744073709551615", gasWanted: Number.MAX_SAFE_INTEGER });
+  });
+
+  it("drops NUL characters from the memo, the error and event attributes", () => {
+    const { decoder } = setup();
+    const rawTx = buildMsgSendTx(undefined, undefined, { memo: "a\u0000b" });
+    const txResult = {
+      code: 5,
+      codespace: "sd\u0000k",
+      log: "bad\u0000",
+      gas_used: "1",
+      gas_wanted: "1",
+      events: [event("transfer", { recipient: "akash1to\u0000" })]
+    };
+
+    const [tx] = decoder.decode(buildBlock({ txs: [rawTx.toString("base64")] }), buildBlockResults([txResult])).transactions;
+
+    expect(tx).toMatchObject({ memo: "ab", codespace: "sdk", errorLog: "bad", events: [{ type: "transfer", attributes: { recipient: "akash1to" } }] });
   });
 
   it("drops a successful transaction's log, which only repeats its events", () => {

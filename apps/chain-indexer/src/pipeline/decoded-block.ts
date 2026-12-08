@@ -31,7 +31,8 @@ export interface DecodedTransaction {
   feePayer: string | null;
   feeGranter: string | null;
   memo: string | null;
-  timeoutHeight: number | null;
+  /** A uint64 kept as its exact decimal string. */
+  timeoutHeight: string | null;
   signers: TxSigner[];
   codespace: string | null;
   /** The chain's error for a failed transaction; a successful one keeps none, since its log only repeats its events. */

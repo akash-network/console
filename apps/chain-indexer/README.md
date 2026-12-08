@@ -139,7 +139,9 @@ Dead letters heal by replay. Register the type (usually by bumping the SDK and u
 
 ## Transaction metadata
 
-Each `cosmos.transactions` row also keeps what a block explorer shows for a transaction: the memo, the timeout height, the fee payer and fee granter fields, and the signers with the sequence each signed at. Unset values are null, not empty strings. A signer's address comes from its public key, so a multisig shows its own account. A signer that left its key out (the chain allows that once the key is on record) falls back to the ante handler's `acc_seq` event, and stays null on nodes that don't emit one. A failed transaction keeps the chain's error log and codespace. A successful one keeps neither, because before ABCI 2.0 its log only repeats its events.
+Each `cosmos.transactions` row also keeps what a block explorer shows for a transaction: the memo, the timeout height, the fee payer and fee granter fields, and the signers with the sequence each signed at. Unset values are null, not empty strings. A signer's address comes from its public key, so a multisig shows its own account. A signer that left its key out (the chain allows that once the key is on record) falls back to the ante handler's `acc_seq` event, and stays null on nodes that don't emit one. A failed transaction keeps the chain's error log and codespace. A successful one keeps neither, because before ABCI 2.0 its log only repeats its events. The timeout height is a uint64, so it's stored exactly as `numeric(20,0)`.
+
+Postgres rejects the NUL character in both `text` and `jsonb`, and anyone can put one in a memo, a message field or a validator description. The decoder and the validator mappers strip it from every chain-supplied string before it's stored. Without that, a single such transaction would abort its batch and stop sync on that block. Gas values are clamped to `Number.MAX_SAFE_INTEGER`, since Akash sets no block gas limit and a proposer can include a transaction with any gas_wanted.
 
 ## Balance ledger and activity log
 

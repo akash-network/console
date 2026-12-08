@@ -1,5 +1,9 @@
 import { toBase64 } from "@cosmjs/encoding";
-import { QueryValidatorDelegationsResponse, QueryValidatorsResponse, QueryValidatorUnbondingDelegationsResponse } from "cosmjs-types/cosmos/staking/v1beta1/query";
+import {
+  QueryValidatorDelegationsResponse,
+  QueryValidatorsResponse,
+  QueryValidatorUnbondingDelegationsResponse
+} from "cosmjs-types/cosmos/staking/v1beta1/query";
 import { BondStatus } from "cosmjs-types/cosmos/staking/v1beta1/staking";
 import { describe, expect, it } from "vitest";
 
@@ -118,6 +122,18 @@ describe("staking-query", () => {
       });
     });
 
+    it("drops NUL characters a validator put in its description, which Postgres text rejects", () => {
+      const value = toBase64(
+        QueryValidatorsResponse.encode(
+          QueryValidatorsResponse.fromPartial({
+            validators: [{ operatorAddress: "akashvaloper1abc", tokens: "1", delegatorShares: "1", description: { moniker: "No\u0000de", details: "\u0000" } }]
+          })
+        ).finish()
+      );
+
+      expect(decodeValidators(value).items[0]).toMatchObject({ moniker: "Node", details: null });
+    });
+
     it("keeps the unbonding height and time for an unbonding validator", () => {
       const value = toBase64(
         QueryValidatorsResponse.encode(
@@ -166,7 +182,10 @@ describe("staking-query", () => {
         QueryValidatorDelegationsResponse.encode(
           QueryValidatorDelegationsResponse.fromPartial({
             delegationResponses: [
-              { delegation: { delegatorAddress: "akash1del", validatorAddress: "akashvaloper1abc", shares: "3000000000000000000000000" }, balance: { denom: "uakt", amount: "3000000" } }
+              {
+                delegation: { delegatorAddress: "akash1del", validatorAddress: "akashvaloper1abc", shares: "3000000000000000000000000" },
+                balance: { denom: "uakt", amount: "3000000" }
+              }
             ]
           })
         ).finish()

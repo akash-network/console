@@ -13,6 +13,7 @@ import type { Any } from "cosmjs-types/google/protobuf/any";
 import type { Timestamp } from "cosmjs-types/google/protobuf/timestamp";
 
 import { consensusHexAddress, operatorToAccountAddress } from "@src/genesis/genesis-address";
+import { stripNulCharacters } from "@src/lib/strip-nul-characters";
 
 export const VALIDATORS_PATH = "/cosmos.staking.v1beta1.Query/Validators";
 export const VALIDATOR_DELEGATIONS_PATH = "/cosmos.staking.v1beta1.Query/ValidatorDelegations";
@@ -155,7 +156,7 @@ function nextKeyOf(key: Uint8Array | undefined): Uint8Array | null {
 }
 
 function emptyToNull(value: string | undefined): string | null {
-  return value ? value : null;
+  return value ? stripNulCharacters(value) || null : null;
 }
 
 function decOrNull(raw: string | undefined): string | null {

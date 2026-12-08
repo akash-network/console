@@ -101,6 +101,18 @@ describe("parseGenesis", () => {
     expect(genesis.validators[0].hexAddress).toBeNull();
   });
 
+  it("drops NUL characters from a genesis validator's description", () => {
+    const genesis = parseGenesis({
+      chain_id: "sandbox-2",
+      initial_height: "1",
+      app_state: {
+        staking: { validators: [{ operator_address: "invalid-operator", description: { moniker: "x\u0000y" }, commission: {}, min_self_delegation: "1" }] }
+      }
+    });
+
+    expect(genesis.validators[0].moniker).toBe("xy");
+  });
+
   it("defaults the initial height to 1 and tolerates missing modules", () => {
     const genesis = parseGenesis({ chain_id: "sandbox-2", app_state: {} });
 

@@ -52,7 +52,7 @@ export const Transactions = cosmosSchema.table(
     feePayer: text("fee_payer"),
     feeGranter: text("fee_granter"),
     memo: text("memo"),
-    timeoutHeight: bigint("timeout_height", { mode: "number" }),
+    timeoutHeight: numeric("timeout_height", { precision: 20, scale: 0 }),
     signers: jsonb("signers").$type<TxSigner[]>().notNull().default([]),
     codespace: text("codespace"),
     errorLog: text("error_log")

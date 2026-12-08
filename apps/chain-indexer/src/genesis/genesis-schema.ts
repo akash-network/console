@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { consensusHexAddress, operatorToAccountAddress } from "@src/genesis/genesis-address";
+import { stripNulCharacters } from "@src/lib/strip-nul-characters";
 
 const BASE_ACCOUNT_TYPE = "/cosmos.auth.v1beta1.BaseAccount";
 const MODULE_ACCOUNT_TYPE = "/cosmos.auth.v1beta1.ModuleAccount";
@@ -256,11 +257,11 @@ function mapDescription(
   description: z.infer<typeof descriptionSchema>
 ): Pick<ParsedValidator, "moniker" | "identity" | "website" | "details" | "securityContact"> {
   return {
-    moniker: description?.moniker ?? null,
-    identity: description?.identity ?? null,
-    website: description?.website ?? null,
-    details: description?.details ?? null,
-    securityContact: description?.security_contact ?? null
+    moniker: textOrNull(description?.moniker),
+    identity: textOrNull(description?.identity),
+    website: textOrNull(description?.website),
+    details: textOrNull(description?.details),
+    securityContact: textOrNull(description?.security_contact)
   };
 }
 
@@ -279,4 +280,8 @@ function toNumberOrNull(value: string | undefined): number | null {
 
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function textOrNull(value: string | undefined): string | null {
+  return value === undefined ? null : stripNulCharacters(value);
 }

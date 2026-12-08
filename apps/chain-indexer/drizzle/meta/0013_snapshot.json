@@ -1,5 +1,5 @@
 {
-  "id": "e49394b6-0073-4af8-a50f-fdd4c1ff31bc",
+  "id": "42c88235-32c6-4bb3-bf01-dec0afbaec9b",
   "prevId": "9de3f307-5e80-4170-888c-ba8113e4bc04",
   "version": "7",
   "dialect": "postgresql",
@@ -2886,7 +2886,7 @@
         },
         "timeout_height": {
           "name": "timeout_height",
-          "type": "bigint",
+          "type": "numeric(20, 0)",
           "primaryKey": false,
           "notNull": false
         },

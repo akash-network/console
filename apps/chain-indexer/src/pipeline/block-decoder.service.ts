@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { inject, singleton } from "tsyringe";
 
 import type { EnvConfig } from "@src/config/env.config";
+import { stripNulCharacters } from "@src/lib/strip-nul-characters";
 import { toCanonicalJson } from "@src/pipeline/canonical-json";
 import { decodeIfBase64 } from "@src/pipeline/decode-if-base64";
 import type { DecodedBlock, DecodedEvent, DecodedMessage, DecodedTransaction, MessageDecodeFailure } from "@src/pipeline/decoded-block";
@@ -88,16 +89,16 @@ export class BlockDecoderService {
       index,
       hash: createHash("sha256").update(rawTx).digest(),
       code,
-      gasUsed: parseInt(txResult.gas_used ?? "0"),
-      gasWanted: parseInt(txResult.gas_wanted ?? "0"),
+      gasUsed: parseGas(txResult.gas_used),
+      gasWanted: parseGas(txResult.gas_wanted),
       fee: fee?.amount.map(({ denom, amount }) => ({ denom, amount })) ?? [],
-      feePayer: fee?.payer || null,
-      feeGranter: fee?.granter || null,
-      memo: decodedTx.body.memo || null,
-      timeoutHeight: decodedTx.body.timeoutHeight ? Number(decodedTx.body.timeoutHeight) : null,
+      feePayer: nonEmptyText(fee?.payer),
+      feeGranter: nonEmptyText(fee?.granter),
+      memo: nonEmptyText(decodedTx.body.memo),
+      timeoutHeight: decodedTx.body.timeoutHeight ? decodedTx.body.timeoutHeight.toString() : null,
       signers: deriveTxSigners(decodedTx.authInfo.signerInfos, txResult.events),
-      codespace: code === 0 ? null : txResult.codespace || null,
-      errorLog: code === 0 ? null : txResult.log || null,
+      codespace: code === 0 ? null : nonEmptyText(txResult.codespace),
+      errorLog: code === 0 ? null : nonEmptyText(txResult.log),
       messages: decodedTx.body.messages.map((message, messageIndex) => this.#decodeMessage(message, messageIndex)),
       events: this.#decodeEvents(txResult.events),
       signerAddresses: deriveSignerAddresses(decodedTx.authInfo.signerInfos)
@@ -126,8 +127,8 @@ export class BlockDecoderService {
     let msgIndex: number | undefined;
 
     for (const attribute of event.attributes) {
-      const key = decodeIfBase64(attribute.key);
-      const value = attribute.value ? decodeIfBase64(attribute.value) : "";
+      const key = stripNulCharacters(decodeIfBase64(attribute.key));
+      const value = attribute.value ? stripNulCharacters(decodeIfBase64(attribute.value)) : "";
       attributes[key] = value;
 
       if (key === MSG_INDEX_ATTRIBUTE) {
@@ -182,4 +183,13 @@ export class BlockDecoderService {
 
     return { ...record, msgs };
   }
+}
+
+/** The chain caps gas at uint64 and Akash sets no block gas limit, so a proposer can include an absurd gas_wanted; clamping keeps it inside a bigint column. */
+function parseGas(raw: string | undefined): number {
+  return Math.min(Number(raw ?? "0"), Number.MAX_SAFE_INTEGER);
+}
+
+function nonEmptyText(value: string | undefined): string | null {
+  return value ? stripNulCharacters(value) || null : null;
 }
