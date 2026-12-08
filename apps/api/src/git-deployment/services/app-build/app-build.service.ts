@@ -36,6 +36,14 @@ type QueuedBuild = { trigger: AppBuildTrigger; branch: string; commit: GithubCom
 
 export type PushedCommit = { appId: string; branch: string; commit: GithubCommit; receivedAt: string };
 
+/** A build dated at the very moment of the push only stands for it when it is of the same commit, which is the push having been handled once already. */
+function supersedes(build: Pick<AppBuildOutput, "createdAt" | "commitSha">, { commit, receivedAt }: Pick<PushedCommit, "commit" | "receivedAt">): boolean {
+  const pushedAt = Date.parse(receivedAt);
+  const builtAt = build.createdAt.getTime();
+
+  return builtAt > pushedAt || (builtAt === pushedAt && build.commitSha === commit.sha);
+}
+
 /** Carries a build from a commit to a running deployment. Every step re-reads the build and moves it on only from the status it expects, so a retry or a late report changes nothing. */
 @singleton()
 export class AppBuildService {
@@ -86,7 +94,7 @@ export class AppBuildService {
 
       const [newest] = await this.appBuildRepository.findNewestFirstByAppId(app.id, 1);
 
-      if (newest && newest.createdAt.getTime() >= Date.parse(receivedAt)) return undefined;
+      if (newest && supersedes(newest, { commit, receivedAt })) return undefined;
 
       return await this.queue(app, { trigger: "push", branch, commit, requestedAt: new Date(receivedAt) });
     });

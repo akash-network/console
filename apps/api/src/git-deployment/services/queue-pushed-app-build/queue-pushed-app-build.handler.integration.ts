@@ -46,6 +46,19 @@ describe(QueuePushedAppBuildHandler.name, () => {
     expect(await findBuilds()).toEqual([expect.objectContaining({ commitSha: later.commit.sha, status: "queued", createdAt: new Date(LATER_PUSH_AT) })]);
   });
 
+  it("builds both of two pushes that arrived in the same millisecond, leaving the one handled last queued", async () => {
+    const { handle, later, pushOf, findBuilds } = await setup();
+    const atTheSameMoment = pushOf(LATER_PUSH_AT);
+
+    await handle(later);
+    await handle(atTheSameMoment);
+
+    const builds = await findBuilds();
+    expect(builds).toHaveLength(2);
+    expect(builds.find(({ commitSha }) => commitSha === later.commit.sha)).toMatchObject({ status: "cancelled" });
+    expect(builds.find(({ commitSha }) => commitSha === atTheSameMoment.commit.sha)).toMatchObject({ status: "queued" });
+  });
+
   it("keeps a build asked for by hand after the push arrived", async () => {
     const { app, handle, earlier, findBuilds } = await setup();
     const manual = await seedAppBuild({ appId: app.id, status: "queued", trigger: "manual" });
@@ -75,6 +88,7 @@ describe(QueuePushedAppBuildHandler.name, () => {
 
     return {
       app,
+      pushOf,
       earlier: pushOf(EARLIER_PUSH_AT),
       later: pushOf(LATER_PUSH_AT),
       handle: (push: ReturnType<typeof pushOf>) => handler.handle(push),

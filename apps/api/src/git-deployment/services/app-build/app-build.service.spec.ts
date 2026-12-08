@@ -148,6 +148,21 @@ describe(AppBuildService.name, () => {
       expect(logger.info).toHaveBeenCalledWith({ event: "APP_BUILD_QUEUED_FROM_PUSH", appId: app.id, buildId: "pushed-build" });
     });
 
+    it("builds a push that arrived in the same millisecond as another push, whose build it replaces", async () => {
+      const app = createApp({ autoDeploy: true, productionBranch: "main" });
+      const commit = createGithubCommit();
+      const { service, appBuildRepository } = setup({ app });
+      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([
+        createAppBuild({ appId: app.id, createdAt: new Date(RECEIVED_AT), commitSha: createGithubCommit().sha })
+      ]);
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
+      appBuildRepository.create.mockImplementation(async input => createAppBuild(input));
+
+      await service.queuePushed({ appId: app.id, branch: "main", commit, receivedAt: RECEIVED_AT });
+
+      expect(appBuildRepository.create).toHaveBeenCalledWith(expect.objectContaining({ commitSha: commit.sha, createdAt: new Date(RECEIVED_AT) }));
+    });
+
     it("queues the first build of an App that has none yet", async () => {
       const app = createApp({ autoDeploy: true, productionBranch: "main" });
       const { service, appBuildRepository } = setup({ app });
@@ -161,14 +176,17 @@ describe(AppBuildService.name, () => {
     });
 
     it.each([
-      { newestBuild: "queued after the push arrived", createdAt: "2026-12-01T10:00:00.001Z" },
-      { newestBuild: "of this same push, handled once already", createdAt: RECEIVED_AT }
-    ])("leaves a build $newestBuild in place, which it only sees once it holds the App", async ({ createdAt }) => {
+      { newestBuild: "queued after the push arrived", createdAt: "2026-12-01T10:00:00.001Z", isOfThePushedCommit: false },
+      { newestBuild: "of this same push, handled once already", createdAt: RECEIVED_AT, isOfThePushedCommit: true }
+    ])("leaves a build $newestBuild in place, which it only sees once it holds the App", async ({ createdAt, isOfThePushedCommit }) => {
       const app = createApp({ autoDeploy: true, productionBranch: "main" });
+      const commit = createGithubCommit();
       const { service, appBuildRepository, unscopedAppRepository, logger } = setup({ app });
-      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([createAppBuild({ appId: app.id, createdAt: new Date(createdAt) })]);
+      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([
+        createAppBuild({ appId: app.id, createdAt: new Date(createdAt), commitSha: isOfThePushedCommit ? commit.sha : createGithubCommit().sha })
+      ]);
 
-      await service.queuePushed({ appId: app.id, branch: "main", commit: createGithubCommit(), receivedAt: RECEIVED_AT });
+      await service.queuePushed({ appId: app.id, branch: "main", commit, receivedAt: RECEIVED_AT });
 
       expect(unscopedAppRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(appBuildRepository.findNewestFirstByAppId.mock.invocationCallOrder[0]);
       expect(appBuildRepository.findUnfinishedByAppId).not.toHaveBeenCalled();
