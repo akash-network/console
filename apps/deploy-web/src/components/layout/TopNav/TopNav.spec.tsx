@@ -130,6 +130,12 @@ describe(TopNav.name, () => {
     expect(screen.getByRole("link", { name: "Deployments" })).toHaveAttribute("aria-current", "page");
   });
 
+  it("marks Deployments active on the pages of a git deployment", () => {
+    setup({ isAuthenticated: true, pathname: "/apps/app-1" });
+
+    expect(screen.getByRole("link", { name: "Deployments" })).toHaveAttribute("aria-current", "page");
+  });
+
   it("does not mark a link active for a route that only shares its prefix", () => {
     setup({ isAuthenticated: true, pathname: "/providers-old" });
 

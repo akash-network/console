@@ -186,6 +186,28 @@ describe(UrlService.myTemplates.name, () => {
   });
 });
 
+describe(UrlService.importApp.name, () => {
+  it("returns the page that imports a repository as an App", () => {
+    expect(UrlService.importApp()).toBe("/apps/new");
+  });
+
+  it("carries the project the App is created in", () => {
+    expect(UrlService.importApp({ projectId: "project-1" })).toBe("/apps/new?projectId=project-1");
+  });
+});
+
+describe(UrlService.app.name, () => {
+  it("returns the App page", () => {
+    expect(UrlService.app("app-1")).toBe("/apps/app-1");
+  });
+});
+
+describe(UrlService.appDeployment.name, () => {
+  it("returns the page of one deployment of an App", () => {
+    expect(UrlService.appDeployment("app-1", "build-1")).toBe("/apps/app-1/deployments/build-1");
+  });
+});
+
 describe("UrlService.configureDeployment with a template version", () => {
   it("carries the template version on a configure URL", () => {
     expect(UrlService.configureDeployment({ userTemplateId: "tpl-1", templateVersion: 2 })).toBe(

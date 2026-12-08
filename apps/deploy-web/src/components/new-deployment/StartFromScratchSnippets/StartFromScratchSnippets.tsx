@@ -42,6 +42,20 @@ export const ContainerSdlSnippet: FC = () => (
   </>
 );
 
+export const GitPushSnippet: FC = () => (
+  <>
+    <span className="block">
+      <span className={TOKEN_CLASSES.prompt}>$</span> <span className={TOKEN_CLASSES.value}>git push origin main</span>
+    </span>
+    <span className="block">
+      <span className={TOKEN_CLASSES.dim}>→</span> <span className={TOKEN_CLASSES.key}>building</span> <span className={TOKEN_CLASSES.value}>94c52be</span>
+    </span>
+    <span className="block">
+      <span className={TOKEN_CLASSES.dim}>→</span> <span className={TOKEN_CLASSES.key}>live on the same address</span>
+    </span>
+  </>
+);
+
 export const SshSessionSnippet: FC = () => {
   const [bannerIndex, setBannerIndex] = useState(0);
 

@@ -32,7 +32,7 @@ export const netConfigData = {
     ]
   },
   "sandbox-2": {
-    version: "v2.3.0",
+    version: "v2.4.0-rc0",
     faucetUrl: "http://faucet.sandbox-2.aksh.pw/",
     apiUrls: ["https://api.sandbox-2.aksh.pw:443"],
     rpcUrls: ["https://rpc.sandbox-2.aksh.pw:443"]

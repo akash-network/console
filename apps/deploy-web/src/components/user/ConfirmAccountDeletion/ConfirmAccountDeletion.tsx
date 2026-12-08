@@ -13,7 +13,7 @@ import { useDeletionLinkToken } from "./useDeletionLinkToken";
 
 export const DEPENDENCIES = { Layout, useDeletionLinkToken };
 
-type Outcome = "unavailable" | "expired" | "invalid" | "blocked" | "lastOwner" | "creditsAdded" | "failed";
+type Outcome = "unavailable" | "expired" | "invalid" | "blocked" | "lastOwner" | "teamGitDeployments" | "creditsAdded" | "failed";
 
 type LastOwnerRefusalBody = { data?: { organizations?: { name: string }[] } };
 
@@ -36,6 +36,8 @@ function outcomeOf(error: unknown): Outcome {
       return "blocked";
     case "last_owner":
       return "lastOwner";
+    case "team_git_deployments":
+      return "teamGitDeployments";
     case "forfeit_acknowledgement_required":
       return "creditsAdded";
     default:
@@ -114,6 +116,14 @@ export const ConfirmAccountDeletion: FC<Props> = ({ dependencies: d = DEPENDENCI
           );
         case "lastOwner":
           return <Message title="Hand over your teams first" text={lastOwnerText(confirmDeletion.error)} action={settingsLink} />;
+        case "teamGitDeployments":
+          return (
+            <Message
+              title="Delete your Git deployments first"
+              text="You still have Git deployments in a team. Delete them, then open this link again."
+              action={<ActionLink href={urlService.deploymentList()}>Go to deployments</ActionLink>}
+            />
+          );
         case "creditsAdded":
           return (
             <Message

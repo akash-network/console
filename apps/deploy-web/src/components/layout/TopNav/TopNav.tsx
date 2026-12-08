@@ -98,7 +98,7 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
     : [];
   const navLinks: TopNavLink[] = [
     ...projectsLink,
-    { title: "Deployments", url: UrlService.deploymentList(), isActive: isRouteActive(pathname, "/deployments", "/new-deployment"), icon: Cloud },
+    { title: "Deployments", url: UrlService.deploymentList(), isActive: isRouteActive(pathname, "/deployments", "/new-deployment", "/apps"), icon: Cloud },
     { title: "Providers", url: UrlService.providers(), isActive: isRouteActive(pathname, "/providers"), icon: Server },
     { title: "Templates", url: UrlService.templates(), isActive: isRouteActive(pathname, "/templates"), icon: Files }
   ];

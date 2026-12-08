@@ -1,0 +1,154 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { RepositoryPreview } from "../appBuild/appBuild";
+import { ConfigureApp } from "./ConfigureApp";
+
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { buildRepositoryPreview } from "@tests/seeders/app";
+
+const PORT_HINT = "Console passes the port to your app as PORT and publishes it over HTTP.";
+const VARIABLES_HINT = "One NAME=value per line. They reach the running app, not the build.";
+
+describe(ConfigureApp.name, () => {
+  it("shows the repository and what Console detected in it", () => {
+    setup({ preview: buildRepositoryPreview({ repository: "acme/web", isPrivate: true, preset: { id: "next", label: "Next.js" } }) });
+
+    expect(screen.getByText("acme/web")).toBeInTheDocument();
+    expect(screen.getByLabelText("Private")).toBeInTheDocument();
+    expect(screen.getByText("Detected:")).toHaveTextContent("Detected: Next.js");
+  });
+
+  it("does not mark a public repository as private", () => {
+    setup({ preview: buildRepositoryPreview({ isPrivate: false }) });
+
+    expect(screen.queryByLabelText("Private")).not.toBeInTheDocument();
+  });
+
+  it("starts from the defaults Console worked out", () => {
+    setup({ preview: buildRepositoryPreview({ suggestedName: "web", defaultBranch: "main", branches: ["develop", "main"] }) });
+
+    expect(screen.getByRole("textbox", { name: "App name" })).toHaveValue("web");
+    expect(screen.getByRole("combobox", { name: "Production branch" })).toHaveTextContent("main");
+    expect(screen.getByRole("combobox", { name: "Size" })).toHaveTextContent("Small (0.5 CPU, 512 MB memory)");
+    expect(screen.getByRole("textbox", { name: "Port" })).toHaveValue("8080");
+    expect(screen.getByRole("textbox", { name: "Port" })).not.toHaveClass("ring-destructive");
+    expect(screen.getByText(/^Console passes the port/)).toHaveTextContent(PORT_HINT);
+    expect(screen.getByRole("textbox", { name: "Environment variables" })).toHaveAttribute("placeholder", "API_URL=https://api.example.com\nLOG_LEVEL=info");
+    expect(screen.getByText(VARIABLES_HINT)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("deploys with the defaults in one click, keeping the page in place", async () => {
+    const { user, onDeploy } = setup({ preview: buildRepositoryPreview({ suggestedName: "web", defaultBranch: "main" }) });
+    const submission = nextSubmission();
+
+    await user.click(screen.getByRole("button", { name: "Deploy" }));
+
+    expect(onDeploy).toHaveBeenCalledWith({ name: "web", branch: "main", port: 8080, cpu: 0.5, memory: "512Mi", storage: "1Gi", env: {} });
+    expect((await submission).defaultPrevented).toBe(true);
+  });
+
+  it("deploys with the name, branch, size, port and variables chosen", async () => {
+    const { user, onDeploy } = setup({ preview: buildRepositoryPreview({ suggestedName: "web", defaultBranch: "main", branches: ["main", "release"] }) });
+
+    await user.clear(screen.getByRole("textbox", { name: "App name" }));
+    await user.type(screen.getByRole("textbox", { name: "App name" }), "  storefront  ");
+    await user.click(screen.getByRole("combobox", { name: "Production branch" }));
+    await user.click(screen.getByRole("option", { name: "release" }));
+    await user.click(screen.getByRole("combobox", { name: "Size" }));
+    await user.click(screen.getByRole("option", { name: "Large (2 CPU, 4 GB memory)" }));
+    await user.clear(screen.getByRole("textbox", { name: "Port" }));
+    await user.type(screen.getByRole("textbox", { name: "Port" }), "3000");
+    await user.type(screen.getByRole("textbox", { name: "Environment variables" }), 'API_URL=https://api.example.com{Enter}export LOG_LEVEL="info"');
+    await user.click(screen.getByRole("button", { name: "Deploy" }));
+
+    expect(onDeploy).toHaveBeenCalledWith({
+      name: "storefront",
+      branch: "release",
+      port: 3000,
+      cpu: 2,
+      memory: "4Gi",
+      storage: "4Gi",
+      env: { API_URL: "https://api.example.com", LOG_LEVEL: "info" }
+    });
+  });
+
+  it("deploys with the medium size when it is chosen", async () => {
+    const { user, onDeploy } = setup({ preview: buildRepositoryPreview() });
+
+    await user.click(screen.getByRole("combobox", { name: "Size" }));
+    await user.click(screen.getByRole("option", { name: "Medium (1 CPU, 1 GB memory)" }));
+    await user.click(screen.getByRole("button", { name: "Deploy" }));
+
+    expect(onDeploy).toHaveBeenCalledWith(expect.objectContaining({ cpu: 1, memory: "1Gi", storage: "2Gi" }));
+  });
+
+  it("blocks deploying with a port outside 1 to 65535", async () => {
+    const { user } = setup({ preview: buildRepositoryPreview() });
+
+    await user.clear(screen.getByRole("textbox", { name: "Port" }));
+    await user.type(screen.getByRole("textbox", { name: "Port" }), "70000");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a port between 1 and 65535.");
+    expect(screen.getByRole("textbox", { name: "Port" })).toHaveClass("ring-destructive");
+    expect(screen.queryByText(/^Console passes the port/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeDisabled();
+  });
+
+  it("blocks deploying while a variable line cannot be read, naming the first one", async () => {
+    const { user } = setup({ preview: buildRepositoryPreview() });
+
+    await user.type(screen.getByRole("textbox", { name: "Environment variables" }), "API_URL=https://api.example.com{Enter}not a variable{Enter}neither");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Write each variable as NAME=value. Couldn't read: not a variable");
+    expect(screen.queryByText(VARIABLES_HINT)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeDisabled();
+  });
+
+  it("blocks deploying without a name", async () => {
+    const { user } = setup({ preview: buildRepositoryPreview({ suggestedName: "web" }) });
+
+    await user.clear(screen.getByRole("textbox", { name: "App name" }));
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeDisabled();
+
+    await user.type(screen.getByRole("textbox", { name: "App name" }), "   ");
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeDisabled();
+  });
+
+  it("shows the error it is given", () => {
+    setup({ preview: buildRepositoryPreview(), error: "Your organization has reached its App limit." });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Your organization has reached its App limit.");
+  });
+
+  it("goes back to choosing a repository", async () => {
+    const { user, onBack, onDeploy } = setup({ preview: buildRepositoryPreview() });
+
+    await user.click(screen.getByRole("button", { name: "Back" }));
+
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(onDeploy).not.toHaveBeenCalled();
+  });
+
+  it("shows progress and disables both buttons while deploying", () => {
+    setup({ preview: buildRepositoryPreview(), isDeploying: true });
+
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Deploy/ })).toBeDisabled();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+
+  function nextSubmission() {
+    return new Promise<Event>(resolve => document.addEventListener("submit", resolve, { once: true }));
+  }
+
+  function setup(input: { preview: RepositoryPreview; isDeploying?: boolean; error?: string }) {
+    const onDeploy = vi.fn();
+    const onBack = vi.fn();
+
+    render(<ConfigureApp preview={input.preview} isDeploying={input.isDeploying ?? false} error={input.error} onDeploy={onDeploy} onBack={onBack} />);
+
+    return { user: userEvent.setup(), onDeploy, onBack };
+  }
+});
