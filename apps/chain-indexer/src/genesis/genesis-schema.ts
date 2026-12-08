@@ -141,7 +141,9 @@ const genesisSchema = z
           .partial()
           .optional(),
         genutil: z
-          .object({ gen_txs: z.array(z.object({ body: z.object({ messages: z.array(z.record(z.unknown())) }).passthrough() }).passthrough()).optional() })
+          .object({
+            gen_txs: z.array(z.object({ body: z.object({ messages: z.array(z.record(z.string(), z.unknown())) }).passthrough() }).passthrough()).optional()
+          })
           .partial()
           .optional()
       })

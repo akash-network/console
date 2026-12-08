@@ -212,6 +212,7 @@
               "example": 20
             },
             "required": false,
+            "description": "Number of most recent blocks to return",
             "name": "limit",
             "in": "query"
           }
@@ -301,6 +302,7 @@
               "example": 12121212
             },
             "required": true,
+            "description": "Block height",
             "name": "height",
             "in": "path"
           }
@@ -464,6 +466,7 @@
               "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
             },
             "required": true,
+            "description": "Account address",
             "name": "address",
             "in": "path"
           },
@@ -477,6 +480,7 @@
               "example": 0
             },
             "required": false,
+            "description": "Transactions to skip, newest first",
             "name": "skip",
             "in": "query"
           },
@@ -490,6 +494,7 @@
               "example": 20
             },
             "required": false,
+            "description": "Transactions to return",
             "name": "limit",
             "in": "query"
           }
@@ -629,6 +634,7 @@
               "example": 30
             },
             "required": false,
+            "description": "Number of most recent closed UTC days to include",
             "name": "days",
             "in": "query"
           }

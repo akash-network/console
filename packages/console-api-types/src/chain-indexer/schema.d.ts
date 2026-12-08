@@ -193,6 +193,7 @@ export interface operations {
   listBlocks: {
     parameters: {
       query?: {
+        /** @description Number of most recent blocks to return */
         limit?: number;
       };
       header?: never;
@@ -230,6 +231,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
+        /** @description Block height */
         height: number;
       };
       cookie?: never;
@@ -286,11 +288,14 @@ export interface operations {
   listAddressTransactions: {
     parameters: {
       query?: {
+        /** @description Transactions to skip, newest first */
         skip?: number | null;
+        /** @description Transactions to return */
         limit?: number;
       };
       header?: never;
       path: {
+        /** @description Account address */
         address: string;
       };
       cookie?: never;
@@ -333,6 +338,7 @@ export interface operations {
   getNetworkStats: {
     parameters: {
       query?: {
+        /** @description Number of most recent closed UTC days to include */
         days?: number | null;
       };
       header?: never;
