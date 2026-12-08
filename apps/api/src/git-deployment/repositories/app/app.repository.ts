@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
@@ -42,6 +42,16 @@ export class AppRepository extends OrgScopedRepository<Table, AppInput, AppOutpu
 
   async findNewestFirst(): Promise<AppOutput[]> {
     return await this.cursor.select().from(this.table).where(this.whereAccessibleBy(undefined)).orderBy(desc(this.table.createdAt));
+  }
+
+  /** An App acts as the member who created it, so one in an organization that outlives that member's account is left with nobody to act as. */
+  async countCreatedByOutside(userId: string, organizationIds: string[]): Promise<number> {
+    const [{ total }] = await this.cursor
+      .select({ total: count() })
+      .from(this.table)
+      .where(and(eq(this.table.userId, userId), organizationIds.length > 0 ? notInArray(this.table.organizationId, organizationIds) : undefined));
+
+    return total;
   }
 
   /** A push names a repository and the installation that saw it, which together find every App following that repository. */
