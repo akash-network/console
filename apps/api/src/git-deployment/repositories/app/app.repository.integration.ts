@@ -9,7 +9,7 @@ import { ExecutionContextService } from "@src/core/services/execution-context/ex
 import { TxService } from "@src/core/services/tx/tx.service";
 import type { OrganizationContext } from "@src/organization/types/organization-context";
 import type { UserOutput } from "@src/user/repositories";
-import { type AppInput, AppRepository } from "./app.repository";
+import { type AppInput, AppRepository, isAppBusy } from "./app.repository";
 
 import { createRepositoryName, seedApp, seedGithubInstallation } from "@test/seeders/db/git-deployment.seeder";
 import { seedOrganizationWithOwner, seedProject } from "@test/seeders/db/organization.seeder";
@@ -114,6 +114,53 @@ describe(AppRepository.name, () => {
       expect(locked).toMatchObject({ id: app.id });
     });
 
+    it("refuses a second locker with a conflict once it waited too long, leaving the first transaction untouched", async () => {
+      const { repository, tenant } = await setup();
+      const app = await seedTenantApp(tenant);
+      const txService = container.resolve(TxService);
+      const unscoped = repository.unscoped("git-deployment-builds");
+      let releaseFirst = () => {};
+      const firstHolds = new Promise<void>(resolve => {
+        releaseFirst = resolve;
+      });
+      let firstLocked = () => {};
+      const firstHasLock = new Promise<void>(resolve => {
+        firstLocked = resolve;
+      });
+
+      const first = txService.transaction(async () => {
+        const locked = await unscoped.lockById(app.id);
+        firstLocked();
+        await firstHolds;
+        return locked;
+      });
+      await firstHasLock;
+      const startedAt = Date.now();
+      const second = await txService.transaction(() => unscoped.lockById(app.id)).catch((error: unknown) => error);
+      const waitedMs = Date.now() - startedAt;
+      releaseFirst();
+
+      expect(second).toMatchObject({
+        status: 409,
+        errorCode: "app_busy",
+        message: "Another change to this Git deployment is still in progress. Try again in a moment."
+      });
+      expect(isAppBusy(second)).toBe(true);
+      expect(waitedMs).toBeGreaterThanOrEqual(4_500);
+      expect(waitedMs).toBeLessThan(15_000);
+      expect(await first).toMatchObject({ id: app.id });
+    });
+
+    it("passes on a failure that is not a lock wait", async () => {
+      const { repository } = await setup();
+      const txService = container.resolve(TxService);
+
+      const failure = await txService.transaction(() => repository.unscoped("git-deployment-builds").lockById("not-a-uuid")).catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(Error);
+      expect(isAppBusy(failure)).toBe(false);
+    });
+
     it("finds nothing for another organization's app", async () => {
       const { repository, tenant, other, runIn } = await setup();
       const app = await seedTenantApp(other);
@@ -122,6 +169,37 @@ describe(AppRepository.name, () => {
       const locked = await runIn(tenant, ability => txService.transaction(() => repository.accessibleBy(ability, "delete").lockById(app.id)));
 
       expect(locked).toBeUndefined();
+    });
+  });
+
+  describe("countCreatedByIn", () => {
+    it("counts the apps one member created in one organization, leaving out other members and other organizations", async () => {
+      const { repository, tenant, other } = await setup();
+      await seedTenantApp(tenant);
+      await seedTenantApp(tenant);
+      await seedTenantApp(other);
+      await seedApp({ organizationId: tenant.organization.id, projectId: tenant.project.id, userId: other.owner.id });
+
+      const unscoped = repository.unscoped("member-access-validation");
+
+      expect(await unscoped.countCreatedByIn(tenant.owner.id, tenant.organization.id)).toBe(2);
+      expect(await unscoped.countCreatedByIn(other.owner.id, tenant.organization.id)).toBe(1);
+      expect(await unscoped.countCreatedByIn(tenant.owner.id, other.organization.id)).toBe(0);
+    });
+  });
+
+  describe("countIn", () => {
+    it("counts every app of one organization, whoever created it", async () => {
+      const { repository, tenant, other } = await setup();
+      await seedTenantApp(tenant);
+      await seedApp({ organizationId: tenant.organization.id, projectId: tenant.project.id, userId: other.owner.id });
+      await seedTenantApp(other);
+
+      const unscoped = repository.unscoped("organization-deletion");
+
+      expect(await unscoped.countIn(tenant.organization.id)).toBe(2);
+      expect(await unscoped.countIn(other.organization.id)).toBe(1);
+      expect(await unscoped.countIn(faker.string.uuid())).toBe(0);
     });
   });
 

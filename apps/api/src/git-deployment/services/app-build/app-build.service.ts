@@ -10,7 +10,7 @@ import { parseRepositoryReference } from "@src/git-deployment/lib/repository-ref
 import type { AppBuildStatus, AppBuildTrigger } from "@src/git-deployment/model-schemas";
 import { InjectAppRuntime } from "@src/git-deployment/providers/app-runtime.provider";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
-import { type AppOutput, AppRepository } from "@src/git-deployment/repositories/app/app.repository";
+import { type AppOutput, AppRepository, isAppBusy } from "@src/git-deployment/repositories/app/app.repository";
 import { type AppBuildOutput, AppBuildRepository, UNFINISHED_BUILD_STATUSES } from "@src/git-deployment/repositories/app-build/app-build.repository";
 import { GithubInstallationRepository } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
@@ -32,7 +32,17 @@ export const NOT_READY_MESSAGE = "The deployment did not become ready in time.";
 export const MAX_COMMIT_AUTHOR_LENGTH = 255;
 export const STOPPED_MESSAGE = "The app stopped before it became ready. Check that it listens on the port set for this App.";
 
-type QueuedBuild = { trigger: AppBuildTrigger; branch: string; commit: GithubCommit };
+type QueuedBuild = { trigger: AppBuildTrigger; branch: string; commit: GithubCommit; requestedAt?: Date };
+
+export type PushedCommit = { appId: string; branch: string; commit: GithubCommit; receivedAt: string };
+
+/** A build dated at the very moment of the push only stands for it when it is of the same commit, which is the push having been handled once already. */
+function supersedes(build: Pick<AppBuildOutput, "createdAt" | "commitSha">, { commit, receivedAt }: Pick<PushedCommit, "commit" | "receivedAt">): boolean {
+  const pushedAt = Date.parse(receivedAt);
+  const builtAt = build.createdAt.getTime();
+
+  return builtAt > pushedAt || (builtAt === pushedAt && build.commitSha === commit.sha);
+}
 
 /** Carries a build from a commit to a running deployment. Every step re-reads the build and moves it on only from the status it expects, so a retry or a late report changes nothing. */
 @singleton()
@@ -56,7 +66,7 @@ export class AppBuildService {
   }
 
   /** One build at a time per App: a newer commit replaces whatever has not finished. */
-  async queue(app: AppOutput, { trigger, branch, commit }: QueuedBuild): Promise<AppBuildOutput> {
+  async queue(app: AppOutput, { trigger, branch, commit, requestedAt }: QueuedBuild): Promise<AppBuildOutput> {
     return await this.txService.transaction(async () => {
       await this.#lockExisting(app.id);
       await this.cancelUnfinished(app);
@@ -66,12 +76,30 @@ export class AppBuildService {
         branch,
         commitSha: commit.sha,
         commitMessage: commit.message,
-        commitAuthor: commit.author?.slice(0, MAX_COMMIT_AUTHOR_LENGTH) ?? null
+        commitAuthor: commit.author?.slice(0, MAX_COMMIT_AUTHOR_LENGTH) ?? null,
+        createdAt: requestedAt
       });
       await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId: build.id, step: "start" }));
 
       return build;
     });
+  }
+
+  /** A pushed build is dated by when its push arrived, so pushes handled late, twice or out of order still replace each other in the order GitHub sent them. */
+  async queuePushed({ appId, branch, commit, receivedAt }: PushedCommit): Promise<void> {
+    const build = await this.txService.transaction(async () => {
+      const app = await this.appRepository.unscoped("git-deployment-builds").lockById(appId);
+
+      if (!app?.autoDeploy || app.productionBranch !== branch) return undefined;
+
+      const [newest] = await this.appBuildRepository.findNewestFirstByAppId(app.id, 1);
+
+      if (newest && supersedes(newest, { commit, receivedAt })) return undefined;
+
+      return await this.queue(app, { trigger: "push", branch, commit, requestedAt: new Date(receivedAt) });
+    });
+
+    if (build) this.#logger.info({ event: "APP_BUILD_QUEUED_FROM_PUSH", appId, buildId: build.id });
   }
 
   /** Points production back at an image that was already built, so nothing is built again. */
@@ -209,7 +237,7 @@ export class AppBuildService {
         await this.#watchLater(buildId, deadline);
       });
     } catch (error) {
-      if (error instanceof AppRuntimeBusyError) return await this.#deployLater(buildId);
+      if (error instanceof AppRuntimeBusyError || isAppBusy(error)) return await this.#deployLater(buildId);
 
       this.#logger.error({ event: "APP_DEPLOY_FAILED", buildId, error });
       await this.#fail(buildId, ["deploying"], `The deployment could not be updated: ${messageOf(error)}`);
@@ -225,11 +253,13 @@ export class AppBuildService {
     const { state, url } = await this.runtime.getStatus(app);
 
     if (state === "ready") {
-      await this.txService.transaction(async () => {
-        const ready = await this.appBuildRepository.transition(buildId, ["deploying"], { status: "ready", finishedAt: new Date() });
+      try {
+        await this.#promoteToProduction(app.id, buildId, url);
+      } catch (error) {
+        if (!isAppBusy(error)) throw error;
 
-        if (ready) await this.appRepository.unscoped("git-deployment-builds").updateById(app.id, { productionBuildId: buildId, productionUrl: url });
-      });
+        await this.#watchLater(buildId, deadline);
+      }
       return;
     }
 
@@ -237,6 +267,19 @@ export class AppBuildService {
     if (Date.now() >= Date.parse(deadline)) return await this.#fail(buildId, ["deploying"], NOT_READY_MESSAGE);
 
     await this.#watchLater(buildId, deadline);
+  }
+
+  /** Takes the App's lock before touching the build, the order every other change to an App takes them in. */
+  async #promoteToProduction(appId: string, buildId: string, productionUrl: string | undefined): Promise<void> {
+    await this.txService.transaction(async () => {
+      const apps = this.appRepository.unscoped("git-deployment-builds");
+
+      if (!(await apps.lockById(appId))) return;
+
+      const ready = await this.appBuildRepository.transition(buildId, ["deploying"], { status: "ready", finishedAt: new Date() });
+
+      if (ready) await apps.updateById(appId, { productionBuildId: buildId, productionUrl });
+    });
   }
 
   async expire(buildId: string): Promise<void> {

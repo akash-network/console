@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import type { CreateLogger } from "@src/core";
+import type { JobQueueService } from "@src/core";
 import type { TxService } from "@src/core/services/tx/tx.service";
 import { signGithubPayload } from "@src/git-deployment/lib/github-signature/github-signature";
 import type { AppOutput, AppRepository } from "@src/git-deployment/repositories/app/app.repository";
@@ -10,11 +10,11 @@ import type {
   GithubInstallationRepository
 } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
 import type { GithubWebhookDeliveryRepository } from "@src/git-deployment/repositories/github-webhook-delivery/github-webhook-delivery.repository";
-import type { AppBuildService } from "@src/git-deployment/services/app-build/app-build.service";
 import type { GithubService } from "@src/git-deployment/services/github/github.service";
+import { QueuePushedAppBuild } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.job";
 import { type GithubDelivery, GithubWebhookService } from "./github-webhook.service";
 
-import { createApp, createAppBuild, createGithubInstallation } from "@test/seeders/git-deployment.seeder";
+import { createApp, createGithubInstallation } from "@test/seeders/git-deployment.seeder";
 
 const WEBHOOK_SECRET = "webhook-secret";
 const REPOSITORY = "akash-network/console";
@@ -22,13 +22,17 @@ const REPOSITORY = "akash-network/console";
 describe(GithubWebhookService.name, () => {
   describe("receive", () => {
     describe("when GitHub reports a push", () => {
-      it("queues a build of every App that deploys the pushed branch from a connected installation", async () => {
+      it("keeps the push as a job for every App that deploys the pushed branch from a connected installation", async () => {
+        vi.useFakeTimers({ now: new Date("2026-12-01T10:00:00.000Z") });
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
         const connected = createGithubInstallation({ installationId: "12345" });
         const removed = createGithubInstallation({ installationId: "12345", removedAt: new Date() });
         const deploying = createApp({ repository: REPOSITORY, productionBranch: "main", autoDeploy: true });
         const manual = createApp({ repository: REPOSITORY, productionBranch: "main", autoDeploy: false });
         const otherBranch = createApp({ repository: REPOSITORY, productionBranch: "develop", autoDeploy: true });
-        const { service, appBuildService, unscopedInstallationRepository, unscopedAppRepository } = setup({
+        const { service, jobQueueService, unscopedInstallationRepository, unscopedAppRepository } = setup({
           installations: [connected, removed],
           apps: [deploying, manual, otherBranch]
         });
@@ -37,12 +41,15 @@ describe(GithubWebhookService.name, () => {
 
         expect(unscopedInstallationRepository.findByInstallationIdAcrossOrganizations).toHaveBeenCalledWith("12345");
         expect(unscopedAppRepository.findFollowing).toHaveBeenCalledWith(REPOSITORY, [connected.id]);
-        expect(appBuildService.queue).toHaveBeenCalledTimes(1);
-        expect(appBuildService.queue).toHaveBeenCalledWith(deploying, {
-          trigger: "push",
-          branch: "main",
-          commit: { sha: "abc123", message: "Add dark mode", author: "Ada Lovelace" }
-        });
+        expect(jobQueueService.enqueue).toHaveBeenCalledTimes(1);
+        expect(jobQueueService.enqueue).toHaveBeenCalledWith(
+          new QueuePushedAppBuild({
+            appId: deploying.id,
+            branch: "main",
+            commit: { sha: "abc123", message: "Add dark mode", author: "Ada Lovelace" },
+            receivedAt: "2026-12-01T10:00:00.000Z"
+          })
+        );
       });
 
       it("records the delivery before acting on it", async () => {
@@ -76,24 +83,28 @@ describe(GithubWebhookService.name, () => {
 
       it("queues a build of a branch whose name has slashes", async () => {
         const app = createApp({ repository: REPOSITORY, productionBranch: "feature/dark-mode", autoDeploy: true });
-        const { service, appBuildService } = setup({ installations: [createGithubInstallation()], apps: [app] });
+        const { service, jobQueueService } = setup({ installations: [createGithubInstallation()], apps: [app] });
 
         await service.receive(delivery("push", pushPayload({ ref: "refs/heads/feature/dark-mode" })));
 
-        expect(appBuildService.queue).toHaveBeenCalledWith(app, expect.objectContaining({ branch: "feature/dark-mode" }));
+        expect(jobQueueService.enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ appId: app.id, branch: "feature/dark-mode" }) })
+        );
       });
 
       it("queues a build with no author when the head commit has none", async () => {
         const app = createApp({ repository: REPOSITORY, productionBranch: "main", autoDeploy: true });
-        const { service, appBuildService } = setup({ installations: [createGithubInstallation()], apps: [app] });
+        const { service, jobQueueService } = setup({ installations: [createGithubInstallation()], apps: [app] });
 
         await service.receive(delivery("push", pushPayload({ head_commit: { id: "abc123", message: "Add dark mode" } })));
 
-        expect(appBuildService.queue).toHaveBeenCalledWith(app, expect.objectContaining({ commit: { sha: "abc123", message: "Add dark mode", author: null } }));
+        expect(jobQueueService.enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ commit: { sha: "abc123", message: "Add dark mode", author: null } }) })
+        );
       });
 
       it("does nothing for a delivery GitHub sends again", async () => {
-        const { service, appBuildService, unscopedInstallationRepository } = setup({
+        const { service, jobQueueService, unscopedInstallationRepository } = setup({
           isNewDelivery: false,
           installations: [createGithubInstallation()],
           apps: [createApp({ repository: REPOSITORY, productionBranch: "main", autoDeploy: true })]
@@ -102,11 +113,11 @@ describe(GithubWebhookService.name, () => {
         await service.receive(delivery("push", pushPayload({})));
 
         expect(unscopedInstallationRepository.findByInstallationIdAcrossOrganizations).not.toHaveBeenCalled();
-        expect(appBuildService.queue).not.toHaveBeenCalled();
+        expect(jobQueueService.enqueue).not.toHaveBeenCalled();
       });
 
       it.each(["[skip ci]", "[ci skip]", "[skip deploy]"])("does nothing for a commit message containing %s", async marker => {
-        const { service, appBuildService, unscopedInstallationRepository } = setup({
+        const { service, jobQueueService, unscopedInstallationRepository } = setup({
           installations: [createGithubInstallation()],
           apps: [createApp({ repository: REPOSITORY, productionBranch: "main", autoDeploy: true })]
         });
@@ -114,7 +125,7 @@ describe(GithubWebhookService.name, () => {
         await service.receive(delivery("push", pushPayload({ head_commit: { id: "abc123", message: `Fix a typo ${marker}` } })));
 
         expect(unscopedInstallationRepository.findByInstallationIdAcrossOrganizations).not.toHaveBeenCalled();
-        expect(appBuildService.queue).not.toHaveBeenCalled();
+        expect(jobQueueService.enqueue).not.toHaveBeenCalled();
       });
 
       it.each([
@@ -124,7 +135,7 @@ describe(GithubWebhookService.name, () => {
         ["a tag", { ref: "refs/tags/v1.0.0" }],
         ["a payload of the wrong shape", { repository: "akash-network/console" }]
       ])("does nothing for %s", async (_, overrides) => {
-        const { service, appBuildService, unscopedInstallationRepository } = setup({
+        const { service, jobQueueService, unscopedInstallationRepository } = setup({
           installations: [createGithubInstallation()],
           apps: [createApp({ repository: REPOSITORY, productionBranch: "main", autoDeploy: true })]
         });
@@ -132,19 +143,19 @@ describe(GithubWebhookService.name, () => {
         await service.receive(delivery("push", pushPayload(overrides)));
 
         expect(unscopedInstallationRepository.findByInstallationIdAcrossOrganizations).not.toHaveBeenCalled();
-        expect(appBuildService.queue).not.toHaveBeenCalled();
+        expect(jobQueueService.enqueue).not.toHaveBeenCalled();
       });
     });
 
     it("acts on the event GitHub names, not on the shape of its payload", async () => {
-      const { service, appBuildService, unscopedInstallationRepository } = setup({
+      const { service, jobQueueService, unscopedInstallationRepository } = setup({
         installations: [createGithubInstallation()],
         apps: [createApp({ repository: REPOSITORY, productionBranch: "main", autoDeploy: true })]
       });
 
       await service.receive(delivery("workflow_run", { ...pushPayload({}), action: "deleted" }));
 
-      expect(appBuildService.queue).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
       expect(unscopedInstallationRepository.markRemovedAcrossOrganizations).not.toHaveBeenCalled();
     });
 
@@ -224,12 +235,6 @@ describe(GithubWebhookService.name, () => {
     });
   });
 
-  it("creates the logger with the service context", () => {
-    const { createLogger } = setup({});
-
-    expect(createLogger).toHaveBeenCalledWith({ context: GithubWebhookService.name });
-  });
-
   function pushPayload(overrides: Record<string, unknown>) {
     return {
       ref: "refs/heads/main",
@@ -271,20 +276,16 @@ describe(GithubWebhookService.name, () => {
     const unscopedAppRepository = mock<AppRepository>();
     appRepository.unscoped.calledWith("git-deployment-webhooks").mockReturnValue(unscopedAppRepository);
     unscopedAppRepository.findFollowing.mockResolvedValue(input.apps ?? []);
-    const appBuildService = mock<AppBuildService>();
-    appBuildService.queue.mockImplementation(async app => createAppBuild({ appId: app.id }));
+    const jobQueueService = mock<JobQueueService>();
     const txService = mock<TxService>();
     txService.transaction.mockImplementation(async callback => await callback());
-    const logger = mock<ReturnType<CreateLogger>>();
-    const createLogger = vi.fn<CreateLogger>(() => logger);
     const service = new GithubWebhookService(
       githubService,
       githubWebhookDeliveryRepository,
       githubInstallationRepository,
       appRepository,
-      appBuildService,
-      txService,
-      createLogger
+      jobQueueService,
+      txService
     );
 
     return {
@@ -293,10 +294,8 @@ describe(GithubWebhookService.name, () => {
       githubWebhookDeliveryRepository,
       unscopedInstallationRepository,
       unscopedAppRepository,
-      appBuildService,
-      txService,
-      logger,
-      createLogger
+      jobQueueService,
+      txService
     };
   }
 });

@@ -18966,7 +18966,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Deployments of the organization are still running or being created (`active_deployments`) */
+      /** @description Deployments of the organization are still running or being created (`active_deployments`), or it still has Git deployments (`git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -19117,7 +19117,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`) */
+      /** @description The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`), or created Git deployments in it (`member_git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -19847,7 +19847,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The organization would be left without an owner (`last_owner`) */
+      /** @description The organization would be left without an owner (`last_owner`), or the member created Git deployments in it (`member_git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -25654,6 +25654,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description Another change to the App is still in progress (`app_busy`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   listAppBuilds: {
@@ -25773,6 +25780,13 @@ export interface operations {
       };
       /** @description App not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another change to the App is still in progress (`app_busy`) */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -25905,7 +25919,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The build never became ready, or production already runs it */
+      /** @description The build never became ready, production already runs it, or another change to the App is still in progress (`app_busy`) */
       409: {
         headers: {
           [name: string]: unknown;

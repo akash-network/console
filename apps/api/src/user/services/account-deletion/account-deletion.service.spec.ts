@@ -162,8 +162,7 @@ describe(AccountDeletionService.name, () => {
       await expect(service.initiate(user, { forfeitAcknowledged: true })).rejects.toMatchObject({
         status: 409,
         errorCode: "team_git_deployments",
-        message:
-          "Delete the Git deployments you created in team organizations before deleting your account. For a team you have left, ask one of its owners to delete them.",
+        message: "Delete the Git deployments you created in team organizations before deleting your account.",
         data: { gitDeploymentCount: 2 }
       });
 

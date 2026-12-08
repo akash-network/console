@@ -43,6 +43,7 @@ import { NotifyAssistantUserBlockHandler } from "@src/feedback/services/notify-a
 import { NotifyProblemReportHandler } from "@src/feedback/services/notify-problem-report/notify-problem-report.handler";
 import { SweepFeedbackHandler } from "@src/feedback/services/sweep-feedback/sweep-feedback.handler";
 import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
+import { QueuePushedAppBuildHandler } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.handler";
 import { ConfirmGpuPoolsHandler } from "@src/gpu-waitlist/services/confirm-gpu-pools/confirm-gpu-pools.handler";
 import { GpuAvailableNoticeHandler } from "@src/gpu-waitlist/services/gpu-available-notice/gpu-available-notice.handler";
 import { AskStillWantedHandler } from "@src/gpu-waitlist/services/still-wanted/ask-still-wanted.handler";
@@ -206,7 +207,8 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(ReverseDeletedPaymentCommissionHandler),
     container.resolve(InviteAffiliateHandler),
     container.resolve(SyncStripeCustomerEmailHandler),
-    container.resolve(AdvanceAppBuildHandler)
+    container.resolve(AdvanceAppBuildHandler),
+    container.resolve(QueuePushedAppBuildHandler)
   ]);
 }
 

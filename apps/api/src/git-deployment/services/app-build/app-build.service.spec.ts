@@ -1,4 +1,5 @@
 import { faker } from "@faker-js/faker";
+import createError from "http-errors";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -121,6 +122,103 @@ describe(AppBuildService.name, () => {
       expect(appBuildRepository.transition.mock.invocationCallOrder[0]).toBeLessThan(appBuildRepository.create.mock.invocationCallOrder[0]);
       expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-1");
       expect(runtime.stopBuild.mock.invocationCallOrder[0]).toBeGreaterThan(jobQueueService.enqueue.mock.invocationCallOrder[0]);
+    });
+  });
+
+  describe("queuePushed", () => {
+    const RECEIVED_AT = "2026-12-01T10:00:00.000Z";
+
+    it("queues a build of the pushed commit and logs it", async () => {
+      const app = createApp({ autoDeploy: true, productionBranch: "main" });
+      const commit = createGithubCommit();
+      const { service, appBuildRepository, unscopedAppRepository, jobQueueService, logger } = setup({ app });
+      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([createAppBuild({ appId: app.id, createdAt: new Date("2026-12-01T09:59:59.999Z") })]);
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
+      appBuildRepository.create.mockImplementation(async input => createAppBuild({ ...input, id: "pushed-build" }));
+
+      await service.queuePushed({ appId: app.id, branch: "main", commit, receivedAt: RECEIVED_AT });
+
+      expect(unscopedAppRepository.lockById).toHaveBeenCalledWith(app.id);
+      expect(unscopedAppRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(appBuildRepository.findNewestFirstByAppId.mock.invocationCallOrder[0]);
+      expect(appBuildRepository.findNewestFirstByAppId).toHaveBeenCalledWith(app.id, 1);
+      expect(appBuildRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ appId: app.id, trigger: "push", branch: "main", commitSha: commit.sha, createdAt: new Date(RECEIVED_AT) })
+      );
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: "pushed-build", step: "start" }));
+      expect(logger.info).toHaveBeenCalledWith({ event: "APP_BUILD_QUEUED_FROM_PUSH", appId: app.id, buildId: "pushed-build" });
+    });
+
+    it("builds a push that arrived in the same millisecond as another push, whose build it replaces", async () => {
+      const app = createApp({ autoDeploy: true, productionBranch: "main" });
+      const commit = createGithubCommit();
+      const { service, appBuildRepository } = setup({ app });
+      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([
+        createAppBuild({ appId: app.id, createdAt: new Date(RECEIVED_AT), commitSha: createGithubCommit().sha })
+      ]);
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
+      appBuildRepository.create.mockImplementation(async input => createAppBuild(input));
+
+      await service.queuePushed({ appId: app.id, branch: "main", commit, receivedAt: RECEIVED_AT });
+
+      expect(appBuildRepository.create).toHaveBeenCalledWith(expect.objectContaining({ commitSha: commit.sha, createdAt: new Date(RECEIVED_AT) }));
+    });
+
+    it("queues the first build of an App that has none yet", async () => {
+      const app = createApp({ autoDeploy: true, productionBranch: "main" });
+      const { service, appBuildRepository } = setup({ app });
+      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([]);
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
+      appBuildRepository.create.mockImplementation(async input => createAppBuild(input));
+
+      await service.queuePushed({ appId: app.id, branch: "main", commit: createGithubCommit(), receivedAt: RECEIVED_AT });
+
+      expect(appBuildRepository.create).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { newestBuild: "queued after the push arrived", createdAt: "2026-12-01T10:00:00.001Z", isOfThePushedCommit: false },
+      { newestBuild: "of this same push, handled once already", createdAt: RECEIVED_AT, isOfThePushedCommit: true }
+    ])("leaves a build $newestBuild in place, which it only sees once it holds the App", async ({ createdAt, isOfThePushedCommit }) => {
+      const app = createApp({ autoDeploy: true, productionBranch: "main" });
+      const commit = createGithubCommit();
+      const { service, appBuildRepository, unscopedAppRepository, logger } = setup({ app });
+      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([
+        createAppBuild({ appId: app.id, createdAt: new Date(createdAt), commitSha: isOfThePushedCommit ? commit.sha : createGithubCommit().sha })
+      ]);
+
+      await service.queuePushed({ appId: app.id, branch: "main", commit, receivedAt: RECEIVED_AT });
+
+      expect(unscopedAppRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(appBuildRepository.findNewestFirstByAppId.mock.invocationCallOrder[0]);
+      expect(appBuildRepository.findUnfinishedByAppId).not.toHaveBeenCalled();
+      expect(appBuildRepository.create).not.toHaveBeenCalled();
+      expect(logger.info).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { reason: "was deleted meanwhile", app: undefined },
+      { reason: "no longer deploys on push", app: createApp({ autoDeploy: false, productionBranch: "main" }) },
+      { reason: "now deploys another branch", app: createApp({ autoDeploy: true, productionBranch: "release" }) }
+    ])("queues nothing for an App that $reason", async ({ app }) => {
+      const { service, appBuildRepository } = setup({ app });
+      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([]);
+
+      await service.queuePushed({ appId: app?.id ?? faker.string.uuid(), branch: "main", commit: createGithubCommit(), receivedAt: RECEIVED_AT });
+
+      expect(appBuildRepository.findNewestFirstByAppId).not.toHaveBeenCalled();
+      expect(appBuildRepository.create).not.toHaveBeenCalled();
+    });
+
+    it("fails, so the job is tried again, while another change holds the App for too long", async () => {
+      const app = createApp({ autoDeploy: true, productionBranch: "main" });
+      const { service, appBuildRepository, unscopedAppRepository } = setup({ app });
+      unscopedAppRepository.lockById.mockRejectedValue(appBusy());
+
+      await expect(service.queuePushed({ appId: app.id, branch: "main", commit: createGithubCommit(), receivedAt: RECEIVED_AT })).rejects.toMatchObject({
+        status: 409,
+        errorCode: "app_busy"
+      });
+
+      expect(appBuildRepository.create).not.toHaveBeenCalled();
     });
   });
 
@@ -892,6 +990,22 @@ describe(AppBuildService.name, () => {
       expect(appBuildRepository.transition).not.toHaveBeenCalled();
     });
 
+    it("deploys a little later when another change holds the App for too long", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, appBuildRepository, unscopedAppRepository, jobQueueService } = setup({ build, app });
+      unscopedAppRepository.lockById.mockRejectedValue(appBusy());
+
+      await service.deploy(build.id);
+
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "deploy" }), {
+        startAfter: new Date("2026-12-01T10:00:05.000Z")
+      });
+      expect(runtime.deploy).not.toHaveBeenCalled();
+      expect(appBuildRepository.transition).not.toHaveBeenCalled();
+    });
+
     it("does nothing for a build that no longer exists", async () => {
       const { service, runtime } = setup({ build: undefined, app: createApp() });
 
@@ -948,6 +1062,59 @@ describe(AppBuildService.name, () => {
       expect(txService.transaction).toHaveBeenCalledTimes(1);
       expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["deploying"], { status: "ready", finishedAt: NOW });
       expect(unscopedAppRepository.updateById).toHaveBeenCalledWith(app.id, { productionBuildId: build.id, productionUrl: "http://abc.ingress.example.com" });
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("takes the App's lock before marking the build ready", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying" });
+      const { service, runtime, appBuildRepository, unscopedAppRepository } = setup({ build, app });
+      runtime.getStatus.mockResolvedValue({ state: "ready", url: "http://abc.ingress.example.com" });
+
+      await service.watch(build.id, "2026-12-01T10:10:00.000Z");
+
+      expect(unscopedAppRepository.lockById).toHaveBeenCalledWith(app.id);
+      expect(unscopedAppRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(appBuildRepository.transition.mock.invocationCallOrder[0]);
+    });
+
+    it("leaves the build alone when its App was deleted while the deployment became ready", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying" });
+      const { service, runtime, appBuildRepository, unscopedAppRepository } = setup({ build, app });
+      runtime.getStatus.mockResolvedValue({ state: "ready", url: "http://abc.ingress.example.com" });
+      unscopedAppRepository.lockById.mockResolvedValue(undefined);
+
+      await service.watch(build.id, "2026-12-01T10:10:00.000Z");
+
+      expect(appBuildRepository.transition).not.toHaveBeenCalled();
+      expect(unscopedAppRepository.updateById).not.toHaveBeenCalled();
+    });
+
+    it("watches again a little later when another change holds the App for too long", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying" });
+      const { service, runtime, appBuildRepository, unscopedAppRepository, jobQueueService } = setup({ build, app });
+      runtime.getStatus.mockResolvedValue({ state: "ready", url: "http://abc.ingress.example.com" });
+      unscopedAppRepository.lockById.mockRejectedValue(appBusy());
+
+      await service.watch(build.id, "2026-12-01T10:10:00.000Z");
+
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "watch", deadline: "2026-12-01T10:10:00.000Z" }), {
+        startAfter: new Date("2026-12-01T10:00:05.000Z")
+      });
+      expect(appBuildRepository.transition).not.toHaveBeenCalled();
+    });
+
+    it("fails the watch when the App cannot be locked for another reason", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying" });
+      const { service, runtime, unscopedAppRepository, jobQueueService } = setup({ build, app });
+      runtime.getStatus.mockResolvedValue({ state: "ready", url: "http://abc.ingress.example.com" });
+      unscopedAppRepository.lockById.mockRejectedValue(new Error("connection lost"));
+
+      await expect(service.watch(build.id, "2026-12-01T10:10:00.000Z")).rejects.toThrow("connection lost");
+
       expect(jobQueueService.enqueue).not.toHaveBeenCalled();
     });
 
@@ -1174,6 +1341,10 @@ describe(AppBuildService.name, () => {
     };
   }
 });
+
+function appBusy() {
+  return createError(409, "Another change to this Git deployment is still in progress. Try again in a moment.", { errorCode: "app_busy" });
+}
 
 function freezeTime(now: Date) {
   vi.useFakeTimers({ now, toFake: ["Date"] });

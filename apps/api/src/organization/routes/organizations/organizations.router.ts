@@ -116,7 +116,10 @@ const deleteOrganizationRoute = createRoute({
         "The caller is not an owner, the organization is a personal one (`personal_organization`), or the request was not made from a signed-in session (`session_required`)"
     },
     404: { description: "The organization is not the active one" },
-    409: { description: "Deployments of the organization are still running or being created (`active_deployments`)" }
+    409: {
+      description:
+        "Deployments of the organization are still running or being created (`active_deployments`), or it still has Git deployments (`git_deployments`)"
+    }
   }
 });
 
@@ -146,7 +149,10 @@ const deleteOrganizationMembershipRoute = createRoute({
       description: "The organization is a personal one (`personal_organization`), or the request was not made from a signed-in session (`session_required`)"
     },
     404: { description: "The organization is not the active one" },
-    409: { description: "The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`)" }
+    409: {
+      description:
+        "The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`), or created Git deployments in it (`member_git_deployments`)"
+    }
   }
 });
 

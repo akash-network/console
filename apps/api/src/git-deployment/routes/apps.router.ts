@@ -121,7 +121,8 @@ const deleteAppRoute = createRoute({
   responses: {
     204: { description: "The App is deleted and its production deployment is closing" },
     401: { description: "Unauthorized" },
-    404: { description: "App not found" }
+    404: { description: "App not found" },
+    409: { description: "Another change to the App is still in progress (`app_busy`)" }
   }
 });
 
@@ -163,7 +164,8 @@ const createAppBuildRoute = createRoute({
   responses: {
     201: { description: "The queued build", content: { "application/json": { schema: AppBuildResponseSchema } } },
     401: { description: "Unauthorized" },
-    404: { description: "App not found" }
+    404: { description: "App not found" },
+    409: { description: "Another change to the App is still in progress (`app_busy`)" }
   }
 });
 
@@ -206,7 +208,7 @@ const createAppBuildRollbackRoute = createRoute({
     201: { description: "The deployment that rolls production back", content: { "application/json": { schema: AppBuildResponseSchema } } },
     401: { description: "Unauthorized" },
     404: { description: "App or build not found" },
-    409: { description: "The build never became ready, or production already runs it" }
+    409: { description: "The build never became ready, production already runs it, or another change to the App is still in progress (`app_busy`)" }
   }
 });
 

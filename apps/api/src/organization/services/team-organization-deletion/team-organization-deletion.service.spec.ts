@@ -12,6 +12,7 @@ import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { TxService } from "@src/core/services/tx/tx.service";
+import type { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import type { OrganizationOutput, OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
 import type { OrganizationInvitationRepository } from "@src/organization/repositories/organization-invitation/organization-invitation.repository";
 import { PERSONAL_ORGANIZATION_ERROR_CODE } from "@src/organization/services/team-organization/team-organization.service";
@@ -220,6 +221,27 @@ describe(TeamOrganizationDeletionService.name, () => {
     });
   });
 
+  it("refuses while the team still has Git deployments, whoever created them", async () => {
+    const { service, team, user, appRepository, organizationRepository, jobQueueService, logger } = setup({ gitDeploymentCount: 2 });
+
+    await expect(service.delete(team.id, { acknowledgedForfeitUsd: 0 })).rejects.toMatchObject({
+      status: 409,
+      message: "Delete the organization's Git deployments before deleting it.",
+      errorCode: "git_deployments",
+      data: { gitDeploymentCount: 2 }
+    });
+    expect(appRepository.unscoped).toHaveBeenCalledWith("organization-deletion");
+    expect(appRepository.countIn).toHaveBeenCalledWith(team.id);
+    expect(organizationRepository.updateById).not.toHaveBeenCalled();
+    expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith({
+      event: "TEAM_ORGANIZATION_DELETION_BLOCKED",
+      userId: user.id,
+      organizationId: team.id,
+      reason: "git_deployments"
+    });
+  });
+
   it("refuses while a deposit the chain does not show yet is still being signed", async () => {
     const { service, team } = setup({ pendingDseqs: ["404"] });
 
@@ -314,6 +336,7 @@ describe(TeamOrganizationDeletionService.name, () => {
       pendingDseqs?: string[];
       balanceUsd?: number;
       lockable?: boolean;
+      gitDeploymentCount?: number;
     } = {}
   ) {
     const calls: string[] = [];
@@ -393,6 +416,9 @@ describe(TeamOrganizationDeletionService.name, () => {
     txService.afterCommit.mockImplementation(run => {
       runAfterCommit.push(run);
     });
+    const appRepository = mock<AppRepository>();
+    appRepository.unscoped.mockReturnValue(appRepository);
+    appRepository.countIn.mockResolvedValue(input.gitDeploymentCount ?? 0);
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
 
@@ -411,6 +437,7 @@ describe(TeamOrganizationDeletionService.name, () => {
       new AutoReloadShutoffService(walletSettingRepository, walletReloadJobService),
       jobQueueService,
       txService,
+      appRepository,
       createLogger
     );
 
@@ -433,6 +460,7 @@ describe(TeamOrganizationDeletionService.name, () => {
       walletReloadJobService,
       jobQueueService,
       txService,
+      appRepository,
       logger
     };
   }
