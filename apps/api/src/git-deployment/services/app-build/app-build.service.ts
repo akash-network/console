@@ -32,7 +32,7 @@ export const NOT_READY_MESSAGE = "The deployment did not become ready in time.";
 export const MAX_COMMIT_AUTHOR_LENGTH = 255;
 export const STOPPED_MESSAGE = "The app stopped before it became ready. Check that it listens on the port set for this App.";
 
-type QueuedBuild = { trigger: AppBuildTrigger; branch: string; commit: GithubCommit };
+type QueuedBuild = { trigger: AppBuildTrigger; branch: string; commit: GithubCommit; requestedAt?: Date };
 
 export type PushedCommit = { appId: string; branch: string; commit: GithubCommit; receivedAt: string };
 
@@ -58,7 +58,7 @@ export class AppBuildService {
   }
 
   /** One build at a time per App: a newer commit replaces whatever has not finished. */
-  async queue(app: AppOutput, { trigger, branch, commit }: QueuedBuild): Promise<AppBuildOutput> {
+  async queue(app: AppOutput, { trigger, branch, commit, requestedAt }: QueuedBuild): Promise<AppBuildOutput> {
     return await this.txService.transaction(async () => {
       await this.#lockExisting(app.id);
       await this.cancelUnfinished(app);
@@ -68,7 +68,8 @@ export class AppBuildService {
         branch,
         commitSha: commit.sha,
         commitMessage: commit.message,
-        commitAuthor: commit.author?.slice(0, MAX_COMMIT_AUTHOR_LENGTH) ?? null
+        commitAuthor: commit.author?.slice(0, MAX_COMMIT_AUTHOR_LENGTH) ?? null,
+        createdAt: requestedAt
       });
       await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId: build.id, step: "start" }));
 
@@ -76,7 +77,7 @@ export class AppBuildService {
     });
   }
 
-  /** A push that waited for its App may arrive after a newer build was queued, which it must not replace, so it looks for one only once it holds the App. */
+  /** A pushed build is dated by when its push arrived, so pushes handled late, twice or out of order still replace each other in the order GitHub sent them. */
   async queuePushed({ appId, branch, commit, receivedAt }: PushedCommit): Promise<void> {
     const build = await this.txService.transaction(async () => {
       const app = await this.appRepository.unscoped("git-deployment-builds").lockById(appId);
@@ -85,9 +86,9 @@ export class AppBuildService {
 
       const [newest] = await this.appBuildRepository.findNewestFirstByAppId(app.id, 1);
 
-      if (newest && newest.createdAt.getTime() > Date.parse(receivedAt)) return undefined;
+      if (newest && newest.createdAt.getTime() >= Date.parse(receivedAt)) return undefined;
 
-      return await this.queue(app, { trigger: "push", branch, commit });
+      return await this.queue(app, { trigger: "push", branch, commit, requestedAt: new Date(receivedAt) });
     });
 
     if (build) this.#logger.info({ event: "APP_BUILD_QUEUED_FROM_PUSH", appId, buildId: build.id });

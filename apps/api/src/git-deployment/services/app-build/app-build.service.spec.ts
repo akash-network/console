@@ -132,7 +132,7 @@ describe(AppBuildService.name, () => {
       const app = createApp({ autoDeploy: true, productionBranch: "main" });
       const commit = createGithubCommit();
       const { service, appBuildRepository, unscopedAppRepository, jobQueueService, logger } = setup({ app });
-      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([createAppBuild({ appId: app.id, createdAt: new Date(RECEIVED_AT) })]);
+      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([createAppBuild({ appId: app.id, createdAt: new Date("2026-12-01T09:59:59.999Z") })]);
       appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
       appBuildRepository.create.mockImplementation(async input => createAppBuild({ ...input, id: "pushed-build" }));
 
@@ -142,7 +142,7 @@ describe(AppBuildService.name, () => {
       expect(unscopedAppRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(appBuildRepository.findNewestFirstByAppId.mock.invocationCallOrder[0]);
       expect(appBuildRepository.findNewestFirstByAppId).toHaveBeenCalledWith(app.id, 1);
       expect(appBuildRepository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ appId: app.id, trigger: "push", branch: "main", commitSha: commit.sha })
+        expect.objectContaining({ appId: app.id, trigger: "push", branch: "main", commitSha: commit.sha, createdAt: new Date(RECEIVED_AT) })
       );
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: "pushed-build", step: "start" }));
       expect(logger.info).toHaveBeenCalledWith({ event: "APP_BUILD_QUEUED_FROM_PUSH", appId: app.id, buildId: "pushed-build" });
@@ -160,10 +160,13 @@ describe(AppBuildService.name, () => {
       expect(appBuildRepository.create).toHaveBeenCalledTimes(1);
     });
 
-    it("leaves a build queued after the push arrived in place, which it only sees once it holds the App", async () => {
+    it.each([
+      { newestBuild: "queued after the push arrived", createdAt: "2026-12-01T10:00:00.001Z" },
+      { newestBuild: "of this same push, handled once already", createdAt: RECEIVED_AT }
+    ])("leaves a build $newestBuild in place, which it only sees once it holds the App", async ({ createdAt }) => {
       const app = createApp({ autoDeploy: true, productionBranch: "main" });
       const { service, appBuildRepository, unscopedAppRepository, logger } = setup({ app });
-      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([createAppBuild({ appId: app.id, createdAt: new Date("2026-12-01T10:00:00.001Z") })]);
+      appBuildRepository.findNewestFirstByAppId.mockResolvedValue([createAppBuild({ appId: app.id, createdAt: new Date(createdAt) })]);
 
       await service.queuePushed({ appId: app.id, branch: "main", commit: createGithubCommit(), receivedAt: RECEIVED_AT });
 
