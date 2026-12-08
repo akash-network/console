@@ -25,6 +25,8 @@ import { APP_RUNTIME } from "@src/git-deployment/providers/app-runtime.provider"
 import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
 import { BUILD_FAILED_MESSAGE, NO_IMAGE_MESSAGE, SUPERSEDED_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
+import { QueuePushedAppBuildHandler } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.handler";
+import { QueuePushedAppBuild } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.job";
 import { ProjectRepository } from "@src/organization/repositories/project/project.repository";
 import { app } from "@src/rest-app";
 import type { UserOutput } from "@src/user/repositories";
@@ -34,7 +36,7 @@ import { fileIntoPersonalOrganization } from "@test/seeders/db/organization.seed
 import { seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 import { buildRefOf, FakeAppRuntime } from "@test/services/fake-app-runtime";
 import { FAKE_GITHUB_OAUTH_CODE, FakeGithub } from "@test/services/fake-github";
-import { expectJobCompleted, makeJobDue, useJobWorkers } from "@test/services/job-queue-harness";
+import { expectJobCompleted, findJobRows, makeJobDue, useJobWorkers } from "@test/services/job-queue-harness";
 
 const JOB = AdvanceAppBuild[JOB_NAME];
 const REGISTRY_HOST = "registry.git-deployments.test";
@@ -63,7 +65,7 @@ const FLAG_GATED_ROUTES = [
 const runtime = new FakeAppRuntime();
 container.register(APP_RUNTIME, { useValue: runtime });
 
-const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceAppBuildHandler)]);
+const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceAppBuildHandler), container.resolve(QueuePushedAppBuildHandler)]);
 
 describe("Git deployments", () => {
   let server: ServerType;
@@ -452,6 +454,7 @@ describe("Git deployments", () => {
       const response = await github.deliver("push", github.pushEventOf(repository, { sha, message: "Add an about page" }));
 
       expect(response.status).toBe(204);
+      await expectJobCompleted(QueuePushedAppBuild[JOB_NAME], { data: { appId: followingApp.id } });
       expect(await findBuildsOf(followingApp.id)).toEqual([
         expect.objectContaining({ trigger: "push", branch: "main", commitSha: sha, commitMessage: "Add an about page", commitAuthor: "Ada Lovelace" })
       ]);
@@ -483,6 +486,8 @@ describe("Git deployments", () => {
       const redelivered = await github.deliver("push", github.pushEventOf(repository, { sha, message: "Add an about page" }), deliveryId);
 
       expect([first.status, redelivered.status]).toEqual([204, 204]);
+      await expectJobCompleted(QueuePushedAppBuild[JOB_NAME], { data: { appId: followingApp.id } });
+      expect(await findJobRows(QueuePushedAppBuild[JOB_NAME], { data: { appId: followingApp.id } })).toHaveLength(1);
       expect(await findBuildsOf(followingApp.id)).toHaveLength(1);
     });
 

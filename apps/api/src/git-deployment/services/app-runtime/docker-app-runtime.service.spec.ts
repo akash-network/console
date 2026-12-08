@@ -30,15 +30,19 @@ describe(dockerCliOver.name, () => {
   });
 
   it.each([
-    { thrown: new Error("spawn docker ENOENT"), reason: "an error without output" },
-    { thrown: null, reason: "nothing" },
-    { thrown: Object.assign(new Error("failed"), { stderr: Buffer.from("binary") }), reason: "output that is not text" }
-  ])("reports a failed command without output when docker threw $reason", async ({ thrown }) => {
+    { thrown: Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT", stderr: "" }), reason: "an error code", ending: "ENOENT" },
+    { thrown: Object.assign(new Error("Command failed"), { code: 125, signal: null, stderr: "  \n" }), reason: "an exit code", ending: "125" },
+    { thrown: Object.assign(new Error("Command failed"), { code: null, signal: "SIGKILL" }), reason: "a signal", ending: "SIGKILL" },
+    { thrown: Object.assign(new Error("Command failed"), { code: 137, signal: "SIGKILL" }), reason: "an exit code and a signal", ending: "137 SIGKILL" },
+    { thrown: new Error("docker run --env CONSOLE_GIT_TOKEN=secret"), reason: "nothing but a message", ending: "no output" },
+    { thrown: null, reason: "nothing", ending: "no output" },
+    { thrown: Object.assign(new Error("failed"), { stderr: Buffer.from("binary"), code: {} }), reason: "output that is not text", ending: "no output" }
+  ])("reports how a failed command ended when docker printed nothing and threw $reason", async ({ thrown, ending }) => {
     const exec = vi.fn(async () => {
       throw thrown;
     });
 
-    await expect(dockerCliOver(exec)(["rm", "--force", "console-app-1"])).rejects.toThrow(new Error("docker rm failed: "));
+    await expect(dockerCliOver(exec)(["rm", "--force", "console-app-1"])).rejects.toThrow(new Error(`docker rm failed: ${ending}`));
   });
 });
 

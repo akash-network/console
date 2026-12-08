@@ -34,6 +34,8 @@ export const STOPPED_MESSAGE = "The app stopped before it became ready. Check th
 
 type QueuedBuild = { trigger: AppBuildTrigger; branch: string; commit: GithubCommit };
 
+export type PushedCommit = { appId: string; branch: string; commit: GithubCommit; receivedAt: string };
+
 /** Carries a build from a commit to a running deployment. Every step re-reads the build and moves it on only from the status it expects, so a retry or a late report changes nothing. */
 @singleton()
 export class AppBuildService {
@@ -72,6 +74,20 @@ export class AppBuildService {
 
       return build;
     });
+  }
+
+  /** A push that waited for its App may arrive after a newer build was queued, which it must not replace. */
+  async queuePushed({ appId, branch, commit, receivedAt }: PushedCommit): Promise<void> {
+    const app = await this.#findApp(appId);
+
+    if (!app?.autoDeploy || app.productionBranch !== branch) return;
+
+    const [newest] = await this.appBuildRepository.findNewestFirstByAppId(app.id, 1);
+
+    if (newest && newest.createdAt.getTime() > Date.parse(receivedAt)) return;
+
+    const build = await this.queue(app, { trigger: "push", branch, commit });
+    this.#logger.info({ event: "APP_BUILD_QUEUED_FROM_PUSH", appId: app.id, buildId: build.id });
   }
 
   /** Points production back at an image that was already built, so nothing is built again. */

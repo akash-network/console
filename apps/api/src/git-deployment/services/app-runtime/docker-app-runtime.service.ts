@@ -11,7 +11,7 @@ export type DockerCli = (args: string[]) => Promise<string>;
 
 type DockerExec = (file: string, args: string[], options: { maxBuffer: number }) => Promise<{ stdout: string }>;
 
-/** A failed command's own message repeats its arguments, which carry tokens and registry passwords, so only what Docker printed is passed on. */
+/** A failed command's own message repeats its arguments, which carry tokens and registry passwords, so only what Docker printed, or how it ended, is passed on. */
 export function dockerCliOver(exec: DockerExec): DockerCli {
   return async args => {
     const outcome = await exec("docker", args, { maxBuffer: 1024 * 1024 }).then(
@@ -26,9 +26,11 @@ export function dockerCliOver(exec: DockerExec): DockerCli {
 }
 
 function printedBy(error: unknown): string {
-  const stderr = (error as { stderr?: unknown } | null)?.stderr;
+  const { stderr, code, signal } = (error ?? {}) as { stderr?: unknown; code?: unknown; signal?: unknown };
+  const printed = typeof stderr === "string" ? stderr.trim() : "";
+  const ending = [code, signal].filter(part => typeof part === "string" || typeof part === "number").join(" ");
 
-  return typeof stderr === "string" ? stderr.trim() : "";
+  return printed || ending || "no output";
 }
 
 export const DOCKER_CLI = Symbol("DOCKER_CLI") as InjectionToken<DockerCli>;

@@ -2,6 +2,7 @@ import createError from "http-errors";
 import { singleton } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
+import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { TxService } from "@src/core/services/tx/tx.service";
 import { DeploymentProjectService } from "@src/deployment/services/deployment-project/deployment-project.service";
 import type { CreateAppRequest, InspectAppRepositoryRequest } from "@src/git-deployment/http-schemas/app.schema";
@@ -14,6 +15,7 @@ import { GithubInstallationRepository } from "@src/git-deployment/repositories/g
 import { AppBuildService } from "@src/git-deployment/services/app-build/app-build.service";
 import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-runtime";
 import { type GithubCommit, type GithubRepository, GithubService } from "@src/git-deployment/services/github/github.service";
+import { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
 
 const BUILD_HISTORY_LIMIT = 50;
 
@@ -45,6 +47,8 @@ export class AppService {
     private readonly deploymentProjectService: DeploymentProjectService,
     private readonly authService: AuthService,
     private readonly txService: TxService,
+    private readonly organizationRepository: OrganizationRepository,
+    private readonly executionContextService: ExecutionContextService,
     @InjectAppRuntime() private readonly runtime: AppRuntime
   ) {}
 
@@ -74,6 +78,7 @@ export class AppService {
     const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId);
 
     return await this.txService.transaction(async () => {
+      await this.#holdOrganization();
       if (projectId) await this.deploymentProjectService.holdFilingProject(projectId);
 
       const app = await this.appRepository.accessibleBy(this.authService.ability, "create").create({
@@ -94,6 +99,16 @@ export class AppService {
 
       return { app, latestBuild, repositoryAccess: app.githubInstallationId ? "installation" : "public" };
     });
+  }
+
+  /** Deleting a team counts its Git deployments under this same row lock, so one created at that moment is either counted or refused here. */
+  async #holdOrganization(): Promise<void> {
+    const organizationId = this.executionContextService.get("ORGANIZATION_CONTEXT")?.organizationId;
+    const organization = organizationId
+      ? await this.organizationRepository.findOneByAndLock({ id: organizationId, deletedAt: null }, { strength: "no key update" })
+      : undefined;
+
+    if (!organization) throw createError(404, "Organization not found");
   }
 
   async list(): Promise<AppView[]> {

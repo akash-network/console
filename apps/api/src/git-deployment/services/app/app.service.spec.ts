@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
+import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { TxService } from "@src/core/services/tx/tx.service";
 import type { DeploymentProjectService } from "@src/deployment/services/deployment-project/deployment-project.service";
 import type { CreateAppRequest } from "@src/git-deployment/http-schemas/app.schema";
@@ -16,9 +17,12 @@ import type {
 import type { AppBuildService } from "@src/git-deployment/services/app-build/app-build.service";
 import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-runtime";
 import type { GithubService } from "@src/git-deployment/services/github/github.service";
+import type { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
 import { AppService } from "./app.service";
 
 import { createApp, createAppBuild, createGithubCommit, createGithubInstallation, createGithubRepository } from "@test/seeders/git-deployment.seeder";
+import { createOrganization } from "@test/seeders/organization.seeder";
+import { createOrganizationContext } from "@test/seeders/organization-context.seeder";
 import { createUser } from "@test/seeders/user.seeder";
 
 const REPOSITORY_NOT_FOUND = "Repository not found. A private repository has to be imported through a connected GitHub account.";
@@ -151,6 +155,31 @@ describe(AppService.name, () => {
   });
 
   describe("create", () => {
+    it("holds the organization before filing the app, so a team being deleted cannot miss it", async () => {
+      const { service, githubService, appRepository, appBuildService, organization, organizationRepository } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop" }));
+      githubService.findCommit.mockResolvedValue(createGithubCommit());
+      const app = createApp();
+      appRepository.create.mockResolvedValue(app);
+      appBuildService.queue.mockResolvedValue(createAppBuild({ appId: app.id }));
+
+      await service.create(createInput({ repository: "acme/web-shop" }));
+
+      expect(organizationRepository.findOneByAndLock).toHaveBeenCalledWith({ id: organization.id, deletedAt: null }, { strength: "no key update" });
+      expect(organizationRepository.findOneByAndLock.mock.invocationCallOrder[0]).toBeLessThan(appRepository.create.mock.invocationCallOrder[0]);
+    });
+
+    it.each(["deleted", "unknown"] as const)("files nothing when the organization is %s", async organization => {
+      const { service, githubService, appRepository, appBuildService } = setup({ organization });
+      githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop" }));
+      githubService.findCommit.mockResolvedValue(createGithubCommit());
+
+      await expect(service.create(createInput({ repository: "acme/web-shop" }))).rejects.toMatchObject({ status: 404, message: "Organization not found" });
+
+      expect(appRepository.create).not.toHaveBeenCalled();
+      expect(appBuildService.queue).not.toHaveBeenCalled();
+    });
+
     it("creates the app on the default branch from what GitHub reports and queues its first build", async () => {
       const installation = createGithubInstallation();
       const projectId = faker.string.uuid();
@@ -507,7 +536,9 @@ describe(AppService.name, () => {
     });
   });
 
-  function setup(input: { app?: AppOutput; builds?: AppBuildOutput[]; connectedInstallations?: GithubInstallationOutput[] } = {}) {
+  function setup(
+    input: { app?: AppOutput; builds?: AppBuildOutput[]; connectedInstallations?: GithubInstallationOutput[]; organization?: "deleted" | "unknown" } = {}
+  ) {
     const user = createUser();
     const ability = createMongoAbility([{ action: "manage", subject: "all" }]);
     const authService = mock<AuthService>();
@@ -530,6 +561,13 @@ describe(AppService.name, () => {
     const appBuildService = mock<AppBuildService>();
     const deploymentProjectService = mock<DeploymentProjectService>();
     const txService = mock<TxService>({ transaction: vi.fn(callback => callback()), outsideTransaction: vi.fn(callback => callback()) });
+    const organization = createOrganization({ type: "team" });
+    const organizationRepository = mock<OrganizationRepository>();
+    organizationRepository.findOneByAndLock.mockResolvedValue(input.organization === "deleted" ? undefined : organization);
+    const executionContextService = mock<ExecutionContextService>();
+    executionContextService.get
+      .calledWith("ORGANIZATION_CONTEXT")
+      .mockReturnValue(input.organization === "unknown" ? undefined : createOrganizationContext({ organizationId: organization.id }));
     const runtime = mock<AppRuntime>();
 
     const service = new AppService(
@@ -541,6 +579,8 @@ describe(AppService.name, () => {
       deploymentProjectService,
       authService,
       txService,
+      organizationRepository,
+      executionContextService,
       runtime
     );
 
@@ -548,6 +588,8 @@ describe(AppService.name, () => {
       service,
       user,
       ability,
+      organization,
+      organizationRepository,
       appRepository,
       appBuildRepository,
       githubInstallationRepository,
