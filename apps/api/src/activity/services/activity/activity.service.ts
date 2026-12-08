@@ -137,6 +137,15 @@ export class ActivityService {
     return (await this.activityRepository.findById(id))?.status === "pending";
   }
 
+  /** A one-click deploy matched again moves its activity on to other providers, which leaves a check queued for the earlier ones nothing to answer. */
+  async isPendingOn(id: string, providers: string[]): Promise<boolean> {
+    const activity = await this.activityRepository.findById(id);
+    if (activity?.status !== "pending") return false;
+
+    const recorded = new Set(activity.meta.providers);
+    return recorded.size === new Set(providers).size && providers.every(provider => recorded.has(provider));
+  }
+
   /** A later attempt at the same action on the same deployment that succeeded answers what this pending one left open. */
   async isOvertakenBySuccess(id: string): Promise<boolean> {
     const activity = await this.activityRepository.findById(id);

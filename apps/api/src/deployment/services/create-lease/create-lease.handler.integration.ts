@@ -1,19 +1,29 @@
 import "@src/app/providers/jobs.provider";
 
-import { BidHttpService, LeaseHttpService } from "@akashnetwork/http-sdk";
+import { BidHttpService, type DeploymentInfo, LeaseHttpService } from "@akashnetwork/http-sdk";
 import { eq } from "drizzle-orm";
 import createError from "http-errors";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { container } from "tsyringe";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { type ApiPgDatabase, type EnqueueOptions, JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
+import { AutoLeaseHandler } from "@src/deployment/services/auto-lease/auto-lease.handler";
+import { AutoLease, autoLeaseKeyFor } from "@src/deployment/services/auto-lease/auto-lease.job";
+import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE } from "@src/deployment/services/lease/lease.service";
 import { ACCESS_REVOKED_ERROR_CODE } from "@src/deployment/services/member-deployment-access/member-deployment-access.service";
+import { ReconcileLeaseCreateHandler } from "@src/deployment/services/reconcile-lease-create/reconcile-lease-create.handler";
+import {
+  ReconcileLeaseCreate,
+  reconcileLeaseCreateKeyFor,
+  reconcileLeaseCreateOptionsFor
+} from "@src/deployment/services/reconcile-lease-create/reconcile-lease-create.job";
 import { pendingLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
 import { CreateLeaseHandler } from "./create-lease.handler";
@@ -33,7 +43,11 @@ const ACCESS_REVOKED = { code: ACCESS_REVOKED_ERROR_CODE, message: "You no longe
 
 type Revocation = "membership" | "projectGrant" | "team";
 
-const jobWorkers = useJobWorkers(() => [container.resolve(CreateLeaseHandler)]);
+const jobWorkers = useJobWorkers(() => [
+  container.resolve(CreateLeaseHandler),
+  container.resolve(AutoLeaseHandler),
+  container.resolve(ReconcileLeaseCreateHandler)
+]);
 
 describe(CreateLeaseHandler.name, () => {
   afterEach(() => {
@@ -197,6 +211,47 @@ describe(CreateLeaseHandler.name, () => {
     expect(await findActivity()).toMatchObject({ status: "failed", meta: { error: { code: LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE } } });
   });
 
+  it("matches a one-click deploy again without the provider that closed its lease before taking the manifest, and ends the job", async () => {
+    const {
+      createInBackground,
+      queueReconcile,
+      findActivity,
+      awaitCompleted,
+      providerService,
+      leaseHttpService,
+      bidHttpService,
+      signerService,
+      wallet,
+      actorId,
+      leases,
+      activityId
+    } = await setup({ oneClickPick: "console" });
+    const closedBid = createBid({ owner: wallet.address!, ...leases[0] });
+    closedBid.bid.state = "closed";
+    const closedLease = createLeaseApiResponse({ owner: wallet.address!, ...leases[0], state: "closed" });
+    providerService.sendManifest.mockImplementationOnce(async () => {
+      leaseHttpService.list.mockResolvedValue({ leases: [closedLease], pagination: { next_key: null, total: "1" } });
+      bidHttpService.list.mockResolvedValue([closedBid]);
+      throw createError(502, "Provider is temporarily unavailable");
+    });
+    await queueReconcile();
+
+    await createInBackground({ retryLimit: 3, retryDelay: 1 });
+
+    const job = await awaitCompleted();
+    expect(job.retry_count).toBe(1);
+    expect(await findActivity()).toMatchObject({ status: "pending", meta: { dseq: leases[0].dseq, providers: [] } });
+    expect(signerService.executeDecodedTxByUserWallet).toHaveBeenCalledWith(
+      expect.objectContaining({ address: wallet.address }),
+      [expect.objectContaining({ typeUrl: "/akash.deployment.v1beta4.MsgStartGroup" })],
+      { actingUserId: actorId }
+    );
+    const [match] = await findJobRows(AutoLease[JOB_NAME], { singletonKey: autoLeaseKeyFor({ owner: wallet.address!, dseq: leases[0].dseq }) });
+    expect(match).toMatchObject({ state: "created", data: expect.objectContaining({ activityId, excludedProviders: [leases[0].provider] }) });
+    const [reconcile] = await findJobRows(ReconcileLeaseCreate[JOB_NAME], { singletonKey: reconcileLeaseCreateKeyFor(activityId) });
+    expect(reconcile?.state).toBe("cancelled");
+  });
+
   it("keeps the activity pending while the lease still has retries to come", async () => {
     const { createInBackground, findActivity, waitForJobIn, providerService } = await setup();
     providerService.sendManifest.mockRejectedValue(createError(503, "Provider service is temporarily unavailable"));
@@ -234,11 +289,17 @@ describe(CreateLeaseHandler.name, () => {
     vi.spyOn(providerService, "sendManifest").mockResolvedValue(true);
     const analyticsService = container.resolve(AnalyticsService);
     vi.spyOn(analyticsService, "track").mockReturnValue(undefined);
+    const deploymentReaderService = container.resolve(DeploymentReaderService);
+    vi.spyOn(deploymentReaderService, "findListedByOwnerAndDseq").mockResolvedValue({
+      deployment: mock<DeploymentInfo>({ groups: [{ id: { owner: wallet.address!, dseq, gseq: 1 }, state: "paused" }] as DeploymentInfo["groups"] }),
+      leases: []
+    });
 
     return {
       wallet,
       actorId,
       leases,
+      activityId: activity.id,
       leaseHttpService: vi.mocked(leaseHttpService),
       bidHttpService: vi.mocked(bidHttpService),
       signerService: vi.mocked(signerService),
@@ -253,6 +314,18 @@ describe(CreateLeaseHandler.name, () => {
         });
         await startWorkers();
       },
+      queueReconcile: async () =>
+        await enqueue(
+          new ReconcileLeaseCreate({
+            userId: actorId,
+            ...leaseWalletRefOf(wallet),
+            owner: wallet.address!,
+            leases,
+            activityId: activity.id,
+            createLeaseJobId: "job-0"
+          }),
+          reconcileLeaseCreateOptionsFor(activity.id, new Date())
+        ),
       findActivity: async () => await activityRepository.findById(activity.id),
       waitForJobIn: async (state: "failed" | "retry") =>
         await vi.waitFor(

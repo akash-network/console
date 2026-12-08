@@ -152,6 +152,26 @@ describe(AutoLeaseHandler.name, () => {
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
   });
 
+  it("passes over the bids of providers that already failed this deploy", async () => {
+    const { handler, payload, leaseService, providerProxyService, wallet } = setup({
+      excludedProviders: ["akash1hung"],
+      bids: [bidFrom({ provider: "akash1hung", oseq: 2 }), bidFrom({ provider: "akash1next", oseq: 2 })],
+      reachable: ["akash1hung", "akash1next"]
+    });
+
+    await handler.handle(payload, FIRST_ATTEMPT);
+
+    expect(leaseService.queueAutoLeases).toHaveBeenCalledWith(
+      { wallet, userId: payload.userId },
+      [{ dseq: payload.dseq, gseq: 1, oseq: 2, provider: "akash1next" }],
+      payload.activityId
+    );
+    expect(providerProxyService.request).not.toHaveBeenCalledWith(
+      "/status",
+      expect.objectContaining({ providerIdentity: expect.objectContaining({ owner: "akash1hung" }) })
+    );
+  });
+
   it("probes each bidder once however many orders it bid on", async () => {
     const { handler, payload, providerRepository, providerProxyService } = setup({
       groupCount: 2,
@@ -397,6 +417,7 @@ describe(AutoLeaseHandler.name, () => {
     pending?: boolean;
     now?: Date;
     firstBidAt?: string;
+    excludedProviders?: string[];
     bids?: Bid[];
     reachable?: string[];
     groupCount?: number | null;
@@ -414,7 +435,8 @@ describe(AutoLeaseHandler.name, () => {
       dseq: "1000",
       activityId: "activity-1",
       startedAt: STARTED_AT.toISOString(),
-      ...(input?.firstBidAt && { firstBidAt: input.firstBidAt })
+      ...(input?.firstBidAt && { firstBidAt: input.firstBidAt }),
+      ...(input?.excludedProviders && { excludedProviders: input.excludedProviders })
     };
 
     const walletReaderService = mock<WalletReaderService>();
