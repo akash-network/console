@@ -57,6 +57,9 @@ const SWEEP_PAGE_SIZE = 1000;
 /** Above this a search would sweep more of the chain than it is worth, so it is refused rather than served slowly. */
 export const MAX_SEARCHABLE_DEPLOYMENTS = 5000;
 
+/** ERR_BAD_RESPONSE is how axios reports a node that closed the connection mid-body, which the rpc proxy does to a stalled node at its 15 s deadline. */
+const CHAIN_UNREACHABLE_ERROR_CODES = new Set<string | undefined>(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", AxiosError.ERR_BAD_RESPONSE]);
+
 type SweepPagination = { key?: string; limit: number };
 
 type LoadDeploymentPage = (pagination: SweepPagination) => Promise<DeploymentListResponse>;
@@ -737,7 +740,7 @@ export class DeploymentReaderService {
    */
   private shouldFallbackToDatabase(error: unknown): boolean {
     if (error instanceof AxiosError) {
-      if (error.code === "ECONNREFUSED" || error.code === "ECONNRESET" || error.code === "ETIMEDOUT" || error.code === "ENOTFOUND") {
+      if (CHAIN_UNREACHABLE_ERROR_CODES.has(error.code)) {
         return true;
       }
 

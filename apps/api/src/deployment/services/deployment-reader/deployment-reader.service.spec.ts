@@ -1179,6 +1179,18 @@ describe(DeploymentReaderService.name, () => {
       ]);
     });
 
+    it("answers from the database when the chain node drops the response mid-body", async () => {
+      const wallet = createInitializedUserWallet();
+      const fallbackDeploymentList = createDeploymentListResponseSeed({ owner: wallet.address }, 1);
+      const { service, deploymentHttpService, fallbackDeploymentReaderService } = setup({ wallet, fallbackDeploymentList });
+      deploymentHttpService.findAll.mockRejectedValue(new AxiosError("stream has been aborted", AxiosError.ERR_BAD_RESPONSE));
+
+      const result = await service.listWithResources({ address: wallet.address, skip: 0, limit: 100, status: "active" });
+
+      expect(result.count).toBe(parseInt(fallbackDeploymentList.pagination.total));
+      expect(fallbackDeploymentReaderService.findAll).toHaveBeenCalledWith(expect.objectContaining({ owner: wallet.address, state: "active", skip: 0, limit: 100 }));
+    });
+
     it("answers a page that lists no deployment without reading the owner's leases", async () => {
       const wallet = createInitializedUserWallet();
       const { service, leaseHttpService } = setup({ wallet, listedDseqs: [] });
