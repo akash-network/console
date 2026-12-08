@@ -14,7 +14,7 @@ import { type AppOutput, AppRepository } from "@src/git-deployment/repositories/
 import { type AppBuildOutput, AppBuildRepository, UNFINISHED_BUILD_STATUSES } from "@src/git-deployment/repositories/app-build/app-build.repository";
 import { GithubInstallationRepository } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
-import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-runtime";
+import { type AppRuntime, AppRuntimeBusyError } from "@src/git-deployment/services/app-runtime/app-runtime";
 import { type GithubCommit, GithubService } from "@src/git-deployment/services/github/github.service";
 import { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
 
@@ -29,6 +29,7 @@ export const BUILD_FAILED_MESSAGE = "The build failed. The build log shows what 
 export const NO_IMAGE_MESSAGE = "The build finished without pushing an image.";
 export const SUPERSEDED_MESSAGE = "Replaced by a newer deployment.";
 export const NOT_READY_MESSAGE = "The deployment did not become ready in time.";
+export const MAX_COMMIT_AUTHOR_LENGTH = 255;
 export const STOPPED_MESSAGE = "The app stopped before it became ready. Check that it listens on the port set for this App.";
 
 type QueuedBuild = { trigger: AppBuildTrigger; branch: string; commit: GithubCommit };
@@ -57,6 +58,7 @@ export class AppBuildService {
   /** One build at a time per App: a newer commit replaces whatever has not finished. */
   async queue(app: AppOutput, { trigger, branch, commit }: QueuedBuild): Promise<AppBuildOutput> {
     return await this.txService.transaction(async () => {
+      await this.#lockExisting(app.id);
       await this.cancelUnfinished(app);
       const build = await this.appBuildRepository.create({
         appId: app.id,
@@ -64,7 +66,7 @@ export class AppBuildService {
         branch,
         commitSha: commit.sha,
         commitMessage: commit.message,
-        commitAuthor: commit.author
+        commitAuthor: commit.author?.slice(0, MAX_COMMIT_AUTHOR_LENGTH) ?? null
       });
       await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId: build.id, step: "start" }));
 
@@ -75,6 +77,7 @@ export class AppBuildService {
   /** Points production back at an image that was already built, so nothing is built again. */
   async queueRollback(app: AppOutput, target: AppBuildOutput): Promise<AppBuildOutput> {
     return await this.txService.transaction(async () => {
+      await this.#lockExisting(app.id);
       await this.cancelUnfinished(app);
       const build = await this.appBuildRepository.create({
         appId: app.id,
@@ -93,7 +96,7 @@ export class AppBuildService {
     });
   }
 
-  /** Build leases are stopped only once the cancellation has committed, so a failed transaction never stops a build that is still recorded as running. */
+  /** Call it holding the App's lock. Build leases are stopped only once the cancellation has committed, so a failed transaction never stops a build that is still recorded as running. */
   async cancelUnfinished(app: AppOutput): Promise<void> {
     const unfinished = await this.appBuildRepository.findUnfinishedByAppId(app.id);
 
@@ -153,12 +156,13 @@ export class AppBuildService {
     if (build.status !== "building" || alreadyStored >= chunk.length) return;
 
     const fresh = chunk.subarray(alreadyStored);
-
-    await this.appBuildRepository.appendLogs(buildId, {
+    const appended = await this.appBuildRepository.appendLogs(buildId, {
       receivedBytes: build.logsReceivedBytes,
       chunkBytes: fresh.length,
       text: this.#storedTextOf(fresh, build.logsReceivedBytes)
     });
+
+    if (!appended) throw createError(409, "Another part of the build log was stored at the same time. Send this part again.");
   }
 
   /** The build's word is only a signal: success counts once the registry itself answers for the image. */
@@ -181,6 +185,7 @@ export class AppBuildService {
     });
   }
 
+  /** Holds the App's lock across the runtime change, so a newer build or a removal waits for it and a build superseded meanwhile changes nothing. */
   async deploy(buildId: string): Promise<void> {
     const build = await this.appBuildRepository.findById(buildId);
     const app = build?.status === "deploying" ? await this.#findApp(build.appId) : undefined;
@@ -190,12 +195,22 @@ export class AppBuildService {
     await this.#stopBuild(app, build.buildRef);
 
     try {
-      const productionDeploymentRef = await this.runtime.deploy(app, { image: build.image, credentials: this.imageRegistryService.credentials });
-      const deadline = new Date(Date.now() + this.config.GIT_DEPLOYMENTS_DEPLOY_TIMEOUT_MINUTES * MINUTE_MS).toISOString();
+      await this.txService.transaction(async () => {
+        const lockedApp = await this.appRepository.unscoped("git-deployment-builds").lockById(app.id);
+        const current = await this.appBuildRepository.findById(buildId);
 
-      await this.appRepository.unscoped("git-deployment-builds").updateById(app.id, { productionDeploymentRef });
-      await this.#watchLater(buildId, deadline);
+        if (!lockedApp || current?.status !== "deploying" || !current.image) return;
+
+        const release = { image: current.image, credentials: this.imageRegistryService.credentials };
+        const productionDeploymentRef = await this.txService.outsideTransaction(() => this.runtime.deploy(lockedApp, release));
+        const deadline = new Date(Date.now() + this.config.GIT_DEPLOYMENTS_DEPLOY_TIMEOUT_MINUTES * MINUTE_MS).toISOString();
+
+        await this.appRepository.unscoped("git-deployment-builds").updateById(app.id, { productionDeploymentRef });
+        await this.#watchLater(buildId, deadline);
+      });
     } catch (error) {
+      if (error instanceof AppRuntimeBusyError) return await this.#deployLater(buildId);
+
       this.#logger.error({ event: "APP_DEPLOY_FAILED", buildId, error });
       await this.#fail(buildId, ["deploying"], `The deployment could not be updated: ${messageOf(error)}`);
     }
@@ -284,12 +299,20 @@ export class AppBuildService {
     return build;
   }
 
+  async #lockExisting(appId: string): Promise<void> {
+    if (!(await this.appRepository.unscoped("git-deployment-builds").lockById(appId))) throw createError(404, "App not found");
+  }
+
   async #findApp(appId: string): Promise<AppOutput | undefined> {
     return await this.appRepository.unscoped("git-deployment-builds").findById(appId);
   }
 
   async #watchLater(buildId: string, deadline: string): Promise<void> {
     await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "watch", deadline }), { startAfter: new Date(Date.now() + WATCH_INTERVAL_MS) });
+  }
+
+  async #deployLater(buildId: string): Promise<void> {
+    await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "deploy" }), { startAfter: new Date(Date.now() + WATCH_INTERVAL_MS) });
   }
 
   async #failAndStop(build: AppBuildOutput, message: string): Promise<void> {

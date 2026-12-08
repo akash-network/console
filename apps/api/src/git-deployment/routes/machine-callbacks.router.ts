@@ -36,9 +36,9 @@ const appendAppBuildLogsRoute = createRoute({
   bodyLimit: { maxSize: MAX_LOG_CHUNK_BYTES },
   request: { params: AppBuildReportParamsSchema, query: AppBuildLogsQuerySchema, body: { content: { "text/plain": { schema: z.string() } } } },
   responses: {
-    204: { description: "The part is stored, or was stored before" },
+    204: { description: "The part is stored, was stored before, or came after the build stopped taking logs" },
     401: { description: "Unknown build or token" },
-    409: { description: "An earlier part of the log is missing" }
+    409: { description: "An earlier part of the log is missing, or another part was stored at the same time" }
   }
 });
 

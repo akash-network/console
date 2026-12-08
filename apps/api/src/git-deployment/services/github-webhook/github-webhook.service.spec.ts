@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core";
@@ -52,6 +52,26 @@ describe(GithubWebhookService.name, () => {
 
         expect(txService.transaction).toHaveBeenCalledTimes(1);
         expect(githubWebhookDeliveryRepository.recordOnce).toHaveBeenCalledWith({ id: "delivery-1", event: "push" });
+      });
+
+      it("forgets deliveries recorded more than a week ago, once GitHub no longer sends them again", async () => {
+        vi.useFakeTimers({ now: new Date("2026-12-08T12:00:00.000Z"), toFake: ["Date"] });
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        const { service, githubWebhookDeliveryRepository } = setup({});
+
+        await service.receive(delivery("push", pushPayload({})));
+
+        expect(githubWebhookDeliveryRepository.deleteRecordedBefore).toHaveBeenCalledWith(new Date("2026-12-01T12:00:00.000Z"));
+      });
+
+      it("forgets nothing for a delivery GitHub sends again", async () => {
+        const { service, githubWebhookDeliveryRepository } = setup({ isNewDelivery: false });
+
+        await service.receive(delivery("push", pushPayload({})));
+
+        expect(githubWebhookDeliveryRepository.deleteRecordedBefore).not.toHaveBeenCalled();
       });
 
       it("queues a build of a branch whose name has slashes", async () => {

@@ -202,6 +202,20 @@ describe(AppService.name, () => {
         env: { API_URL: "https://api.example.com" }
       });
       expect(appBuildService.queue).toHaveBeenCalledWith(app, { trigger: "import", branch: "trunk", commit });
+      expect(deploymentProjectService.holdFilingProject).toHaveBeenCalledWith(projectId);
+      expect(deploymentProjectService.holdFilingProject.mock.invocationCallOrder[0]).toBeLessThan(appRepository.create.mock.invocationCallOrder[0]);
+    });
+
+    it("holds no project outside an organization, where the app is filed into none", async () => {
+      const { service, githubService, appRepository, deploymentProjectService } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository({ isPrivate: false }));
+      githubService.findCommit.mockResolvedValue(createGithubCommit());
+      deploymentProjectService.resolveFilingProject.mockResolvedValue(undefined);
+      appRepository.create.mockResolvedValue(createApp({ githubInstallationId: null }));
+
+      await service.create(createInput({ repository: "acme/web-shop" }));
+
+      expect(deploymentProjectService.holdFilingProject).not.toHaveBeenCalled();
     });
 
     it("creates the app on the branch asked for", async () => {
@@ -303,15 +317,26 @@ describe(AppService.name, () => {
 
       await service.remove(app.id);
 
-      expect(appRepository.accessibleBy.mock.calls).toEqual([
-        [ability, "delete"],
-        [ability, "delete"]
-      ]);
+      expect(appRepository.accessibleBy.mock.calls).toEqual([[ability, "delete"]]);
+      expect(appRepository.lockById).toHaveBeenCalledWith(app.id);
       expect(appBuildService.cancelUnfinished).toHaveBeenCalledWith(app);
+      expect(appRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(appBuildService.cancelUnfinished.mock.invocationCallOrder[0]);
       expect(runtime.remove).toHaveBeenCalledWith(app);
       expect(appRepository.deleteById).toHaveBeenCalledWith(app.id);
       expect(appBuildService.cancelUnfinished.mock.invocationCallOrder[0]).toBeLessThan(runtime.remove.mock.invocationCallOrder[0]);
       expect(runtime.remove.mock.invocationCallOrder[0]).toBeLessThan(appRepository.deleteById.mock.invocationCallOrder[0]);
+    });
+
+    it("closes what the app runs as read under the lock, outside the transaction", async () => {
+      const app = createApp({ productionDeploymentRef: null });
+      const locked = { ...app, productionDeploymentRef: "1234567" };
+      const { service, appRepository, runtime, txService } = setup({ app });
+      appRepository.lockById.mockResolvedValue(locked);
+
+      await service.remove(app.id);
+
+      expect(runtime.remove).toHaveBeenCalledWith(locked);
+      expect(txService.outsideTransaction.mock.invocationCallOrder[0]).toBeLessThan(runtime.remove.mock.invocationCallOrder[0]);
     });
 
     it("keeps the app when what it runs cannot be closed", async () => {
@@ -491,6 +516,7 @@ describe(AppService.name, () => {
     const appRepository = mock<AppRepository>();
     appRepository.accessibleBy.mockReturnValue(appRepository);
     appRepository.findById.mockResolvedValue(input.app);
+    appRepository.lockById.mockResolvedValue(input.app);
     const appBuildRepository = mock<AppBuildRepository>();
     appBuildRepository.findById.mockImplementation(async id => input.builds?.find(build => build.id === id));
     appBuildRepository.findNewestFirstByAppId.mockResolvedValue([]);
@@ -503,7 +529,7 @@ describe(AppService.name, () => {
     githubService.listRootFiles.mockResolvedValue([]);
     const appBuildService = mock<AppBuildService>();
     const deploymentProjectService = mock<DeploymentProjectService>();
-    const txService = mock<TxService>({ transaction: vi.fn(callback => callback()) });
+    const txService = mock<TxService>({ transaction: vi.fn(callback => callback()), outsideTransaction: vi.fn(callback => callback()) });
     const runtime = mock<AppRuntime>();
 
     const service = new AppService(

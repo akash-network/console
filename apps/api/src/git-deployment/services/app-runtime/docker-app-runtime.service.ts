@@ -56,11 +56,12 @@ export class DockerAppRuntimeService implements AppRuntime {
     await this.#removeContainer(buildRef);
   }
 
-  /** The replacement takes over the host port of the container it replaces, so the App keeps its address across deploys. */
+  /** The image is pulled before the running container is removed, so a release that cannot be pulled leaves the App as it was; the replacement keeps the host port. */
   async deploy(app: AppOutput, { image }: AppRelease): Promise<string> {
     const name = containerNameOf(app);
     const hostPort = (await this.#findHostPort(app)) ?? (await findFreePort());
 
+    await this.docker(["pull", image]);
     await this.#removeContainer(name);
     await this.docker([
       "run",
@@ -102,13 +103,21 @@ export class DockerAppRuntimeService implements AppRuntime {
   }
 
   async #removeContainer(name: string): Promise<void> {
-    await this.docker(["rm", "--force", name]).catch(() => undefined);
+    try {
+      await this.docker(["rm", "--force", name]);
+    } catch (error) {
+      if (!isMissingContainer(error)) throw error;
+    }
   }
 }
 
 /** A build runs in a container while the registry, the API and the Git server of a local setup listen on the host, which a container reaches under another name. */
 function reachableFromContainer(env: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(env).map(([name, value]) => [name, value.replaceAll("localhost:", "host.docker.internal:")]));
+}
+
+function isMissingContainer(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("No such container");
 }
 
 function containerNameOf(app: AppOutput): string {

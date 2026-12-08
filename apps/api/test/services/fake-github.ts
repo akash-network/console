@@ -83,7 +83,9 @@ export class FakeGithub {
   /** Commits like a developer would and then tells Console, as GitHub does after every push. */
   async push(fullName: string, files: FileSet, message: string, branch = "main"): Promise<string> {
     const sha = this.commit(fullName, files, message, branch);
-    await this.deliver("push", this.pushEventOf(fullName, { sha, message, branch }));
+    const response = await this.deliver("push", this.pushEventOf(fullName, { sha, message, branch }));
+
+    if (!response.ok) throw new Error(`Console refused the push of ${sha} with status ${response.status}`);
 
     return sha;
   }

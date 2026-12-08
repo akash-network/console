@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import { ORGANIZATION_FORBIDDEN_ERROR_CODE } from "@src/core/repositories/org-scoped.repository";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import { TxService } from "@src/core/services/tx/tx.service";
 import type { OrganizationContext } from "@src/organization/types/organization-context";
 import type { UserOutput } from "@src/user/repositories";
 import { type AppInput, AppRepository } from "./app.repository";
@@ -73,6 +74,54 @@ describe(AppRepository.name, () => {
 
       expect(fromTenant).toBeUndefined();
       expect(fromOther).toMatchObject({ id: app.id });
+    });
+  });
+
+  describe("lockById", () => {
+    it("makes a second locker wait until the first transaction ends", async () => {
+      const { repository, tenant } = await setup();
+      const app = await seedTenantApp(tenant);
+      const txService = container.resolve(TxService);
+      const unscoped = repository.unscoped("git-deployment-builds");
+      const events: string[] = [];
+      let releaseFirst = () => {};
+      const firstHolds = new Promise<void>(resolve => {
+        releaseFirst = resolve;
+      });
+      let firstLocked = () => {};
+      const firstHasLock = new Promise<void>(resolve => {
+        firstLocked = resolve;
+      });
+
+      const first = txService.transaction(async () => {
+        await unscoped.lockById(app.id);
+        events.push("first locked");
+        firstLocked();
+        await firstHolds;
+        events.push("first done");
+      });
+      await firstHasLock;
+      const second = txService.transaction(async () => {
+        const locked = await unscoped.lockById(app.id);
+        events.push("second locked");
+        return locked;
+      });
+      await new Promise(resolve => setTimeout(resolve, 200));
+      releaseFirst();
+      const [, locked] = await Promise.all([first, second]);
+
+      expect(events).toEqual(["first locked", "first done", "second locked"]);
+      expect(locked).toMatchObject({ id: app.id });
+    });
+
+    it("finds nothing for another organization's app", async () => {
+      const { repository, tenant, other, runIn } = await setup();
+      const app = await seedTenantApp(other);
+      const txService = container.resolve(TxService);
+
+      const locked = await runIn(tenant, ability => txService.transaction(() => repository.accessibleBy(ability, "delete").lockById(app.id)));
+
+      expect(locked).toBeUndefined();
     });
   });
 

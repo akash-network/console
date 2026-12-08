@@ -1,13 +1,15 @@
 import type { AnyAbility } from "@casl/ability";
-import { isHttpError } from "http-errors";
+import createError, { isHttpError } from "http-errors";
 import { dump } from "js-yaml";
 import { inject, singleton } from "tsyringe";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
-import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
+import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
+import { type CreateLogger, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { GENERATED_SERVICE_NAME } from "@src/deployment/config/sdl.config";
 import type { GetDeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
+import { CreateDeployment, createDeploymentKeyFor } from "@src/deployment/services/create-deployment/create-deployment.job";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
 import { appDeploymentSdl, buildLeaseSdl } from "@src/git-deployment/lib/app-sdl/app-sdl";
@@ -16,7 +18,7 @@ import type { AppOutput } from "@src/git-deployment/repositories/app/app.reposit
 import { OrganizationContextResolver } from "@src/organization/services/organization-context/organization-context.resolver";
 import { AuditorService } from "@src/provider/services/auditors/auditors.service";
 import { UserRepository } from "@src/user/repositories";
-import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun } from "./app-runtime";
+import { type AppRelease, type AppRuntime, AppRuntimeBusyError, type AppRuntimeStatus, type BuildRun } from "./app-runtime";
 
 /** A lease that never got its build to report is closed by the deployment's own runtime limit, whatever happens to Console. */
 const BUILD_LEASE_RUNTIME_LIMIT_HOURS = 1;
@@ -39,6 +41,8 @@ export class AkashAppRuntimeService implements AppRuntime {
     private readonly organizationContextResolver: OrganizationContextResolver,
     private readonly abilityService: AbilityService,
     private readonly executionContextService: ExecutionContextService,
+    private readonly walletReaderService: WalletReaderService,
+    private readonly jobQueueService: JobQueueService,
     @InjectGitDeploymentConfig() private readonly config: GitDeploymentConfig,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
@@ -81,6 +85,10 @@ export class AkashAppRuntimeService implements AppRuntime {
     return await this.#asOwnerOf(app, async ({ userId, ability }) => {
       const dseq = app.productionDeploymentRef;
       const previous = dseq ? await this.#findDeployment(userId, dseq) : undefined;
+
+      if (dseq && !previous && (await this.#isCreateQueued(userId, dseq))) {
+        throw new AppRuntimeBusyError(`The previous deployment ${dseq} of App ${app.id} is still being created`);
+      }
 
       if (dseq && previous && isLeased(previous)) {
         await this.deploymentWriterService.patchByUserIdAndDseq(userId, dseq, { services: { [GENERATED_SERVICE_NAME]: { image } } }, ability);
@@ -126,14 +134,24 @@ export class AkashAppRuntimeService implements AppRuntime {
     if (app.productionDeploymentRef) await this.#close(app, app.productionDeploymentRef);
   }
 
+  /** A deployment missing from the chain while its create is still queued would appear after the close, so the close is refused until the create has run. */
   async #close(app: AppOutput, dseq: string): Promise<void> {
-    try {
-      await this.#asOwnerOf(app, ({ userId }) => this.deploymentWriterService.closeInBackgroundByUserIdAndDseq(userId, dseq));
-    } catch (error) {
-      if (!isNotFound(error)) throw error;
+    await this.#asOwnerOf(app, async ({ userId }) => {
+      try {
+        await this.deploymentWriterService.closeInBackgroundByUserIdAndDseq(userId, dseq);
+      } catch (error) {
+        if (!isNotFound(error)) throw error;
+        if (await this.#isCreateQueued(userId, dseq)) throw createError(409, "This deployment is still being created. Try again in a minute.");
 
-      this.#logger.warn({ event: "APP_DEPLOYMENT_CLOSE_SKIPPED", appId: app.id, dseq, reason: "The deployment is not on chain" });
-    }
+        this.#logger.warn({ event: "APP_DEPLOYMENT_CLOSE_SKIPPED", appId: app.id, dseq, reason: "The deployment is not on chain" });
+      }
+    });
+  }
+
+  async #isCreateQueued(userId: string, dseq: string): Promise<boolean> {
+    const wallet = await this.walletReaderService.getWalletByUserId(userId);
+
+    return !!(await this.jobQueueService.findPendingJobData(CreateDeployment, createDeploymentKeyFor({ walletId: wallet.id, dseq })));
   }
 
   /** Undefined while a create accepted in the background has not reached the chain yet. */

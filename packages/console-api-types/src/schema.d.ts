@@ -8777,7 +8777,7 @@ export interface paths {
     post?: never;
     /**
      * Delete an App and close what it runs
-     * @description Stops any build in progress and closes the production deployment before the App is removed.
+     * @description Stops any build in progress and starts closing the production deployment, then removes the App.
      */
     delete: operations["deleteApp"];
     options?: never;
@@ -8855,7 +8855,7 @@ export interface paths {
     put?: never;
     /**
      * Finish connecting a GitHub account
-     * @description Takes what GitHub sent the user back with, and connects the installation once GitHub confirms that the user can manage it.
+     * @description Takes what GitHub sent the user back with, and connects the installation once GitHub lists it among the installations the user can reach.
      */
     post: operations["createGithubInstallation"];
     delete?: never;
@@ -8928,7 +8928,7 @@ export interface paths {
         };
       };
       responses: {
-        /** @description The part is stored, or was stored before */
+        /** @description The part is stored, was stored before, or came after the build stopped taking logs */
         204: {
           headers: {
             [name: string]: unknown;
@@ -8942,7 +8942,7 @@ export interface paths {
           };
           content?: never;
         };
-        /** @description An earlier part of the log is missing */
+        /** @description An earlier part of the log is missing, or another part was stored at the same time */
         409: {
           headers: {
             [name: string]: unknown;
@@ -25377,9 +25377,9 @@ export interface operations {
                 commitSha: string;
                 commitMessage: string | null;
                 commitAuthor: string | null;
-                /** @description True once the build pushed an image, which is what makes it a rollback target. */
+                /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
                 hasImage: boolean;
-                /** @description True for the build production is running. */
+                /** @description True for the build Console last saw become ready in production. */
                 isProduction: boolean;
                 error: string | null;
                 startedAt: string | null;
@@ -25433,7 +25433,7 @@ export interface operations {
             /** Format: uuid */
             projectId?: string;
             /**
-             * @description The port the app listens on. Console passes it to the app as `PORT`.
+             * @description The port the app listens on. Console passes it to the app as `PORT`, which `env` cannot set.
              * @default 8080
              */
             port?: number;
@@ -25492,9 +25492,9 @@ export interface operations {
                 commitSha: string;
                 commitMessage: string | null;
                 commitAuthor: string | null;
-                /** @description True once the build pushed an image, which is what makes it a rollback target. */
+                /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
                 hasImage: boolean;
-                /** @description True for the build production is running. */
+                /** @description True for the build Console last saw become ready in production. */
                 isProduction: boolean;
                 error: string | null;
                 startedAt: string | null;
@@ -25586,9 +25586,9 @@ export interface operations {
                 commitSha: string;
                 commitMessage: string | null;
                 commitAuthor: string | null;
-                /** @description True once the build pushed an image, which is what makes it a rollback target. */
+                /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
                 hasImage: boolean;
-                /** @description True for the build production is running. */
+                /** @description True for the build Console last saw become ready in production. */
                 isProduction: boolean;
                 error: string | null;
                 startedAt: string | null;
@@ -25633,7 +25633,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The App is deleted */
+      /** @description The App is deleted and its production deployment is closing */
       204: {
         headers: {
           [name: string]: unknown;
@@ -25690,9 +25690,9 @@ export interface operations {
               commitSha: string;
               commitMessage: string | null;
               commitAuthor: string | null;
-              /** @description True once the build pushed an image, which is what makes it a rollback target. */
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
               hasImage: boolean;
-              /** @description True for the build production is running. */
+              /** @description True for the build Console last saw become ready in production. */
               isProduction: boolean;
               error: string | null;
               startedAt: string | null;
@@ -25752,9 +25752,9 @@ export interface operations {
               commitSha: string;
               commitMessage: string | null;
               commitAuthor: string | null;
-              /** @description True once the build pushed an image, which is what makes it a rollback target. */
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
               hasImage: boolean;
-              /** @description True for the build production is running. */
+              /** @description True for the build Console last saw become ready in production. */
               isProduction: boolean;
               error: string | null;
               startedAt: string | null;
@@ -25815,9 +25815,9 @@ export interface operations {
               commitSha: string;
               commitMessage: string | null;
               commitAuthor: string | null;
-              /** @description True once the build pushed an image, which is what makes it a rollback target. */
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
               hasImage: boolean;
-              /** @description True for the build production is running. */
+              /** @description True for the build Console last saw become ready in production. */
               isProduction: boolean;
               error: string | null;
               startedAt: string | null;
@@ -25879,9 +25879,9 @@ export interface operations {
               commitSha: string;
               commitMessage: string | null;
               commitAuthor: string | null;
-              /** @description True once the build pushed an image, which is what makes it a rollback target. */
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
               hasImage: boolean;
-              /** @description True for the build production is running. */
+              /** @description True for the build Console last saw become ready in production. */
               isProduction: boolean;
               error: string | null;
               startedAt: string | null;
@@ -26011,7 +26011,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The user's GitHub account cannot manage this installation */
+      /** @description The user's GitHub account cannot reach this installation */
       403: {
         headers: {
           [name: string]: unknown;

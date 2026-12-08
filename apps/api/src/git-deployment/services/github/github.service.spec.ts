@@ -101,6 +101,25 @@ describe(GithubService.name, () => {
       ]);
     });
 
+    it("finds an installation listed past GitHub's first page", async () => {
+      const nextPage = `${API_URL}/user/installations?per_page=100&page=2`;
+      const { service, requests } = setup({
+        settings: APP_SETTINGS,
+        responses: [
+          jsonResponse({ access_token: "user-token" }),
+          jsonResponse({ installations: [{ id: 111, account: { login: "someone-else", type: "User" } }] }, 200, {
+            link: `<${nextPage}>; rel="next", <${nextPage}>; rel="last"`
+          }),
+          jsonResponse({ installations: [{ id: 222, account: { login: "akash-network", type: "Organization" } }] })
+        ]
+      });
+
+      const installation = await service.findInstallationOfUser("oauth-code", "222");
+
+      expect(installation).toEqual({ installationId: "222", accountLogin: "akash-network", accountType: "Organization" });
+      expect(requests()[2]).toEqual({ url: nextPage, headers: { ...GITHUB_HEADERS, Authorization: "Bearer user-token" }, signal: expect.any(AbortSignal) });
+    });
+
     it("returns undefined when the user cannot reach the installation", async () => {
       const { service } = setup({
         settings: APP_SETTINGS,
@@ -181,6 +200,25 @@ describe(GithubService.name, () => {
       expect(requests()[0].body).toEqual({});
     });
 
+    it("throws a 404 when the installation does not cover the named repository", async () => {
+      const { service } = setup({
+        settings: APP_SETTINGS,
+        responses: [jsonResponse({ message: "There is at least one repository that does not exist" }, 422)]
+      });
+
+      await expect(service.createInstallationToken("222", REPOSITORY)).rejects.toMatchObject({
+        status: 404,
+        message: "The connected GitHub account has not given Console access to this repository.",
+        errorCode: "app_repository_not_found"
+      });
+    });
+
+    it("throws a 502 for a 422 when no repository is named", async () => {
+      const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({}, 422)] });
+
+      await expect(service.createInstallationToken("222")).rejects.toMatchObject({ status: 502, errorCode: "github_unavailable" });
+    });
+
     it("throws a 502 when GitHub refuses to issue the token", async () => {
       const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ message: "Not Found" }, 404)] });
 
@@ -225,6 +263,43 @@ describe(GithubService.name, () => {
         headers: { ...GITHUB_HEADERS, Authorization: "Bearer ghs_installation" },
         signal: expect.any(AbortSignal)
       });
+    });
+  });
+
+  describe("listInstallationRepositories pagination", () => {
+    it("reads every page GitHub links to", async () => {
+      const nextPage = `${API_URL}/installation/repositories?per_page=100&page=2`;
+      const { service, requests } = setup({
+        settings: APP_SETTINGS,
+        responses: [
+          jsonResponse({ token: "ghs_installation" }, 201),
+          jsonResponse({ repositories: [{ id: 1, full_name: "akash-network/console", default_branch: "main", private: false }] }, 200, {
+            link: `<${nextPage}>; rel="next"`
+          }),
+          jsonResponse({ repositories: [{ id: 2, full_name: "akash-network/secret", default_branch: "develop", private: true }] })
+        ]
+      });
+
+      const repositories = await service.listInstallationRepositories("222");
+
+      expect(repositories.map(({ fullName }) => fullName)).toEqual(["akash-network/console", "akash-network/secret"]);
+      expect(requests()[2].url).toBe(nextPage);
+    });
+
+    it("stops after ten pages", async () => {
+      const nextPage = `${API_URL}/installation/repositories?per_page=100&page=next`;
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      fetchMock.mockResolvedValueOnce(jsonResponse({ token: "ghs_installation" }, 201));
+      fetchMock.mockImplementation(async () =>
+        jsonResponse({ repositories: [{ id: 1, full_name: "akash-network/console", default_branch: "main", private: false }] }, 200, {
+          link: `<${nextPage}>; rel="next"`
+        })
+      );
+
+      const repositories = await service.listInstallationRepositories("222");
+
+      expect(repositories).toHaveLength(10);
+      expect(fetchMock).toHaveBeenCalledTimes(11);
     });
   });
 
@@ -293,8 +368,27 @@ describe(GithubService.name, () => {
       ]);
     });
 
+    it("reads every page GitHub links to", async () => {
+      const nextPage = `${API_URL}/repos/akash-network/console/branches?per_page=100&page=2`;
+      const { service } = setup({
+        responses: [jsonResponse([{ name: "main" }], 200, { link: `<${nextPage}>; rel="next"` }), jsonResponse([{ name: "develop" }])]
+      });
+
+      expect(await service.listBranches(REPOSITORY)).toEqual(["main", "develop"]);
+    });
+
     it.each([
-      [403, { status: 429, message: "GitHub is limiting requests right now. Try again in a few minutes.", errorCode: "github_rate_limited" }],
+      [{ "x-ratelimit-remaining": "0" }, 429, "github_rate_limited"],
+      [{ "retry-after": "60" }, 429, "github_rate_limited"],
+      [{ "x-ratelimit-remaining": "4999" }, 502, "github_unavailable"]
+    ])("classifies a 403 with headers %o as status %i", async (headers, status, errorCode) => {
+      const { service } = setup({ responses: [jsonResponse({}, 403, headers)] });
+
+      await expect(service.listBranches(REPOSITORY)).rejects.toMatchObject({ status, errorCode });
+    });
+
+    it.each([
+      [403, { status: 502, message: "GitHub answered with status 403", errorCode: "github_unavailable" }],
       [429, { status: 429, message: "GitHub is limiting requests right now. Try again in a few minutes.", errorCode: "github_rate_limited" }],
       [404, { status: 502, message: "GitHub answered with status 404", errorCode: "github_unavailable" }],
       [500, { status: 502, message: "GitHub answered with status 500", errorCode: "github_unavailable" }]
@@ -415,6 +509,19 @@ describe(GithubService.name, () => {
       expect(await service.readFile(REPOSITORY, "package.json", "main")).toBeUndefined();
     });
 
+    it("returns undefined for an oversized file sent without a length", async () => {
+      const oversized = new TextEncoder().encode("a".repeat(MAX_REPOSITORY_FILE_BYTES + 1));
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(oversized);
+          controller.close();
+        }
+      });
+      const { service } = setup({ responses: [new Response(body)] });
+
+      expect(await service.readFile(REPOSITORY, "package.json", "main")).toBeUndefined();
+    });
+
     it("returns undefined for a file over the size bound in bytes though not in characters", async () => {
       const { service } = setup({ responses: [new Response("é".repeat(MAX_REPOSITORY_FILE_BYTES / 2 + 1))] });
 
@@ -422,8 +529,8 @@ describe(GithubService.name, () => {
     });
   });
 
-  function jsonResponse(body: unknown, status = 200) {
-    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
   }
 
   function setup(input: { settings?: Record<string, string | undefined>; responses?: Response[] }) {

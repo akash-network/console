@@ -44300,7 +44300,7 @@
                         "minimum": 1,
                         "maximum": 65535,
                         "default": 8080,
-                        "description": "The port the app listens on. Console passes it to the app as `PORT`."
+                        "description": "The port the app listens on. Console passes it to the app as `PORT`, which `env` cannot set."
                       },
                       "cpu": {
                         "type": "number",
@@ -44449,11 +44449,11 @@
                             },
                             "hasImage": {
                               "type": "boolean",
-                              "description": "True once the build pushed an image, which is what makes it a rollback target."
+                              "description": "True once the build pushed an image. Only a ready build that production is not running can be rolled back to."
                             },
                             "isProduction": {
                               "type": "boolean",
-                              "description": "True for the build production is running."
+                              "description": "True for the build Console last saw become ready in production."
                             },
                             "error": {
                               "type": "string",
@@ -44667,11 +44667,11 @@
                               },
                               "hasImage": {
                                 "type": "boolean",
-                                "description": "True once the build pushed an image, which is what makes it a rollback target."
+                                "description": "True once the build pushed an image. Only a ready build that production is not running can be rolled back to."
                               },
                               "isProduction": {
                                 "type": "boolean",
-                                "description": "True for the build production is running."
+                                "description": "True for the build Console last saw become ready in production."
                               },
                               "error": {
                                 "type": "string",
@@ -44897,11 +44897,11 @@
                             },
                             "hasImage": {
                               "type": "boolean",
-                              "description": "True once the build pushed an image, which is what makes it a rollback target."
+                              "description": "True once the build pushed an image. Only a ready build that production is not running can be rolled back to."
                             },
                             "isProduction": {
                               "type": "boolean",
-                              "description": "True for the build production is running."
+                              "description": "True for the build Console last saw become ready in production."
                             },
                             "error": {
                               "type": "string",
@@ -44981,7 +44981,7 @@
       "delete": {
         "operationId": "deleteApp",
         "summary": "Delete an App and close what it runs",
-        "description": "Stops any build in progress and closes the production deployment before the App is removed.",
+        "description": "Stops any build in progress and starts closing the production deployment, then removes the App.",
         "tags": [
           "Apps"
         ],
@@ -45012,7 +45012,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The App is deleted"
+            "description": "The App is deleted and its production deployment is closing"
           },
           "401": {
             "description": "Unauthorized"
@@ -45108,11 +45108,11 @@
                           },
                           "hasImage": {
                             "type": "boolean",
-                            "description": "True once the build pushed an image, which is what makes it a rollback target."
+                            "description": "True once the build pushed an image. Only a ready build that production is not running can be rolled back to."
                           },
                           "isProduction": {
                             "type": "boolean",
-                            "description": "True for the build production is running."
+                            "description": "True for the build Console last saw become ready in production."
                           },
                           "error": {
                             "type": "string",
@@ -45246,11 +45246,11 @@
                         },
                         "hasImage": {
                           "type": "boolean",
-                          "description": "True once the build pushed an image, which is what makes it a rollback target."
+                          "description": "True once the build pushed an image. Only a ready build that production is not running can be rolled back to."
                         },
                         "isProduction": {
                           "type": "boolean",
-                          "description": "True for the build production is running."
+                          "description": "True for the build Console last saw become ready in production."
                         },
                         "error": {
                           "type": "string",
@@ -45393,11 +45393,11 @@
                         },
                         "hasImage": {
                           "type": "boolean",
-                          "description": "True once the build pushed an image, which is what makes it a rollback target."
+                          "description": "True once the build pushed an image. Only a ready build that production is not running can be rolled back to."
                         },
                         "isProduction": {
                           "type": "boolean",
-                          "description": "True for the build production is running."
+                          "description": "True for the build Console last saw become ready in production."
                         },
                         "error": {
                           "type": "string",
@@ -45545,11 +45545,11 @@
                         },
                         "hasImage": {
                           "type": "boolean",
-                          "description": "True once the build pushed an image, which is what makes it a rollback target."
+                          "description": "True once the build pushed an image. Only a ready build that production is not running can be rolled back to."
                         },
                         "isProduction": {
                           "type": "boolean",
-                          "description": "True for the build production is running."
+                          "description": "True for the build Console last saw become ready in production."
                         },
                         "error": {
                           "type": "string",
@@ -45683,7 +45683,7 @@
       "post": {
         "operationId": "createGithubInstallation",
         "summary": "Finish connecting a GitHub account",
-        "description": "Takes what GitHub sent the user back with, and connects the installation once GitHub confirms that the user can manage it.",
+        "description": "Takes what GitHub sent the user back with, and connects the installation once GitHub lists it among the installations the user can reach.",
         "tags": [
           "GitHub"
         ],
@@ -45774,7 +45774,7 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "The user's GitHub account cannot manage this installation"
+            "description": "The user's GitHub account cannot reach this installation"
           }
         },
         "parameters": [
@@ -45961,13 +45961,13 @@
         },
         "responses": {
           "204": {
-            "description": "The part is stored, or was stored before"
+            "description": "The part is stored, was stored before, or came after the build stopped taking logs"
           },
           "401": {
             "description": "Unknown build or token"
           },
           "409": {
-            "description": "An earlier part of the log is missing"
+            "description": "An earlier part of the log is missing, or another part was stored at the same time"
           }
         }
       }

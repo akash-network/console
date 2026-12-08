@@ -61,7 +61,7 @@ const createGithubInstallationRoute = createRoute({
   operationId: "createGithubInstallation",
   path: "/v1/github/installations",
   summary: "Finish connecting a GitHub account",
-  description: "Takes what GitHub sent the user back with, and connects the installation once GitHub confirms that the user can manage it.",
+  description: "Takes what GitHub sent the user back with, and connects the installation once GitHub lists it among the installations the user can reach.",
   tags: TAGS,
   security: SECURITY_BEARER,
   featureFlag: FeatureFlags.GIT_DEPLOYMENTS,
@@ -71,7 +71,7 @@ const createGithubInstallationRoute = createRoute({
     201: { description: "The connected GitHub account", content: { "application/json": { schema: GithubInstallationResponseSchema } } },
     400: { description: "The connection was started elsewhere, has expired, or GitHub refused the authorization" },
     401: { description: "Unauthorized" },
-    403: { description: "The user's GitHub account cannot manage this installation" }
+    403: { description: "The user's GitHub account cannot reach this installation" }
   }
 });
 

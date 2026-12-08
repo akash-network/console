@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { container } from "tsyringe";
@@ -9,6 +9,8 @@ import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import { JobQueueService } from "@src/core";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
+import { DockerAppRuntimeService } from "@src/git-deployment/services/app-runtime/docker-app-runtime.service";
 import { app } from "@src/rest-app";
 
 import { fileIntoPersonalOrganization } from "@test/seeders/db/organization.seeder";
@@ -104,7 +106,7 @@ describe.runIf(IS_LAB)("git deployments lab server", () => {
 
       const user = await seedUser({ emailVerified: true, userId: "auth0|gitdeploymentslabowner0000", username: "ada", email: "ada@example.com" });
       const organization = await fileIntoPersonalOrganization(user);
-      const actor = { token: "tok-lab-owner", user, organizationId: organization.id };
+      const actor = { token: randomBytes(32).toString("hex"), user, organizationId: organization.id };
       tokens.set(actor.token, user.userId!);
 
       const server = serve({ fetch: app.fetch, port: API_PORT, hostname: "0.0.0.0" });
@@ -130,13 +132,23 @@ describe.runIf(IS_LAB)("git deployments lab server", () => {
         )
       );
 
-      const startedAt = Date.now();
-      while (!existsSync(`${STATE_DIR}/stop`) && Date.now() - startedAt < MAX_SERVE_MS) await sleep(500);
-
-      server.close();
-      control.close();
-      await github.close();
+      try {
+        const startedAt = Date.now();
+        while (!existsSync(`${STATE_DIR}/stop`) && Date.now() - startedAt < MAX_SERVE_MS) await sleep(500);
+      } finally {
+        server.close();
+        control.close();
+        await github.close();
+        await removeLabApps();
+      }
     },
     MAX_SERVE_MS + 60_000
   );
 });
+
+async function removeLabApps() {
+  const runtime = container.resolve(DockerAppRuntimeService);
+  const apps = await container.resolve(AppRepository).unscoped("git-deployment-builds").find();
+
+  await Promise.all(apps.map(app => runtime.remove(app)));
+}

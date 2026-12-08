@@ -93,6 +93,7 @@ describe(DockerAppRuntimeService.name, () => {
       expect(deploymentRef).toBe(`console-app-${app.id}`);
       expect(docker.mock.calls).toEqual([
         [["port", `console-app-${app.id}`, "3000/tcp"]],
+        [["pull", image]],
         [["rm", "--force", `console-app-${app.id}`]],
         [["run", "--detach", "--name", `console-app-${app.id}`, "--publish", "32768:3000", "--env", "NODE_ENV=production", "--env", "PORT=3000", image]]
       ]);
@@ -116,9 +117,25 @@ describe(DockerAppRuntimeService.name, () => {
       expect(publishedHostPortOf(docker)).toBeGreaterThan(0);
     });
 
-    it("starts the app even when there is no previous container to remove", async () => {
+    it("leaves the running container alone when the image cannot be pulled", async () => {
+      const app = createApp({ port: 3000 });
+      const { service, docker } = setup({ published: "0.0.0.0:32768", failingCommands: ["pull"] });
+
+      await expect(service.deploy(app, { image: "localhost:5000/apps/x@sha256:abc" })).rejects.toThrow("docker pull failed");
+      expect(docker).not.toHaveBeenCalledWith(["rm", "--force", `console-app-${app.id}`]);
+    });
+
+    it("keeps the previous container and starts nothing when it cannot be removed", async () => {
       const app = createApp({ port: 3000 });
       const { service, docker } = setup({ published: "0.0.0.0:32768", failingCommands: ["rm"] });
+
+      await expect(service.deploy(app, { image: "localhost:5000/apps/x@sha256:abc" })).rejects.toThrow("docker rm failed");
+      expect(docker).not.toHaveBeenCalledWith(expect.arrayContaining(["run"]));
+    });
+
+    it("starts the app even when there is no previous container to remove", async () => {
+      const app = createApp({ port: 3000 });
+      const { service, docker } = setup({ published: "0.0.0.0:32768", missingContainer: true });
 
       await service.deploy(app, { image: "localhost:5000/apps/x@sha256:abc" });
 
@@ -176,15 +193,30 @@ describe(DockerAppRuntimeService.name, () => {
     });
 
     it("ignores an app container that is already gone", async () => {
-      const { service } = setup({ failingCommands: ["rm"] });
+      const { service } = setup({ missingContainer: true });
 
       await expect(service.remove(createApp())).resolves.toBeUndefined();
     });
+
+    it("fails when the app container cannot be removed, so the app is kept", async () => {
+      const { service } = setup({ failingCommands: ["rm"] });
+
+      await expect(service.remove(createApp())).rejects.toThrow("docker rm failed");
+    });
+
+    it("fails when docker throws something other than an error", async () => {
+      const { service, docker } = setup();
+      docker.mockRejectedValue("No such container");
+
+      await expect(service.remove(createApp())).rejects.toBe("No such container");
+    });
   });
 
-  function setup(input: { published?: string; failingCommands?: string[] } = {}) {
-    const docker = vi.fn<DockerCli>(async ([command]) => {
+  function setup(input: { published?: string; failingCommands?: string[]; missingContainer?: boolean } = {}) {
+    const docker = vi.fn<DockerCli>(async ([command, , name]) => {
       if (input.failingCommands?.includes(command)) throw new Error(`docker ${command} failed`);
+      if (input.missingContainer && command === "rm")
+        throw new Error(`Command failed: docker rm --force ${name}\nError response from daemon: No such container: ${name}`);
       if (command !== "port") return "";
       if (input.published === undefined) throw new Error("no public port published");
       return input.published;

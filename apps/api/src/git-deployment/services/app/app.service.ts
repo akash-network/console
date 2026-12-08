@@ -74,6 +74,8 @@ export class AppService {
     const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId);
 
     return await this.txService.transaction(async () => {
+      if (projectId) await this.deploymentProjectService.holdFilingProject(projectId);
+
       const app = await this.appRepository.accessibleBy(this.authService.ability, "create").create({
         userId: this.authService.currentUser.id,
         projectId,
@@ -107,11 +109,17 @@ export class AppService {
 
   /** Closes what the App runs before forgetting it, so deleting an App never leaves a deployment billing with nothing pointing at it. */
   async remove(id: string): Promise<void> {
-    const app = await this.#find(id, "delete");
+    const repository = this.appRepository.accessibleBy(this.authService.ability, "delete");
 
-    await this.appBuildService.cancelUnfinished(app);
-    await this.runtime.remove(app);
-    await this.appRepository.accessibleBy(this.authService.ability, "delete").deleteById(app.id);
+    await this.txService.transaction(async () => {
+      const app = await repository.lockById(id);
+
+      if (!app) throw createError(404, "App not found");
+
+      await this.appBuildService.cancelUnfinished(app);
+      await this.txService.outsideTransaction(() => this.runtime.remove(app));
+      await repository.deleteById(app.id);
+    });
   }
 
   async listBuilds(appId: string): Promise<AppBuildSummary[]> {

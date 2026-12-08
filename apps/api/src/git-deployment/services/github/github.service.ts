@@ -7,6 +7,7 @@ import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-de
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const PAGE_SIZE = 100;
+const MAX_PAGES = 10;
 /** Bounds what Console reads from a repository it knows nothing about. */
 export const MAX_REPOSITORY_FILE_BYTES = 256 * 1024;
 
@@ -71,7 +72,11 @@ export class GithubService {
 
     if (!userToken) throw createError(400, "GitHub did not accept this authorization. Start connecting again.", { errorCode: "github_authorization_refused" });
 
-    const { installations } = await this.#get<{ installations: InstallationPayload[] }>(`/user/installations?per_page=${PAGE_SIZE}`, userToken);
+    const installations = await this.#getAllPages<{ installations: InstallationPayload[] }, InstallationPayload>(
+      `/user/installations?per_page=${PAGE_SIZE}`,
+      userToken,
+      page => page.installations
+    );
     const installation = installations.find(({ id }) => String(id) === installationId);
 
     return installation && toAccountInstallation(installation);
@@ -87,14 +92,21 @@ export class GithubService {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     });
 
-    if (!response.ok) throw githubError(response.status);
+    if (repository && response.status === 422) {
+      throw createError(404, "The connected GitHub account has not given Console access to this repository.", { errorCode: "app_repository_not_found" });
+    }
+    if (!response.ok) throw githubError(response);
 
     return ((await response.json()) as { token: string }).token;
   }
 
   async listInstallationRepositories(installationId: string): Promise<GithubRepository[]> {
     const token = await this.createInstallationToken(installationId);
-    const { repositories } = await this.#get<{ repositories: RepositoryPayload[] }>(`/installation/repositories?per_page=${PAGE_SIZE}`, token);
+    const repositories = await this.#getAllPages<{ repositories: RepositoryPayload[] }, RepositoryPayload>(
+      `/installation/repositories?per_page=${PAGE_SIZE}`,
+      token,
+      page => page.repositories
+    );
 
     return repositories.map(toRepository);
   }
@@ -106,7 +118,7 @@ export class GithubService {
   }
 
   async listBranches(reference: RepositoryReference, token?: string): Promise<string[]> {
-    const branches = await this.#get<{ name: string }[]>(`${pathOf(reference)}/branches?per_page=${PAGE_SIZE}`, token);
+    const branches = await this.#getAllPages<{ name: string }[], { name: string }>(`${pathOf(reference)}/branches?per_page=${PAGE_SIZE}`, token, page => page);
 
     return branches.map(({ name }) => name);
   }
@@ -134,12 +146,10 @@ export class GithubService {
     });
 
     if (response.status === 404) return undefined;
-    if (!response.ok) throw githubError(response.status);
+    if (!response.ok) throw githubError(response);
     if (Number(response.headers.get("content-length") ?? 0) > MAX_REPOSITORY_FILE_BYTES) return undefined;
 
-    const content = await response.text();
-
-    return Buffer.byteLength(content) > MAX_REPOSITORY_FILE_BYTES ? undefined : content;
+    return await readBoundedText(response, MAX_REPOSITORY_FILE_BYTES);
   }
 
   #requireApp(): GithubAppCredentials {
@@ -153,23 +163,44 @@ export class GithubService {
   async #get<T>(path: string, token?: string): Promise<T> {
     const response = await this.#request(path, token);
 
-    if (!response.ok) throw githubError(response.status);
+    if (!response.ok) throw githubError(response);
 
     return (await response.json()) as T;
+  }
+
+  /** Follows GitHub's `next` links up to a bound, so a long list is read whole rather than cut at its first page. */
+  async #getAllPages<Page, Item>(path: string, token: string | undefined, itemsOf: (page: Page) => Item[]): Promise<Item[]> {
+    const items: Item[] = [];
+    let url: string | undefined = `${this.config.GITHUB_API_URL}${path}`;
+
+    for (let pagesRead = 0; url && pagesRead < MAX_PAGES; pagesRead++) {
+      const response = await this.#requestUrl(url, token);
+
+      if (!response.ok) throw githubError(response);
+
+      items.push(...itemsOf((await response.json()) as Page));
+      url = nextPageUrlOf(response);
+    }
+
+    return items;
   }
 
   async #find<T>(path: string, token?: string): Promise<T | undefined> {
     const response = await this.#request(path, token);
 
     if (response.status === 404) return undefined;
-    if (!response.ok) throw githubError(response.status);
+    if (!response.ok) throw githubError(response);
 
     return (await response.json()) as T;
   }
 
-  /** Reads made for no installation fall back to Console's own token, which only lifts GitHub's anonymous rate limit: callers still refuse private repositories. */
   async #request(path: string, token?: string, headers: Record<string, string> = {}): Promise<Response> {
-    return await fetch(`${this.config.GITHUB_API_URL}${path}`, {
+    return await this.#requestUrl(`${this.config.GITHUB_API_URL}${path}`, token, headers);
+  }
+
+  /** Reads made for no installation fall back to Console's own token, which only lifts GitHub's anonymous rate limit: callers still refuse private repositories. */
+  async #requestUrl(url: string, token?: string, headers: Record<string, string> = {}): Promise<Response> {
+    return await fetch(url, {
       headers: { ...githubHeaders(token ?? this.config.GITHUB_PAT), ...headers },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     });
@@ -197,14 +228,42 @@ function toAccountInstallation({ id, account }: InstallationPayload): GithubAcco
   return { installationId: String(id), accountLogin: account.login, accountType: account.type };
 }
 
-function githubError(status: number) {
-  const isRateLimited = status === 403 || status === 429;
+function nextPageUrlOf(response: Response): string | undefined {
+  return response.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
+}
+
+/** Returning from the loop cancels the body, so an oversized file sent without a length is never read whole. */
+async function readBoundedText(response: Response, maxBytes: number): Promise<string | undefined> {
+  const chunks: Uint8Array[] = [];
+  let bytesRead = 0;
+
+  for await (const chunk of response.body ?? []) {
+    bytesRead += chunk.byteLength;
+
+    if (bytesRead > maxBytes) return undefined;
+
+    chunks.push(chunk);
+  }
+
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** GitHub also answers 403 for missing permissions, so only a 403 that says it is a rate limit is reported as one. */
+function isRateLimited(response: Response): boolean {
+  if (response.status === 429) return true;
+
+  return response.status === 403 && (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after"));
+}
+
+function githubError(response: Response) {
+  const { status } = response;
+  const isRateLimitedNow = isRateLimited(response);
 
   return createError(
-    isRateLimited ? 429 : 502,
-    isRateLimited ? "GitHub is limiting requests right now. Try again in a few minutes." : `GitHub answered with status ${status}`,
+    isRateLimitedNow ? 429 : 502,
+    isRateLimitedNow ? "GitHub is limiting requests right now. Try again in a few minutes." : `GitHub answered with status ${status}`,
     {
-      errorCode: isRateLimited ? "github_rate_limited" : "github_unavailable"
+      errorCode: isRateLimitedNow ? "github_rate_limited" : "github_unavailable"
     }
   );
 }

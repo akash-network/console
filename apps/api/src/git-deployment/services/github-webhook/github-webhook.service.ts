@@ -13,6 +13,8 @@ import { GithubService } from "@src/git-deployment/services/github/github.servic
 
 const BRANCH_REF_PREFIX = "refs/heads/";
 const SKIP_MARKERS = ["[skip ci]", "[ci skip]", "[skip deploy]"];
+/** GitHub offers a delivery again for three days, so a delivery id is only kept for a while longer than that. */
+const DELIVERY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const PushSchema = z.object({
   ref: z.string(),
@@ -55,6 +57,7 @@ export class GithubWebhookService {
 
     await this.txService.transaction(async () => {
       if (!(await this.githubWebhookDeliveryRepository.recordOnce({ id, event }))) return;
+      await this.githubWebhookDeliveryRepository.deleteRecordedBefore(new Date(Date.now() - DELIVERY_RETENTION_MS));
       if (event === "push") await this.#deployPush(PushSchema.safeParse(JSON.parse(payload)).data);
       if (event === "installation") await this.#forgetDeletedInstallation(InstallationSchema.safeParse(JSON.parse(payload)).data);
     });

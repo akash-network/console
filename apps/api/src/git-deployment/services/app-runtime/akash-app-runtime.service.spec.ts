@@ -6,9 +6,13 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { AbilityService } from "@src/auth/services/ability/ability.service";
+import type { WalletInitialized } from "@src/billing/repositories/user-wallet/user-wallet.repository";
+import type { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import type { JobPayload, JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { GetDeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
+import { CreateDeployment } from "@src/deployment/services/create-deployment/create-deployment.job";
 import type { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import type { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
 import { envSchema, type GitDeploymentConfig } from "@src/git-deployment/config/env.config";
@@ -17,6 +21,7 @@ import type { OrganizationContextResolver } from "@src/organization/services/org
 import type { AuditorService } from "@src/provider/services/auditors/auditors.service";
 import type { UserOutput, UserRepository } from "@src/user/repositories";
 import { AkashAppRuntimeService } from "./akash-app-runtime.service";
+import { AppRuntimeBusyError } from "./app-runtime";
 
 import { createDeploymentLease, createGetDeploymentResponseData } from "@test/seeders/get-deployment-response.seeder";
 import { createApp } from "@test/seeders/git-deployment.seeder";
@@ -127,6 +132,21 @@ describe(AkashAppRuntimeService.name, () => {
         dseq: "7654321",
         reason: "The deployment is not on chain"
       });
+    });
+
+    it("refuses to skip a build lease whose create is still queued, since it would appear after the close", async () => {
+      const app = createApp();
+      const { service, deploymentWriterService, jobQueueService, walletReaderService, wallet, user, logger } = setup();
+      deploymentWriterService.closeInBackgroundByUserIdAndDseq.mockRejectedValue(createError(404, "Deployment not found"));
+      jobQueueService.findPendingJobData.mockResolvedValue(mock<JobPayload<CreateDeployment>>());
+
+      await expect(service.stopBuild(app, "7654321")).rejects.toMatchObject({
+        status: 409,
+        message: "This deployment is still being created. Try again in a minute."
+      });
+      expect(walletReaderService.getWalletByUserId).toHaveBeenCalledWith(user.id);
+      expect(jobQueueService.findPendingJobData).toHaveBeenCalledWith(CreateDeployment, `createDeployment.${wallet.id}.7654321`);
+      expect(logger.warn).not.toHaveBeenCalled();
     });
 
     it("fails when the build lease cannot be closed for another reason", async () => {
@@ -244,6 +264,17 @@ describe(AkashAppRuntimeService.name, () => {
 
       expect(deploymentRef).toBe("3333333");
       expect(deploymentWriterService.patchByUserIdAndDseq).not.toHaveBeenCalled();
+    });
+
+    it("waits for a previous production deployment whose create is still queued instead of creating another", async () => {
+      const app = createApp({ productionDeploymentRef: "2222222" });
+      const { service, deploymentWriterService, deploymentReaderService, jobQueueService, wallet } = setup();
+      deploymentReaderService.findByUserIdAndDseq.mockRejectedValue(createError(404, "Deployment not found"));
+      jobQueueService.findPendingJobData.mockResolvedValue(mock<JobPayload<CreateDeployment>>());
+
+      await expect(service.deploy(app, { image: "registry.example.com/apps/x@sha256:abc" })).rejects.toBeInstanceOf(AppRuntimeBusyError);
+      expect(jobQueueService.findPendingJobData).toHaveBeenCalledWith(CreateDeployment, `createDeployment.${wallet.id}.2222222`);
+      expect(deploymentWriterService.createInBackground).not.toHaveBeenCalled();
     });
 
     it("fails without creating anything when the previous production deployment cannot be read", async () => {
@@ -418,6 +449,11 @@ describe(AkashAppRuntimeService.name, () => {
     const abilityService = mock<AbilityService>();
     abilityService.getAbilityFor.mockReturnValue(ability);
     const executionContextService = mock<ExecutionContextService>({ runWithContext: vi.fn(callback => callback()) });
+    const wallet = mock<WalletInitialized>({ id: faker.number.int({ min: 1, max: 100_000 }) });
+    const walletReaderService = mock<WalletReaderService>();
+    walletReaderService.getWalletByUserId.mockResolvedValue(wallet);
+    const jobQueueService = mock<JobQueueService>();
+    jobQueueService.findPendingJobData.mockResolvedValue(undefined);
     const config: GitDeploymentConfig = { ...envSchema.parse({}), ...input.config };
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
@@ -430,6 +466,8 @@ describe(AkashAppRuntimeService.name, () => {
       organizationContextResolver,
       abilityService,
       executionContextService,
+      walletReaderService,
+      jobQueueService,
       config,
       createLogger
     );
@@ -445,6 +483,9 @@ describe(AkashAppRuntimeService.name, () => {
       organizationContextResolver,
       abilityService,
       executionContextService,
+      walletReaderService,
+      wallet,
+      jobQueueService,
       logger,
       createLogger
     };

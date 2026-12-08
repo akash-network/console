@@ -72,4 +72,5 @@ ALTER TABLE "github_installations" ADD CONSTRAINT "github_installations_organiza
 ALTER TABLE "github_installations" ADD CONSTRAINT "github_installations_user_id_userSetting_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."userSetting"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "apps_organization_id_project_id_idx" ON "apps" USING btree ("organization_id","project_id");--> statement-breakpoint
 CREATE INDEX "apps_repository_idx" ON "apps" USING btree ("repository");--> statement-breakpoint
-CREATE INDEX "app_builds_app_id_created_at_idx" ON "app_builds" USING btree ("app_id","created_at");
+CREATE INDEX "app_builds_app_id_created_at_idx" ON "app_builds" USING btree ("app_id","created_at");--> statement-breakpoint
+CREATE INDEX "github_webhook_deliveries_created_at_idx" ON "github_webhook_deliveries" USING btree ("created_at");

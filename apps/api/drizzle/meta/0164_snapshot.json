@@ -10487,7 +10487,23 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "github_webhook_deliveries_created_at_idx": {
+          "name": "github_webhook_deliveries_created_at_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

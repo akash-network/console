@@ -45,6 +45,22 @@ describe(GithubWebhookDeliveryRepository.name, () => {
     });
   });
 
+  describe("deleteRecordedBefore", () => {
+    it("deletes deliveries recorded before the cutoff and keeps the later ones", async () => {
+      const { repository, findDeliveries, seedDelivery } = setup();
+      const cutoff = new Date("2026-12-01T12:00:00.000Z");
+      const old = await seedDelivery(new Date("2026-12-01T11:59:59.999Z"));
+      const atCutoff = await seedDelivery(cutoff);
+      const recent = await seedDelivery(new Date("2026-12-02T00:00:00.000Z"));
+
+      await repository.deleteRecordedBefore(cutoff);
+
+      expect(await findDeliveries(old.id)).toEqual([]);
+      expect(await findDeliveries(atCutoff.id)).toHaveLength(1);
+      expect(await findDeliveries(recent.id)).toHaveLength(1);
+    });
+  });
+
   function setup() {
     const db = container.resolve<ApiPgDatabase>(POSTGRES_DB);
     const deliveriesTable = resolveTable("GithubWebhookDeliveries");
@@ -53,7 +69,13 @@ describe(GithubWebhookDeliveryRepository.name, () => {
       return await db.select().from(deliveriesTable).where(eq(deliveriesTable.id, id));
     }
 
+    async function seedDelivery(createdAt: Date) {
+      const [row] = await db.insert(deliveriesTable).values({ id: faker.string.uuid(), event: "push", createdAt }).returning();
+      return row;
+    }
+
     return {
+      seedDelivery,
       repository: container.resolve(GithubWebhookDeliveryRepository),
       delivery: { id: faker.string.uuid(), event: faker.helpers.arrayElement(["push", "installation"]) },
       findDeliveries

@@ -29,6 +29,17 @@ export class AppRepository extends OrgScopedRepository<Table, AppInput, AppOutpu
     return true;
   }
 
+  /** Holds the App until the transaction ends, so its builds are queued and deployed, and the App removed, one at a time. */
+  async lockById(id: string): Promise<AppOutput | undefined> {
+    const [app] = await this.cursor
+      .select()
+      .from(this.table)
+      .where(and(eq(this.table.id, id), this.whereAccessibleBy(undefined)))
+      .for("update");
+
+    return app;
+  }
+
   async findNewestFirst(): Promise<AppOutput[]> {
     return await this.cursor.select().from(this.table).where(this.whereAccessibleBy(undefined)).orderBy(desc(this.table.createdAt));
   }

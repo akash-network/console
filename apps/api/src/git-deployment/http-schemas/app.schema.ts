@@ -53,7 +53,7 @@ export const CreateAppRequestSchema = z.object({
       .max(65535)
       .optional()
       .default(8080)
-      .openapi({ description: "The port the app listens on. Console passes it to the app as `PORT`." }),
+      .openapi({ description: "The port the app listens on. Console passes it to the app as `PORT`, which `env` cannot set." }),
     cpu: z.number().min(0.1).max(64).optional().default(0.5),
     memory: z
       .string()
@@ -77,8 +77,10 @@ export const AppBuildSchema = z.object({
   commitSha: z.string(),
   commitMessage: z.string().nullable(),
   commitAuthor: z.string().nullable(),
-  hasImage: z.boolean().openapi({ description: "True once the build pushed an image, which is what makes it a rollback target." }),
-  isProduction: z.boolean().openapi({ description: "True for the build production is running." }),
+  hasImage: z
+    .boolean()
+    .openapi({ description: "True once the build pushed an image. Only a ready build that production is not running can be rolled back to." }),
+  isProduction: z.boolean().openapi({ description: "True for the build Console last saw become ready in production." }),
   error: z.string().nullable(),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),

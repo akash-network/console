@@ -7,6 +7,9 @@ export type BuildRun = { buildId: string; builderImage: string; script: string; 
 
 export type AppRelease = { image: string; credentials?: RegistryCredentials };
 
+/** The runtime cannot take the release yet because an earlier change of the App is still under way; the same release can be offered again shortly. */
+export class AppRuntimeBusyError extends Error {}
+
 /** Where builds run and Apps live. Everything else in Git deployments is the same whichever runtime is behind it. */
 export interface AppRuntime {
   /** True when a finished build keeps holding compute until `stopBuild`, so the build must idle instead of exiting into a restart. */

@@ -13,7 +13,7 @@ import type { AppOutput, AppRepository } from "@src/git-deployment/repositories/
 import type { AppBuildOutput, AppBuildRepository } from "@src/git-deployment/repositories/app-build/app-build.repository";
 import type { GithubInstallationRepository } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
-import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-runtime";
+import { type AppRuntime, AppRuntimeBusyError } from "@src/git-deployment/services/app-runtime/app-runtime";
 import type { GithubService } from "@src/git-deployment/services/github/github.service";
 import type { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
 import { AppBuildService } from "./app-build.service";
@@ -52,6 +52,53 @@ describe(AppBuildService.name, () => {
         commitAuthor: commit.author
       });
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: created.id, step: "start" }));
+    });
+
+    it("locks the app before it cancels anything, so builds of one app are queued one at a time", async () => {
+      const app = createApp();
+      const { service, appBuildRepository, unscopedAppRepository } = setup();
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
+      appBuildRepository.create.mockResolvedValue(createAppBuild({ appId: app.id }));
+
+      await service.queue(app, { trigger: "manual", branch: "main", commit: createGithubCommit() });
+
+      expect(unscopedAppRepository.lockById).toHaveBeenCalledWith(app.id);
+      expect(unscopedAppRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(appBuildRepository.findUnfinishedByAppId.mock.invocationCallOrder[0]);
+    });
+
+    it("queues nothing for an app deleted meanwhile", async () => {
+      const app = createApp();
+      const { service, appBuildRepository, jobQueueService } = setup({ app: undefined });
+
+      await expect(service.queue(app, { trigger: "push", branch: "main", commit: createGithubCommit() })).rejects.toMatchObject({
+        status: 404,
+        message: "App not found"
+      });
+      expect(appBuildRepository.findUnfinishedByAppId).not.toHaveBeenCalled();
+      expect(appBuildRepository.create).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("cuts a commit author name to the length the build record holds", async () => {
+      const app = createApp();
+      const { service, appBuildRepository } = setup();
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
+      appBuildRepository.create.mockResolvedValue(createAppBuild({ appId: app.id }));
+
+      await service.queue(app, { trigger: "push", branch: "main", commit: createGithubCommit({ author: "a".repeat(256) }) });
+
+      expect(appBuildRepository.create).toHaveBeenCalledWith(expect.objectContaining({ commitAuthor: "a".repeat(255) }));
+    });
+
+    it("records no author for a commit without one", async () => {
+      const app = createApp();
+      const { service, appBuildRepository } = setup();
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
+      appBuildRepository.create.mockResolvedValue(createAppBuild({ appId: app.id }));
+
+      await service.queue(app, { trigger: "push", branch: "main", commit: createGithubCommit({ author: null }) });
+
+      expect(appBuildRepository.create).toHaveBeenCalledWith(expect.objectContaining({ commitAuthor: null }));
     });
 
     it("cancels the unfinished builds of the app before recording the new one and stops their leases once committed", async () => {
@@ -477,6 +524,17 @@ describe(AppBuildService.name, () => {
       expect(appBuildRepository.appendLogs).toHaveBeenCalledWith(build.id, { receivedBytes: 10, chunkBytes: 3, text: "abc" });
     });
 
+    it("asks for the chunk again when another chunk was stored at the same time", async () => {
+      const { build, token } = reportingBuild({ status: "building", logsReceivedBytes: 0 });
+      const { service, appBuildRepository } = setup({ build });
+      appBuildRepository.appendLogs.mockResolvedValue(false);
+
+      await expect(service.appendLogs(build.id, token, 0, Buffer.from("abc"))).rejects.toMatchObject({
+        status: 409,
+        message: "Another part of the build log was stored at the same time. Send this part again."
+      });
+    });
+
     it("rejects a chunk that starts past the end of the stored log", async () => {
       const { build, token } = reportingBuild({ status: "building", logsReceivedBytes: 10 });
       const { service, appBuildRepository } = setup({ build });
@@ -756,6 +814,84 @@ describe(AppBuildService.name, () => {
       expect(jobQueueService.enqueue).not.toHaveBeenCalled();
     });
 
+    it("holds the app's lock while the runtime changes production, outside the transaction", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, unscopedAppRepository, txService } = setup({ build, app });
+      runtime.deploy.mockResolvedValue("1234567");
+
+      await service.deploy(build.id);
+
+      expect(unscopedAppRepository.lockById).toHaveBeenCalledWith(app.id);
+      expect(unscopedAppRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(runtime.deploy.mock.invocationCallOrder[0]);
+      expect(txService.outsideTransaction).toHaveBeenCalledTimes(1);
+      expect(txService.outsideTransaction.mock.invocationCallOrder[0]).toBeLessThan(runtime.deploy.mock.invocationCallOrder[0]);
+    });
+
+    it("deploys the app as it reads under the lock", async () => {
+      const app = createApp({ productionDeploymentRef: null });
+      const locked = { ...app, productionDeploymentRef: "7654321" };
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, unscopedAppRepository } = setup({ build, app });
+      unscopedAppRepository.lockById.mockResolvedValue(locked);
+      runtime.deploy.mockResolvedValue("7654321");
+
+      await service.deploy(build.id);
+
+      expect(runtime.deploy).toHaveBeenCalledWith(locked, expect.objectContaining({ image: build.image }));
+    });
+
+    it("changes nothing for a build superseded while it waited for the lock", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, appBuildRepository, unscopedAppRepository, jobQueueService } = setup({ build, app });
+      appBuildRepository.findById.mockResolvedValueOnce(build).mockResolvedValueOnce({ ...build, status: "cancelled" });
+
+      await service.deploy(build.id);
+
+      expect(runtime.deploy).not.toHaveBeenCalled();
+      expect(unscopedAppRepository.updateById).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("changes nothing for a build whose image is gone once it holds the lock", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, appBuildRepository } = setup({ build, app });
+      appBuildRepository.findById.mockResolvedValueOnce(build).mockResolvedValueOnce({ ...build, image: null });
+
+      await service.deploy(build.id);
+
+      expect(runtime.deploy).not.toHaveBeenCalled();
+    });
+
+    it("changes nothing for an app removed while the build waited for the lock", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, unscopedAppRepository } = setup({ build, app });
+      unscopedAppRepository.lockById.mockResolvedValue(undefined);
+
+      await service.deploy(build.id);
+
+      expect(runtime.deploy).not.toHaveBeenCalled();
+      expect(unscopedAppRepository.updateById).not.toHaveBeenCalled();
+    });
+
+    it("offers the release again a little later while the runtime is busy with an earlier change", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, appBuildRepository, jobQueueService } = setup({ build, app });
+      runtime.deploy.mockRejectedValue(new AppRuntimeBusyError("still being created"));
+
+      await service.deploy(build.id);
+
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "deploy" }), {
+        startAfter: new Date("2026-12-01T10:00:05.000Z")
+      });
+      expect(appBuildRepository.transition).not.toHaveBeenCalled();
+    });
+
     it("does nothing for a build that no longer exists", async () => {
       const { service, runtime } = setup({ build: undefined, app: createApp() });
 
@@ -966,8 +1102,10 @@ describe(AppBuildService.name, () => {
     const unscopedAppRepository = mock<AppRepository>();
     appRepository.unscoped.calledWith("git-deployment-builds").mockReturnValue(unscopedAppRepository);
     unscopedAppRepository.findById.mockResolvedValue(input.app);
+    unscopedAppRepository.lockById.mockImplementation(async id => ("app" in input ? input.app : createApp({ id })));
     const appBuildRepository = mock<AppBuildRepository>();
     appBuildRepository.findById.mockResolvedValue(input.build);
+    appBuildRepository.appendLogs.mockResolvedValue(true);
     appBuildRepository.transition.mockImplementation(async (id, _from, payload) => createAppBuild({ ...input.build, id, ...payload }));
     const githubInstallationRepository = mock<GithubInstallationRepository>();
     const unscopedGithubInstallationRepository = mock<GithubInstallationRepository>();
@@ -989,7 +1127,8 @@ describe(AppBuildService.name, () => {
       }),
       afterCommit: vi.fn(run => {
         committedCallbacks.push(run);
-      })
+      }),
+      outsideTransaction: vi.fn(async callback => await callback())
     });
     const runtime = mock<AppRuntime>({ keepsFinishedBuildsAlive: input.keepsFinishedBuildsAlive ?? true });
     runtime.startBuild.mockResolvedValue(`build-lease-${faker.string.numeric(6)}`);

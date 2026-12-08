@@ -113,13 +113,13 @@ const deleteAppRoute = createRoute({
   operationId: "deleteApp",
   path: "/v1/apps/{id}",
   summary: "Delete an App and close what it runs",
-  description: "Stops any build in progress and closes the production deployment before the App is removed.",
+  description: "Stops any build in progress and starts closing the production deployment, then removes the App.",
   tags: TAGS,
   security: SECURITY_BEARER_OR_API_KEY,
   featureFlag: FeatureFlags.GIT_DEPLOYMENTS,
   request: { params: AppIdParamsSchema },
   responses: {
-    204: { description: "The App is deleted" },
+    204: { description: "The App is deleted and its production deployment is closing" },
     401: { description: "Unauthorized" },
     404: { description: "App not found" }
   }
