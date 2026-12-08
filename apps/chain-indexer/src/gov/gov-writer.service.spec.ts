@@ -222,11 +222,13 @@ function block(input: {
               timeoutHeight: null,
               signers: [],
               codespace: null,
-              errorLog: null
+              errorLog: null,
+              explorerEvents: []
             }
           ]
         : [],
-    blockEvents: input.blockEvents ?? []
+    blockEvents: input.blockEvents ?? [],
+    explorerBlockEvents: []
   };
 }
 

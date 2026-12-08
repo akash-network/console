@@ -43,7 +43,7 @@ export class BulkInserter {
       sql`, `
     );
     const textArrays = sql.join(
-      keys.map(key => sql`${sql.param(rows.map(row => toText((row as Record<string, unknown>)[key])))}::text[]`),
+      keys.map(key => sql`${sql.param(rows.map(row => toText((row as Record<string, unknown>)[key], columns[key])))}::text[]`),
       sql`, `
     );
 
@@ -73,10 +73,13 @@ function sqlTypeOf(column: PgColumn): string {
   return column.getSQLType();
 }
 
-/** Renders a value in the text input form of its Postgres type: bytea as hex, timestamps as ISO 8601, jsonb as JSON, everything else via String. */
-function toText(value: unknown): string | null {
+/** Renders a value in the text input form of its Postgres type: bytea as hex, timestamps as ISO 8601, arrays as array literals, jsonb as JSON, everything else via String. */
+function toText(value: unknown, column: PgColumn): string | null {
   if (value === null || value === undefined) {
     return null;
+  }
+  if (Array.isArray(value) && column.getSQLType().endsWith("[]")) {
+    return toArrayLiteral(value);
   }
   if (Buffer.isBuffer(value)) {
     return `\\x${value.toString("hex")}`;
@@ -88,4 +91,9 @@ function toText(value: unknown): string | null {
     return JSON.stringify(value);
   }
   return String(value);
+}
+
+function toArrayLiteral(values: unknown[]): string {
+  const elements = values.map(value => (value === null || value === undefined ? "NULL" : `"${String(value).replace(/[\\"]/g, match => `\\${match}`)}"`));
+  return `{${elements.join(",")}}`;
 }

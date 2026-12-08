@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { inject, singleton } from "tsyringe";
 
 import type { EnvConfig } from "@src/config/env.config";
+import { toExplorerBlockEvents, toExplorerTxEvents } from "@src/events/explorer-events";
 import { stripNulCharacters } from "@src/lib/strip-nul-characters";
 import { toCanonicalJson } from "@src/pipeline/canonical-json";
 import { decodeIfBase64 } from "@src/pipeline/decode-if-base64";
@@ -75,7 +76,8 @@ export class BlockDecoderService {
       parentHash: block.block.header.last_block_id?.hash ? Buffer.from(block.block.header.last_block_id.hash, "hex") : null,
       proposerAddress: block.block.header.proposer_address,
       transactions: rawTxs.map((rawTx, index) => this.#decodeTransaction(rawTx, txResults[index], index)),
-      blockEvents: this.#decodeBlockEvents(blockResults)
+      blockEvents: this.#decodeEvents(rawBlockEvents(blockResults)),
+      explorerBlockEvents: toExplorerBlockEvents(rawBlockEvents(blockResults))
     };
   }
 
@@ -101,17 +103,9 @@ export class BlockDecoderService {
       errorLog: code === 0 ? null : nonEmptyText(txResult.log),
       messages: decodedTx.body.messages.map((message, messageIndex) => this.#decodeMessage(message, messageIndex)),
       events: this.#decodeEvents(txResult.events),
+      explorerEvents: toExplorerTxEvents(txResult.events),
       signerAddresses: deriveSignerAddresses(decodedTx.authInfo.signerInfos)
     };
-  }
-
-  /**
-   * ABCI 2.0 (CometBFT 0.38+) merges begin/end block events into `finalize_block_events`; older nodes split
-   * them. Mirrors the legacy indexer's `finalize_block_events ?? [...begin, ...end]` normalization.
-   */
-  #decodeBlockEvents(blockResults: RpcBlockResultsResult): DecodedEvent[] {
-    const rawEvents = blockResults.finalize_block_events ?? [...(blockResults.begin_block_events ?? []), ...(blockResults.end_block_events ?? [])];
-    return this.#decodeEvents(rawEvents);
   }
 
   #decodeEvents(rawEvents: RpcEvent[] | undefined): DecodedEvent[] {
@@ -192,4 +186,9 @@ function parseGas(raw: string | undefined): number {
 
 function nonEmptyText(value: string | undefined): string | null {
   return value ? stripNulCharacters(value) || null : null;
+}
+
+/** ABCI 2.0 (CometBFT 0.38+) merges begin/end block events into `finalize_block_events`; older nodes split them, mirroring the legacy indexer. */
+function rawBlockEvents(blockResults: RpcBlockResultsResult): RpcEvent[] {
+  return blockResults.finalize_block_events ?? [...(blockResults.begin_block_events ?? []), ...(blockResults.end_block_events ?? [])];
 }

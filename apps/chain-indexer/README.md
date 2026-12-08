@@ -116,7 +116,7 @@ A sync that starts fresh at a height the backfill reached seeds its parent-hash 
 
 ## Module replay
 
-A handler fix or a new derived table must not cost a full re-index or a sync pause. `BACKFILL_MODULE=<balance|gov|akash|provider|bme>` turns a backfill run into a replay of that one module from the raw block archive, under its own `replay:<module>` checkpoint, while live sync keeps the head fresh:
+A handler fix or a new derived table must not cost a full re-index or a sync pause. `BACKFILL_MODULE=<balance|gov|akash|provider|bme|events>` turns a backfill run into a replay of that one module from the raw block archive, under its own `replay:<module>` checkpoint, while live sync keeps the head fresh:
 
 ```
 INDEXER_ROLE=backfill
@@ -142,6 +142,12 @@ Dead letters heal by replay. Register the type (usually by bumping the SDK and u
 Each `cosmos.transactions` row also keeps what a block explorer shows for a transaction: the memo, the timeout height, the fee payer and fee granter fields, and the signers with the sequence each signed at. Unset values are null, not empty strings. A signer's address comes from its public key, so a multisig shows its own account. A signer that left its key out (the chain allows that once the key is on record) falls back to the ante handler's `acc_seq` event, and stays null on nodes that don't emit one. A failed transaction keeps the chain's error log and codespace. A successful one keeps neither, because before ABCI 2.0 its log only repeats its events. The timeout height is a uint64, so it's stored exactly as `numeric(20,0)`.
 
 Postgres rejects the NUL character in both `text` and `jsonb`, and anyone can put one in a memo, a message field or a validator description. The decoder and the validator mappers strip it from every chain-supplied string before it's stored. Without that, a single such transaction would abort its batch and stop sync on that block. Gas values are clamped to `Number.MAX_SAFE_INTEGER`, since Akash sets no block gas limit and a proposer can include a transaction with any gas_wanted.
+
+## Event log
+
+The `events` module keeps the ABCI events a block explorer shows, in `cosmos.tx_events`: one row per transaction holding all of its events, plus one row per block (`tx_index = -1`) for its own begin/end/finalize events. Each event keeps its attributes in the chain's order with repeated keys, the message it belongs to (`msgIndex`, when the node tags it), and `index`, its position in the raw event list. A row-per-event layout would mean hundreds of millions of rows and a primary-key index to match on mainnet, so the table stays near the transaction count instead. `type_ids` holds the interned types (`cosmos.event_types`) present in a row, and a GIN index on it serves event-type lookups such as `type_ids @> ARRAY[<id>]`. That index is deferrable for a backfill.
+
+Every transaction event is kept. Block-level events drop the types every block emits whatever happens on chain: per-validator `commission` and `rewards`, `proposer_reward`, `liveness`, the mint and fee-distribution coin movements (`mint`, `coin_spent`, `coin_received`, `transfer`, `coinbase`, `burn`, `message`, which the balance ledger already records) and the oracle's per-block aggregated price. On mainnet those make up about 95% of block event volume. One attribute is kept with an empty value: `update_client`'s `header`. IBC relayers post the counterparty chain's hex-encoded header on every client update. It repeats the `MsgUpdateClient` body, and it's about 90% of event bytes in the heaviest blocks. The raw block archive still has it. Changing what's kept is a module replay (`BACKFILL_MODULE=events BACKFILL_RESET_MODULE=true`), not a re-index.
 
 ## Balance ledger and activity log
 

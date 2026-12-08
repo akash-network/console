@@ -21,6 +21,7 @@ import {
 
 import type { ProviderAttribute } from "@src/akash/akash-changes";
 import { bytea } from "@src/db/bytea";
+import type { ExplorerEvent } from "@src/events/explorer-events";
 import type { TxSigner } from "@src/pipeline/tx-signers";
 
 export const cosmosSchema = pgSchema("cosmos");
@@ -81,6 +82,33 @@ export const Messages = cosmosSchema.table(
     body: jsonb("body")
   },
   t => [primaryKey({ columns: [t.height, t.txIndex, t.index] }), index("messages_type_id_idx").on(t.typeId)]
+);
+
+export const EventTypes = cosmosSchema.table(
+  "event_types",
+  {
+    id: serial("id").primaryKey(),
+    type: text("type").notNull()
+  },
+  t => [uniqueIndex("event_types_type_idx").on(t.type)]
+);
+
+/** The `tx_index` of the row holding a block's own (begin/end/finalize) events. */
+export const BLOCK_EVENTS_TX_INDEX = -1;
+
+/**
+ * One row per transaction, plus one per block for its block-level events, so the table stays near the transaction count
+ * instead of one row per event. `type_ids` holds the interned types present in `events`, for event-type lookups.
+ */
+export const TxEvents = cosmosSchema.table(
+  "tx_events",
+  {
+    height: bigint("height", { mode: "number" }).notNull(),
+    txIndex: integer("tx_index").notNull(),
+    typeIds: integer("type_ids").array().notNull(),
+    events: jsonb("events").$type<ExplorerEvent[]>().notNull()
+  },
+  t => [primaryKey({ columns: [t.height, t.txIndex] }), index("tx_events_type_ids_idx").using("gin", t.typeIds)]
 );
 
 /**
