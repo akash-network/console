@@ -11175,7 +11175,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description No such transaction for the caller, or invoices are not enabled for the caller */
+      /** @description No such transaction for the caller */
       404: {
         headers: {
           [name: string]: unknown;
@@ -11238,13 +11238,6 @@ export interface operations {
       };
       /** @description The caller cannot read the billing of this organization */
       403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Invoices are not enabled for the caller */
-      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -11358,13 +11351,6 @@ export interface operations {
       };
       /** @description The caller cannot manage the billing of this organization */
       403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Invoices are not enabled for the caller */
-      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -11632,13 +11618,6 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Account deletion is not available */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
       /** @description The account or a team deleted with it has active deployments (`active_deployments`), or the account is the last owner of a team others belong to (`last_owner`) */
       409: {
         headers: {
@@ -11714,13 +11693,6 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Account deletion is not available */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
     };
   };
   confirmAccountDeletion: {
@@ -11749,13 +11721,6 @@ export interface operations {
       };
       /** @description The link is invalid (`invalid_deletion_token`) or expired (`expired_deletion_token`) */
       400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Account deletion is not available */
-      404: {
         headers: {
           [name: string]: unknown;
         };

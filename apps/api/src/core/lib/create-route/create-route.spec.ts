@@ -277,7 +277,7 @@ describe(createRoute.name, () => {
         summary: "Test",
         tags: ["Test"],
         security: SECURITY_NONE,
-        featureFlag: FeatureFlags.INVOICES,
+        featureFlag: FeatureFlags.TEMPLATE_MARKETPLACE,
         responses: { 200: { description: "OK" } }
       });
 
@@ -291,7 +291,7 @@ describe(createRoute.name, () => {
         summary: "Test",
         tags: ["Test"],
         security: SECURITY_NONE,
-        featureFlag: FeatureFlags.INVOICES,
+        featureFlag: FeatureFlags.TEMPLATE_MARKETPLACE,
         responses: { 200: { description: "OK" } }
       });
 

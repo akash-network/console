@@ -31,7 +31,7 @@ const WITHHELD_ROUTES = [
   "GET /v1/stripe/transactions/export",
   "POST /v1/stripe/transactions/{id}/invoice"
 ];
-const UNRELEASED_FEEDBACK_ROUTES = [
+const WITHHELD_FEEDBACK_ROUTES = [
   "POST /v1/feedback",
   "GET /v1/feedback/outcome-prompts/{dseq}",
   "GET /v1/assistant/consent",
@@ -93,7 +93,7 @@ describe("API Docs", () => {
       );
 
       expect(everyRoute.filter(route => !publishedRoutes.includes(route)).sort()).toEqual(
-        [...WITHHELD_ROUTES, ...UNRELEASED_FEEDBACK_ROUTES, ...UNRELEASED_TEMPLATE_MARKETPLACE_ROUTES, ...UNRELEASED_GPU_WAITLIST_ROUTES].sort()
+        [...WITHHELD_ROUTES, ...WITHHELD_FEEDBACK_ROUTES, ...UNRELEASED_TEMPLATE_MARKETPLACE_ROUTES, ...UNRELEASED_GPU_WAITLIST_ROUTES].sort()
       );
     });
 

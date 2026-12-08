@@ -6,8 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import { type ApiPgDatabase, POSTGRES_DB, resolveTable } from "@src/core";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { OrganizationRole } from "@src/organization/model-schemas/organization-member/organization-member.schema";
 import { app } from "@src/rest-app";
 
@@ -97,15 +95,6 @@ describe("Card payment invoices", () => {
 
       expect(response.status).toBe(404);
     });
-
-    it("answers 404 while invoices are turned off", async () => {
-      const { team, headersOf } = await setup({ invoicesEnabled: false });
-      const payment = await seedCardPayment({ userId: team.owner.id, organizationId: team.id });
-
-      const response = await requestInvoice(payment.id, headersOf(team.owner));
-
-      expect(response.status).toBe(404);
-    });
   });
 
   async function expectPdf(response: Response, expected: { content: string; filename: string }) {
@@ -139,7 +128,7 @@ describe("Card payment invoices", () => {
     return await db.query.StripeTransactions.findFirst({ where: eq(resolveTable("StripeTransactions").id, id) });
   }
 
-  async function setup(input: { invoicesEnabled?: boolean } = {}) {
+  async function setup() {
     const { user: owner, organization } = await seedOrganizationWithOwner({ user: { userId: faker.string.uuid() } });
     const tokens = new Map<string, string>();
     const tokenByUserId = new Map<string, string>();
@@ -154,7 +143,6 @@ describe("Card payment invoices", () => {
     vi.spyOn(container.resolve(UserAuthTokenService), "getValidUserId").mockImplementation(
       async received => tokens.get(received.replace(/^Bearer +/i, "")) ?? null
     );
-    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flag !== FeatureFlags.INVOICES || (input.invoicesEnabled ?? true));
 
     const headersOf = (user: { id: string }) => ({ authorization: `Bearer ${tokenByUserId.get(user.id)}`, "x-organization-id": organization.id });
     const memberWith = async (role: OrganizationRole) => {

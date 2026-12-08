@@ -7,8 +7,6 @@ import type { AffiliateService } from "@src/affiliate/services/affiliate/affilia
 import type { BillingConfig } from "@src/billing/providers";
 import type { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { UserRepository } from "@src/user/repositories/user/user.repository";
 import { ReferralService } from "./referral.service";
 
@@ -19,29 +17,6 @@ import { createUserWallet } from "@test/seeders/user-wallet.seeder";
 
 describe(ReferralService.name, () => {
   describe("attribute", () => {
-    it("checks the affiliate program flag for the affiliate who owns the code", async () => {
-      const affiliate = createAffiliate({ code: "friendcode" });
-      const { service, affiliateService, featureFlagsService } = setup();
-      affiliateService.findActiveByCode.mockResolvedValue(affiliate);
-
-      await service.attribute({ referredUser: createUser({ id: "referred-user-id" }), code: "friendcode" });
-
-      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.AFFILIATE_PROGRAM, { userId: affiliate.userId });
-    });
-
-    it("logs REFERRAL_CODE_IGNORED and inserts nothing when the affiliate program flag is off for the affiliate", async () => {
-      const affiliate = createAffiliate({ code: "friendcode" });
-      const { service, affiliateService, referralRepository, analyticsService, featureFlagsService, logger } = setup();
-      affiliateService.findActiveByCode.mockResolvedValue(affiliate);
-      featureFlagsService.isEnabled.mockReturnValue(false);
-
-      await service.attribute({ referredUser: createUser({ id: "referred-user-id" }), code: "friendcode" });
-
-      expect(referralRepository.createIfAbsent).not.toHaveBeenCalled();
-      expect(analyticsService.track).not.toHaveBeenCalled();
-      expect(logger.debug).toHaveBeenCalledWith({ event: "REFERRAL_CODE_IGNORED", code: "friendcode", reason: "program_disabled" });
-    });
-
     it("logs REFERRAL_CODE_IGNORED and inserts nothing for an unknown, malformed or revoked code", async () => {
       const { service, affiliateService, referralRepository, logger } = setup();
       affiliateService.findActiveByCode.mockResolvedValue(undefined);
@@ -179,46 +154,24 @@ describe(ReferralService.name, () => {
   });
 
   describe("checkCode", () => {
-    it("returns the referral trial credits in dollars for an active code whose affiliate has the program enabled", async () => {
+    it("returns the referral trial credits in dollars for an active code", async () => {
       const affiliate = createAffiliate({ code: "friendcode" });
-      const { service, affiliateService, featureFlagsService } = setup();
+      const { service, affiliateService } = setup();
       affiliateService.findActiveByCode.mockResolvedValue(affiliate);
 
       const result = await service.checkCode("FriendCode");
 
       expect(affiliateService.findActiveByCode).toHaveBeenCalledWith("FriendCode");
-      expect(featureFlagsService.isEnabledForSubject).toHaveBeenCalledWith(FeatureFlags.AFFILIATE_PROGRAM, affiliate.userId);
       expect(result).toEqual({ valid: true, trialCreditsUsd: 5 });
     });
 
     it("returns invalid for an unknown, malformed or revoked code", async () => {
-      const { service, affiliateService, featureFlagsService } = setup();
+      const { service, affiliateService } = setup();
       affiliateService.findActiveByCode.mockResolvedValue(undefined);
 
       const result = await service.checkCode("bad-code");
 
       expect(result).toEqual({ valid: false });
-      expect(featureFlagsService.isEnabledForSubject).not.toHaveBeenCalled();
-    });
-
-    it("returns invalid when the affiliate program flag is off for the affiliate", async () => {
-      const { service, affiliateService, featureFlagsService } = setup();
-      affiliateService.findActiveByCode.mockResolvedValue(createAffiliate({ code: "friendcode" }));
-      featureFlagsService.isEnabledForSubject.mockReturnValue(false);
-
-      const result = await service.checkCode("friendcode");
-
-      expect(result).toEqual({ valid: false });
-    });
-
-    it("reads the program flag for the affiliate alone, whoever is asking", async () => {
-      const { service, affiliateService, featureFlagsService } = setup();
-      affiliateService.findActiveByCode.mockResolvedValue(createAffiliate({ code: "friendcode" }));
-      featureFlagsService.isEnabled.mockReturnValue(false);
-
-      const result = await service.checkCode("friendcode");
-
-      expect(result).toEqual({ valid: true, trialCreditsUsd: 5 });
     });
   });
 
@@ -370,10 +323,7 @@ describe(ReferralService.name, () => {
     const referralRepository = mock<ReferralRepository>();
     const affiliateService = mock<AffiliateService>();
     const analyticsService = mock<AnalyticsService>();
-    const featureFlagsService = mock<FeatureFlagsService>();
     const userRepository = mock<UserRepository>();
-    featureFlagsService.isEnabled.mockReturnValue(true);
-    featureFlagsService.isEnabledForSubject.mockReturnValue(true);
     const userWalletRepository = mock<UserWalletRepository>();
     userWalletRepository.unscoped.mockReturnValue(userWalletRepository);
     const billingConfig = mock<BillingConfig>({ REFERRAL_TRIAL_DEPLOYMENT_ALLOWANCE_AMOUNT: 5_000_000 });
@@ -384,7 +334,6 @@ describe(ReferralService.name, () => {
       referralRepository,
       affiliateService,
       analyticsService,
-      featureFlagsService,
       userRepository,
       userWalletRepository,
       billingConfig,
@@ -396,7 +345,6 @@ describe(ReferralService.name, () => {
       referralRepository,
       affiliateService,
       analyticsService,
-      featureFlagsService,
       userRepository,
       userWalletRepository,
       billingConfig,

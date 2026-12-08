@@ -5,8 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import { MAX_SDL_REFERENCE_NAME_LENGTH, SdlReferenceService } from "@src/deployment/services/sdl-reference/sdl-reference.service";
 import type { SdlSecrets } from "@src/deployment/services/sdl-secrets-unsealer/sdl-secrets-unsealer.service";
@@ -490,8 +488,8 @@ describe(SdlSecretsService.name, () => {
     });
 
     describe("a deployment on a team's wallet", () => {
-      it("seals under the team's key, bound to the team and the deployment, once team data keys are on", async () => {
-        const { service, secretCipherService } = setup({ teamDataKeys: true });
+      it("seals under the team's key, bound to the team and the deployment", async () => {
+        const { service, secretCipherService } = setup();
         const secrets = { TOKEN: "one" };
 
         await service.sealForStorage({ userId: "user-1", teamId: "team-1", dseq: "1420000", secrets });
@@ -499,16 +497,8 @@ describe(SdlSecretsService.name, () => {
         expect(secretCipherService.encrypt).toHaveBeenCalledWith({ organizationId: "team-1" }, JSON.stringify(secrets), { org: "team-1", dseq: "1420000" });
       });
 
-      it("keeps sealing under the filer's key while team data keys are off", async () => {
-        const { service, secretCipherService } = setup({ teamDataKeys: false });
-
-        await service.sealForStorage({ userId: "user-1", teamId: "team-1", dseq: "1420000", secrets: { TOKEN: "one" } });
-
-        expect(secretCipherService.encrypt).toHaveBeenCalledWith({ userId: "user-1" }, expect.any(String), { sub: "user-1", dseq: "1420000" });
-      });
-
       it("opens what it sealed for the team from the team's row", async () => {
-        const { service, secretCipherService } = setup({ teamDataKeys: true, stored: { TOKEN: "one" } });
+        const { service, secretCipherService } = setup({ stored: { TOKEN: "one" } });
         secretCipherService.encrypt.mockImplementation(async (_owner, _value, binding) => tokenWithHeader(binding));
         const sealedSecrets = (await service.sealForStorage({ userId: "user-1", teamId: "team-1", dseq: "1420000", secrets: { TOKEN: "one" } }))!;
 
@@ -518,8 +508,8 @@ describe(SdlSecretsService.name, () => {
     });
 
     describe("sealForTeam", () => {
-      it("seals under the team's key even while team data keys are off", async () => {
-        const { service, secretCipherService } = setup({ teamDataKeys: false });
+      it("seals under the team's key", async () => {
+        const { service, secretCipherService } = setup();
         const secrets = { TOKEN: "one" };
 
         await expect(service.sealForTeam({ teamId: "team-1", dseq: "1420000", secrets })).resolves.toBe("encrypted");
@@ -535,7 +525,7 @@ describe(SdlSecretsService.name, () => {
     });
 
     it("never seals a personal deployment for a team", async () => {
-      const { service, secretCipherService } = setup({ teamDataKeys: true });
+      const { service, secretCipherService } = setup();
 
       await service.sealForStorage({ userId: "user-1", teamId: null, dseq: "1420000", secrets: { TOKEN: "one" } });
 
@@ -924,7 +914,7 @@ describe(SdlSecretsService.name, () => {
     return (result as Extract<typeof result, { ok: false }>).value;
   }
 
-  function setup(input?: { supplied?: SdlSecrets; stored?: SdlSecrets; maxCount?: number; maxValueBytes?: number; teamDataKeys?: boolean }) {
+  function setup(input?: { supplied?: SdlSecrets; stored?: SdlSecrets; maxCount?: number; maxValueBytes?: number }) {
     const unsealerService = mock<SdlSecretsUnsealerService>({ open: vi.fn().mockResolvedValue(input?.supplied ?? {}) });
     const secretCipherService = mock<SecretCipherService>({
       encrypt: vi.fn().mockResolvedValue("encrypted"),
@@ -936,10 +926,7 @@ describe(SdlSecretsService.name, () => {
     });
     const logger = mock<ReturnType<CreateLogger>>();
     const sdlReferenceService = new SdlReferenceService();
-    const featureFlagsService = mock<FeatureFlagsService>({
-      isEnabled: vi.fn(flag => flag === FeatureFlags.TEAM_DATA_KEYS && !!input?.teamDataKeys)
-    });
-    const service = new SdlSecretsService(unsealerService, sdlReferenceService, secretCipherService, config, featureFlagsService, () => logger);
+    const service = new SdlSecretsService(unsealerService, sdlReferenceService, secretCipherService, config, () => logger);
 
     return { service, unsealerService, secretCipherService, logger, config };
   }

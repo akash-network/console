@@ -1861,7 +1861,7 @@
             "description": "The caller cannot read this billing, or cannot have a missing invoice issued"
           },
           "404": {
-            "description": "No such transaction for the caller, or invoices are not enabled for the caller"
+            "description": "No such transaction for the caller"
           }
         }
       }
@@ -1988,9 +1988,6 @@
           },
           "403": {
             "description": "The caller cannot read the billing of this organization"
-          },
-          "404": {
-            "description": "Invoices are not enabled for the caller"
           }
         },
         "parameters": [
@@ -2244,9 +2241,6 @@
           },
           "403": {
             "description": "The caller cannot manage the billing of this organization"
-          },
-          "404": {
-            "description": "Invoices are not enabled for the caller"
           },
           "409": {
             "description": "Another request is still setting up the team's payments (`organization_payments_setup_in_progress`). Worth retrying"
@@ -3720,9 +3714,6 @@
           "403": {
             "description": "Requested with an API key instead of a signed-in session (`session_required`)"
           },
-          "404": {
-            "description": "Account deletion is not available"
-          },
           "409": {
             "description": "The account or a team deleted with it has active deployments (`active_deployments`), or the account is the last owner of a team others belong to (`last_owner`)"
           },
@@ -3844,9 +3835,6 @@
           },
           "403": {
             "description": "Requested with an API key instead of a signed-in session (`session_required`)"
-          },
-          "404": {
-            "description": "Account deletion is not available"
           }
         },
         "parameters": [
@@ -3901,9 +3889,6 @@
           },
           "400": {
             "description": "The link is invalid (`invalid_deletion_token`) or expired (`expired_deletion_token`)"
-          },
-          "404": {
-            "description": "Account deletion is not available"
           },
           "409": {
             "description": "The account or a team deleted with it has active deployments (`active_deployments`) or credits nobody agreed to forfeit (`forfeit_acknowledgement_required`), or the account is the last owner of a team others belong to (`last_owner`)"

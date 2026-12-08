@@ -8,8 +8,6 @@ import type { UserWalletRepository } from "@src/billing/repositories";
 import type { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import type { CreateLogger, JobQueueService, TxService } from "@src/core";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import type { FeedbackErasureService } from "@src/feedback/services/feedback-erasure/feedback-erasure.service";
 import type { CreateNotificationInput, NotificationService } from "@src/notifications/services/notification/notification.service";
@@ -50,22 +48,6 @@ function sha256(value: string) {
 }
 
 describe(AccountDeletionService.name, () => {
-  describe("assertEnabledFor", () => {
-    it("evaluates the account deletion flag for the given user", () => {
-      const { service, featureFlagsService } = setup();
-
-      service.assertEnabledFor("user-1");
-
-      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.ACCOUNT_DELETION, { userId: "user-1" });
-    });
-
-    it("answers 404 when the flag is off", () => {
-      const { service } = setup({ isFlagEnabled: false });
-
-      expect(() => service.assertEnabledFor("user-1")).toThrow(expect.objectContaining({ status: 404 }));
-    });
-  });
-
   describe("initiate", () => {
     it.each([
       { accountStatus: "suspended", errorCode: "account_suspended" },
@@ -575,15 +557,6 @@ describe(AccountDeletionService.name, () => {
       expect(logger.info).not.toHaveBeenCalledWith(expect.objectContaining({ event: "ACCOUNT_DELETION_CONFIRMED" }));
     });
 
-    it("answers 404 when the flag is off for the user the link belongs to", async () => {
-      const { service, user, featureFlagsService, userRepository } = setup({ storedToken: {}, isFlagEnabled: false });
-
-      await expect(service.confirm({ token: "link-token" })).rejects.toMatchObject({ status: 404 });
-
-      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.ACCOUNT_DELETION, { userId: user.id });
-      expect(userRepository.deleteById).not.toHaveBeenCalled();
-    });
-
     it("refuses a token no link was issued for and logs the attempt", async () => {
       const { service, userRepository, logger } = setup({ storedToken: null });
 
@@ -711,7 +684,6 @@ describe(AccountDeletionService.name, () => {
       user?: Partial<UserOutput>;
       wallet?: ReturnType<typeof createUserWallet> | null;
       eligibility?: AccountDeletionEligibility;
-      isFlagEnabled?: boolean;
       existingToken?: Partial<AccountDeletionTokenOutput>;
       storedToken?: Partial<AccountDeletionTokenOutput> | null;
       userGone?: boolean;
@@ -774,8 +746,6 @@ describe(AccountDeletionService.name, () => {
     txService.transaction.mockImplementation(async callback => await callback());
 
     const analyticsService = mock<AnalyticsService>();
-    const featureFlagsService = mock<FeatureFlagsService>();
-    featureFlagsService.isEnabled.mockReturnValue(input.isFlagEnabled ?? true);
 
     const deploymentConfig = mockConfigService<DeploymentConfigService>({ DEPLOY_WEB_BASE_URL });
     const accountTeamsService = mock<AccountTeamsService>();
@@ -804,7 +774,6 @@ describe(AccountDeletionService.name, () => {
       jobQueueService,
       txService,
       analyticsService,
-      featureFlagsService,
       deploymentConfig,
       accountTeamsService,
       deletedAccountAbuseLockService,
@@ -835,7 +804,6 @@ describe(AccountDeletionService.name, () => {
       jobQueueService,
       txService,
       analyticsService,
-      featureFlagsService,
       accountTeamsService,
       deletedAccountAbuseLockService,
       deletedTrialAccountService,

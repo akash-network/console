@@ -14,8 +14,6 @@ import type { ApiPgDatabase, JobPermissions } from "@src/core";
 import { JOB_NAME, JobQueueService, POSTGRES_DB, resolveTable, TxService } from "@src/core";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { DeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
 import { ApplyDeploymentUpdateHandler } from "@src/deployment/services/apply-deployment-update/apply-deployment-update.handler";
 import {
@@ -359,12 +357,10 @@ describe(DeploymentWriterService.name, () => {
       const dseq = createDseq();
       const secretValue = faker.string.alphanumeric(24);
       const secrets = { API_TOKEN: secretValue };
-      const featureFlagsService = container.resolve(FeatureFlagsService);
-      const isEnabled = featureFlagsService.isEnabled.bind(featureFlagsService);
-      vi.spyOn(featureFlagsService, "isEnabled").mockImplementation((flag, context) =>
-        flag === FeatureFlags.TEAM_DATA_KEYS ? input.sealedFor === "team" : isEnabled(flag, context)
+      const sealingTeamId = input.sealedFor === "member" ? null : teamId;
+      const sealedSecrets = await runAsUser(filer, () =>
+        container.resolve(SdlSecretsService).sealForStorage({ userId: filer.id, teamId: sealingTeamId, dseq, secrets })
       );
-      const sealedSecrets = await runAsUser(filer, () => container.resolve(SdlSecretsService).sealForStorage({ userId: filer.id, teamId, dseq, secrets }));
       const manifestVersion = await savedVersionOf(SAVED_SDL, secrets);
       await seedDeploymentSetting({ userId: filer.id, ...filedIn, dseq, sdl: SAVED_SDL, manifestVersion, sealedSecrets, autoTopUpEnabled: false });
 

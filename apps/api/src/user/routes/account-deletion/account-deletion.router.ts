@@ -30,7 +30,6 @@ const initiateRoute = createRoute({
     400: { description: "The account or a team deleted with it has credits and the forfeit was not acknowledged (`forfeit_acknowledgement_required`)" },
     401: { description: "Unauthorized" },
     403: { description: "Requested with an API key instead of a signed-in session (`session_required`)" },
-    404: { description: "Account deletion is not available" },
     409: {
       description:
         "The account or a team deleted with it has active deployments (`active_deployments`), or the account is the last owner of a team others belong to (`last_owner`)"
@@ -57,8 +56,7 @@ const eligibilityRoute = createRoute({
   responses: {
     200: { description: "The account's deletion eligibility", content: { "application/json": { schema: AccountDeletionEligibilityResponseSchema } } },
     401: { description: "Unauthorized" },
-    403: { description: "Requested with an API key instead of a signed-in session (`session_required`)" },
-    404: { description: "Account deletion is not available" }
+    403: { description: "Requested with an API key instead of a signed-in session (`session_required`)" }
   }
 });
 
@@ -82,7 +80,6 @@ const confirmRoute = createRoute({
   responses: {
     204: { description: "Account deleted" },
     400: { description: "The link is invalid (`invalid_deletion_token`) or expired (`expired_deletion_token`)" },
-    404: { description: "Account deletion is not available" },
     409: {
       description:
         "The account or a team deleted with it has active deployments (`active_deployments`) or credits nobody agreed to forfeit (`forfeit_acknowledgement_required`), or the account is the last owner of a team others belong to (`last_owner`)"
