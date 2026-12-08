@@ -182,7 +182,6 @@ export class OrganizationMemberService {
     }
   }
 
-  /** Leaving and being removed both end here, so either way the member loses the same access and alerts. */
   /** A Git deployment runs as the member who created it, and someone who is no longer a member is refused, so nobody could update or delete it afterwards. */
   async #assertNoGitDeploymentsCreatedBy({ userId, organizationId }: OrganizationMemberOutput, message: string): Promise<void> {
     const gitDeploymentCount = await this.appRepository.unscoped("member-access-validation").countCreatedByIn(userId, organizationId);
@@ -190,6 +189,7 @@ export class OrganizationMemberService {
     if (gitDeploymentCount > 0) throw createError(409, message, { errorCode: MEMBER_GIT_DEPLOYMENTS_ERROR_CODE, data: { gitDeploymentCount } });
   }
 
+  /** Leaving and being removed both end here, so either way the member loses the same access and alerts. */
   async #endMembership(repository: OrganizationMemberRepository, member: OrganizationMemberOutput, organizationId: string): Promise<void> {
     await repository.deleteById(member.id);
     await this.departedMemberAlertsService.stopTeamAlertsTo(member.userId, organizationId);

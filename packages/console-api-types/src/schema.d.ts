@@ -25654,6 +25654,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description Another change to the App is still in progress (`app_busy`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   listAppBuilds: {
@@ -25773,6 +25780,13 @@ export interface operations {
       };
       /** @description App not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another change to the App is still in progress (`app_busy`) */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -25905,7 +25919,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The build never became ready, or production already runs it */
+      /** @description The build never became ready, production already runs it, or another change to the App is still in progress (`app_busy`) */
       409: {
         headers: {
           [name: string]: unknown;

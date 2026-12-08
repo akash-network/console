@@ -45019,6 +45019,9 @@
           },
           "404": {
             "description": "App not found"
+          },
+          "409": {
+            "description": "Another change to the App is still in progress (`app_busy`)"
           }
         }
       }
@@ -45297,6 +45300,9 @@
           },
           "404": {
             "description": "App not found"
+          },
+          "409": {
+            "description": "Another change to the App is still in progress (`app_busy`)"
           }
         }
       }
@@ -45598,7 +45604,7 @@
             "description": "App or build not found"
           },
           "409": {
-            "description": "The build never became ready, or production already runs it"
+            "description": "The build never became ready, production already runs it, or another change to the App is still in progress (`app_busy`)"
           }
         }
       }
