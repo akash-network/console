@@ -96,7 +96,7 @@ describe("graphMetrics", () => {
       const metric = findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!;
 
       expect(metric.title).toBe("Daily net spend (USD)");
-      expect(metric.description).toBe("USD paid to providers per day, net of Console free-trial credits. Starts in December 2025.");
+      expect(metric.description).toBe("USD paid to providers per day, net of Console free-trial credits.");
     });
 
     it("has no current value in the dashboard data", () => {

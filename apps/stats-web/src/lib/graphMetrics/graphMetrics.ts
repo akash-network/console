@@ -90,7 +90,7 @@ export const GRAPH_METRICS: GraphMetric[] = [
     group: "Spend",
     label: "Daily net spend",
     title: "Daily net spend (USD)",
-    description: "USD paid to providers per day, net of Console free-trial credits. Starts in December 2025.",
+    description: "USD paid to providers per day, net of Console free-trial credits.",
     readCurrent: () => undefined,
     endsOnCompletedDay: true,
     featureFlag: "daily_net_spend_graph"
