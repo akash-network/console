@@ -32,7 +32,7 @@ const initiateRoute = createRoute({
     403: { description: "Requested with an API key instead of a signed-in session (`session_required`)" },
     409: {
       description:
-        "The account or a team deleted with it has active deployments (`active_deployments`), or the account is the last owner of a team others belong to (`last_owner`)"
+        "The account or a team deleted with it has active deployments (`active_deployments`), the account is the last owner of a team others belong to (`last_owner`), or it created Git deployments in a team that stays (`team_git_deployments`)"
     },
     429: { description: "A link was sent less than a minute ago (`account_deletion_cooldown`)" }
   }
@@ -82,7 +82,7 @@ const confirmRoute = createRoute({
     400: { description: "The link is invalid (`invalid_deletion_token`) or expired (`expired_deletion_token`)" },
     409: {
       description:
-        "The account or a team deleted with it has active deployments (`active_deployments`) or credits nobody agreed to forfeit (`forfeit_acknowledgement_required`), or the account is the last owner of a team others belong to (`last_owner`)"
+        "The account or a team deleted with it has active deployments (`active_deployments`) or credits nobody agreed to forfeit (`forfeit_acknowledgement_required`), the account is the last owner of a team others belong to (`last_owner`), or it created Git deployments in a team that stays (`team_git_deployments`)"
     }
   }
 });

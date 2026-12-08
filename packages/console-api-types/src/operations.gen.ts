@@ -928,14 +928,7 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
-    createFeedback: {
-      path: "/v1/feedback",
-      method: "post",
-      operationId: "createFeedback",
-      pathParams: [],
-      queryParams: [],
-      hasBody: true
-    },
+    createFeedback: { path: "/v1/feedback", method: "post", operationId: "createFeedback", pathParams: [], queryParams: [], hasBody: true },
     getFeedbackOutcomePrompt: {
       path: "/v1/feedback/outcome-prompts/{dseq}",
       method: "get",
@@ -944,14 +937,7 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
-    getAssistantConsent: {
-      path: "/v1/assistant/consent",
-      method: "get",
-      operationId: "getAssistantConsent",
-      pathParams: [],
-      queryParams: [],
-      hasBody: false
-    },
+    getAssistantConsent: { path: "/v1/assistant/consent", method: "get", operationId: "getAssistantConsent", pathParams: [], queryParams: [], hasBody: false },
     updateAssistantConsent: {
       path: "/v1/assistant/consent",
       method: "put",
@@ -1023,6 +1009,68 @@ export const operations = {
       pathParams: ["id"],
       queryParams: [],
       hasBody: true
+    },
+    previewAppRepository: {
+      path: "/v1/app-repositories/preview",
+      method: "post",
+      operationId: "previewAppRepository",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    createApp: { path: "/v1/apps", method: "post", operationId: "createApp", pathParams: [], queryParams: [], hasBody: true },
+    listApps: { path: "/v1/apps", method: "get", operationId: "listApps", pathParams: [], queryParams: [], hasBody: false },
+    getApp: { path: "/v1/apps/{id}", method: "get", operationId: "getApp", pathParams: ["id"], queryParams: [], hasBody: false },
+    deleteApp: { path: "/v1/apps/{id}", method: "delete", operationId: "deleteApp", pathParams: ["id"], queryParams: [], hasBody: false },
+    listAppBuilds: { path: "/v1/apps/{id}/builds", method: "get", operationId: "listAppBuilds", pathParams: ["id"], queryParams: [], hasBody: false },
+    createAppBuild: { path: "/v1/apps/{id}/builds", method: "post", operationId: "createAppBuild", pathParams: ["id"], queryParams: [], hasBody: false },
+    getAppBuild: {
+      path: "/v1/apps/{id}/builds/{buildId}",
+      method: "get",
+      operationId: "getAppBuild",
+      pathParams: ["id", "buildId"],
+      queryParams: [],
+      hasBody: false
+    },
+    createAppBuildRollback: {
+      path: "/v1/apps/{id}/builds/{buildId}/rollback",
+      method: "post",
+      operationId: "createAppBuildRollback",
+      pathParams: ["id", "buildId"],
+      queryParams: [],
+      hasBody: false
+    },
+    listGithubInstallations: {
+      path: "/v1/github/installations",
+      method: "get",
+      operationId: "listGithubInstallations",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    createGithubInstallation: {
+      path: "/v1/github/installations",
+      method: "post",
+      operationId: "createGithubInstallation",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    createGithubInstallUrl: {
+      path: "/v1/github/install-urls",
+      method: "post",
+      operationId: "createGithubInstallUrl",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    listGithubInstallationRepositories: {
+      path: "/v1/github/installations/{id}/repositories",
+      method: "get",
+      operationId: "listGithubInstallationRepositories",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
     }
   },
   v2: {

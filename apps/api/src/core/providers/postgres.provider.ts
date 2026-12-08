@@ -16,6 +16,7 @@ import { APP_INITIALIZER, ON_APP_START } from "@src/core/providers/app-initializ
 import * as dashboardSchemas from "@src/dashboard/model-schemas";
 import * as deploymentSchemas from "@src/deployment/model-schemas";
 import * as feedbackSchemas from "@src/feedback/model-schemas";
+import * as gitDeploymentSchemas from "@src/git-deployment/model-schemas";
 import * as gpuSchemas from "@src/gpu/model-schemas";
 import * as gpuWaitlistSchemas from "@src/gpu-waitlist/model-schemas";
 import * as hardwareRequestSchemas from "@src/hardware-request/model-schemas";
@@ -80,7 +81,8 @@ const schema = {
   ...gpuSchemas,
   ...gpuWaitlistSchemas,
   ...templateMarketplaceSchemas,
-  ...dashboardSchemas
+  ...dashboardSchemas,
+  ...gitDeploymentSchemas
 };
 const getDrizzleOptions = (config: Pick<CoreConfig, "SQL_LOG_FORMAT">) => ({
   logger: new PostgresLoggerService(container.resolve(LOGGER_FACTORY), { useFormat: config.SQL_LOG_FORMAT === "pretty" }),

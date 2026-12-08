@@ -3247,7 +3247,10 @@ export interface paths {
     /** List all API keys */
     get: operations["listApiKeys"];
     put?: never;
-    /** Create new API key */
+    /**
+     * Create new API key
+     * @description Requires a signed-in Console session and a confirmed email address. A request authenticated with an API key is refused.
+     */
     post: {
       parameters: {
         query?: never;
@@ -3314,6 +3317,13 @@ export interface paths {
               };
             };
           };
+        };
+        /** @description The request was not made from a signed-in session (`session_required`), or the caller has not confirmed their email address (`email_verification_required`) */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
         };
         /** @description No project with this `projectId` in the caller's reach */
         404: {
@@ -3683,12 +3693,7 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: {
-          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
-          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
-          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
-          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
-        };
+        header?: never;
         path?: never;
         cookie?: never;
       };
@@ -4255,9 +4260,7 @@ export interface paths {
                * @enum {string}
                */
               cpuProfile: "uniform" | "mixed" | "virtual" | "unknown";
-              /**
-               * @description Nodes that report no CPU model while others do. A deployment can land on them. Zero when no node reports a model.
-               */
+              /** @description Nodes that report no CPU model while others do. A deployment can land on them. Zero when no node reports a model. */
               cpuUnreportedNodeCount: number;
               /**
                * @description Up to 5 NVIDIA driver versions reported by workloads running on this provider over the last 30 days, most widely reported first. Console does not verify them. Empty when there is none to list.
@@ -8720,6 +8723,342 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/app-repositories/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Read what Console needs to import a GitHub repository
+     * @description Answers with the repository's branches and the framework Console recognises, without creating anything.
+     */
+    post: operations["previewAppRepository"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/apps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the organization's Apps, newest first */
+    get: operations["listApps"];
+    put?: never;
+    /**
+     * Import a GitHub repository as an App and deploy it
+     * @description Console builds the newest commit of the production branch into an image and deploys it. The answer carries the first build, which reports progress.
+     */
+    post: operations["createApp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/apps/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read an App */
+    get: operations["getApp"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete an App and close what it runs
+     * @description Stops any build in progress and starts closing the production deployment, then removes the App.
+     */
+    delete: operations["deleteApp"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/apps/{id}/builds": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List an App's deployment history, newest first */
+    get: operations["listAppBuilds"];
+    put?: never;
+    /**
+     * Build and deploy the newest commit of the production branch
+     * @description Replaces any build of this App that has not finished.
+     */
+    post: operations["createAppBuild"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/apps/{id}/builds/{buildId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a build with its log */
+    get: operations["getAppBuild"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/apps/{id}/builds/{buildId}/rollback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Point production back at an earlier build
+     * @description Deploys the image that build produced, so nothing is built again.
+     */
+    post: operations["createAppBuildRollback"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/installations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the GitHub accounts connected to the organization */
+    get: operations["listGithubInstallations"];
+    put?: never;
+    /**
+     * Finish connecting a GitHub account
+     * @description Takes what GitHub sent the user back with, and connects the installation once GitHub lists it among the installations the user can reach.
+     */
+    post: operations["createGithubInstallation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/install-urls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start connecting a GitHub account
+     * @description Answers with the address of GitHub's own screen, where the user installs the app and picks the repositories Console may read.
+     */
+    post: operations["createGithubInstallUrl"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/installations/{id}/repositories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the repositories a connected GitHub account lets Console read */
+    get: operations["listGithubInstallationRepositories"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/app-builds/{buildId}/logs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Receive a part of a build's log from its build lease */
+    post: {
+      parameters: {
+        query?: {
+          offset?: number | null;
+        };
+        header?: never;
+        path: {
+          buildId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          "text/plain": string;
+        };
+      };
+      responses: {
+        /** @description The part is stored, was stored before, or came after the build stopped taking logs */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Unknown build or token */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description An earlier part of the log is missing, or another part was stored at the same time */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/app-builds/{buildId}/result": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Receive the outcome of a build from its build lease */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          buildId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            status: "succeeded" | "failed";
+          };
+        };
+      };
+      responses: {
+        /** @description The outcome is recorded, or the build had already ended */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Unknown build or token */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/webhooks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Receive events from the Console GitHub App */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          "text/plain": string;
+        };
+      };
+      responses: {
+        /** @description The event is handled, or was handled before */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description The delivery carries no id or event name */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Invalid signature */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -11618,7 +11957,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The account or a team deleted with it has active deployments (`active_deployments`), or the account is the last owner of a team others belong to (`last_owner`) */
+      /** @description The account or a team deleted with it has active deployments (`active_deployments`), the account is the last owner of a team others belong to (`last_owner`), or it created Git deployments in a team that stays (`team_git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -11726,7 +12065,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The account or a team deleted with it has active deployments (`active_deployments`) or credits nobody agreed to forfeit (`forfeit_acknowledgement_required`), or the account is the last owner of a team others belong to (`last_owner`) */
+      /** @description The account or a team deleted with it has active deployments (`active_deployments`) or credits nobody agreed to forfeit (`forfeit_acknowledgement_required`), the account is the last owner of a team others belong to (`last_owner`), or it created Git deployments in a team that stays (`team_git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -16180,7 +16519,7 @@ export interface operations {
            */
           auxblob?: string;
           /**
-           * @description Per-GPU attestation reports; empty for CPU-only platforms
+           * @description Per-GPU attestation reports, at most 16, one per device_index; empty for CPU-only platforms
            * @default []
            */
           gpu_reports?: {
@@ -18297,10 +18636,8 @@ export interface operations {
   listAffiliateReferrals: {
     parameters: {
       query?: {
-        /** @description Referrals per page, at most 100. */
         limit?: number;
-        /** @description How many of the newest referrals to skip. */
-        offset?: number;
+        offset?: number | null;
       };
       header?: {
         /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
@@ -24904,6 +25241,872 @@ export interface operations {
       };
       /** @description `assistant_report_limit` when the user sent too many reports today */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  previewAppRepository: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /**
+             * @description A GitHub repository, as `owner/name` or as its `https://github.com/owner/name` address.
+             * @example akash-network/console
+             */
+            repository: string;
+            /**
+             * Format: uuid
+             * @description The connected GitHub installation that can read the repository. Leave out for a public repository, which then gets no automatic deploys.
+             */
+            githubInstallationId?: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description What Console found in the repository */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              repository: string;
+              isPrivate: boolean;
+              defaultBranch: string;
+              branches: string[];
+              preset: {
+                id: string;
+                label: string;
+              };
+              suggestedName: string;
+            };
+          };
+        };
+      };
+      /** @description The repository is not a GitHub repository name or address */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The repository does not exist or cannot be read */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listApps: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The Apps the caller can read */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              projectId: string | null;
+              name: string;
+              repository: string;
+              /**
+               * @description `public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying.
+               * @enum {string}
+               */
+              repositoryAccess: "installation" | "public" | "disconnected";
+              productionBranch: string;
+              preset: string | null;
+              port: number;
+              cpu: number;
+              memory: string;
+              storage: string;
+              autoDeploy: boolean;
+              productionUrl: string | null;
+              /** @description The dseq of the production deployment, once there is one. */
+              productionDeploymentId: string | null;
+              latestBuild: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                trigger: "import" | "push" | "manual" | "rollback";
+                /** @enum {string} */
+                status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+                branch: string;
+                commitSha: string;
+                commitMessage: string | null;
+                commitAuthor: string | null;
+                /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+                hasImage: boolean;
+                /** @description True for the build Console last saw become ready in production. */
+                isProduction: boolean;
+                error: string | null;
+                startedAt: string | null;
+                finishedAt: string | null;
+                createdAt: string;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createApp: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            name: string;
+            /**
+             * @description A GitHub repository, as `owner/name` or as its `https://github.com/owner/name` address.
+             * @example akash-network/console
+             */
+            repository: string;
+            /**
+             * Format: uuid
+             * @description The connected GitHub installation that can read the repository. Leave out for a public repository, which then gets no automatic deploys.
+             */
+            githubInstallationId?: string;
+            /** @description The production branch. Defaults to the repository's default branch. */
+            branch?: string;
+            /** Format: uuid */
+            projectId?: string;
+            /**
+             * @description The port the app listens on. Console passes it to the app as `PORT`, which `env` cannot set.
+             * @default 8080
+             */
+            port?: number;
+            /** @default 0.5 */
+            cpu?: number;
+            /** @default 512Mi */
+            memory?: string;
+            /** @default 1Gi */
+            storage?: string;
+            /** @default {} */
+            env?: {
+              [key: string]: string;
+            };
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The App, with its first build queued */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              projectId: string | null;
+              name: string;
+              repository: string;
+              /**
+               * @description `public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying.
+               * @enum {string}
+               */
+              repositoryAccess: "installation" | "public" | "disconnected";
+              productionBranch: string;
+              preset: string | null;
+              port: number;
+              cpu: number;
+              memory: string;
+              storage: string;
+              autoDeploy: boolean;
+              productionUrl: string | null;
+              /** @description The dseq of the production deployment, once there is one. */
+              productionDeploymentId: string | null;
+              latestBuild: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                trigger: "import" | "push" | "manual" | "rollback";
+                /** @enum {string} */
+                status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+                branch: string;
+                commitSha: string;
+                commitMessage: string | null;
+                commitAuthor: string | null;
+                /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+                hasImage: boolean;
+                /** @description True for the build Console last saw become ready in production. */
+                isProduction: boolean;
+                error: string | null;
+                startedAt: string | null;
+                finishedAt: string | null;
+                createdAt: string;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body, or the branch does not exist */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The repository does not exist or cannot be read */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getApp: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The App with its latest build */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              projectId: string | null;
+              name: string;
+              repository: string;
+              /**
+               * @description `public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying.
+               * @enum {string}
+               */
+              repositoryAccess: "installation" | "public" | "disconnected";
+              productionBranch: string;
+              preset: string | null;
+              port: number;
+              cpu: number;
+              memory: string;
+              storage: string;
+              autoDeploy: boolean;
+              productionUrl: string | null;
+              /** @description The dseq of the production deployment, once there is one. */
+              productionDeploymentId: string | null;
+              latestBuild: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                trigger: "import" | "push" | "manual" | "rollback";
+                /** @enum {string} */
+                status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+                branch: string;
+                commitSha: string;
+                commitMessage: string | null;
+                commitAuthor: string | null;
+                /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+                hasImage: boolean;
+                /** @description True for the build Console last saw become ready in production. */
+                isProduction: boolean;
+                error: string | null;
+                startedAt: string | null;
+                finishedAt: string | null;
+                createdAt: string;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteApp: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The App is deleted and its production deployment is closing */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listAppBuilds: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The App's most recent builds */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              trigger: "import" | "push" | "manual" | "rollback";
+              /** @enum {string} */
+              status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+              branch: string;
+              commitSha: string;
+              commitMessage: string | null;
+              commitAuthor: string | null;
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+              hasImage: boolean;
+              /** @description True for the build Console last saw become ready in production. */
+              isProduction: boolean;
+              error: string | null;
+              startedAt: string | null;
+              finishedAt: string | null;
+              createdAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createAppBuild: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The queued build */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              trigger: "import" | "push" | "manual" | "rollback";
+              /** @enum {string} */
+              status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+              branch: string;
+              commitSha: string;
+              commitMessage: string | null;
+              commitAuthor: string | null;
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+              hasImage: boolean;
+              /** @description True for the build Console last saw become ready in production. */
+              isProduction: boolean;
+              error: string | null;
+              startedAt: string | null;
+              finishedAt: string | null;
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getAppBuild: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+        buildId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The build and the log it has written so far */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              trigger: "import" | "push" | "manual" | "rollback";
+              /** @enum {string} */
+              status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+              branch: string;
+              commitSha: string;
+              commitMessage: string | null;
+              commitAuthor: string | null;
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+              hasImage: boolean;
+              /** @description True for the build Console last saw become ready in production. */
+              isProduction: boolean;
+              error: string | null;
+              startedAt: string | null;
+              finishedAt: string | null;
+              createdAt: string;
+              logs: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App or build not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createAppBuildRollback: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+        buildId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The deployment that rolls production back */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              trigger: "import" | "push" | "manual" | "rollback";
+              /** @enum {string} */
+              status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+              branch: string;
+              commitSha: string;
+              commitMessage: string | null;
+              commitAuthor: string | null;
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+              hasImage: boolean;
+              /** @description True for the build Console last saw become ready in production. */
+              isProduction: boolean;
+              error: string | null;
+              startedAt: string | null;
+              finishedAt: string | null;
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App or build not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The build never became ready, or production already runs it */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listGithubInstallations: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The connected GitHub accounts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description False in an environment with no GitHub App, where only public repositories can be imported. */
+              isConfigured: boolean;
+              installations: {
+                /** Format: uuid */
+                id: string;
+                accountLogin: string;
+                accountType: string;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createGithubInstallation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            installationId: string;
+            code: string;
+            state: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The connected GitHub account */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              accountLogin: string;
+              accountType: string;
+            };
+          };
+        };
+      };
+      /** @description The connection was started elsewhere, has expired, or GitHub refused the authorization */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The user's GitHub account cannot reach this installation */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createGithubInstallUrl: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Where to send the user */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uri
+               * @description GitHub's own screen for installing the app and choosing repositories.
+               */
+              url: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description This Console environment has no GitHub App */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listGithubInstallationRepositories: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The repositories chosen on GitHub */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              name: string;
+              isPrivate: boolean;
+              defaultBranch: string;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The GitHub account is not connected to the organization */
+      404: {
         headers: {
           [name: string]: unknown;
         };

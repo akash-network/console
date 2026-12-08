@@ -26,7 +26,7 @@ interface TenantConditions {
   ownInOrg: MongoQuery;
 }
 
-const PROJECT_RESOURCES = ["DeploymentSetting", "Template", "Alert", "NotificationChannel"];
+const PROJECT_RESOURCES = ["DeploymentSetting", "Template", "Alert", "NotificationChannel", "App"];
 
 /** A project-bound API key keeps no rule on these beyond reading its organization and its project. */
 export const ORGANIZATION_LEVEL_SUBJECTS: readonly string[] = [

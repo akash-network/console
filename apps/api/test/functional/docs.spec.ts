@@ -29,7 +29,10 @@ const WITHHELD_ROUTES = [
   "GET /v1/stripe/transactions",
   "POST /v1/stripe/transactions/confirm",
   "GET /v1/stripe/transactions/export",
-  "POST /v1/stripe/transactions/{id}/invoice"
+  "POST /v1/stripe/transactions/{id}/invoice",
+  "POST /v1/app-builds/{buildId}/logs",
+  "POST /v1/app-builds/{buildId}/result",
+  "POST /v1/github/webhooks"
 ];
 const WITHHELD_FEEDBACK_ROUTES = [
   "POST /v1/feedback",
@@ -67,6 +70,22 @@ const UNRELEASED_TEMPLATE_MARKETPLACE_ROUTES = [
 
 const UNRELEASED_GPU_WAITLIST_ROUTES = ["DELETE /v1/gpu-waitlist/{id}", "GET /v1/gpu-waitlist", "POST /v1/gpu-waitlist", "POST /v1/gpu-waitlist/{id}/keep"];
 
+const UNRELEASED_GIT_DEPLOYMENT_ROUTES = [
+  "DELETE /v1/apps/{id}",
+  "GET /v1/apps",
+  "GET /v1/apps/{id}",
+  "GET /v1/apps/{id}/builds",
+  "GET /v1/apps/{id}/builds/{buildId}",
+  "GET /v1/github/installations",
+  "GET /v1/github/installations/{id}/repositories",
+  "POST /v1/app-repositories/preview",
+  "POST /v1/apps",
+  "POST /v1/apps/{id}/builds",
+  "POST /v1/apps/{id}/builds/{buildId}/rollback",
+  "POST /v1/github/install-urls",
+  "POST /v1/github/installations"
+];
+
 describe("API Docs", () => {
   afterEach(() => {
     nock.cleanAll();
@@ -85,7 +104,7 @@ describe("API Docs", () => {
       expect(data).toMatchSnapshot();
     });
 
-    it("publishes every route but the withheld billing ones and the unreleased feedback, template marketplace and GPU waitlist ones, the team and project routes included", async () => {
+    it("publishes every route but the withheld billing and machine callback ones and the unreleased feedback, template marketplace, GPU waitlist and git deployment ones, the team and project routes included", async () => {
       const response = await app.request(`/v1/doc?scope=console`);
       const publishedRoutes = listRoutes((await response.json()) as OpenAPIObject);
       const everyRoute = listRoutes(
@@ -93,7 +112,13 @@ describe("API Docs", () => {
       );
 
       expect(everyRoute.filter(route => !publishedRoutes.includes(route)).sort()).toEqual(
-        [...WITHHELD_ROUTES, ...WITHHELD_FEEDBACK_ROUTES, ...UNRELEASED_TEMPLATE_MARKETPLACE_ROUTES, ...UNRELEASED_GPU_WAITLIST_ROUTES].sort()
+        [
+          ...WITHHELD_ROUTES,
+          ...WITHHELD_FEEDBACK_ROUTES,
+          ...UNRELEASED_TEMPLATE_MARKETPLACE_ROUTES,
+          ...UNRELEASED_GPU_WAITLIST_ROUTES,
+          ...UNRELEASED_GIT_DEPLOYMENT_ROUTES
+        ].sort()
       );
     });
 

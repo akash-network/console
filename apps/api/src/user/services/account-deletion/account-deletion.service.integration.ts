@@ -45,6 +45,7 @@ import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 import { findDeploymentDeposit, seedDeploymentDeposit } from "@test/seeders/db/deployment-deposit.seeder";
 import { seedDeploymentSetting } from "@test/seeders/db/deployment-setting.seeder";
 import { seedAssistantConsent, seedAssistantConversation, seedFeedbackSubmission, seedFeedbackTheme } from "@test/seeders/db/feedback.seeder";
+import { seedApp } from "@test/seeders/db/git-deployment.seeder";
 import { seedOrganizationActivity, seedOrganizationInvitation, seedOrganizationMember, seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
 import { findStoredTemplate, seedTemplate as seedStoredTemplate, seedTemplateVersion } from "@test/seeders/db/template.seeder";
 import { seedUser, seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
@@ -350,6 +351,37 @@ describe(AccountDeletionService.name, () => {
 
     expect(await countRowsOwnedBy(account)).toMatchObject({ users: 0 });
     expect(await team.memberCount()).toBe(1);
+  });
+
+  it("refuses while the account created a Git deployment in a team that stays, keeping the account and the Git deployment", async () => {
+    const { service, account, token, answerActiveDeployments, joinTeam, countRowsOwnedBy, countGitDeploymentsCreatedBy } = await setup();
+    answerActiveDeployments([]);
+    const team = await joinTeam("member");
+    await seedApp({ organizationId: team.organization.id, userId: account.user.id });
+    const before = await countRowsOwnedBy(account);
+
+    await expect(service.confirm({ token })).rejects.toMatchObject({
+      status: 409,
+      errorCode: "team_git_deployments",
+      data: { gitDeploymentCount: 1 }
+    });
+
+    expect(await countRowsOwnedBy(account)).toEqual(before);
+    expect(await countGitDeploymentsCreatedBy(account.user.id)).toBe(1);
+    expect(await findJobRows(PurgeDeletedAccount[JOB_NAME], { data: { userId: account.user.id } })).toHaveLength(0);
+  });
+
+  it("deletes the Git deployments the account created for itself and for a team going with it", async () => {
+    const { service, account, token, answerActiveDeployments, ownTeam, countRowsOwnedBy, countGitDeploymentsCreatedBy } = await setup();
+    answerActiveDeployments([]);
+    const team = await ownTeam();
+    await seedApp({ organizationId: account.organization.id, userId: account.user.id });
+    await seedApp({ organizationId: team.organization.id, userId: account.user.id });
+
+    await service.confirm({ token });
+
+    expect(await countRowsOwnedBy(account)).toMatchObject({ users: 0 });
+    expect(await countGitDeploymentsCreatedBy(account.user.id)).toBe(0);
   });
 
   it("leaves the team one owner when an owner deletes their account while the other owner steps down", async () => {
@@ -1181,6 +1213,7 @@ describe(AccountDeletionService.name, () => {
       signUpAgain,
       registerAgain,
       countRowsOwnedBy,
+      countGitDeploymentsCreatedBy: async (userId: string) => await count(resolveTable("Apps"), eq(resolveTable("Apps").userId, userId)),
       joinTeam,
       ownTeam,
       findRows,

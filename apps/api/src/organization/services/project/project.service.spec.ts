@@ -15,6 +15,7 @@ import type {
   ProjectDeploymentSummary,
   ProjectDeploymentSummaryService
 } from "@src/deployment/services/project-deployment-summary/project-deployment-summary.service";
+import type { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import { MAX_NUMBERED_SLUG_SUFFIX } from "@src/organization/lib/slug/slug";
 import { PROJECT_NAME_UNIQUE_INDEX } from "@src/organization/model-schemas/project/project.schema";
 import type { OrganizationConfig } from "@src/organization/providers/config.provider";
@@ -389,6 +390,19 @@ describe(ProjectService.name, () => {
       expect(projectRepository.updateById).toHaveBeenCalledWith(project.id, { deletedAt: expect.any(Date) });
     });
 
+    it("refuses while the project still holds Apps, which would keep deploying into it", async () => {
+      const { service, projectRepository, appRepository, project } = setup();
+      appRepository.count.mockResolvedValue(1);
+
+      await expect(service.delete(project.id)).rejects.toMatchObject({
+        status: 409,
+        message: "Delete the project's Apps before deleting it",
+        errorCode: "project_not_empty"
+      });
+      expect(appRepository.count).toHaveBeenCalledWith({ projectId: project.id });
+      expect(projectRepository.updateById).not.toHaveBeenCalled();
+    });
+
     it("closes the deployments the chain reports closed before deciding the project is empty", async () => {
       const paddedDseq = createOpenDeployment({ dseq: "000123" });
       const unpadded = createOpenDeployment();
@@ -549,6 +563,7 @@ describe(ProjectService.name, () => {
       count: vi.fn().mockResolvedValue(0)
     });
     const deploymentRepository = mock<DeploymentRepository>({ findClosureStates: vi.fn().mockResolvedValue([]) });
+    const appRepository = mock<AppRepository>({ count: vi.fn().mockResolvedValue(0) });
     const projectDeploymentSummaryService = mock<ProjectDeploymentSummaryService>();
     projectDeploymentSummaryService.summarizeByProject.mockResolvedValue("summaries" in input ? input.summaries : new Map());
     const organizationActivityService = mock<OrganizationActivityService>();
@@ -567,6 +582,7 @@ describe(ProjectService.name, () => {
       organizationRepository,
       deploymentSettingRepository,
       deploymentRepository,
+      appRepository,
       projectDeploymentSummaryService,
       organizationActivityService,
       authService,
@@ -584,6 +600,7 @@ describe(ProjectService.name, () => {
       createLogger,
       deploymentSettingRepository,
       deploymentRepository,
+      appRepository,
       projectDeploymentSummaryService,
       organizationActivityService,
       txService,

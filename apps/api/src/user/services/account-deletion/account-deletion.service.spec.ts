@@ -10,6 +10,7 @@ import type { CreateLogger, JobQueueService, TxService } from "@src/core";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import type { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import type { FeedbackErasureService } from "@src/feedback/services/feedback-erasure/feedback-erasure.service";
+import type { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import type { CreateNotificationInput, NotificationService } from "@src/notifications/services/notification/notification.service";
 import type { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
 import type { OrganizationMemberRepository } from "@src/organization/repositories/organization-member/organization-member.repository";
@@ -149,6 +150,38 @@ describe(AccountDeletionService.name, () => {
       expect(notificationService.createNotification).not.toHaveBeenCalled();
       expect(analyticsService.track).toHaveBeenCalledWith(user.id, "account_deletion_blocked", { reason: "last_owner" });
       expect(logger.info).toHaveBeenCalledWith({ event: "ACCOUNT_DELETION_BLOCKED", userId: user.id, reason: "last_owner" });
+    });
+
+    it("refuses while the account created Git deployments in a team that stays, counting none in the organizations going with it", async () => {
+      const team = teamGoingWithAccount();
+      const { service, user, personalOrganization, appRepository, tokenRepository, notificationService, analyticsService, logger } = setup({
+        teamsGoingWithAccount: [team],
+        gitDeploymentsLeftInTeams: 2
+      });
+
+      await expect(service.initiate(user, { forfeitAcknowledged: true })).rejects.toMatchObject({
+        status: 409,
+        errorCode: "team_git_deployments",
+        message:
+          "Delete the Git deployments you created in team organizations before deleting your account. For a team you have left, ask one of its owners to delete them.",
+        data: { gitDeploymentCount: 2 }
+      });
+
+      expect(appRepository.unscoped).toHaveBeenCalledWith("account-deletion");
+      expect(appRepository.countCreatedByOutside).toHaveBeenCalledWith(user.id, [personalOrganization.id, team.id]);
+      expect(tokenRepository.replaceForUser).not.toHaveBeenCalled();
+      expect(notificationService.createNotification).not.toHaveBeenCalled();
+      expect(analyticsService.track).toHaveBeenCalledWith(user.id, "account_deletion_blocked", { reason: "team_git_deployments" });
+      expect(logger.info).toHaveBeenCalledWith({ event: "ACCOUNT_DELETION_BLOCKED", userId: user.id, reason: "team_git_deployments" });
+    });
+
+    it("counts the Git deployments of an account without a personal organization outside the teams going with it only", async () => {
+      const team = teamGoingWithAccount();
+      const { service, user, appRepository } = setup({ hasPersonalOrganization: false, teamsGoingWithAccount: [team] });
+
+      await service.initiate(user, { forfeitAcknowledged: true });
+
+      expect(appRepository.countCreatedByOutside).toHaveBeenCalledWith(user.id, [team.id]);
     });
 
     it("asks one acknowledgement for the credits of the account and of every team going with it", async () => {
@@ -434,6 +467,24 @@ describe(AccountDeletionService.name, () => {
       expect(analyticsService.track).not.toHaveBeenCalledWith(user.id, "account_deletion_confirmed", expect.anything());
     });
 
+    it("refuses at the link while the account created Git deployments in a team that stays, before erasing anything", async () => {
+      const { service, user, userRepository, teamRecordRetentionService, jobQueueService, analyticsService } = setup({
+        storedToken: {},
+        gitDeploymentsLeftInTeams: 1
+      });
+
+      await expect(service.confirm({ token: "link-token" })).rejects.toMatchObject({
+        status: 409,
+        errorCode: "team_git_deployments",
+        data: { gitDeploymentCount: 1 }
+      });
+
+      expect(teamRecordRetentionService.releaseFromTeams).not.toHaveBeenCalled();
+      expect(userRepository.deleteById).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(analyticsService.track).toHaveBeenCalledWith(user.id, "account_deletion_blocked", { reason: "team_git_deployments" });
+    });
+
     it("assesses the account and locks and assesses its teams only once the user row is locked, then deletes the teams going with it last", async () => {
       const teams = [teamGoingWithAccount(), teamGoingWithAccount()];
       const { service, user, userRepository, eligibilityService, accountTeamsService, organizationMemberRepository, jobQueueService, txService } = setup({
@@ -693,6 +744,7 @@ describe(AccountDeletionService.name, () => {
       teamsOwnedOnlyByUser?: { id: string; name: string }[];
       teamsGoingWithAccount?: LockedTeamGoingWithAccount[];
       deletedTemplates?: RemovedTemplateRow[];
+      gitDeploymentsLeftInTeams?: number;
     } = {}
   ) {
     const user = createUser(input.user);
@@ -754,6 +806,9 @@ describe(AccountDeletionService.name, () => {
     accountTeamsService.lockAndAssess.mockImplementation(async owned => teamsOf(owned));
     const deletedAccountAbuseLockService = mock<DeletedAccountAbuseLockService>();
     const deletedTrialAccountService = mock<DeletedTrialAccountService>();
+    const appRepository = mock<AppRepository>();
+    appRepository.unscoped.mockReturnValue(appRepository);
+    appRepository.countCreatedByOutside.mockResolvedValue(input.gitDeploymentsLeftInTeams ?? 0);
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
 
@@ -780,6 +835,7 @@ describe(AccountDeletionService.name, () => {
       deletedTrialAccountService,
       new AccountStatusGuard(userRepository, mock<AccountStatusService>({ findUserReasonOf: vi.fn().mockResolvedValue(null) })),
       customerEmailSyncService,
+      appRepository,
       createLogger
     );
 
@@ -787,6 +843,7 @@ describe(AccountDeletionService.name, () => {
       service,
       user,
       personalOrganization,
+      appRepository,
       tokenRepository,
       eligibilityService,
       userRepository,

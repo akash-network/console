@@ -9,6 +9,7 @@ import { type CreateLogger, JobQueueService, LOGGER_FACTORY, TxService } from "@
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import { FeedbackErasureService } from "@src/feedback/services/feedback-erasure/feedback-erasure.service";
+import { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
 import { accountDeletionConfirmationNotification } from "@src/notifications/services/notification-templates/account-deletion-confirmation-notification";
 import { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
@@ -39,7 +40,9 @@ import { DeletedTrialAccountService } from "@src/workload-abuse/services/deleted
 export const DELETION_LINK_TTL_MINUTES = 15;
 export const DELETION_LINK_RESEND_COOLDOWN_SECONDS = 60;
 
-type BlockReason = "active_deployments" | "balance_without_forfeit" | "last_owner";
+export const TEAM_GIT_DEPLOYMENTS_ERROR_CODE = "team_git_deployments";
+
+type BlockReason = "active_deployments" | "balance_without_forfeit" | "last_owner" | "team_git_deployments";
 
 export type AccountDeletionAssessment<Team extends TeamGoingWithAccount = TeamGoingWithAccount> = AccountDeletionEligibility & { teams: AccountTeams<Team> };
 
@@ -74,6 +77,7 @@ export class AccountDeletionService {
     private readonly deletedTrialAccountService: DeletedTrialAccountService,
     private readonly accountStatusGuard: AccountStatusGuard,
     private readonly customerEmailSyncService: CustomerEmailSyncService,
+    private readonly appRepository: AppRepository,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: AccountDeletionService.name });
@@ -86,6 +90,7 @@ export class AccountDeletionService {
     const eligibility = await this.assess(user.id);
     this.assertNoActiveDeployments(user.id, eligibility);
     this.assertNoTeamLosesItsLastOwner(user.id, eligibility.teams.toTransfer);
+    await this.assertNoGitDeploymentsLeftInTeams(user.id, eligibility.teams.goingWithAccount);
 
     if (eligibility.forfeitableBalanceUsd > 0 && !input.forfeitAcknowledged) {
       this.reportBlocked(user.id, "balance_without_forfeit");
@@ -178,6 +183,24 @@ export class AccountDeletionService {
     });
   }
 
+  /** The database deletes an App with the member who created it, so one in a team that stays would vanish with its build history while its deployment keeps running. */
+  private async assertNoGitDeploymentsLeftInTeams(userId: string, teamsGoingWithAccount: TeamGoingWithAccount[]): Promise<void> {
+    const personalOrganization = await this.organizationRepository.findPersonalByUserId(userId);
+    const organizationsGoingWithAccount = [...(personalOrganization ? [personalOrganization.id] : []), ...teamsGoingWithAccount.map(({ id }) => id)];
+    const gitDeploymentCount = await this.appRepository.unscoped("account-deletion").countCreatedByOutside(userId, organizationsGoingWithAccount);
+    if (gitDeploymentCount === 0) return;
+
+    this.reportBlocked(userId, "team_git_deployments");
+    throw createError(
+      409,
+      "Delete the Git deployments you created in team organizations before deleting your account. For a team you have left, ask one of its owners to delete them.",
+      {
+        errorCode: TEAM_GIT_DEPLOYMENTS_ERROR_CODE,
+        data: { gitDeploymentCount }
+      }
+    );
+  }
+
   private assertForfeitAcknowledged(userId: string, { forfeitableBalanceUsd }: AccountDeletionEligibility, acknowledgedForfeitUsd: number): void {
     if (forfeitableBalanceUsd <= acknowledgedForfeitUsd) return;
 
@@ -237,6 +260,7 @@ export class AccountDeletionService {
       const eligibility = await this.lockAndAssess(user.id);
       this.assertNoActiveDeployments(user.id, eligibility);
       this.assertNoTeamLosesItsLastOwner(user.id, eligibility.teams.toTransfer);
+      await this.assertNoGitDeploymentsLeftInTeams(user.id, eligibility.teams.goingWithAccount);
       this.assertForfeitAcknowledged(user.id, eligibility, acknowledgedForfeitUsd);
 
       const userWallets = this.userWalletRepository.unscoped("account-deletion");
