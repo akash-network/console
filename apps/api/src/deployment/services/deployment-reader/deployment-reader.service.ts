@@ -499,7 +499,7 @@ export class DeploymentReaderService {
     }
 
     const listedDseqs = new Set(response.deployments.map(x => x.deployment.id.dseq));
-    const activeLeases = (await this.#loadEveryActiveLease(address)).filter(lease => listedDseqs.has(lease.lease.id.dseq));
+    const activeLeases = await this.#loadActiveLeasesOfListed(address, listedDseqs);
     const providerMap = await this.#findLeaseProvidersByOwner(activeLeases);
 
     return {
@@ -564,6 +564,20 @@ export class DeploymentReaderService {
     return leases;
   }
 
+  /** The index only records whether a lease closed, so when the chain cannot answer, the listed deployments' unclosed leases stand in for its active ones. */
+  async #loadActiveLeasesOfListed(owner: string, listedDseqs: Set<string>): Promise<RpcLease[]> {
+    try {
+      return (await this.#loadEveryActiveLease(owner)).filter(lease => listedDseqs.has(lease.lease.id.dseq));
+    } catch (error) {
+      if (!this.shouldFallbackToDatabase(error)) {
+        throw error;
+      }
+
+      const indexedLeases = await this.fallbackLeaseReaderService.findByDeployments({ owner, dseqs: [...listedDseqs] });
+      return indexedLeases.filter(lease => lease.lease.state === "active");
+    }
+  }
+
   async #findLeaseProvidersByOwner(leases: RpcLease[]): Promise<Map<string, ProviderList>> {
     const providerAddresses = [...new Set(leases.map(lease => lease.lease.id.provider))];
 
@@ -604,7 +618,7 @@ export class DeploymentReaderService {
       throw error;
     }
 
-    const leasesQuery = this.leaseHttpService.list({ owner, dseq });
+    const leasesQuery = this.getLeaseList({ owner, dseq });
     const relatedMessagesQuery = this.messageService.getDeploymentRelatedMessages(owner, dseq);
     const dbDeploymentQuery = Deployment.findOne({
       attributes: ["createdHeight", "closedHeight"],
