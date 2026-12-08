@@ -1179,6 +1179,50 @@ describe(DeploymentReaderService.name, () => {
       ]);
     });
 
+    it("answers from the database when the chain node drops the response mid-body", async () => {
+      const wallet = createInitializedUserWallet();
+      const fallbackDeploymentList = createDeploymentListResponseSeed({ owner: wallet.address }, 1);
+      const { service, deploymentHttpService, fallbackDeploymentReaderService } = setup({ wallet, fallbackDeploymentList });
+      deploymentHttpService.findAll.mockRejectedValue(new AxiosError("stream has been aborted", AxiosError.ERR_BAD_RESPONSE));
+
+      const result = await service.listWithResources({ address: wallet.address, skip: 0, limit: 100, status: "active" });
+
+      expect(result.count).toBe(parseInt(fallbackDeploymentList.pagination.total));
+      expect(fallbackDeploymentReaderService.findAll).toHaveBeenCalledWith(expect.objectContaining({ owner: wallet.address, state: "active", skip: 0, limit: 100 }));
+    });
+
+    it("reports the listed deployments' indexed active leases when the chain node drops the lease sweep mid-body", async () => {
+      const wallet = createInitializedUserWallet();
+      const { service, leaseHttpService, fallbackLeaseReaderService } = setup({
+        wallet,
+        listedDseqs: ["100", "200"],
+        indexedLeases: [
+          createLeaseApiResponse({ owner: wallet.address, dseq: "100", gseq: 1, oseq: 1, state: "active" }),
+          createLeaseApiResponse({ owner: wallet.address, dseq: "100", gseq: 2, oseq: 1, state: "closed" }),
+          createLeaseApiResponse({ owner: wallet.address, dseq: "200", gseq: 1, oseq: 1, state: "active" })
+        ]
+      });
+      leaseHttpService.list.mockRejectedValue(new AxiosError("stream has been aborted", AxiosError.ERR_BAD_RESPONSE));
+
+      const result = await service.listWithResources({ address: wallet.address, status: "active" });
+
+      expect(fallbackLeaseReaderService.findByDeployments).toHaveBeenCalledExactlyOnceWith({ owner: wallet.address, dseqs: ["100", "200"] });
+      expect(result.results.map(({ dseq, leases }) => ({ dseq, leases: leases.map(({ id }) => id) }))).toEqual([
+        { dseq: "100", leases: ["10011"] },
+        { dseq: "200", leases: ["20011"] }
+      ]);
+    });
+
+    it("rethrows a lease sweep failure that a database answer cannot stand in for", async () => {
+      const wallet = createInitializedUserWallet();
+      const { service, leaseHttpService, fallbackLeaseReaderService } = setup({ wallet, listedDseqs: ["100"] });
+      const chainRefusal = new AxiosError("bad request", AxiosError.ERR_BAD_REQUEST);
+      leaseHttpService.list.mockRejectedValue(chainRefusal);
+
+      await expect(service.listWithResources({ address: wallet.address, status: "active" })).rejects.toBe(chainRefusal);
+      expect(fallbackLeaseReaderService.findByDeployments).not.toHaveBeenCalled();
+    });
+
     it("answers a page that lists no deployment without reading the owner's leases", async () => {
       const wallet = createInitializedUserWallet();
       const { service, leaseHttpService } = setup({ wallet, listedDseqs: [] });
@@ -1311,6 +1355,7 @@ describe(DeploymentReaderService.name, () => {
       fallbackDeploymentInfo?: ReturnType<typeof createDeploymentInfoSeed>;
       fallbackDeploymentList?: ReturnType<typeof createDeploymentListResponseSeed>;
       fallbackLeases?: ReturnType<typeof createLeaseApiResponse>[];
+      indexedLeases?: ReturnType<typeof createLeaseApiResponse>[];
       leases?: ReturnType<typeof createLeaseApiResponse>[];
       leasePages?: { leases: ReturnType<typeof createLeaseApiResponse>[]; nextKey: string | null }[];
       recorded?: (Pick<DeploymentSettingsOutput, "sdl" | "manifestVersion"> & { name?: string | null; templateId?: string | null }) | null;
@@ -1373,7 +1418,8 @@ describe(DeploymentReaderService.name, () => {
         list: vi.fn().mockResolvedValue({
           leases: input.fallbackLeases ?? [],
           pagination: { next_key: null, total: "0" }
-        })
+        }),
+        findByDeployments: vi.fn().mockResolvedValue(input.indexedLeases ?? [])
       }),
       messageService: mock<MessageService>(),
       walletReaderService: mock<WalletReaderService>({

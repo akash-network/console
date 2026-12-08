@@ -3355,6 +3355,33 @@ describe("Deployments API", () => {
       expect(result.dseq).toEqual(dseq);
     });
 
+    it("lists the deployment's indexed leases when the chain cannot list them", async () => {
+      const { userApiKeySecret, wallets } = await mockPersistedUser();
+      const owner = wallets[0].address!;
+      const dseq = createDseq();
+      const deploymentInfo = createDeploymentInfoSeed({ owner, dseq, groups: createDeploymentInfoGroupsFromSdl({ sdl: HELLO_WORLD_SDL, owner, dseq }) });
+      nock(container.resolve(CORE_CONFIG).REST_API_NODE_URL)
+        .get(`/akash/deployment/${deploymentVersion}/deployments/info?id.owner=${owner}&id.dseq=${dseq}`)
+        .reply(200, deploymentInfo);
+      nock(container.resolve(CORE_CONFIG).REST_API_NODE_URL)
+        .persist()
+        .get(`/akash/market/${marketVersion}/leases/list?filters.owner=${owner}&filters.dseq=${dseq}`)
+        .reply(503, "Service Unavailable");
+      const deployment = await createDeployment({ owner, dseq });
+      const group = await createDeploymentGroup({ deploymentId: deployment.id, owner, dseq, gseq: 1 });
+      const provider = await createProvider();
+      await createLease({ deploymentId: deployment.id, deploymentGroupId: group.id, owner, dseq, gseq: 1, oseq: 1, providerAddress: provider.owner });
+
+      const response = await app.request(`/v1/deployment/${owner}/${dseq}`, {
+        method: "GET",
+        headers: new Headers({ "Content-Type": "application/json", "x-api-key": userApiKeySecret })
+      });
+
+      expect(response.status).toBe(200);
+      const result = (await response.json()) as { leases: { gseq: number; oseq: number; status: string }[] };
+      expect(result.leases.map(({ gseq, oseq, status }) => ({ gseq, oseq, status }))).toEqual([{ gseq: 1, oseq: 1, status: "active" }]);
+    });
+
     it("returns 404 when deployment is not found", async () => {
       const dseq = "1234";
       const { userApiKeySecret, wallets } = await mockPersistedUser();

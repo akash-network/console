@@ -57,6 +57,9 @@ const SWEEP_PAGE_SIZE = 1000;
 /** Above this a search would sweep more of the chain than it is worth, so it is refused rather than served slowly. */
 export const MAX_SEARCHABLE_DEPLOYMENTS = 5000;
 
+/** ERR_BAD_RESPONSE is how axios reports a node that closed the connection mid-body, which the rpc proxy does to a stalled node at its 15 s deadline. */
+const CHAIN_UNREACHABLE_ERROR_CODES = new Set<string | undefined>(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", AxiosError.ERR_BAD_RESPONSE]);
+
 type SweepPagination = { key?: string; limit: number };
 
 type LoadDeploymentPage = (pagination: SweepPagination) => Promise<DeploymentListResponse>;
@@ -496,7 +499,7 @@ export class DeploymentReaderService {
     }
 
     const listedDseqs = new Set(response.deployments.map(x => x.deployment.id.dseq));
-    const activeLeases = (await this.#loadEveryActiveLease(address)).filter(lease => listedDseqs.has(lease.lease.id.dseq));
+    const activeLeases = await this.#loadActiveLeasesOfListed(address, listedDseqs);
     const providerMap = await this.#findLeaseProvidersByOwner(activeLeases);
 
     return {
@@ -561,6 +564,20 @@ export class DeploymentReaderService {
     return leases;
   }
 
+  /** The index only records whether a lease closed, so when the chain cannot answer, the listed deployments' unclosed leases stand in for its active ones. */
+  async #loadActiveLeasesOfListed(owner: string, listedDseqs: Set<string>): Promise<RpcLease[]> {
+    try {
+      return (await this.#loadEveryActiveLease(owner)).filter(lease => listedDseqs.has(lease.lease.id.dseq));
+    } catch (error) {
+      if (!this.shouldFallbackToDatabase(error)) {
+        throw error;
+      }
+
+      const indexedLeases = await this.fallbackLeaseReaderService.findByDeployments({ owner, dseqs: [...listedDseqs] });
+      return indexedLeases.filter(lease => lease.lease.state === "active");
+    }
+  }
+
   async #findLeaseProvidersByOwner(leases: RpcLease[]): Promise<Map<string, ProviderList>> {
     const providerAddresses = [...new Set(leases.map(lease => lease.lease.id.provider))];
 
@@ -601,7 +618,7 @@ export class DeploymentReaderService {
       throw error;
     }
 
-    const leasesQuery = this.leaseHttpService.list({ owner, dseq });
+    const leasesQuery = this.getLeaseList({ owner, dseq });
     const relatedMessagesQuery = this.messageService.getDeploymentRelatedMessages(owner, dseq);
     const dbDeploymentQuery = Deployment.findOne({
       attributes: ["createdHeight", "closedHeight"],
@@ -737,7 +754,7 @@ export class DeploymentReaderService {
    */
   private shouldFallbackToDatabase(error: unknown): boolean {
     if (error instanceof AxiosError) {
-      if (error.code === "ECONNREFUSED" || error.code === "ECONNRESET" || error.code === "ETIMEDOUT" || error.code === "ENOTFOUND") {
+      if (CHAIN_UNREACHABLE_ERROR_CODES.has(error.code)) {
         return true;
       }
 
