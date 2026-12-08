@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Card, Checkbox } from "@akashnetwork/ui/components";
 import Link from "next/link";
 
+import { DeploymentGitSource } from "@src/components/apps/DeploymentGitSource/DeploymentGitSource";
 import { DeploymentProjectChip } from "@src/components/projects/DeploymentProjectChip/DeploymentProjectChip";
 import { useDeploymentStatus } from "@src/hooks/useDeploymentStatus/useDeploymentStatus";
 import type { ListedDeploymentDto } from "@src/types/deployment";
@@ -28,7 +29,8 @@ export const DEPENDENCIES = {
   DeploymentEndpointsPanel,
   DeploymentSpecSummary,
   DeploymentActionsMenu,
-  DeploymentProjectChip
+  DeploymentProjectChip,
+  DeploymentGitSource
 };
 
 export interface DeploymentCardProps {
@@ -70,6 +72,7 @@ export const DeploymentCard: FC<DeploymentCardProps> = ({
               {deployment.name || `Deployment #${deployment.dseq}`}
             </Link>
             <d.DeploymentProjectChip projectId={deployment.projectId} />
+            <d.DeploymentGitSource dseq={deployment.dseq} />
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">

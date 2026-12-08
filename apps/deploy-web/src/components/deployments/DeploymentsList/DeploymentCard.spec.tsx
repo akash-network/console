@@ -22,6 +22,13 @@ describe("DeploymentCard", () => {
     expect(screen.getByText("project chip")).toBeInTheDocument();
   });
 
+  it("marks the git repository the deployment is built from", () => {
+    const { DeploymentGitSource } = setup({ deployment: { dseq: "100" } });
+
+    expect(DeploymentGitSource.mock.lastCall?.[0]).toEqual({ dseq: "100" });
+    expect(screen.getByText("git source")).toBeInTheDocument();
+  });
+
   it("leads with the deployment name linked to its detail page", () => {
     setup({ deployment: { dseq: "100", name: "acme-storefront" } });
 
@@ -306,6 +313,7 @@ describe("DeploymentCard", () => {
     const DeploymentSpecSummary = vi.fn(() => <div>specs</div>);
     const DeploymentActionsMenu = vi.fn(() => <div>actions</div>);
     const DeploymentProjectChip = vi.fn<typeof DEPENDENCIES.DeploymentProjectChip>(() => <span>project chip</span>);
+    const DeploymentGitSource = vi.fn<typeof DEPENDENCIES.DeploymentGitSource>(() => <span>git source</span>);
     const DeploymentBadges = vi.fn<typeof DEPENDENCIES.DeploymentBadges>(() => <div>badges</div>);
     const providers: never[] = [];
     const onSelect = vi.fn();
@@ -333,6 +341,7 @@ describe("DeploymentCard", () => {
           DeploymentSpecSummary,
           DeploymentActionsMenu,
           DeploymentProjectChip,
+          DeploymentGitSource,
           DeploymentBadges
         })}
       />
@@ -353,6 +362,7 @@ describe("DeploymentCard", () => {
       DeploymentSpecSummary,
       DeploymentActionsMenu,
       DeploymentProjectChip,
+      DeploymentGitSource,
       DeploymentBadges,
       useDeploymentReachability,
       useDeploymentStatus,

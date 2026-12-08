@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ContainerSdlSnippet, SshSessionSnippet, WELCOME_BANNER_ROTATION_MS } from "./StartFromScratchSnippets";
+import { ContainerSdlSnippet, GitPushSnippet, SshSessionSnippet, WELCOME_BANNER_ROTATION_MS } from "./StartFromScratchSnippets";
 
 import { act, render, screen } from "@testing-library/react";
 
@@ -9,6 +9,12 @@ describe("StartFromScratchSnippets", () => {
     const { container } = render(<ContainerSdlSnippet />);
 
     expect(container).toHaveTextContent("services: web: image: ghcr.io/you/app:latest expose: 8080 → 80");
+  });
+
+  it("shows a git push building and going live on the same address, one step per line", () => {
+    const { container } = render(<GitPushSnippet />);
+
+    expect(Array.from(container.children, line => line.textContent)).toEqual(["$ git push origin main", "→ building 94c52be", "→ live on the same address"]);
   });
 
   it("shows an ssh session into the machine", () => {

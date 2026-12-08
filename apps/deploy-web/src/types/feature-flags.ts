@@ -5,4 +5,5 @@ export type FeatureFlag =
   | "ui_sdl_cpu_arch"
   | "affiliate_open_enrollment"
   | "template_marketplace"
-  | "gpu_availability_alerts";
+  | "gpu_availability_alerts"
+  | "git_deployments";

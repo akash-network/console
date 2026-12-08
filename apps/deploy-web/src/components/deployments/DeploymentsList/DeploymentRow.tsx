@@ -5,6 +5,7 @@ import { Checkbox, TableCell, TableRow } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import Link from "next/link";
 
+import { DeploymentGitSource } from "@src/components/apps/DeploymentGitSource/DeploymentGitSource";
 import { DeploymentProjectChip } from "@src/components/projects/DeploymentProjectChip/DeploymentProjectChip";
 import { useDeploymentStatus } from "@src/hooks/useDeploymentStatus/useDeploymentStatus";
 import type { ListedDeploymentDto } from "@src/types/deployment";
@@ -29,7 +30,8 @@ export const DEPENDENCIES = {
   DeploymentEndpointsPanel,
   DeploymentSpecSummary,
   DeploymentActionsMenu,
-  DeploymentProjectChip
+  DeploymentProjectChip,
+  DeploymentGitSource
 };
 
 /** TableCell zeroes its right padding for any cell holding a checkbox, which would pin these controls to the table's edge. */
@@ -81,6 +83,7 @@ export const DeploymentRow: FC<DeploymentRowProps> = ({
             {deployment.name || `Deployment #${deployment.dseq}`}
           </Link>
           <d.DeploymentProjectChip projectId={deployment.projectId} />
+          <d.DeploymentGitSource dseq={deployment.dseq} />
         </TableCell>
         <TableCell>
           {status.launch?.phase === "failed" && canManage ? (

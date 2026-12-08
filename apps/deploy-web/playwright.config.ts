@@ -16,7 +16,14 @@ const RECORDING_VIEWPORT = { width: 1728, height: 1080 };
 const isOrganizationsReleaseRun = process.env.PW_ORGS_RELEASE === "1";
 /** The assistant lab drives about a hundred assistant conversations against beta, so it only runs through `test:e2e:assistant-lab` and closes only what it created. */
 const isAssistantLabRun = process.env.PW_ASSISTANT_LAB === "1";
-const onDemandSuites = [...(isOrganizationsReleaseRun ? [] : ["**/organizations-release/**"]), ...(isAssistantLabRun ? [] : ["**/assistant-lab/**"])];
+/** The Git deployments lab drives a local stack with a stand-in GitHub and real Docker builds, so it only runs through `test:e2e:git-deployments-lab`. */
+const isGitDeploymentsLabRun = process.env.PW_GIT_DEPLOYMENTS_LAB === "1";
+const isLabRun = isAssistantLabRun || isGitDeploymentsLabRun;
+const onDemandSuites = [
+  ...(isOrganizationsReleaseRun ? [] : ["**/organizations-release/**"]),
+  ...(isAssistantLabRun ? [] : ["**/assistant-lab/**"]),
+  ...(isGitDeploymentsLabRun ? [] : ["**/git-deployments-lab/**"])
+];
 
 /**
  * See https://playwright.dev/docs/test-configuration.
@@ -25,8 +32,8 @@ export default defineConfig({
   testDir: "./tests/ui",
   /* Vitest owns *.unit.spec.ts files colocated in tests/ui (see vitest.config.ts "unit-e2e-helpers" project). */
   testIgnore: ["**/*.unit.spec.ts", ...onDemandSuites],
-  globalSetup: isAssistantLabRun ? undefined : "./tests/ui/fixture/global-setup.ts",
-  globalTeardown: isAssistantLabRun ? undefined : "./tests/ui/fixture/global-teardown.ts",
+  globalSetup: isLabRun ? undefined : "./tests/ui/fixture/global-setup.ts",
+  globalTeardown: isLabRun ? undefined : "./tests/ui/fixture/global-teardown.ts",
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

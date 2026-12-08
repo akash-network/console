@@ -9,12 +9,15 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { NextSeo } from "next-seo";
 
+import { BUILDS_TAB } from "@src/components/apps/appBuild/appBuild";
+import { AppOverview } from "@src/components/apps/AppOverview/AppOverview";
 import { createConfigureDraft } from "@src/components/deployments/ConfigureDeployment/useConfigureDraft/useConfigureDraft";
 import { observedDeploymentOutcomeOf, promptableOutcomeOf } from "@src/components/feedback/deploymentOutcome/deploymentOutcome";
 import { DeploymentOutcomePrompt } from "@src/components/feedback/DeploymentOutcomePrompt/DeploymentOutcomePrompt";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useCanManageDeployment } from "@src/hooks/useCanManageDeployment/useCanManageDeployment";
+import { useDeploymentApp } from "@src/hooks/useDeploymentApp/useDeploymentApp";
 import { isUsableDeploymentDefinition, useDeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import { useDeploymentOutcomes } from "@src/hooks/useDeploymentOutcomes/useDeploymentOutcomes";
 import { deploymentLaunchOf, useDeploymentActivity } from "@src/hooks/useDeploymentStatus/useDeploymentStatus";
@@ -57,6 +60,8 @@ export const DEPENDENCIES = {
   useFlag,
   useDeploymentDefinition,
   useDeploymentTemplate,
+  useDeploymentApp,
+  AppOverview,
   useDeploymentActivity,
   useDeploymentDetail,
   useDeploymentLeaseList,
@@ -91,7 +96,7 @@ const TAB_STRIP_FRAME = "border-t shadow-[inset_0_-1px_0_hsl(var(--border))]";
 
 const TAB_STRIP = cn(PAGE_BAND, "flex h-auto justify-start gap-6 overflow-x-auto rounded-none border-0 bg-transparent py-0 scrollbar-none sm:gap-8");
 
-const TABS = ["DETAILS", "TEMPLATE", "UPDATE", "LOGS", "EVENTS", "SHELL", "ACTIVITY", "SETTINGS"] as const;
+const TABS = ["DETAILS", BUILDS_TAB, "TEMPLATE", "UPDATE", "LOGS", "EVENTS", "SHELL", "ACTIVITY", "SETTINGS"] as const;
 type Tab = (typeof TABS)[number];
 
 /** Updating a deployment and opening a shell in it change it, so a caller who only reads this deployment does not get those tabs. */
@@ -99,6 +104,7 @@ const READ_ONLY_TABS: readonly Tab[] = TABS.filter(tab => tab !== "UPDATE" && ta
 
 const TAB_LABELS: Record<Tab, string> = {
   DETAILS: "Details",
+  BUILDS: "Builds",
   TEMPLATE: "Template",
   LOGS: "Logs",
   EVENTS: "Events",
@@ -126,7 +132,10 @@ export const DeploymentDetail: FC<DeploymentDetailProps> = ({ dseq, dependencies
   const { canManage, isLoading: isLoadingManagement, isError: isManagementUnreadable, retry: retryManagement } = d.useCanManageDeployment(dseq);
   const { templateId, template } = d.useDeploymentTemplate(dseq);
   const { isEnabled: isProjectsUiEnabled, canChangeDeployments } = d.useProjectsUi();
-  const tabs = (canManage ? TABS : READ_ONLY_TABS).filter(tab => (tab !== "TEMPLATE" || !!template) && (tab !== "ACTIVITY" || isProjectsUiEnabled));
+  const app = d.useDeploymentApp(dseq);
+  const tabs = (canManage ? TABS : READ_ONLY_TABS).filter(
+    tab => (tab !== "TEMPLATE" || !!template) && (tab !== "ACTIVITY" || isProjectsUiEnabled) && (tab !== BUILDS_TAB || !!app)
+  );
   const activeTab = tabs.includes(selectedTab) ? selectedTab : "DETAILS";
   const [editedManifest, setEditedManifest] = useState<string | null>(null);
   const tabStripRef = useRef<HTMLDivElement>(null);
@@ -329,6 +338,8 @@ export const DeploymentDetail: FC<DeploymentDetailProps> = ({ dseq, dependencies
                       />
                     </>
                   ))}
+
+                {activeTab === BUILDS_TAB && app && <d.AppOverview app={app} />}
 
                 {activeTab === "ACTIVITY" && <d.DeploymentActivityFeed dseq={dseq} />}
 

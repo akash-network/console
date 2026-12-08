@@ -2,7 +2,7 @@
 import type { FC, ReactNode } from "react";
 import { useId, useState } from "react";
 import { Skeleton } from "@akashnetwork/ui/components";
-import { ArrowLeft, ArrowRight, Container, Terminal } from "lucide-react";
+import { ArrowLeft, ArrowRight, Container, GitBranch, Terminal } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -14,6 +14,7 @@ import { TemplateCard } from "@src/components/templates/TemplateCard/TemplateCar
 import { isPopularTemplate, selectPopularTemplates } from "@src/components/templates/templateGalleryModel";
 import { useServices } from "@src/context/ServicesProvider";
 import { useDeployTarget } from "@src/hooks/useDeployTarget/useDeployTarget";
+import { useFlag } from "@src/hooks/useFlag";
 import { useTemplates } from "@src/queries/useTemplateQuery";
 import { helloWorldTemplate } from "@src/utils/templates";
 import { domainName, UrlService } from "@src/utils/urlUtils";
@@ -23,7 +24,7 @@ import { LastConfigurationCard } from "../LastConfigurationCard/LastConfiguratio
 import { LegacyBuilderRedirect } from "../LegacyBuilderRedirect/LegacyBuilderRedirect";
 import { ReserveCapacityCard } from "../ReserveCapacityCard/ReserveCapacityCard";
 import { StartFromScratchCard } from "../StartFromScratchCard/StartFromScratchCard";
-import { ContainerSdlSnippet, SshSessionSnippet } from "../StartFromScratchSnippets/StartFromScratchSnippets";
+import { ContainerSdlSnippet, GitPushSnippet, SshSessionSnippet } from "../StartFromScratchSnippets/StartFromScratchSnippets";
 import { useLastConfiguration } from "../useLastConfiguration/useLastConfiguration";
 
 const POPULAR_TEMPLATE_COUNT = 6;
@@ -52,7 +53,8 @@ export const DEPENDENCIES = {
   TemplateCard,
   Skeleton,
   DeployTargetChip,
-  GpuQuoteRequestFlow
+  GpuQuoteRequestFlow,
+  useFlag
 };
 
 type Props = { dependencies?: typeof DEPENDENCIES };
@@ -66,6 +68,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
   const deployTarget = d.useDeployTarget({ requestedProjectId: d.useSearchParams()?.get("projectId") });
   const targetProject = deployTarget.project;
   const lastConfiguration = d.useLastConfiguration();
+  const isGitDeploymentsEnabled = d.useFlag("git_deployments");
   const [isRequestingQuote, setIsRequestingQuote] = useState(false);
 
   const chooseDeployTarget = (projectId: string) => {
@@ -83,8 +86,22 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
     router.push(UrlService.configureDeployment({ vm: true }));
   };
 
+  const startFromGitRepository = () => {
+    router.push(UrlService.importApp({ projectId: targetProject?.id }));
+  };
+
   const startFromScratchCards = (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {isGitDeploymentsEnabled && (
+        <d.StartFromScratchCard
+          title="Deploy a Git repository"
+          description="Connect a GitHub repository. Console builds it, deploys it, and redeploys on every push."
+          previewLabel="git"
+          previewIcon={GitBranch}
+          preview={<GitPushSnippet />}
+          onSelect={startFromGitRepository}
+        />
+      )}
       <d.StartFromScratchCard
         title="Bring your own container"
         description="Run any Docker image from any registry. Configure ports, variables, and resources."
@@ -101,6 +118,7 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
         preview={<SshSessionSnippet />}
         onSelect={startFromLinuxMachine}
       />
+      {isGitDeploymentsEnabled && <d.ReserveCapacityCard onRequestQuote={() => setIsRequestingQuote(true)} />}
     </div>
   );
 
@@ -144,14 +162,20 @@ export const NewDeploymentPage: FC<Props> = ({ dependencies: d = DEPENDENCIES })
             </PageSection>
           )}
 
-          <div className="mt-10 grid grid-cols-1 gap-x-4 gap-y-10 min-[1100px]:grid-cols-3">
-            <PageSection title="Start from scratch" className="min-[1100px]:col-span-2">
+          {isGitDeploymentsEnabled ? (
+            <PageSection title="Start from scratch" className="mt-10">
               {startFromScratchCards}
             </PageSection>
-            <PageSection title="For enterprises" className="flex flex-col">
-              <d.ReserveCapacityCard onRequestQuote={() => setIsRequestingQuote(true)} />
-            </PageSection>
-          </div>
+          ) : (
+            <div className="mt-10 grid grid-cols-1 gap-x-4 gap-y-10 min-[1100px]:grid-cols-3">
+              <PageSection title="Start from scratch" className="min-[1100px]:col-span-2">
+                {startFromScratchCards}
+              </PageSection>
+              <PageSection title="For enterprises" className="flex flex-col">
+                <d.ReserveCapacityCard onRequestQuote={() => setIsRequestingQuote(true)} />
+              </PageSection>
+            </div>
+          )}
 
           <PageSection
             title="Popular templates"

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { App } from "@src/components/apps/appBuild/appBuild";
 import type { ListedDeploymentDto } from "@src/types/deployment";
 import type { AccountStatus } from "@src/types/user";
 import type { DeploymentsCollectionProps } from "./DeploymentsCollection";
@@ -11,6 +12,7 @@ import type { useDeploymentsListModel } from "./useDeploymentsListModel";
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { buildApp } from "@tests/seeders/app";
 import { accountActionGatesFor } from "@tests/unit/accountActionGates";
 import { MockComponents } from "@tests/unit/mocks";
 
@@ -105,6 +107,12 @@ describe("DeploymentsList", () => {
 
       expect(within(screen.getByRole("complementary")).getByText("project activity")).toBeInTheDocument();
       expect(RecentActivity).not.toHaveBeenCalled();
+    });
+
+    it("lists the project's git deployments that have no deployment yet", () => {
+      const { useUnplacedApps } = setup({}, { project });
+
+      expect(useUnplacedApps).toHaveBeenCalledWith({ projectId: "project-1" });
     });
   });
 
@@ -203,11 +211,68 @@ describe("DeploymentsList", () => {
   });
 
   it("lists every deployment under the page title when no project is in scope", () => {
-    const { useDeploymentsListModel, NextSeo, newDeploymentUrl } = setup({});
+    const { useDeploymentsListModel, useUnplacedApps, NextSeo, newDeploymentUrl } = setup({});
 
     expect(useDeploymentsListModel).toHaveBeenCalledWith({ projectId: undefined });
+    expect(useUnplacedApps).toHaveBeenCalledWith({ projectId: undefined });
     expect(NextSeo.mock.lastCall?.[0]).toEqual({ title: "Deployments" });
     expect(newDeploymentUrl).toHaveBeenCalledWith({ projectId: undefined });
+  });
+
+  describe("while git deployments have no deployment yet", () => {
+    it("renders them in the collection on the first page, even before any deployment row", () => {
+      const unplacedApps = [buildApp(), buildApp()];
+      const { DeploymentsCollection } = setup({ hasPageResults: false, pageIndex: 0, search: "" }, { unplacedApps });
+
+      expect(DeploymentsCollection.mock.lastCall?.[0]).toMatchObject({ unplacedApps });
+    });
+
+    it("keeps them off a later page", () => {
+      const { DeploymentsCollection } = setup({ hasPageResults: true, pageIndex: 1 }, { unplacedApps: [buildApp()] });
+
+      expect(DeploymentsCollection.mock.lastCall?.[0]).toMatchObject({ unplacedApps: [] });
+    });
+
+    it("keeps them out of a search", () => {
+      const { DeploymentsCollection } = setup({ hasPageResults: true, pageIndex: 0, search: "acme", isSearching: true }, { unplacedApps: [buildApp()] });
+
+      expect(DeploymentsCollection.mock.lastCall?.[0]).toMatchObject({ unplacedApps: [] });
+    });
+
+    it("renders no collection for an empty later page, whatever git deployments exist", () => {
+      const { DeploymentsCollection } = setup({ hasPageResults: false, pageIndex: 1 }, { unplacedApps: [buildApp()] });
+
+      expect(DeploymentsCollection).not.toHaveBeenCalled();
+    });
+
+    it("shows them instead of the empty state once the list settled without active deployments", () => {
+      const { DeploymentsEmptyState, ViewOnlyNotice, DeploymentsCollection } = setup(
+        { hasSettledWithoutActiveDeployments: true, hasPageResults: false },
+        { unplacedApps: [buildApp()] }
+      );
+
+      expect(DeploymentsEmptyState).not.toHaveBeenCalled();
+      expect(ViewOnlyNotice).not.toHaveBeenCalled();
+      expect(DeploymentsCollection).toHaveBeenCalled();
+    });
+
+    it("offers the New deployment link the empty state would otherwise have offered once the first load is over", () => {
+      setup({ showNewDeploymentLink: false, hasSettledWithoutActiveDeployments: true, isInitialLoad: false }, { unplacedApps: [buildApp()] });
+
+      expect(screen.getByRole("link", { name: /New deployment/ })).toBeInTheDocument();
+    });
+
+    it("holds the New deployment link back during the first load", () => {
+      setup({ showNewDeploymentLink: false, isInitialLoad: true }, { unplacedApps: [buildApp()] });
+
+      expect(screen.queryByRole("link", { name: /New deployment/ })).not.toBeInTheDocument();
+    });
+
+    it("offers no New deployment link to a caller who may deploy into no project", () => {
+      setup({ showNewDeploymentLink: false, isInitialLoad: false }, { unplacedApps: [buildApp()], access: { canDeployAnywhere: false } });
+
+      expect(screen.queryByRole("link", { name: /New deployment/ })).not.toBeInTheDocument();
+    });
   });
 
   it("hides the whole header until a wallet exists", () => {
@@ -552,6 +617,7 @@ describe("DeploymentsList", () => {
       canChangeDeployments?: boolean;
       access?: Partial<ReturnType<typeof DEPENDENCIES.useProjectAccess>>;
       accountStatus?: AccountStatus;
+      unplacedApps?: App[];
     } = {}
   ) {
     const changeSearch = vi.fn();
@@ -637,6 +703,7 @@ describe("DeploymentsList", () => {
         ...options.access
       });
     const ViewOnlyNotice = vi.fn((_props: { reason: string }) => <div>view only</div>);
+    const useUnplacedApps = vi.fn<typeof DEPENDENCIES.useUnplacedApps>(() => options.unplacedApps ?? []);
 
     const Layout = vi.fn(({ children }: { children?: React.ReactNode; isLoading?: boolean }) => <div>{children}</div>);
     const DeploymentsEmptyState = vi.fn((_props: DeploymentsEmptyStateProps) => <div>empty state</div>);
@@ -660,6 +727,7 @@ describe("DeploymentsList", () => {
           RecentActivity,
           NextSeo,
           useProjectsUi,
+          useUnplacedApps,
           AccountSpendGate: accountActionGatesFor(options.accountStatus ?? "active").AccountSpendGate
         })}
       />
@@ -685,6 +753,7 @@ describe("DeploymentsList", () => {
       RecentActivity,
       NextSeo,
       useDeploymentsListModel,
+      useUnplacedApps,
       newDeploymentUrl
     };
   }

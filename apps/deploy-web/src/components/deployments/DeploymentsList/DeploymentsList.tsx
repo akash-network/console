@@ -28,6 +28,7 @@ import { useBlockchainStatus } from "@src/context/BlockchainStatusProvider";
 import { useNewDeploymentUrl } from "@src/hooks/useNewDeploymentUrl/useNewDeploymentUrl";
 import { useProjectAccess } from "@src/hooks/useProjectAccess/useProjectAccess";
 import { useProjectsUi } from "@src/hooks/useProjectsUi/useProjectsUi";
+import { useUnplacedApps } from "@src/hooks/useUnplacedApps/useUnplacedApps";
 import Layout from "../../layout/Layout";
 import { DeploymentArchive } from "./DeploymentArchive";
 import { DeploymentsCollection } from "./DeploymentsCollection";
@@ -49,6 +50,7 @@ export const DEPENDENCIES = {
   DeploymentArchive,
   RecentActivity,
   useProjectsUi,
+  useUnplacedApps,
   NextSeo,
   AccountSpendGate
 };
@@ -73,6 +75,9 @@ export const DeploymentsList: React.FunctionComponent<Props> = ({ project, depen
   const { canChangeDeployments } = d.useProjectsUi();
   const access = d.useProjectAccess();
   const canDeploy = canChangeDeployments && (project ? access.canManageDeployments(project.id) : access.canDeployAnywhere);
+  const appsWithoutDeployment = d.useUnplacedApps({ projectId: project?.id });
+  const unplacedApps = model.pageIndex === 0 && !model.search ? appsWithoutDeployment : [];
+  const hasUnplacedApps = unplacedApps.length > 0;
 
   const changeSearch = (event: ChangeEvent<HTMLInputElement>) => model.changeSearch(event.target.value);
 
@@ -98,6 +103,7 @@ export const DeploymentsList: React.FunctionComponent<Props> = ({ project, depen
       )}
 
       {model.hasSettledWithoutActiveDeployments &&
+        !hasUnplacedApps &&
         !access.isLoading &&
         (access.isError ? (
           <div className="flex flex-col items-center justify-center gap-4 py-8">
@@ -118,10 +124,11 @@ export const DeploymentsList: React.FunctionComponent<Props> = ({ project, depen
           <d.ViewOnlyNotice reason={access.hasNoProjects ? "no_projects" : "view_only"} />
         ))}
 
-      {(model.hasPageResults || model.isInitialLoad || model.creatingDeployments.length > 0) && (
+      {(model.hasPageResults || model.isInitialLoad || model.creatingDeployments.length > 0 || hasUnplacedApps) && (
         <d.DeploymentsCollection
           deployments={model.pageDeployments}
           creatingDeployments={model.creatingDeployments}
+          unplacedApps={unplacedApps}
           providers={model.providers}
           viewMode={model.viewMode}
           isLoading={model.isInitialLoad}
@@ -227,7 +234,7 @@ export const DeploymentsList: React.FunctionComponent<Props> = ({ project, depen
                 </>
               )}
 
-              {model.showNewDeploymentLink && canDeploy && (
+              {(model.showNewDeploymentLink || (hasUnplacedApps && !model.isInitialLoad)) && canDeploy && (
                 <d.AccountSpendGate>
                   <Link
                     href={newDeploymentUrl({ projectId: project?.id })}
