@@ -11,6 +11,7 @@ import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.p
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import { TxService } from "@src/core/services/tx/tx.service";
+import { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
 import { OrganizationInvitationRepository } from "@src/organization/repositories/organization-invitation/organization-invitation.repository";
 import { PERSONAL_ORGANIZATION_ERROR_CODE } from "@src/organization/services/team-organization/team-organization.service";
@@ -24,8 +25,9 @@ import { AccountDeletionEligibilityService } from "@src/user/services/account-de
 
 export const ACTIVE_DEPLOYMENTS_ERROR_CODE = "active_deployments";
 export const FORFEIT_ACKNOWLEDGEMENT_REQUIRED_ERROR_CODE = "forfeit_acknowledgement_required";
+export const GIT_DEPLOYMENTS_ERROR_CODE = "git_deployments";
 
-type BlockReason = "active_deployments" | "balance_without_forfeit";
+type BlockReason = "active_deployments" | "balance_without_forfeit" | "git_deployments";
 
 export type TeamEligibility = { activeDeploymentDseqs: string[]; forfeitableBalanceUsd: number };
 
@@ -50,6 +52,7 @@ export class TeamOrganizationDeletionService {
     private readonly autoReloadShutoffService: AutoReloadShutoffService,
     private readonly jobQueueService: JobQueueService,
     private readonly txService: TxService,
+    private readonly appRepository: AppRepository,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: TeamOrganizationDeletionService.name });
@@ -68,6 +71,7 @@ export class TeamOrganizationDeletionService {
       }
 
       const eligibility = await this.assess(team);
+      await this.#assertNoGitDeployments(userId, id);
       this.#assertDeletable(userId, id, eligibility, acknowledgedForfeitUsd);
       await this.erase(team, userId);
 
@@ -99,6 +103,19 @@ export class TeamOrganizationDeletionService {
     ]);
 
     return { activeDeploymentDseqs: [...new Set([...activeDeploymentDseqs, ...pendingDseqs])], forfeitableBalanceUsd };
+  }
+
+  /** A deleted team can no longer be selected, so a Git deployment left in it could never be deleted and would keep its creator's account from being deleted. */
+  async #assertNoGitDeployments(userId: string, id: string): Promise<void> {
+    const gitDeploymentCount = await this.appRepository.unscoped("organization-deletion").countIn(id);
+
+    if (gitDeploymentCount === 0) return;
+
+    this.#reportBlocked(userId, id, "git_deployments");
+    throw createError(409, "Delete the organization's Git deployments before deleting it.", {
+      errorCode: GIT_DEPLOYMENTS_ERROR_CODE,
+      data: { gitDeploymentCount }
+    });
   }
 
   #assertDeletable(userId: string, id: string, { activeDeploymentDseqs, forfeitableBalanceUsd }: TeamEligibility, acknowledgedForfeitUsd: number): void {

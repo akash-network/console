@@ -18966,7 +18966,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Deployments of the organization are still running or being created (`active_deployments`) */
+      /** @description Deployments of the organization are still running or being created (`active_deployments`), or it still has Git deployments (`git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -19117,7 +19117,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`) */
+      /** @description The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`), or created Git deployments in it (`member_git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -19847,7 +19847,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The organization would be left without an owner (`last_owner`) */
+      /** @description The organization would be left without an owner (`last_owner`), or the member created Git deployments in it (`member_git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;

@@ -10,7 +10,7 @@ import { parseRepositoryReference } from "@src/git-deployment/lib/repository-ref
 import type { AppBuildStatus, AppBuildTrigger } from "@src/git-deployment/model-schemas";
 import { InjectAppRuntime } from "@src/git-deployment/providers/app-runtime.provider";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
-import { type AppOutput, AppRepository } from "@src/git-deployment/repositories/app/app.repository";
+import { type AppOutput, AppRepository, isAppBusy } from "@src/git-deployment/repositories/app/app.repository";
 import { type AppBuildOutput, AppBuildRepository, UNFINISHED_BUILD_STATUSES } from "@src/git-deployment/repositories/app-build/app-build.repository";
 import { GithubInstallationRepository } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
@@ -209,7 +209,7 @@ export class AppBuildService {
         await this.#watchLater(buildId, deadline);
       });
     } catch (error) {
-      if (error instanceof AppRuntimeBusyError) return await this.#deployLater(buildId);
+      if (error instanceof AppRuntimeBusyError || isAppBusy(error)) return await this.#deployLater(buildId);
 
       this.#logger.error({ event: "APP_DEPLOY_FAILED", buildId, error });
       await this.#fail(buildId, ["deploying"], `The deployment could not be updated: ${messageOf(error)}`);
@@ -225,11 +225,13 @@ export class AppBuildService {
     const { state, url } = await this.runtime.getStatus(app);
 
     if (state === "ready") {
-      await this.txService.transaction(async () => {
-        const ready = await this.appBuildRepository.transition(buildId, ["deploying"], { status: "ready", finishedAt: new Date() });
+      try {
+        await this.#promoteToProduction(app.id, buildId, url);
+      } catch (error) {
+        if (!isAppBusy(error)) throw error;
 
-        if (ready) await this.appRepository.unscoped("git-deployment-builds").updateById(app.id, { productionBuildId: buildId, productionUrl: url });
-      });
+        await this.#watchLater(buildId, deadline);
+      }
       return;
     }
 
@@ -237,6 +239,19 @@ export class AppBuildService {
     if (Date.now() >= Date.parse(deadline)) return await this.#fail(buildId, ["deploying"], NOT_READY_MESSAGE);
 
     await this.#watchLater(buildId, deadline);
+  }
+
+  /** Takes the App's lock before touching the build, the order every other change to an App takes them in. */
+  async #promoteToProduction(appId: string, buildId: string, productionUrl: string | undefined): Promise<void> {
+    await this.txService.transaction(async () => {
+      const apps = this.appRepository.unscoped("git-deployment-builds");
+
+      if (!(await apps.lockById(appId))) return;
+
+      const ready = await this.appBuildRepository.transition(buildId, ["deploying"], { status: "ready", finishedAt: new Date() });
+
+      if (ready) await apps.updateById(appId, { productionBuildId: buildId, productionUrl });
+    });
   }
 
   async expire(buildId: string): Promise<void> {

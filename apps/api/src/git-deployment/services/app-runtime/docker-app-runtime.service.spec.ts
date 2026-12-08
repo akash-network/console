@@ -1,9 +1,46 @@
 import { faker } from "@faker-js/faker";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { DockerAppRuntimeService, type DockerCli } from "./docker-app-runtime.service";
+import { DockerAppRuntimeService, type DockerCli, dockerCliOver } from "./docker-app-runtime.service";
 
 import { createApp } from "@test/seeders/git-deployment.seeder";
+
+describe(dockerCliOver.name, () => {
+  it("runs docker with the arguments and returns what it printed, trimmed", async () => {
+    const exec = vi.fn(async () => ({ stdout: "  sha256:abc\n" }));
+
+    const output = await dockerCliOver(exec)(["pull", "registry.example.com/app:1"]);
+
+    expect(output).toBe("sha256:abc");
+    expect(exec).toHaveBeenCalledWith("docker", ["pull", "registry.example.com/app:1"], { maxBuffer: 1024 * 1024 });
+  });
+
+  it("reports a failed command by its subcommand and what docker printed, leaving out the arguments", async () => {
+    const token = faker.string.alphanumeric(40);
+    const failure = Object.assign(new Error(`Command failed: docker run --env CONSOLE_GIT_TOKEN=${token} builder`), {
+      stderr: "docker: Error response from daemon: Conflict. The container name is already in use.\n"
+    });
+    const exec = vi.fn(async () => {
+      throw failure;
+    });
+
+    const error = await dockerCliOver(exec)(["run", "--env", `CONSOLE_GIT_TOKEN=${token}`, "builder"]).catch((thrown: Error) => thrown);
+
+    expect(error).toMatchObject({ message: "docker run failed: docker: Error response from daemon: Conflict. The container name is already in use." });
+  });
+
+  it.each([
+    { thrown: new Error("spawn docker ENOENT"), reason: "an error without output" },
+    { thrown: null, reason: "nothing" },
+    { thrown: Object.assign(new Error("failed"), { stderr: Buffer.from("binary") }), reason: "output that is not text" }
+  ])("reports a failed command without output when docker threw $reason", async ({ thrown }) => {
+    const exec = vi.fn(async () => {
+      throw thrown;
+    });
+
+    await expect(dockerCliOver(exec)(["rm", "--force", "console-app-1"])).rejects.toThrow(new Error("docker rm failed: "));
+  });
+});
 
 describe(DockerAppRuntimeService.name, () => {
   it("lets a finished build exit", () => {

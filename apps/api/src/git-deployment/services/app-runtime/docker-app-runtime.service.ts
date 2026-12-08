@@ -9,10 +9,30 @@ import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun } from "./app-r
 
 export type DockerCli = (args: string[]) => Promise<string>;
 
+type DockerExec = (file: string, args: string[], options: { maxBuffer: number }) => Promise<{ stdout: string }>;
+
+/** A failed command's own message repeats its arguments, which carry tokens and registry passwords, so only what Docker printed is passed on. */
+export function dockerCliOver(exec: DockerExec): DockerCli {
+  return async args => {
+    const outcome = await exec("docker", args, { maxBuffer: 1024 * 1024 }).then(
+      ({ stdout }) => ({ stdout }),
+      (error: unknown) => ({ printed: printedBy(error) })
+    );
+
+    if ("printed" in outcome) throw new Error(`docker ${args[0]} failed: ${outcome.printed}`);
+
+    return outcome.stdout.trim();
+  };
+}
+
+function printedBy(error: unknown): string {
+  const stderr = (error as { stderr?: unknown } | null)?.stderr;
+
+  return typeof stderr === "string" ? stderr.trim() : "";
+}
+
 export const DOCKER_CLI = Symbol("DOCKER_CLI") as InjectionToken<DockerCli>;
-container.register(DOCKER_CLI, {
-  useValue: async args => (await promisify(execFile)("docker", args, { maxBuffer: 1024 * 1024 })).stdout.trim()
-});
+container.register(DOCKER_CLI, { useValue: dockerCliOver(promisify(execFile)) });
 
 const READINESS_PROBE_TIMEOUT_MS = 2_000;
 

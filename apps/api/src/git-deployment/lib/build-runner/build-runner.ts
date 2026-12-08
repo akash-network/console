@@ -65,7 +65,8 @@ status=failed
 : > "$STATE/done"
 wait "$flusher"
 failures=0
-while [ "$(cat "$STATE/sent")" -lt "$(wc -c < "$LOG" | tr -d ' ')" ] && [ "$failures" -lt 20 ]; do
+drain_deadline=$(( $(date +%s) + 120 ))
+while [ "$(cat "$STATE/sent")" -lt "$(wc -c < "$LOG" | tr -d ' ')" ] && [ "$failures" -lt 20 ] && [ "$(date +%s)" -lt "$drain_deadline" ]; do
   flush_logs || { failures=$((failures + 1)); sleep 2; }
 done
 
