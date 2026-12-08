@@ -10,6 +10,7 @@ import { RpcMessageService } from "@src/billing/services/rpc-message-service/rpc
 import type { CreateLogger, JobQueueService, TxService } from "@src/core";
 import { AutoLease } from "@src/deployment/services/auto-lease/auto-lease.job";
 import type { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
+import { UNKNOWN_DB_PLACEHOLDER } from "@src/deployment/services/fallback-deployment-reader/fallback-deployment-reader.service";
 import { matchingLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
 import { LeaseRematchService } from "./lease-rematch.service";
 
@@ -81,6 +82,16 @@ describe(LeaseRematchService.name, () => {
     expect(jobQueueService.enqueue).toHaveBeenCalledWith(expect.any(AutoLease), expect.anything());
   });
 
+  it("touches nothing when only the database answered, since it reports a paused group as open", async () => {
+    const { service, signer, signerService, activityService, jobQueueService } = setup({ isFromDatabase: true });
+
+    await expect(service.rematch(signer, REMATCH)).rejects.toMatchObject({ status: 503 });
+
+    expect(signerService.executeDecodedTxByUserWallet).not.toHaveBeenCalled();
+    expect(activityService.settle).not.toHaveBeenCalled();
+    expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+  });
+
   it("touches nothing once the member lost access to the deployment", async () => {
     const { service, signer, signerService, activityService, jobQueueService } = setup();
     const revoked = createError(403, "Access revoked");
@@ -114,7 +125,7 @@ describe(LeaseRematchService.name, () => {
     expect(logger.info).toHaveBeenCalledWith({ event: "LEASE_REMATCH_STARTED", activityId: "activity-1", dseq: "100", excludedProviders: ["akash1hung"] });
   });
 
-  function setup(input: { groupStates?: string[]; isDeploymentGone?: boolean } = {}) {
+  function setup(input: { groupStates?: string[]; isDeploymentGone?: boolean; isFromDatabase?: boolean } = {}) {
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -126,7 +137,15 @@ describe(LeaseRematchService.name, () => {
     const groups = (input.groupStates ?? ["paused"]).map((state, index) => ({ id: { owner: wallet.address, dseq: "100", gseq: index + 1 }, state }));
     const deploymentReaderService = mock<DeploymentReaderService>();
     deploymentReaderService.findListedByOwnerAndDseq.mockResolvedValue(
-      input.isDeploymentGone ? null : { deployment: mock<DeploymentInfo>({ groups: groups as DeploymentInfo["groups"] }), leases: [] }
+      input.isDeploymentGone
+        ? null
+        : {
+            deployment: mock<DeploymentInfo>({
+              deployment: mock<DeploymentInfo["deployment"]>({ hash: input.isFromDatabase ? UNKNOWN_DB_PLACEHOLDER : "A1B2C3" }),
+              groups: groups as DeploymentInfo["groups"]
+            }),
+            leases: []
+          }
     );
 
     const signerService = mock<ManagedSignerService>();

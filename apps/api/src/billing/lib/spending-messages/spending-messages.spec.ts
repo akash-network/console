@@ -1,5 +1,5 @@
 import { MsgAccountDeposit, MsgCreateCertificate } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { MsgCloseDeployment, MsgCreateDeployment, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseDeployment, MsgCreateDeployment, MsgStartGroup, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { describe, expect, it } from "vitest";
 
@@ -29,7 +29,7 @@ describe("spending messages", () => {
   });
 
   describe(isNonSpendingMessage.name, () => {
-    it.each([MsgCloseDeployment, MsgUpdateDeployment, MsgCreateLease, MsgCreateCertificate])("knows $$type moves no funds", type => {
+    it.each([MsgCloseDeployment, MsgUpdateDeployment, MsgStartGroup, MsgCreateLease, MsgCreateCertificate])("knows $$type moves no funds", type => {
       expect(isNonSpendingMessage({ typeUrl: `/${type.$type}`, value: {} })).toBe(true);
     });
 

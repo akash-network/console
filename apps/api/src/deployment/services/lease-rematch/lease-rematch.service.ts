@@ -1,4 +1,5 @@
 import { addSeconds } from "date-fns";
+import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { ActivityService } from "@src/activity/services/activity/activity.service";
@@ -8,6 +9,7 @@ import { type CreateLogger, JOB_NAME, JobQueueService, LOGGER_FACTORY, TxService
 import { AUTO_LEASE_RETRY_OPTIONS, AutoLease, autoLeaseKeyFor } from "@src/deployment/services/auto-lease/auto-lease.job";
 import { leaseWalletRefOf } from "@src/deployment/services/create-lease/create-lease.job";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
+import { UNKNOWN_DB_PLACEHOLDER } from "@src/deployment/services/fallback-deployment-reader/fallback-deployment-reader.service";
 import type { QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
 import { ReconcileLeaseCreate, reconcileLeaseCreateKeyFor } from "@src/deployment/services/reconcile-lease-create/reconcile-lease-create.job";
 import { matchingLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
@@ -52,9 +54,11 @@ export class LeaseRematchService {
     this.#logger.info({ event: "LEASE_REMATCH_STARTED", activityId, dseq, excludedProviders });
   }
 
-  /** A group an earlier attempt already resumed is open again, so a retry resumes only what is still paused. */
+  /** A group an earlier attempt already resumed is open again, so a retry resumes only what is still paused; the database fallback reports every group open, so its answer is never trusted. */
   async #resumePausedGroups(wallet: WalletInitialized, dseq: string, userId: string): Promise<void> {
     const listed = await this.deploymentReaderService.findListedByOwnerAndDseq(wallet.address, dseq);
+    if (listed?.deployment.deployment.hash === UNKNOWN_DB_PLACEHOLDER) throw createError(503, "The blockchain did not answer which groups are paused");
+
     const paused = listed?.deployment.groups.filter(group => group.state === "paused") ?? [];
     if (!paused.length) return;
 

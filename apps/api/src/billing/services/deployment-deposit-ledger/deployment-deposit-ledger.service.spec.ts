@@ -1,5 +1,5 @@
 import { MsgAccountDeposit, Scope } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { MsgCloseDeployment, MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseDeployment, MsgCreateDeployment, MsgStartGroup } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import type { EncodeObject, GeneratedType } from "@cosmjs/proto-signing";
 import { Registry } from "@cosmjs/proto-signing";
 import { faker } from "@faker-js/faker";
@@ -39,6 +39,7 @@ describe(DeploymentDepositLedgerService.name, () => {
   describe("recordPending", () => {
     it.each([
       { case: "a close", message: () => closeMessage("1") },
+      { case: "a resume of a paused group", message: () => startGroupMessage("1") },
       { case: "a create depositing nothing", message: () => createMessage({ owner: createAkashAddress(), dseq: "1", amount: "0" }) },
       {
         case: "a create without a deposit",
@@ -710,6 +711,10 @@ describe(DeploymentDepositLedgerService.name, () => {
 
   function closeMessage(dseq: string): EncodeObject {
     return { typeUrl: `/${MsgCloseDeployment.$type}`, value: MsgCloseDeployment.fromPartial({ id: { owner: createAkashAddress(), dseq: BigInt(dseq) } }) };
+  }
+
+  function startGroupMessage(dseq: string): EncodeObject {
+    return { typeUrl: `/${MsgStartGroup.$type}`, value: MsgStartGroup.fromPartial({ id: { owner: createAkashAddress(), dseq: BigInt(dseq), gseq: 1 } }) };
   }
 
   function createDeposit(): DeploymentDepositOutput {
