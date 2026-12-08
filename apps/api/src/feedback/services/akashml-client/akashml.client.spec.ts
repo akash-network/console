@@ -1,6 +1,7 @@
 import type { HttpClient } from "@akashnetwork/http-sdk";
 import { z } from "@hono/zod-openapi";
 import { AxiosError, AxiosHeaders, type AxiosResponse } from "axios";
+import { getEventListeners } from "node:events";
 import { PassThrough, Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
@@ -240,8 +241,101 @@ describe(AkashMlClient.name, () => {
         event: "AKASHML_COMPLETION",
         model: "test-model",
         finishReason: "stop",
-        usage: { promptTokens: 12, completionTokens: 3 }
+        usage: { promptTokens: 12, completionTokens: 3 },
+        durationMs: expect.any(Number),
+        firstChunkMs: expect.any(Number)
       });
+    });
+
+    it("logs how long the completion took and how long its first chunk took to arrive", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const { client, httpClient, logger } = setup();
+      const upstream = new PassThrough();
+      httpClient.post.mockResolvedValue(response(upstream));
+      const firstDeltaHandled = Promise.withResolvers<void>();
+
+      const result = client.streamChatCompletion(REQUEST, { onContentDelta: async () => firstDeltaHandled.resolve() });
+      vi.advanceTimersByTime(400);
+      upstream.write(delta({ content: "Hel" }));
+      await firstDeltaHandled.promise;
+      vi.advanceTimersByTime(1_100);
+      upstream.end(delta({ content: "lo" }, "stop") + sse("[DONE]"));
+      await result;
+
+      expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "AKASHML_COMPLETION", durationMs: 1_500, firstChunkMs: 400 }));
+    });
+
+    it("logs how far a stream got when it is aborted mid-stream", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const { client, httpClient, logger } = setup();
+      const upstream = new PassThrough();
+      httpClient.post.mockResolvedValue(response(upstream));
+      const controller = new AbortController();
+      const firstDeltaHandled = Promise.withResolvers<void>();
+
+      const result = client
+        .streamChatCompletion(REQUEST, { signal: controller.signal, onContentDelta: async () => firstDeltaHandled.resolve() })
+        .catch(caught => caught);
+      vi.advanceTimersByTime(300);
+      upstream.write(delta({ reasoning: "Thinking" }) + delta({ content: "Hi" }));
+      await firstDeltaHandled.promise;
+      vi.advanceTimersByTime(2_000);
+      controller.abort();
+      await result;
+
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "AKASHML_COMPLETION_STOPPED",
+        model: "test-model",
+        aborted: true,
+        streamedChunks: 2,
+        durationMs: 2_300,
+        firstChunkMs: 300
+      });
+      expect(logger.info).not.toHaveBeenCalledWith(expect.objectContaining({ event: "AKASHML_COMPLETION" }));
+    });
+
+    it("logs no first chunk when the stream is aborted before anything arrives", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const { client, httpClient, logger } = setup();
+      const upstream = new PassThrough();
+      httpClient.post.mockResolvedValue(response(upstream));
+      const controller = new AbortController();
+      const startedAt = Date.now();
+
+      const result = client.streamChatCompletion(REQUEST, { signal: controller.signal, onContentDelta: vi.fn() }).catch(caught => caught);
+      await vi.waitFor(() => expect(upstream.listenerCount("readable")).toBeGreaterThan(0));
+      vi.setSystemTime(startedAt + 90_000);
+      controller.abort();
+      await result;
+
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "AKASHML_COMPLETION_STOPPED",
+        model: "test-model",
+        aborted: true,
+        streamedChunks: 0,
+        durationMs: 90_000,
+        firstChunkMs: null
+      });
+    });
+
+    it("logs a stream that fails without being aborted as not aborted", async () => {
+      const { client, httpClient, logger } = setup();
+      httpClient.post.mockResolvedValue(response(streamOf(delta({ content: "partial" }))));
+
+      await client.streamChatCompletion(REQUEST, { signal: new AbortController().signal, onContentDelta: vi.fn() }).catch(caught => caught);
+
+      expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "AKASHML_COMPLETION_STOPPED", aborted: false, streamedChunks: 1 }));
+    });
+
+    it("logs a stream stopped without a signal as not aborted", async () => {
+      const { client, httpClient, logger } = setup();
+      httpClient.post.mockRejectedValue(httpError(400, { error: { message: "bad tools" } }));
+
+      await client.streamChatCompletion(REQUEST, { onContentDelta: vi.fn() }).catch(caught => caught);
+
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "AKASHML_COMPLETION_STOPPED", aborted: false, streamedChunks: 0, firstChunkMs: null })
+      );
     });
 
     it("passes a per-call timeout and abort signal", async () => {
@@ -498,6 +592,16 @@ describe(AkashMlClient.name, () => {
       expect(await result).toMatchObject({ name: "AkashMlRequestError", message: "AkashML stream failed: AbortError: This operation was aborted" });
       expect(upstream.destroyed).toBe(true);
       expect(onContentDelta.mock.calls).toEqual([["Hi"]]);
+    });
+
+    it("stops listening to the signal once the completion ends, so one signal can span many rounds", async () => {
+      const { client, httpClient } = setup();
+      httpClient.post.mockResolvedValue(response(streamOf(delta({ content: "ok" }, "stop"), sse("[DONE]"))));
+      const controller = new AbortController();
+
+      await client.streamChatCompletion(REQUEST, { signal: controller.signal, onContentDelta: vi.fn() });
+
+      expect(getEventListeners(controller.signal, "abort")).toEqual([]);
     });
 
     it("passes on a failure to hand over a delta as it is", async () => {
