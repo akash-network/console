@@ -72,7 +72,7 @@ describe("http normalizers", () => {
   });
 
   it("reduces both address history shapes to the same fields", () => {
-    const legacy = normalizeLegacyAddressTransactions({ count: 4, results: [{ height: 9, hash: "T", isSuccess: true, messages: [{ type: "/x" }] }] });
+    const legacy = normalizeLegacyAddressTransactions({ results: [{ height: 9, hash: "T", isSuccess: true, messages: [{ type: "/x" }] }], hasMore: false });
     const v2 = normalizeV2AddressTransactions({
       total: 4,
       transactions: [
@@ -81,7 +81,7 @@ describe("http normalizers", () => {
     });
 
     expect(legacy).toEqual(v2);
-    expect(v2).toEqual({ total: 4, transactions: [{ height: 9, hash: "T", isSuccess: true, messageTypes: ["/x"] }] });
+    expect(v2).toEqual({ transactions: [{ height: 9, hash: "T", isSuccess: true, messageTypes: ["/x"] }] });
   });
 
   it("reduces both network stat shapes to whole u-denom and micro-USD spend and active resources", () => {

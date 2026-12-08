@@ -99,7 +99,7 @@ describe(HttpCheck.name, () => {
     expect(result.summary).toContain("blocks-list: 1 shared height agrees");
   });
 
-  it("aligns address history on the newest shared height before comparing totals and entries", async () => {
+  it("aligns address history on the newest shared height before comparing entries", async () => {
     const { check } = setup({
       addresses: ["akash1a"],
       v2Overrides: {
@@ -123,16 +123,13 @@ describe(HttpCheck.name, () => {
 
     const result = await check.run();
 
-    expect(result.mismatches).toEqual([
-      { subject: "address akash1a.total", expected: 5, actual: 6 },
-      { subject: "address akash1a.transactions[X1]", expected: "missing", actual: "present at height 11" }
-    ]);
+    expect(result.mismatches).toEqual([{ subject: "address akash1a.transactions[X1]", expected: "missing", actual: "present at height 11" }]);
   });
 
   it("reports one address the api role does not serve without losing the other addresses' results", async () => {
     const { check } = setup({
       addresses: ["akash1a", "akash1b"],
-      legacyOverrides: { [`${LEGACY}/v1/addresses/akash1b/transactions/0/2`]: { count: 0, results: [] } },
+      legacyOverrides: { [`${LEGACY}/v1/addresses/akash1b/transactions/0/2`]: { results: [], hasMore: false } },
       v2Overrides: { [`${V2}/v1/addresses/akash1b/transactions?skip=0&limit=2`]: { status: 400, body: { error: "invalid address" } } }
     });
 
@@ -156,7 +153,7 @@ describe(HttpCheck.name, () => {
     expect(result.summary).toContain("address-transactions: 1 address agrees, 1 not comparable");
   });
 
-  it("fails when the aligned address totals differ", async () => {
+  it("ignores the api role's address total, which the legacy page no longer reports", async () => {
     const { check } = setup({
       addresses: ["akash1a"],
       v2Overrides: { [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { total: 7, transactions: [v2Tx(12, "T9"), v2Tx(11, "T8")] } } }
@@ -164,7 +161,7 @@ describe(HttpCheck.name, () => {
 
     const result = await check.run();
 
-    expect(result.mismatches).toEqual([{ subject: "address akash1a.total", expected: 5, actual: 7 }]);
+    expect(result.mismatches).toEqual([]);
   });
 
   it("skips network stats when the two sides are at different heights", async () => {
@@ -275,7 +272,7 @@ describe(HttpCheck.name, () => {
     const responses: Record<string, unknown> = {
       [`${LEGACY}/v1/blocks?limit=2`]: [legacySummary(12, 1), legacySummary(11, 0)],
       [`${LEGACY}/v1/blocks/10`]: legacyBlock(10, ["T1", "T2"]),
-      [`${LEGACY}/v1/addresses/akash1a/transactions/0/2`]: { count: 5, results: [legacyTx(12, "T9"), legacyTx(11, "T8")] },
+      [`${LEGACY}/v1/addresses/akash1a/transactions/0/2`]: { results: [legacyTx(12, "T9"), legacyTx(11, "T8")], hasMore: true },
       [`${LEGACY}/v1/dashboard-data`]: { now: legacyStats(12), chainStats: { height: 12 } },
       [`${V2}/v1/blocks?limit=2`]: { data: [v2Summary(12, 1), v2Summary(11, 0)] },
       [`${V2}/v1/blocks/10`]: { data: v2Block(10, ["T1", "T2"]) },

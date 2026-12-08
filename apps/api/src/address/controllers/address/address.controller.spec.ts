@@ -42,8 +42,8 @@ describe(AddressController.name, () => {
   });
 
   function setup(input: { delegated: boolean }) {
-    const legacy: GetAddressTransactionsResponse = { count: 1, results: [] };
-    const delegated: GetAddressTransactionsResponse = { count: 2, results: [] };
+    const legacy: GetAddressTransactionsResponse = { results: [], hasMore: false };
+    const delegated: GetAddressTransactionsResponse = { results: [], hasMore: true };
     const addressService = mock<AddressService>();
     const transactionService = mock<TransactionService>();
     transactionService.getTransactionsByAddress.mockResolvedValue(legacy);

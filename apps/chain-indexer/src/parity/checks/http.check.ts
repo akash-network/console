@@ -205,10 +205,6 @@ function compareResources<T>(
 /** Entries are matched by hash, so one transaction present on a single side is reported once instead of shifting every entry after it. */
 function compareAddressHistory(subject: string, legacy: NormalizedAddressTransactions, v2: NormalizedAddressTransactions): Mismatch[] {
   const mismatches: Mismatch[] = [];
-  if (legacy.total !== v2.total) {
-    mismatches.push({ subject: `${subject}.total`, expected: legacy.total, actual: v2.total });
-  }
-
   const v2ByHash = new Map(v2.transactions.map(tx => [tx.hash, tx]));
   for (const tx of legacy.transactions) {
     const counterpart = v2ByHash.get(tx.hash);
@@ -243,11 +239,8 @@ function alignOnNewestSharedHeight(
 
   const sharedFloor = Math.max(oldestHeight(legacyBelowTop), oldestHeight(v2BelowTop));
   return {
-    legacy: {
-      total: legacy.total - (legacy.transactions.length - legacyBelowTop.length),
-      transactions: legacyBelowTop.filter(tx => (tx.height ?? 0) >= sharedFloor)
-    },
-    v2: { total: v2.total - (v2.transactions.length - v2BelowTop.length), transactions: v2BelowTop.filter(tx => (tx.height ?? 0) >= sharedFloor) }
+    legacy: { transactions: legacyBelowTop.filter(tx => (tx.height ?? 0) >= sharedFloor) },
+    v2: { transactions: v2BelowTop.filter(tx => (tx.height ?? 0) >= sharedFloor) }
   };
 }
 

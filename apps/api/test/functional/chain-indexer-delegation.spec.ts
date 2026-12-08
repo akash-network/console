@@ -6,6 +6,7 @@ import { GetAddressTransactionsResponseSchema } from "@src/address/http-schemas/
 import { envSchema } from "@src/chain-indexer/config/env.config";
 import { CHAIN_INDEXER_CONFIG } from "@src/chain-indexer/providers/chain-indexer-config.provider";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import type { DashboardDataResponse } from "@src/dashboard/http-schemas/dashboard-data/dashboard-data.schema";
 import { DashboardDataResponseSchema } from "@src/dashboard/http-schemas/dashboard-data/dashboard-data.schema";
 import { app, initDb } from "@src/rest-app";
 
@@ -57,7 +58,7 @@ describe("Chain indexer delegation", () => {
       const body = await response.json();
       expect(GetAddressTransactionsResponseSchema.parse(body)).toEqual(body);
       expect(body).toEqual({
-        count: 3,
+        hasMore: true,
         results: [
           {
             height: 5457200,
@@ -83,7 +84,7 @@ describe("Chain indexer delegation", () => {
       const response = await app.request(`/v1/addresses/${address}/transactions/0/2`);
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ count: 0, results: [] });
+      expect(await response.json()).toEqual({ results: [], hasMore: false });
       expect(chainIndexer.isDone()).toBe(false);
     });
   });
@@ -117,7 +118,7 @@ describe("Chain indexer delegation", () => {
       const response = await app.request("/v1/dashboard-data");
 
       expect(response.status).toBe(200);
-      const body = await response.json();
+      const body = (await response.json()) as DashboardDataResponse;
       expect(DashboardDataResponseSchema.parse(body)).toEqual(body);
       expect(body.now).toMatchObject({
         height: 5457211,
@@ -138,7 +139,7 @@ describe("Chain indexer delegation", () => {
       const response = await app.request("/v1/dashboard-data");
 
       expect(response.status).toBe(200);
-      const body = await response.json();
+      const body = (await response.json()) as DashboardDataResponse;
       expect(body.now.height).toBe(LEGACY_HEIGHT);
       expect(chainIndexer.isDone()).toBe(false);
     });
@@ -150,7 +151,7 @@ describe("Chain indexer delegation", () => {
       const response = await app.request("/v1/dashboard-data");
 
       expect(response.status).toBe(200);
-      const body = await response.json();
+      const body = (await response.json()) as DashboardDataResponse;
       expect(body.now.height).toBe(LEGACY_HEIGHT);
       expect(body.compare.height).toBe(LEGACY_HEIGHT);
       expect(chainIndexer.isDone()).toBe(true);

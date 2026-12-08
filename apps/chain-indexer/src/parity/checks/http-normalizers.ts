@@ -29,7 +29,6 @@ export interface NormalizedBlock {
 }
 
 export interface NormalizedAddressTransactions {
-  total: number;
   transactions: NormalizedTransaction[];
 }
 
@@ -63,7 +62,6 @@ const LegacyBlockSchema = z.object({
 });
 
 const LegacyAddressTransactionsSchema = z.object({
-  count: z.number(),
   results: z.array(LegacyTransactionSchema.extend({ height: z.number() }))
 });
 
@@ -118,7 +116,6 @@ export function normalizeV2Block(body: unknown): NormalizedBlock {
 export function normalizeLegacyAddressTransactions(body: unknown): NormalizedAddressTransactions {
   const page = LegacyAddressTransactionsSchema.parse(body);
   return {
-    total: page.count,
     transactions: page.results.map(tx => ({
       height: tx.height,
       hash: tx.hash,
@@ -131,7 +128,6 @@ export function normalizeLegacyAddressTransactions(body: unknown): NormalizedAdd
 export function normalizeV2AddressTransactions(body: unknown): NormalizedAddressTransactions {
   const page = ListAddressTransactionsResponseSchema.shape.data.parse(body);
   return {
-    total: page.total,
     transactions: page.transactions.map(tx => ({
       height: tx.height,
       hash: tx.hash,

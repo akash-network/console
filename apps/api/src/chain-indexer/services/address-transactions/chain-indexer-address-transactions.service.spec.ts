@@ -34,7 +34,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
     const result = await service.getTransactionsByAddress("akash1a", 0, 20);
 
     expect(result).toEqual({
-      count: 3,
+      hasMore: true,
       results: [
         {
           height: 100,
@@ -98,6 +98,19 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
     const result = await service.getTransactionsByAddress("akash1a", 0, 20);
 
     expect(result.results[0].fee).toBe(500);
+  });
+
+  it("reports no further page once the page reaches the api role's total", async () => {
+    const { service } = setup({
+      data: {
+        total: 3,
+        transactions: [{ height: 5, datetime: "d", hash: "CD", code: 0, gasUsed: 1, gasWanted: 2, fee: [], roles: ["signer"], messages: [] }]
+      }
+    });
+
+    const result = await service.getTransactionsByAddress("akash1a", 2, 20);
+
+    expect(result.hasMore).toBe(false);
   });
 
   it("passes the page through to the api role with a request deadline", async () => {
