@@ -332,10 +332,38 @@ describe(AutoLeaseHandler.name, () => {
         : undefined
     );
 
+    activityService.isPendingOn.mockResolvedValue(false);
+
     await handler.handle(payload, FIRST_ATTEMPT);
 
+    expect(activityService.isPendingOn).toHaveBeenCalledWith(payload.activityId, []);
     expect(deploymentReaderService.findWithGroupSpecsByWalletAndDseq).not.toHaveBeenCalled();
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    expect(activityService.settle).not.toHaveBeenCalled();
+  });
+
+  it("checks again 5 s later while a lease job that handed the deploy back to the match still holds the deployment", async () => {
+    const now = new Date(STARTED_AT.getTime() + 10_000);
+    const { handler, payload, deploymentReaderService, jobQueueService, activityService, wallet } = setup({ now, firstBidAt: STARTED_AT.toISOString() });
+    jobQueueService.findPendingJobData.mockImplementation(async (jobType, singletonKey) =>
+      jobType === CreateLease && singletonKey === createLeaseKeyFor({ owner: wallet.address, dseq: payload.dseq })
+        ? mock<JobPayload<CreateLease>>({ activityId: payload.activityId })
+        : undefined
+    );
+    activityService.isPendingOn.mockImplementation(async (id, providers) => id === payload.activityId && providers.length === 0);
+
+    await handler.handle(payload, FIRST_ATTEMPT);
+
+    const { version: _version, ...data } = payload;
+    expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AutoLease(data), {
+      singletonKey: autoLeaseKeyFor({ owner: wallet.address, dseq: payload.dseq }),
+      startAfter: new Date(now.getTime() + 5_000),
+      retryLimit: 3,
+      retryBackoff: true,
+      retryDelay: 5,
+      retryDelayMax: 30
+    });
+    expect(deploymentReaderService.findWithGroupSpecsByWalletAndDseq).not.toHaveBeenCalled();
     expect(activityService.settle).not.toHaveBeenCalled();
   });
 

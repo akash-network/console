@@ -78,7 +78,7 @@ export class AutoLeaseHandler implements JobHandler<AutoLease> {
 
   async #matchOrWait(data: AutoLeaseData): Promise<void> {
     const wallet = await this.walletReaderService.getWalletById(data.walletId);
-    if (await this.#isLeaseUnderway(wallet.address, data.dseq)) return;
+    if (await this.#isLeaseUnderway(wallet.address, data.dseq)) return await this.#waitOutRematchingLease(data);
 
     const { deployment, groupSpecs } = await this.deploymentReaderService.findWithGroupSpecsByWalletAndDseq(wallet, data.dseq);
     if (deployment.deployment.state === "closed") return await this.#settleUnmatched(data, "deploymentClosed");
@@ -104,7 +104,16 @@ export class AutoLeaseHandler implements JobHandler<AutoLease> {
     const reason = unmatchedReasonOf({ startedAt: new Date(data.startedAt), firstBidAt: firstBidAt ? new Date(firstBidAt) : undefined, now });
     if (reason) return await this.#giveUp(data, wallet, reason, counts);
 
-    await this.jobQueueService.enqueue(new AutoLease({ ...data, firstBidAt }), {
+    await this.#tickAgain({ ...data, firstBidAt }, now);
+  }
+
+  /** A lease job that handed its deploy back to the match still holds the deployment until it finishes, and settles nothing past matching itself. */
+  async #waitOutRematchingLease(data: AutoLeaseData): Promise<void> {
+    if (await this.activityService.isPendingOn(data.activityId, [])) await this.#tickAgain(data, new Date());
+  }
+
+  async #tickAgain(data: AutoLeaseData, now: Date): Promise<void> {
+    await this.jobQueueService.enqueue(new AutoLease(data), {
       singletonKey: autoLeaseKeyFor(data),
       startAfter: addSeconds(now, POLL_INTERVAL_SECONDS),
       ...AUTO_LEASE_RETRY_OPTIONS

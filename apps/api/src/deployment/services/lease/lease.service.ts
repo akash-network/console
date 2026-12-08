@@ -11,7 +11,7 @@ import type { WalletInitialized } from "@src/billing/repositories";
 import { ManagedSignerService, RpcMessageService } from "@src/billing/services";
 import { ChainErrorService } from "@src/billing/services/chain-error/chain-error.service";
 import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-reader.service";
-import { type CreateLogger, JobQueueService, LOGGER_FACTORY, TxService } from "@src/core";
+import { type CreateLogger, JOB_NAME, JobQueueService, LOGGER_FACTORY, TxService } from "@src/core";
 import { type DeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
 import { type CreateLeaseRequest } from "@src/deployment/http-schemas/lease.schema";
 import { AutoLease, autoLeaseKeyFor } from "@src/deployment/services/auto-lease/auto-lease.job";
@@ -24,7 +24,11 @@ import {
 } from "@src/deployment/services/create-lease/create-lease.job";
 import { LeaseManifestService } from "@src/deployment/services/lease-manifest/lease-manifest.service";
 import { isAccessRevoked } from "@src/deployment/services/member-deployment-access/member-deployment-access.service";
-import { ReconcileLeaseCreate, reconcileLeaseCreateOptionsFor } from "@src/deployment/services/reconcile-lease-create/reconcile-lease-create.job";
+import {
+  ReconcileLeaseCreate,
+  reconcileLeaseCreateKeyFor,
+  reconcileLeaseCreateOptionsFor
+} from "@src/deployment/services/reconcile-lease-create/reconcile-lease-create.job";
 import { createdLeaseActivityOf, failedLeaseActivityOf, pendingLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
 import { isLeaseOn, isSamePlacementSet, type LeasePlacement } from "@src/deployment/utils/lease-placement/lease-placement";
 import {
@@ -190,12 +194,21 @@ export class LeaseService {
     if (match) await this.activityService.settle(activityId, pending);
     else await this.activityService.open({ id: activityId, ...pending, organizationId: wallet.organizationId });
 
-    await this.jobQueueService.enqueue(
-      new ReconcileLeaseCreate({ userId, ...walletRef, owner: wallet.address, leases, activityId, createLeaseJobId: jobId, oneClickPick }),
-      reconcileLeaseCreateOptionsFor(activityId, new Date())
+    await this.#queueReconcile(
+      new ReconcileLeaseCreate({ userId, ...walletRef, owner: wallet.address, leases, activityId, createLeaseJobId: jobId, oneClickPick })
     );
 
     return { activityId };
+  }
+
+  /** A check still waiting on an earlier lease of a rematched deploy holds the activity's key, so it gives way to the check on the lease just queued. */
+  async #queueReconcile(reconcile: ReconcileLeaseCreate): Promise<void> {
+    const { activityId } = reconcile.data;
+    const options = reconcileLeaseCreateOptionsFor(activityId, new Date());
+    if (await this.jobQueueService.enqueue(reconcile, options)) return;
+
+    await this.jobQueueService.cancelCreatedBy({ name: ReconcileLeaseCreate[JOB_NAME], singletonKey: reconcileLeaseCreateKeyFor(activityId) });
+    await this.jobQueueService.enqueue(reconcile, options);
   }
 
   /** Runs every refusal before anything is recorded or queued, and resolves the messages that create the leases, or undefined for leases an earlier attempt landed, which a refusal found on a second read turns out to be. */
