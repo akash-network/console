@@ -1,5 +1,5 @@
 import { DepositAuthorization, MsgAccountDeposit, MsgCreateCertificate, MsgMintACT } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { MsgCloseDeployment, MsgCreateDeployment, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseDeployment, MsgCreateDeployment, MsgStartGroup, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { MsgGrant, MsgGrantAllowance, MsgRevoke, MsgRevokeAllowance } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { BasicAllowance } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
@@ -24,6 +24,7 @@ export const DERIVED_WALLET_MESSAGE_TYPE_URLS = [
   `/${MsgCreateDeployment.$type}`,
   `/${MsgUpdateDeployment.$type}`,
   `/${MsgCloseDeployment.$type}`,
+  `/${MsgStartGroup.$type}`,
   `/${MsgCreateLease.$type}`,
   `/${MsgAccountDeposit.$type}`,
   `/${MsgCreateCertificate.$type}`
