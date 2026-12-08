@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { appDeploymentSdl, buildLeaseSdl } from "./app-sdl";
 
 describe(buildLeaseSdl.name, () => {
-  it("returns a build service that runs the script, exposes nothing and only goes to audited providers", () => {
+  it("returns a build service that runs the script, names the one port providers require and only goes to audited providers", () => {
     const sdl = buildLeaseSdl({
       image: "heroku/builder:24",
       script: "echo build",
@@ -15,7 +15,13 @@ describe(buildLeaseSdl.name, () => {
     expect(sdl).toStrictEqual({
       version: "2.0",
       services: {
-        build: { image: "heroku/builder:24", command: ["sh", "-c"], args: ["echo build"], env: ["CONSOLE_COMMIT=abc123", "CONSOLE_GIT_TOKEN="] }
+        build: {
+          image: "heroku/builder:24",
+          command: ["sh", "-c"],
+          args: ["echo build"],
+          env: ["CONSOLE_COMMIT=abc123", "CONSOLE_GIT_TOKEN="],
+          expose: [{ port: 8080, as: 80, to: [{ global: true }] }]
+        }
       },
       profiles: {
         compute: { build: { resources: { cpu: { units: 2 }, memory: { size: "4Gi" }, storage: { size: "20Gi" } } } },

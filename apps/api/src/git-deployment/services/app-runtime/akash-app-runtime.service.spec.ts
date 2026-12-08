@@ -184,11 +184,17 @@ describe(AkashAppRuntimeService.name, () => {
       expect(deploymentWriterService.createInBackground).toHaveBeenCalledWith(expect.objectContaining({ projectId: undefined }));
     });
 
-    it("moves an active production deployment to the new image in place", async () => {
+    it("moves a production deployment a provider holds to the new image in place", async () => {
       const app = createApp({ productionDeploymentRef: "2222222" });
       const image = `registry.example.com/apps/${app.id}@sha256:def`;
       const { service, deploymentWriterService, deploymentReaderService, user, ability } = setup();
-      deploymentReaderService.findByUserIdAndDseq.mockResolvedValue(createGetDeploymentResponseData({ dseq: "2222222", state: "active" }));
+      deploymentReaderService.findByUserIdAndDseq.mockResolvedValue(
+        createGetDeploymentResponseData({
+          dseq: "2222222",
+          state: "active",
+          leases: [createDeploymentLease({ dseq: "2222222", state: "closed" }), createDeploymentLease({ dseq: "2222222" })]
+        })
+      );
 
       const deploymentRef = await service.deploy(app, { image });
 
@@ -196,6 +202,23 @@ describe(AkashAppRuntimeService.name, () => {
       expect(deploymentReaderService.findByUserIdAndDseq).toHaveBeenCalledWith(user.id, "2222222");
       expect(deploymentWriterService.patchByUserIdAndDseq).toHaveBeenCalledWith(user.id, "2222222", { services: { app: { image } } }, ability);
       expect(deploymentWriterService.createInBackground).not.toHaveBeenCalled();
+      expect(deploymentWriterService.closeInBackgroundByUserIdAndDseq).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { case: "no provider ever leased", leases: [] },
+      { case: "its provider stopped holding", leases: [createDeploymentLease({ dseq: "2222222", state: "closed" })] }
+    ])("closes an active production deployment $case and creates a new one", async ({ leases }) => {
+      const app = createApp({ productionDeploymentRef: "2222222" });
+      const { service, deploymentWriterService, deploymentReaderService, user } = setup();
+      deploymentReaderService.findByUserIdAndDseq.mockResolvedValue(createGetDeploymentResponseData({ dseq: "2222222", state: "active", leases }));
+      deploymentWriterService.createInBackground.mockResolvedValue(acceptedCreate("3333333"));
+
+      const deploymentRef = await service.deploy(app, { image: "registry.example.com/apps/x@sha256:abc" });
+
+      expect(deploymentRef).toBe("3333333");
+      expect(deploymentWriterService.closeInBackgroundByUserIdAndDseq).toHaveBeenCalledExactlyOnceWith(user.id, "2222222");
+      expect(deploymentWriterService.patchByUserIdAndDseq).not.toHaveBeenCalled();
     });
 
     it("creates a new production deployment when the previous one was closed", async () => {
@@ -208,6 +231,7 @@ describe(AkashAppRuntimeService.name, () => {
 
       expect(deploymentRef).toBe("3333333");
       expect(deploymentWriterService.patchByUserIdAndDseq).not.toHaveBeenCalled();
+      expect(deploymentWriterService.closeInBackgroundByUserIdAndDseq).not.toHaveBeenCalled();
     });
 
     it("creates a new production deployment when the previous one is not on chain", async () => {

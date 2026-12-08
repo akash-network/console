@@ -3,6 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
+import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { TxService } from "@src/core/services/tx/tx.service";
 import { envSchema, type GitDeploymentConfig } from "@src/git-deployment/config/env.config";
@@ -17,12 +18,14 @@ import type { GithubService } from "@src/git-deployment/services/github/github.s
 import type { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
 import { AppBuildService } from "./app-build.service";
 
+import { mockConfigService } from "@test/mocks/config-service.mock";
 import { createApp, createAppBuild, createGithubCommit, createGithubInstallation } from "@test/seeders/git-deployment.seeder";
 
 const NOW = new Date("2026-12-01T10:00:00.000Z");
 const REGISTRY_HOST = "registry.example.com";
 const BUILDER_IMAGE = "registry.example.com/builder:24";
-const CALLBACK_BASE_URL = "https://console-api.example.com";
+const CALLBACK_BASE_URL = "https://builds.console-api.example.com";
+const SERVER_ORIGIN = "https://console-api.example.com";
 const LOG_CUT_NOTICE = "\n[The build log reached its size limit and was cut here]\n";
 
 describe(AppBuildService.name, () => {
@@ -388,18 +391,17 @@ describe(AppBuildService.name, () => {
       );
     });
 
-    it("fails the build without starting a runner when Console has no address for builds to report to", async () => {
+    it("has the build report to the public origin of the API when no other address is set for it", async () => {
       const app = createApp();
       const build = createAppBuild({ appId: app.id, status: "queued" });
-      const { service, appBuildRepository, runtime } = setup({ build, app, config: { GIT_DEPLOYMENTS_CALLBACK_BASE_URL: undefined } });
+      const { service, runtime } = setup({ build, app, config: { GIT_DEPLOYMENTS_CALLBACK_BASE_URL: undefined } });
+      runtime.startBuild.mockResolvedValue("build-lease-6");
 
       await service.start(build.id);
 
-      expect(runtime.startBuild).not.toHaveBeenCalled();
-      expect(appBuildRepository.transition).toHaveBeenLastCalledWith(
-        build.id,
-        ["building"],
-        expect.objectContaining({ status: "failed", error: "The build could not start: Console has no address for builds to report to" })
+      expect(runtime.startBuild).toHaveBeenCalledWith(
+        app,
+        expect.objectContaining({ env: expect.objectContaining({ CONSOLE_REPORT_URL: `${SERVER_ORIGIN}/v1/app-builds/${build.id}` }) })
       );
     });
 
@@ -1009,6 +1011,7 @@ describe(AppBuildService.name, () => {
       imageRegistryService,
       jobQueueService,
       txService,
+      mockConfigService<CoreConfigService>({ SERVER_ORIGIN }),
       runtime,
       config,
       createLogger

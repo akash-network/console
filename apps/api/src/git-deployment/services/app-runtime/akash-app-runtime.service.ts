@@ -7,6 +7,7 @@ import { AbilityService } from "@src/auth/services/ability/ability.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { GENERATED_SERVICE_NAME } from "@src/deployment/config/sdl.config";
+import type { GetDeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
 import { appDeploymentSdl, buildLeaseSdl } from "@src/git-deployment/lib/app-sdl/app-sdl";
@@ -19,7 +20,7 @@ import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun } from "./app-r
 
 /** A lease that never got its build to report is closed by the deployment's own runtime limit, whatever happens to Console. */
 const BUILD_LEASE_RUNTIME_LIMIT_HOURS = 1;
-const ACTIVE_DEPLOYMENT_STATE = "active";
+const ACTIVE_STATE = "active";
 
 type Owner = { userId: string; ability: AnyAbility };
 
@@ -79,12 +80,15 @@ export class AkashAppRuntimeService implements AppRuntime {
   async deploy(app: AppOutput, { image, credentials }: AppRelease): Promise<string> {
     return await this.#asOwnerOf(app, async ({ userId, ability }) => {
       const dseq = app.productionDeploymentRef;
+      const previous = dseq ? await this.#findDeployment(userId, dseq) : undefined;
 
-      if (dseq && (await this.#isActive(userId, dseq))) {
+      if (dseq && previous && isLeased(previous)) {
         await this.deploymentWriterService.patchByUserIdAndDseq(userId, dseq, { services: { [GENERATED_SERVICE_NAME]: { image } } }, ability);
 
         return dseq;
       }
+
+      if (dseq && previous?.deployment.state === ACTIVE_STATE) await this.#close(app, dseq);
 
       const sdl = appDeploymentSdl({ image, credentials, env: app.env, port: app.port, resources: app });
       const created = await this.deploymentWriterService.createInBackground({
@@ -108,7 +112,7 @@ export class AkashAppRuntimeService implements AppRuntime {
       const deployment = await this.#findDeployment(userId, dseq);
 
       if (!deployment) return { state: "pending" };
-      if (deployment.deployment.state !== ACTIVE_DEPLOYMENT_STATE) return { state: "gone" };
+      if (deployment.deployment.state !== ACTIVE_STATE) return { state: "gone" };
 
       const service = deployment.leases[0]?.status?.services[GENERATED_SERVICE_NAME];
       const uri = service?.uris[0];
@@ -130,10 +134,6 @@ export class AkashAppRuntimeService implements AppRuntime {
 
       this.#logger.warn({ event: "APP_DEPLOYMENT_CLOSE_SKIPPED", appId: app.id, dseq, reason: "The deployment is not on chain" });
     }
-  }
-
-  async #isActive(userId: string, dseq: string): Promise<boolean> {
-    return (await this.#findDeployment(userId, dseq))?.deployment.state === ACTIVE_DEPLOYMENT_STATE;
   }
 
   /** Undefined while a create accepted in the background has not reached the chain yet. */
@@ -164,6 +164,11 @@ export class AkashAppRuntimeService implements AppRuntime {
       return await work({ userId: user.id, ability });
     });
   }
+}
+
+/** A deployment no provider holds never runs the image it is moved to, so only a leased one is updated in place. */
+function isLeased({ deployment, leases }: GetDeploymentResponse["data"]): boolean {
+  return deployment.state === ACTIVE_STATE && leases.some(lease => lease.state === ACTIVE_STATE);
 }
 
 function isNotFound(error: unknown): boolean {

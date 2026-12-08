@@ -2,6 +2,7 @@ import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY } from "@src/core";
+import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { TxService } from "@src/core/services/tx/tx.service";
 import { BUILD_RUNNER_SCRIPT, buildRunnerEnv } from "@src/git-deployment/lib/build-runner/build-runner";
 import { matchesReportToken, mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
@@ -45,6 +46,7 @@ export class AppBuildService {
     private readonly imageRegistryService: ImageRegistryService,
     private readonly jobQueueService: JobQueueService,
     private readonly txService: TxService,
+    private readonly coreConfigService: CoreConfigService,
     @InjectAppRuntime() private readonly runtime: AppRuntime,
     @InjectGitDeploymentConfig() private readonly config: GitDeploymentConfig,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
@@ -232,10 +234,9 @@ export class AppBuildService {
 
   async #runnerEnvFor(app: AppOutput, build: AppBuildOutput, reportToken: string): Promise<Record<string, string>> {
     const reference = parseRepositoryReference(app.repository);
-    const callbackBaseUrl = this.config.GIT_DEPLOYMENTS_CALLBACK_BASE_URL;
+    const callbackBaseUrl = this.config.GIT_DEPLOYMENTS_CALLBACK_BASE_URL ?? this.coreConfigService.get("SERVER_ORIGIN");
 
     if (!reference) throw new Error("The repository name of this App cannot be read");
-    if (!callbackBaseUrl) throw new Error("Console has no address for builds to report to");
 
     return buildRunnerEnv({
       repository: app.repository,

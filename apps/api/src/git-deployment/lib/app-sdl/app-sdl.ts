@@ -8,6 +8,7 @@ export const BUILD_SERVICE_NAME = "build";
 
 const PLACEMENT_NAME = "dcloud";
 const PUBLIC_HTTP_PORT = 80;
+const UNSERVED_BUILD_PORT = 8080;
 
 export type ComputeSize = { cpu: number; memory: string; storage: string };
 
@@ -28,9 +29,20 @@ type AppDeploymentInput = {
   resources: ComputeSize;
 };
 
-/** A build exposes nothing: it only reaches out, to GitHub, the registry and Console. */
+/** A build only reaches out, to GitHub, the registry and Console, but providers refuse a deployment that exposes no port, so it names one nothing listens on. */
 export function buildLeaseSdl({ image, script, env, resources, auditors }: BuildLeaseInput): SDLInput {
-  return sdlOf(BUILD_SERVICE_NAME, { image, command: ["sh", "-c"], args: [script], env: envLinesOf(env) }, resources, { signedBy: { anyOf: auditors } });
+  return sdlOf(
+    BUILD_SERVICE_NAME,
+    {
+      image,
+      command: ["sh", "-c"],
+      args: [script],
+      env: envLinesOf(env),
+      expose: [{ port: UNSERVED_BUILD_PORT, as: PUBLIC_HTTP_PORT, to: [{ global: true }] }]
+    },
+    resources,
+    { signedBy: { anyOf: auditors } }
+  );
 }
 
 /** The app listens on the port buildpacks hand it through `PORT`, published as plain HTTP. */
