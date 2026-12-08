@@ -64,10 +64,9 @@ status=failed
 
 : > "$STATE/done"
 wait "$flusher"
-attempt=0
-while [ "$(cat "$STATE/sent")" -lt "$(wc -c < "$LOG" | tr -d ' ')" ] && [ "$attempt" -lt 20 ]; do
-  flush_logs || sleep 2
-  attempt=$((attempt + 1))
+failures=0
+while [ "$(cat "$STATE/sent")" -lt "$(wc -c < "$LOG" | tr -d ' ')" ] && [ "$failures" -lt 20 ]; do
+  flush_logs || { failures=$((failures + 1)); sleep 2; }
 done
 
 attempt=0
