@@ -177,7 +177,7 @@ const createTransactionInvoiceRoute = createRoute({
     },
     400: { description: "The transaction is not a successful card payment" },
     403: { description: "The caller cannot read this billing, or cannot have a missing invoice issued" },
-    404: { description: "No such transaction for the caller, or invoices are not enabled for the caller" }
+    404: { description: "No such transaction for the caller" }
   }
 });
 stripeTransactionsRouter.openapi(createTransactionInvoiceRoute, async function createTransactionInvoice(c) {
