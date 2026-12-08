@@ -82,7 +82,7 @@ export async function seedOrganizationInvitation(overrides: Partial<Organization
   const [invitation] = await db
     .insert(resolveTable("OrganizationInvitations"))
     .values({
-      email: faker.internet.email().toLowerCase(),
+      email: `${faker.string.uuid()}@example.com`,
       role: "member",
       tokenHash: faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" }),
       expiresAt: addDays(new Date(), 7),
