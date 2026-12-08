@@ -1,0 +1,50 @@
+import { pubkeyToAddress } from "@cosmjs/amino";
+import { decodePubkey } from "@cosmjs/proto-signing";
+import type { SignerInfo } from "cosmjs-types/cosmos/tx/v1beta1/tx";
+
+import { AKASH_ADDRESS_PREFIX } from "@src/genesis/genesis-address";
+import { decodeIfBase64 } from "@src/pipeline/decode-if-base64";
+import type { RpcEvent } from "@src/rpc/rpc-types";
+
+export interface TxSigner {
+  address: string | null;
+  sequence: string;
+}
+
+const ANTE_TX_EVENT = "tx";
+const ACCOUNT_SEQUENCE_ATTRIBUTE = "acc_seq";
+
+/**
+ * The accounts that signed a transaction, in signer order, each with the sequence it signed at. The address comes from the
+ * signer's public key (a multisig's own account, not its members); a signer that omitted its key, which the chain allows once
+ * the key is on record, falls back to the ante handler's `acc_seq` event at the same position.
+ */
+export function deriveTxSigners(signerInfos: readonly SignerInfo[], txEvents: readonly RpcEvent[] | undefined): TxSigner[] {
+  const accountSequenceAddresses = readAccountSequenceAddresses(txEvents ?? []);
+  return signerInfos.map((signerInfo, index) => ({
+    address: addressFromPublicKey(signerInfo) ?? accountSequenceAddresses[index] ?? null,
+    sequence: signerInfo.sequence.toString()
+  }));
+}
+
+function addressFromPublicKey(signerInfo: SignerInfo): string | null {
+  if (!signerInfo.publicKey) {
+    return null;
+  }
+  try {
+    return pubkeyToAddress(decodePubkey(signerInfo.publicKey), AKASH_ADDRESS_PREFIX);
+  } catch {
+    return null;
+  }
+}
+
+function readAccountSequenceAddresses(txEvents: readonly RpcEvent[]): string[] {
+  return txEvents
+    .filter(event => event.type === ANTE_TX_EVENT)
+    .flatMap(event => event.attributes)
+    .filter(attribute => decodeIfBase64(attribute.key) === ACCOUNT_SEQUENCE_ATTRIBUTE && attribute.value)
+    .map(attribute => {
+      const accountSequence = decodeIfBase64(attribute.value as string);
+      return accountSequence.slice(0, accountSequence.lastIndexOf("/"));
+    });
+}

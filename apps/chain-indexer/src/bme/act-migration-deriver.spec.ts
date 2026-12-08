@@ -129,7 +129,14 @@ describe("deriveActMigrationSignals", () => {
               fee: [],
               messages: [],
               events: input.txEvents,
-              signerAddresses: []
+              signerAddresses: [],
+              feePayer: null,
+              feeGranter: null,
+              memo: null,
+              timeoutHeight: null,
+              signers: [],
+              codespace: null,
+              errorLog: null
             }
           ]
         : [],

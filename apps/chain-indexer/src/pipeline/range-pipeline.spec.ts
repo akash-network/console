@@ -142,7 +142,24 @@ describe(runRangePipeline.name, () => {
       parentHash: Buffer.from(`hash-${height - 1}`),
       proposerAddress: "PROPOSER",
       transactions: [
-        { index: 0, hash: Buffer.from(`tx-${height}`), code: 0, gasUsed: 0, gasWanted: 0, fee: [], messages: [], events: [], signerAddresses: [] }
+        {
+          index: 0,
+          hash: Buffer.from(`tx-${height}`),
+          code: 0,
+          gasUsed: 0,
+          gasWanted: 0,
+          fee: [],
+          messages: [],
+          events: [],
+          signerAddresses: [],
+          feePayer: null,
+          feeGranter: null,
+          memo: null,
+          timeoutHeight: null,
+          signers: [],
+          codespace: null,
+          errorLog: null
+        }
       ],
       blockEvents: []
     };

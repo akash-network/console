@@ -82,7 +82,14 @@ describe("deriveAccountTxs", () => {
       fee: [],
       messages: [],
       events: input.events ?? [],
-      signerAddresses: input.signerAddresses ?? []
+      signerAddresses: input.signerAddresses ?? [],
+      feePayer: null,
+      feeGranter: null,
+      memo: null,
+      timeoutHeight: null,
+      signers: [],
+      codespace: null,
+      errorLog: null
     };
   }
 

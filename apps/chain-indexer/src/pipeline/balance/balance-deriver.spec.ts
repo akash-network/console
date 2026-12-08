@@ -220,7 +220,14 @@ describe("deriveBalanceChanges", () => {
       fee: [],
       messages: input.messages ?? [],
       events: input.events,
-      signerAddresses: []
+      signerAddresses: [],
+      feePayer: null,
+      feeGranter: null,
+      memo: null,
+      timeoutHeight: null,
+      signers: [],
+      codespace: null,
+      errorLog: null
     };
   }
 

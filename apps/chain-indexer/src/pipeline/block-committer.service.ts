@@ -176,7 +176,14 @@ export class BlockCommitterService {
         code: tx.code,
         gasUsed: tx.gasUsed,
         gasWanted: tx.gasWanted,
-        fee: tx.fee
+        fee: tx.fee,
+        feePayer: tx.feePayer,
+        feeGranter: tx.feeGranter,
+        memo: tx.memo,
+        timeoutHeight: tx.timeoutHeight,
+        signers: tx.signers,
+        codespace: tx.codespace,
+        errorLog: tx.errorLog
       }))
     );
 

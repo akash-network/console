@@ -137,6 +137,10 @@ A unit test (`src/proto/akash-type-coverage.spec.ts`) enumerates every Akash typ
 
 Dead letters heal by replay. Register the type (usually by bumping the SDK and updating the catalog), then re-run the backfill range with `BACKFILL_REPLAY=true`: the planner ignores the range's completed checkpoint, messages whose body was null get the decoded body on conflict, and each re-committed height clears its dead-letter rows. Rows that already had a body are left untouched, so a replay is cheap and idempotent. A writer that still fails to decode will not insert a dead letter for a message whose body is already set.
 
+## Transaction metadata
+
+Each `cosmos.transactions` row also keeps what a block explorer shows for a transaction: the memo, the timeout height, the fee payer and fee granter fields, and the signers with the sequence each signed at. Unset values are null, not empty strings. A signer's address comes from its public key, so a multisig shows its own account. A signer that left its key out (the chain allows that once the key is on record) falls back to the ante handler's `acc_seq` event, and stays null on nodes that don't emit one. A failed transaction keeps the chain's error log and codespace. A successful one keeps neither, because before ABCI 2.0 its log only repeats its events.
+
 ## Balance ledger and activity log
 
 Every committed block also derives a balance ledger and an address activity log, in the same transaction as the block, so they never drift from the chain data they come from. `balance_changes` is the append-only ledger: one row per coin movement with the running `balance_after` and a classified `reason` (`mint`, `burn`, `slash`, `fee`, `reward`, `commission`, `staking`, `gov`, `ibc`, `escrow`, `bme`, or a plain `transfer`; genesis seeds are `genesis`). `account_balances` holds the current per-account per-denom balance, upserted from the ledger. `account_txs` is the activity log linking each account to the transactions that touched it. Addresses are interned to ids on first sight (`accounts`), so both live sync and backfill produce identical ledger rows for the same height.

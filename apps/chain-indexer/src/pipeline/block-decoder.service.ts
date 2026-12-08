@@ -9,6 +9,7 @@ import { decodeIfBase64 } from "@src/pipeline/decode-if-base64";
 import type { DecodedBlock, DecodedEvent, DecodedMessage, DecodedTransaction, MessageDecodeFailure } from "@src/pipeline/decoded-block";
 import { MAX_EXEC_DEPTH, MSG_EXEC_TYPE_URL } from "@src/pipeline/msg-exec";
 import { deriveSignerAddresses } from "@src/pipeline/signer-addresses";
+import { deriveTxSigners } from "@src/pipeline/tx-signers";
 import { isIgnoredTypeUrl } from "@src/proto/type-catalog";
 import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { Registry } from "@src/providers/type-registry.provider";
@@ -80,14 +81,23 @@ export class BlockDecoderService {
   #decodeTransaction(rawTxBase64: string, txResult: RpcTxResult, index: number): DecodedTransaction {
     const rawTx = fromBase64(rawTxBase64);
     const decodedTx = decodeTxRaw(rawTx);
+    const code = txResult.code ?? 0;
+    const { fee } = decodedTx.authInfo;
 
     return {
       index,
       hash: createHash("sha256").update(rawTx).digest(),
-      code: txResult.code ?? 0,
+      code,
       gasUsed: parseInt(txResult.gas_used ?? "0"),
       gasWanted: parseInt(txResult.gas_wanted ?? "0"),
-      fee: decodedTx.authInfo.fee?.amount.map(({ denom, amount }) => ({ denom, amount })) ?? [],
+      fee: fee?.amount.map(({ denom, amount }) => ({ denom, amount })) ?? [],
+      feePayer: fee?.payer || null,
+      feeGranter: fee?.granter || null,
+      memo: decodedTx.body.memo || null,
+      timeoutHeight: decodedTx.body.timeoutHeight ? Number(decodedTx.body.timeoutHeight) : null,
+      signers: deriveTxSigners(decodedTx.authInfo.signerInfos, txResult.events),
+      codespace: code === 0 ? null : txResult.codespace || null,
+      errorLog: code === 0 ? null : txResult.log || null,
       messages: decodedTx.body.messages.map((message, messageIndex) => this.#decodeMessage(message, messageIndex)),
       events: this.#decodeEvents(txResult.events),
       signerAddresses: deriveSignerAddresses(decodedTx.authInfo.signerInfos)
