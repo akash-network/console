@@ -18,6 +18,8 @@ export class AutoLease implements Job {
       startedAt: string;
       /** When a first bid was seen, which the wait for a reachable bidder counts from. */
       firstBidAt?: string;
+      /** Providers that already failed this deploy, whose bids the match passes over. */
+      excludedProviders?: string[];
     }
   ) {}
 

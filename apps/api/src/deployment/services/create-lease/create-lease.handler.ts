@@ -7,10 +7,14 @@ import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-
 import { type CreateLogger, type JobHandler, type JobMeta, type JobPayload, type JobPermissions, LOGGER_FACTORY } from "@src/core";
 import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
 import { isLeaseClosedBeforeManifest, LeaseService, type QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
+import { LeaseRematchService } from "@src/deployment/services/lease-rematch/lease-rematch.service";
 import { isAccessRevoked, MemberDeploymentAccessService } from "@src/deployment/services/member-deployment-access/member-deployment-access.service";
 import { createdLeaseActivityOf, failedLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
 import { isManifestInvalid } from "@src/provider/services/provider/provider.service";
 import { CreateLease } from "./create-lease.job";
+
+/** The chain numbers a group's orders from 1 and opens the next one each time the group is resumed, so a lease on a later order was already matched again. */
+const FIRST_ORDER_SEQ = 1;
 
 @singleton()
 export class CreateLeaseHandler implements JobHandler<CreateLease> {
@@ -30,6 +34,7 @@ export class CreateLeaseHandler implements JobHandler<CreateLease> {
     private readonly activityService: ActivityService,
     private readonly memberDeploymentAccessService: MemberDeploymentAccessService,
     private readonly autoDeployAnalyticsService: AutoDeployAnalyticsService,
+    private readonly leaseRematchService: LeaseRematchService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: CreateLeaseHandler.name });
@@ -52,6 +57,7 @@ export class CreateLeaseHandler implements JobHandler<CreateLease> {
     try {
       await this.leaseService.createQueuedLeases(await this.#signerOf(data), data.leases);
     } catch (error) {
+      if (isRematchable(data, error)) return await this.#rematchOrRefuse(data, error, job);
       if (isFinal(error, job)) return await this.#refuse(data, error);
       if (isLastAttempt(job)) await this.#settle(data, failedLeaseActivityOf(data, error));
 
@@ -69,6 +75,20 @@ export class CreateLeaseHandler implements JobHandler<CreateLease> {
     };
   }
 
+  /** Matching again is retried like the lease itself, and only the last attempt gives up on it and tells the member the lease closed. */
+  async #rematchOrRefuse(data: JobPayload<CreateLease>, closed: unknown, job?: JobMeta): Promise<void> {
+    const { activityId, leases } = data;
+
+    try {
+      await this.leaseRematchService.rematch(await this.#signerOf(data), { activityId, dseq: leases[0].dseq, excludedProviders: [leases[0].provider] });
+    } catch (error) {
+      if (!isLastAttempt(job)) throw error;
+
+      this.#logger.warn({ event: "BACKGROUND_LEASE_REMATCH_FAILED", activityId, dseq: leases[0].dseq, error });
+      await this.#refuse(data, closed);
+    }
+  }
+
   async #refuse(data: JobPayload<CreateLease>, error: unknown): Promise<void> {
     this.#logger.warn({ event: "BACKGROUND_LEASE_REFUSED", activityId: data.activityId, dseq: data.leases[0].dseq, error });
     await this.#settle(data, failedLeaseActivityOf(data, error));
@@ -79,6 +99,11 @@ export class CreateLeaseHandler implements JobHandler<CreateLease> {
     const isSettled = await this.activityService.settle(activityId, outcome);
     if (isSettled && oneClickPick) this.autoDeployAnalyticsService.trackLeaseOutcome(oneClickPick, outcome);
   }
+}
+
+/** Only Console's own pick for a single-group deploy is matched again, and only once, so a provider the member chose stays their call. */
+function isRematchable({ oneClickPick, leases }: JobPayload<CreateLease>, error: unknown): boolean {
+  return oneClickPick === "console" && leases.length === 1 && leases[0].oseq === FIRST_ORDER_SEQ && isLeaseClosedBeforeManifest(error);
 }
 
 function isLastAttempt(job?: JobMeta): boolean {

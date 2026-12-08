@@ -9,6 +9,7 @@ import type { WalletReaderService } from "@src/billing/services/wallet-reader/wa
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
 import { LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE, type LeaseService, type QueuedLeaseSigner } from "@src/deployment/services/lease/lease.service";
+import type { LeaseRematchService } from "@src/deployment/services/lease-rematch/lease-rematch.service";
 import {
   ACCESS_REVOKED_ERROR_CODE,
   type MemberDeploymentAccessService
@@ -137,6 +138,66 @@ describe(CreateLeaseHandler.name, () => {
     expect(activityService.settle).toHaveBeenCalledTimes(1);
     expect(activityService.settle).toHaveBeenCalledWith("activity-1", failedLeaseActivityOf(KEY, closed));
     expect(logger.warn).toHaveBeenCalledWith({ event: "BACKGROUND_LEASE_REFUSED", activityId: "activity-1", dseq: "100", error: closed });
+  });
+
+  describe("when the lease Console picked for a one-click deploy closed before its provider received the manifest", () => {
+    const CONSOLE_PICK = { ...PAYLOAD, oneClickPick: "console" as const };
+
+    it.each([
+      { attempt: "the first attempt", retryCount: 0 },
+      { attempt: "the last attempt", retryCount: 6 }
+    ])("matches the deploy again without that provider on $attempt, leaving the activity pending", async ({ retryCount }) => {
+      const { handler, leaseService, leaseRematchService, activityService, wallet } = setup();
+      leaseService.createQueuedLeases.mockRejectedValue(closedBeforeManifest());
+
+      await handler.handle(CONSOLE_PICK, { id: "job-1", retryCount, retryLimit: 6 });
+
+      expect(leaseRematchService.rematch).toHaveBeenCalledWith(
+        { wallet, userId: "user-1", assertMayStillSign: expect.any(Function) },
+        { activityId: "activity-1", dseq: "100", excludedProviders: ["akash1provider"] }
+      );
+      expect(activityService.settle).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { case: "a provider the member picked", payload: { ...CONSOLE_PICK, oneClickPick: "user" as const } },
+      { case: "a lease that settles no one-click deploy", payload: PAYLOAD },
+      { case: "a deploy already matched again", payload: { ...CONSOLE_PICK, leases: [{ ...LEASES[0], oseq: 2 }] } },
+      { case: "a deploy of several groups", payload: { ...CONSOLE_PICK, leases: [...LEASES, { ...LEASES[0], gseq: 2 }] } }
+    ])("records $case as failed instead of matching it again", async ({ payload }) => {
+      const { handler, leaseService, leaseRematchService, activityService } = setup();
+      const closed = closedBeforeManifest();
+      leaseService.createQueuedLeases.mockRejectedValue(closed);
+
+      await handler.handle(payload, { id: "job-1", retryCount: 0, retryLimit: 6 });
+
+      expect(leaseRematchService.rematch).not.toHaveBeenCalled();
+      expect(activityService.settle).toHaveBeenCalledWith("activity-1", failedLeaseActivityOf({ userId: "user-1", leases: payload.leases }, closed));
+    });
+
+    it("retries a match that could not start before the last attempt", async () => {
+      const { handler, leaseService, leaseRematchService, activityService } = setup();
+      const unavailable = createError(503, "Blockchain is unavailable");
+      leaseService.createQueuedLeases.mockRejectedValue(closedBeforeManifest());
+      leaseRematchService.rematch.mockRejectedValue(unavailable);
+
+      await expect(handler.handle(CONSOLE_PICK, { id: "job-1", retryCount: 2, retryLimit: 6 })).rejects.toBe(unavailable);
+
+      expect(activityService.settle).not.toHaveBeenCalled();
+    });
+
+    it("records the closed lease as failed when the match cannot start on the last attempt", async () => {
+      const { handler, leaseService, leaseRematchService, activityService, logger } = setup();
+      const closed = closedBeforeManifest();
+      const unavailable = createError(503, "Blockchain is unavailable");
+      leaseService.createQueuedLeases.mockRejectedValue(closed);
+      leaseRematchService.rematch.mockRejectedValue(unavailable);
+
+      await handler.handle(CONSOLE_PICK, { id: "job-1", retryCount: 6, retryLimit: 6 });
+
+      expect(activityService.settle).toHaveBeenCalledWith("activity-1", failedLeaseActivityOf(KEY, closed));
+      expect(logger.warn).toHaveBeenCalledWith({ event: "BACKGROUND_LEASE_REMATCH_FAILED", activityId: "activity-1", dseq: "100", error: unavailable });
+    });
   });
 
   it("records a wallet it can no longer read as failed on the first attempt and ends the job", async () => {
@@ -343,15 +404,23 @@ describe(CreateLeaseHandler.name, () => {
     expect(createLogger).toHaveBeenCalledWith({ context: CreateLeaseHandler.name });
   });
 
+  function closedBeforeManifest() {
+    return createError(409, "The lease for deployment 100 was created, but it closed before provider akash1provider received its manifest.", {
+      errorCode: LEASE_CLOSED_BEFORE_MANIFEST_ERROR_CODE
+    });
+  }
+
   function setup(input?: { pending?: boolean; wallet?: ReturnType<typeof createInitializedUserWallet> | ReturnType<typeof createOrganizationWallet> }) {
+    const wallet = input?.wallet ?? createInitializedUserWallet({ id: 7, userId: "user-1" });
     const walletReaderService = mock<WalletReaderService>();
-    walletReaderService.getWalletById.mockResolvedValue(input?.wallet ?? createInitializedUserWallet({ id: 7, userId: "user-1" }));
+    walletReaderService.getWalletById.mockResolvedValue(wallet);
     const leaseService = mock<LeaseService>();
     const memberDeploymentAccessService = mock<MemberDeploymentAccessService>();
     const activityService = mock<ActivityService>();
     activityService.isPending.mockResolvedValue(input?.pending ?? true);
     activityService.settle.mockResolvedValue(true);
     const analyticsService = mock<AnalyticsService>();
+    const leaseRematchService = mock<LeaseRematchService>();
     const logger = mock<LoggerService>();
     const createLogger = vi.fn(() => logger);
 
@@ -361,9 +430,21 @@ describe(CreateLeaseHandler.name, () => {
       activityService,
       memberDeploymentAccessService,
       new AutoDeployAnalyticsService(analyticsService),
+      leaseRematchService,
       createLogger
     );
 
-    return { handler, walletReaderService, leaseService, activityService, memberDeploymentAccessService, analyticsService, logger, createLogger };
+    return {
+      handler,
+      wallet,
+      walletReaderService,
+      leaseService,
+      activityService,
+      memberDeploymentAccessService,
+      analyticsService,
+      leaseRematchService,
+      logger,
+      createLogger
+    };
   }
 });

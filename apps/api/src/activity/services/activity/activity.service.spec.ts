@@ -375,6 +375,31 @@ describe(ActivityService.name, () => {
     });
   });
 
+  describe("isPendingOn", () => {
+    it.each([
+      ["pending on the same providers", createActivity({ status: "pending", meta: { providers: ["akash1a", "akash1b"] } }), ["akash1b", "akash1a"], true],
+      ["pending on the same provider named twice", createActivity({ status: "pending", meta: { providers: ["akash1a"] } }), ["akash1a", "akash1a"], true],
+      ["pending while a match picks other providers", createActivity({ status: "pending", meta: { providers: [] } }), ["akash1a"], false],
+      ["pending on one of the providers only", createActivity({ status: "pending", meta: { providers: ["akash1a"] } }), ["akash1a", "akash1b"], false],
+      ["pending on more providers than asked about", createActivity({ status: "pending", meta: { providers: ["akash1a", "akash1b"] } }), ["akash1a"], false],
+      [
+        "pending on as many providers, not all the same",
+        createActivity({ status: "pending", meta: { providers: ["akash1a", "akash1b"] } }),
+        ["akash1a", "akash1c"],
+        false
+      ],
+      ["pending on other providers", createActivity({ status: "pending", meta: { providers: ["akash1b"] } }), ["akash1a"], false],
+      ["settled on the same providers", createActivity({ status: "failed", meta: { providers: ["akash1a"] } }), ["akash1a"], false],
+      ["gone", undefined, ["akash1a"], false]
+    ])("answers whether an activity %s is still pending on the providers", async (_, found, providers, expected) => {
+      const { service, activityRepository } = setup();
+      activityRepository.findById.mockResolvedValue(found);
+
+      expect(await service.isPendingOn("activity-1", providers)).toBe(expected);
+      expect(activityRepository.findById).toHaveBeenCalledWith("activity-1");
+    });
+  });
+
   describe("isOvertakenBySuccess", () => {
     it("asks whether the same user's same action on the deployment succeeded after this one was opened", async () => {
       const { service, activityRepository } = setup();

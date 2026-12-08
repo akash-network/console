@@ -32,7 +32,13 @@ export class ReconcileLeaseCreateHandler implements JobHandler<ReconcileLeaseCre
 
   /** The leases are read only once nothing the lease job sent can still land; leases found then still owe their provider a manifest, which a background lease's job is queued again to send. */
   async handle({ version: _version, ...data }: JobPayload<ReconcileLeaseCreate>): Promise<void> {
-    if (!(await this.activityService.isPending(data.activityId))) return;
+    if (
+      !(await this.activityService.isPendingOn(
+        data.activityId,
+        data.leases.map(lease => lease.provider)
+      ))
+    )
+      return;
 
     if (await this.#mayLeaseStillLand(data.createLeaseJobId)) {
       return await this.#checkAgainLater(data);

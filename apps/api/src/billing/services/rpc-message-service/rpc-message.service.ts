@@ -8,7 +8,7 @@ import {
   Scope,
   Source
 } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { GroupSpec, MsgCloseDeployment, MsgCreateDeployment, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { GroupSpec, MsgCloseDeployment, MsgCreateDeployment, MsgStartGroup, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { BasicAllowance, MsgExec, MsgGrant, MsgGrantAllowance, MsgRevoke, MsgRevokeAllowance } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import addYears from "date-fns/addYears";
@@ -47,6 +47,12 @@ export interface CreateLeaseMsgOptions {
   gseq: number;
   oseq: number;
   provider: string;
+}
+
+export interface StartGroupMsgOptions {
+  owner: string;
+  dseq: number | string;
+  gseq: number;
 }
 
 export interface UpdateDeploymentMsgOptions {
@@ -194,6 +200,13 @@ export class RpcMessageService {
           provider
         }
       })
+    };
+  }
+
+  getStartGroupMsg({ owner, dseq, gseq }: StartGroupMsgOptions) {
+    return {
+      typeUrl: `/${MsgStartGroup.$type}`,
+      value: MsgStartGroup.fromPartial({ id: { owner, dseq, gseq } })
     };
   }
 
