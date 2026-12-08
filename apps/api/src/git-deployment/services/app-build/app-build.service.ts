@@ -76,18 +76,21 @@ export class AppBuildService {
     });
   }
 
-  /** A push that waited for its App may arrive after a newer build was queued, which it must not replace. */
+  /** A push that waited for its App may arrive after a newer build was queued, which it must not replace, so it looks for one only once it holds the App. */
   async queuePushed({ appId, branch, commit, receivedAt }: PushedCommit): Promise<void> {
-    const app = await this.#findApp(appId);
+    const build = await this.txService.transaction(async () => {
+      const app = await this.appRepository.unscoped("git-deployment-builds").lockById(appId);
 
-    if (!app?.autoDeploy || app.productionBranch !== branch) return;
+      if (!app?.autoDeploy || app.productionBranch !== branch) return undefined;
 
-    const [newest] = await this.appBuildRepository.findNewestFirstByAppId(app.id, 1);
+      const [newest] = await this.appBuildRepository.findNewestFirstByAppId(app.id, 1);
 
-    if (newest && newest.createdAt.getTime() > Date.parse(receivedAt)) return;
+      if (newest && newest.createdAt.getTime() > Date.parse(receivedAt)) return undefined;
 
-    const build = await this.queue(app, { trigger: "push", branch, commit });
-    this.#logger.info({ event: "APP_BUILD_QUEUED_FROM_PUSH", appId: app.id, buildId: build.id });
+      return await this.queue(app, { trigger: "push", branch, commit });
+    });
+
+    if (build) this.#logger.info({ event: "APP_BUILD_QUEUED_FROM_PUSH", appId, buildId: build.id });
   }
 
   /** Points production back at an image that was already built, so nothing is built again. */
