@@ -61,12 +61,13 @@ describe(ChainIndexerDashboardStatsService.name, () => {
     expect(now.dailyUUsdSpent).toBe(3_500_000);
   });
 
-  it("takes the compare day's USD spend from the day itself when the day before it is not in the response", async () => {
-    const { service } = setup({ datetime: "2026-09-26T02:00:00.000Z", daily: [day("2026-09-25", 900, 80, "10.25"), day("2026-09-24", 800, 70, "9")] });
+  it("takes the first indexed day's USD spend from its cumulative total even when the day has no AKT price", async () => {
+    const firstDayWithoutAktPrice = { ...day("2026-09-24", 800, 70, "2.75"), dailyUsdSpent: null };
+    const { service } = setup({ datetime: "2026-09-26T02:00:00.000Z", daily: [day("2026-09-25", 900, 80, "10.25"), firstDayWithoutAktPrice] });
 
     const { compare } = await service.getDashboardData();
 
-    expect(compare.dailyUUsdSpent).toBe(1_500_000);
+    expect(compare.dailyUUsdSpent).toBe(2_750_000);
   });
 
   it("asks the api role for three closed days with a request deadline", async () => {

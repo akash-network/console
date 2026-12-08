@@ -119,7 +119,7 @@ function dayStats(day: NetworkDay, previousDay: NetworkDay | undefined): Dashboa
     totalUUsdcSpent: combinedActSpent(day.totalSpent),
     dailyUUsdcSpent: combinedActSpent(day.dailySpent),
     totalUUsdSpent: microUnits(day.totalUsdSpent),
-    dailyUUsdSpent: previousDay ? microUnits(day.totalUsdSpent) - microUnits(previousDay.totalUsdSpent) : microUnits(day.dailyUsdSpent ?? "0"),
+    dailyUUsdSpent: microUnits(day.totalUsdSpent) - microUnits(previousDay?.totalUsdSpent ?? "0"),
     activeCPU: day.active.cpuUnits,
     activeGPU: day.active.gpuUnits,
     activeMemory: day.active.memoryBytes,
