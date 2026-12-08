@@ -8,7 +8,6 @@ import { useRouter } from "next/navigation";
 
 import { createConfigureDraft } from "@src/components/deployments/ConfigureDeployment/useConfigureDraft/useConfigureDraft";
 import { useServices } from "@src/context/ServicesProvider";
-import { useFlag } from "@src/hooks/useFlag";
 import { useRecordOneClickDeploy } from "@src/hooks/useOneClickDeploys/useOneClickDeploys";
 import type { AssistantActionOf } from "@src/types/assistant";
 import { readProjectBudgetRefusal } from "@src/utils/projectBudgetRefusal";
@@ -29,7 +28,6 @@ export const DEPENDENCIES = {
   useQueryClient,
   useRouter,
   useRecordOneClickDeploy,
-  useFlag,
   ActionCardChrome,
   NoBidsYetNotice,
   // eslint-disable-next-line akash/dependencies-component-or-hook
@@ -60,9 +58,8 @@ export const CreateDeploymentCard: FC<ActionCardProps<"create_deployment"> & { d
   const [created, setCreated] = useState<CreatedDeployment | null>(null);
   const templateId = action.templateId ?? undefined;
   const isOpen = decision.status === "pending" || decision.status === "failed";
-  const isAutoPickAvailable = d.useFlag("background_auto_lease");
   const [choosesProviderThemselves, setChoosesProviderThemselves] = useState(false);
-  const picksProviderAutomatically = isAutoPickAvailable && !choosesProviderThemselves;
+  const picksProviderAutomatically = !choosesProviderThemselves;
   const chooseProviderCheckboxId = useId();
 
   const deploy = async () => {
@@ -117,7 +114,7 @@ export const CreateDeploymentCard: FC<ActionCardProps<"create_deployment"> & { d
         <summary className="cursor-pointer text-muted-foreground">Generated SDL</summary>
         <pre className="mt-2 max-h-64 overflow-auto rounded-md border bg-muted p-3 font-mono text-xs">{action.sdl}</pre>
       </details>
-      {isOpen && isAutoPickAvailable && (
+      {isOpen && (
         <div className="flex items-center gap-2">
           <Checkbox
             id={chooseProviderCheckboxId}

@@ -132,13 +132,10 @@ describe(WhatsNewHost.name, () => {
       expect(tourProps().steps.map(step => step.id)).toEqual(["sidekick-launcher"]);
     });
 
-    it.each([
-      [true, "It's on every page, and it stays open while you move around. You can also press Shift+A."],
-      [false, "It's on every page, and it stays open while you move around."]
-    ])("mentions the Shift+A shortcut only where it works (%s)", (hasShortcut, body) => {
-      const { tourProps } = setup({ releaseId: SIDEKICK_RELEASE_ID, hasShortcut });
+    it("mentions the Shift+A shortcut", () => {
+      const { tourProps } = setup({ releaseId: SIDEKICK_RELEASE_ID });
 
-      expect(tourProps().steps[0].body).toBe(body);
+      expect(tourProps().steps[0].body).toBe("It's on every page, and it stays open while you move around. You can also press Shift+A.");
     });
 
     it("opens the panel when the tour needs it", () => {
@@ -166,7 +163,6 @@ describe(WhatsNewHost.name, () => {
       pathname?: string;
       view?: "announcement" | "tour";
       releaseId?: WhatsNewReleaseId | null;
-      hasShortcut?: boolean;
       isWideScreen?: boolean;
     } = {}
   ) {
@@ -186,7 +182,6 @@ describe(WhatsNewHost.name, () => {
         }),
       useRouter: () => mock<ReturnType<typeof DEPENDENCIES.useRouter>>({ push }),
       usePathname: () => input.pathname ?? "/deployments",
-      useFlag: flag => flag === "ui_command_menu" && !!input.hasShortcut,
       useMediaQuery: query => query === "(min-width: 640px)" && input.isWideScreen !== false,
       useAssistantPanel: () => mock<ReturnType<typeof DEPENDENCIES.useAssistantPanel>>({ open: openPanel }),
       WhatsNewModal,

@@ -28,24 +28,6 @@ describe("DeploymentOutcomePrompt", () => {
     expect(useFeedbackOutcomePromptQuery).toHaveBeenCalledWith("11", { enabled: true });
   });
 
-  it("shows nothing while the feedback loop is off", () => {
-    const { useFeedbackOutcomePromptQuery, useFlag } = setup({ outcome: { outcome: "live" }, isEnabled: false });
-
-    expect(useFlag).toHaveBeenCalledWith("user_feedback_loop");
-    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
-    expect(useFeedbackOutcomePromptQuery).toHaveBeenCalledWith("11", { enabled: false });
-  });
-
-  it("takes the card down when the feedback loop is switched off after it was shown", () => {
-    const { useFlag, rerenderPrompt } = setup({ outcome: { outcome: "live" } });
-    expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
-
-    useFlag.mockReturnValue(false);
-    rerenderPrompt();
-
-    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
-  });
-
   it("shows nothing without an outcome", () => {
     const { useFeedbackOutcomePromptQuery } = setup({ outcome: undefined });
 
@@ -146,7 +128,6 @@ describe("DeploymentOutcomePrompt", () => {
   function setup(input: {
     outcome: KnownDeploymentOutcome | undefined;
     deploymentName?: string;
-    isEnabled?: boolean;
     recorded?: RecordedDeploymentOutcome;
     prompt?: { dseq: string; eligible: boolean; reason: "already_answered" | "cooldown" | null };
     sendError?: unknown;
@@ -167,9 +148,7 @@ describe("DeploymentOutcomePrompt", () => {
       </div>
     ));
 
-    const useFlag = vi.fn(() => input.isEnabled ?? true);
     const dependencies = MockComponents(DEPENDENCIES, {
-      useFlag,
       useDeploymentOutcomes: () => ({
         outcomes: input.recorded ? { "11": input.recorded } : ({} as Record<string, RecordedDeploymentOutcome>),
         recordOutcome: vi.fn(),
@@ -190,6 +169,6 @@ describe("DeploymentOutcomePrompt", () => {
     const { rerender } = render(renderPrompt());
     const rerenderPrompt = () => rerender(renderPrompt());
 
-    return { rerenderPrompt, markPrompted, createFeedback, enqueueSnackbar, useFeedbackOutcomePromptQuery, useFlag, DeploymentOutcomeCard };
+    return { rerenderPrompt, markPrompted, createFeedback, enqueueSnackbar, useFeedbackOutcomePromptQuery, DeploymentOutcomeCard };
   }
 });

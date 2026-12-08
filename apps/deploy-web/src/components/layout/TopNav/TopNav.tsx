@@ -90,9 +90,8 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
   const openWhatsNew = d.useOpenWhatsNew();
   const replayWhatsNew = () => openWhatsNew("account_menu");
   const { projectsEnabled } = d.useActiveOrganization();
-  const isFeedbackLoopEnabled = d.useFlag("user_feedback_loop");
   const [isSendFeedbackOpen, setIsSendFeedbackOpen] = useState(false);
-  const openSendFeedback = isFeedbackLoopEnabled && isAuthenticated ? () => setIsSendFeedbackOpen(true) : undefined;
+  const openSendFeedback = isAuthenticated ? () => setIsSendFeedbackOpen(true) : undefined;
 
   const projectsLink: TopNavLink[] = projectsEnabled
     ? [{ title: "Projects", url: UrlService.projects(), isActive: isRouteActive(pathname, "/projects"), icon: LayoutGrid }]
@@ -115,11 +114,8 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
   });
   const isSettingsActive = settingsLinks.some(link => link.isActive);
   const showNavLinks = isAuthenticated && !minimal;
-  const isCommandMenuEnabled = d.useFlag("ui_command_menu");
   const createOrganizationFromSwitcher = minimal ? undefined : openCreateOrganization;
   const { open: openAssistant } = d.useAssistantPanel();
-  const showAssistantLauncher = showNavLinks && isFeedbackLoopEnabled;
-  const openAssistantFromShortcut = showAssistantLauncher ? () => openAssistant() : undefined;
 
   return (
     <header ref={headerRef} className={cn("fixed left-0 right-0 top-0 z-50 border-b border-border bg-header", REMOVE_SCROLL_CLASS_NAMES.zeroRight)}>
@@ -167,9 +163,9 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
 
           {minimal && <d.SkipOnboardingButton source="auto_deploy" />}
 
-          {showNavLinks && isCommandMenuEnabled && <d.CommandMenu onOpenAssistant={openAssistantFromShortcut} />}
+          {showNavLinks && <d.CommandMenu onOpenAssistant={() => openAssistant()} />}
 
-          {showAssistantLauncher && <AssistantLauncherButton onClick={() => openAssistant()} />}
+          {showNavLinks && <AssistantLauncherButton onClick={() => openAssistant()} />}
 
           {showNavLinks && <d.ActivityBell />}
 

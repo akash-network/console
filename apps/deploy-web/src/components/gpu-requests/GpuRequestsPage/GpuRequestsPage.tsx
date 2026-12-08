@@ -34,17 +34,14 @@ export const DEPENDENCIES = {
   useActiveOrganization
 };
 
-const ALERTS_ONLY_DESCRIPTION = "GPUs you asked us to email you about.";
-
 type Props = {
   requestId?: string;
   dependencies?: typeof DEPENDENCIES;
 };
 
 export const GpuRequestsPage: FC<Props> = ({ requestId, dependencies: d = DEPENDENCIES }) => {
-  const showsQuoteRequests = d.useFlag("gpu_quote_requests");
   const showsAlerts = d.useFlag("gpu_availability_alerts");
-  const { data: requests, isLoading, isError } = d.useHardwareRequestsQuery({ enabled: showsQuoteRequests });
+  const { data: requests, isLoading, isError } = d.useHardwareRequestsQuery();
   const { user } = d.useUser();
   const { activeOrganization } = d.useActiveOrganization();
   const viewer = { userId: user?.id, role: activeOrganization?.role };
@@ -54,24 +51,24 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, dependencies: d = DEPEND
 
   return (
     <d.Layout background="dots" disableContainer containerClassName="flex h-full flex-col justify-between">
-      <NextSeo title={showsQuoteRequests ? "GPU requests" : "GPU alerts"} />
+      <NextSeo title="GPU requests" />
       <d.SettingsLayout
-        title={showsQuoteRequests ? "GPU requests" : "GPU alerts"}
-        description={showsQuoteRequests ? "Hardware your organization asked us to source, and where each request stands." : ALERTS_ONLY_DESCRIPTION}
-        headerActions={showsQuoteRequests && newestFirst.length > 0 && <NewRequestButton onClick={() => setIsRequesting(true)} />}
+        title="GPU requests"
+        description="Hardware your organization asked us to source, and where each request stands."
+        headerActions={newestFirst.length > 0 && <NewRequestButton onClick={() => setIsRequesting(true)} />}
       >
-        {showsQuoteRequests && isLoading && (
+        {isLoading && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner size="small" />
             Loading your requests…
           </p>
         )}
-        {showsQuoteRequests && isError && (
+        {isError && (
           <p role="alert" className="text-sm text-muted-foreground">
             Couldn&apos;t load your requests. Try again in a moment.
           </p>
         )}
-        {showsQuoteRequests && requests?.length === 0 && (
+        {requests?.length === 0 && (
           <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-card px-6 py-14 text-center">
             <span className="flex h-10 w-10 items-center justify-center rounded-lg border bg-muted">
               <InboxIcon className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
@@ -85,7 +82,7 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, dependencies: d = DEPEND
             </div>
           </div>
         )}
-        {showsQuoteRequests && newestFirst.length > 0 && (
+        {newestFirst.length > 0 && (
           <ul className="flex flex-col gap-4">
             {newestFirst.map(request => (
               <li key={request.id}>

@@ -8,7 +8,6 @@ import type { QuoteRequestSource } from "@src/components/gpu-requests/gpuQuoteDr
 import { GpuQuoteRequestFlow } from "@src/components/gpu-requests/GpuQuoteRequestFlow/GpuQuoteRequestFlow";
 import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/LogCollectorControl";
 import { useServices } from "@src/context/ServicesProvider";
-import { useFlag } from "@src/hooks/useFlag";
 import { useGpuModels } from "@src/queries/useGpuQuery";
 import { useHasPlacementWithoutProviders, useScreenedProviders } from "@src/queries/useScreenedProviders";
 import type { PlacementType, SdlBuilderFormValuesType, ServiceType } from "@src/types";
@@ -19,9 +18,7 @@ import { notifiableGpuOf } from "../AvailabilityPane/gpuAvailability/gpuAvailabi
 import { ConfigureEditor } from "../ConfigureEditor/ConfigureEditor";
 import { ResetConfigurationButton } from "../ConfigureEditor/ResetConfigurationButton/ResetConfigurationButton";
 import { deployCtaState } from "../deployCtaState/deployCtaState";
-import { describeCurrentConfiguration, describeQuotePrefill, describeRequestedGpuModels } from "../HardwareRequestDialog/currentConfiguration";
-import { HardwareRequestDialog } from "../HardwareRequestDialog/HardwareRequestDialog";
-import type { HardwareRequestCategory, HardwareRequestConfiguration } from "../HardwareRequestDialog/hardwareRequestForm";
+import { describeQuotePrefill } from "../HardwareRequestDialog/currentConfiguration";
 import type { ImportedDeploymentState } from "../importDeploymentState/importDeploymentState";
 import { MarketplacePane } from "../MarketplacePane/MarketplacePane";
 import { SdlImportExport } from "../SdlImportExport/SdlImportExport";
@@ -63,7 +60,6 @@ export const DEPENDENCIES = {
   SdlImportExport,
   ResetConfigurationButton,
   SdlPreviewPane,
-  HardwareRequestDialog,
   GpuQuoteRequestFlow,
   SshKeyStepDialog,
   useSdlPreviewPanel,
@@ -75,8 +71,7 @@ export const DEPENDENCIES = {
   useConfigurationStatus,
   useScreenedProviders,
   useHasPlacementWithoutProviders,
-  useServices,
-  useFlag
+  useServices
 };
 
 const PANEL_TRANSITION = { duration: 0.3, ease: "easeOut" } as const;
@@ -91,8 +86,6 @@ const QUOTE_SOURCE_OF: Record<ComputeRequestSource, QuoteRequestSource> = {
   no_bids_notice: "no_bids",
   not_bidding_notice: "no_bids"
 };
-
-type HardwareRequest = { configuration: HardwareRequestConfiguration; category: HardwareRequestCategory; gpuModel: string };
 
 type SshKeyStep = { source: SshKeyStepSource; serviceIndex: number };
 
@@ -157,9 +150,7 @@ export const ConfigureWorkspace: FC<Props> = ({
   const { data: gpuCatalog } = d.useGpuModels();
   const hasPlacementWithoutProviders = d.useHasPlacementWithoutProviders(sdl, placements);
   const isChooseProviderDisabled = isSubmitting || hasPlacementWithoutProviders;
-  const isQuoteFlowEnabled = d.useFlag("gpu_quote_requests");
   const noBidsGpu = placements.map(placement => notifiableGpuOf(services, placement.id)).find(gpu => gpu !== null) ?? null;
-  const [hardwareRequest, setHardwareRequest] = useState<HardwareRequest | null>(null);
   const [quoteSource, setQuoteSource] = useState<QuoteRequestSource | null>(null);
   const [isProvidersSheetOpen, setIsProvidersSheetOpen] = useState(false);
   const [sshKeyStep, setSshKeyStep] = useState<SshKeyStep | null>(() => (flow.phase === "configuring" ? sshKeyStepFor("setup", getValues("services")) : null));
@@ -224,20 +215,10 @@ export const ConfigureWorkspace: FC<Props> = ({
     setSshKeyStep(null);
   }
 
-  function requestCompute(source: ComputeRequestSource, category: HardwareRequestCategory) {
+  function requestCompute(source: ComputeRequestSource) {
     setIsProvidersSheetOpen(false);
     analyticsService.track("configure_request_compute_clicked", { category: "deployments", source });
-    if (isQuoteFlowEnabled) {
-      setQuoteSource(QUOTE_SOURCE_OF[source]);
-      return;
-    }
-    const values = getValues();
-    const serviceIndex = values.services.findIndex(service => service.id === selectedServiceId);
-    setHardwareRequest({
-      configuration: describeCurrentConfiguration(values, serviceIndex, gpuCatalog),
-      category,
-      gpuModel: describeRequestedGpuModels(values, serviceIndex, gpuCatalog)
-    });
+    setQuoteSource(QUOTE_SOURCE_OF[source]);
   }
 
   function editConfiguration() {
@@ -262,9 +243,9 @@ export const ConfigureWorkspace: FC<Props> = ({
       isSubmitting={isSubmitting}
       hasPlacementWithoutProviders={hasPlacementWithoutProviders}
       onChooseProvider={chooseProvider}
-      onRequestCompute={() => requestCompute("footer", "gpu_model")}
-      onRequestComputeForUnlikelyBids={() => requestCompute("not_bidding_notice", "capacity")}
-      onRequestComputeForNoFit={() => requestCompute("no_fit_notice", "capacity")}
+      onRequestCompute={() => requestCompute("footer")}
+      onRequestComputeForUnlikelyBids={() => requestCompute("not_bidding_notice")}
+      onRequestComputeForNoFit={() => requestCompute("no_fit_notice")}
       blockedReason={chooseProviderBlockedReason}
       blockedAction={chooseProviderBlockedAction}
     />
@@ -376,11 +357,10 @@ export const ConfigureWorkspace: FC<Props> = ({
                     notice={
                       flow.noBidsReceived ? (
                         <d.NoBidsNotice
-                          requestLabel={isQuoteFlowEnabled ? "Request this hardware" : "Request compute"}
+                          requestLabel="Request this hardware"
                           dseq={flow.dseq}
                           gpu={noBidsGpu}
-                          isQuoteFlowEnabled={isQuoteFlowEnabled}
-                          onRequestCompute={() => requestCompute("no_bids_notice", "capacity")}
+                          onRequestCompute={() => requestCompute("no_bids_notice")}
                         />
                       ) : undefined
                     }
@@ -401,7 +381,7 @@ export const ConfigureWorkspace: FC<Props> = ({
             </AnimatePresence>
           </div>
         </MotionConfig>
-        {sdlPreview.isEnabled && <d.SdlPreviewPane sdl={previewSdl} isOpen={sdlPreview.isOpen} onOpen={sdlPreview.open} onClose={sdlPreview.close} />}
+        <d.SdlPreviewPane sdl={previewSdl} isOpen={sdlPreview.isOpen} onOpen={sdlPreview.open} onClose={sdlPreview.close} />
       </div>
       <div className="sticky bottom-0 z-20 border-t border-zinc-300 bg-background px-4 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))] pt-3 shadow-[0_-10px_24px_-18px_rgba(0,0,0,0.25)] lg:hidden dark:border-zinc-700">
         {ctaState === "request-quotes" ? (
@@ -427,14 +407,6 @@ export const ConfigureWorkspace: FC<Props> = ({
           />
         )}
       </div>
-      {hardwareRequest && (
-        <d.HardwareRequestDialog
-          initialGpuModel={hardwareRequest.gpuModel}
-          initialCategory={hardwareRequest.category}
-          configuration={hardwareRequest.configuration}
-          onClose={() => setHardwareRequest(null)}
-        />
-      )}
       {quoteSource && (
         <d.GpuQuoteRequestFlow
           source={quoteSource}

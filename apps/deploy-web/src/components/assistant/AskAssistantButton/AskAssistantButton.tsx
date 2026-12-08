@@ -4,10 +4,9 @@ import type { ButtonProps } from "@akashnetwork/ui/components";
 import { Button } from "@akashnetwork/ui/components";
 import { Sparkles } from "lucide-react";
 
-import { useFlag } from "@src/hooks/useFlag";
 import { useAssistantPanel } from "../useAssistantPanel/useAssistantPanel";
 
-export const DEPENDENCIES = { useFlag, useAssistantPanel };
+export const DEPENDENCIES = { useAssistantPanel };
 
 type Props = {
   dseq: string;
@@ -19,20 +18,9 @@ type Props = {
   dependencies?: typeof DEPENDENCIES;
 };
 
-/** Opens the assistant about one deployment with the question ready to send, or sends it at once with `sendsQuestion`; renders nothing while the assistant is off. */
-export const AskAssistantButton: FC<Props> = ({
-  dseq,
-  question,
-  label,
-  variant = "outline",
-  size = "sm",
-  sendsQuestion,
-  dependencies: d = DEPENDENCIES
-}) => {
-  const isEnabled = d.useFlag("user_feedback_loop");
+/** Opens the assistant about one deployment with the question ready to send, or sends it at once with `sendsQuestion`. */
+export const AskAssistantButton: FC<Props> = ({ dseq, question, label, variant = "outline", size = "sm", sendsQuestion, dependencies: d = DEPENDENCIES }) => {
   const { open } = d.useAssistantPanel();
-
-  if (!isEnabled) return null;
 
   return (
     <Button

@@ -24,7 +24,6 @@ import { TransactionInvoiceButton } from "@src/components/billing-usage/Transact
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
 import { getMemberDisplayName } from "@src/components/organizations/organizationRoles";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
-import { useFlag } from "@src/hooks/useFlag";
 import type { BillingTransaction } from "@src/queries";
 import { DELETED_ACCOUNT_LABEL } from "@src/utils/deletedAccount";
 import { capitalizeFirstLetter } from "@src/utils/stringUtils";
@@ -34,7 +33,6 @@ export const DEPENDENCIES = {
   DateRangePicker,
   CustomPagination,
   TransactionInvoiceButton,
-  useFlag,
   useActiveOrganization
 };
 
@@ -104,7 +102,6 @@ export const BillingView: React.FC<BillingViewProps> = ({
   onDatePresetChange,
   dependencies: d = DEPENDENCIES
 }) => {
-  const isInvoicesEnabled = d.useFlag("invoices");
   const { activeOrganization } = d.useActiveOrganization();
   const isTeam = activeOrganization?.type === "team";
 
@@ -144,7 +141,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
           >
             <div role="rowgroup" className="hidden sm:block">
               <div role="row" className={`${ROW_GRID} py-3.5`}>
-                {[...(isTeam ? TEAM_COLUMN_HEADERS : COLUMN_HEADERS), isInvoicesEnabled ? "Documents" : "Receipt"].map(header => (
+                {[...(isTeam ? TEAM_COLUMN_HEADERS : COLUMN_HEADERS), "Documents"].map(header => (
                   <span key={header} role="columnheader" className="text-[13px] font-medium">
                     {header}
                   </span>

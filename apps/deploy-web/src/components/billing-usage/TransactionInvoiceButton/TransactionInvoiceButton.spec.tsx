@@ -24,12 +24,6 @@ describe(TransactionInvoiceButton.name, () => {
     expect(screen.getByRole("button", { name: "Get invoice" })).toBeInTheDocument();
   });
 
-  it("renders nothing while invoices are turned off", () => {
-    setup({ transaction: createMockTransaction({ type: "payment_intent", stripeInvoiceId: "in_1" }), isInvoicesEnabled: false });
-
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  });
-
   it.each(["coupon_claim", "manual_credit"] as const)("renders nothing for a %s, which has no card payment to invoice", type => {
     setup({ transaction: createMockTransaction({ type, status: "succeeded", stripeInvoiceId: "in_1" }) });
 
@@ -96,7 +90,7 @@ describe(TransactionInvoiceButton.name, () => {
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
-  function setup(input: { transaction: ReturnType<typeof createMockTransaction>; role?: OrganizationRole; isInvoicesEnabled?: boolean; isPending?: boolean }) {
+  function setup(input: { transaction: ReturnType<typeof createMockTransaction>; role?: OrganizationRole; isPending?: boolean }) {
     const activeOrganization: OrganizationOutput | undefined = input.role
       ? { id: "org-1", name: "Acme", slug: "acme", type: "team", role: input.role, isActive: true, hasPaymentMethod: true, createdAt: "2026-01-01T00:00:00Z" }
       : undefined;
@@ -109,7 +103,6 @@ describe(TransactionInvoiceButton.name, () => {
 
     const dependencies: typeof DEPENDENCIES = {
       useTransactionInvoiceMutation: () => mock<InvoiceMutation>({ mutateAsync, isPending: input.isPending ?? false }),
-      useFlag: flag => flag === "invoices" && (input.isInvoicesEnabled ?? true),
       useActiveOrganization: () => mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ activeOrganization }),
       useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar })
     };

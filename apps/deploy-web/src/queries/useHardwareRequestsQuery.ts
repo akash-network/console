@@ -2,10 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { useServices } from "@src/context/ServicesProvider";
 
-export function useHardwareRequestsQuery(options?: { enabled?: boolean }) {
+export function useHardwareRequestsQuery() {
   const { api } = useServices();
 
-  return api.v1.listHardwareRequests.useQuery(undefined, { select: response => response.data, enabled: options?.enabled });
+  return api.v1.listHardwareRequests.useQuery(undefined, { select: response => response.data });
 }
 
 export function useHardwareRequestOffersQuery(hardwareRequestId: string) {

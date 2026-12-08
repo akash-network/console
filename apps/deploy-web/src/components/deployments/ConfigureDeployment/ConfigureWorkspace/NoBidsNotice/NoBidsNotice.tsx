@@ -15,7 +15,6 @@ type Props = {
   requestLabel?: string;
   dseq: string | null;
   gpu?: NotifiableGpuSetup | null;
-  isQuoteFlowEnabled?: boolean;
   onRequestCompute: () => void;
   dependencies?: typeof DEPENDENCIES;
 };
@@ -24,7 +23,6 @@ export const NoBidsNotice: FC<Props> = ({
   requestLabel = "Request compute",
   dseq,
   gpu,
-  isQuoteFlowEnabled = false,
   onRequestCompute,
   dependencies: d = DEPENDENCIES
 }) => {
@@ -60,7 +58,7 @@ export const NoBidsNotice: FC<Props> = ({
                 </Button>
               )}
               <Button type="button" variant="link" size="sm" onClick={onRequestCompute} className="h-auto p-0 text-xs">
-                {isQuoteFlowEnabled ? "Need it guaranteed? Reserve capacity" : requestLabel}
+                Need it guaranteed? Reserve capacity
               </Button>
             </>
           ) : (

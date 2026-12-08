@@ -6,12 +6,11 @@ import { useSnackbar } from "notistack";
 
 import { canManageBilling } from "@src/components/organizations/organizationAccess";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
-import { useFlag } from "@src/hooks/useFlag";
 import type { BillingTransaction } from "@src/queries";
 import { useTransactionInvoiceMutation } from "@src/queries/useTransactionInvoiceQueries";
 import { downloadFile } from "@src/utils/domUtils";
 
-export const DEPENDENCIES = { useTransactionInvoiceMutation, useFlag, useActiveOrganization, useSnackbar };
+export const DEPENDENCIES = { useTransactionInvoiceMutation, useActiveOrganization, useSnackbar };
 
 type Props = {
   transaction: BillingTransaction;
@@ -19,14 +18,13 @@ type Props = {
 };
 
 export const TransactionInvoiceButton: FC<Props> = ({ transaction, dependencies: d = DEPENDENCIES }) => {
-  const isInvoicesEnabled = d.useFlag("invoices");
   const { activeOrganization } = d.useActiveOrganization();
   const canIssueInvoice = !activeOrganization || canManageBilling(activeOrganization.role);
   const isCardPayment = transaction.type === "payment_intent";
   const hasInvoice = !!transaction.stripeInvoiceId;
   const canGetNewInvoice = transaction.status === "succeeded" && canIssueInvoice;
 
-  if (!isInvoicesEnabled || !isCardPayment || !(hasInvoice || canGetNewInvoice)) {
+  if (!isCardPayment || !(hasInvoice || canGetNewInvoice)) {
     return null;
   }
 

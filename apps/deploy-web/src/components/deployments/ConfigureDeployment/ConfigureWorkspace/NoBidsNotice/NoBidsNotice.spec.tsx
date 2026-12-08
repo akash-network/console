@@ -56,7 +56,7 @@ describe(NoBidsNotice.name, () => {
     const gpu: NotifiableGpuSetup = { vendor: "nvidia", model: "h100", memory: "80Gi", gpuCount: 4 };
 
     it("offers notify me after a deployment got no bids", async () => {
-      const { notify } = setup({ gpu, isQuoteFlowEnabled: true, isAlertsEnabled: true });
+      const { notify } = setup({ gpu, isAlertsEnabled: true });
 
       expect(screen.queryByRole("button", { name: "Request compute" })).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Notify me when available" }));
@@ -64,17 +64,8 @@ describe(NoBidsNotice.name, () => {
       expect(notify).toHaveBeenCalledWith(gpu, "no_bids");
     });
 
-    it("keeps today's request label as the secondary action while quotes are off", async () => {
-      const { onRequestCompute } = setup({ gpu, isAlertsEnabled: true, requestLabel: "Request compute" });
-
-      expect(screen.queryByRole("button", { name: "Need it guaranteed? Reserve capacity" })).not.toBeInTheDocument();
-      await userEvent.click(screen.getByRole("button", { name: "Request compute" }));
-
-      expect(onRequestCompute).toHaveBeenCalledTimes(1);
-    });
-
-    it("keeps reserve capacity as the secondary action while quotes are on", async () => {
-      const { onRequestCompute } = setup({ gpu, isAlertsEnabled: true, isQuoteFlowEnabled: true });
+    it("keeps reserve capacity as the secondary action", async () => {
+      const { onRequestCompute } = setup({ gpu, isAlertsEnabled: true });
 
       await userEvent.click(screen.getByRole("button", { name: "Need it guaranteed? Reserve capacity" }));
 
@@ -117,7 +108,6 @@ describe(NoBidsNotice.name, () => {
       requestLabel?: string;
       dseq?: string | null;
       gpu?: NotifiableGpuSetup | null;
-      isQuoteFlowEnabled?: boolean;
       isAlertsEnabled?: boolean;
       waitingPlace?: number;
       waitingGpuCount?: number;
@@ -144,7 +134,6 @@ describe(NoBidsNotice.name, () => {
         requestLabel={input.requestLabel}
         dseq={input.dseq ?? null}
         gpu={input.gpu}
-        isQuoteFlowEnabled={input.isQuoteFlowEnabled}
         onRequestCompute={onRequestCompute}
         dependencies={{ ...DEPENDENCIES, AskAssistantButton, useNotifyMe: useNotifyMeStub }}
       />
