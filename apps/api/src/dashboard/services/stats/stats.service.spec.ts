@@ -1,4 +1,4 @@
-import type { AkashBlock as Block, Provider } from "@akashnetwork/database/dbSchemas/akash";
+import type { AkashBlock as Block, Lease, Provider } from "@akashnetwork/database/dbSchemas/akash";
 import type { Day } from "@akashnetwork/database/dbSchemas/base";
 import type { CosmosHttpService } from "@akashnetwork/http-sdk";
 import { describe, expect, it } from "vitest";
@@ -6,9 +6,16 @@ import { mock } from "vitest-mock-extended";
 
 import { cacheEngine } from "@src/caching/helpers";
 import type { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";
+import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
+import type { SinkMigrationMilestone } from "@src/dashboard/config/sink-migration-milestones.config";
+import type { LeasesDurationQuery } from "@src/dashboard/http-schemas/leases-duration/leases-duration.schema";
 import type { StatsRepository } from "../../repositories/stats";
+import type { SinkDashboardTotalsRow, SinkTransferRow } from "../../repositories/stats/stats.repository";
+import type { TrialCreditSpendDayRepository } from "../../repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { StatsService } from "./stats.service";
 import { isValidGraphDataName } from "./stats.types";
+
+import { mockConfigService } from "@test/mocks/config-service.mock";
 
 describe(StatsService.name, () => {
   describe("getNetworkCapacity", () => {
@@ -828,6 +835,458 @@ describe(StatsService.name, () => {
     });
   });
 
+  describe("getGraphData for the sink totals", () => {
+    const day1 = new Date("2026-11-09");
+    const day2 = new Date("2026-11-10");
+    const day3 = new Date("2026-11-11");
+
+    it.each([
+      { dataName: "sinkMintedUakt", values: [100, 300, 600], currentValue: 600, compareValue: 300 },
+      { dataName: "dailySinkMintedUakt", values: [100, 200, 300], currentValue: 300, compareValue: 200 },
+      { dataName: "sinkMintedTransfers", values: [1, 3, 6], currentValue: 6, compareValue: 3 },
+      { dataName: "dailySinkMintedTransfers", values: [1, 2, 3], currentValue: 3, compareValue: 2 },
+      { dataName: "sinkPendingUakt", values: [10, 11, 12], currentValue: 12, compareValue: 11 },
+      { dataName: "sinkVoidedUakt", values: [20, 21, 22], currentValue: 22, compareValue: 21 },
+      { dataName: "sinkRefundPendingUakt", values: [30, 31, 32], currentValue: 32, compareValue: 31 },
+      { dataName: "sinkRefundedUakt", values: [40, 41, 42], currentValue: 42, compareValue: 41 },
+      { dataName: "sinkUniqueSenders", values: [5, 8, 13], currentValue: 13, compareValue: 8 }
+    ] as const)("returns $dataName from the daily sink totals", async ({ dataName, values, currentValue, compareValue }) => {
+      const { service, statsRepository } = setup();
+      const firstDay = sinkTotals({
+        date: day1,
+        mintedUakt: 100,
+        mintedTransfers: 1,
+        pendingUakt: 10,
+        voidedUakt: 20,
+        refundPendingUakt: 30,
+        refundedUakt: 40,
+        uniqueSenders: 5
+      });
+      const secondDay = sinkTotals({
+        date: day2,
+        mintedUakt: 300,
+        mintedTransfers: 3,
+        pendingUakt: 11,
+        voidedUakt: 21,
+        refundPendingUakt: 31,
+        refundedUakt: 41,
+        uniqueSenders: 8
+      });
+      const thirdDay = sinkTotals({
+        date: day3,
+        mintedUakt: 600,
+        mintedTransfers: 6,
+        pendingUakt: 12,
+        voidedUakt: 22,
+        refundPendingUakt: 32,
+        refundedUakt: 42,
+        uniqueSenders: 13
+      });
+      statsRepository.findSinkDailyTotals.mockResolvedValue([firstDay, secondDay, thirdDay]);
+      statsRepository.findSinkDashboardData.mockResolvedValue({ now: thirdDay, compare: secondDay, secondCompare: firstDay });
+
+      const result = await service.getGraphData(dataName);
+
+      expect(result).toEqual({
+        currentValue,
+        compareValue,
+        snapshots: [
+          { date: day1, value: values[0] },
+          { date: day2, value: values[1] },
+          { date: day3, value: values[2] }
+        ]
+      });
+    });
+
+    it("returns no snapshots and zero values before any sink totals are indexed", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findSinkDailyTotals.mockResolvedValue([]);
+      statsRepository.findSinkDashboardData.mockResolvedValue({ now: sinkTotals(), compare: sinkTotals(), secondCompare: sinkTotals() });
+
+      const result = await service.getGraphData("dailySinkMintedUakt");
+
+      expect(result).toEqual({ currentValue: 0, compareValue: 0, snapshots: [] });
+    });
+
+    it("reads the daily sink totals once for graphs requested within the cache window", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findSinkDailyTotals.mockResolvedValue([sinkTotals({ mintedUakt: 100, pendingUakt: 10 })]);
+      statsRepository.findSinkDashboardData.mockResolvedValue({ now: sinkTotals(), compare: sinkTotals(), secondCompare: sinkTotals() });
+
+      const minted = await service.getGraphData("sinkMintedUakt");
+      const pending = await service.getGraphData("sinkPendingUakt");
+
+      expect(minted.snapshots[0].value).toBe(100);
+      expect(pending.snapshots[0].value).toBe(10);
+      expect(statsRepository.findSinkDailyTotals).toHaveBeenCalledTimes(1);
+      expect(statsRepository.findSinkDashboardData).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("getGraphData for daily spend net of trial credits", () => {
+    it("subtracts each day's trial credit spend from what was spent that day", async () => {
+      const { service, statsRepository, trialCreditSpendDayRepository } = setup();
+      statsRepository.findDailyBlockSnapshots.mockResolvedValue([
+        dayEndingAtSpendTotal("2026-12-01", 1000),
+        dayEndingAtSpendTotal("2026-12-02", 1600),
+        dayEndingAtSpendTotal("2026-12-03", 2500)
+      ]);
+      trialCreditSpendDayRepository.findAllOf.mockResolvedValue([
+        { date: "2026-12-01", uusdSpent: 50 },
+        { date: "2026-12-02", uusdSpent: 150 },
+        { date: "2026-12-03", uusdSpent: 400 }
+      ]);
+
+      const result = await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
+
+      expect(result).toEqual({
+        currentValue: 500,
+        compareValue: 450,
+        snapshots: [
+          { date: new Date("2026-12-01"), value: 950 },
+          { date: new Date("2026-12-02"), value: 450 },
+          { date: new Date("2026-12-03"), value: 500 }
+        ]
+      });
+      expect(statsRepository.findDailyBlockSnapshots).toHaveBeenCalledWith(["totalUUsdSpent"], { requireBme: undefined });
+    });
+
+    it("leaves out a day that has no trial credit figure yet", async () => {
+      const { service, statsRepository, trialCreditSpendDayRepository } = setup();
+      statsRepository.findDailyBlockSnapshots.mockResolvedValue([
+        dayEndingAtSpendTotal("2026-12-01", 1000),
+        dayEndingAtSpendTotal("2026-12-02", 1600),
+        dayEndingAtSpendTotal("2026-12-03", 2500)
+      ]);
+      trialCreditSpendDayRepository.findAllOf.mockResolvedValue([{ date: "2026-12-02", uusdSpent: 150 }]);
+
+      const result = await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
+
+      expect(result).toEqual({ currentValue: 450, compareValue: 0, snapshots: [{ date: new Date("2026-12-02"), value: 450 }] });
+    });
+
+    it("leaves out the day in progress", async () => {
+      const { service, statsRepository, trialCreditSpendDayRepository } = setup();
+      statsRepository.findDailyBlockSnapshots.mockResolvedValue([dayEndingAtSpendTotal("2026-12-02", 1600), dayEndingAtSpendTotal("2026-12-03", 2500)]);
+      statsRepository.findLatestBlockWithAttributes.mockResolvedValue(
+        Object.assign(mock<Block>(), { datetime: new Date("2026-12-04T06:00:00.000Z"), totalUUsdSpent: 2700 })
+      );
+      trialCreditSpendDayRepository.findAllOf.mockResolvedValue([{ date: "2026-12-03", uusdSpent: 400 }]);
+
+      const result = await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
+
+      expect(result.snapshots).toEqual([{ date: new Date("2026-12-03"), value: 500 }]);
+    });
+
+    it("reports zero for a day whose trial credit figure exceeds what was spent", async () => {
+      const { service, statsRepository, trialCreditSpendDayRepository } = setup();
+      statsRepository.findDailyBlockSnapshots.mockResolvedValue([dayEndingAtSpendTotal("2026-12-02", 1600), dayEndingAtSpendTotal("2026-12-03", 1700)]);
+      trialCreditSpendDayRepository.findAllOf.mockResolvedValue([{ date: "2026-12-03", uusdSpent: 250 }]);
+
+      const result = await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
+
+      expect(result.snapshots).toEqual([{ date: new Date("2026-12-03"), value: 0 }]);
+    });
+
+    it("reads the trial credit figures of the network it runs on", async () => {
+      const { service, statsRepository, trialCreditSpendDayRepository } = setup({ network: "sandbox" });
+      statsRepository.findDailyBlockSnapshots.mockResolvedValue([]);
+      trialCreditSpendDayRepository.findAllOf.mockResolvedValue([]);
+
+      await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
+
+      expect(trialCreditSpendDayRepository.findAllOf).toHaveBeenCalledWith("sandbox");
+    });
+
+    it("returns no snapshots and zero values when no day has a trial credit figure", async () => {
+      const { service, statsRepository, trialCreditSpendDayRepository } = setup();
+      statsRepository.findDailyBlockSnapshots.mockResolvedValue([dayEndingAtSpendTotal("2026-12-02", 1600)]);
+      trialCreditSpendDayRepository.findAllOf.mockResolvedValue([]);
+
+      const result = await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
+
+      expect(result).toEqual({ currentValue: 0, compareValue: 0, snapshots: [] });
+    });
+
+    it("reads the trial credit figures once for graphs requested within the cache window", async () => {
+      const { service, statsRepository, trialCreditSpendDayRepository } = setup();
+      statsRepository.findDailyBlockSnapshots.mockResolvedValue([dayEndingAtSpendTotal("2026-12-02", 1600)]);
+      trialCreditSpendDayRepository.findAllOf.mockResolvedValue([{ date: "2026-12-02", uusdSpent: 150 }]);
+
+      await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
+      await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
+
+      expect(trialCreditSpendDayRepository.findAllOf).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("getSinkDashboardData", () => {
+    it("returns the current and previous sink totals with their change over 24 hours", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findSinkDashboardData.mockResolvedValue({
+        now: {
+          date: new Date("2026-11-11T12:00:00Z"),
+          mintedUakt: 900,
+          mintedTransfers: 9,
+          pendingUakt: 50,
+          pendingTransfers: 2,
+          voidedUakt: 30,
+          voidedTransfers: 3,
+          refundPendingUakt: 20,
+          refundPendingTransfers: 1,
+          refundedUakt: 10,
+          refundedTransfers: 4,
+          uniqueSenders: 21,
+          medianSecondsToMint: 162.5
+        },
+        compare: {
+          date: new Date("2026-11-10T12:00:00Z"),
+          mintedUakt: 600,
+          mintedTransfers: 5,
+          pendingUakt: 40,
+          pendingTransfers: 6,
+          voidedUakt: 7,
+          voidedTransfers: 8,
+          refundPendingUakt: 11,
+          refundPendingTransfers: 12,
+          refundedUakt: 13,
+          refundedTransfers: 14,
+          uniqueSenders: 15,
+          medianSecondsToMint: null
+        },
+        secondCompare: sinkTotals({ date: new Date("2026-11-09T12:00:00Z"), mintedUakt: 100, mintedTransfers: 2 })
+      });
+
+      const result = await service.getSinkDashboardData();
+
+      expect(result).toEqual({
+        now: {
+          date: "2026-11-11T12:00:00.000Z",
+          mintedUakt: 900,
+          dailyMintedUakt: 300,
+          mintedTransfers: 9,
+          dailyMintedTransfers: 4,
+          pendingUakt: 50,
+          pendingTransfers: 2,
+          voidedUakt: 30,
+          voidedTransfers: 3,
+          refundPendingUakt: 20,
+          refundPendingTransfers: 1,
+          refundedUakt: 10,
+          refundedTransfers: 4,
+          uniqueSenders: 21,
+          medianSecondsToMint: 162.5
+        },
+        compare: {
+          date: "2026-11-10T12:00:00.000Z",
+          mintedUakt: 600,
+          dailyMintedUakt: 500,
+          mintedTransfers: 5,
+          dailyMintedTransfers: 3,
+          pendingUakt: 40,
+          pendingTransfers: 6,
+          voidedUakt: 7,
+          voidedTransfers: 8,
+          refundPendingUakt: 11,
+          refundPendingTransfers: 12,
+          refundedUakt: 13,
+          refundedTransfers: 14,
+          uniqueSenders: 15,
+          medianSecondsToMint: null
+        }
+      });
+    });
+  });
+
+  describe("getSinkTransfers", () => {
+    it("returns the requested page of transfers with the total number of transfers", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.countSinkTransfers.mockResolvedValue(42);
+      statsRepository.findSinkTransfers.mockResolvedValue([
+        sinkTransfer(),
+        sinkTransfer({
+          owner: "akash1second",
+          height: 29448400,
+          sequence: 2,
+          recipient: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+          amountUakt: 2500000,
+          status: "refund_pending",
+          createdAt: new Date("2026-11-10T08:00:00Z"),
+          statusHeight: 29448900,
+          statusUpdatedAt: new Date("2026-11-10T08:50:00Z")
+        })
+      ]);
+
+      const result = await service.getSinkTransfers({ skip: 20, limit: 2, sort: "largest" });
+
+      expect(statsRepository.findSinkTransfers).toHaveBeenCalledWith({ skip: 20, limit: 2, sort: "largest" });
+      expect(result).toEqual({
+        count: 42,
+        results: [
+          {
+            owner: "akash1first",
+            height: 29448411,
+            sequence: 1,
+            recipient: "7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLtV",
+            amountUakt: 975031000000,
+            status: "minted",
+            createdAt: "2026-11-11T12:00:00.000Z",
+            statusHeight: 29448440,
+            statusUpdatedAt: "2026-11-11T12:03:00.000Z"
+          },
+          {
+            owner: "akash1second",
+            height: 29448400,
+            sequence: 2,
+            recipient: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+            amountUakt: 2500000,
+            status: "refund_pending",
+            createdAt: "2026-11-10T08:00:00.000Z",
+            statusHeight: 29448900,
+            statusUpdatedAt: "2026-11-10T08:50:00.000Z"
+          }
+        ]
+      });
+    });
+
+    it("returns no results when no transfer is indexed yet", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.countSinkTransfers.mockResolvedValue(0);
+      statsRepository.findSinkTransfers.mockResolvedValue([]);
+
+      const result = await service.getSinkTransfers({ skip: 0, limit: 20, sort: "latest" });
+
+      expect(result).toEqual({ count: 0, results: [] });
+    });
+  });
+
+  describe("getSinkUnbondings", () => {
+    it("returns the summary and one entry per UTC day from the first to the last day with an amount", async () => {
+      const { service, statsRepository } = setup();
+      const summary = { unbondingUakt: 420, unbondingDelegators: 2, senders: 3, sendersWhoUnbonded: 2, sentUakt: 220, sentBySendersWhoUnbondedUakt: 160 };
+      statsRepository.findSinkUnbondingSummary.mockResolvedValue(summary);
+      statsRepository.findSinkUnbondingDailyAmounts.mockResolvedValue([
+        { series: "sentToSolana", date: "2026-11-02", amountUakt: 220 },
+        { series: "unbondStarted", date: "2026-10-31", amountUakt: 950 },
+        { series: "unbondCompleting", date: "2026-11-02", amountUakt: 420 },
+        { series: "cancelled", date: "2026-11-01", amountUakt: 30 },
+        { series: "sentBySendersWhoUnbonded", date: "2026-11-02", amountUakt: 160 }
+      ]);
+
+      const result = await service.getSinkUnbondings();
+
+      expect(result).toEqual({
+        summary,
+        daily: [
+          { ...zeroUnbondingDay(), date: "2026-10-31", unbondStartedUakt: 950 },
+          { ...zeroUnbondingDay(), date: "2026-11-01", cancelledUakt: 30 },
+          { ...zeroUnbondingDay(), date: "2026-11-02", unbondCompletingUakt: 420, sentToSolanaUakt: 220, sentBySendersWhoUnbondedUakt: 160 }
+        ],
+        milestones: [],
+        cohorts: []
+      });
+    });
+
+    it("returns a single day when every amount falls on the same day", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findSinkUnbondingSummary.mockResolvedValue(zeroUnbondingSummary());
+      statsRepository.findSinkUnbondingDailyAmounts.mockResolvedValue([{ series: "unbondStarted", date: "2026-11-13", amountUakt: 5 }]);
+
+      const result = await service.getSinkUnbondings();
+
+      expect(result.daily).toEqual([{ ...zeroUnbondingDay(), date: "2026-11-13", unbondStartedUakt: 5 }]);
+    });
+
+    it("returns no days when nothing is indexed yet", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findSinkUnbondingSummary.mockResolvedValue(zeroUnbondingSummary());
+      statsRepository.findSinkUnbondingDailyAmounts.mockResolvedValue([]);
+
+      const result = await service.getSinkUnbondings();
+
+      expect(result).toEqual({ summary: zeroUnbondingSummary(), daily: [], milestones: [], cohorts: [] });
+    });
+
+    it("returns the AKT unbonded since each migration milestone", async () => {
+      const { service, statsRepository } = setup({ sinkMigrationMilestones: MILESTONES });
+      mockEmptyUnbondings(statsRepository);
+      statsRepository.findSinkUnbondingMilestones.mockResolvedValue([
+        { height: 100, datetime: new Date("2026-10-26T15:02:58Z"), unbondedUakt: 900, delegators: 7 },
+        { height: 200, datetime: new Date("2026-11-02T15:02:58Z"), unbondedUakt: 600, delegators: 4 }
+      ]);
+
+      const result = await service.getSinkUnbondings();
+
+      expect(statsRepository.findSinkUnbondingMilestones).toHaveBeenCalledWith([100, 200, 300]);
+      expect(result.milestones).toEqual([
+        { key: "announcement", label: "Announced", height: 100, date: "2026-10-26T15:02:58.000Z", unbondedSinceUakt: 900, delegatorsSince: 7 },
+        { key: "voteClosed", label: "Vote passed", height: 200, date: "2026-11-02T15:02:58.000Z", unbondedSinceUakt: 600, delegatorsSince: 4 },
+        { key: "upgrade", label: "Upgrade", height: 300, date: null, unbondedSinceUakt: 0, delegatorsSince: 0 }
+      ]);
+    });
+
+    it("returns a null date for a milestone whose block is not indexed yet", async () => {
+      const { service, statsRepository } = setup({ sinkMigrationMilestones: MILESTONES.slice(0, 1) });
+      mockEmptyUnbondings(statsRepository);
+      statsRepository.findSinkUnbondingMilestones.mockResolvedValue([{ height: 100, datetime: null, unbondedUakt: 0, delegators: 0 }]);
+
+      const result = await service.getSinkUnbondings();
+
+      expect(result.milestones).toEqual([{ key: "announcement", label: "Announced", height: 100, date: null, unbondedSinceUakt: 0, delegatorsSince: 0 }]);
+    });
+
+    it("returns one cohort per milestone reached before the first unbonding, with zeros for cohorts nobody is in", async () => {
+      const { service, statsRepository } = setup({ sinkMigrationMilestones: MILESTONES });
+      mockEmptyUnbondings(statsRepository);
+      statsRepository.findSinkUnbondingCohorts.mockResolvedValue([
+        { milestonesReached: 0, delegators: 5, unbondedUakt: 500, liquidUakt: 450, senders: 1, sentUakt: 20, sentFromLiquidUakt: 20 },
+        { milestonesReached: 1, delegators: 3, unbondedUakt: 300, liquidUakt: 100, senders: 2, sentUakt: 150, sentFromLiquidUakt: 90 },
+        { milestonesReached: 3, delegators: 9, unbondedUakt: 900, liquidUakt: 0, senders: 1, sentUakt: 10, sentFromLiquidUakt: 0 }
+      ]);
+
+      const result = await service.getSinkUnbondings();
+
+      expect(statsRepository.findSinkUnbondingCohorts).toHaveBeenCalledWith([100, 200, 300]);
+      expect(result.cohorts).toEqual([
+        { firstUnbondedAfter: null, delegators: 5, unbondedUakt: 500, liquidUakt: 450, senders: 1, sentUakt: 20, sentFromLiquidUakt: 20 },
+        { firstUnbondedAfter: "announcement", delegators: 3, unbondedUakt: 300, liquidUakt: 100, senders: 2, sentUakt: 150, sentFromLiquidUakt: 90 },
+        { firstUnbondedAfter: "voteClosed", delegators: 0, unbondedUakt: 0, liquidUakt: 0, senders: 0, sentUakt: 0, sentFromLiquidUakt: 0 },
+        { firstUnbondedAfter: "upgrade", delegators: 9, unbondedUakt: 900, liquidUakt: 0, senders: 1, sentUakt: 10, sentFromLiquidUakt: 0 }
+      ]);
+    });
+
+    it("does not query milestones or cohorts on a network without migration milestones", async () => {
+      const { service, statsRepository } = setup({ sinkMigrationMilestones: [] });
+      mockEmptyUnbondings(statsRepository);
+
+      await service.getSinkUnbondings();
+
+      expect(statsRepository.findSinkUnbondingMilestones).not.toHaveBeenCalled();
+      expect(statsRepository.findSinkUnbondingCohorts).not.toHaveBeenCalled();
+    });
+
+    const MILESTONES: SinkMigrationMilestone[] = [
+      { key: "announcement", label: "Announced", height: 100 },
+      { key: "voteClosed", label: "Vote passed", height: 200 },
+      { key: "upgrade", label: "Upgrade", height: 300 }
+    ];
+
+    function mockEmptyUnbondings(statsRepository: ReturnType<typeof setup>["statsRepository"]) {
+      statsRepository.findSinkUnbondingSummary.mockResolvedValue(zeroUnbondingSummary());
+      statsRepository.findSinkUnbondingDailyAmounts.mockResolvedValue([]);
+      statsRepository.findSinkUnbondingMilestones.mockResolvedValue([]);
+      statsRepository.findSinkUnbondingCohorts.mockResolvedValue([]);
+    }
+
+    function zeroUnbondingSummary() {
+      return { unbondingUakt: 0, unbondingDelegators: 0, senders: 0, sendersWhoUnbonded: 0, sentUakt: 0, sentBySendersWhoUnbondedUakt: 0 };
+    }
+
+    function zeroUnbondingDay() {
+      return { unbondStartedUakt: 0, unbondCompletingUakt: 0, cancelledUakt: 0, sentToSolanaUakt: 0, sentBySendersWhoUnbondedUakt: 0 };
+    }
+  });
+
   describe("getBmeDashboardData", () => {
     it("returns dashboard data with computed daily values", async () => {
       const { service, statsRepository } = setup();
@@ -918,22 +1377,199 @@ describe(StatsService.name, () => {
     });
   });
 
-  function setup() {
+  describe("getLeasesDuration", () => {
+    it("maps closed leases to durations with totals", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findClosedLeases.mockResolvedValue([buildClosedLease()]);
+
+      const result = await service.getLeasesDuration("akash1owner", buildLeasesDurationQuery());
+
+      expect(result).toEqual({
+        leaseCount: 1,
+        totalDurationInSeconds: 1209600,
+        totalDurationInHours: 336,
+        leases: [
+          {
+            dseq: "123",
+            oseq: 1,
+            gseq: 1,
+            provider: "akash1provider",
+            startHeight: 100,
+            startDate: "2024-01-01T00:00:00.000Z",
+            closedHeight: 300,
+            closedDate: "2024-01-15T00:00:00.000Z",
+            durationInBlocks: 200,
+            durationInSeconds: 1209600,
+            durationInHours: 336
+          }
+        ]
+      });
+    });
+
+    it("sums the durations of every closed lease into the totals", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findClosedLeases.mockResolvedValue([
+        buildClosedLease({ dseq: "1", createdAt: new Date("2024-01-01T00:00:00Z"), closedAt: new Date("2024-01-02T00:00:00Z") }),
+        buildClosedLease({ dseq: "2", createdAt: new Date("2024-01-03T00:00:00Z"), closedAt: new Date("2024-01-03T12:00:00Z") })
+      ]);
+
+      const result = await service.getLeasesDuration("akash1owner", buildLeasesDurationQuery());
+
+      expect(result).toMatchObject({
+        leaseCount: 2,
+        totalDurationInSeconds: 129600,
+        totalDurationInHours: 36,
+        leases: [
+          { dseq: "1", durationInSeconds: 86400, durationInHours: 24 },
+          { dseq: "2", durationInSeconds: 43200, durationInHours: 12 }
+        ]
+      });
+    });
+
+    it("asks the repository for one closed lease more than the result cap", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findClosedLeases.mockResolvedValue([]);
+      const query = buildLeasesDurationQuery({ dseq: "123" });
+
+      await service.getLeasesDuration("akash1owner", query);
+
+      expect(statsRepository.findClosedLeases).toHaveBeenCalledWith("akash1owner", query, { limit: 2001 });
+    });
+
+    it("returns every closed lease when exactly 2000 match", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findClosedLeases.mockResolvedValue(Array.from({ length: 2000 }, () => buildClosedLease()));
+
+      const result = await service.getLeasesDuration("akash1owner", buildLeasesDurationQuery());
+
+      expect(result.leaseCount).toBe(2000);
+      expect(result.leases).toHaveLength(2000);
+      expect(result.totalDurationInHours).toBe(2000 * 336);
+    });
+
+    it("rejects with a 400 when more than 2000 closed leases match", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findClosedLeases.mockResolvedValue(Array.from({ length: 2001 }, () => buildClosedLease()));
+
+      await expect(service.getLeasesDuration("akash1owner", buildLeasesDurationQuery())).rejects.toMatchObject({
+        status: 400,
+        message: "More than 2000 closed leases match. Narrow the date range or filter by dseq."
+      });
+    });
+
+    it("serves a repeated owner and query from cache", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findClosedLeases.mockResolvedValue([]);
+
+      await service.getLeasesDuration("akash1owner", buildLeasesDurationQuery());
+      await service.getLeasesDuration("akash1owner", buildLeasesDurationQuery());
+
+      expect(statsRepository.findClosedLeases).toHaveBeenCalledTimes(1);
+    });
+
+    it("distinguishes an owner containing '#' from a dseq filter", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findClosedLeases.mockResolvedValue([]);
+
+      await service.getLeasesDuration("akash1owner#123", buildLeasesDurationQuery());
+      await service.getLeasesDuration("akash1owner", buildLeasesDurationQuery({ dseq: "123" }));
+
+      expect(statsRepository.findClosedLeases).toHaveBeenCalledTimes(2);
+    });
+
+    it("fetches fresh results when the owner or query differs", async () => {
+      const { service, statsRepository } = setup();
+      statsRepository.findClosedLeases.mockResolvedValue([]);
+
+      await service.getLeasesDuration("akash1owner", buildLeasesDurationQuery());
+      await service.getLeasesDuration("akash1owner", buildLeasesDurationQuery({ dseq: "123" }));
+      await service.getLeasesDuration("akash1other", buildLeasesDurationQuery());
+
+      expect(statsRepository.findClosedLeases).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  function buildLeasesDurationQuery(overrides?: Partial<LeasesDurationQuery>): LeasesDurationQuery {
+    return {
+      startDate: new Date("2024-01-01T00:00:00Z"),
+      endDate: new Date("2024-02-01T00:00:00Z"),
+      ...overrides
+    };
+  }
+
+  function buildClosedLease(input: { dseq?: string; createdAt?: Date; closedAt?: Date } = {}) {
+    return mock<Lease>({
+      dseq: input.dseq ?? "123",
+      oseq: 1,
+      gseq: 1,
+      providerAddress: "akash1provider",
+      createdHeight: 100,
+      closedHeight: 300,
+      createdBlock: { datetime: input.createdAt ?? new Date("2024-01-01T00:00:00Z") },
+      closedBlock: { datetime: input.closedAt ?? new Date("2024-01-15T00:00:00Z") }
+    });
+  }
+
+  function sinkTransfer(overrides: Partial<SinkTransferRow> = {}): SinkTransferRow {
+    return {
+      owner: "akash1first",
+      height: 29448411,
+      sequence: 1,
+      recipient: "7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLtV",
+      amountUakt: 975031000000,
+      status: "minted",
+      createdAt: new Date("2026-11-11T12:00:00Z"),
+      statusHeight: 29448440,
+      statusUpdatedAt: new Date("2026-11-11T12:03:00Z"),
+      ...overrides
+    };
+  }
+
+  function sinkTotals(overrides: Partial<SinkDashboardTotalsRow> = {}): SinkDashboardTotalsRow {
+    return {
+      date: new Date("2026-11-11T12:00:00Z"),
+      pendingUakt: 0,
+      pendingTransfers: 0,
+      mintedUakt: 0,
+      mintedTransfers: 0,
+      voidedUakt: 0,
+      voidedTransfers: 0,
+      refundPendingUakt: 0,
+      refundPendingTransfers: 0,
+      refundedUakt: 0,
+      refundedTransfers: 0,
+      uniqueSenders: 0,
+      medianSecondsToMint: null,
+      ...overrides
+    };
+  }
+
+  function setup(input: { sinkMigrationMilestones?: SinkMigrationMilestone[]; network?: "mainnet" | "sandbox" | "testnet" } = {}) {
     cacheEngine.clearAllKeyInCache();
 
     const statsRepository = mock<StatsRepository>();
     const cosmosHttpService = mock<CosmosHttpService>();
     const denomExchangeService = mock<DenomExchangeService>();
+    const trialCreditSpendDayRepository = mock<TrialCreditSpendDayRepository>();
+    const coreConfig = mockConfigService<CoreConfigService>({ NETWORK: input.network ?? "mainnet" });
 
     statsRepository.findActiveProvidersWithSnapshots.mockResolvedValue([]);
 
-    const service = new StatsService(statsRepository, cosmosHttpService, denomExchangeService);
+    const service = new StatsService(
+      statsRepository,
+      cosmosHttpService,
+      denomExchangeService,
+      input.sinkMigrationMilestones ?? [],
+      trialCreditSpendDayRepository,
+      coreConfig
+    );
 
     return {
       service,
       statsRepository,
       cosmosHttpService,
-      denomExchangeService
+      denomExchangeService,
+      trialCreditSpendDayRepository
     };
   }
 
@@ -960,3 +1596,7 @@ describe(StatsService.name, () => {
     });
   }
 });
+
+function dayEndingAtSpendTotal(date: string, totalUUsdSpent: number) {
+  return Object.assign(mock<Day>(), { date: new Date(date), lastBlock: Object.assign(mock<Block>(), { totalUUsdSpent }) });
+}

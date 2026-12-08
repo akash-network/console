@@ -1,31 +1,25 @@
+import type { GallerySort, GallerySource } from "@src/components/templates/communityGallery/galleryView";
+import { DEFAULT_GALLERY_SORT, DEFAULT_GALLERY_SOURCE } from "@src/components/templates/communityGallery/galleryView";
 import { UrlReturnToStack } from "@src/hooks/useReturnTo/UrlReturnToStack";
 import type { FaqAnchorType } from "@src/pages/faq";
 import networkStore from "@src/store/networkStore";
 
-export type NewDeploymentParams = {
-  step?: string;
-  dseq?: string | number;
-  redeploy?: string | number;
-  templateId?: string;
-  page?: "new-deployment" | "deploy-linux";
-  gitProvider?: string;
-  gitProviderCode?: string | null;
-  repoUrl?: string;
-  branch?: string;
-  buildCommand?: string;
-  startCommand?: string;
-  installCommand?: string;
-  buildDirectory?: string;
-  nodeVersion?: string;
-};
-
 export type ConfigureDeploymentParams = {
   dseq?: string | number;
   templateId?: string;
+  userTemplateId?: string;
+  templateVersion?: number;
   sdlStrategy?: "default" | "edit";
   bidStrategy?: "auto" | "select";
   draftId?: string;
   vm?: boolean;
+  exampleImage?: boolean;
+  gpuVendor?: string;
+  gpuModel?: string;
+  gpuCount?: number;
+  gpuMemory?: string;
+  gpuInterface?: string;
+  org?: string;
 };
 
 export const domainName = "https://console.akash.network";
@@ -53,11 +47,9 @@ const getSafeReturnableUrl = (destination: string, currentLocation?: string, ext
   UrlReturnToStack.createReturnable(getSafeCurrentLocation(currentLocation), destination, { extraQueryParams: extraReturnToParams });
 
 export const UrlService = {
-  home: () => "/",
+  home: () => "/deployments",
   getStarted: () => "/get-started",
 
-  sdlBuilder: (id?: string) => `/sdl-builder${appendSearchParams({ id })}`,
-  plainLinux: () => `/deploy-linux`,
   priceCompare: () => "/price-compare",
   analytics: () => "/analytics",
   graph: (snapshot: string) => `/graph/${snapshot}`,
@@ -68,6 +60,7 @@ export const UrlService = {
   faq: (q?: FaqAnchorType) => `/faq${q ? "#" + q : ""}`,
   privacyPolicy: () => "/privacy-policy",
   termsOfService: () => "/terms-of-service",
+  prohibitedUse: () => "/terms-of-service#prohibited-use",
 
   // User
   userSettings: () => "/user/settings",
@@ -75,8 +68,9 @@ export const UrlService = {
   userFavorites: () => `/user/settings/favorites`,
   userProfile: (username: string) => `/profile/${username}`,
   usage: () => "/usage",
-  paymentMethods: () => "/payment-methods",
-  billing: ({ openPayment }: { openPayment?: boolean } = {}) => `/billing${appendSearchParams({ openPayment })}`,
+  billing: ({ openPayment, setupAutoTopUp }: { openPayment?: boolean; setupAutoTopUp?: boolean } = {}) =>
+    `/billing${appendSearchParams({ openPayment, setupAutoTopUp })}`,
+  referrals: () => "/referrals",
   /** @deprecated use .newLogin instead */
   login: () => "/api/auth/login",
   /** @deprecated use .newSignup instead */
@@ -86,47 +80,87 @@ export const UrlService = {
     getSafeReturnableUrl(`/login${appendSearchParams({ tab: "signup" })}`, returnTo, extraReturnToParams),
   logout: () => "/api/auth/logout",
   template: (id: string) => `/template/${id}`,
+  templatePreviewImage: (id: string) => `/api/og/template/${id}`,
+  templatePublisherPreviewImage: (handle: string) => `/api/og/template-publisher/${encodeURIComponent(handle)}`,
 
   // Deploy
-  onboardingPicker: ({ redeemCoupon }: { redeemCoupon?: boolean } = {}) => `/onboarding${appendSearchParams({ redeemCoupon })}`,
+  onboardingPicker: ({ redeemCoupon, intent }: { redeemCoupon?: boolean; intent?: string } = {}) =>
+    `/onboarding${appendSearchParams({ redeemCoupon, intent })}`,
   deploymentList: () => `/deployments`,
+  gpuRequest: (id: string) => `/gpu-requests/${id}`,
+  activity: () => "/activity",
   deploymentDetails: (dseq: string, tab?: string, logsMode?: string) => `/deployments/${dseq}${appendSearchParams({ tab, logsMode })}`,
-  templates: (category?: string | null, search?: string) => `/templates${appendSearchParams({ category, search })}`,
+  templates: (category?: string | null, search?: string, view: { source?: GallerySource; sort?: GallerySort } = {}) =>
+    `/templates${appendSearchParams({ category, search, source: view.source === DEFAULT_GALLERY_SOURCE ? undefined : view.source, sort: view.sort === DEFAULT_GALLERY_SORT ? undefined : view.sort })}`,
   templateDetails: (templateId: string) => `/templates/${templateId}`,
+  myTemplates: () => "/templates/mine",
+  templatePublisher: (handle: string, view: { search?: string; sort?: GallerySort } = {}) =>
+    `/template-publishers/${encodeURIComponent(handle)}${appendSearchParams({ search: view.search, sort: view.sort === DEFAULT_GALLERY_SORT ? undefined : view.sort })}`,
   providers: (sort?: string) => `/providers${appendSearchParams({ sort })}`,
   providerDetail: (owner: string) => `/providers/${owner}${appendSearchParams({ network: networkStore.selectedNetworkId })}`,
-  providerDetailLeases: (owner: string) => `/providers/${owner}/leases`,
-  providerDetailRaw: (owner: string) => `/providers/${owner}/raw`,
   alerts: () => "/alerts",
-  alertDetails: (id: string) => `/alerts/${id}`,
-  notificationChannels: () => "/alerts/notification-channels",
-  newNotificationChannel: () => "/alerts/notification-channels/new",
-  notificationChannelDetails: (id: string) => `/alerts/notification-channels/${id}`,
+  gpuRequests: () => "/gpu-requests",
+  importApp: ({ projectId }: { projectId?: string } = {}) => `/apps/new${appendSearchParams({ projectId })}`,
+  app: (appId: string) => `/apps/${appId}`,
+  appDeployment: (appId: string, buildId: string) => `/apps/${appId}/deployments/${buildId}`,
 
-  newDeployment: (params: NewDeploymentParams = {}) => {
-    const {
-      step,
-      dseq,
-      redeploy,
-      templateId,
-      gitProviderCode,
-      gitProvider,
-      repoUrl,
-      branch,
-      buildCommand,
-      startCommand,
-      installCommand,
-      buildDirectory,
-      nodeVersion
-    } = params;
-    const page = params.page || "new-deployment";
-    return `/${page}${appendSearchParams({ dseq, step, templateId, redeploy, gitProvider, code: gitProviderCode, repoUrl, branch, buildCommand, startCommand, installCommand, buildDirectory, nodeVersion })}`;
-  },
+  // Organizations
+  organizationSettings: () => "/organization",
+  members: () => "/members",
+  invitations: () => "/invitations",
+  projects: () => "/projects",
+  project: (projectId: string) => `/projects/${projectId}`,
+
+  newDeployment: ({ projectId }: { projectId?: string } = {}) => `/new-deployment${appendSearchParams({ projectId })}`,
 
   configureDeployment: (params: ConfigureDeploymentParams = {}) => {
-    const { dseq, templateId, sdlStrategy, bidStrategy, draftId, vm } = params;
+    const {
+      dseq,
+      templateId,
+      userTemplateId,
+      templateVersion,
+      sdlStrategy,
+      bidStrategy,
+      draftId,
+      vm,
+      exampleImage,
+      gpuVendor,
+      gpuModel,
+      gpuCount,
+      gpuMemory,
+      gpuInterface,
+      org
+    } = params;
     const base = dseq ? `/new-deployment/configure/${dseq}` : "/new-deployment/configure";
-    return `${base}${appendSearchParams({ templateId, "sdl-strategy": sdlStrategy, "bid-strategy": bidStrategy, draftId, vm })}`;
+    return `${base}${appendSearchParams({
+      templateId,
+      userTemplateId,
+      templateVersion,
+      "sdl-strategy": sdlStrategy,
+      "bid-strategy": bidStrategy,
+      draftId,
+      vm,
+      exampleImage,
+      gpuVendor,
+      gpuModel,
+      gpuCount,
+      gpuMemory,
+      gpuInterface,
+      org
+    })}`;
+  },
+
+  configureTemplate: (params: {
+    mode: "new" | "edit";
+    userTemplateId?: string;
+    draftId?: string;
+    copyFromTemplateId?: string;
+    copyFromVersion?: number;
+    baseVersion?: number;
+    sourceDseq?: string;
+  }) => {
+    const { mode, userTemplateId, draftId, copyFromTemplateId, copyFromVersion, baseVersion, sourceDseq } = params;
+    return `/new-deployment/configure${appendSearchParams({ templateMode: mode, userTemplateId, draftId, copyFromTemplateId, copyFromVersion, baseVersion, sourceDseq })}`;
   }
 };
 

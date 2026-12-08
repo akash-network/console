@@ -1,5 +1,7 @@
-import React, { useContext, useImperativeHandle } from "react";
-import type { PaymentMethod } from "@akashnetwork/http-sdk";
+import React, { useContext, useEffect, useImperativeHandle, useSyncExternalStore } from "react";
+import type { BillingTransaction, PaymentMethod } from "@akashnetwork/http-sdk";
+import { createProxy } from "@akashnetwork/react-query-proxy";
+import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -8,8 +10,11 @@ import type { WalletBalance } from "@src/hooks/useWalletBalance";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import { handleStripeError } from "@src/utils/stripeErrorHandler";
 import { AddCreditsAmountFields } from "../AddCreditsAmountFields/AddCreditsAmountFields";
-import type { PaymentMethodSourceHandle } from "../AddCreditsNewPaymentMethodFields/AddCreditsNewPaymentMethodFields";
+import type { PaymentFormLoadError, PaymentMethodSourceHandle } from "../AddCreditsNewPaymentMethodFields/AddCreditsNewPaymentMethodFields";
+import type { RecentPaymentRefusals } from "./usePaymentRefusals/usePaymentRefusals";
+import { MAX_REFUSALS_PER_WINDOW, usePaymentRefusals } from "./usePaymentRefusals/usePaymentRefusals";
 import { useTopUpAttemptKey } from "./useTopUpAttemptKey/useTopUpAttemptKey";
+import { waitForSettledTransaction } from "./waitForSettledTransaction/waitForSettledTransaction";
 import type { DEPENDENCIES } from "./AddCreditsForm";
 import { AddCreditsForm } from "./AddCreditsForm";
 
@@ -20,6 +25,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 describe(AddCreditsForm.name, () => {
   afterEach(() => {
     window.sessionStorage.clear();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("creates a setup intent on mount when the user has no saved payment methods", () => {
@@ -36,6 +43,45 @@ describe(AddCreditsForm.name, () => {
     expect(mutate).not.toHaveBeenCalled();
   });
 
+  it("keeps new-card entry and the amount when a failed charge refreshes saved methods", async () => {
+    const confirmPayment = vi.fn().mockRejectedValue(new Error("declined"));
+    const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(vi.fn().mockResolvedValue({ paymentMethodId: "pm_new" }));
+    const { rerender } = setup({ status: "success", clientSecret: "seti_secret", confirmPayment, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+    await submitWithAmount("100");
+    const fields = screen.getByTestId("new-payment-method-fields");
+    rerender({ status: "success", clientSecret: "seti_secret", confirmPayment, paymentMethods: [paymentMethod({ id: "pm_new", isDefault: true })] });
+
+    expect(screen.getByTestId("new-payment-method-fields")).toBe(fields);
+    expect(screen.getByRole("radio", { name: "100" })).toBeChecked();
+    expect(screen.getByText("fallback")).toBeInTheDocument();
+  });
+
+  it("shows an inline pending message when confirmation times out", async () => {
+    const confirmPayment = vi.fn().mockResolvedValue({ success: true });
+    const input = { status: "idle" as const, confirmPayment, paymentMethods: [paymentMethod()] };
+    const { rerender } = setup(input);
+
+    await submitWithAmount("100");
+    rerender({ ...input, isPolling: true });
+    rerender({ ...input, isPolling: false, lastOutcome: "timeout" });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/still processing.*no need to pay again/i);
+    expect(screen.getByRole("radio", { name: "100" })).toBeChecked();
+  });
+
+  it("offers a retry when preparing the card form fails", () => {
+    const mutate = vi.fn();
+    setup({ status: "error", mutate });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/couldn't load the payment form/i);
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+    expect(screen.getByRole("button", { name: /purchase credits/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+
+    expect(mutate).toHaveBeenCalledOnce();
+  });
+
   it("renders the first-purchase bonus alert with the entered amount regardless of trial state", () => {
     setup({ status: "idle" });
 
@@ -44,6 +90,21 @@ describe(AddCreditsForm.name, () => {
     fireEvent.click(screen.getByRole("radio", { name: "100" }));
 
     expect(screen.getByTestId("first-purchase-bonus-alert")).toHaveTextContent("100");
+  });
+
+  it("pre-selects the smallest amount that keeps the deployment the credits are for running for a week", () => {
+    setup({ status: "idle", deploymentDailyCostUsd: 20 });
+
+    expect(screen.getByRole("radio", { name: /^500 / })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /^500 / })).toHaveAccessibleName("500 about 25 days of this deployment");
+    expect(screen.getByTestId("first-purchase-bonus-alert")).toHaveTextContent("500");
+  });
+
+  it("pre-selects no amount when even the largest one runs the deployment out within a week", () => {
+    setup({ status: "idle", deploymentDailyCostUsd: 200 });
+
+    expect(screen.queryByRole("radio", { checked: true })).not.toBeInTheDocument();
+    expect(screen.getByTestId("first-purchase-bonus-alert")).toHaveTextContent("0");
   });
 
   it("pre-selects the default saved payment method", () => {
@@ -57,6 +118,241 @@ describe(AddCreditsForm.name, () => {
 
     expect(screen.getByRole("button", { name: /1111/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("prefers a saved Link method over a default card", () => {
+    setup({
+      status: "idle",
+      paymentMethods: [
+        paymentMethod({ isDefault: true }),
+        paymentMethod({ id: "pm_link", type: "link", card: undefined, link: { email: "payer@example.com" } })
+      ]
+    });
+
+    expect(screen.getByRole("button", { name: /payer@example.com/i })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("charges a wallet through the existing payment flow and preserves its type on retry", async () => {
+    const confirmPayment = vi.fn().mockRejectedValueOnce(new Error("network")).mockResolvedValue({ success: true });
+    const analyticsService = mock<AnalyticsService>();
+    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_wallet" });
+    const AddCreditsWalletButton: typeof DEPENDENCIES.AddCreditsWalletButton = ({ onSubmit }) => (
+      <button type="button" onClick={() => void onSubmit({ type: "google_pay", addPaymentMethod })}>
+        Google Pay
+      </button>
+    );
+    setup({ status: "idle", confirmPayment, analyticsService, context: "billing", dependencies: { AddCreditsWalletButton } });
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Google Pay" })));
+    await act(async () => fireEvent.submit(screen.getByRole("button", { name: /purchase credits/i }).closest("form")!));
+
+    expect(addPaymentMethod).toHaveBeenCalledOnce();
+    expect(confirmPayment).toHaveBeenCalledTimes(2);
+    expect(confirmPayment.mock.calls[1][0]).toEqual(confirmPayment.mock.calls[0][0]);
+    expect(confirmPayment).toHaveBeenCalledWith({ userId: "user_1", amount: 100, paymentMethodId: "pm_wallet", idempotencyKey: expect.any(String) });
+    expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_submitted", {
+      category: "billing",
+      amount: 100,
+      type: "google_pay",
+      isSavedMethod: false,
+      context: "billing"
+    });
+    expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_method_selected", { category: "billing", type: "google_pay" });
+    expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_submitted", {
+      category: "billing",
+      amount: 100,
+      type: "google_pay",
+      isSavedMethod: true,
+      context: "billing"
+    });
+  });
+
+  it("releases the form and reports an inline error when payment method setup rejects", async () => {
+    const confirmPayment = vi.fn();
+    const analyticsService = mock<AnalyticsService>();
+    const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(vi.fn().mockRejectedValue(new Error("network")));
+    setup({ status: "success", clientSecret: "seti_secret", confirmPayment, analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+    await submitWithAmount("100");
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/couldn't prepare your payment/i);
+    expect(screen.getByRole("button", { name: /purchase credits/i })).toBeEnabled();
+    expect(confirmPayment).not.toHaveBeenCalled();
+    expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", expect.objectContaining({ stage: "payment_method_setup" }));
+  });
+
+  it("blocks fresh wallet authorization and resumes the original attempt after reopening", async () => {
+    const confirmPayment = vi.fn().mockRejectedValue(new Error("network"));
+    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_wallet" });
+    const AddCreditsWalletButton: typeof DEPENDENCIES.AddCreditsWalletButton = ({ onSubmit, disabled }) => (
+      <button type="button" disabled={disabled} onClick={() => void onSubmit({ type: "apple_pay", addPaymentMethod })}>
+        Pay with Apple Pay
+      </button>
+    );
+    const input = { status: "idle" as const, confirmPayment, dependencies: { AddCreditsWalletButton } };
+    const first = setup(input);
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Pay with Apple Pay" })));
+
+    expect(screen.getByRole("button", { name: "Pay with Apple Pay" })).toBeDisabled();
+    expect(screen.getByText(/Your wallet payment is awaiting confirmation/)).toBeInTheDocument();
+    first.unmount();
+    setup(input);
+    await submitWithAmount("100");
+
+    expect(screen.getByRole("button", { name: "Pay with Apple Pay" })).toBeDisabled();
+    expect(addPaymentMethod).toHaveBeenCalledOnce();
+    expect(confirmPayment).toHaveBeenCalledTimes(2);
+    expect(confirmPayment.mock.calls[1][0]).toEqual(confirmPayment.mock.calls[0][0]);
+  });
+
+  it.each([
+    ["apple_pay", "Apple Pay"],
+    ["google_pay", "Google Pay"],
+    ["link", "Wallet"]
+  ])("retains the %s method for retry after a definitive decline", async (type, label) => {
+    const confirmPayment = vi.fn().mockRejectedValue({ response: { status: 402 } });
+    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_wallet" });
+    const analyticsService = mock<AnalyticsService>();
+    const AddCreditsWalletButton: typeof DEPENDENCIES.AddCreditsWalletButton = ({ onSubmit }) => (
+      <button type="button" onClick={() => void onSubmit({ type, addPaymentMethod })}>
+        Express checkout
+      </button>
+    );
+    setup({ status: "idle", confirmPayment, analyticsService, dependencies: { AddCreditsWalletButton } });
+    expect(screen.queryByText(/wallet payment is awaiting confirmation/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Payment method")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Express checkout" })));
+
+    expect(screen.getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("new-payment-method-fields")).not.toBeInTheDocument();
+    expect(screen.queryByText(/wallet payment is awaiting confirmation/)).not.toBeInTheDocument();
+    await act(async () => fireEvent.submit(screen.getByRole("button", { name: /purchase credits/i }).closest("form")!));
+    expect(addPaymentMethod).toHaveBeenCalledOnce();
+    expect(confirmPayment).toHaveBeenCalledTimes(2);
+    expect(confirmPayment.mock.calls[1][0].paymentMethodId).toBe("pm_wallet");
+    expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_submitted", expect.objectContaining({ type, isSavedMethod: true }));
+  });
+
+  it("does not duplicate a wallet already returned by saved payment methods", async () => {
+    const confirmPayment = vi.fn().mockRejectedValue({ response: { status: 402 } });
+    const AddCreditsWalletButton: typeof DEPENDENCIES.AddCreditsWalletButton = ({ onSubmit }) => (
+      <button type="button" onClick={() => void onSubmit({ type: "apple_pay", addPaymentMethod: async () => ({ paymentMethodId: "pm_wallet" }) })}>
+        Express checkout
+      </button>
+    );
+    const input = { status: "idle" as const, confirmPayment, paymentMethods: [paymentMethod()], dependencies: { AddCreditsWalletButton } };
+    const { rerender } = setup(input);
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Express checkout" })));
+    expect(screen.getByRole("button", { name: "Apple Pay" })).toHaveAttribute("aria-pressed", "true");
+
+    rerender({
+      ...input,
+      paymentMethods: [
+        ...input.paymentMethods,
+        paymentMethod({ id: "pm_wallet", card: { brand: "visa", last4: "1111", funding: "credit", exp_month: 1, exp_year: 2030 } })
+      ]
+    });
+
+    expect(screen.queryByRole("button", { name: "Apple Pay" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /1111/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("guards a pending wallet even when authorization bypasses the disabled button", async () => {
+    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_wallet" });
+    const confirmPayment = vi.fn().mockRejectedValue(new Error("network"));
+    const AddCreditsWalletButton = vi.fn<typeof DEPENDENCIES.AddCreditsWalletButton>(() => null);
+    setup({ status: "idle", confirmPayment, dependencies: { AddCreditsWalletButton } });
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+    const source = { type: "apple_pay", addPaymentMethod };
+    await act(async () => AddCreditsWalletButton.mock.calls.at(-1)![0].onSubmit(source));
+
+    await act(async () => AddCreditsWalletButton.mock.calls.at(-1)![0].onSubmit(source));
+
+    expect(addPaymentMethod).toHaveBeenCalledOnce();
+    expect(confirmPayment).toHaveBeenCalledOnce();
+  });
+
+  it("enables wallet checkout only at the minimum amount after saved methods finish loading", () => {
+    const AddCreditsWalletButton = vi.fn<typeof DEPENDENCIES.AddCreditsWalletButton>(() => null);
+    const input = { status: "idle" as const, topUpMinAmountUsd: 100, dependencies: { AddCreditsWalletButton } };
+    const { rerender } = setup(input);
+    expect(AddCreditsWalletButton.mock.calls.at(-1)![0].disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+    expect(AddCreditsWalletButton.mock.calls.at(-1)![0].disabled).toBe(false);
+    rerender({ ...input, isLoadingMethods: true });
+    expect(AddCreditsWalletButton.mock.calls.at(-1)![0].disabled).toBe(true);
+    rerender({ ...input, paymentMethods: [paymentMethod()] });
+    expect(AddCreditsWalletButton.mock.calls.at(-1)![0].disabled).toBe(false);
+  });
+
+  it("locks card entry and blocks form submission while the native wallet is open", async () => {
+    const addPaymentMethod = vi.fn();
+    const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(addPaymentMethod);
+    const AddCreditsWalletButton = vi.fn<typeof DEPENDENCIES.AddCreditsWalletButton>(() => null);
+    const onProcessingChange = vi.fn();
+    setup({ status: "success", clientSecret: "seti_secret", onProcessingChange, dependencies: { AddCreditsWalletButton, AddCreditsNewPaymentMethodFields } });
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+    expect(lastProps()!.disabled).toBe(false);
+    act(() => AddCreditsWalletButton.mock.calls.at(-1)![0].onOpenChange(true));
+
+    let submitted = true;
+    await act(async () => {
+      submitted = fireEvent.submit(screen.getByRole("button", { name: /purchase credits/i }).closest("form")!);
+    });
+
+    expect(submitted).toBe(false);
+    expect(addPaymentMethod).not.toHaveBeenCalled();
+    expect(lastProps()!.disabled).toBe(true);
+    expect(AddCreditsWalletButton.mock.calls.at(-1)![0].disabled).toBe(true);
+    expect(onProcessingChange).toHaveBeenLastCalledWith(true);
+    act(() => AddCreditsWalletButton.mock.calls.at(-1)![0].onOpenChange(false));
+    expect(lastProps()!.disabled).toBe(false);
+    expect(onProcessingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("keeps a confirmed card locked until the user explicitly chooses a different method", async () => {
+    const reset = vi.fn();
+    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_new" });
+    const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(addPaymentMethod);
+    const { rerender } = setup({
+      status: "success",
+      clientSecret: "seti_secret",
+      reset,
+      confirmPayment: vi.fn().mockRejectedValue(new Error("declined")),
+      dependencies: { AddCreditsNewPaymentMethodFields }
+    });
+    expect(screen.queryByRole("button", { name: "Use a different payment method" })).not.toBeInTheDocument();
+    expect(lastProps()!.disabled).toBe(false);
+
+    await submitWithAmount("100");
+
+    expect(lastProps()!.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Use a different payment method" }));
+    expect(reset).toHaveBeenCalledOnce();
+    rerender({ status: "pending", reset });
+    expect(lastProps()!.disabled).toBe(false);
+    expect(screen.queryByRole("button", { name: "Use a different payment method" })).not.toBeInTheDocument();
+  });
+
+  it("allows a purchase at the exact minimum amount", () => {
+    setup({ status: "idle", topUpMinAmountUsd: 100, paymentMethods: [paymentMethod()] });
+
+    fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+    expect(screen.getByRole("button", { name: /purchase credits/i })).toBeEnabled();
+  });
+
+  it("uses inline messages instead of 3DS snackbars", () => {
+    const { use3DSecure, threeDSecureOptions } = capture3DSecure();
+    setup({ status: "idle", dependencies: { use3DSecure } });
+
+    expect(threeDSecureOptions()).toMatchObject({ showSuccessMessage: false, showErrorMessage: false });
   });
 
   it("does not create a setup intent while a saved method is selected", () => {
@@ -99,6 +395,25 @@ describe(AddCreditsForm.name, () => {
     expect(confirmPayment).toHaveBeenCalledWith({ userId: "user_1", paymentMethodId: "pm_saved", amount: 100, idempotencyKey: expect.any(String) });
   });
 
+  it("sends a single charge per purchase when starting the charge re-renders the form", async () => {
+    const pendingStore = makeMutationPendingStore();
+    const confirmPayment = vi.fn(() => {
+      pendingStore.markPending();
+      return new Promise<never>(() => {});
+    });
+    const usePaymentMutations: typeof DEPENDENCIES.usePaymentMutations = () => {
+      useSyncExternalStore(pendingStore.subscribe, pendingStore.isPending);
+      return mock<ReturnType<typeof DEPENDENCIES.usePaymentMutations>>({
+        confirmPayment: mock<ReturnType<typeof DEPENDENCIES.usePaymentMutations>["confirmPayment"]>({ mutateAsync: confirmPayment })
+      });
+    };
+    setup({ status: "idle", paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })], dependencies: { usePaymentMutations } });
+
+    await submitWithAmount("100");
+
+    expect(confirmPayment).toHaveBeenCalledOnce();
+  });
+
   it("passes a loading flag to the payment-method fields while the setup intent is being prepared", () => {
     const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock();
     setup({ status: "pending", dependencies: { AddCreditsNewPaymentMethodFields } });
@@ -116,7 +431,7 @@ describe(AddCreditsForm.name, () => {
     const confirmPayment = vi.fn().mockResolvedValue({ success: true });
     const pollForPayment = vi.fn();
     const onDone = vi.fn();
-    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_1", organization: "Acme" });
+    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_1" });
     const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
 
     setup({
@@ -143,7 +458,7 @@ describe(AddCreditsForm.name, () => {
   it("calls onDone after polling stops and the user is no longer trialing", async () => {
     const confirmPayment = vi.fn().mockResolvedValue({ success: true });
     const onDone = vi.fn();
-    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_1", organization: "Acme" });
+    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_1" });
     const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
 
     const { rerender } = setup({
@@ -167,23 +482,111 @@ describe(AddCreditsForm.name, () => {
 
     rerender({ status: "success", clientSecret: "seti_secret", confirmPayment, onDone, isTrialing: false, isPolling: false });
 
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith(100, "Acme", 0));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(100, 0));
   });
 
-  it("passes the granted first-purchase bonus to onDone", async () => {
-    const confirmPayment = vi.fn().mockResolvedValue({ success: true });
+  it("waits for the payment's own row to settle before reporting its bonus", async () => {
+    const getCustomerTransactions = vi
+      .fn()
+      .mockResolvedValueOnce({ transactions: [{ id: "tx_1", status: "created", amount: 10000, bonusAmount: 0 }] })
+      .mockResolvedValue({ transactions: [{ id: "tx_1", status: "succeeded", amount: 10000, bonusAmount: 1000 }] });
+    const { onDone } = await purchaseUntilPollingSettles({
+      confirmPayment: vi.fn().mockResolvedValue({ success: true, transactionId: "tx_1", transactionStatus: "created" }),
+      getCustomerTransactions,
+      dependencies: { waitForSettledTransaction }
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled(), { timeout: 3_000 });
+    expect(onDone).toHaveBeenCalledWith(100, 10);
+    expect(getCustomerTransactions).toHaveBeenCalledTimes(2);
+  });
+
+  it("completes without a bonus when the payment's own row does not settle in time", async () => {
+    const waitForSettledTransaction = vi.fn<typeof DEPENDENCIES.waitForSettledTransaction>().mockResolvedValue(undefined);
+    const { onDone } = await purchaseUntilPollingSettles({
+      confirmPayment: vi.fn().mockResolvedValue({ success: true, transactionId: "tx_1", transactionStatus: "created" }),
+      dependencies: { waitForSettledTransaction }
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(100, 0));
+    expect(waitForSettledTransaction).toHaveBeenCalledWith(expect.anything(), "tx_1");
+  });
+
+  it("completes without waiting when the charge reports no transaction", async () => {
+    const waitForSettledTransaction = vi.fn<typeof DEPENDENCIES.waitForSettledTransaction>();
+    const { onDone } = await purchaseUntilPollingSettles({
+      confirmPayment: vi.fn().mockResolvedValue({ success: true }),
+      dependencies: { waitForSettledTransaction }
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(100, 0));
+    expect(waitForSettledTransaction).not.toHaveBeenCalled();
+  });
+
+  it("waits for the payment's own row after a 3D Secure challenge", async () => {
+    const settled = transaction({ id: "tx_3ds", bonusAmount: 500 });
+    const waitForSettledTransaction = vi.fn<typeof DEPENDENCIES.waitForSettledTransaction>().mockResolvedValue(settled);
+    const { use3DSecure, threeDSecureOptions } = capture3DSecure();
     const onDone = vi.fn();
-    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_1", organization: "Acme" });
-    const getCustomerTransactions = vi.fn().mockResolvedValue({ transactions: [{ status: "succeeded", amount: 10000, bonusAmount: 1000 }] });
+    const input: SetupInput = {
+      status: "idle",
+      confirmPayment: vi.fn().mockResolvedValue({ requiresAction: true, clientSecret: "pi_secret", paymentIntentId: "pi_1", transactionId: "tx_3ds" }),
+      onDone,
+      paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+      dependencies: { use3DSecure, waitForSettledTransaction }
+    };
+    const { rerender } = setup(input);
+
+    await submitWithAmount("100");
+    await act(async () => {
+      threeDSecureOptions()?.onSuccess?.();
+    });
+    rerender({ ...input, isPolling: true });
+    rerender({ ...input, isPolling: false });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(100, 5));
+    expect(waitForSettledTransaction).toHaveBeenCalledWith(expect.anything(), "tx_3ds");
+  });
+
+  it("refreshes the payment history once the payment's own row settles", async () => {
+    const invalidateQueries = vi.fn().mockResolvedValue(undefined);
+    let settle: (transaction: BillingTransaction) => void = () => {};
+    const waitForSettledTransaction = vi.fn<typeof DEPENDENCIES.waitForSettledTransaction>(
+      () =>
+        new Promise(resolve => {
+          settle = resolve;
+        })
+    );
+    const { onDone } = await purchaseUntilPollingSettles({
+      confirmPayment: vi.fn().mockResolvedValue({ success: true, transactionId: "tx_1", transactionStatus: "created" }),
+      invalidateQueries,
+      dependencies: { waitForSettledTransaction }
+    });
+
+    await waitFor(() => expect(waitForSettledTransaction).toHaveBeenCalled());
+    expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: ["v1", "listStripeTransactions"] });
+    expect(onDone).not.toHaveBeenCalled();
+
+    await act(async () => {
+      settle(transaction({ id: "tx_1" }));
+    });
+
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["v1", "listStripeTransactions"] });
+    expect(onDone).toHaveBeenCalledWith(100, 0);
+  });
+
+  it("refreshes the first-purchase bonus offer once the payment settles", async () => {
+    const confirmPayment = vi.fn().mockResolvedValue({ success: true });
+    const invalidateQueries = vi.fn().mockResolvedValue(undefined);
+    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_1" });
     const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
 
     const { rerender } = setup({
       status: "success",
       clientSecret: "seti_secret",
       confirmPayment,
-      onDone,
-      getCustomerTransactions,
-      isTrialing: true,
+      invalidateQueries,
+      isTrialing: false,
       isPolling: false,
       dependencies: { AddCreditsNewPaymentMethodFields }
     });
@@ -194,77 +597,18 @@ describe(AddCreditsForm.name, () => {
       fireEvent.submit(screen.getByRole("button", { name: /purchase credits/i }).closest("form")!);
     });
 
-    rerender({ status: "success", clientSecret: "seti_secret", confirmPayment, onDone, getCustomerTransactions, isTrialing: true, isPolling: true });
-    rerender({ status: "success", clientSecret: "seti_secret", confirmPayment, onDone, getCustomerTransactions, isTrialing: false, isPolling: false });
+    rerender({ status: "success", clientSecret: "seti_secret", confirmPayment, invalidateQueries, isTrialing: false, isPolling: true });
+    expect(invalidateQueries).not.toHaveBeenCalled();
 
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith(100, "Acme", 10));
-    expect(getCustomerTransactions).toHaveBeenCalledWith({ limit: 1 });
-  });
+    rerender({ status: "success", clientSecret: "seti_secret", confirmPayment, invalidateQueries, isTrialing: false, isPolling: false });
 
-  it("reports a zero bonus when the latest transaction does not match the charge", async () => {
-    const confirmPayment = vi.fn().mockResolvedValue({ success: true });
-    const onDone = vi.fn();
-    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_1", organization: "Acme" });
-    const getCustomerTransactions = vi.fn().mockResolvedValue({ transactions: [{ status: "succeeded", amount: 5000, bonusAmount: 1000 }] });
-    const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
-
-    const { rerender } = setup({
-      status: "success",
-      clientSecret: "seti_secret",
-      confirmPayment,
-      onDone,
-      getCustomerTransactions,
-      isTrialing: true,
-      isPolling: false,
-      dependencies: { AddCreditsNewPaymentMethodFields }
-    });
-
-    fireEvent.click(screen.getByRole("radio", { name: "100" }));
-
-    await act(async () => {
-      fireEvent.submit(screen.getByRole("button", { name: /purchase credits/i }).closest("form")!);
-    });
-
-    rerender({ status: "success", clientSecret: "seti_secret", confirmPayment, onDone, getCustomerTransactions, isTrialing: true, isPolling: true });
-    rerender({ status: "success", clientSecret: "seti_secret", confirmPayment, onDone, getCustomerTransactions, isTrialing: false, isPolling: false });
-
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith(100, "Acme", 0));
-  });
-
-  it("completes with a zero bonus when the transaction lookup fails", async () => {
-    const confirmPayment = vi.fn().mockResolvedValue({ success: true });
-    const onDone = vi.fn();
-    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_1", organization: "Acme" });
-    const getCustomerTransactions = vi.fn().mockRejectedValue(new Error("boom"));
-    const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
-
-    const { rerender } = setup({
-      status: "success",
-      clientSecret: "seti_secret",
-      confirmPayment,
-      onDone,
-      getCustomerTransactions,
-      isTrialing: true,
-      isPolling: false,
-      dependencies: { AddCreditsNewPaymentMethodFields }
-    });
-
-    fireEvent.click(screen.getByRole("radio", { name: "100" }));
-
-    await act(async () => {
-      fireEvent.submit(screen.getByRole("button", { name: /purchase credits/i }).closest("form")!);
-    });
-
-    rerender({ status: "success", clientSecret: "seti_secret", confirmPayment, onDone, getCustomerTransactions, isTrialing: true, isPolling: true });
-    rerender({ status: "success", clientSecret: "seti_secret", confirmPayment, onDone, getCustomerTransactions, isTrialing: false, isPolling: false });
-
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith(100, "Acme", 0));
+    await waitFor(() => expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["v1", "getFirstPurchaseBonus"] }));
   });
 
   it("shows an error when polling confirms payment but the trial does not flip", async () => {
     const confirmPayment = vi.fn().mockResolvedValue({ success: true });
     const onDone = vi.fn();
-    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_1", organization: "Acme" });
+    const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_1" });
     const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
 
     const { rerender } = setup({
@@ -290,10 +634,10 @@ describe(AddCreditsForm.name, () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
-  it("does not call the API when addPaymentMethod resolves null", async () => {
+  it("does not call the API when the payment method cannot be set up", async () => {
     const confirmPayment = vi.fn();
     const onDone = vi.fn();
-    const addPaymentMethod = vi.fn().mockResolvedValue(null);
+    const addPaymentMethod = vi.fn().mockResolvedValue({ failure: { errorType: "card_error", errorCode: "incorrect_cvc" } });
     const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
 
     setup({
@@ -662,7 +1006,7 @@ describe(AddCreditsForm.name, () => {
   it("rotates the key after a definitive 402 decline", async () => {
     const confirmPayment = vi
       .fn()
-      .mockRejectedValueOnce({ response: { status: 402, data: { code: "card_declined" } } })
+      .mockRejectedValueOnce({ response: { status: 402, data: { code: "insufficient_funds" } } })
       .mockResolvedValue({ success: true });
     setup({ status: "idle", confirmPayment, paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })] });
 
@@ -830,6 +1174,31 @@ describe(AddCreditsForm.name, () => {
     expect(keys[1]).toBe(keys[0]);
   });
 
+  it("keeps purchase locked and polls instead of failing when an earlier request is still charging the attempt", async () => {
+    const pollForPayment = vi.fn();
+    setup({
+      status: "idle",
+      confirmPayment: vi.fn().mockRejectedValue({ response: { status: 409, data: { code: "payment_in_progress" } } }),
+      pollForPayment,
+      handleStripeError,
+      paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+    });
+
+    await submitWithAmount("100");
+
+    expect(pollForPayment).toHaveBeenCalledWith();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /purchase credits/i })).toBeDisabled();
+  });
+
+  it("completes once polling confirms a charge that an earlier request was still processing", async () => {
+    const { onDone } = await purchaseUntilPollingSettles({
+      confirmPayment: vi.fn().mockRejectedValue({ response: { status: 409, data: { code: "payment_in_progress" } } })
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(100, 0));
+  });
+
   it("keeps the key when 3D Secure fails so the retry resumes the same attempt", async () => {
     const confirmPayment = vi.fn().mockResolvedValue({ requiresAction: true, clientSecret: "pi_secret", paymentIntentId: "pi_1" });
     let threeDSecureOptions: Parameters<typeof DEPENDENCIES.use3DSecure>[0] | undefined;
@@ -874,16 +1243,1583 @@ describe(AddCreditsForm.name, () => {
     expect(keys[1]).toBe(keys[0]);
   });
 
-  function makePaymentMethodFieldsMock(addPaymentMethod: PaymentMethodSourceHandle["addPaymentMethod"] = vi.fn().mockResolvedValue(null)) {
-    const propsLog: Array<{ clientSecret?: string; isLoading: boolean }> = [];
-    const Mock: typeof DEPENDENCIES.AddCreditsNewPaymentMethodFields = React.forwardRef<
-      PaymentMethodSourceHandle,
-      { clientSecret?: string; isLoading: boolean }
-    >(function MockPaymentMethodFields(props, ref) {
-      propsLog.push(props);
-      useImperativeHandle(ref, () => ({ addPaymentMethod }), [addPaymentMethod]);
-      return <div data-testid="new-payment-method-fields" />;
+  describe("payment outcome tracking", () => {
+    it("tracks the submitted payment with the saved method's type and where the modal was opened from", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockResolvedValue({ success: true }),
+        analyticsService,
+        context: "review_funding_impact",
+        paymentMethods: [paymentMethod({ id: "pm_card" }), paymentMethod({ id: "pm_bank", type: "us_bank_account", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_submitted", {
+        category: "billing",
+        amount: 100,
+        type: "bank",
+        isSavedMethod: true,
+        context: "review_funding_impact"
+      });
     });
+
+    it("tracks a new card submission with the type reported by the payment element", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(vi.fn().mockResolvedValue({ paymentMethodId: "pm_new" }));
+      setup({
+        status: "success",
+        clientSecret: "seti_secret",
+        confirmPayment: vi.fn().mockResolvedValue({ success: true }),
+        analyticsService,
+        dependencies: { AddCreditsNewPaymentMethodFields }
+      });
+
+      act(() => lastProps()!.onPaymentTypeChange?.("link"));
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_submitted", {
+        category: "billing",
+        amount: 100,
+        type: "link",
+        isSavedMethod: false
+      });
+    });
+
+    it("tracks a new card submission as card when the payment element reported no type", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(vi.fn().mockResolvedValue({ paymentMethodId: "pm_new" }));
+      setup({
+        status: "success",
+        clientSecret: "seti_secret",
+        confirmPayment: vi.fn().mockResolvedValue({ success: true }),
+        analyticsService,
+        dependencies: { AddCreditsNewPaymentMethodFields }
+      });
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_submitted", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: false
+      });
+    });
+
+    it("tracks a setup failure with Stripe's codes when the new payment method cannot be confirmed", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(
+        vi.fn().mockResolvedValue({ failure: { errorType: "card_error", errorCode: "card_declined", declineCode: "generic_decline" } })
+      );
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: false,
+        stage: "payment_method_setup",
+        errorType: "card_error",
+        errorCode: "card_declined",
+        declineCode: "generic_decline"
+      });
+    });
+
+    it("tracks which billing detail was incomplete when Link refuses the payment", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(
+        vi.fn().mockResolvedValue({ failure: { errorType: "validation_error", errorCode: "incomplete_address", incompleteBillingDetail: "address" } })
+      );
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+      act(() => lastProps()!.onPaymentTypeChange?.("link"));
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "link",
+        isSavedMethod: false,
+        stage: "payment_method_setup",
+        errorType: "validation_error",
+        errorCode: "incomplete_address",
+        incompleteBillingDetail: "address"
+      });
+    });
+
+    it("tracks what was left to finish in Link when Link refuses the payment", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(
+        vi.fn().mockResolvedValue({
+          failure: { errorType: "validation_error", errorCode: "incomplete_link_sign_in", incompletePaymentMethodDetail: "link_verification" }
+        })
+      );
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+      act(() => lastProps()!.onPaymentTypeChange?.("link"));
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "link",
+        isSavedMethod: false,
+        stage: "payment_method_setup",
+        errorType: "validation_error",
+        errorCode: "incomplete_link_sign_in",
+        incompletePaymentMethodDetail: "link_verification"
+      });
+    });
+
+    it("tracks a wallet setup failure with Stripe's codes", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const addPaymentMethod = vi.fn().mockResolvedValue({ failure: { errorType: "card_error", errorCode: "card_declined", declineCode: "do_not_honor" } });
+      const AddCreditsWalletButton: typeof DEPENDENCIES.AddCreditsWalletButton = ({ onSubmit }) => (
+        <button type="button" onClick={() => void onSubmit({ type: "apple_pay", addPaymentMethod })}>
+          Express checkout
+        </button>
+      );
+      setup({
+        status: "idle",
+        analyticsService,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+        dependencies: { AddCreditsWalletButton }
+      });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Express checkout" })));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "apple_pay",
+        isSavedMethod: false,
+        stage: "payment_method_setup",
+        errorType: "card_error",
+        errorCode: "card_declined",
+        declineCode: "do_not_honor"
+      });
+    });
+
+    it("tracks the payment form as not ready when the new card fields expose no handle", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const AddCreditsNewPaymentMethodFields: typeof DEPENDENCIES.AddCreditsNewPaymentMethodFields = React.forwardRef<
+        PaymentMethodSourceHandle,
+        { isLoading: boolean; onReady?: () => void; onLoadFailed: (error: PaymentFormLoadError) => void }
+      >(function FieldsWithoutHandle({ onReady }) {
+        useEffect(() => onReady?.(), [onReady]);
+        return null;
+      });
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: false,
+        stage: "payment_method_setup",
+        errorType: "form_not_ready"
+      });
+    });
+
+    it("tracks a declined charge with where the modal was opened from", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockResolvedValue({ success: false }),
+        analyticsService,
+        context: "auto_deploy_needs_funds",
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: true,
+        context: "auto_deploy_needs_funds",
+        stage: "charge_declined"
+      });
+    });
+
+    it("tracks the error code and status when the charge request fails", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 402, data: { code: "card_declined" } } }),
+        analyticsService,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: true,
+        stage: "charge_error",
+        errorCode: "card_declined",
+        httpStatus: 402
+      });
+    });
+
+    it("tracks a charge error without details when the failure has no response", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue(new Error("network down")),
+        analyticsService,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: true,
+        stage: "charge_error"
+      });
+    });
+
+    it("tracks only the status when the failed response carries no error body", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 503 } }),
+        analyticsService,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: true,
+        stage: "charge_error",
+        httpStatus: 503
+      });
+    });
+
+    it("tracks a charge error when the request rejects without a reason", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue(undefined),
+        analyticsService,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: true,
+        stage: "charge_error"
+      });
+    });
+
+    it("tracks 3D Secure being required and then completed with a succeeded result", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { use3DSecure, threeDSecureOptions } = capture3DSecure();
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockResolvedValue({ requiresAction: true, clientSecret: "pi_secret", paymentIntentId: "pi_1" }),
+        analyticsService,
+        context: "review_funding_impact",
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+        dependencies: { use3DSecure }
+      });
+
+      await submitWithAmount("100");
+      await act(async () => {
+        threeDSecureOptions()?.onSuccess?.();
+      });
+
+      const paymentProperties = { category: "billing", amount: 100, type: "card", isSavedMethod: true, context: "review_funding_impact" };
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_3ds_required", paymentProperties);
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_3ds_completed", { ...paymentProperties, result: "succeeded" });
+    });
+
+    it("tracks a failed 3D Secure challenge as completed with a failed result", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { use3DSecure, threeDSecureOptions } = capture3DSecure();
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockResolvedValue({ requiresAction: true, clientSecret: "pi_secret", paymentIntentId: "pi_1" }),
+        analyticsService,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+        dependencies: { use3DSecure }
+      });
+
+      await submitWithAmount("100");
+      await act(async () => {
+        threeDSecureOptions()?.onError?.("Authentication failed");
+      });
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_3ds_completed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: true,
+        result: "failed"
+      });
+    });
+
+    it("tracks a failed 3D Secure challenge as a payment failure", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { use3DSecure, threeDSecureOptions } = capture3DSecure();
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockResolvedValue({ requiresAction: true, clientSecret: "pi_secret", paymentIntentId: "pi_1" }),
+        analyticsService,
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+        dependencies: { use3DSecure }
+      });
+
+      await submitWithAmount("100");
+      await act(async () => {
+        threeDSecureOptions()?.onError?.("Authentication failed");
+      });
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: true,
+        stage: "three_d_secure"
+      });
+    });
+
+    it("tracks a confirmation timeout when polling exhausts", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const confirmPayment = vi.fn().mockResolvedValue({ success: true });
+      const methods = [paymentMethod({ id: "pm_saved", isDefault: true })];
+      const { rerender } = setup({ status: "idle", confirmPayment, analyticsService, isPolling: false, paymentMethods: methods });
+
+      await submitWithAmount("100");
+      rerender({ status: "idle", confirmPayment, analyticsService, isPolling: true, lastOutcome: null, paymentMethods: methods });
+      rerender({ status: "idle", confirmPayment, analyticsService, isPolling: false, lastOutcome: "timeout", paymentMethods: methods });
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: true,
+        stage: "confirmation_timeout"
+      });
+    });
+
+    it("tracks a trial activation timeout when payment settles but the trial does not end", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const confirmPayment = vi.fn().mockResolvedValue({ success: true });
+      const methods = [paymentMethod({ id: "pm_saved", isDefault: true })];
+      const { rerender } = setup({ status: "idle", confirmPayment, analyticsService, isTrialing: true, isPolling: false, paymentMethods: methods });
+
+      await submitWithAmount("100");
+      rerender({ status: "idle", confirmPayment, analyticsService, isTrialing: true, isPolling: true, lastOutcome: null, paymentMethods: methods });
+      rerender({ status: "idle", confirmPayment, analyticsService, isTrialing: true, isPolling: false, lastOutcome: "success", paymentMethods: methods });
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_failed", {
+        category: "billing",
+        amount: 100,
+        type: "card",
+        isSavedMethod: true,
+        stage: "trial_activation_timeout"
+      });
+    });
+
+    it("does not track a failure when the purchase completes", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const confirmPayment = vi.fn().mockResolvedValue({ success: true });
+      const methods = [paymentMethod({ id: "pm_saved", isDefault: true })];
+      const { rerender } = setup({ status: "idle", confirmPayment, analyticsService, isPolling: false, paymentMethods: methods });
+
+      await submitWithAmount("100");
+      rerender({ status: "idle", confirmPayment, analyticsService, isPolling: true, lastOutcome: null, paymentMethods: methods });
+      rerender({ status: "idle", confirmPayment, analyticsService, isPolling: false, lastOutcome: "success", paymentMethods: methods });
+
+      expect(analyticsService.track).not.toHaveBeenCalledWith("add_credits_payment_failed", expect.anything());
+    });
+
+    it("tracks the completed purchase with the payment details and where the modal was opened from", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const confirmPayment = vi.fn().mockResolvedValue({ success: true });
+      const methods = [paymentMethod({ id: "pm_bank", type: "us_bank_account", isDefault: true })];
+      const { rerender } = setup({
+        status: "idle",
+        confirmPayment,
+        analyticsService,
+        context: "auto_deploy_needs_funds",
+        isPolling: false,
+        paymentMethods: methods
+      });
+
+      await submitWithAmount("100");
+      rerender({
+        status: "idle",
+        confirmPayment,
+        analyticsService,
+        context: "auto_deploy_needs_funds",
+        isPolling: true,
+        lastOutcome: null,
+        paymentMethods: methods
+      });
+      rerender({
+        status: "idle",
+        confirmPayment,
+        analyticsService,
+        context: "auto_deploy_needs_funds",
+        isPolling: false,
+        lastOutcome: "success",
+        paymentMethods: methods
+      });
+
+      await waitFor(() =>
+        expect(analyticsService.track).toHaveBeenCalledWith("add_credits_purchased", {
+          category: "billing",
+          amount: 100,
+          type: "bank",
+          isSavedMethod: true,
+          context: "auto_deploy_needs_funds"
+        })
+      );
+    });
+
+    it("does not track a purchase when polling exhausts without confirming the payment", async () => {
+      const analyticsService = mock<AnalyticsService>();
+      const confirmPayment = vi.fn().mockResolvedValue({ success: true });
+      const methods = [paymentMethod({ id: "pm_saved", isDefault: true })];
+      const { rerender } = setup({ status: "idle", confirmPayment, analyticsService, isPolling: false, paymentMethods: methods });
+
+      await submitWithAmount("100");
+      rerender({ status: "idle", confirmPayment, analyticsService, isPolling: true, lastOutcome: null, paymentMethods: methods });
+      rerender({ status: "idle", confirmPayment, analyticsService, isPolling: false, lastOutcome: "timeout", paymentMethods: methods });
+
+      expect(analyticsService.track).not.toHaveBeenCalledWith("add_credits_purchased", expect.anything());
+    });
+  });
+
+  describe("when the bank refuses a card", () => {
+    const BANK_REFUSED_MESSAGE = "Your bank refused this card. Try a different card or payment method.";
+    const BANK_REFUSAL = { failure: { errorType: "card_error", errorCode: "card_declined", declineCode: "generic_decline" } };
+
+    it("moves a refused saved card off the default selection and says the bank refused it", async () => {
+      const reset = vi.fn();
+      const mutate = vi.fn();
+      setup({
+        status: "idle",
+        reset,
+        mutate,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 402, data: { code: "card_declined" } } }),
+        handleStripeError: () => ({ message: "Your card was declined.", userAction: "Contact your bank or try a different card." }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByTestId("new-payment-method-fields")).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(BANK_REFUSED_MESSAGE);
+      expect(screen.queryByText("Your card was declined.")).not.toBeInTheDocument();
+      expect(reset).toHaveBeenCalledOnce();
+      expect(mutate).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the saved card selected when its charge fails for another reason", async () => {
+      const reset = vi.fn();
+      setup({
+        status: "idle",
+        reset,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 402, data: { code: "insufficient_funds" } } }),
+        handleStripeError: () => ({ message: "Your card has insufficient funds.", userAction: undefined }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent("Your card has insufficient funds.");
+      expect(reset).not.toHaveBeenCalled();
+    });
+
+    it("moves off a saved card and says the bank refused it once its charge is declined a second time", async () => {
+      const reset = vi.fn();
+      setup({
+        status: "idle",
+        reset,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 402, data: { code: "insufficient_funds" } } }),
+        handleStripeError: () => ({ message: "Your card has insufficient funds.", userAction: undefined }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTestId("new-payment-method-fields")).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(BANK_REFUSED_MESSAGE);
+      expect(reset).toHaveBeenCalledOnce();
+    });
+
+    it("counts declines separately for each saved card", async () => {
+      const reset = vi.fn();
+      setup({
+        status: "idle",
+        reset,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 402, data: { code: "insufficient_funds" } } }),
+        handleStripeError: () => ({ message: "Your card has insufficient funds.", userAction: undefined }),
+        paymentMethods: [
+          paymentMethod({ id: "pm_first", isDefault: true }),
+          paymentMethod({ id: "pm_second", card: { brand: "visa", last4: "1881", funding: "credit", exp_month: 12, exp_year: 2030 } })
+        ]
+      });
+
+      await submitWithAmount("100");
+      fireEvent.click(screen.getByRole("button", { name: /1881/ }));
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /1881/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent("Your card has insufficient funds.");
+      expect(reset).not.toHaveBeenCalled();
+    });
+
+    it("asks for a different card when the bank refuses the charge on a card saved for this purchase", async () => {
+      const reset = vi.fn();
+      const refreshPaymentMethods = vi.fn().mockResolvedValue(undefined);
+      const analyticsService = mock<AnalyticsService>();
+      const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_new" });
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({
+        status: "success",
+        clientSecret: "seti_secret",
+        reset,
+        refreshPaymentMethods,
+        analyticsService,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 402, data: { code: "card_declined" } } }),
+        dependencies: { AddCreditsNewPaymentMethodFields }
+      });
+      act(() => lastProps()!.onPaymentTypeChange?.("link"));
+
+      await submitWithAmount("100");
+
+      expect(refreshPaymentMethods).toHaveBeenCalled();
+      expect(reset).toHaveBeenCalledOnce();
+      expect(lastProps()!.disabled).toBe(false);
+      expect(screen.queryByRole("button", { name: "Use a different payment method" })).not.toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(BANK_REFUSED_MESSAGE);
+
+      await submitWithAmount("100");
+
+      expect(addPaymentMethod).toHaveBeenCalledTimes(2);
+      const submittedTypes = analyticsService.track.mock.calls
+        .filter(([event]) => event === "add_credits_payment_submitted")
+        .map(([, properties]) => (properties as { type?: string }).type);
+      expect(submittedTypes).toEqual(["link", "card"]);
+    });
+
+    it("starts a fresh new card form once the bank refuses a new card twice in a row", async () => {
+      const reset = vi.fn();
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(vi.fn().mockResolvedValue(BANK_REFUSAL));
+      setup({ status: "success", clientSecret: "seti_secret", reset, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      await submitWithAmount("100");
+
+      expect(reset).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+      await submitWithAmount("100");
+
+      expect(reset).toHaveBeenCalledOnce();
+      expect(screen.getByRole("alert")).toHaveTextContent(BANK_REFUSED_MESSAGE);
+
+      await submitWithAmount("100");
+
+      expect(reset).toHaveBeenCalledOnce();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("keeps the new card form when another setup failure breaks the run of refusals", async () => {
+      const reset = vi.fn();
+      const addPaymentMethod = vi
+        .fn()
+        .mockResolvedValueOnce(BANK_REFUSAL)
+        .mockResolvedValueOnce({ failure: { errorType: "validation_error", errorCode: "incomplete_number" } })
+        .mockResolvedValueOnce(BANK_REFUSAL);
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({ status: "success", clientSecret: "seti_secret", reset, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      await submitWithAmount("100");
+      await submitWithAmount("100");
+      await submitWithAmount("100");
+
+      expect(addPaymentMethod).toHaveBeenCalledTimes(3);
+      expect(reset).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["its decline code", { errorType: "card_error", errorCode: "card_declined", declineCode: "generic_decline" }, "generic_decline"],
+      ["its error code", { errorType: "card_error", errorCode: "card_declined" }, "card_declined"]
+    ])("counts the card form repeating a new card's refusal by %s as another bank refusal", async (_, refusal, repeatedCode) => {
+      const reset = vi.fn();
+      const addPaymentMethod = vi
+        .fn()
+        .mockResolvedValueOnce({ failure: refusal })
+        .mockResolvedValueOnce({ failure: { errorType: "validation_error", errorCode: repeatedCode } });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({ status: "success", clientSecret: "seti_secret", reset, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      await submitWithAmount("100");
+      await submitWithAmount("100");
+
+      expect(reset).toHaveBeenCalledOnce();
+      expect(screen.getByRole("alert")).toHaveTextContent(BANK_REFUSED_MESSAGE);
+    });
+
+    it("does not treat a form error after a fresh card form as a repeated refusal", async () => {
+      const reset = vi.fn();
+      const addPaymentMethod = vi
+        .fn()
+        .mockResolvedValueOnce(BANK_REFUSAL)
+        .mockResolvedValue({ failure: { errorType: "validation_error", errorCode: "generic_decline" } });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({ status: "success", clientSecret: "seti_secret", reset, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await submitWithAmount("100");
+      }
+
+      expect(addPaymentMethod).toHaveBeenCalledTimes(4);
+      expect(reset).toHaveBeenCalledOnce();
+    });
+
+    it("does not treat a form error without a code as a repeated refusal", async () => {
+      const reset = vi.fn();
+      const addPaymentMethod = vi
+        .fn()
+        .mockResolvedValueOnce({ failure: { errorType: "card_error" } })
+        .mockResolvedValue({ failure: { errorType: "validation_error" } });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({ status: "success", clientSecret: "seti_secret", reset, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        await submitWithAmount("100");
+      }
+
+      expect(screen.queryByText(/Too many payments were refused/)).not.toBeInTheDocument();
+    });
+
+    it("leaves the selected method alone when the bank refuses a wallet", async () => {
+      const reset = vi.fn();
+      const addPaymentMethod = vi.fn().mockResolvedValue(BANK_REFUSAL);
+      const AddCreditsWalletButton: typeof DEPENDENCIES.AddCreditsWalletButton = ({ onSubmit }) => (
+        <button type="button" onClick={() => void onSubmit({ type: "google_pay", addPaymentMethod })}>
+          Express checkout
+        </button>
+      );
+      setup({ status: "idle", reset, paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })], dependencies: { AddCreditsWalletButton } });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Express checkout" })));
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Express checkout" })));
+
+      expect(addPaymentMethod).toHaveBeenCalledTimes(2);
+      expect(reset).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("moves off a saved card once the server reports its charge failed a second time", async () => {
+      const reset = vi.fn();
+      setup({
+        status: "idle",
+        reset,
+        confirmPayment: vi.fn().mockResolvedValue({ success: false }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent("Payment failed. Please try again.");
+
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent(BANK_REFUSED_MESSAGE);
+      expect(reset).toHaveBeenCalledOnce();
+    });
+
+    it("moves off a saved card once its 3D Secure challenge fails a second time", async () => {
+      const reset = vi.fn();
+      const { use3DSecure, threeDSecureOptions } = capture3DSecure();
+      setup({
+        status: "idle",
+        reset,
+        confirmPayment: vi.fn().mockResolvedValue({ requiresAction: true, clientSecret: "pi_secret", paymentIntentId: "pi_1" }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+        dependencies: { use3DSecure }
+      });
+
+      await submitWithAmount("100");
+      await act(async () => threeDSecureOptions()?.onError?.("Authentication failed", true));
+
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent("Authentication failed");
+
+      await submitWithAmount("100");
+      await act(async () => threeDSecureOptions()?.onError?.("Authentication failed", true));
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent(BANK_REFUSED_MESSAGE);
+      expect(reset).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the saved card selected when its 3D Secure challenge fails for a technical reason", async () => {
+      const reset = vi.fn();
+      const { use3DSecure, threeDSecureOptions } = capture3DSecure();
+      setup({
+        status: "idle",
+        reset,
+        confirmPayment: vi.fn().mockResolvedValue({ requiresAction: true, clientSecret: "pi_secret", paymentIntentId: "pi_1" }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })],
+        dependencies: { use3DSecure }
+      });
+
+      await submitWithAmount("100");
+      await act(async () => threeDSecureOptions()?.onError?.("Lost connection.", false));
+      await submitWithAmount("100");
+      await act(async () => threeDSecureOptions()?.onError?.("Lost connection."));
+
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent("Lost connection.");
+      expect(reset).not.toHaveBeenCalled();
+    });
+
+    it("keeps the saved card selected when its charge fails without a decline", async () => {
+      const reset = vi.fn();
+      setup({
+        status: "idle",
+        reset,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 500 } }),
+        handleStripeError: () => ({ message: "Something went wrong.", userAction: undefined }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong.");
+      expect(reset).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when payments were refused earlier in the session", () => {
+    const LINK_METHOD = paymentMethod({ id: "pm_link", type: "link", card: undefined, link: { email: "payer@example.com" } });
+    const LINK_DECLINE = { response: { status: 402, data: { code: "invalid_card_info" } } };
+    const BANK_REFUSAL = { failure: { errorType: "card_error", errorCode: "card_declined", declineCode: "generic_decline" } };
+    const PAUSE_MESSAGE = "Too many payments were refused in a short time. You can try again in 30 minutes.";
+
+    it.each([
+      ["a decline", LINK_DECLINE],
+      ["a bank refusal", { response: { status: 402, data: { code: "card_declined" } } }]
+    ])("does not preselect a Link method again after %s once Add credits is reopened", async (_, decline) => {
+      const input: SetupInput = {
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue(decline),
+        paymentMethods: [paymentMethod({ id: "pm_card", isDefault: true }), LINK_METHOD]
+      };
+      const { unmount } = setup(input);
+      await submitWithAmount("100");
+      unmount();
+
+      setup(input);
+
+      expect(screen.getByRole("button", { name: /payer@example.com/i })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("starts with a new payment method when every saved one was declined", async () => {
+      const input: SetupInput = {
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue(LINK_DECLINE),
+        paymentMethods: [LINK_METHOD]
+      };
+      const { unmount } = setup(input);
+      await submitWithAmount("100");
+      unmount();
+
+      setup(input);
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("moves off a reselected payment method on its first decline after Add credits is reopened", async () => {
+      const reset = vi.fn();
+      const input: SetupInput = {
+        status: "idle",
+        reset,
+        confirmPayment: vi.fn().mockRejectedValue(LINK_DECLINE),
+        paymentMethods: [paymentMethod({ id: "pm_card", isDefault: true }), LINK_METHOD]
+      };
+      const { unmount } = setup(input);
+      await submitWithAmount("100");
+      unmount();
+      setup(input);
+
+      fireEvent.click(screen.getByRole("button", { name: /payer@example.com/i }));
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent("Your bank refused this card. Try a different card or payment method.");
+      expect(reset).toHaveBeenCalledOnce();
+    });
+
+    it("preselects a declined method again once a payment goes through", async () => {
+      const confirmPayment = vi.fn().mockRejectedValueOnce(LINK_DECLINE).mockResolvedValue({ success: true });
+      const input: SetupInput = {
+        status: "idle",
+        onDone: vi.fn(),
+        confirmPayment,
+        paymentMethods: [paymentMethod({ id: "pm_card", isDefault: true }), LINK_METHOD]
+      };
+      const { rerender, unmount } = setup(input);
+      await submitWithAmount("100");
+      await submitWithAmount("100");
+      rerender({ ...input, isPolling: true });
+      rerender({ ...input, isPolling: false });
+      await waitFor(() => expect(input.onDone).toHaveBeenCalled());
+      unmount();
+
+      setup(input);
+
+      expect(screen.getByRole("button", { name: /payer@example.com/i })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("pauses payments once five are refused in a short time, even after Add credits is reopened", async () => {
+      const addPaymentMethod = vi.fn().mockResolvedValue(BANK_REFUSAL);
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      const AddCreditsWalletButton: typeof DEPENDENCIES.AddCreditsWalletButton = ({ disabled }) => (
+        <button type="button" disabled={disabled}>
+          Express checkout
+        </button>
+      );
+      const input: SetupInput = { status: "success", clientSecret: "seti_secret", dependencies: { AddCreditsNewPaymentMethodFields, AddCreditsWalletButton } };
+      const { unmount } = setup(input);
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await submitWithAmount("100");
+      }
+
+      expect(screen.queryByText(PAUSE_MESSAGE)).not.toBeInTheDocument();
+
+      await submitWithAmount("100");
+
+      expect(screen.getByText(PAUSE_MESSAGE)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /purchase credits/i })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Express checkout" })).toBeDisabled();
+
+      unmount();
+      setup(input);
+      await submitWithAmount("100");
+
+      expect(screen.getByText(PAUSE_MESSAGE)).toBeInTheDocument();
+      expect(addPaymentMethod).toHaveBeenCalledTimes(5);
+    });
+
+    it("counts every refusal of the same new card toward the pause, including the ones the card form repeats", async () => {
+      const repeatedRefusal = { failure: { errorType: "validation_error", errorCode: "generic_decline" } };
+      const addPaymentMethod = vi
+        .fn()
+        .mockResolvedValueOnce(BANK_REFUSAL)
+        .mockResolvedValueOnce(repeatedRefusal)
+        .mockResolvedValueOnce(BANK_REFUSAL)
+        .mockResolvedValueOnce(repeatedRefusal)
+        .mockResolvedValueOnce(BANK_REFUSAL);
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({ status: "success", clientSecret: "seti_secret", dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      for (let attempt = 0; attempt < MAX_REFUSALS_PER_WINDOW; attempt++) {
+        await submitWithAmount("100");
+      }
+
+      expect(screen.getByText(PAUSE_MESSAGE)).toBeInTheDocument();
+    });
+
+    it("counts a card whose 3D Secure check failed during setup as a refusal", async () => {
+      const addPaymentMethod = vi.fn().mockResolvedValue({ failure: { errorType: "invalid_request_error", errorCode: "setup_intent_authentication_failure" } });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({ status: "success", clientSecret: "seti_secret", dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await submitWithAmount("100");
+      }
+
+      expect(screen.getByText(PAUSE_MESSAGE)).toBeInTheDocument();
+    });
+
+    it.each([
+      ["a card form the user left incomplete", { errorType: "validation_error", errorCode: "incomplete_number" }],
+      ["a card form that was not ready", { errorType: "form_not_ready" }],
+      ["a setup Stripe could no longer use", { errorType: "invalid_request_error", errorCode: "setup_intent_unexpected_state" }]
+    ])("does not count %s as a refusal", async (_, failure) => {
+      const addPaymentMethod = vi.fn().mockResolvedValue({ failure });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({ status: "success", clientSecret: "seti_secret", dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        await submitWithAmount("100");
+      }
+
+      expect(addPaymentMethod).toHaveBeenCalledTimes(6);
+      expect(screen.queryByText(PAUSE_MESSAGE)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when payments were refused in another tab or browser", () => {
+    const BANK_REFUSED_MESSAGE = "Your bank refused this card. Try a different card or payment method.";
+    const SECOND_CARD = { brand: "visa", last4: "1881", funding: "credit" as const, exp_month: 12, exp_year: 2030 };
+
+    it("does not offer or preselect a saved card the API reports as refused", () => {
+      setup({
+        status: "idle",
+        recentRefusals: { refusedPaymentMethodIds: ["pm_refused"], pausedUntil: null },
+        paymentMethods: [paymentMethod({ id: "pm_refused", isDefault: true }), paymentMethod({ id: "pm_other", card: SECOND_CARD })]
+      });
+
+      expect(screen.getByRole("button", { name: /4242/ })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveTextContent("refused by your bank");
+      expect(screen.getByRole("button", { name: /1881/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: /1881/ })).toBeEnabled();
+    });
+
+    it("waits for the API's refusals before preselecting a payment method", () => {
+      const input: SetupInput = {
+        status: "idle",
+        isLoadingRecentRefusals: true,
+        paymentMethods: [paymentMethod({ id: "pm_refused", isDefault: true }), paymentMethod({ id: "pm_other", card: SECOND_CARD })]
+      };
+      const { rerender } = setup(input);
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: /1881/ })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+
+      rerender({ ...input, isLoadingRecentRefusals: false, recentRefusals: { refusedPaymentMethodIds: ["pm_refused"], pausedUntil: null } });
+
+      expect(screen.getByRole("button", { name: /1881/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+    });
+
+    it("stops offering a saved card once this tab saw it declined repeatedly", async () => {
+      setup({
+        status: "idle",
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 402, data: { code: "insufficient_funds" } } }),
+        handleStripeError: () => ({ message: "Your card has insufficient funds.", userAction: undefined }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /4242/ })).toBeEnabled();
+
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /4242/ })).toBeDisabled();
+    });
+
+    it("pauses payments while the API reports a pause", () => {
+      setup({
+        status: "idle",
+        recentRefusals: { refusedPaymentMethodIds: [], pausedUntil: new Date(Date.now() + 10 * 60_000).toISOString() },
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      expect(screen.getByText(/Too many payments were refused in a short time/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /purchase credits/i })).toBeDisabled();
+    });
+
+    it("moves off a saved card the API refuses and reloads the recent refusals", async () => {
+      const invalidateQueries = vi.fn();
+      const reset = vi.fn();
+      setup({
+        status: "idle",
+        reset,
+        invalidateQueries,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 402, data: { code: "payment_method_refused" } } }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(screen.getByRole("button", { name: /add new payment method/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent(BANK_REFUSED_MESSAGE);
+      expect(reset).toHaveBeenCalledOnce();
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["v1", "listPaymentMethodRefusals"] });
+      expect(screen.getByRole("button", { name: /4242/ })).toBeEnabled();
+    });
+
+    it("releases the form without an error and reloads the recent refusals when the API pauses payments", async () => {
+      const invalidateQueries = vi.fn();
+      const refreshPaymentMethods = vi.fn().mockResolvedValue(undefined);
+      const handleStripeError = vi.fn(() => ({ message: "fallback", userAction: undefined }));
+      setup({
+        status: "idle",
+        invalidateQueries,
+        refreshPaymentMethods,
+        handleStripeError,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 429, data: { code: "payments_paused" } } }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["v1", "listPaymentMethodRefusals"] });
+      expect(handleStripeError).not.toHaveBeenCalled();
+      expect(refreshPaymentMethods).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /4242/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: /purchase credits/i })).toBeEnabled();
+    });
+
+    it("refreshes the payment methods when the API pauses payments after a new card was saved", async () => {
+      const refreshPaymentMethods = vi.fn().mockResolvedValue(undefined);
+      const addPaymentMethod = vi.fn().mockResolvedValue({ paymentMethodId: "pm_new" });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(addPaymentMethod);
+      setup({
+        status: "success",
+        clientSecret: "seti_secret",
+        refreshPaymentMethods,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 429, data: { code: "payments_paused" } } }),
+        dependencies: { AddCreditsNewPaymentMethodFields }
+      });
+
+      await submitWithAmount("100");
+
+      expect(refreshPaymentMethods).toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("reloads the recent refusals after the bank declines a saved card", async () => {
+      const invalidateQueries = vi.fn();
+      setup({
+        status: "idle",
+        invalidateQueries,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 402, data: { code: "card_declined" } } }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["v1", "listPaymentMethodRefusals"] });
+    });
+
+    it("reloads the recent refusals after a charge fails with a decline", async () => {
+      const invalidateQueries = vi.fn();
+      setup({
+        status: "idle",
+        invalidateQueries,
+        confirmPayment: vi.fn().mockRejectedValue({ response: { status: 402, data: { code: "insufficient_funds" } } }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      });
+
+      await submitWithAmount("100");
+
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["v1", "listPaymentMethodRefusals"] });
+    });
+
+    it("reloads the recent refusals once a payment goes through", async () => {
+      const invalidateQueries = vi.fn();
+      const input: SetupInput = {
+        status: "idle",
+        invalidateQueries,
+        onDone: vi.fn(),
+        confirmPayment: vi.fn().mockResolvedValue({ success: true }),
+        paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })]
+      };
+      const { rerender } = setup(input);
+      await submitWithAmount("100");
+
+      rerender({ ...input, isPolling: true });
+      rerender({ ...input, isPolling: false });
+
+      await waitFor(() => expect(input.onDone).toHaveBeenCalled());
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["v1", "listPaymentMethodRefusals"] });
+    });
+  });
+
+  describe("payment form readiness", () => {
+    it("tracks the payment form as ready once, with how long it took since the form opened", () => {
+      let clock = 1000.4;
+      vi.spyOn(performance, "now").mockImplementation(() => clock);
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, context: "billing", dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      clock = 3500.6;
+      act(() => lastProps()!.onReady?.());
+      act(() => lastProps()!.onReady?.());
+
+      const readyEvents = analyticsService.track.mock.calls.filter(([event]) => event === "add_credits_payment_form_ready");
+      expect(readyEvents).toEqual([["add_credits_payment_form_ready", { category: "billing", type: "card", msSinceOpen: 2500, context: "billing" }]]);
+    });
+
+    it("tracks the payment type the payment element reported before it was ready", () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      act(() => lastProps()!.onPaymentTypeChange?.("link"));
+      act(() => lastProps()!.onReady?.());
+
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_form_ready", expect.objectContaining({ type: "link" }));
+    });
+  });
+
+  describe("payment form loading", () => {
+    const BLOCKED_MESSAGE = "Your browser or an extension is blocking the card form. Allow Stripe on this site and reload the page, or try another browser.";
+
+    it("keeps Purchase disabled as 'Loading card form…' until the card form is ready", () => {
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", dependencies: { AddCreditsNewPaymentMethodFields } });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      const fields = screen.getByTestId("new-payment-method-fields");
+
+      expect(screen.getByRole("button", { name: "Loading card form…" })).toBeDisabled();
+      act(() => lastProps()!.onReady?.());
+
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      expect(screen.queryByRole("button", { name: "Loading card form…" })).not.toBeInTheDocument();
+      expect(screen.getByTestId("new-payment-method-fields")).toBe(fields);
+    });
+
+    it("lets a saved payment method pay without waiting for the card form", () => {
+      const analyticsService = mock<AnalyticsService>();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      setup({ status: "idle", analyticsService, paymentMethods: [paymentMethod({ isDefault: true })] });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+
+      act(() => vi.advanceTimersByTime(10_000));
+
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      expect(analyticsService.track).not.toHaveBeenCalledWith("add_credits_payment_form_load_failed", expect.anything());
+    });
+
+    it("keeps loading the same card form with a Retry after 10 seconds without a ready form, and tracks the timeout once", () => {
+      let clock = 1000.4;
+      vi.spyOn(performance, "now").mockImplementation(() => clock);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, context: "billing", dependencies: { AddCreditsNewPaymentMethodFields } });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      const fields = screen.getByTestId("new-payment-method-fields");
+
+      act(() => vi.advanceTimersByTime(9_999));
+      expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+      clock = 11_250.6;
+      act(() => vi.advanceTimersByTime(1));
+      act(() => vi.advanceTimersByTime(10_000));
+
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form is taking longer than usual");
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      expect(screen.getByTestId("new-payment-method-fields")).toBe(fields);
+      expect(screen.queryByText("The card form didn't load")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Loading card form…" })).toBeDisabled();
+      expect(loadFailedEvents(analyticsService)).toEqual([
+        ["add_credits_payment_form_load_failed", { category: "billing", reason: "timeout", msSinceOpen: 10_250, context: "billing" }]
+      ]);
+    });
+
+    it("lets the user pay once a card form that missed its 10 seconds finishes loading", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      act(() => vi.advanceTimersByTime(10_000));
+
+      act(() => lastProps()!.onReady?.());
+
+      expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      expect(analyticsService.track).toHaveBeenCalledWith("add_credits_payment_form_ready", expect.anything());
+    });
+
+    it("keeps a card form that reports ready just as its 10 seconds run out", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      act(() => vi.advanceTimersByTime(9_999));
+
+      act(() => {
+        lastProps()!.onReady?.();
+        vi.advanceTimersByTime(1);
+      });
+
+      expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      expect(loadFailedEvents(analyticsService)).toEqual([]);
+    });
+
+    it.each(["stripe_unavailable", "load_error"] as const)("shows the card form as failed when it reports %s", reason => {
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      act(() => lastProps()!.onLoadFailed(reason));
+
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form didn't load");
+      expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId("new-payment-method-fields")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+      expect(loadFailedEvents(analyticsService)).toEqual([["add_credits_payment_form_load_failed", expect.objectContaining({ reason })]]);
+    });
+
+    it("shows the card form as failed when a slow card form reports a load error", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", dependencies: { AddCreditsNewPaymentMethodFields } });
+      act(() => vi.advanceTimersByTime(10_000));
+
+      act(() => lastProps()!.onLoadFailed("load_error"));
+
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form didn't load");
+      expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+    });
+
+    it("does not time out a card form that is ready", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const analyticsService = mock<AnalyticsService>();
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService });
+
+      act(() => vi.advanceTimersByTime(10_000));
+
+      expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+      expect(screen.queryByText("The card form didn't load")).not.toBeInTheDocument();
+      expect(loadFailedEvents(analyticsService)).toEqual([]);
+    });
+
+    it("leaves a failed setup intent to its own retry instead of timing out", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const analyticsService = mock<AnalyticsService>();
+      setup({ status: "error", analyticsService });
+
+      act(() => vi.advanceTimersByTime(10_000));
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/couldn't load the payment form/i);
+      expect(screen.queryByText("The card form didn't load")).not.toBeInTheDocument();
+      expect(loadFailedEvents(analyticsService)).toEqual([]);
+    });
+
+    it("leaves a setup intent that fails after the timeout to its own retry", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { rerender } = setup({ status: "pending" });
+      act(() => vi.advanceTimersByTime(10_000));
+
+      rerender({ status: "error" });
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/couldn't load the payment form/i);
+      expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+    });
+
+    it("shows only the card form failure when the setup intent failed as well", () => {
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "error", dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      act(() => lastProps()!.onLoadFailed("stripe_unavailable"));
+
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form didn't load");
+      expect(screen.queryByText(/couldn't load the payment form/i)).not.toBeInTheDocument();
+    });
+
+    it("retries a slow card form with a fresh setup intent and card form, and flags it again if that one stalls too", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const reset = vi.fn();
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", reset, analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+      act(() => vi.advanceTimersByTime(10_000));
+      const slowFields = screen.getByTestId("new-payment-method-fields");
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      expect(reset).toHaveBeenCalledOnce();
+      expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+      expect(screen.getByTestId("new-payment-method-fields")).not.toBe(slowFields);
+      expect(screen.getByRole("button", { name: "Loading card form…" })).toBeDisabled();
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form is taking longer than usual");
+      expect(loadFailedEvents(analyticsService)).toHaveLength(2);
+    });
+
+    it("hands a setup intent that took longer than 10 seconds to the card form that is still loading", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      const { rerender } = setup({ status: "pending", dependencies: { AddCreditsNewPaymentMethodFields } });
+      act(() => vi.advanceTimersByTime(10_000));
+      const fields = screen.getByTestId("new-payment-method-fields");
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form is taking longer than usual");
+
+      rerender({ status: "success", clientSecret: "seti_secret" });
+
+      expect(screen.getByTestId("new-payment-method-fields")).toBe(fields);
+      expect(lastProps()).toEqual(expect.objectContaining({ clientSecret: "seti_secret", isLoading: false }));
+      expect(screen.getByRole("button", { name: "Loading card form…" })).toBeDisabled();
+    });
+
+    it("reloads a card form that failed before its setup intent arrived", () => {
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      const { rerender } = setup({ status: "pending", dependencies: { AddCreditsNewPaymentMethodFields } });
+      act(() => lastProps()!.onLoadFailed("stripe_unavailable"));
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form didn't load");
+
+      rerender({ status: "success", clientSecret: "seti_secret" });
+
+      expect(screen.queryByText("The card form didn't load")).not.toBeInTheDocument();
+      expect(screen.getByTestId("new-payment-method-fields")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Loading card form…" })).toBeDisabled();
+    });
+
+    it("keeps loading the same card form when its setup intent arrives in time", () => {
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      const { rerender } = setup({ status: "pending", dependencies: { AddCreditsNewPaymentMethodFields } });
+      const fields = screen.getByTestId("new-payment-method-fields");
+
+      rerender({ status: "success", clientSecret: "seti_secret" });
+
+      expect(screen.getByTestId("new-payment-method-fields")).toBe(fields);
+    });
+
+    it("hides a failed card form once a saved method is picked and loads it afresh when the user comes back", () => {
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", paymentMethods: [paymentMethod()], dependencies: { AddCreditsNewPaymentMethodFields } });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      fireEvent.click(screen.getByRole("button", { name: /add new payment method/i }));
+      act(() => lastProps()!.onLoadFailed("load_error"));
+
+      fireEvent.click(screen.getByRole("button", { name: /4242/ }));
+
+      expect(screen.queryByText("The card form didn't load")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: /add new payment method/i }));
+      expect(screen.queryByText("The card form didn't load")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Loading card form…" })).toBeDisabled();
+    });
+
+    it("lets a saved method pay while a slow card form is still loading", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", paymentMethods: [paymentMethod()], dependencies: { AddCreditsNewPaymentMethodFields } });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      fireEvent.click(screen.getByRole("button", { name: /add new payment method/i }));
+      act(() => vi.advanceTimersByTime(10_000));
+
+      fireEvent.click(screen.getByRole("button", { name: /4242/ }));
+
+      expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeEnabled();
+    });
+
+    it("waits for the card form again when the user comes back to a new card after it was ready", () => {
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", paymentMethods: [paymentMethod()], dependencies: { AddCreditsNewPaymentMethodFields } });
+      fireEvent.click(screen.getByRole("radio", { name: "100" }));
+      fireEvent.click(screen.getByRole("button", { name: /add new payment method/i }));
+      act(() => lastProps()!.onReady?.());
+      fireEvent.click(screen.getByRole("button", { name: /4242/ }));
+
+      fireEvent.click(screen.getByRole("button", { name: /add new payment method/i }));
+
+      expect(screen.getByRole("button", { name: "Loading card form…" })).toBeDisabled();
+    });
+
+    it("tells the user their browser is blocking the card form, without a Retry, when Stripe's script could not load", () => {
+      const analyticsService = mock<AnalyticsService>();
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", analyticsService, dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      act(() => lastProps()!.onLoadFailed("script_blocked"));
+
+      expect(screen.getByRole("alert")).toHaveTextContent(BLOCKED_MESSAGE);
+      expect(screen.queryByText("The card form didn't load")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+      expect(screen.queryByTestId("new-payment-method-fields")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Purchase Credits" })).toBeDisabled();
+      expect(loadFailedEvents(analyticsService)).toEqual([["add_credits_payment_form_load_failed", expect.objectContaining({ reason: "script_blocked" })]]);
+    });
+
+    it("keeps a card form blocked by the browser when its setup intent arrives", () => {
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      const { rerender } = setup({ status: "pending", dependencies: { AddCreditsNewPaymentMethodFields } });
+      act(() => lastProps()!.onLoadFailed("script_blocked"));
+
+      rerender({ status: "success", clientSecret: "seti_secret" });
+
+      expect(screen.getByRole("alert")).toHaveTextContent(BLOCKED_MESSAGE);
+      expect(screen.queryByTestId("new-payment-method-fields")).not.toBeInTheDocument();
+    });
+
+    it("stops offering Retry and points to the browser once a retried card form fails to load again", () => {
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", dependencies: { AddCreditsNewPaymentMethodFields } });
+      act(() => lastProps()!.onLoadFailed("load_error"));
+      expect(screen.queryByText(BLOCKED_MESSAGE)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      act(() => lastProps()!.onLoadFailed("load_error"));
+
+      expect(screen.getByRole("alert")).toHaveTextContent(BLOCKED_MESSAGE);
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    });
+
+    it("offers Retry again for a load failure after a retried card form did load", () => {
+      const { Mock: AddCreditsNewPaymentMethodFields, lastProps } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", dependencies: { AddCreditsNewPaymentMethodFields } });
+      act(() => lastProps()!.onLoadFailed("load_error"));
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      act(() => lastProps()!.onReady?.());
+
+      act(() => lastProps()!.onLoadFailed("load_error"));
+
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form didn't load");
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      expect(screen.queryByText(BLOCKED_MESSAGE)).not.toBeInTheDocument();
+    });
+
+    it("points a slow card form to express checkout when a wallet is available", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      const AddCreditsWalletButton: typeof DEPENDENCIES.AddCreditsWalletButton = ({ onAvailabilityChange }) => {
+        useEffect(() => onAvailabilityChange?.(true), [onAvailabilityChange]);
+        return null;
+      };
+      setup({ status: "success", clientSecret: "seti_secret", dependencies: { AddCreditsNewPaymentMethodFields, AddCreditsWalletButton } });
+
+      act(() => vi.advanceTimersByTime(10_000));
+
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "The card form is taking longer than usual. You can pay with express checkout above, keep waiting for it below, or retry."
+      );
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    });
+
+    it("does not point a slow card form to express checkout when no wallet is available", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { Mock: AddCreditsNewPaymentMethodFields } = makePaymentMethodFieldsMock(undefined, { reportsReady: false });
+      setup({ status: "success", clientSecret: "seti_secret", dependencies: { AddCreditsNewPaymentMethodFields } });
+
+      act(() => vi.advanceTimersByTime(10_000));
+
+      expect(screen.getByRole("alert")).toHaveTextContent("The card form is taking longer than usual. You can keep waiting for it below, or retry.");
+    });
+
+    function loadFailedEvents(analyticsService: AnalyticsService) {
+      return vi.mocked(analyticsService.track).mock.calls.filter(([event]) => event === "add_credits_payment_form_load_failed");
+    }
+  });
+
+  async function purchaseUntilPollingSettles(overrides: Partial<SetupInput>) {
+    const onDone = vi.fn();
+    const input: SetupInput = { status: "idle", onDone, paymentMethods: [paymentMethod({ id: "pm_saved", isDefault: true })], ...overrides };
+    const { rerender } = setup(input);
+
+    await submitWithAmount("100");
+    rerender({ ...input, isPolling: true });
+    rerender({ ...input, isPolling: false });
+
+    return { onDone };
+  }
+
+  function transaction(overrides: Partial<BillingTransaction>): BillingTransaction {
+    return { id: "tx_1", type: "payment_intent", amount: 10000, amountRefunded: 0, currency: "usd", status: "succeeded", created: 0, ...overrides };
+  }
+
+  async function submitWithAmount(amount: string) {
+    fireEvent.click(screen.getByRole("radio", { name: amount }));
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("button", { name: /purchase credits/i }).closest("form")!);
+    });
+  }
+
+  function capture3DSecure() {
+    let options: Parameters<typeof DEPENDENCIES.use3DSecure>[0] | undefined;
+    const use3DSecure: typeof DEPENDENCIES.use3DSecure = input => {
+      options = input;
+      return mock<ReturnType<typeof DEPENDENCIES.use3DSecure>>({
+        isOpen: false,
+        threeDSData: null,
+        isLoading: false,
+        start3DSecure: vi.fn(),
+        close3DSecure: vi.fn(),
+        handle3DSSuccess: vi.fn(),
+        handle3DSError: vi.fn()
+      });
+    };
+    return { use3DSecure, threeDSecureOptions: () => options };
+  }
+
+  function makeMutationPendingStore() {
+    const listeners = new Set<() => void>();
+    let pending = false;
+    return {
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      isPending: () => pending,
+      markPending() {
+        pending = true;
+        listeners.forEach(listener => listener());
+      }
+    };
+  }
+
+  function makePaymentMethodFieldsMock(
+    addPaymentMethod: PaymentMethodSourceHandle["addPaymentMethod"] = vi.fn().mockResolvedValue({ failure: {} }),
+    options: { reportsReady?: boolean } = {}
+  ) {
+    type FieldsProps = {
+      clientSecret?: string;
+      isLoading: boolean;
+      disabled?: boolean;
+      onPaymentTypeChange?: (type: string) => void;
+      onReady?: () => void;
+      onLoadFailed: (error: PaymentFormLoadError) => void;
+    };
+    const { reportsReady = true } = options;
+    const propsLog: FieldsProps[] = [];
+    const Mock: typeof DEPENDENCIES.AddCreditsNewPaymentMethodFields = React.forwardRef<PaymentMethodSourceHandle, FieldsProps>(
+      function MockPaymentMethodFields(props, ref) {
+        const { clientSecret, onReady } = props;
+        propsLog.push(props);
+        useImperativeHandle(ref, () => ({ addPaymentMethod }), [addPaymentMethod]);
+        useEffect(() => {
+          if (reportsReady && clientSecret) onReady?.();
+        }, [clientSecret, onReady]);
+        return <div data-testid="new-payment-method-fields" />;
+      }
+    );
 
     return {
       Mock,
@@ -905,10 +2841,14 @@ describe(AddCreditsForm.name, () => {
   const MockSelectContent = React.forwardRef<HTMLDivElement, { children?: React.ReactNode }>(function MockSelectContent({ children }) {
     return <div>{children}</div>;
   });
-  const MockSelectItem = React.forwardRef<HTMLDivElement, { children?: React.ReactNode; value: string }>(function MockSelectItem({ children, value }) {
+  const MockSelectItem = React.forwardRef<HTMLDivElement, { children?: React.ReactNode; value: string; disabled?: boolean }>(function MockSelectItem({
+    children,
+    value,
+    disabled
+  }) {
     const { value: selected, onValueChange } = useContext(MockSelectContext);
     return (
-      <button type="button" aria-pressed={selected === value} onClick={() => onValueChange?.(value)}>
+      <button type="button" aria-pressed={selected === value} disabled={disabled} onClick={() => onValueChange?.(value)}>
         {children}
       </button>
     );
@@ -946,13 +2886,16 @@ describe(AddCreditsForm.name, () => {
     reset?: ReturnType<typeof DEPENDENCIES.useSetupIntentMutation>["reset"];
     refreshPaymentMethods?: ReturnType<typeof DEPENDENCIES.useRefreshPaymentMethods>;
     getCustomerTransactions?: ReturnType<typeof DEPENDENCIES.useServices>["stripe"]["getCustomerTransactions"];
+    invalidateQueries?: QueryClient["invalidateQueries"];
     topUpMinAmountUsd?: number;
     confirmPayment?: ReturnType<typeof DEPENDENCIES.usePaymentMutations>["confirmPayment"]["mutateAsync"];
     pollForPayment?: ReturnType<typeof DEPENDENCIES.usePaymentPolling>["pollForPayment"];
     start3DSecure?: ReturnType<typeof DEPENDENCIES.use3DSecure>["start3DSecure"];
     handleStripeError?: typeof DEPENDENCIES.handleStripeError;
-    onDone?: (amount: number, organization?: string) => void;
+    onDone?: (amount: number, bonusAmount?: number) => void;
     onProcessingChange?: (isProcessing: boolean) => void;
+    context?: string;
+    deploymentDailyCostUsd?: number;
     isTrialing?: boolean;
     isPolling?: boolean;
     lastOutcome?: ReturnType<typeof DEPENDENCIES.usePaymentPolling>["lastOutcome"];
@@ -960,6 +2903,8 @@ describe(AddCreditsForm.name, () => {
     paymentMethods?: PaymentMethod[];
     isLoadingMethods?: boolean;
     isMethodsError?: boolean;
+    recentRefusals?: RecentPaymentRefusals;
+    isLoadingRecentRefusals?: boolean;
     analyticsService?: AnalyticsService;
     dependencies?: Partial<typeof DEPENDENCIES>;
   };
@@ -1004,13 +2949,18 @@ describe(AddCreditsForm.name, () => {
     const refreshPaymentMethods = input.refreshPaymentMethods ?? vi.fn().mockResolvedValue(undefined);
     const useRefreshPaymentMethods: typeof DEPENDENCIES.useRefreshPaymentMethods = () => refreshPaymentMethods;
 
-    const useServices: typeof DEPENDENCIES.useServices = () =>
-      mock<ReturnType<typeof DEPENDENCIES.useServices>>({
-        stripe: mock<ReturnType<typeof DEPENDENCIES.useServices>["stripe"]>({
-          getCustomerTransactions: input.getCustomerTransactions ?? vi.fn().mockResolvedValue({ transactions: [] })
-        }),
-        analyticsService: input.analyticsService ?? mock<AnalyticsService>()
-      });
+    const api = createProxy({
+      v1: { getFirstPurchaseBonus: vi.fn(), listStripeTransactions: vi.fn(), listPaymentMethodRefusals: vi.fn() }
+    }) as unknown as ReturnType<typeof DEPENDENCIES.useServices>["api"];
+    const services = mock<ReturnType<typeof DEPENDENCIES.useServices>>({
+      stripe: mock<ReturnType<typeof DEPENDENCIES.useServices>["stripe"]>({
+        getCustomerTransactions: input.getCustomerTransactions ?? vi.fn().mockResolvedValue({ transactions: [] })
+      }),
+      analyticsService: input.analyticsService ?? mock<AnalyticsService>(),
+      queryClient: mock<QueryClient>({ invalidateQueries: input.invalidateQueries ?? vi.fn() })
+    });
+    services.api = api;
+    const useServices: typeof DEPENDENCIES.useServices = () => services;
 
     // UseQueryResult is a discriminated union that neither mock<T>() nor a partial literal can satisfy
     const usePaymentMethodsQuery = (() => ({
@@ -1018,6 +2968,11 @@ describe(AddCreditsForm.name, () => {
       isLoading: input.isLoadingMethods ?? false,
       isError: input.isMethodsError ?? false
     })) as unknown as typeof DEPENDENCIES.usePaymentMethodsQuery;
+
+    const useRecentPaymentRefusalsQuery = (() => ({
+      data: input.recentRefusals,
+      isLoading: input.isLoadingRecentRefusals ?? false
+    })) as unknown as typeof DEPENDENCIES.useRecentPaymentRefusalsQuery;
 
     const use3DSecure: typeof DEPENDENCIES.use3DSecure = () =>
       mock<ReturnType<typeof DEPENDENCIES.use3DSecure>>({
@@ -1034,9 +2989,12 @@ describe(AddCreditsForm.name, () => {
       <AddCreditsForm
         onDone={input.onDone ?? vi.fn()}
         onProcessingChange={input.onProcessingChange}
+        context={input.context}
+        deploymentDailyCostUsd={input.deploymentDailyCostUsd}
         dependencies={{
           AddCreditsAmountFields,
           AddCreditsNewPaymentMethodFields: makePaymentMethodFieldsMock().Mock,
+          AddCreditsWalletButton: () => null,
           FirstPurchaseBonusAlert: ({ amount }) => <div data-testid="first-purchase-bonus-alert">{amount}</div>,
           ThreeDSecurePopup: () => null,
           Label: MockLabel,
@@ -1049,6 +3007,7 @@ describe(AddCreditsForm.name, () => {
           useSetupIntentMutation,
           useUser,
           usePaymentMethodsQuery,
+          useRecentPaymentRefusalsQuery,
           usePaymentMutations,
           usePaymentPolling,
           useRefreshPaymentMethods,
@@ -1057,8 +3016,10 @@ describe(AddCreditsForm.name, () => {
           useWalletBalance,
           use3DSecure,
           useTopUpAttemptKey,
+          usePaymentRefusals,
           getPaymentMethodDisplay,
           handleStripeError: input.handleStripeError ?? (() => ({ message: "fallback", userAction: undefined })),
+          waitForSettledTransaction: vi.fn().mockResolvedValue(undefined),
           ...input.dependencies
         }}
       />

@@ -1,7 +1,7 @@
 name: Labeler
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -10,10 +10,11 @@ permissions:
 
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       pull-requests: write
-    runs-on: [self-hosted, akash]
+    runs-on: ubuntu-latest
     steps:
       - name: Apply PR size label
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -61,9 +62,15 @@ jobs:
               "yarn.lock",
               "bun.lockb",
             ]);
+            const generatedApiArtifacts = new Set([
+              "apps/api/swagger/openapi.json",
+              "packages/console-api-types/src/schema.d.ts",
+              "apps/api/test/functional/__snapshots__/docs.spec.ts.snap",
+            ]);
             const totalChangedLines = files.reduce((total, file) => {
               const path = file.filename ?? "";
               const isIgnoredFile = excludedLockfiles.has(path) ||
+                generatedApiArtifacts.has(path) ||
                 (path.includes("/drizzle/meta/") && path.endsWith('.json')) || path.endsWith('.md') ||
                 path.endsWith(".gen.ts") ||
                 path.includes("/generated/");

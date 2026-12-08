@@ -1,10 +1,10 @@
-import type { z, ZodEffects, ZodObject, ZodRawShape } from "zod";
+import type { z } from "zod";
 
-interface ConfigServiceOptions<E extends ZodObject<ZodRawShape> | ZodEffects<ZodObject<ZodRawShape>>, C extends Record<string, unknown>> {
+interface ConfigServiceOptions<E extends z.ZodType<Record<string, unknown>>, C extends Record<string, unknown>> {
   config?: z.infer<E> & C;
 }
 
-export class ConfigService<E extends ZodObject<ZodRawShape> | ZodEffects<ZodObject<ZodRawShape>>, C extends Record<string, unknown> = Record<string, never>> {
+export class ConfigService<E extends z.ZodType<Record<string, unknown>>, C extends Record<string, unknown> = Record<string, never>> {
   private readonly config: C & z.infer<E>;
 
   constructor(options: ConfigServiceOptions<E, C>) {
@@ -13,7 +13,7 @@ export class ConfigService<E extends ZodObject<ZodRawShape> | ZodEffects<ZodObje
     } as C & z.infer<E>;
   }
 
-  get<K extends keyof typeof this.config>(key: K): (typeof this.config)[K] {
+  get<K extends keyof (C & z.infer<E>)>(key: K): (C & z.infer<E>)[K] {
     return this.config[key];
   }
 }

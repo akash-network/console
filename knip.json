@@ -22,9 +22,9 @@
   ],
   "workspaces": {
     ".": {
-      "entry": [".eslintrc.js", ".prettierrc.js"],
+      "entry": [".eslintrc.js", ".prettierrc.js", "script/*.mjs"],
       "ignoreDependencies": [
-        "@interchain-ui/react",
+        "@tailwindcss/typography",
         "drizzle-orm",
         "nock",
         "pg",
@@ -33,7 +33,7 @@
       ]
     },
     "apps/api": {
-      "entry": ["scripts/buildAkashTemplatesCache.ts"],
+      "entry": ["scripts/buildAkashTemplatesCache.ts", "scripts/evalAssistant.ts", "scripts/inviteAffiliates.ts", "scripts/refreshAssistantKnowledge.ts", "scripts/rehearseDeploymentSecrets.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"],
       "ignore": [
         "test/seeders/balance.seeder.ts"
@@ -41,7 +41,7 @@
       "drizzle": false
     },
     "apps/deploy-web": {
-      "entry": ["next.config.js", "postcss.config.js", "src/pages/**/*.tsx", "src/pages/**/*.ts", "src/stubs/empty.ts"],
+      "entry": ["next.config.js", "postcss.config.js", "vitest.mutation.config.ts", "src/pages/**/*.tsx", "src/pages/**/*.ts", "src/stubs/empty.ts", "public/sw.js"],
       "ignoreDependencies": [
         "sharp",
         "@nivo/core",
@@ -79,12 +79,6 @@
       "project": ["src/**/*.ts", "test/**/*.ts"],
       "ignoreDependencies": ["@akashnetwork/env-loader"]
     },
-    "apps/provider-console": {
-      "ignore": ["**/*"],
-      "ignoreDependencies": [".*"],
-      "jest": false,
-      "next": false
-    },
     "packages/database": {
       "project": ["dbSchemas/**/*.ts", "*.ts"],
       "ignoreDependencies": ["@akashnetwork/dev-config"]
@@ -95,9 +89,15 @@
         ".eslintrc.ts.js",
         ".eslintrc.next.js",
         "tsup-plugins.ts",
-        "eslint-plugin-akash/index.js"
+        "eslint-plugin-akash/index.js",
+        "vitest/mutation.mjs",
+        "vitest/mutation.d.mts",
+        "secretlint-rule-akash-no-mnemonic/index.js"
       ],
-      "ignoreDependencies": ["eslint-plugin-akash", "next"]
+      "ignoreDependencies": ["eslint-plugin-akash", "next", "secretlint-rule-akash-no-mnemonic"]
+    },
+    "packages/drizzle-ability": {
+      "project": ["src/**/*.ts"]
     },
     "packages/env-loader": {},
     "packages/http-sdk": {

@@ -4,18 +4,28 @@
 
 import { inboundFiltersIntegration, init as initSentry, thirdPartyErrorFilterIntegration } from "@sentry/nextjs";
 
+import { redactBreadcrumbTokens, redactEventTokens } from "@src/lib/sentry/redactLinkTokens/redactLinkTokens";
+
+/** Cloudflare's api.js throws these uncaught on every retry, bypassing the once-per-run report in Turnstile.tsx. */
+const UNCAUGHT_TURNSTILE_ERROR_CODE = /\[Cloudflare Turnstile\] Error: \d+/;
+
 initSentry({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+  environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
   // Adjust this value in production, or use tracesSampler for greater control
   tracesSampleRate: 0.1,
   enabled: process.env.NEXT_PUBLIC_SENTRY_ENABLED === "true",
   ignoreErrors: [
     // WalletConnect timeout - expected when users don't complete wallet connection
-    /Proposal expired/
+    /Proposal expired/,
+    UNCAUGHT_TURNSTILE_ERROR_CODE
   ],
   // propagate sentry-trace and baggage headers to internal API only
   // everything else will be done with custom interceptor
   tracePropagationTargets: [/^\/api\/(?!collect)/, /^\/_next\//],
+  beforeBreadcrumb: redactBreadcrumbTokens,
+  beforeSend: redactEventTokens,
+  beforeSendTransaction: redactEventTokens,
   integrations: [
     // Filter out errors originating from browser extensions
     // Note: uses inboundFiltersIntegration (not eventFiltersIntegration) to override defaultIntegrations

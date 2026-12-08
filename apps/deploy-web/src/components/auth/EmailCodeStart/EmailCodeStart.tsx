@@ -6,8 +6,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { SKIP_REPORTING_PASSWORDLESS_OUTCOME } from "@src/components/auth/PasswordlessAuth/passwordlessRefusal";
 import { RemoteApiError } from "@src/components/shared/RemoteApiError/RemoteApiError";
 import { useServices } from "@src/context/ServicesProvider";
+import { trackEmailSignInFailure } from "../emailSignInFailure/emailSignInFailure";
 import { markCodeSent } from "../PasswordlessAuth/withPersistedPasswordlessFlow";
 
 /** Single-field passwordless entry form: blocks submission unless the input is a syntactically valid email. */
@@ -40,14 +42,18 @@ export function EmailCodeStart({ dependencies: d = DEPENDENCIES, ...props }: Pro
   const { authService, analyticsService } = useServices();
 
   const startMutation = d.useMutation({
+    meta: SKIP_REPORTING_PASSWORDLESS_OUTCOME,
     async mutationFn(input: { email: string }) {
-      analyticsService.track("email_login_init");
       const captchaToken = await props.getCaptchaToken();
+      analyticsService.track("email_login_init");
       await authService.startEmailCode({ email: input.email, captchaToken });
     },
     onSuccess(_data, variables) {
       d.markCodeSent();
       props.onStarted(variables.email);
+    },
+    onError(error) {
+      trackEmailSignInFailure(analyticsService, "send_code", error);
     }
   });
 

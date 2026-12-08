@@ -1,10 +1,9 @@
 # syntax=docker/dockerfile:1.20
 
-FROM node:24.14.1-alpine AS base
+FROM node:24.22.3-alpine AS base
 
 # see https://r1ch.net/blog/node-v20-aggregateeerror-etimedout-happy-eyeballs and https://github.com/nodejs/node/issues/54359
 ARG NODE_OPTIONS="--no-network-family-autoselection --enable-source-maps"
-ARG GITHUB_PAT
 ARG TARGETARCH
 ARG WORKSPACE
 ENV WORKSPACE $WORKSPACE
@@ -39,7 +38,7 @@ CMD ["npm", "run", "dev", "--workspace", "${WORKSPACE}"]
 
 FROM development AS builder
 
-RUN GITHUB_PAT=${GITHUB_PAT} npm run build --workspace $WORKSPACE
+RUN --mount=type=secret,id=github_pat,env=GITHUB_PAT npm run build --workspace $WORKSPACE
 
 FROM base AS production
 
@@ -77,20 +76,3 @@ WORKDIR /app/$WORKSPACE
 ENV NODE_OPTIONS=$NODE_OPTIONS
 
 CMD ["npm", "run", "prod"]
-
-FROM production AS production-nginx
-
-USER root
-
-RUN apk add --no-cache libcap nginx openssl \
-    && setcap cap_net_bind_service=+ep `readlink -f \`which node\`` \
-    && mkdir -p /etc/nginx/ssl \
-    && openssl req -x509 -newkey rsa:4096 -sha256 -nodes -keyout /etc/nginx/ssl/my_ssl_key.key -out /etc/nginx/ssl/my_ssl_cert.crt -subj "/CN=akash.network" -days 600 \
-    && nginx -t
-
-COPY $WORKSPACE/nginx.conf /etc/nginx/nginx.conf
-
-ARG PORT=3000
-ENV PORT=${PORT}
-
-CMD sed -i "s/127.0.0.1/$(hostname -i)/" /etc/nginx/nginx.conf && sed -i "s/:3000/:$PORT/" /etc/nginx/nginx.conf && nginx && npm run prod

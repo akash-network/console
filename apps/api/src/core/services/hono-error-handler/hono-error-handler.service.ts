@@ -1,12 +1,17 @@
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { ForbiddenError } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isHttpError } from "http-errors";
 import { ConnectionAcquireTimeoutError, ConnectionError } from "sequelize";
 import { singleton } from "tsyringe";
 import { ZodError } from "zod";
 
+import { isUnreachableUpstreamError } from "@src/core/lib/unreachable-upstream/unreachable-upstream";
+import { getPostgresError } from "@src/core/repositories/base.repository";
 import type { AppContext } from "../../types/app-context";
+
+const CHARACTER_NOT_IN_REPERTOIRE_CODE = "22021";
 
 @singleton()
 export class HonoErrorHandlerService {
@@ -49,7 +54,7 @@ export class HonoErrorHandlerService {
           type: errorType,
           data: error.data
         },
-        { status: error.status }
+        { status: error.status as ContentfulStatusCode, headers: error.headers }
       );
     }
 
@@ -61,7 +66,7 @@ export class HonoErrorHandlerService {
           message: "Validation error",
           code: "validation_error",
           type: "validation_error",
-          data: error.errors
+          data: error.issues
         },
         { status: 400 }
       );
@@ -91,6 +96,30 @@ export class HonoErrorHandlerService {
       );
     }
 
+    if (isUnreachableUpstreamError(error)) {
+      return c.json(
+        {
+          error: "ServiceUnavailableError",
+          message: "Service temporarily unavailable",
+          code: "service_unavailable",
+          type: "server_error"
+        },
+        { status: 503 }
+      );
+    }
+
+    if (getPostgresError(error)?.code === CHARACTER_NOT_IN_REPERTOIRE_CODE) {
+      return c.json(
+        {
+          error: "BadRequestError",
+          message: "The request holds a character that cannot be stored",
+          code: "validation_error",
+          type: "validation_error"
+        },
+        { status: 400 }
+      );
+    }
+
     return c.json(
       {
         error: "InternalServerError",
@@ -109,6 +138,8 @@ export class HonoErrorHandlerService {
         return "bad_request";
       case 401:
         return "unauthorized";
+      case 402:
+        return "payment_required";
       case 403:
         return "forbidden";
       case 404:
@@ -120,6 +151,8 @@ export class HonoErrorHandlerService {
       case 502:
         return "service_unavailable";
       case 503:
+        return "service_unavailable";
+      case 504:
         return "service_unavailable";
       default:
         return "unknown_error";
@@ -140,7 +173,7 @@ export class HonoErrorHandlerService {
   /**
    * c.json doesn't serialize bigint values, so we use this method to serialize the response.
    */
-  private unsafeJson(c: AppContext, json: unknown, responseInit: Omit<ResponseInit, "headers"> & { headers?: Record<string, string> }) {
+  private unsafeJson(c: AppContext, json: unknown, responseInit: { status: ContentfulStatusCode; headers?: Record<string, string> }) {
     return c.body(JSON.stringify(json, replaceNonJsonValues), {
       ...responseInit,
       headers: {

@@ -1,0 +1,119 @@
+"use client";
+import { useMemo } from "react";
+import differenceInCalendarDays from "date-fns/differenceInCalendarDays";
+
+import { useAutoReloadMode } from "@src/components/billing-usage/useAutoReloadMode";
+import { useCurrentSpendRate } from "@src/components/billing-usage/useCurrentSpendRate";
+import { useWallet } from "@src/context/WalletProvider";
+import { useDeploymentNames } from "@src/hooks/useDeploymentNames/useDeploymentNames";
+import { useLatestBlockHeight } from "@src/hooks/useLatestBlockHeight/useLatestBlockHeight";
+import { usePricing } from "@src/hooks/usePricing/usePricing";
+import type { LiveEscrowInput } from "@src/hooks/useWalletBalance";
+import { computeWalletBalance } from "@src/hooks/useWalletBalance";
+import { useWalletSettingsQuery } from "@src/queries";
+import { useBalances } from "@src/queries/useBalancesQuery";
+import { getLiveEscrowBalance, getTimeLeft, perBlockToHourly } from "@src/utils/priceUtils";
+
+export const DEPENDENCIES = {
+  useWallet,
+  usePricing,
+  useAutoReloadMode,
+  useBalances,
+  useCurrentSpendRate,
+  useLatestBlockHeight,
+  useWalletSettingsQuery,
+  useDeploymentNames
+};
+
+export type EscrowedDeployment = {
+  dseq: string;
+  name: string;
+  escrowUsd: number;
+  perHourUsd: number;
+};
+
+export type AccountBalanceOverview = {
+  totalUsd: number;
+  escrow: number;
+  available: number;
+  deployments: EscrowedDeployment[];
+  perHour: number;
+  /** null when nothing is being spent (runway is effectively infinite). */
+  lastsUntil: Date | null;
+  runwayDays: number | null;
+  autoReloadEnabled: boolean;
+  /** The auto-top-up trigger balance to mark on the bar, or null when no marker should render (prediction mode, auto-reload off, or unset). */
+  autoReloadThreshold: number | null;
+  isLoading: boolean;
+  /** True when the balances query failed with nothing cached to show instead. */
+  isError: boolean;
+};
+
+export function useAccountBalanceOverview({ dependencies: d = DEPENDENCIES }: { dependencies?: typeof DEPENDENCIES } = {}): AccountBalanceOverview {
+  const { address } = d.useWallet();
+  const { price, udenomToUsd } = d.usePricing();
+  const { data: balances, isError: isBalancesError } = d.useBalances(address);
+  const spendRate = d.useCurrentSpendRate();
+  const hasActiveDeployments = !!balances?.activeDeployments.length;
+  const latestBlockHeight = d.useLatestBlockHeight({ enabled: hasActiveDeployments });
+  const { data: walletSettings } = d.useWalletSettingsQuery();
+  const { getDeploymentName } = d.useDeploymentNames(balances?.activeDeployments.map(deployment => deployment.dseq) ?? []);
+  const { showsThresholdRule } = d.useAutoReloadMode();
+
+  const liveEscrow = useMemo<LiveEscrowInput>(
+    () => ({
+      latestBlockHeight,
+      perBlockUsdByDseq: spendRate.perBlockUsdByDseq
+    }),
+    [spendRate.perBlockUsdByDseq, latestBlockHeight]
+  );
+
+  /** Not gated on the AKT market price: managed wallets hold ACT/USDC (1:1 USD), and blocking on market data would strand the card on its skeleton during an outage. */
+  const walletBalance = useMemo(
+    () => (balances ? computeWalletBalance(balances, price ?? 0, udenomToUsd, liveEscrow) : null),
+    [balances, price, udenomToUsd, liveEscrow]
+  );
+
+  const deployments = useMemo<EscrowedDeployment[]>(() => {
+    if (!balances) return [];
+    return balances.activeDeployments
+      .map(deployment => {
+        const pricePerBlock = liveEscrow.perBlockUsdByDseq.get(deployment.dseq) ?? 0;
+
+        return {
+          dseq: deployment.dseq,
+          name: getDeploymentName(deployment.dseq) ?? `Deployment ${deployment.dseq}`,
+          escrowUsd: getLiveEscrowBalance({
+            settledBalance: deployment.escrow.funds.reduce((sum, fund) => sum + udenomToUsd(fund.amount, fund.denom), 0),
+            pricePerBlock,
+            settledAt: deployment.escrow.settledAt,
+            latestBlockHeight: liveEscrow.latestBlockHeight
+          }),
+          perHourUsd: perBlockToHourly(pricePerBlock)
+        };
+      })
+      .sort((a, b) => b.escrowUsd - a.escrowUsd);
+  }, [balances, getDeploymentName, udenomToUsd, liveEscrow]);
+
+  const totalUsd = walletBalance?.totalUsd ?? 0;
+  const escrow = deployments.reduce((sum, deployment) => sum + deployment.escrowUsd, 0);
+  const available = Math.max(0, totalUsd - escrow);
+  const lastsUntil = spendRate.perBlockUsd > 0 ? getTimeLeft(spendRate.perBlockUsd, totalUsd) : null;
+  const autoReloadEnabled = (walletSettings?.autoReloadEnabled ?? false) && !walletSettings?.autoReloadPausedAt;
+  const isBalanceUnavailable = !balances && isBalancesError;
+  const autoReloadThreshold = showsThresholdRule && autoReloadEnabled ? walletSettings?.autoReloadThreshold ?? null : null;
+
+  return {
+    totalUsd,
+    escrow,
+    available,
+    deployments,
+    perHour: spendRate.perHourUsd,
+    lastsUntil,
+    runwayDays: lastsUntil ? differenceInCalendarDays(lastsUntil, new Date()) : null,
+    autoReloadEnabled,
+    autoReloadThreshold,
+    isLoading: !walletBalance && !isBalanceUnavailable,
+    isError: isBalanceUnavailable
+  };
+}

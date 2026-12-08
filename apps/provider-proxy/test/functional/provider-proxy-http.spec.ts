@@ -1,11 +1,14 @@
 import { JwtTokenManager } from "@akashnetwork/chain-sdk";
 import { Secp256k1HdWallet } from "@cosmjs/amino";
+import { fromBech32, toBech32 } from "@cosmjs/encoding";
+import type { IncomingMessage, ServerResponse } from "http";
 import { setTimeout as wait } from "timers/promises";
 import type { TLSSocket } from "tls";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createX509CertPair } from "../seeders/createX509CertPair";
-import { generateBech32, startChainApiServer, stopChainAPIServer } from "../setup/chainApiServer";
+import { generateBech32, registerProviderHost, startChainApiServer, stopChainAPIServer } from "../setup/chainApiServer";
+import { startProviderInventoryApiServer, stopProviderInventoryApiServer } from "../setup/providerInventoryApiServer";
 import { startProviderServer, stopProviderServer } from "../setup/providerServer";
 import { request } from "../setup/proxyServer";
 import { startServer, stopServer } from "../setup/proxyServer";
@@ -14,7 +17,7 @@ describe("Provider HTTP proxy", () => {
   const ONE_HOUR = 60 * 60 * 1000;
 
   afterEach(async () => {
-    await Promise.all([stopServer(), stopProviderServer(), stopChainAPIServer()]);
+    await Promise.all([stopServer(), stopProviderServer(), stopChainAPIServer(), stopProviderInventoryApiServer()]);
   });
 
   it("exposes /status endpoint", async () => {
@@ -89,6 +92,39 @@ describe("Provider HTTP proxy", () => {
     expect(body).toBe(JSON.stringify({ ok: true }));
   });
 
+  it("does not pass cookie, site-data or transport-security headers from the provider host through", async () => {
+    const providerAddress = generateBech32();
+    const validCertPair = await createX509CertPair({ commonName: providerAddress, validFrom: new Date(Date.now() - ONE_HOUR) });
+    const chainServer = await startChainApiServer([validCertPair.cert]);
+    const { providerUrl } = await startProviderServer({
+      certPair: validCertPair,
+      handlers: {
+        "/session.json"(_, res) {
+          res.writeHead(200, "OK", {
+            "Content-Type": "application/json",
+            "Set-Cookie": ["first=1; Path=/", "second=2; Path=/"],
+            "Clear-Site-Data": '"cookies", "storage"',
+            "Strict-Transport-Security": "max-age=0",
+            "X-Custom-Header": "test"
+          });
+          res.end(JSON.stringify({ ok: true }));
+        }
+      }
+    });
+    await startServer({ REST_API_NODE_URL: chainServer.url });
+
+    const response = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ method: "GET", url: `${providerUrl}/session.json`, providerAddress })
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(response.headers.get("clear-site-data")).toBeNull();
+    expect(response.headers.get("strict-transport-security")).toBeNull();
+    expect(response.headers.get("x-custom-header")).toBe("test");
+  });
+
   it("can work without chain API by using cached certificates", async () => {
     const providerAddress = generateBech32();
     const validCertPair = await createX509CertPair({ commonName: providerAddress, validFrom: new Date(Date.now() - ONE_HOUR) });
@@ -158,6 +194,66 @@ describe("Provider HTTP proxy", () => {
 
     body = await response.text();
     expect(body).toContain("unknownCertificate");
+  });
+
+  it("sends neither the token nor the body to a provider whose certificate is not on chain", async () => {
+    const providerAddress = generateBech32();
+    const certPair = await createX509CertPair({ commonName: providerAddress, validFrom: new Date(Date.now() - ONE_HOUR) });
+    const chainServer = await startChainApiServer([]);
+    const receivedByProvider = vi.fn();
+    const { providerUrl } = await startProviderServer({
+      certPair,
+      handlers: {
+        "/deployment/1/manifest"(req, res) {
+          receivedByProvider(req.headers);
+          res.end();
+        }
+      }
+    });
+    await startServer({ REST_API_NODE_URL: chainServer.url });
+    const wallet = await Secp256k1HdWallet.generate(24, { prefix: "akash" });
+    const token = await new JwtTokenManager(wallet).generateToken({
+      iss: (await wallet.getAccounts())[0].address,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      iat: Math.floor(Date.now() / 1000),
+      version: "v1",
+      leases: { access: "full" }
+    });
+
+    const response = await request("/", {
+      method: "POST",
+      body: JSON.stringify({
+        method: "PUT",
+        url: `${providerUrl}/deployment/1/manifest`,
+        providerAddress,
+        body: JSON.stringify([{ name: "web" }]),
+        auth: { type: "jwt", token }
+      })
+    });
+
+    expect(response.status).toBe(495);
+    expect(await response.text()).toContain("unknownCertificate");
+    expect(receivedByProvider).not.toHaveBeenCalled();
+  });
+
+  it("responds with 495 instead of hanging when chain never answers the certificate lookup", async () => {
+    const providerAddress = generateBech32();
+    const validCertPair = await createX509CertPair({ commonName: providerAddress, validFrom: new Date(Date.now() - ONE_HOUR) });
+    const chainServer = await startChainApiServer([validCertPair.cert], {
+      interceptRequest(req) {
+        return !!req.url?.includes("/akash/cert/");
+      }
+    });
+    const { providerUrl } = await startProviderServer({ certPair: validCertPair });
+    await startServer({ REST_API_NODE_URL: chainServer.url });
+
+    const response = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ method: "GET", url: `${providerUrl}/200.txt`, providerAddress })
+    });
+
+    expect(response.status).toBe(495);
+    expect(await response.text()).toContain("unknownCertificate");
   });
 
   it("responds with 495 error if server uses invalid certificate", async () => {
@@ -237,6 +333,91 @@ describe("Provider HTTP proxy", () => {
               }
             })
           ])
+        })
+      })
+    );
+  });
+
+  it("returns 400 for a client private key that cannot be read", async () => {
+    const providerAddress = generateBech32();
+    const validCertPair = await createX509CertPair({ commonName: providerAddress, validFrom: new Date(Date.now() - ONE_HOUR) });
+    const clientCertPair = await createX509CertPair({ commonName: generateBech32(), validFrom: new Date(Date.now() - ONE_HOUR) });
+
+    const chainServer = await startChainApiServer([validCertPair.cert]);
+    const { providerUrl } = await startProviderServer({ certPair: validCertPair, requireClientCertificate: true });
+    await startServer({ REST_API_NODE_URL: chainServer.url });
+
+    const response = await request("/", {
+      method: "POST",
+      body: JSON.stringify({
+        method: "GET",
+        url: `${providerUrl}/200.txt`,
+        providerAddress,
+        auth: {
+          type: "mtls",
+          certPem: clientCertPair.cert.toString(),
+          keyPem: clientCertPair.key.replaceAll(/\r?\n/g, "\\n")
+        }
+      })
+    });
+
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({
+          issues: [
+            expect.objectContaining({
+              code: "custom",
+              path: ["auth", "keyPem"],
+              params: {
+                reason: "invalid"
+              }
+            })
+          ]
+        })
+      })
+    );
+  });
+
+  it("returns 400 for a client private key that belongs to another certificate", async () => {
+    const providerAddress = generateBech32();
+    const validCertPair = await createX509CertPair({ commonName: providerAddress, validFrom: new Date(Date.now() - ONE_HOUR) });
+    const clientCertPair = await createX509CertPair({ commonName: generateBech32(), validFrom: new Date(Date.now() - ONE_HOUR) });
+    const anotherClientCertPair = await createX509CertPair({ commonName: generateBech32(), validFrom: new Date(Date.now() - ONE_HOUR) });
+
+    const chainServer = await startChainApiServer([validCertPair.cert]);
+    const { providerUrl } = await startProviderServer({ certPair: validCertPair, requireClientCertificate: true });
+    await startServer({ REST_API_NODE_URL: chainServer.url });
+
+    const response = await request("/", {
+      method: "POST",
+      body: JSON.stringify({
+        method: "GET",
+        url: `${providerUrl}/200.txt`,
+        providerAddress,
+        auth: {
+          type: "mtls",
+          certPem: clientCertPair.cert.toString(),
+          keyPem: anotherClientCertPair.key
+        }
+      })
+    });
+
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({
+          issues: [
+            expect.objectContaining({
+              code: "custom",
+              path: ["auth", "keyPem"],
+              params: {
+                reason: "mismatch"
+              }
+            })
+          ]
         })
       })
     );
@@ -424,7 +605,7 @@ describe("Provider HTTP proxy", () => {
     expect(body).toEqual(`Provider ${providerUrl} is temporarily unavailable`);
   });
 
-  it("responds with 503 if provider host is not reachable", async () => {
+  it("responds with 502 if provider host is not reachable", async () => {
     const providerAddress = generateBech32();
     const validCertPair = await createX509CertPair({
       commonName: providerAddress
@@ -433,6 +614,7 @@ describe("Provider HTTP proxy", () => {
     const chainServer = await startChainApiServer([validCertPair.cert]);
     await startServer({ REST_API_NODE_URL: chainServer.url });
     const providerUrl = `https://some-unknown-host-${Date.now()}.com/200`;
+    registerProviderHost(providerAddress, new URL(providerUrl).origin);
 
     const response = await request("/", {
       method: "POST",
@@ -444,12 +626,121 @@ describe("Provider HTTP proxy", () => {
       })
     });
 
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(502);
     const body = await response.text();
     expect(body).toBe(`Provider ${new URL(providerUrl).origin} is temporarily unavailable`);
   });
 
-  it("responds with 503 if provider host hangs up connection", async () => {
+  it("does not short-circuit a provider that answers with an error", async () => {
+    const providerAddress = generateBech32();
+    const validCertPair = await createX509CertPair({ commonName: providerAddress });
+
+    const { providerUrl } = await startProviderServer({
+      certPair: validCertPair,
+      handlers: {
+        "/500"(_, res) {
+          res.writeHead(500);
+          res.end("Internal Server Error");
+        }
+      }
+    });
+    const chainServer = await startChainApiServer([validCertPair.cert]);
+    await startServer({ REST_API_NODE_URL: chainServer.url, PROVIDER_UNREACHABLE_FAILURE_THRESHOLD: 1 });
+    const dial = () =>
+      request("/", {
+        method: "POST",
+        body: JSON.stringify({ method: "GET", url: `${providerUrl}/500`, providerAddress })
+      });
+
+    await dial();
+
+    expect((await dial()).status).toBe(503);
+  });
+
+  it("stops re-dialing a provider that already hung up on this request", async () => {
+    const providerAddress = generateBech32();
+    const validCertPair = await createX509CertPair({ commonName: providerAddress });
+    let dials = 0;
+
+    const { providerUrl } = await startProviderServer({
+      certPair: validCertPair,
+      handlers: {
+        "/hangs-up"(req) {
+          dials += 1;
+          req.destroy();
+        }
+      }
+    });
+    const chainServer = await startChainApiServer([validCertPair.cert]);
+    await startServer({ REST_API_NODE_URL: chainServer.url });
+
+    const response = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ method: "GET", url: `${providerUrl}/hangs-up`, providerAddress })
+    });
+
+    expect(response.status).toBe(502);
+    expect(dials).toBe(2);
+  });
+
+  it("stops re-dialing a provider that accepts the connection and never answers", async () => {
+    const providerAddress = generateBech32();
+    const validCertPair = await createX509CertPair({ commonName: providerAddress });
+    let dials = 0;
+
+    const { providerUrl } = await startProviderServer({
+      certPair: validCertPair,
+      handlers: {
+        "/never-answers"() {
+          dials += 1;
+        }
+      }
+    });
+    const chainServer = await startChainApiServer([validCertPair.cert]);
+    await startServer({ REST_API_NODE_URL: chainServer.url });
+
+    const response = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ method: "GET", url: `${providerUrl}/never-answers`, providerAddress, timeout: 500 })
+    });
+
+    expect(response.status).toBe(502);
+    expect(dials).toBe(2);
+  });
+
+  it("stops re-dialing a provider that trickles bytes without ever answering", async () => {
+    const providerAddress = generateBech32();
+    const validCertPair = await createX509CertPair({ commonName: providerAddress });
+    let dials = 0;
+
+    const { providerUrl } = await startProviderServer({
+      certPair: validCertPair,
+      handlers: {
+        "/trickles"(_, res) {
+          dials += 1;
+          const answer = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+          let sent = 0;
+          const trickle = setInterval(() => {
+            if (sent >= answer.length) return clearInterval(trickle);
+            res.socket?.write(answer[sent++]);
+          }, 50);
+          return () => clearInterval(trickle);
+        }
+      }
+    });
+    const chainServer = await startChainApiServer([validCertPair.cert]);
+    await startServer({ REST_API_NODE_URL: chainServer.url });
+
+    const response = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ method: "GET", url: `${providerUrl}/trickles`, providerAddress, timeout: 300 })
+    });
+
+    expect(response.status).toBe(502);
+    expect(dials).toBe(2);
+  });
+
+  it("responds with 502 if provider host hangs up connection", async () => {
     const providerAddress = generateBech32();
     const validCertPair = await createX509CertPair({
       commonName: providerAddress
@@ -475,7 +766,7 @@ describe("Provider HTTP proxy", () => {
       })
     });
 
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(502);
     const body = await response.text();
     expect(body).toBe(`Provider ${providerUrl} is temporarily unavailable`);
   });
@@ -769,6 +1060,183 @@ describe("Provider HTTP proxy", () => {
         })
       })
     );
+  });
+
+  it.each([
+    ["no body", "/", undefined],
+    ["the request fields in the query string", `/?method=GET&url=https://example.com/&providerAddress=${generateBech32()}`, undefined],
+    ["a plain text body", "/", JSON.stringify({ method: "GET", url: "https://example.com/", providerAddress: generateBech32() })]
+  ])("returns 400 for a request with %s instead of a JSON body", async (_label, path, body) => {
+    const chainServer = await startChainApiServer([]);
+    await startServer({ REST_API_NODE_URL: chainServer.url });
+
+    const response = await request(path, { method: "POST", body, headers: { "Content-type": "text/plain" } });
+
+    expect(response.status).toBe(400);
+  });
+
+  it.each([
+    ["an empty", ""],
+    ["a truncated", '{"method":"GET","url":"https://example.com/"']
+  ])("returns 400 for a request with %s JSON body", async (_label, body) => {
+    const chainServer = await startChainApiServer([]);
+    await startServer({ REST_API_NODE_URL: chainServer.url });
+
+    const response = await request("/", { method: "POST", body });
+
+    expect(response.status).toBe(400);
+  });
+
+  describe("checks the target URL against the host the provider registered on chain", () => {
+    it("returns 400 without connecting when the URL is not the provider's registered host", async () => {
+      const providerAddress = generateBech32();
+      const validCertPair = await createX509CertPair({ commonName: providerAddress });
+      const chainServer = await startChainApiServer([validCertPair.cert]);
+      const handleRequest = vi.fn((_, res) => res.end("Hello, World!"));
+      const { providerUrl } = await startProviderServer({ certPair: validCertPair, handlers: { "/200.txt": handleRequest } });
+      registerProviderHost(providerAddress, "https://provider.example.com:8443");
+      await startServer({ REST_API_NODE_URL: chainServer.url });
+
+      const response = await request("/", {
+        method: "POST",
+        body: JSON.stringify({ method: "GET", url: `${providerUrl}/200.txt`, providerAddress })
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: { code: "custom", issues: [{ path: ["url"], params: { reason: "invalid" } }] } });
+      expect(handleRequest).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 without connecting when the provider is not registered on chain", async () => {
+      const providerAddress = generateBech32();
+      const validCertPair = await createX509CertPair({ commonName: providerAddress });
+      const chainServer = await startChainApiServer([validCertPair.cert]);
+      const handleRequest = vi.fn((_, res) => res.end("Hello, World!"));
+      const { providerUrl } = await startProviderServer({ certPair: validCertPair, handlers: { "/200.txt": handleRequest } });
+      await startServer({ REST_API_NODE_URL: chainServer.url });
+
+      const response = await request("/", {
+        method: "POST",
+        body: JSON.stringify({ method: "GET", url: `${providerUrl}/200.txt`, providerAddress: generateBech32() })
+      });
+
+      expect(response.status).toBe(400);
+      expect(handleRequest).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 without asking chain when the provider address is not an akash address", async () => {
+      const providerAddress = toBech32("../../x?", fromBech32(generateBech32()).data);
+      const interceptRequest = vi.fn(() => false);
+      const chainServer = await startChainApiServer([], { interceptRequest });
+      await startServer({ REST_API_NODE_URL: chainServer.url });
+
+      const response = await request("/", {
+        method: "POST",
+        body: JSON.stringify({ method: "GET", url: "https://provider.example.com:8443/status", providerAddress })
+      });
+
+      expect(response.status).toBe(400);
+      expect(interceptRequest).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 without connecting when an oversized provider address would make the chain lookup fail", async () => {
+      const providerAddress = toBech32("akash", new Uint8Array(4000), Infinity);
+      const validCertPair = await createX509CertPair({ commonName: generateBech32() });
+      const interceptRequest = vi.fn(failProviderLookup);
+      const chainServer = await startChainApiServer([validCertPair.cert], { interceptRequest });
+      const handleRequest = vi.fn((_, res) => res.end("Hello, World!"));
+      const { providerUrl } = await startProviderServer({ certPair: validCertPair, handlers: { "/200.txt": handleRequest } });
+      await startServer({ REST_API_NODE_URL: chainServer.url });
+
+      const response = await request("/", {
+        method: "POST",
+        body: JSON.stringify({ method: "GET", url: `${providerUrl}/200.txt`, providerAddress })
+      });
+
+      expect(response.status).toBe(400);
+      expect(interceptRequest).not.toHaveBeenCalled();
+      expect(handleRequest).not.toHaveBeenCalled();
+    });
+
+    it("proxies to a provider it has not looked up yet while chain cannot be queried", async () => {
+      const providerAddress = generateBech32();
+      const validCertPair = await createX509CertPair({ commonName: providerAddress });
+      const chainServer = await startChainApiServer([validCertPair.cert], { interceptRequest: failProviderLookup });
+      const { providerUrl } = await startProviderServer({ certPair: validCertPair });
+      await startServer({ REST_API_NODE_URL: chainServer.url });
+
+      const response = await request("/", {
+        method: "POST",
+        body: JSON.stringify({ method: "GET", url: `${providerUrl}/200.txt`, providerAddress })
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("Hello, World!");
+    });
+
+    it("returns 400 without connecting when chain cannot be queried and the provider inventory has another host on record", async () => {
+      const providerAddress = generateBech32();
+      const validCertPair = await createX509CertPair({ commonName: providerAddress });
+      const chainServer = await startChainApiServer([validCertPair.cert], { interceptRequest: failProviderLookup });
+      const inventoryServer = await startProviderInventoryApiServer({ [providerAddress]: "https://provider.example.com:8443" });
+      const handleRequest = vi.fn((_, res) => res.end("Hello, World!"));
+      const { providerUrl } = await startProviderServer({ certPair: validCertPair, handlers: { "/200.txt": handleRequest } });
+      await startServer({ REST_API_NODE_URL: chainServer.url, PROVIDER_INVENTORY_API_URL: inventoryServer.url });
+
+      const response = await request("/", {
+        method: "POST",
+        body: JSON.stringify({ method: "GET", url: `${providerUrl}/200.txt`, providerAddress })
+      });
+
+      expect(response.status).toBe(400);
+      expect(handleRequest).not.toHaveBeenCalled();
+    });
+
+    it("proxies to the host the provider inventory has on record while chain cannot be queried", async () => {
+      const providerAddress = generateBech32();
+      const validCertPair = await createX509CertPair({ commonName: providerAddress });
+      const chainServer = await startChainApiServer([validCertPair.cert], { interceptRequest: failProviderLookup });
+      const { providerUrl } = await startProviderServer({ certPair: validCertPair });
+      const inventoryServer = await startProviderInventoryApiServer({ [providerAddress]: providerUrl });
+      await startServer({ REST_API_NODE_URL: chainServer.url, PROVIDER_INVENTORY_API_URL: inventoryServer.url });
+
+      const response = await request("/", {
+        method: "POST",
+        body: JSON.stringify({ method: "GET", url: `${providerUrl}/200.txt`, providerAddress })
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("Hello, World!");
+    });
+
+    function failProviderLookup(req: IncomingMessage, res: ServerResponse): boolean {
+      if (!req.url?.includes("/akash/provider/")) return false;
+      res.writeHead(503, { Connection: "close" });
+      res.end();
+      return true;
+    }
+  });
+
+  describe("bounds the host lookup when chain never answers", () => {
+    it("proxies to a provider it has not looked up yet once the lookup times out", async () => {
+      const providerAddress = generateBech32();
+      const validCertPair = await createX509CertPair({ commonName: providerAddress });
+      const chainServer = await startChainApiServer([validCertPair.cert], {
+        interceptRequest(req) {
+          return !!req.url?.includes("/akash/provider/");
+        }
+      });
+      const { providerUrl } = await startProviderServer({ certPair: validCertPair });
+      await startServer({ REST_API_NODE_URL: chainServer.url });
+
+      const response = await request("/", {
+        method: "POST",
+        body: JSON.stringify({ method: "GET", url: `${providerUrl}/200.txt`, providerAddress })
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("Hello, World!");
+    });
   });
 
   describe("rejects forbidden target URLs before connecting", () => {

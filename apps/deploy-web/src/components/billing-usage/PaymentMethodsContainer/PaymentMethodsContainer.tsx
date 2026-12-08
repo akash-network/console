@@ -1,14 +1,13 @@
 import React, { useCallback, useState } from "react";
 import { usePopup } from "@akashnetwork/ui/context";
 
-import { usePaymentMethodsQuery, usePaymentMutations, useRefreshPaymentMethods, useSetupIntentMutation, useWalletSettingsQuery } from "@src/queries";
-import type { PaymentMethodsViewProps } from "../PaymentMethodsView/PaymentMethodsView";
+import { usePaymentMethodsQuery, usePaymentMutations, useWalletSettingsQuery } from "@src/queries";
+import { handleStripeError } from "@src/utils/stripeErrorHandler";
+import type { PaymentMethodOperationError, PaymentMethodsViewProps } from "../PaymentMethodsView/PaymentMethodsView";
 
 const DEPENDENCIES = {
   usePaymentMethodsQuery,
   usePaymentMutations,
-  useRefreshPaymentMethods,
-  useSetupIntentMutation,
   useWalletSettingsQuery,
   usePopup
 };
@@ -23,14 +22,15 @@ export const PaymentMethodsContainer: React.FC<PaymentMethodsContainerProps> = (
   const { data: walletSettings, isLoading: isWalletSettingsLoading } = d.useWalletSettingsQuery();
   const isAutoReloadEnabled = walletSettings?.autoReloadEnabled ?? isWalletSettingsLoading;
   const paymentMutations = d.usePaymentMutations();
-  const refreshPaymentMethods = d.useRefreshPaymentMethods();
   const { confirm } = d.usePopup();
-  const { data: setupIntent, mutate: createSetupIntent, reset: resetSetupIntent } = d.useSetupIntentMutation();
-  const [showAddPaymentMethod, setShowAddPaymentMethod] = useState(false);
+  const [operationError, setOperationError] = useState<PaymentMethodOperationError | null>(null);
 
   const onSetPaymentMethodAsDefault = useCallback(
     (id: string) => {
-      paymentMutations.setPaymentMethodAsDefault.mutate(id);
+      setOperationError(null);
+      paymentMutations.setPaymentMethodAsDefault.mutate(id, {
+        onError: error => setOperationError({ title: "Couldn't set default payment method", ...handleStripeError(error) })
+      });
     },
     [paymentMutations.setPaymentMethodAsDefault]
   );
@@ -45,7 +45,7 @@ export const PaymentMethodsContainer: React.FC<PaymentMethodsContainerProps> = (
           ? {
               title: "Remove default payment method?",
               message:
-                "Removing it will turn off Auto Top-Up. Your deployments may stop if your credit balance runs out, and no automatic charges will be made. You can turn Auto Top-Up back on after setting another card as default."
+                "Removing it will turn off auto recharge. Your deployments may stop if your credit balance runs out, and no automatic charges will be made. You can turn auto recharge back on after setting another card as default."
             }
           : {
               title: "Remove payment method?",
@@ -57,21 +57,15 @@ export const PaymentMethodsContainer: React.FC<PaymentMethodsContainerProps> = (
         return;
       }
 
-      paymentMutations.removePaymentMethod.mutate(id);
+      setOperationError(null);
+      paymentMutations.removePaymentMethod.mutate(id, {
+        onError: error => setOperationError({ title: "Couldn't remove payment method", ...handleStripeError(error) })
+      });
     },
     [confirm, paymentMethods, isAutoReloadEnabled, paymentMutations.removePaymentMethod]
   );
 
-  const onAddCardSuccess = async () => {
-    setShowAddPaymentMethod(false);
-    await refreshPaymentMethods();
-  };
-
-  const onAddPaymentMethod = useCallback(() => {
-    resetSetupIntent();
-    createSetupIntent();
-    setShowAddPaymentMethod(true);
-  }, [createSetupIntent, resetSetupIntent]);
+  const dismissOperationError = useCallback(() => setOperationError(null), []);
 
   const isInProgress =
     isLoadingPaymentMethods ||
@@ -85,12 +79,9 @@ export const PaymentMethodsContainer: React.FC<PaymentMethodsContainerProps> = (
         data: paymentMethods || [],
         onSetPaymentMethodAsDefault,
         onRemovePaymentMethod,
-        onAddPaymentMethod,
+        operationError,
+        onDismissOperationError: dismissOperationError,
         isLoadingPaymentMethods,
-        showAddPaymentMethod,
-        setShowAddPaymentMethod,
-        setupIntent,
-        onAddCardSuccess,
         isInProgress
       })}
     </>

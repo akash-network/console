@@ -1,15 +1,19 @@
 import type { Attributes } from "@akashnetwork/instrumentation";
 import { trace } from "@akashnetwork/instrumentation";
 import type { LoggerService } from "@akashnetwork/logging";
+import dns from "dns";
 import type http from "http";
-import https from "https";
-import { TLSSocket } from "tls";
+import type { Socket } from "net";
 import WebSocket from "ws";
 import { z } from "zod";
 
+import type { NetworkLookup } from "../utils/createForbidPrivateNetworkLookup/createForbidPrivateNetworkLookup";
 import { addProviderAuthValidation, providerRequestSchema } from "../utils/schema";
+import { sendWithBackpressure } from "../utils/sendWithBackpressure/sendWithBackpressure";
 import { propagateTracingContext, traceActiveSpan } from "../utils/telemetry";
 import type { CertificateValidator } from "./CertificateValidator/CertificateValidator";
+import { ProviderCertificateAgent, ProviderCertificateRejectedError } from "./ProviderCertificateAgent/ProviderCertificateAgent";
+import type { ProviderHostVerifier } from "./ProviderHostVerifier/ProviderHostVerifier";
 import type { ClientWebSocketStats, WebsocketStats, WebSocketUsage } from "./WebsocketStats";
 
 const MESSAGE_SCHEMA = addProviderAuthValidation(
@@ -31,6 +35,15 @@ const MESSAGE_SCHEMA = addProviderAuthValidation(
 type WsMessage = z.infer<typeof MESSAGE_SCHEMA> & { id: unknown };
 
 // @see https://www.rfc-editor.org/rfc/rfc6455.html#page-46
+/** Client messages carry shell input, so this is far above what a session sends while bounding what one message costs to parse. */
+export const MAX_CLIENT_MESSAGE_BYTES = 1024 * 1024;
+
+/** Providers stream logs and shell output in small frames, so this is far above a real frame while bounding what one frame holds. */
+export const MAX_PROVIDER_MESSAGE_BYTES = 4 * 1024 * 1024;
+
+/** Without compression ws reads each provider frame synchronously, so it never resumes a provider socket that sendWithBackpressure paused. */
+const PROVIDER_SOCKET_OPTIONS = { maxPayload: MAX_PROVIDER_MESSAGE_BYTES, perMessageDeflate: false };
+
 const WS_ERRORS = {
   VIOLATED_POLICY: 1008
 };
@@ -42,8 +55,10 @@ export class WebsocketServer {
   constructor(
     private readonly appServer: http.Server,
     private readonly certificateValidator: CertificateValidator,
+    private readonly providerHostVerifier: ProviderHostVerifier,
     private readonly wsStats: WebsocketStats,
-    private readonly logger?: LoggerService
+    private readonly logger?: LoggerService,
+    private readonly networkLookup?: NetworkLookup
   ) {}
 
   get listening(): boolean {
@@ -56,7 +71,7 @@ export class WebsocketServer {
   }
 
   listen(): this {
-    const wss = new WebSocket.Server({ noServer: true });
+    const wss = new WebSocket.Server({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE_BYTES });
     this.wss = wss;
 
     this.appServer.on("upgrade", (request, socket, head) =>
@@ -127,7 +142,7 @@ export class WebsocketServer {
                   type: "websocket",
                   message: "Message doesn't match expected schema",
                   error: "Invalid message format",
-                  errors: parsedMessage.error.errors
+                  errors: parsedMessage.error.issues
                 })
               );
             }
@@ -228,7 +243,8 @@ export class WebsocketServer {
       socketDetails = this.createProviderSocket(url, {
         wsId: stats.id,
         auth: message.auth,
-        providerAddress: message.providerAddress
+        providerAddress: message.providerAddress,
+        providerUrl: message.url
       });
       this.linkSockets(socketDetails, ws, stats);
     }
@@ -264,6 +280,7 @@ export class WebsocketServer {
     this.logger?.info(`Initializing new provider websocket connection: ${url}`);
 
     const pws = this.connectWebSocket(url, options);
+    if (isShellWithoutStdin(url)) stopAnsweringPings(pws);
 
     this.openProviderSockets[options.wsId] = { ws: pws, verification: "in-progress" };
     const wsDetails = this.openProviderSockets[options.wsId];
@@ -271,76 +288,25 @@ export class WebsocketServer {
     pws.on(
       "upgrade",
       propagateTracingContext(response => {
-        // Using sync function here to ensure that no data is processed by event handlers until SSL cert validation is finished
-        const socket = response.socket && response.socket instanceof TLSSocket ? response.socket : undefined;
-        if (socket?.authorized) {
-          // CA validation is successful, so certificate is not self-signed
-          wsDetails.verification = "finished";
-          emitVerifiedWhenOpen(pws);
-          return;
-        }
+        wsDetails.socket = response.socket;
+        wsDetails.verification = "finished";
+        emitVerifiedWhenOpen(pws);
+      })
+    );
+    pws.on(
+      "error",
+      propagateTracingContext(error => {
+        if (!(error instanceof ProviderCertificateRejectedError)) return;
 
-        const certificate = socket?.getPeerX509Certificate();
-
-        if (!socket || !certificate) {
-          this.logger?.info(`Server ${url} didn't provide SSL certificate. Closing websocket connection`);
-          // call destroy manually because at this time websocket is not connected with the actual socket
-          response.socket.destroy();
-          pws.close(WS_ERRORS.VIOLATED_POLICY, "noCertificate");
-          return;
-        }
-
-        // stop reading data from socket until we validate certificate
-        socket.pause();
-        this.certificateValidator
-          .validate(certificate, options.providerAddress)
-          .catch(error => {
-            this.logger?.error({
-              message: "Could not validate SSL certificate",
-              providerAddress: options.providerAddress,
-              error
-            });
-            return {
-              ok: false,
-              code: "serverError"
-            } as const;
-          })
-          .then(result => {
-            if (result.ok === false) {
-              // ensure that no messages are proxied from untrusted websocket
-              pws.removeAllListeners("message");
-              pws.removeAllListeners("verified");
-
-              wsDetails.verification = "failed";
-              pws.close(WS_ERRORS.VIOLATED_POLICY, `invalidCertificate.${result.code}`);
-              this.logger?.warn({
-                event: "PROVIDER_INVALID_CERTIFICATE",
-                connectionType: "websocket",
-                code: result.code,
-                providerAddress: options.providerAddress
-              });
-            } else {
-              if (pws.readyState === WebSocket.OPEN && Object.hasOwn(this.openProviderSockets, options.wsId)) {
-                wsDetails.verification = "finished";
-                pws.emit("verified");
-                this.logger?.debug({
-                  event: "PROVIDER_CERTIFICATE_VERIFIED",
-                  connectionType: "websocket",
-                  providerAddress: options.providerAddress
-                });
-              } else {
-                pws.terminate();
-                this.logger?.debug({
-                  event: "PROVIDER_WEBSOCKET_CLOSED",
-                  providerAddress: options.providerAddress,
-                  message: "Provider websocket was closed while its certificate was validating."
-                });
-              }
-            }
-
-            // need to call this in error and success case, otherwise listeners will not be notified about close event
-            socket.resume();
-          });
+        wsDetails.verification = "failed";
+        wsDetails.certificateRejection = error.code === "noCertificate" ? error.code : `invalidCertificate.${error.code}`;
+        this.logger?.warn({
+          event: "PROVIDER_INVALID_CERTIFICATE",
+          connectionType: "websocket",
+          code: error.code,
+          providerAddress: options.providerAddress,
+          error: error.cause
+        });
       })
     );
 
@@ -348,15 +314,24 @@ export class WebsocketServer {
   }
 
   private connectWebSocket(url: string, options: CreateProviderSocketOptions) {
+    const lookup = this.createRegisteredHostLookup(options.providerUrl, options.providerAddress);
+
+    const { certificateValidator } = this;
+    const { providerAddress } = options;
+
     if (options.auth?.type === "mtls") {
       return new WebSocket(url, {
         key: options.auth.keyPem,
         cert: options.auth.certPem,
-        agent: new https.Agent({
+        ...PROVIDER_SOCKET_OPTIONS,
+        agent: new ProviderCertificateAgent({
           // do not use TLS session resumption for websocket
           sessionTimeout: 0,
           rejectUnauthorized: false,
-          servername: "" // disable SNI for mtls authentication
+          servername: "", // disable SNI for mtls authentication
+          lookup,
+          certificateValidator,
+          providerAddress
         })
       });
     }
@@ -365,12 +340,32 @@ export class WebsocketServer {
 
     return new WebSocket(url, {
       headers,
-      agent: new https.Agent({
+      ...PROVIDER_SOCKET_OPTIONS,
+      agent: new ProviderCertificateAgent({
         // do not use TLS session resumption for websocket
         sessionTimeout: 0,
-        rejectUnauthorized: false
+        rejectUnauthorized: false,
+        lookup,
+        certificateValidator,
+        providerAddress
       })
     });
+  }
+
+  /** Checking the host as the dial's DNS lookup keeps anything from being sent to a host the provider did not register. */
+  private createRegisteredHostLookup(providerUrl: string, providerAddress: string): NetworkLookup {
+    return (hostname, lookupOptions, callback) => {
+      this.providerHostVerifier.canProxyTo(providerUrl, providerAddress).then(
+        canProxy => {
+          if (canProxy) return (this.networkLookup ?? dns.lookup)(hostname, lookupOptions, callback);
+
+          const unregistered: NodeJS.ErrnoException = new Error(`${new URL(providerUrl).origin} is not the host registered by ${providerAddress}`);
+          unregistered.code = "EFORBIDDEN";
+          callback(unregistered, "");
+        },
+        error => callback(error, "")
+      );
+    };
   }
 
   private linkSockets(providerSocketDetails: WebSocketDetails, ws: WebSocket, stats: ClientWebSocketStats): void {
@@ -400,13 +395,15 @@ export class WebsocketServer {
           message: socketMessage
         });
         stats.logDataTransfer(Buffer.from(data).length);
-        ws.send(data);
+        sendWithBackpressure(ws, data, providerSocketDetails.socket);
       })
     );
 
     providerWs.on(
       "error",
       propagateTracingContext(error => {
+        if (error instanceof ProviderCertificateRejectedError) return;
+
         this.logger?.error({
           event: "PROVIDER_WEBSOCKET_ERROR",
           error
@@ -432,12 +429,13 @@ export class WebsocketServer {
         });
 
         if (providerSocketDetails.verification !== "in-progress") {
+          const { certificateRejection } = providerSocketDetails;
           const data = JSON.stringify({
             type: "websocket",
             message: "",
             closed: true,
-            code,
-            reason
+            code: certificateRejection ? WS_ERRORS.VIOLATED_POLICY : code,
+            reason: certificateRejection ?? reason
           });
           stats.logDataTransfer(Buffer.from(data).length);
           ws.send(data);
@@ -451,6 +449,7 @@ interface CreateProviderSocketOptions {
   wsId: string;
   auth?: z.infer<typeof providerRequestSchema>["auth"];
   providerAddress: string;
+  providerUrl: string;
 }
 
 export function emitVerifiedWhenOpen(ws: WebSocket): void {
@@ -461,8 +460,18 @@ export function emitVerifiedWhenOpen(ws: WebSocket): void {
   ws.once("open", () => ws.emit("verified"));
 }
 
+export function isShellWithoutStdin(url: string): boolean {
+  const { pathname, searchParams } = new URL(url);
+  return pathname.endsWith("/shell") && searchParams.get("stdin") !== "1";
+}
+
+/** A provider shell without stdin never reads its socket, so a pong left unread there turns its close into a reset that drops the output still queued. */
+export function stopAnsweringPings(ws: Pick<WebSocket, "pong">): void {
+  ws.pong = (_data, _mask, reportPongSent) => (reportPongSent as (() => void) | undefined)?.();
+}
+
 export function isJwtExpiredError(error: z.ZodError): boolean {
-  return error.errors.some(issue => {
+  return error.issues.some(issue => {
     if (issue.code !== z.ZodIssueCode.custom) return false;
     if (issue.path[0] !== "auth" || issue.path[1] !== "token") return false;
     const params = (issue as { params?: { errors?: unknown } }).params;
@@ -484,4 +493,6 @@ function getWebSocketUsage(message: any): WebSocketUsage {
 interface WebSocketDetails {
   ws: WebSocket;
   verification: "in-progress" | "finished" | "failed";
+  certificateRejection?: string;
+  socket?: Socket;
 }

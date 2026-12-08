@@ -12,7 +12,7 @@ import { ChainConfigService } from "@src/chain/services/chain-config/chain-confi
 import { DisposableRegistry } from "@src/core/lib/disposable-registry/disposable-registry";
 import type { AppInitializer } from "@src/core/providers/app-initializer";
 import { APP_INITIALIZER, ON_APP_START } from "@src/core/providers/app-initializer";
-import type { LoggerService } from "@src/core/providers/logging.provider";
+import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 
@@ -30,6 +30,8 @@ export const CHAIN_DB = Symbol("CHAIN_DB") as InjectionToken<Sequelize>;
 
 pg.defaults.parseInt8 = true;
 const EMPTY_ARRAY = Object.freeze([]);
+/** node-postgres fails the in-flight query with this when the peer closes the socket without a Postgres error. */
+const CONNECTION_DROPPED_MID_QUERY = /Connection terminated unexpectedly/;
 container.register(CHAIN_DB, {
   useFactory: instancePerContainerCachingFactory(c => {
     const logger = c.resolve(SEQUELIZE_LOGGER);
@@ -53,6 +55,10 @@ container.register(CHAIN_DB, {
         idle: config.get("SEQUELIZE_POOL_IDLE"),
         acquire: config.get("SEQUELIZE_POOL_ACQUIRE"),
         evict: config.get("SEQUELIZE_POOL_EVICT")
+      },
+      retry: {
+        max: config.get("SEQUELIZE_QUERY_MAX_ATTEMPTS"),
+        match: [CONNECTION_DROPPED_MID_QUERY]
       }
     });
     c.resolve(DisposableRegistry).register({ dispose: () => sequelize.close() });
@@ -81,7 +87,7 @@ export async function connectUsingSequelize(logger = createOtelLogger({ context:
   await authenticateDatabase(container.resolve(CHAIN_DB), logger);
 }
 
-async function authenticateDatabase(database: Sequelize, logger: LoggerService) {
+async function authenticateDatabase(database: Sequelize, logger: ReturnType<CreateLogger>) {
   logger.debug(`Connecting to database (${database.config.host}/${database.config.database})...`);
   await database.authenticate();
   logger.debug("Connection has been established successfully.");

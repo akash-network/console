@@ -1,16 +1,18 @@
 import React from "react";
-import type { PaymentMethod, SetupIntentResponse } from "@akashnetwork/http-sdk";
+import type { PaymentMethod } from "@akashnetwork/http-sdk";
 import type { usePopup } from "@akashnetwork/ui/context";
 import { describe, expect, it, type MockedFunction, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import type { usePaymentMethodsQuery, usePaymentMutations, useRefreshPaymentMethods, useSetupIntentMutation, useWalletSettingsQuery } from "@src/queries";
+import type { usePaymentMethodsQuery, usePaymentMutations, useWalletSettingsQuery } from "@src/queries";
 import type { PaymentMethodsViewProps } from "../PaymentMethodsView/PaymentMethodsView";
 import { PaymentMethodsContainer } from "./PaymentMethodsContainer";
 
 import { act, render } from "@testing-library/react";
-import { createMockPaymentMethod, createMockSetupIntentResponse } from "@tests/seeders/payment";
+import { createMockPaymentMethod } from "@tests/seeders/payment";
 import { createContainerTestingChildCapturer } from "@tests/unit/container-testing-child-capturer";
+
+type MutateWithCallbacks = (id: string, options?: { onError?: (error: unknown) => void }) => void;
 
 describe(PaymentMethodsContainer.name, () => {
   it("renders payment methods data", async () => {
@@ -35,7 +37,7 @@ describe(PaymentMethodsContainer.name, () => {
 
     child.onSetPaymentMethodAsDefault(paymentMethodId);
 
-    expect(mockSetPaymentMethodAsDefault.mutate).toHaveBeenCalledWith(paymentMethodId);
+    expect(mockSetPaymentMethodAsDefault.mutate).toHaveBeenCalledWith(paymentMethodId, expect.anything());
   });
 
   it("calls removePaymentMethod mutation when the removal is confirmed", async () => {
@@ -44,7 +46,7 @@ describe(PaymentMethodsContainer.name, () => {
 
     await child.onRemovePaymentMethod(paymentMethodId);
 
-    expect(mockRemovePaymentMethod.mutate).toHaveBeenCalledWith(paymentMethodId);
+    expect(mockRemovePaymentMethod.mutate).toHaveBeenCalledWith(paymentMethodId, expect.anything());
   });
 
   it("does not remove the payment method when the confirmation is cancelled", async () => {
@@ -54,76 +56,6 @@ describe(PaymentMethodsContainer.name, () => {
 
     expect(mockConfirm).toHaveBeenCalled();
     expect(mockRemovePaymentMethod.mutate).not.toHaveBeenCalled();
-  });
-
-  it("initializes showAddPaymentMethod as false", async () => {
-    const { child } = await setup();
-    expect(child.showAddPaymentMethod).toBe(false);
-  });
-
-  it("calls createSetupIntent and sets showAddPaymentMethod to true when onAddPaymentMethod is invoked", async () => {
-    const { childCapturer, mockCreateSetupIntent, mockResetSetupIntent } = await setup();
-
-    let child = await childCapturer.awaitChild(() => true);
-
-    await act(async () => {
-      child.onAddPaymentMethod();
-    });
-
-    child = await childCapturer.awaitChild(c => c.showAddPaymentMethod === true);
-
-    expect(mockResetSetupIntent).toHaveBeenCalled();
-    expect(mockCreateSetupIntent).toHaveBeenCalled();
-    expect(child.showAddPaymentMethod).toBe(true);
-  });
-
-  it("passes setupIntent data to children", async () => {
-    const setupIntent = createMockSetupIntentResponse();
-    const { child } = await setup({ setupIntent });
-    expect(child.setupIntent).toEqual(setupIntent);
-  });
-
-  it("sets showAddPaymentMethod to false and refreshes payment methods when onAddCardSuccess is called", async () => {
-    const { childCapturer, mockRefreshPaymentMethods } = await setup();
-
-    let child = await childCapturer.awaitChild(() => true);
-
-    await act(async () => {
-      child.onAddPaymentMethod();
-    });
-
-    child = await childCapturer.awaitChild(c => c.showAddPaymentMethod === true);
-    expect(child.showAddPaymentMethod).toBe(true);
-
-    await act(async () => {
-      await child.onAddCardSuccess();
-    });
-
-    child = await childCapturer.awaitChild(c => c.showAddPaymentMethod === false);
-
-    expect(child.showAddPaymentMethod).toBe(false);
-    expect(mockRefreshPaymentMethods).toHaveBeenCalled();
-  });
-
-  it("allows setShowAddPaymentMethod to update state", async () => {
-    const { childCapturer } = await setup();
-
-    let child = await childCapturer.awaitChild(() => true);
-    expect(child.showAddPaymentMethod).toBe(false);
-
-    await act(async () => {
-      child.setShowAddPaymentMethod(true);
-    });
-
-    child = await childCapturer.awaitChild(c => c.showAddPaymentMethod === true);
-    expect(child.showAddPaymentMethod).toBe(true);
-
-    await act(async () => {
-      child.setShowAddPaymentMethod(false);
-    });
-
-    child = await childCapturer.awaitChild(c => c.showAddPaymentMethod === false);
-    expect(child.showAddPaymentMethod).toBe(false);
   });
 
   it("sets isInProgress to false when no operations are in progress", async () => {
@@ -160,7 +92,7 @@ describe(PaymentMethodsContainer.name, () => {
     expect(child.isInProgress).toBe(true);
   });
 
-  it("warns that auto top-up turns off when removing the default payment method while auto reload is enabled", async () => {
+  it("warns that auto recharge turns off when removing the default payment method while auto reload is enabled", async () => {
     const { child, mockConfirm, mockRemovePaymentMethod } = await setup({
       paymentMethods: [createMockPaymentMethod({ id: "pm_default", isDefault: true })],
       autoReloadEnabled: true
@@ -168,8 +100,10 @@ describe(PaymentMethodsContainer.name, () => {
 
     await child.onRemovePaymentMethod("pm_default");
 
-    expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Remove default payment method?" }));
-    expect(mockRemovePaymentMethod.mutate).toHaveBeenCalledWith("pm_default");
+    expect(mockConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Remove default payment method?", message: expect.stringContaining("turn off auto recharge") })
+    );
+    expect(mockRemovePaymentMethod.mutate).toHaveBeenCalledWith("pm_default", expect.anything());
   });
 
   it("shows the plain removal confirmation for a non-default payment method while auto reload is enabled", async () => {
@@ -194,7 +128,7 @@ describe(PaymentMethodsContainer.name, () => {
     expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Remove payment method?" }));
   });
 
-  it("warns about auto top-up for the default payment method while wallet settings are still loading", async () => {
+  it("warns about auto recharge for the default payment method while wallet settings are still loading", async () => {
     const { child, mockConfirm } = await setup({
       paymentMethods: [createMockPaymentMethod({ id: "pm_default", isDefault: true })],
       isWalletSettingsLoading: true
@@ -202,7 +136,83 @@ describe(PaymentMethodsContainer.name, () => {
 
     await child.onRemovePaymentMethod("pm_default");
 
-    expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Remove default payment method?" }));
+    expect(mockConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Remove default payment method?", message: expect.stringContaining("turn off auto recharge") })
+    );
+  });
+
+  it("starts without an operation error", async () => {
+    const { child } = await setup();
+
+    expect(child.operationError).toBeNull();
+  });
+
+  it("explains why the removal failed when removing a payment method is rejected", async () => {
+    const { child, childCapturer, mockRemovePaymentMethod } = await setup();
+    mockRemovePaymentMethod.mutate.mockImplementation((_id, options) =>
+      options?.onError?.({ response: { status: 403, data: { code: "forbidden", message: "Payment method does not belong to the user" } } })
+    );
+
+    await act(() => child.onRemovePaymentMethod("pm_123456"));
+
+    const { operationError } = await childCapturer.awaitChild(props => props.operationError !== null);
+    expect(operationError).toEqual({
+      title: "Couldn't remove payment method",
+      message: "You don't have permission to perform this action.",
+      userAction: "Contact support if you believe this is an error."
+    });
+  });
+
+  it("surfaces the api message for an uncatalogued removal failure", async () => {
+    const { child, childCapturer, mockRemovePaymentMethod } = await setup();
+    mockRemovePaymentMethod.mutate.mockImplementation((_id, options) =>
+      options?.onError?.({
+        response: { status: 500, data: { code: "unknown_error", message: "Payment account not properly configured. Please contact support." } }
+      })
+    );
+
+    await act(() => child.onRemovePaymentMethod("pm_123456"));
+
+    const { operationError } = await childCapturer.awaitChild(props => props.operationError !== null);
+    expect(operationError?.message).toBe("Payment account not properly configured. Please contact support.");
+  });
+
+  it("explains the failure when setting the default payment method is rejected", async () => {
+    const { child, childCapturer, mockSetPaymentMethodAsDefault } = await setup();
+    mockSetPaymentMethodAsDefault.mutate.mockImplementation((_id, options) => options?.onError?.(new Error("Network Error")));
+
+    act(() => child.onSetPaymentMethodAsDefault("pm_123456"));
+
+    const { operationError } = await childCapturer.awaitChild(props => props.operationError !== null);
+    expect(operationError).toEqual({
+      title: "Couldn't set default payment method",
+      message: "An unexpected error occurred. Please try again.",
+      userAction: "Try again or contact support if the problem persists."
+    });
+  });
+
+  it("clears the operation error when it is dismissed", async () => {
+    const { child, childCapturer, mockRemovePaymentMethod } = await setup();
+    mockRemovePaymentMethod.mutate.mockImplementation((_id, options) => options?.onError?.(new Error("Network Error")));
+    await act(() => child.onRemovePaymentMethod("pm_123456"));
+    const childWithError = await childCapturer.awaitChild(props => props.operationError !== null);
+
+    act(() => childWithError.onDismissOperationError());
+
+    const dismissedChild = await childCapturer.awaitChild(props => props.operationError === null);
+    expect(dismissedChild.operationError).toBeNull();
+  });
+
+  it("clears the previous operation error when another operation starts", async () => {
+    const { child, childCapturer, mockRemovePaymentMethod } = await setup();
+    mockRemovePaymentMethod.mutate.mockImplementationOnce((_id, options) => options?.onError?.(new Error("Network Error")));
+    await act(() => child.onRemovePaymentMethod("pm_123456"));
+    const childWithError = await childCapturer.awaitChild(props => props.operationError !== null);
+
+    act(() => childWithError.onSetPaymentMethodAsDefault("pm_123456"));
+
+    const retriedChild = await childCapturer.awaitChild(props => props.operationError === null);
+    expect(retriedChild.operationError).toBeNull();
   });
 
   async function setup(
@@ -212,7 +222,6 @@ describe(PaymentMethodsContainer.name, () => {
       isRefetchingPaymentMethods: boolean;
       isSetPaymentMethodAsDefaultPending: boolean;
       isRemovePaymentMethodPending: boolean;
-      setupIntent: SetupIntentResponse;
       autoReloadEnabled: boolean;
       isWalletSettingsLoading: boolean;
       confirmResult: boolean;
@@ -224,19 +233,15 @@ describe(PaymentMethodsContainer.name, () => {
     const isRefetchingPaymentMethods = overrides.isRefetchingPaymentMethods ?? false;
     const isSetPaymentMethodAsDefaultPending = overrides.isSetPaymentMethodAsDefaultPending ?? false;
     const isRemovePaymentMethodPending = overrides.isRemovePaymentMethodPending ?? false;
-    const setupIntent = overrides.setupIntent;
 
-    const mockRefreshPaymentMethods = vi.fn().mockResolvedValue(undefined);
     const mockSetPaymentMethodAsDefault = {
-      mutate: vi.fn(),
+      mutate: vi.fn<MutateWithCallbacks>(),
       isPending: isSetPaymentMethodAsDefaultPending
     };
     const mockRemovePaymentMethod = {
-      mutate: vi.fn(),
+      mutate: vi.fn<MutateWithCallbacks>(),
       isPending: isRemovePaymentMethodPending
     };
-    const mockCreateSetupIntent = vi.fn();
-    const mockResetSetupIntent = vi.fn();
 
     const mockedUsePaymentMethodsQuery = vi.fn(() => ({
       data: paymentMethods,
@@ -248,14 +253,6 @@ describe(PaymentMethodsContainer.name, () => {
       setPaymentMethodAsDefault: mockSetPaymentMethodAsDefault,
       removePaymentMethod: mockRemovePaymentMethod
     })) as unknown as MockedFunction<typeof usePaymentMutations>;
-
-    const mockedUseRefreshPaymentMethods = vi.fn(() => mockRefreshPaymentMethods) as unknown as MockedFunction<typeof useRefreshPaymentMethods>;
-
-    const mockedUseSetupIntentMutation = vi.fn(() => ({
-      data: setupIntent,
-      mutate: mockCreateSetupIntent,
-      reset: mockResetSetupIntent
-    })) as unknown as MockedFunction<typeof useSetupIntentMutation>;
 
     const walletSettingsData = Object.prototype.hasOwnProperty.call(overrides, "autoReloadEnabled")
       ? { autoReloadEnabled: overrides.autoReloadEnabled! }
@@ -272,8 +269,6 @@ describe(PaymentMethodsContainer.name, () => {
     const dependencies = {
       usePaymentMethodsQuery: mockedUsePaymentMethodsQuery,
       usePaymentMutations: mockedUsePaymentMutations,
-      useRefreshPaymentMethods: mockedUseRefreshPaymentMethods,
-      useSetupIntentMutation: mockedUseSetupIntentMutation,
       useWalletSettingsQuery: mockedUseWalletSettingsQuery,
       usePopup: mockedUsePopup
     };
@@ -288,11 +283,8 @@ describe(PaymentMethodsContainer.name, () => {
       paymentMethods,
       child,
       childCapturer,
-      mockRefreshPaymentMethods,
       mockSetPaymentMethodAsDefault,
       mockRemovePaymentMethod,
-      mockCreateSetupIntent,
-      mockResetSetupIntent,
       mockConfirm
     };
   }

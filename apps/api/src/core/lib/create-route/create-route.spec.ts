@@ -6,14 +6,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { AuthService } from "../../../auth/services/auth.service";
-import { SECURITY_NONE } from "../../services/openapi-docs/openapi-security";
-import { createRoute, HIDDEN_ROUTES } from "./create-route";
+import type { FeatureFlagValue } from "../../services/feature-flags/feature-flags";
+import { FeatureFlags } from "../../services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "../../services/feature-flags/feature-flags.service";
+import { SECURITY_BEARER, SECURITY_BEARER_OR_API_KEY, SECURITY_NONE } from "../../services/openapi-docs/openapi-security";
+import { createRoute, HIDDEN_ROUTES, ORGANIZATION_AWARE_OPEN_ROUTES, stripHiddenOperations } from "./create-route";
 
 describe(createRoute.name, () => {
   afterEach(() => {
     container.clearInstances();
     // createRoute mutates the process-wide HIDDEN_ROUTES set; clear it so tests stay isolated.
     HIDDEN_ROUTES.clear();
+    ORGANIZATION_AWARE_OPEN_ROUTES.clear();
   });
 
   describe("when given GET config", () => {
@@ -133,7 +137,7 @@ describe(createRoute.name, () => {
     });
 
     it("rejects unsupported Content-Type", async () => {
-      const { route, ctx, next } = setup({
+      const { route, ctx, next, json } = setup({
         method: "post",
         path: "/test",
         contentType: "text/plain",
@@ -151,12 +155,12 @@ describe(createRoute.name, () => {
       const middlewares = route.middleware as MiddlewareHandler[];
       await middlewares[1](ctx, next);
 
-      expect(ctx.json).toHaveBeenCalledWith({ error: "Unsupported Content-Type" }, 400);
+      expect(json).toHaveBeenCalledWith({ error: "Unsupported Content-Type" }, 400);
       expect(next).not.toHaveBeenCalled();
     });
 
     it("rejects missing Content-Type header", async () => {
-      const { route, ctx, next } = setup({
+      const { route, ctx, next, json } = setup({
         method: "post",
         path: "/test",
         contentType: null,
@@ -174,14 +178,14 @@ describe(createRoute.name, () => {
       const middlewares = route.middleware as MiddlewareHandler[];
       await middlewares[1](ctx, next);
 
-      expect(ctx.json).toHaveBeenCalledWith({ error: "Content-Type header is required" }, 400);
+      expect(json).toHaveBeenCalledWith({ error: "Content-Type header is required" }, 400);
       expect(next).not.toHaveBeenCalled();
     });
   });
 
   describe("when given config with additionalContentTypes", () => {
     it("accepts additional content types", async () => {
-      const { route, ctx, next } = setup({
+      const { route, ctx, next, json } = setup({
         method: "post",
         path: "/test",
         contentType: "text/yaml",
@@ -201,7 +205,7 @@ describe(createRoute.name, () => {
       await middlewares[1](ctx, next);
 
       expect(next).toHaveBeenCalled();
-      expect(ctx.json).not.toHaveBeenCalled();
+      expect(json).not.toHaveBeenCalled();
     });
   });
 
@@ -217,6 +221,155 @@ describe(createRoute.name, () => {
       const middlewares = route.middleware as MiddlewareHandler[];
       expect(middlewares).toHaveLength(2);
       expect(middlewares[1]).toBe(existingMiddleware);
+    });
+  });
+
+  describe("when featureFlag is set", () => {
+    it("runs the feature flag gate before every other middleware of the route", async () => {
+      const existingMiddleware = vi.fn() as unknown as MiddlewareHandler;
+      const { route, ctx, next, notFound } = setup({
+        method: "post",
+        path: "/test",
+        featureFlag: FeatureFlags.TEMPLATE_MARKETPLACE,
+        featureFlagOn: false,
+        request: {
+          body: {
+            content: {
+              "application/json": {
+                schema: { type: "object" as const }
+              }
+            }
+          }
+        },
+        middleware: [existingMiddleware]
+      });
+
+      const middlewares = route.middleware as MiddlewareHandler[];
+      expect(middlewares).toHaveLength(4);
+
+      await middlewares[0](ctx, next);
+
+      expect(notFound).toHaveBeenCalledOnce();
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("lets the request past the gate when the flag is on for the caller", async () => {
+      const { route, ctx, next, notFound, featureFlagsService } = setup({
+        method: "get",
+        path: "/test",
+        featureFlag: FeatureFlags.TEMPLATE_MARKETPLACE,
+        featureFlagOn: true
+      });
+
+      const middlewares = route.middleware as MiddlewareHandler[];
+      await middlewares[0](ctx, next);
+
+      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.TEMPLATE_MARKETPLACE);
+      expect(next).toHaveBeenCalled();
+      expect(notFound).not.toHaveBeenCalled();
+    });
+
+    it("leaves the route out of the served OpenAPI docs", () => {
+      createRoute({
+        method: "get",
+        path: "/gated-resources",
+        operationId: "listGatedResources",
+        summary: "Test",
+        tags: ["Test"],
+        security: SECURITY_NONE,
+        featureFlag: FeatureFlags.TEMPLATE_MARKETPLACE,
+        responses: { 200: { description: "OK" } }
+      });
+
+      expect(stripHiddenOperations({ "/gated-resources": { get: { operationId: "listGatedResources", responses: {} } } })).toEqual({});
+    });
+
+    it("leaves a route without an operationId out of the served OpenAPI docs under its method and path", () => {
+      createRoute({
+        method: "post",
+        path: "/gated-without-operation-id",
+        summary: "Test",
+        tags: ["Test"],
+        security: SECURITY_NONE,
+        featureFlag: FeatureFlags.TEMPLATE_MARKETPLACE,
+        responses: { 200: { description: "OK" } }
+      });
+
+      expect(HIDDEN_ROUTES.has("POST /gated-without-operation-id")).toBe(true);
+      expect(stripHiddenOperations({ "/gated-without-operation-id": { post: { responses: {} } } })).toEqual({});
+    });
+  });
+
+  describe("when security declares a sign-in scheme", () => {
+    it("answers 401 to a caller who is not signed in before any other middleware of the route", async () => {
+      const { route, ctx, next } = setup({
+        method: "post",
+        path: "/test",
+        security: SECURITY_BEARER_OR_API_KEY,
+        request: {
+          body: {
+            content: {
+              "application/json": {
+                schema: { type: "object" as const }
+              }
+            }
+          }
+        }
+      });
+
+      const middlewares = route.middleware as MiddlewareHandler[];
+      expect(middlewares).toHaveLength(3);
+
+      await expect(middlewares[0](ctx, next)).rejects.toMatchObject({ status: 401 });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("lets a signed-in caller through", async () => {
+      const { route, ctx, next } = setup({
+        method: "get",
+        path: "/test",
+        security: SECURITY_BEARER,
+        currentUser: { userId: "user-123" }
+      });
+
+      await (route.middleware as MiddlewareHandler[])[0](ctx, next);
+
+      expect(next).toHaveBeenCalled();
+    });
+
+    it("keeps the feature flag gate ahead of the sign-in gate", async () => {
+      const { route, ctx, next, notFound } = setup({
+        method: "get",
+        path: "/test",
+        security: SECURITY_BEARER,
+        featureFlag: FeatureFlags.TEMPLATE_MARKETPLACE,
+        featureFlagOn: false
+      });
+
+      const middlewares = route.middleware as MiddlewareHandler[];
+      expect(middlewares).toHaveLength(3);
+
+      await middlewares[0](ctx, next);
+
+      expect(notFound).toHaveBeenCalledOnce();
+      expect(next).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when security is empty", () => {
+    it("adds no sign-in gate, so a caller who is not signed in reaches the route", async () => {
+      const { route, ctx, next } = setup({
+        method: "get",
+        path: "/test",
+        security: SECURITY_NONE
+      });
+
+      const middlewares = route.middleware as MiddlewareHandler[];
+      expect(middlewares).toHaveLength(1);
+
+      await middlewares[0](ctx, next);
+
+      expect(next).toHaveBeenCalled();
     });
   });
 
@@ -252,6 +405,38 @@ describe(createRoute.name, () => {
     });
   });
 
+  describe("when readsOrganizationContext is true", () => {
+    it("registers the operationId so the docs list the organization context headers", () => {
+      const route = createRoute({
+        method: "get",
+        path: "/organization-aware",
+        operationId: "listOrganizationAware",
+        summary: "Test",
+        tags: ["Test"],
+        security: SECURITY_NONE,
+        readsOrganizationContext: true,
+        responses: { 200: { description: "OK" } }
+      });
+
+      expect(ORGANIZATION_AWARE_OPEN_ROUTES.has("listOrganizationAware")).toBe(true);
+      expect(route).not.toHaveProperty("readsOrganizationContext");
+    });
+
+    it("leaves a route that does not read it unregistered", () => {
+      createRoute({
+        method: "get",
+        path: "/organization-unaware",
+        operationId: "listOrganizationUnaware",
+        summary: "Test",
+        tags: ["Test"],
+        security: SECURITY_NONE,
+        responses: { 200: { description: "OK" } }
+      });
+
+      expect(ORGANIZATION_AWARE_OPEN_ROUTES.size).toBe(0);
+    });
+  });
+
   it("does not register a route that is not hidden", () => {
     createRoute({
       method: "get",
@@ -280,31 +465,41 @@ describe(createRoute.name, () => {
     middleware?: MiddlewareHandler[];
     contentType?: string | null;
     currentUser?: { userId: string };
+    featureFlag?: FeatureFlagValue;
+    featureFlagOn?: boolean;
+    security?: typeof SECURITY_NONE;
   }) {
     const mockAuthService = mock<AuthService>({
       safeCurrentUser: input.currentUser
     });
     container.registerInstance(AuthService, mockAuthService);
 
+    const featureFlagsService = mock<FeatureFlagsService>();
+    featureFlagsService.isEnabled.mockReturnValue(input.featureFlagOn ?? false);
+    container.registerInstance(FeatureFlagsService, featureFlagsService);
+
     const route = createRoute({
       method: input.method,
       path: input.path,
       summary: "Test",
       tags: ["Test"],
-      security: SECURITY_NONE,
+      security: input.security ?? SECURITY_NONE,
       cache: input.cache,
       bodyLimit: input.bodyLimit,
       additionalContentTypes: input.additionalContentTypes,
       request: input.request,
       middleware: input.middleware,
+      featureFlag: input.featureFlag,
       responses: {
         200: { description: "OK" }
       }
     });
 
     const responseHeaders = new Map<string, string>();
+    const json = vi.fn();
+    const notFound = vi.fn().mockReturnValue(new Response(null, { status: 404 }));
 
-    const ctx = mock<Context>({
+    const ctx = {
       req: {
         method: "GET",
         header: (name: string) => {
@@ -316,25 +511,26 @@ describe(createRoute.name, () => {
           }
           return undefined;
         }
-      } as Context["req"],
+      },
       res: {
         status: 200,
         headers: {
           get: (name: string) => responseHeaders.get(name) ?? null
         }
-      } as unknown as Context["res"]
-    });
-
-    ctx.header.mockImplementation((name: string, value?: string) => {
-      if (value !== undefined) {
-        responseHeaders.set(name, value);
-      }
-    });
+      },
+      header: (name: string, value?: string) => {
+        if (value !== undefined) {
+          responseHeaders.set(name, value);
+        }
+      },
+      json,
+      notFound
+    } as unknown as Context;
 
     const next = vi.fn().mockResolvedValue(undefined) as Mock<Next>;
 
     const getHeader = (name: string) => responseHeaders.get(name);
 
-    return { route, ctx, next, getHeader };
+    return { route, ctx, next, getHeader, json, notFound, featureFlagsService };
   }
 });

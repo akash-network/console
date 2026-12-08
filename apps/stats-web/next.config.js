@@ -1,6 +1,6 @@
 require("@akashnetwork/env-loader");
 const { version, repository } = require("./package.json");
-const { withSentryConfig } = require("@sentry/nextjs");
+const { withSentryConfig } = require("@sentry/nextjs/config");
 
 try {
   /**
@@ -21,7 +21,8 @@ try {
 const nextConfig = {
   output: "standalone",
   env: {
-    NEXT_PUBLIC_APP_VERSION: version
+    NEXT_PUBLIC_APP_VERSION: version,
+    NEXT_PUBLIC_SENTRY_ENVIRONMENT: process.env.SENTRY_ENVIRONMENT || process.env.DEPLOYMENT_ENV
   },
   eslint: {
     ignoreDuringBuilds: true
@@ -70,11 +71,11 @@ const sentryWebpackPluginOptions = {
   },
   widenClientFileUpload: true,
   debug: !process.env.CI,
-  reactComponentAnnotation: {
-    enabled: true
-  },
-  unstable_sentryWebpackPluginOptions: {
-    applicationKey: process.env.NEXT_PUBLIC_SENTRY_APPLICATION_KEY
+  applicationKey: process.env.NEXT_PUBLIC_SENTRY_APPLICATION_KEY,
+  webpack: {
+    reactComponentAnnotation: {
+      enabled: true
+    }
   }
 };
 

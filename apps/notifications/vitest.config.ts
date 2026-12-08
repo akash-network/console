@@ -3,6 +3,8 @@ import swc from "unplugin-swc";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  /** unplugin-swc turns Vite's TypeScript transform off with `esbuild: false`, which Vite 8 ignores, so Oxc would transpile every file SWC already did. */
+  oxc: false,
   plugins: [
     swc.vite({
       jsc: {
@@ -37,8 +39,7 @@ export default defineConfig({
         "src/test/**/*",
         "src/**/index.ts",
         "src/**/*.module.ts",
-        "src/**/*.config.ts",
-        "src/modules/notifications/providers/novu.provider.ts"
+        "src/**/*.config.ts"
       ],
       reportsDirectory: "./coverage"
     },
@@ -48,6 +49,7 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["src/**/*.spec.ts"],
+          globalSetup: ["./test/global-setup-db.ts"],
           setupFiles: ["./test/setup-env.ts"]
         }
       },
@@ -55,7 +57,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: "functional",
-          include: ["test/functional/**/*.spec.ts"],
+          include: ["test/functional/**/*.spec.ts", "test/services/**/*.spec.ts"],
+          globalSetup: ["./test/global-setup-db.ts"],
           setupFiles: ["./test/setup-env.ts", "./test/setup-functional-tests.ts"],
           testTimeout: 60_000,
           hookTimeout: 30_000

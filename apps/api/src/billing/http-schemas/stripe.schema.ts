@@ -1,6 +1,22 @@
 import { z } from "@hono/zod-openapi";
 import { differenceInDays } from "date-fns";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
+import { isSupportedTimeZone } from "@src/utils/date/date";
+
+export const SetupIntentQuerySchema = z.object({
+  cardOnly: z
+    .enum(["true", "false"])
+    .optional()
+    .transform(value => value === "true")
+    .openapi({
+      type: "string",
+      enum: ["true", "false"],
+      description: "Set to `true` to allow only a card on the SetupIntent. By default it also allows Link.",
+      example: "true"
+    })
+});
+
 export const SetupIntentResponseSchema = z.object({
   data: z.object({
     clientSecret: z.string().nullable()
@@ -74,13 +90,20 @@ export const PaymentMethodResponseSchema = z.object({
   data: PaymentMethodSchema
 });
 
+export const PaymentRefusalsResponseSchema = z.object({
+  data: z.object({
+    refusedPaymentMethodIds: z.array(z.string()),
+    pausedUntil: isoDateTime().nullable()
+  })
+});
+
 export const ConfirmPaymentRequestSchema = z.object({
   data: z.object({
     userId: z.string(),
     paymentMethodId: z.string(),
     amount: z.number().gte(20, "Amount must be greater or equal to $20"),
     awaitResolved: z.boolean().optional(),
-    idempotencyKey: z.string().uuid().optional()
+    idempotencyKey: z.guid().optional()
   })
 });
 
@@ -107,18 +130,8 @@ export const ApplyCouponRequestSchema = z.object({
   })
 });
 
-export const CouponSchema = z.object({
-  id: z.string(),
-  percent_off: z.number().nullable().optional(),
-  amount_off: z.number().nullable().optional(),
-  valid: z.boolean().nullable().optional(),
-  name: z.string().nullable().optional(),
-  description: z.string().nullable().optional()
-});
-
 export const ApplyCouponResponseSchema = z.object({
   data: z.object({
-    coupon: CouponSchema.nullable().optional(),
     amountAdded: z.number().optional(),
     transactionId: z.string().optional(),
     transactionStatus: TransactionStatusSchema.optional(),
@@ -134,7 +147,7 @@ export const ApplyCouponResponseSchema = z.object({
 
 export const TransactionSchema = z.object({
   id: z.string(),
-  type: z.enum(["payment_intent", "coupon_claim", "manual_credit"]),
+  type: z.enum(["payment_intent", "coupon_claim", "manual_credit", "affiliate_commission"]),
   amount: z.number(),
   /** Cumulative amount refunded on this transaction, in cents. */
   amountRefunded: z.number(),
@@ -147,8 +160,26 @@ export const TransactionSchema = z.object({
   cardLast4: z.string().nullable().optional(),
   stripeInvoiceId: z.string().nullable().optional(),
   receiptUrl: z.string().nullable().optional(),
-  description: z.string().nullable().optional()
+  description: z.string().nullable().optional(),
+  /** The member who made the transaction, null when the initiating account no longer exists. */
+  initiatedBy: z
+    .object({
+      id: z.string(),
+      username: z.string().nullable(),
+      email: z.string().nullable()
+    })
+    .nullable()
+    .optional()
 });
+
+export const FirstPurchaseBonusResponseSchema = z.object({
+  data: z.object({
+    eligible: z.boolean(),
+    endsAt: isoDateTime().nullable().optional().openapi({ description: "When the offer ends, null when it lasts until the first purchase." })
+  })
+});
+
+export type FirstPurchaseBonusResponse = z.infer<typeof FirstPurchaseBonusResponseSchema>;
 
 export const CustomerTransactionsResponseSchema = z.object({
   data: z.object({
@@ -159,11 +190,11 @@ export const CustomerTransactionsResponseSchema = z.object({
 });
 
 const dateRangeSchema = {
-  startDate: z.string().datetime().openapi({
+  startDate: isoDateTime().openapi({
     description: "Start date for filtering transactions (inclusive)",
     example: "2025-01-01T00:00:00Z"
   }),
-  endDate: z.string().datetime().openapi({
+  endDate: isoDateTime().openapi({
     description: "End date for filtering transactions (inclusive)",
     example: "2025-01-02T00:00:00Z"
   })
@@ -208,13 +239,10 @@ export const CustomerTransactionsQuerySchema = z
 
 export const CustomerTransactionsCsvExportQuerySchema = z
   .object({
-    timezone: z
-      .string()
-      .refine(tz => Intl.supportedValuesOf("timeZone").includes(tz), { message: "Invalid IANA timezone" })
-      .openapi({
-        description: "Timezone for date formatting in the CSV",
-        example: "America/New_York"
-      }),
+    timezone: z.string().refine(isSupportedTimeZone, { message: "Invalid IANA timezone" }).openapi({
+      description: "Timezone for date formatting in the CSV",
+      example: "America/New_York"
+    }),
     ...dateRangeSchema
   })
   .refine(dateRangeCheck, {
@@ -232,10 +260,6 @@ export const ValidatePaymentMethodResponseSchema = z.object({
   success: z.boolean()
 });
 
-export const UpdateCustomerOrganizationRequestSchema = z.object({
-  organization: z.string()
-});
-
 export const RemovePaymentMethodParamsSchema = z.object({
   paymentMethodId: z.string().openapi({
     param: {
@@ -247,15 +271,15 @@ export const RemovePaymentMethodParamsSchema = z.object({
   })
 });
 
+export type SetupIntentQuery = z.output<typeof SetupIntentQuerySchema>;
 export type SetupIntentResponse = z.infer<typeof SetupIntentResponseSchema>;
 export type PaymentMethodMarkAsDefaultInput = z.infer<typeof PaymentMethodMarkAsDefaultInputSchema>;
 export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
 export type PaymentMethodsResponse = z.infer<typeof PaymentMethodsResponseSchema>;
 export type PaymentMethodResponse = z.infer<typeof PaymentMethodResponseSchema>;
+export type PaymentRefusalsResponse = z.infer<typeof PaymentRefusalsResponseSchema>;
 export type ConfirmPaymentRequest = z.infer<typeof ConfirmPaymentRequestSchema>;
 export type PaymentIntentResult = z.infer<typeof PaymentIntentResultSchema>;
 export type ConfirmPaymentResponse = z.infer<typeof ConfirmPaymentResponseSchema>;
 export type ApplyCouponRequest = z.infer<typeof ApplyCouponRequestSchema>;
-export type Coupon = z.infer<typeof CouponSchema>;
 export type Transaction = z.infer<typeof TransactionSchema>;
-export type UpdateCustomerOrganizationRequest = z.infer<typeof UpdateCustomerOrganizationRequestSchema>;

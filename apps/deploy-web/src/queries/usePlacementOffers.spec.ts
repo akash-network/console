@@ -26,6 +26,63 @@ describe(usePlacementOffers.name, () => {
     ]);
   });
 
+  it("names the gpu model a provider bid with", () => {
+    const { result } = setup({
+      phase: "quoting",
+      dseq: "100",
+      screened: [polaris()],
+      bids: [
+        {
+          bid: {
+            state: "open",
+            price: { amount: "1900", denom: "uakt" },
+            id: { provider: "akash1aaa", dseq: "100", gseq: 1, oseq: 1 },
+            resources_offer: [gpuResourceOffer("vendor/nvidia/model/h100/ram/80Gi")]
+          }
+        }
+      ]
+    });
+    expect(result.current.offers).toEqual([expect.objectContaining({ owner: "akash1aaa", gpus: [{ vendor: "nvidia", model: "h100" }] })]);
+  });
+
+  it("lists a gpu model once when a bid offers it across several resources", () => {
+    const { result } = setup({
+      phase: "quoting",
+      dseq: "100",
+      screened: [polaris()],
+      bids: [
+        {
+          bid: {
+            state: "closed",
+            price: { amount: "1900", denom: "uakt" },
+            id: { provider: "akash1aaa", dseq: "100", gseq: 1, oseq: 1 },
+            resources_offer: [gpuResourceOffer("vendor/nvidia/model/rtx4090"), gpuResourceOffer("vendor/nvidia/model/rtx4090")]
+          }
+        }
+      ]
+    });
+    expect(result.current.offers).toEqual([expect.objectContaining({ owner: "akash1aaa", gpus: [{ vendor: "nvidia", model: "rtx4090" }] })]);
+  });
+
+  it("skips a bid gpu attribute that names no model", () => {
+    const { result } = setup({
+      phase: "quoting",
+      dseq: "100",
+      screened: [polaris()],
+      bids: [
+        {
+          bid: {
+            state: "open",
+            price: { amount: "1900", denom: "uakt" },
+            id: { provider: "akash1aaa", dseq: "100", gseq: 1, oseq: 1 },
+            resources_offer: [gpuResourceOffer("vendor/nvidia"), gpuResourceOffer("vendor/nvidia/model/*"), gpuResourceOffer("vendor/nvidia/model/h100")]
+          }
+        }
+      ]
+    });
+    expect(result.current.offers).toEqual([expect.objectContaining({ owner: "akash1aaa", gpus: [{ vendor: "nvidia", model: "h100" }] })]);
+  });
+
   it("keeps showing the screened candidates while quoting until the first bid arrives", () => {
     const { result } = setup({ phase: "quoting", dseq: "100", screened: [polaris()], bids: [] });
     expect(result.current.offers).toEqual([expect.objectContaining({ owner: "akash1aaa", offerState: "searching", bidId: undefined, price: undefined })]);
@@ -51,7 +108,7 @@ describe(usePlacementOffers.name, () => {
     ]);
   });
 
-  it("leaves a bid offer's screened fields empty when the provider is absent from the provider list", () => {
+  it("leaves a bid offer's screened fields empty until the bidder's provider is looked up", () => {
     const { result } = setup({
       phase: "quoting",
       dseq: "100",
@@ -64,14 +121,45 @@ describe(usePlacementOffers.name, () => {
     ]);
   });
 
-  it("does not fetch the provider list while screening", () => {
-    const { useProviderList } = setup({ phase: "configuring", screened: [polaris()] });
-    expect(useProviderList).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+  it("looks up no provider while screening", () => {
+    const { useProvidersByAddresses } = setup({ phase: "configuring", screened: [polaris()] });
+    expect(useProvidersByAddresses).toHaveBeenLastCalledWith([], { enabled: false });
   });
 
-  it("fetches the provider list once not screening", () => {
-    const { useProviderList } = setup({ phase: "quoting", dseq: "100", screened: [polaris()], bids: [] });
-    expect(useProviderList).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
+  it("looks up only the bidders of this placement that were never screened", () => {
+    const { useProvidersByAddresses } = setup({
+      phase: "quoting",
+      dseq: "100",
+      placementGseq: 1,
+      screened: [polaris()],
+      bids: [
+        { bid: { state: "open", price: { amount: "1900", denom: "uakt" }, id: { provider: "akash1aaa", dseq: "100", gseq: 1, oseq: 1 } } },
+        { bid: { state: "open", price: { amount: "2100", denom: "uakt" }, id: { provider: "akash1new", dseq: "100", gseq: 1, oseq: 1 } } },
+        { bid: { state: "open", price: { amount: "2300", denom: "uakt" }, id: { provider: "akash1other", dseq: "100", gseq: 2, oseq: 1 } } }
+      ]
+    });
+    expect(useProvidersByAddresses).toHaveBeenLastCalledWith(["akash1new"], { enabled: true });
+  });
+
+  it("looks up a bidder that was never screened once its bid arrives in a later poll", () => {
+    const { result, useProvidersByAddresses, rerenderWithBids } = setup({
+      phase: "quoting",
+      dseq: "100",
+      screened: [],
+      providerList: [{ owner: "akash1late", organization: "Latecomer", hostUri: "https://late.example:8443" }],
+      bids: [{ bid: { state: "open", price: { amount: "1900", denom: "uakt" }, id: { provider: "akash1early", dseq: "100", gseq: 1, oseq: 1 } } }]
+    });
+
+    rerenderWithBids([
+      { bid: { state: "open", price: { amount: "1900", denom: "uakt" }, id: { provider: "akash1early", dseq: "100", gseq: 1, oseq: 1 } } },
+      { bid: { state: "open", price: { amount: "2100", denom: "uakt" }, id: { provider: "akash1late", dseq: "100", gseq: 1, oseq: 1 } } }
+    ]);
+
+    expect(useProvidersByAddresses).toHaveBeenLastCalledWith(["akash1early", "akash1late"], { enabled: true });
+    expect(result.current.offers).toEqual([
+      expect.objectContaining({ owner: "akash1early", organization: null, offerState: "submitted" }),
+      expect.objectContaining({ owner: "akash1late", organization: "Latecomer", offerState: "submitted" })
+    ]);
   });
 
   it("keeps a non-bidding screened candidate as an unavailable offer once bids arrive", () => {
@@ -187,14 +275,41 @@ describe(usePlacementOffers.name, () => {
     expect(result.current.offers).toHaveLength(1);
   });
 
+  it("reports loading while screening is pending and no bid has arrived", () => {
+    const { result } = setup({ phase: "quoting", dseq: "100", screened: [], screenedLoading: true, bids: [] });
+    expect(result.current.isLoading).toBe(true);
+  });
+
+  it("keeps a returned bid selectable while screening is still pending", () => {
+    const { result } = setup({
+      phase: "quoting",
+      dseq: "100",
+      screened: [],
+      screenedLoading: true,
+      bids: [{ bid: { state: "open", price: { amount: "1900", denom: "uakt" }, id: { provider: "akash1aaa", dseq: "100", gseq: 1, oseq: 1 } } }]
+    });
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.offers).toEqual([expect.objectContaining({ owner: "akash1aaa", offerState: "submitted", bidId: "akash1aaa/100/1/1" })]);
+  });
+
+  it("reports loading while configuring a spec whose screening is pending", () => {
+    const { result } = setup({
+      phase: "configuring",
+      screened: [],
+      screenedLoading: true,
+      bids: [{ bid: { state: "open", price: { amount: "1900", denom: "uakt" }, id: { provider: "akash1aaa", dseq: "100", gseq: 1, oseq: 1 } } }]
+    });
+    expect(result.current.isLoading).toBe(true);
+  });
+
   it("screens providers while configuring", () => {
     const { useScreenedProviders } = setup({ phase: "configuring", screened: [polaris()] });
     expect(useScreenedProviders).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
   });
 
-  it("stops screening providers once the deployment is locked", () => {
+  it("screens providers only until a result exists once the deployment is locked", () => {
     const { useScreenedProviders } = setup({ phase: "quoting", dseq: "100", screened: [polaris()], bids: [] });
-    expect(useScreenedProviders).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    expect(useScreenedProviders).toHaveBeenCalledWith(expect.objectContaining({ enabled: "until-screened" }));
   });
 
   it("ignores an open bid that belongs to a different placement group", () => {
@@ -234,32 +349,125 @@ describe(usePlacementOffers.name, () => {
     expect(result.current.isInvalid).toBe(false);
   });
 
+  it("screens the placement's picked regions", () => {
+    const { useScreenedProviders } = setup({ phase: "configuring", screened: [polaris()], regions: ["us-east", "eu-west"] });
+    expect(useScreenedProviders).toHaveBeenCalledWith(expect.objectContaining({ regions: ["us-east", "eu-west"] }));
+  });
+
+  describe("when the placement picks several regions", () => {
+    it("offers only the bids of screened providers and of bidders located in the picked regions", () => {
+      const { result } = setup({
+        phase: "quoting",
+        dseq: "100",
+        regions: ["us-east", "eu-west"],
+        screened: [polaris()],
+        providerList: [
+          { owner: "akash1central", locationRegion: "eu-central" },
+          { owner: "akash1west", locationRegion: "eu-west" }
+        ],
+        bids: [openBid("akash1aaa"), openBid("akash1central"), openBid("akash1west"), openBid("akash1unlocated")]
+      });
+
+      expect(result.current.offers.map(offer => [offer.owner, offer.offerState])).toEqual([
+        ["akash1aaa", "submitted"],
+        ["akash1west", "submitted"]
+      ]);
+    });
+
+    it("keeps the screened candidates searching while only providers outside the picked regions bid", () => {
+      const { result } = setup({
+        phase: "quoting",
+        dseq: "100",
+        regions: ["us-east", "eu-west"],
+        screened: [polaris()],
+        providerList: [{ owner: "akash1central", locationRegion: "eu-central" }],
+        bids: [openBid("akash1central")]
+      });
+
+      expect(result.current.offers).toEqual([expect.objectContaining({ owner: "akash1aaa", offerState: "searching" })]);
+    });
+  });
+
+  it("offers every bidder when the placement picks one region, since the chain already holds bids to it", () => {
+    const { result } = setup({
+      phase: "quoting",
+      dseq: "100",
+      regions: ["us-east"],
+      screened: [],
+      providerList: [{ owner: "akash1central", locationRegion: "eu-central" }],
+      bids: [openBid("akash1central")]
+    });
+
+    expect(result.current.offers).toEqual([expect.objectContaining({ owner: "akash1central", offerState: "submitted" })]);
+  });
+
+  function openBid(provider: string) {
+    return { bid: { state: "open", price: { amount: "1900", denom: "uakt" }, id: { provider, dseq: "100", gseq: 1, oseq: 1 } } };
+  }
+
   function polaris() {
     return mock<ScreenedProvider>({ owner: "akash1aaa", organization: "Polaris", location: "us-east" });
   }
 
+  function gpuResourceOffer(attributeKey: string) {
+    return { resources: { gpu: { attributes: [{ key: attributeKey, value: "true" }] } } };
+  }
+
   function setup(input: {
     phase: "configuring" | "quoting";
+    regions?: string[];
     dseq?: string;
     screened: ScreenedProvider[];
     screenedInvalid?: boolean;
+    screenedLoading?: boolean;
     placementGseq?: number;
     providerList?: Array<Partial<ApiProviderList> & { owner: string }>;
     bidsLoading?: boolean;
     bidsError?: boolean;
-    bids?: Array<{ bid: { state: string; price: { amount: string; denom: string }; id: { provider: string; dseq: string; gseq: number; oseq: number } } }>;
+    bids?: Array<{
+      bid: {
+        state: string;
+        price: { amount: string; denom: string };
+        id: { provider: string; dseq: string; gseq: number; oseq: number };
+        resources_offer?: Array<ReturnType<typeof gpuResourceOffer>>;
+      };
+    }>;
   }) {
-    const useScreenedProviders = vi.fn(() => ({ providers: input.screened, isLoading: false, isError: false, isInvalid: input.screenedInvalid ?? false }));
-    const useProviderList = vi.fn(() => ({ data: input.providerList ?? [], isLoading: false, isError: false }));
+    const withOffers = (entries: NonNullable<typeof input.bids>) => entries.map(entry => ({ ...entry, bid: { resources_offer: [], ...entry.bid } }));
+    let bids = withOffers(input.bids ?? []);
+    const useScreenedProviders = vi.fn(() => ({
+      providers: input.screened,
+      isLoading: input.screenedLoading ?? false,
+      isError: false,
+      isInvalid: input.screenedInvalid ?? false
+    }));
+    const providers = (input.providerList ?? []) as ApiProviderList[];
+    const useProvidersByAddresses = vi.fn((_addresses: readonly string[], _options?: { enabled?: boolean }) => ({
+      data: providers,
+      isLoading: false,
+      isFetching: false
+    }));
     const dependencies: typeof DEPENDENCIES = {
       useScreenedProviders: useScreenedProviders as never,
-      useListBids: (() => ({ data: { data: input.bids ?? [] }, isLoading: input.bidsLoading ?? false, isError: input.bidsError ?? false })) as never,
-      useProviderList: useProviderList as never,
+      useListBids: (() => ({
+        data: input.bidsLoading ? undefined : { data: bids },
+        isLoading: input.bidsLoading ?? false,
+        isError: input.bidsError ?? false
+      })) as never,
+      useProvidersByAddresses,
       getPlacementGseq: (() => input.placementGseq) as never
     };
     const view = renderHook(() =>
-      usePlacementOffers({ phase: input.phase, dseq: input.dseq, sdl: "sdl", placementName: "placement-1", region: "us-east" }, dependencies)
+      usePlacementOffers({ phase: input.phase, dseq: input.dseq, sdl: "sdl", placementName: "placement-1", regions: input.regions }, dependencies)
     );
-    return { ...view, useScreenedProviders, useProviderList };
+    return {
+      ...view,
+      useScreenedProviders,
+      useProvidersByAddresses,
+      rerenderWithBids(next: NonNullable<typeof input.bids>) {
+        bids = withOffers(next);
+        view.rerender();
+      }
+    };
   }
 });

@@ -26,7 +26,8 @@ const getUsageHistoryRoute = createRoute({
       }
     },
     400: {
-      description: "Invalid address format"
+      description:
+        "Invalid address format or invalid date range: dates must be YYYY-MM-DD, startDate must not be after endDate and the range cannot exceed 366 days"
     }
   }
 });
@@ -50,7 +51,8 @@ const getUsageHistoryStatsRoute = createRoute({
       }
     },
     400: {
-      description: "Invalid address format"
+      description:
+        "Invalid address format or invalid date range: dates must be YYYY-MM-DD, startDate must not be after endDate and the range cannot exceed 366 days"
     }
   }
 });
@@ -59,12 +61,12 @@ export const usageRouter = new OpenApiHonoHandler();
 
 usageRouter.openapi(getUsageHistoryRoute, async function routeGetBillingUsage(c) {
   const { address, startDate, endDate } = c.req.valid("query");
-  const usageHistory = await container.resolve(UsageController).getHistory(address, startDate!, endDate!);
+  const usageHistory = await container.resolve(UsageController).getHistory(address, startDate, endDate);
   return c.json(usageHistory);
 });
 
 usageRouter.openapi(getUsageHistoryStatsRoute, async function routeGetBillingOverview(c) {
   const { address, startDate, endDate } = c.req.valid("query");
-  const usageHistoryStats = await container.resolve(UsageController).getHistoryStats(address, startDate!, endDate!);
+  const usageHistoryStats = await container.resolve(UsageController).getHistoryStats(address, startDate, endDate);
   return c.json(usageHistoryStats);
 });

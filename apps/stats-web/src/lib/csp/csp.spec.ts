@@ -5,8 +5,10 @@ import {
   type ContentSecurityPolicyInput,
   getContentSecurityPolicyHeaderName,
   getContentSecurityPolicyReportHeaders,
+  isSampledForViolationReports,
   toOrigin,
-  toSentrySecurityReportUri
+  toSentrySecurityReportUri,
+  VIOLATION_REPORT_SAMPLE_RATE
 } from "./csp";
 
 describe("csp", () => {
@@ -77,25 +79,55 @@ describe("csp", () => {
       expect(connectSrc).toContain("'self'");
     });
 
-    it("always includes fixed vendor connect origins", () => {
+    it("allows the hosts google analytics sends hits to", () => {
       const { connectSrc } = setup({});
 
-      expect(connectSrc).toContain("https://www.google-analytics.com");
       expect(connectSrc).toContain("https://www.googletagmanager.com");
+      expect(connectSrc).toContain("https://*.google-analytics.com");
+      expect(connectSrc).toContain("https://*.google.com");
     });
 
-    it("adds Sentry CSP reporting directives when a Sentry DSN is configured", () => {
-      const { reportUri, reportTo } = setup({ sentryDsn: "https://publicKey@o877251.ingest.sentry.io/4504" });
+    it("allows images served from the console cdn", () => {
+      const { imgSrc } = setup({});
+
+      expect(imgSrc).toContain("https://console-cdn.akash.network");
+    });
+
+    it("allows ibc asset logos served from the chain registry", () => {
+      const { imgSrc } = setup({});
+
+      expect(imgSrc).toContain("https://raw.githubusercontent.com");
+    });
+
+    it("adds Sentry CSP reporting directives to a page load that reports violations", () => {
+      const { reportUri, reportTo } = setup({ sentryDsn: "https://publicKey@o877251.ingest.sentry.io/4504", reportViolations: true });
 
       expect(reportUri).toBe("report-uri https://o877251.ingest.sentry.io/api/4504/security/?sentry_key=publicKey");
       expect(reportTo).toBe("report-to csp-endpoint");
     });
 
-    it("omits Sentry CSP reporting directives when no Sentry DSN is configured", () => {
-      const { reportUri, reportTo } = setup({});
+    it("omits Sentry CSP reporting directives from a page load that does not report violations", () => {
+      const { reportUri, reportTo } = setup({ sentryDsn: "https://publicKey@o877251.ingest.sentry.io/4504", reportViolations: false });
 
       expect(reportUri).toBeUndefined();
       expect(reportTo).toBeUndefined();
+    });
+
+    it("omits Sentry CSP reporting directives when no Sentry DSN is configured", () => {
+      const { reportUri, reportTo } = setup({ reportViolations: true });
+
+      expect(reportUri).toBeUndefined();
+      expect(reportTo).toBeUndefined();
+    });
+  });
+
+  describe(isSampledForViolationReports.name, () => {
+    it("samples a page load whose draw falls below the sample rate", () => {
+      expect(isSampledForViolationReports(() => VIOLATION_REPORT_SAMPLE_RATE / 2)).toBe(true);
+    });
+
+    it("does not sample a page load whose draw equals the sample rate", () => {
+      expect(isSampledForViolationReports(() => VIOLATION_REPORT_SAMPLE_RATE)).toBe(false);
     });
   });
 
@@ -113,7 +145,7 @@ describe("csp", () => {
 
   describe("getContentSecurityPolicyReportHeaders", () => {
     it("returns Report-To and Reporting-Endpoints headers for the Sentry CSP endpoint", () => {
-      const headers = getContentSecurityPolicyReportHeaders({ sentryDsn: "https://publicKey@o877251.ingest.sentry.io/4504" });
+      const headers = getContentSecurityPolicyReportHeaders({ sentryDsn: "https://publicKey@o877251.ingest.sentry.io/4504", reportViolations: true });
 
       expect(headers).toEqual([
         {
@@ -132,14 +164,24 @@ describe("csp", () => {
       ]);
     });
 
+    it("returns no reporting headers for a page load that does not report violations", () => {
+      expect(getContentSecurityPolicyReportHeaders({ sentryDsn: "https://publicKey@o877251.ingest.sentry.io/4504", reportViolations: false })).toEqual([]);
+    });
+
     it("returns no reporting headers when no Sentry DSN is configured", () => {
-      expect(getContentSecurityPolicyReportHeaders({})).toEqual([]);
+      expect(getContentSecurityPolicyReportHeaders({ reportViolations: true })).toEqual([]);
     });
   });
 
   function setup(input: ContentSecurityPolicyInput) {
     const policy = buildContentSecurityPolicy("test-nonce", input);
     const directives = Object.fromEntries(policy.split("; ").map(directive => [directive.split(" ")[0], directive]));
-    return { policy, connectSrc: directives["connect-src"], reportUri: directives["report-uri"], reportTo: directives["report-to"] };
+    return {
+      policy,
+      connectSrc: directives["connect-src"],
+      imgSrc: directives["img-src"],
+      reportUri: directives["report-uri"],
+      reportTo: directives["report-to"]
+    };
   }
 });

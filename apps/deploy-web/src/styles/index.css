@@ -1,12 +1,11 @@
 html {
-  scroll-padding-top: 57px;
+  scroll-padding-top: var(--app-header-height, 57px);
   -webkit-font-smoothing: auto;
   height: 100%;
   width: 100%;
 }
 
 body {
-  height: calc(100% - 57px) !important;
   padding: 0 !important;
   font-family:
     var(--font-geist-sans),
@@ -20,6 +19,21 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@keyframes organization-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.organization-switcher-menu[data-state="open"] {
+  animation: organization-menu-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 [data-floating-ui-portal] > div {

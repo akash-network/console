@@ -8,6 +8,8 @@ type Mocked<T> = {
   [K in keyof T]?: Mock;
 };
 
+type MockedAmplitude = Omit<Mocked<Amplitude>, "Identify"> & { Identify?: Amplitude["Identify"] };
+
 describe(AnalyticsService.name, () => {
   const mockAmplitudeApiKey = faker.string.uuid();
   const mockGaMeasurementId = faker.string.uuid();
@@ -42,6 +44,54 @@ describe(AnalyticsService.name, () => {
       expect(init).toHaveBeenCalled();
       expect(add).toHaveBeenCalledWith(expect.objectContaining({ name: "@amplitude/plugin-session-replay-browser" }));
     });
+
+    it("does not initialize Amplitude when the api key is blank", () => {
+      const init = vi.fn();
+      const service = setup({
+        amplitude: { init },
+        options: {
+          amplitude: { enabled: true, apiKey: "" },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("onboarding_deploy_click");
+      service.identify({ id: faker.string.uuid() });
+
+      expect(init).not.toHaveBeenCalled();
+    });
+
+    it("does not initialize Amplitude when the api key is only whitespace", () => {
+      const init = vi.fn();
+      const service = setup({
+        amplitude: { init },
+        options: {
+          amplitude: { enabled: true, apiKey: "   " },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("onboarding_deploy_click");
+      service.identify({ id: faker.string.uuid() });
+
+      expect(init).not.toHaveBeenCalled();
+    });
+
+    it("initializes Amplitude once however many events are tracked", () => {
+      const init = vi.fn();
+      const service = setup({
+        amplitude: { init },
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("onboarding_deploy_click");
+      service.track("onboarding_deploy_click");
+
+      expect(init).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("switch value caching", () => {
@@ -52,11 +102,7 @@ describe(AnalyticsService.name, () => {
           track
         },
         storage: {
-          getItem: vi.fn().mockReturnValue(
-            JSON.stringify({
-              connect_wallet: "none"
-            })
-          ),
+          getItem: key => (key === "analytics_values_cache" ? JSON.stringify({ connect_wallet: "none" }) : null),
           setItem: vi.fn()
         },
         options: {
@@ -213,6 +259,25 @@ describe(AnalyticsService.name, () => {
       expect(track).not.toHaveBeenCalled();
       expect(dataLayer).toContainEqual({ event: "connect_wallet", ...properties });
     });
+
+    it("does not initialize amplitude when the event targets GA only", () => {
+      const init = vi.fn();
+      const add = vi.fn();
+      const track = vi.fn();
+      const service = setup({
+        amplitude: { init, add, track },
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: true, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("captcha_abandoned", "GA");
+
+      expect(init).not.toHaveBeenCalled();
+      expect(add).not.toHaveBeenCalled();
+      expect(track).not.toHaveBeenCalled();
+    });
   });
 
   describe("utm attribution", () => {
@@ -286,6 +351,172 @@ describe(AnalyticsService.name, () => {
       service.track("onboarding_deploy_click", { category: "onboarding" });
 
       expect(track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding" });
+    });
+  });
+
+  describe("first-touch referrer", () => {
+    it("stamps the referring domain onto tracked events", () => {
+      const track = vi.fn();
+      const service = setup({
+        amplitude: { track },
+        referrer: "https://news.ycombinator.com/item?id=1",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("onboarding_deploy_click", { category: "onboarding" });
+
+      expect(track).toHaveBeenCalledWith("onboarding_deploy_click", {
+        category: "onboarding",
+        first_touch_referring_domain: "news.ycombinator.com"
+      });
+    });
+
+    it("writes the referring domain as a first-write-wins user property so a later device cannot overwrite it", () => {
+      const identify = vi.fn();
+      const setOnce = vi.fn();
+      const service = setup({
+        amplitude: {
+          identify,
+          Identify: class {
+            set = vi.fn();
+            setOnce = setOnce;
+          } as unknown as Amplitude["Identify"]
+        },
+        referrer: "https://news.ycombinator.com/item?id=1",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("onboarding_deploy_click");
+
+      expect(setOnce).toHaveBeenCalledWith("first_touch_referring_domain", "news.ycombinator.com");
+      expect(identify).toHaveBeenCalled();
+    });
+
+    it("records an external referring domain so a later visit reuses it", () => {
+      const setItem = vi.fn();
+      setup({
+        storage: { getItem: vi.fn(), setItem },
+        referrer: "https://news.ycombinator.com/item?id=1",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      expect(setItem).toHaveBeenCalledWith("analytics_referrer", "news.ycombinator.com");
+    });
+
+    it("ignores an internal navigation so it cannot overwrite the original source", () => {
+      const track = vi.fn();
+      const setItem = vi.fn();
+      const service = setup({
+        amplitude: { track },
+        storage: { getItem: vi.fn(), setItem },
+        referrer: "https://console.akash.network/deploy",
+        hostname: "console.akash.network",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("onboarding_deploy_click", { category: "onboarding" });
+
+      expect(track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding" });
+      expect(setItem).not.toHaveBeenCalledWith("analytics_referrer", "console.akash.network");
+    });
+
+    it("keeps stamping the referring domain when the browser refuses to store it", () => {
+      const track = vi.fn();
+      const service = setup({
+        amplitude: { track },
+        storage: {
+          getItem: vi.fn(),
+          setItem: () => {
+            throw new Error("QuotaExceededError");
+          }
+        },
+        referrer: "https://news.ycombinator.com/item?id=1",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("onboarding_deploy_click", { category: "onboarding" });
+
+      expect(track).toHaveBeenCalledWith("onboarding_deploy_click", {
+        category: "onboarding",
+        first_touch_referring_domain: "news.ycombinator.com"
+      });
+    });
+
+    it("keeps a direct visit direct when a social login bounces the user through an identity provider", () => {
+      const track = vi.fn();
+      const setItem = vi.fn();
+      const service = setup({
+        amplitude: { track },
+        storage: { getItem: key => (key === "analytics_referrer" ? "" : null), setItem },
+        referrer: "https://accounts.google.com/o/oauth2/auth",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("onboarding_deploy_click", { category: "onboarding" });
+
+      expect(track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding" });
+      expect(setItem).not.toHaveBeenCalled();
+    });
+
+    it("freezes the first referring domain and ignores the one from a later visit", () => {
+      const track = vi.fn();
+      const setItem = vi.fn();
+      const service = setup({
+        amplitude: { track },
+        storage: { getItem: key => (key === "analytics_referrer" ? "news.ycombinator.com" : null), setItem },
+        referrer: "https://www.google.com/search",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("onboarding_deploy_click", { category: "onboarding" });
+
+      expect(track).toHaveBeenCalledWith("onboarding_deploy_click", {
+        category: "onboarding",
+        first_touch_referring_domain: "news.ycombinator.com"
+      });
+      expect(setItem).not.toHaveBeenCalled();
+    });
+
+    it("stamps nothing when the visit carries no referrer", () => {
+      const track = vi.fn();
+      const identify = vi.fn();
+      const setItem = vi.fn();
+      const service = setup({
+        amplitude: { track, identify },
+        storage: { getItem: vi.fn(), setItem },
+        referrer: "",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("onboarding_deploy_click", { category: "onboarding" });
+
+      expect(track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding" });
+      expect(identify).not.toHaveBeenCalled();
+      expect(setItem).toHaveBeenCalledWith("analytics_referrer", "");
     });
   });
 
@@ -368,6 +599,75 @@ describe(AnalyticsService.name, () => {
     }
   });
 
+  describe("template events", () => {
+    const TEMPLATE_TITLE = 'Secret <b>title</b> "quoted"';
+
+    it.each(["template_page_viewed", "template_configure_opened"] as const)(
+      "sends %s to Amplitude with the four template properties and nothing a template's author wrote, the page title Amplitude adds included",
+      async eventName => {
+        const { service, track, dataLayer, runPlugins } = setupTemplateEvents({ documentTitle: `${TEMPLATE_TITLE} · Template | Akash Console` });
+
+        service.track(eventName, { source: "community", template_id: "tpl-1", template_version: 3, network: "sandbox" }, "Amplitude");
+
+        expect(track.mock.calls).toEqual([[eventName, { source: "community", template_id: "tpl-1", template_version: 3, network: "sandbox" }]]);
+        expect(dataLayer).toEqual([]);
+        const sentEvent = await runPlugins({ event_type: eventName, event_properties: track.mock.calls[0][1] });
+        expect(sentEvent.event_properties).toEqual({
+          source: "community",
+          template_id: "tpl-1",
+          template_version: 3,
+          network: "sandbox",
+          "[Amplitude] Page Title": "Template | Akash Console"
+        });
+        expect(JSON.stringify(sentEvent)).not.toContain("Secret");
+      }
+    );
+
+    it("keeps the publisher's name out of the page view Amplitude records for a publisher page", async () => {
+      const { service, runPlugins } = setupTemplateEvents({ documentTitle: "Deployments | Akash Console" });
+      service.identify({ id: faker.string.uuid() });
+
+      const sentEvent = await runPlugins({
+        event_type: "[Amplitude] Page Viewed",
+        event_properties: { "[Amplitude] Page Title": "Northwind Labs · Templates | Akash Console", "[Amplitude] Page Path": "/template-publishers/northwind" }
+      });
+
+      expect(sentEvent.event_properties).toEqual({
+        "[Amplitude] Page Title": "Template publisher | Akash Console",
+        "[Amplitude] Page Path": "/template-publishers/northwind"
+      });
+    });
+
+    function setupTemplateEvents(input: { documentTitle: string }) {
+      const add = vi.fn();
+      const track = vi.fn();
+      const dataLayer: Record<string, unknown>[] = [];
+      const previousTitle = document.title;
+      document.title = input.documentTitle;
+      const service = setup({
+        amplitude: { add, track },
+        dataLayer,
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: true, measurementId: mockGaMeasurementId }
+        }
+      });
+      const runPlugins = async (event: { event_type: string; event_properties?: Record<string, unknown> }) => {
+        try {
+          let sentEvent = event;
+          for (const [plugin] of add.mock.calls) {
+            if (plugin.type === "enrichment") sentEvent = await plugin.execute(sentEvent);
+          }
+          return sentEvent;
+        } finally {
+          document.title = previousTitle;
+        }
+      };
+
+      return { service, track, dataLayer, runPlugins };
+    }
+  });
+
   describe("flush", () => {
     it("sends queued events immediately when Amplitude is enabled", () => {
       const flush = vi.fn();
@@ -400,17 +700,110 @@ describe(AnalyticsService.name, () => {
     });
   });
 
+  describe("untrackable hosts", () => {
+    it.each(["localhost", "127.0.0.1", "127.0.0.2", "127.1.2.3", "0.0.0.0", "::1", "[::1]", "console.localhost", "mymachine.local"])(
+      "does not initialize Amplitude on %s even when enabled",
+      hostname => {
+        const init = vi.fn();
+        const identify = vi.fn();
+        const service = setup({
+          amplitude: { init, identify },
+          hostname,
+          options: {
+            amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+            ga: { enabled: false, measurementId: mockGaMeasurementId }
+          }
+        });
+
+        service.identify({ id: faker.string.uuid() });
+
+        expect(init).not.toHaveBeenCalled();
+        expect(identify).not.toHaveBeenCalled();
+      }
+    );
+
+    it("does not track Amplitude events on localhost", () => {
+      const track = vi.fn();
+      const service = setup({
+        amplitude: { track },
+        hostname: "localhost",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("create_deployment");
+
+      expect(track).not.toHaveBeenCalled();
+    });
+
+    it("does not initialize Amplitude when the hostname is unavailable", () => {
+      const init = vi.fn();
+      const service = setup({
+        amplitude: { init },
+        hostname: "",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: false, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.identify({ id: faker.string.uuid() });
+
+      expect(init).not.toHaveBeenCalled();
+    });
+
+    it("still forwards events to GA on localhost so local GTM debugging keeps working", () => {
+      const dataLayer: Record<string, unknown>[] = [];
+      const service = setup({
+        dataLayer,
+        hostname: "localhost",
+        options: {
+          amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+          ga: { enabled: true, measurementId: mockGaMeasurementId }
+        }
+      });
+
+      service.track("create_deployment");
+
+      expect(dataLayer).toHaveLength(1);
+    });
+
+    it.each(["console.akash.network", "console-beta.akash.network", "8zv824gmq5zw-console-beta.akash.network", "127-console.akash.network"])(
+      "initializes Amplitude on the real host %s",
+      hostname => {
+        const init = vi.fn();
+        const service = setup({
+          amplitude: { init },
+          hostname,
+          options: {
+            amplitude: { enabled: true, apiKey: mockAmplitudeApiKey },
+            ga: { enabled: false, measurementId: mockGaMeasurementId }
+          }
+        });
+
+        service.identify({ id: faker.string.uuid() });
+
+        expect(init).toHaveBeenCalledWith(mockAmplitudeApiKey, undefined, undefined);
+      }
+    );
+  });
+
   function setup(params: {
-    amplitude?: Mocked<Amplitude>;
+    amplitude?: MockedAmplitude;
     dataLayer?: Record<string, unknown>[];
     options?: AnalyticsOptions;
     storage?: Pick<Storage, "getItem" | "setItem">;
     locationSearch?: string;
+    hostname?: string;
+    referrer?: string;
   }) {
     const amplitude = {
       init: vi.fn(),
       Identify: class {
         set = vi.fn();
+        setOnce = vi.fn();
       } as unknown as Amplitude["Identify"],
       identify: vi.fn(),
       track: vi.fn(),
@@ -433,7 +826,9 @@ describe(AnalyticsService.name, () => {
       amplitude,
       () => dataLayer,
       storage,
-      () => params.locationSearch ?? ""
+      () => params.locationSearch ?? "",
+      () => params.hostname ?? "console.akash.network",
+      () => params.referrer ?? ""
     );
   }
 });

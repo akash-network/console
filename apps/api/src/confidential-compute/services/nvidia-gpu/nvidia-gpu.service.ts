@@ -2,7 +2,8 @@ import type { HttpClient } from "@akashnetwork/http-sdk";
 import type { JwtPayload } from "jsonwebtoken";
 import { inject, singleton } from "tsyringe";
 
-import { LoggerService } from "@src/core";
+import { Memoize } from "@src/caching/helpers";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import type { GpuReportVerdict } from "../../http-schemas/attestation.schema";
 import type { ConfidentialComputeConfig } from "../../providers/config.provider";
 import { CONFIDENTIAL_COMPUTE_CONFIG } from "../../providers/config.provider";
@@ -28,11 +29,15 @@ const GPU_NONCE_BYTES = 32;
  */
 @singleton()
 export class NvidiaGpuService {
+  private readonly logger: ReturnType<CreateLogger>;
+
   constructor(
     @inject(NVIDIA_NRAS_HTTP_CLIENT) private readonly httpClient: HttpClient,
     @inject(CONFIDENTIAL_COMPUTE_CONFIG) private readonly config: ConfidentialComputeConfig,
-    private readonly logger: LoggerService
-  ) {}
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger
+  ) {
+    this.logger = createLogger({ context: NvidiaGpuService.name });
+  }
 
   async verify(input: { deviceIndex: number; report: string; nonce: string }): Promise<GpuReportVerdict> {
     const reportBytes = Buffer.from(input.report, "base64");
@@ -61,7 +66,7 @@ export class NvidiaGpuService {
       return this.#verdict(input.deviceIndex, "unverifiable", "NVIDIA NRAS returned an unrecognized response (no attestation token)");
     }
 
-    const jwks = await this.#getJwks();
+    const jwks = await this.getJwks();
 
     let payload: JwtPayload;
     try {
@@ -109,8 +114,10 @@ export class NvidiaGpuService {
   }
 
   // The JWKS lives on the NRAS host by default; an absolute URL overrides the client baseURL.
-  #getJwks(): Promise<Jwks> {
-    return this.httpClient.get<Jwks>(this.config.NVIDIA_NRAS_JWKS_URL).then(response => response.data);
+  @Memoize({ ttlInSeconds: 60 * 60 })
+  async getJwks(): Promise<Jwks> {
+    const response = await this.httpClient.get<Jwks>(this.config.NVIDIA_NRAS_JWKS_URL);
+    return response.data;
   }
 
   /** Returns the human-readable reason from a JWKS-verified NRAS per-device error token, or undefined if none. */

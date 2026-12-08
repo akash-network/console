@@ -6,12 +6,19 @@ import { constants as fsConstants } from "node:fs";
 import path from "node:path";
 import type z from "zod";
 
-import type { LoggerService } from "@src/core";
+import type { CreateLogger } from "@src/core";
 import type { Category, FinalCategory, Template } from "@src/template/types/template";
+import { summarizeTemplateHardware } from "@src/template/utils/template-hardware/template-hardware";
+import { withoutPlacementAttributes } from "@src/template/utils/template-placement-attributes/template-placement-attributes";
+import { cacheRegistry, nominalEntrySizing } from "../../../caching/cache-registry.ts";
 import { reusePendingPromise } from "../../../caching/helpers.ts";
 import { GitHubArchiveService } from "../github-archive/github-archive.service.ts";
 import { REPOSITORIES, TemplateFetcherService } from "../template-fetcher/template-fetcher.service.ts";
 import { TemplateProcessorService } from "../template-processor/template-processor.service.ts";
+
+const MAX_PARSED_TEMPLATES = 100;
+/** A parsed template carries its full readme and SDL text, so it is charged well above the registry's default object entry. */
+const PARSED_TEMPLATE_BYTES = 32 * 1024;
 
 const DEFAULT_RECOMMENDED_TEMPLATE_IDS = new Set([
   "akash-network-awesome-akash-Razer-AIKit",
@@ -72,16 +79,16 @@ type Options = {
 
 export class TemplateGalleryService {
   #templatesSummaryCache: Promise<Buffer> | undefined;
-  #parsedTemplates = new LRUCache<string, Template>({ max: 100 });
+  #parsedTemplates = new LRUCache<string, Template>({ max: MAX_PARSED_TEMPLATES, ...nominalEntrySizing(MAX_PARSED_TEMPLATES, PARSED_TEMPLATE_BYTES) });
 
   private readonly templateFetcher: TemplateFetcherService | null;
   private readonly templateProcessor: TemplateProcessorService;
-  readonly #logger: LoggerService;
+  readonly #logger: ReturnType<CreateLogger>;
   readonly #fs: FileSystemApi;
   readonly #options: Options;
   readonly #galleriesCachePath: string;
 
-  constructor(logger: LoggerService, fs: FileSystemApi, options: Options) {
+  constructor(logger: ReturnType<CreateLogger>, fs: FileSystemApi, options: Options) {
     this.#logger = logger;
     this.#fs = fs;
     this.templateProcessor = new TemplateProcessorService();
@@ -94,6 +101,7 @@ export class TemplateGalleryService {
       : null;
     this.#options = options;
     this.#galleriesCachePath = `${options.dataFolderPath}/templates`;
+    cacheRegistry.register("TemplateGalleryService#parsedTemplates", this.#parsedTemplates);
     this.getTemplatesFromRepo = reusePendingPromise(this.getTemplatesFromRepo.bind(this), { getKey: options => `templates-from-repo-${options.repository}` });
     this.getTemplateById = reusePendingPromise(this.getTemplateById.bind(this), { getKey: id => `template-by-id-${id}` });
     this.getGallerySummaryBuffer = reusePendingPromise(this.getGallerySummaryBuffer.bind(this), { getKey: () => "cached-template-gallery" });
@@ -178,7 +186,7 @@ export class TemplateGalleryService {
 
     await this.#fs.mkdir(`${this.#galleriesCachePath}/v1/templates`, { recursive: true });
 
-    const summary = categoriesSchema.parse(gallery);
+    const summary = categoriesSchema.parse(withTemplateHardware(gallery));
     await this.#fs.writeFile(this.#summaryCachePath(), JSON.stringify({ data: summary }));
     const { errors } = await PromisePool.for(allTemplates)
       .withConcurrency(100)
@@ -248,7 +256,8 @@ export class TemplateGalleryService {
 
     try {
       const templateContent = await this.#fs.readFile(this.#templateCachePath(id), "utf8");
-      const template = JSON.parse(templateContent).data;
+      const storedTemplate: Template = JSON.parse(templateContent).data;
+      const template = { ...storedTemplate, deploy: withoutPlacementAttributes(storedTemplate.deploy) };
       this.#parsedTemplates.set(id, template);
       return template;
     } catch (error) {
@@ -301,28 +310,51 @@ export class TemplateGalleryService {
     );
 
     if (cacheFileExists) {
-      this.#logger.debug({
-        event: "GET_TEMPLATES_FROM_REPO_CACHE",
-        message: "Returning cached templates from filesystem",
+      const fileContent = await this.#fs.readFile(cacheFilePath, "utf8");
+      const cachedCategories: Category[] = JSON.parse(fileContent);
+
+      if (cachedCategories.length > 0) {
+        this.#logger.debug({
+          event: "GET_TEMPLATES_FROM_REPO_CACHE",
+          message: "Returning cached templates from filesystem",
+          path: cacheFilePath,
+          repository
+        });
+        return cachedCategories;
+      }
+
+      this.#logger.warn({
+        event: "EMPTY_TEMPLATES_CACHE_DISCARDED",
+        message: "Cached templates are empty, refetching from github",
         path: cacheFilePath,
         repository
       });
-      const fileContent = await this.#fs.readFile(cacheFilePath, "utf8");
-      return JSON.parse(fileContent);
-    } else {
-      this.#logger.debug({
-        event: "GET_TEMPLATES",
-        message: "Generating templates from github repository",
-        repository,
-        commitSha: latestCommitSha
-      });
-      const categories = await fetchTemplates(latestCommitSha);
-      await this.#fs.mkdir(path.dirname(cacheFilePath), { recursive: true });
-      await this.#fs.writeFile(cacheFilePath, JSON.stringify(categories, null, 2));
-
-      return categories;
     }
+
+    this.#logger.debug({
+      event: "GET_TEMPLATES",
+      message: "Generating templates from github repository",
+      repository,
+      commitSha: latestCommitSha
+    });
+    const categories = await fetchTemplates(latestCommitSha);
+
+    if (categories.length === 0) {
+      throw new Error(`Refusing to cache an empty template gallery for ${repoOwner}/${repoName}@${latestCommitSha}`);
+    }
+
+    await this.#fs.mkdir(path.dirname(cacheFilePath), { recursive: true });
+    await this.#fs.writeFile(cacheFilePath, JSON.stringify(categories, null, 2));
+
+    return categories;
   }
+}
+
+function withTemplateHardware(gallery: FinalCategory[]) {
+  return gallery.map(category => ({
+    ...category,
+    templates: category.templates.map(template => ({ ...template, hardware: summarizeTemplateHardware(template.deploy) }))
+  }));
 }
 
 function getOctokit(githubPAT: string | undefined, fetch = globalThis.fetch) {

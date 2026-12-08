@@ -1,7 +1,7 @@
 import React from "react";
 
-import { DeploymentList } from "@src/components/deployments/DeploymentList";
+import { DeploymentsList } from "@src/components/deployments/DeploymentsList/DeploymentsList";
 
 export default function DeploymentsPage() {
-  return <DeploymentList />;
+  return <DeploymentsList />;
 }

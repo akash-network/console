@@ -37,7 +37,6 @@ build/Release
 .grunt
 .lock-wscript
 .next
-public/sw*
 public/workbox-*
 out
 dist
@@ -71,7 +70,6 @@ apps/deploy-web/public/sdl-schema.yaml
 
 # dotenv environment variable files
 apps/indexer/.env
-apps/provider-console/.env
 apps/provider-proxy/.env
 apps/stats-web/.env
 .env.*.local
@@ -101,4 +99,8 @@ profile-results.json
 
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+.codex/
 .github/workflows/test*.yml
+
+.stryker-tmp/
+**/reports/mutation/

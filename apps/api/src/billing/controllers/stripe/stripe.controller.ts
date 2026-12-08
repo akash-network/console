@@ -1,7 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import assert from "http-assert";
-import Stripe from "stripe";
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 import type { infer as ZodInfer } from "zod";
 
 import { AuthService, Protected } from "@src/auth/services/auth.service";
@@ -10,7 +9,9 @@ import type {
   PaymentMethodMarkAsDefaultInput,
   PaymentMethodResponse,
   PaymentMethodsResponse,
-  UpdateCustomerOrganizationRequest
+  PaymentRefusalsResponse,
+  SetupIntentQuery,
+  SetupIntentResponse
 } from "@src/billing/http-schemas/stripe.schema";
 import {
   ApplyCouponRequest,
@@ -21,9 +22,13 @@ import {
 } from "@src/billing/http-schemas/stripe.schema";
 import type { StripeTransactionOutput } from "@src/billing/repositories";
 import { UserWalletRepository } from "@src/billing/repositories";
+import { AutoReloadPauseService } from "@src/billing/services/auto-reload-pause/auto-reload-pause.service";
 import { CouponRedemptionService } from "@src/billing/services/coupon-redemption/coupon-redemption.service";
 import { CustomerService } from "@src/billing/services/customer/customer.service";
+import { billingOwnerOf, isPayingPayer, type Payer } from "@src/billing/services/payer/payer";
+import { PayerService } from "@src/billing/services/payer/payer.service";
 import { PaymentMethodService } from "@src/billing/services/payment-method/payment-method.service";
+import { PaymentRefusalService } from "@src/billing/services/payment-refusal/payment-refusal.service";
 import { StripeService } from "@src/billing/services/stripe/stripe.service";
 import { StripeErrorService } from "@src/billing/services/stripe-error/stripe-error.service";
 import { StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
@@ -31,10 +36,12 @@ import { TopUpService } from "@src/billing/services/top-up/top-up.service";
 import { TransactionReportingService } from "@src/billing/services/transaction-reporting/transaction-reporting.service";
 import { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
 import { WalletSettingService } from "@src/billing/services/wallet-settings/wallet-settings.service";
-import { LoggerService } from "@src/core/providers/logging.provider";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 
 @singleton()
 export class StripeController {
+  private readonly logger: ReturnType<CreateLogger>;
+
   constructor(
     private readonly stripe: StripeService,
     private readonly stripeTransaction: StripeTransactionService,
@@ -48,9 +55,12 @@ export class StripeController {
     private readonly couponRedemptionService: CouponRedemptionService,
     private readonly customerService: CustomerService,
     private readonly walletSettingService: WalletSettingService,
-    private readonly logger: LoggerService
+    private readonly autoReloadPauseService: AutoReloadPauseService,
+    private readonly payerService: PayerService,
+    private readonly paymentRefusalService: PaymentRefusalService,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
-    this.logger.setContext(StripeController.name);
+    this.logger = createLogger({ context: StripeController.name });
   }
 
   @Protected([{ action: "read", subject: "StripePayment" }])
@@ -59,38 +69,51 @@ export class StripeController {
   }
 
   @Protected([{ action: "create", subject: "StripePayment" }])
-  async createSetupIntent(): Promise<{ data: { clientSecret: string | null } }> {
-    const { currentUser } = this.authService;
+  async createSetupIntent({ cardOnly }: SetupIntentQuery): Promise<SetupIntentResponse> {
+    const payer = await this.payerService.getCurrentPayer();
 
-    const stripeCustomerId = await this.customerService.getStripeCustomerId(currentUser);
-    const userWallet = await this.userWalletRepository.findOneByUserId(currentUser.id);
-    const isFreeTrial = userWallet?.isTrialing ?? true;
+    const stripeCustomerId = await this.customerService.getStripeCustomerId(payer);
+    const isFreeTrial = !payer.team && ((await this.userWalletRepository.findOneUsedBy(payer.user.id))?.isTrialing ?? true);
 
-    const setupIntent = await this.stripe.createSetupIntent(stripeCustomerId, { isFreeTrial });
+    const setupIntent = await this.stripe.createSetupIntent(stripeCustomerId, { isFreeTrial, isCardOnly: cardOnly });
     return { data: { clientSecret: setupIntent.client_secret } };
   }
 
   @Protected([{ action: "update", subject: "PaymentMethod" }])
   async markAsDefault(input: PaymentMethodMarkAsDefaultInput): Promise<void> {
     const { ability } = this.authService;
-    const currentUser = this.authService.getCurrentPayingUser();
+    const payer = await this.payerService.getCurrentPayingPayer();
 
-    await this.paymentMethodService.markPaymentMethodAsDefault(input.data.id, currentUser, ability);
+    await this.paymentMethodService.markPaymentMethodAsDefault(input.data.id, payer, ability);
+    await this.#resumeAutoReloadAfterDefaultChange(payer);
+  }
+
+  /**
+   * The new default card is already stored, so a failed resume must not fail the request. The wallet
+   * stays paused until the next payment method change, and the user can still turn auto top-up off
+   * and on again to lift it.
+   */
+  async #resumeAutoReloadAfterDefaultChange(payer: Payer): Promise<void> {
+    try {
+      await this.autoReloadPauseService.resume(billingOwnerOf(payer));
+    } catch (error) {
+      this.logger.error({ event: "AUTO_RELOAD_RESUME_AFTER_DEFAULT_CHANGE_FAILED", userId: payer.user.id, error });
+    }
   }
 
   @Protected([{ action: "read", subject: "PaymentMethod" }])
   async getDefaultPaymentMethod(): Promise<PaymentMethodResponse> {
     const { ability } = this.authService;
-    const currentUser = this.authService.getCurrentPayingUser({ strict: false });
+    const payer = await this.payerService.getCurrentPayer();
 
-    if (!currentUser) {
+    if (!isPayingPayer(payer)) {
       throw new HTTPException(404, {
         message: "PaymentMethod not found",
         cause: "User does not have a Stripe customer ID"
       });
     }
 
-    const paymentMethod = await this.paymentMethodService.getDefaultPaymentMethod(currentUser, ability);
+    const paymentMethod = await this.paymentMethodService.getDefaultPaymentMethod(payer, ability);
 
     assert(paymentMethod, 404, "PaymentMethod not found");
 
@@ -99,24 +122,34 @@ export class StripeController {
 
   @Protected([{ action: "read", subject: "PaymentMethod" }])
   async getPaymentMethods(): Promise<PaymentMethodsResponse> {
-    const currentUser = this.authService.getCurrentPayingUser({ strict: false });
+    const payer = await this.payerService.getCurrentPayer();
 
-    if (currentUser) {
-      const paymentMethods = await this.paymentMethodService.getPaymentMethods(currentUser, this.authService.ability);
+    if (isPayingPayer(payer)) {
+      const paymentMethods = await this.paymentMethodService.getPaymentMethods(payer, this.authService.ability);
       return { data: paymentMethods };
     }
 
     return { data: [] };
   }
 
+  @Protected([{ action: "read", subject: "PaymentMethod" }])
+  async getPaymentRefusals(): Promise<PaymentRefusalsResponse> {
+    const payer = await this.payerService.getCurrentPayer();
+
+    if (!isPayingPayer(payer)) {
+      return { data: { refusedPaymentMethodIds: [], pausedUntil: null } };
+    }
+
+    const { refusedPaymentMethodIds, pausedUntil } = await this.paymentRefusalService.findRecentRefusals(payer.stripeCustomerId);
+    return { data: { refusedPaymentMethodIds, pausedUntil: pausedUntil?.toISOString() ?? null } };
+  }
+
   @Protected([{ action: "create", subject: "StripePayment" }])
   async confirmPayment(params: ConfirmPaymentRequest["data"]): Promise<ConfirmPaymentResponse> {
-    const currentUser = this.authService.getCurrentPayingUser({ strict: false });
-
-    assert(currentUser, 500, "Payment account not properly configured. Please contact support.");
+    const payer = await this.payerService.getCurrentPayingPayer();
 
     try {
-      const data = await this.topUpService.topUp(currentUser, {
+      const data = await this.topUpService.topUp(payer, {
         amount: params.amount,
         paymentMethodId: params.paymentMethodId,
         idempotencyKey: params.idempotencyKey,
@@ -136,31 +169,32 @@ export class StripeController {
   @Protected([{ action: "create", subject: "StripePayment" }])
   async applyCoupon(params: ApplyCouponRequest["data"]): Promise<{
     data: {
-      coupon: Stripe.Coupon | Stripe.PromotionCode | null;
       amountAdded?: number;
       transactionId?: string;
       transactionStatus?: StripeTransactionOutput["status"];
       error?: { message: string };
     };
   }> {
-    const { currentUser } = this.authService;
-
     assert(params.couponId, 400, "Coupon ID is required");
     assert(params.userId, 400, "User ID is required");
 
-    const userWallet = await this.userWalletRepository.findOneByUserId(currentUser.id);
-    await this.trialActivationJobService.assertActivated({ userId: currentUser.id, activatedAt: userWallet?.activatedAt });
+    const payer = await this.payerService.getCurrentPayer();
+
+    if (!payer.team) {
+      const userWallet = await this.userWalletRepository.findOneUsedBy(payer.user.id);
+      await this.trialActivationJobService.assertActivated({ userId: payer.user.id, activatedAt: userWallet?.activatedAt });
+    }
 
     try {
-      const result = await this.couponRedemptionService.redeemCoupon(currentUser, params.couponId);
+      const result = await this.couponRedemptionService.redeemCoupon(payer, params.couponId);
 
       if (params.awaitResolved) {
         const transaction = await this.stripeTransaction.resolveTransaction(result.transactionId);
-        return { data: { coupon: result.coupon, amountAdded: result.amountAdded, transactionId: result.transactionId, transactionStatus: transaction.status } };
+        return { data: { amountAdded: result.amountAdded, transactionId: result.transactionId, transactionStatus: transaction.status } };
       }
 
       return {
-        data: { coupon: result.coupon, amountAdded: result.amountAdded, transactionId: result.transactionId, transactionStatus: result.transactionStatus }
+        data: { amountAdded: result.amountAdded, transactionId: result.transactionId, transactionStatus: result.transactionStatus }
       };
     } catch (error: unknown) {
       if (this.stripeErrorService.isKnownError(error, "coupon")) {
@@ -173,22 +207,20 @@ export class StripeController {
 
   @Protected([{ action: "delete", subject: "StripePayment" }])
   async removePaymentMethod(paymentMethodId: string): Promise<void> {
-    const { currentUser } = this.authService;
-
-    assert(currentUser.stripeCustomerId, 500, "Payment account not properly configured. Please contact support.");
+    const payer = await this.payerService.getCurrentPayingPayer();
 
     try {
       // Verify payment method ownership
       const paymentMethod = await this.stripe.retrievePaymentMethod(paymentMethodId);
       const customerId = typeof paymentMethod.customer === "string" ? paymentMethod.customer : paymentMethod.customer?.id;
-      assert(customerId === currentUser.stripeCustomerId, 403, "Payment method does not belong to the user");
+      assert(customerId === payer.stripeCustomerId, 403, "Payment method does not belong to the user");
 
-      const wasDefault = await this.paymentMethodService.isDefaultPaymentMethod(paymentMethodId, currentUser.id);
+      const wasDefault = await this.paymentMethodService.isDefaultPaymentMethod(paymentMethodId, billingOwnerOf(payer));
 
       await this.stripe.detachPaymentMethod(paymentMethodId);
 
       if (wasDefault) {
-        await this.#disableAutoReloadAfterDefaultRemoval(currentUser.id);
+        await this.#disableAutoReloadAfterDefaultRemoval(payer);
       }
     } catch (error: unknown) {
       if (this.stripeErrorService.isKnownError(error, "payment")) {
@@ -204,11 +236,11 @@ export class StripeController {
    * method), so a failed auto reload disable must not fail the request. The stale "enabled with no
    * default card" state self-heals on the next default payment method read.
    */
-  async #disableAutoReloadAfterDefaultRemoval(userId: string): Promise<void> {
+  async #disableAutoReloadAfterDefaultRemoval(payer: Payer): Promise<void> {
     try {
-      await this.walletSettingService.disableAutoReload(userId);
+      await this.walletSettingService.disableAutoReload(payer.user.id);
     } catch (error) {
-      this.logger.error({ event: "AUTO_RELOAD_DISABLE_AFTER_REMOVAL_FAILED", userId, error });
+      this.logger.error({ event: "AUTO_RELOAD_DISABLE_AFTER_REMOVAL_FAILED", userId: payer.user.id, error });
     }
   }
 
@@ -219,17 +251,17 @@ export class StripeController {
     startDate?: string;
     endDate?: string;
   }): Promise<{ data: { transactions: Transaction[]; totalCount: number; hasMore: boolean } }> {
-    const { currentUser } = this.authService;
+    const payer = await this.payerService.getCurrentPayer();
 
-    const response = await this.transactionReporting.getCustomerTransactions(currentUser.id, options);
+    const response = await this.transactionReporting.getCustomerTransactions(billingOwnerOf(payer), options);
     return { data: response };
   }
 
   @Protected([{ action: "read", subject: "StripePayment" }])
   async exportTransactionsCsvStream(options: ZodInfer<typeof CustomerTransactionsCsvExportQuerySchema>): Promise<AsyncIterable<string>> {
-    const { currentUser } = this.authService;
+    const payer = await this.payerService.getCurrentPayer();
 
-    return this.transactionReporting.exportTransactionsCsvStream(currentUser.id, options);
+    return this.transactionReporting.exportTransactionsCsvStream(billingOwnerOf(payer), options);
   }
 
   @Protected([{ action: "create", subject: "StripePayment" }])
@@ -238,17 +270,17 @@ export class StripeController {
   }: {
     data: { paymentMethodId: string; paymentIntentId: string };
   }): Promise<{ success: boolean }> {
-    const { currentUser } = this.authService;
+    const { stripeCustomerId } = await this.payerService.getCurrentPayer();
 
-    assert(currentUser.stripeCustomerId, 400, "Payment method is not configured for this user");
+    assert(stripeCustomerId, 400, "Payment method is not configured for this user");
 
     try {
       // Verify payment method ownership
       const paymentMethod = await this.stripe.retrievePaymentMethod(paymentMethodId);
       const customerId = typeof paymentMethod.customer === "string" ? paymentMethod.customer : paymentMethod.customer?.id;
-      assert(customerId === currentUser.stripeCustomerId, 403, "Payment method does not belong to the user");
+      assert(customerId === stripeCustomerId, 403, "Payment method does not belong to the user");
 
-      return await this.paymentMethodService.validatePaymentMethodAfter3DS(currentUser.stripeCustomerId, paymentMethodId, paymentIntentId);
+      return await this.paymentMethodService.validatePaymentMethodAfter3DS(stripeCustomerId, paymentMethodId, paymentIntentId);
     } catch (error: unknown) {
       if (this.stripeErrorService.isKnownError(error, "payment")) {
         throw this.stripeErrorService.toAppError(error, "payment");
@@ -256,14 +288,5 @@ export class StripeController {
 
       throw error;
     }
-  }
-
-  @Protected([{ action: "create", subject: "StripePayment" }])
-  async updateCustomerOrganization(input: UpdateCustomerOrganizationRequest): Promise<void> {
-    const { currentUser } = this.authService;
-
-    assert(currentUser.stripeCustomerId, 400, "Payment method is not configured for this user");
-
-    await this.customerService.updateCustomerOrganization(currentUser.stripeCustomerId, input.organization);
   }
 }

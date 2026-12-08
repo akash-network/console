@@ -1,15 +1,8 @@
-import { closeActiveDeployment } from "./actions/deploy";
 import { expect, test } from "./fixture/base-test";
 import { ConfigureDeploymentPage } from "./pages/ConfigureDeploymentPage";
 
 test.describe("Configure deployment — request quotes flow", () => {
   test.use({ userType: "existing" });
-
-  test.afterEach(async function closeDeploymentLeftByTest({ page }) {
-    if (/\/deployments\/\d+/.test(new URL(page.url()).pathname)) {
-      await closeActiveDeployment(page);
-    }
-  });
 
   test("requests quotes to create a deployment, locks the pane, then cancels and edits to close it", async ({ page }) => {
     test.setTimeout(3 * 60 * 1000);
@@ -28,21 +21,19 @@ test.describe("Configure deployment — request quotes flow", () => {
       await page.waitForURL(/\/new-deployment\/configure\/\d+/, { timeout: 15_000 });
 
       await expect(configure.lockBannerText().first()).toBeVisible();
-      await expect(configure.cpuInput()).toBeDisabled();
-      await expect(configure.dockerImageInput()).toBeEnabled();
+      await expect(configure.editableCpuInput()).toHaveCount(0);
 
       // the marketplace is scoped to the placement and lists offers
       await expect(configure.marketplaceHeading()).toBeVisible();
     });
 
-    await test.step("cancel and edit closes the deployment and unlocks the pane", async () => {
+    await test.step("cancel and edit unlocks the pane at once while the deployment closes in the background", async () => {
       await configure.cancelAndEdit();
-      await expect(configure.cancellingButton()).toBeVisible();
 
-      await expect(configure.cancellingButton()).not.toBeVisible({ timeout: 15_000 });
       await expect(configure.lockBannerText()).toHaveCount(0);
       await expect(configure.cpuInput()).toBeEnabled();
       await expect(configure.requestQuotesButton()).toBeVisible();
+      await expect(page).not.toHaveURL(/\/new-deployment\/configure\/\d+/);
     });
   });
 
@@ -72,9 +63,9 @@ test.describe("Configure deployment — request quotes flow", () => {
       await expect(configure.reviewDialog().getByText(/total deployment cost/i)).toBeVisible();
     });
 
-    await test.step("confirming creates the lease and redirects to the deployment created in this run", async () => {
-      await configure.confirmAndDeploy();
-      await page.waitForURL(new RegExp(`/deployments/${dseq}(?:[/?]|$)`), { timeout: 180_000 });
+    await test.step("confirming creates the lease and leads to the deployment created in this run", async () => {
+      await configure.confirmAndOpenDeployment(dseq!);
+      await page.waitForURL(new RegExp(`/deployments/${dseq}(?:[/?]|$)`), { timeout: 30_000 });
     });
   });
 });
@@ -86,11 +77,12 @@ test.describe("Configure deployment — draft persistence", () => {
     const configure = new ConfigureDeploymentPage(page);
 
     await configure.open();
+    const draftSave = configure.waitForDraftSave("nginx:1.2.3-draft");
     await configure.fillImageName("nginx:1.2.3-draft");
 
     // a minted draft id is mirrored into the URL, and the working SDL is persisted (debounced) under it
     await page.waitForURL(/draftId=/, { timeout: 15_000 });
-    await expect.poll(() => configure.getPersistedDraft(), { timeout: 15_000 }).toContain("nginx:1.2.3-draft");
+    expect((await draftSave).ok()).toBe(true);
 
     await configure.reload();
 

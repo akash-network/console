@@ -7,15 +7,22 @@ import { containerDetector } from "@opentelemetry/resource-detector-container";
 import { envDetector, hostDetector, processDetector } from "@opentelemetry/resources";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 
+import { PostgresJsInstrumentation } from "./postgres-js/postgres-js-instrumentation";
+import { requestSampler } from "./sampler/request-sampler";
+import { redactIncomingUrlCredentials } from "./util/redact-incoming-url/redact-incoming-url";
+
 export const sdk = new NodeSDK({
+  sampler: requestSampler,
   instrumentations: [
     new RuntimeNodeInstrumentation({
       monitoringPrecision: 10 // this is actually a resolution option for nodejs perf_hooks not a reporting option
     }),
     new HttpInstrumentation({
-      ignoreIncomingRequestHook: req => !!req.url?.includes("/healthz/")
+      ignoreIncomingRequestHook: req => !!req.url?.includes("/healthz/"),
+      startIncomingSpanHook: redactIncomingUrlCredentials
     }),
     new PgInstrumentation(),
+    new PostgresJsInstrumentation(),
     new PinoInstrumentation({
       disableLogSending: true
     }),

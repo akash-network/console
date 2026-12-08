@@ -5,8 +5,10 @@ import { LoggerService } from "@src/common/services/logger/logger.service";
 import { ChainBlockCreatedDto } from "@src/modules/alert/dto/chain-block-created.dto";
 import { AlertRepository, WalletBalanceAlertOutput } from "@src/modules/alert/repositories/alert/alert.repository";
 import { AlertMessageService } from "@src/modules/alert/services/alert-message/alert-message.service";
+import { alertNotifiedLog } from "@src/modules/alert/services/alert-notified-log";
 import { ConditionsMatcherService } from "@src/modules/alert/services/conditions-matcher/conditions-matcher.service";
 import type { MessageCallback } from "@src/modules/alert/types/message-callback.type";
+import type { AlertFeedEntry } from "@src/modules/notifications/dto/NotificationCommand.dto";
 
 type AlertCallback = (alert: WalletBalanceAlertOutput) => Promise<void> | void;
 
@@ -75,19 +77,24 @@ export class WalletBalanceAlertsService {
 
       if (alert.status !== updatedAlert?.status) {
         await onMessage({
-          payload: this.alertMessageService.getMessage({
-            summary: alert.summary,
-            description: alert.description,
-            vars: {
-              alert: {
-                prev: alert,
-                next: updatedAlert
-              },
-              data: balance
-            }
-          }),
+          payload: {
+            ...this.alertMessageService.getMessage({
+              summary: alert.summary,
+              description: alert.description,
+              vars: {
+                alert: {
+                  prev: alert,
+                  next: updatedAlert
+                },
+                data: balance
+              }
+            }),
+            feedEntry: feedEntryOf(alert, block)
+          },
           notificationChannelId: alert.notificationChannelId
         });
+
+        this.loggerService.info(alertNotifiedLog(alert, { status: updatedAlert?.status }));
       }
     } catch (error) {
       this.loggerService.error({
@@ -97,4 +104,9 @@ export class WalletBalanceAlertsService {
       });
     }
   }
+}
+
+/** An alert is evaluated at most once per block and only notifies when its status changes there, so its id and that block name one firing. */
+function feedEntryOf({ id, userId, organizationId, projectId }: WalletBalanceAlertOutput, block: ChainBlockCreatedDto): AlertFeedEntry {
+  return { type: "wallet_balance_alert", alertId: id, userId, organizationId, projectId, dedupeKey: `wallet_balance_alert.${id}.${block.height}` };
 }

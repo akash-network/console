@@ -13,6 +13,7 @@
     "./hono": "./src/hono.ts",
     "./sql": "./src/sql.ts",
     "./otel": "./src/otel.ts",
+    "./url": "./src/url.ts",
     "./package.json": "./package.json"
   },
   "main": "src/index.ts",
@@ -26,19 +27,20 @@
   "dependencies": {
     "http-errors": "^2.0.0",
     "pino": "^9.5.0",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
     "@types/http-errors": "^2.0.4",
     "@types/node": "^22.8.6",
+    "drizzle-orm": "^0.45.2",
     "pino-pretty": "^11.3.0",
-    "vitest": "^4.0.0",
+    "vitest": "^4.1.12",
     "vitest-mock-extended": "^4.0.0"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.9.0",
-    "hono": "4.6.12",
+    "hono": "4.13.22",
     "pino-pretty": "^11.3.0",
     "sql-formatter": "^15.0.0"
   },

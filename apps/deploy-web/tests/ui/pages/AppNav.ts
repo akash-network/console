@@ -7,6 +7,14 @@ export class AppNav {
     return this.page.getByRole("button", { name: /account menu/i });
   }
 
+  /** Shown while organizations are on. */
+  async openProjects() {
+    await this.page
+      .getByRole("link", { name: /^projects$/i })
+      .first()
+      .click();
+  }
+
   async openDeployments() {
     await this.page
       .getByRole("link", { name: /^deployments$/i })
@@ -14,12 +22,18 @@ export class AppNav {
       .click();
   }
 
+  deployLink() {
+    return this.page.getByRole("link", { name: /^new deployment$/i }).first();
+  }
+
   async openDeploy() {
     await this.openDeployments();
-    await this.page
-      .getByRole("link", { name: /^(deploy|create deployment)$/i })
-      .first()
-      .click();
+    await this.deployLink().click();
+  }
+
+  async openBilling() {
+    await this.page.getByRole("button", { name: /^settings$/i }).click();
+    await this.page.getByRole("menuitem", { name: /^billing$/i }).click();
   }
 
   async openAlerts() {

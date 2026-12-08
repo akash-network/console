@@ -11,11 +11,12 @@ import {
   Spinner
 } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
-import { Book, CloudSunny, LogOut, Page, Send, ShieldCheck, User } from "iconoir-react";
+import { Book, FileText, LogOut, MessageSquareText, Plus, Send, ShieldCheck, Sparkles, SunMoon, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { useServices } from "@src/context/ServicesProvider";
 import { useCustomUser } from "@src/hooks/useCustomUser";
+import { initialsOf } from "@src/utils/initials";
 import { CustomDropdownLinkItem } from "../../shared/CustomDropdownLinkItem";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -29,6 +30,10 @@ interface Props {
   variant?: "dropdown" | "inline";
   /** Called after an inline item is selected so the surrounding sheet can close. */
   onNavigate?: () => void;
+  onCreateOrganization: () => void;
+  onOpenWhatsNew: () => void;
+  /** Adds the "Send feedback" entry; absent while the feedback loop is not enabled for the user. */
+  onSendFeedback?: () => void;
 }
 
 type AccountAction = {
@@ -40,7 +45,15 @@ type AccountAction = {
 
 const DOCS_URL = "https://akash.network/docs";
 
-export function TopNavAccountMenu({ dependencies: d = DEPENDENCIES, minimal = false, variant = "dropdown", onNavigate }: Props = {}) {
+export function TopNavAccountMenu({
+  dependencies: d = DEPENDENCIES,
+  minimal = false,
+  variant = "dropdown",
+  onNavigate,
+  onCreateOrganization,
+  onOpenWhatsNew,
+  onSendFeedback
+}: Props) {
   const { user, isLoading } = d.useCustomUser();
   const username = user?.username;
   const router = d.useRouter();
@@ -50,7 +63,7 @@ export function TopNavAccountMenu({ dependencies: d = DEPENDENCIES, minimal = fa
     { title: "Profile", icon: User, onClick: () => router.push(urlService.userSettings()) },
     { title: "Docs", icon: Book, onClick: () => window.open(DOCS_URL, "_blank", "noreferrer noopener") },
     { title: "Privacy Policy", icon: ShieldCheck, onClick: () => router.push(urlService.privacyPolicy()) },
-    { title: "Terms of Service", icon: Page, onClick: () => router.push(urlService.termsOfService()) },
+    { title: "Terms of Service", icon: FileText, onClick: () => router.push(urlService.termsOfService()) },
     { title: "Contact us", icon: Send, iconClassName: "-rotate-45", onClick: () => router.push(urlService.contact()) }
   ];
   const [profileLink, ...secondaryLinks] = links;
@@ -70,13 +83,30 @@ export function TopNavAccountMenu({ dependencies: d = DEPENDENCIES, minimal = fa
           {profileLink.title}
         </button>
 
-        <div className="flex items-center justify-between rounded-md px-3 py-2 text-sm text-muted-foreground">
+        <button type="button" className={inlineItemClasses()} onClick={handle({ title: "Create organization", icon: Plus, onClick: onCreateOrganization })}>
+          <Plus className="h-5 w-5 shrink-0" />
+          Create organization
+        </button>
+
+        <div className="flex items-center justify-between gap-2 rounded-md py-2 pl-3 pr-1 text-sm text-muted-foreground">
           <span className="flex items-center gap-3">
-            <CloudSunny className="h-5 w-5 shrink-0" />
+            <SunMoon className="h-5 w-5 shrink-0" />
             Theme
           </span>
           <d.ThemeToggle />
         </div>
+
+        <button type="button" className={inlineItemClasses()} onClick={handle({ title: "What's new", icon: Sparkles, onClick: onOpenWhatsNew })}>
+          <Sparkles className="h-5 w-5 shrink-0" />
+          What&apos;s new
+        </button>
+
+        {onSendFeedback && (
+          <button type="button" className={inlineItemClasses()} onClick={handle({ title: "Send feedback", icon: MessageSquareText, onClick: onSendFeedback })}>
+            <MessageSquareText className="h-5 w-5 shrink-0" />
+            Send feedback
+          </button>
+        )}
 
         {secondaryLinks.map(link => (
           <button type="button" key={link.title} className={inlineItemClasses()} onClick={handle(link)}>
@@ -111,13 +141,15 @@ export function TopNavAccountMenu({ dependencies: d = DEPENDENCIES, minimal = fa
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button size="icon" variant="outline" className="h-9 w-9 cursor-pointer rounded-full bg-accent" aria-label="Account menu">
-          <Avatar className="h-9 w-9">
-            <AvatarFallback className="bg-transparent">{username ? username[0].toUpperCase() : <User />}</AvatarFallback>
+        <Button size="icon" variant="outline" className="h-9 w-9 cursor-pointer rounded-[10px] bg-accent" aria-label="Account menu">
+          <Avatar className="h-9 w-9 rounded-[10px]">
+            <AvatarFallback className="rounded-[10px] bg-transparent text-[13px] font-semibold">
+              {username ? initialsOf(username) : <User className="h-5 w-5" />}
+            </AvatarFallback>
           </Avatar>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-[240px]">
+      <DropdownMenuContent align="end" className="w-[264px]">
         {user ? (
           <div className="w-full">
             {!minimal && (
@@ -125,13 +157,24 @@ export function TopNavAccountMenu({ dependencies: d = DEPENDENCIES, minimal = fa
                 <CustomDropdownLinkItem onClick={profileLink.onClick} icon={<profileLink.icon />}>
                   {profileLink.title}
                 </CustomDropdownLinkItem>
-                <div className="relative flex items-center justify-between py-1 pl-8 pr-2 text-sm">
+                <CustomDropdownLinkItem onClick={onCreateOrganization} icon={<Plus className="h-4 w-4" />}>
+                  Create organization
+                </CustomDropdownLinkItem>
+                <div className="relative flex items-center justify-between gap-3 py-1 pl-8 pr-2 text-sm">
                   <span className="absolute left-2 flex h-4 w-4 items-center justify-center">
-                    <CloudSunny />
+                    <SunMoon className="h-4 w-4" />
                   </span>
                   <span>Theme</span>
                   <d.ThemeToggle />
                 </div>
+                <CustomDropdownLinkItem onClick={onOpenWhatsNew} icon={<Sparkles className="h-4 w-4" />}>
+                  What&apos;s new
+                </CustomDropdownLinkItem>
+                {onSendFeedback && (
+                  <CustomDropdownLinkItem onClick={onSendFeedback} icon={<MessageSquareText className="h-4 w-4" />}>
+                    Send feedback
+                  </CustomDropdownLinkItem>
+                )}
                 {secondaryLinks.map(link => (
                   <CustomDropdownLinkItem key={link.title} onClick={link.onClick} icon={<link.icon className={link.iconClassName} />}>
                     {link.title}
@@ -143,7 +186,7 @@ export function TopNavAccountMenu({ dependencies: d = DEPENDENCIES, minimal = fa
             <CustomDropdownLinkItem
               className="text-destructive hover:text-destructive focus:text-destructive"
               onClick={() => authService.logout()}
-              icon={<LogOut />}
+              icon={<LogOut className="h-4 w-4" />}
             >
               Log out
             </CustomDropdownLinkItem>

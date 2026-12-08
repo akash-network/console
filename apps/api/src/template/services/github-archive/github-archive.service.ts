@@ -1,10 +1,46 @@
+import { ExponentialBackoff, handleWhen, retry, type RetryPolicy } from "cockatiel";
 import { LRUCache } from "lru-cache";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import { createGunzip } from "node:zlib";
-import tar from "tar";
+import { entries } from "tar";
 
-import type { LoggerService } from "@src/core";
+import type { CreateLogger } from "@src/core";
+import type { CacheLimits } from "../../../caching/cache-registry.ts";
+import { cacheRegistry, NOMINAL_ENTRY_BYTES } from "../../../caching/cache-registry.ts";
+
+/** The template repo archives are ~70 MB each, so the download budget has to bound stalls rather than total transfer time. */
+const DOWNLOAD_STALL_TIMEOUT_MS = 30_000;
+
+const MAX_CACHED_ARCHIVES = 10;
+/** Filtered to template files the gallery's archives retain ~2.3 MB each, so this leaves room for an order of magnitude of repo growth. */
+const MAX_CACHED_ARCHIVES_TOTAL_BYTES = 128 * 1024 * 1024;
+
+/** Half the total so one archive can never evict every other one, and an archive above it is still parsed and returned since getArchive resolves from the parse. */
+function maxBytesPerArchive(maxTotalBytes: number): number {
+  return maxTotalBytes / 2;
+}
+
+/** The placeholder charged while a download is in flight must fit the ceiling, or lru-cache refuses the entry and concurrent callers each start their own download. */
+function inFlightArchiveBytes(maxArchiveBytes: number): number {
+  return Math.min(NOMINAL_ENTRY_BYTES, maxArchiveBytes);
+}
+
+/** Bounds the set of keys already warned about, which grows by one per oversized ref until the next gallery refresh clears it. */
+const MAX_WARNED_OVERSIZED_ARCHIVES = 100;
+
+const MAX_DOWNLOAD_RETRIES = 2;
+const RETRY_INITIAL_DELAY_MS = 1_000;
+const RETRY_MAX_DELAY_MS = 10_000;
+
+/** Only a missing or deleted archive will never appear; 403 and 429 are GitHub rate limits that clear on their own. */
+const PERMANENTLY_UNAVAILABLE_STATUSES = new Set([404, 410]);
+
+class ArchiveNotAvailableError extends Error {}
+
+/** tar only warns about a truncated or unrecognized archive, which here is a broken download that has to fail so it is retried. */
+function rejectDamagedArchive(code: string, message: string): void {
+  if (code === "TAR_BAD_ARCHIVE") {
+    throw new Error(`${code}: ${message}`);
+  }
+}
 
 export interface DirectoryEntry {
   name: string;
@@ -15,19 +51,54 @@ export interface DirectoryEntry {
 export interface ArchiveReader {
   readFile(path: string): Promise<string | null>;
   listDirectory(path: string): DirectoryEntry[];
+  retainedBytes: number;
 }
 
 interface ParsedArchive {
   files: Map<string, string>;
   directories: Map<string, DirectoryEntry[]>;
+  retainedBytes: number;
+}
+
+async function* streamWhileMakingProgress(body: ReadableStream<Uint8Array>, onProgress: () => void) {
+  const reader = body.getReader();
+
+  try {
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      onProgress();
+      yield chunk.value;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
 }
 
 export class GitHubArchiveService {
-  readonly #cache = new LRUCache<string, Promise<ArchiveReader>>({ max: 10 });
-  readonly #logger: LoggerService;
+  readonly #cache: LRUCache<string, Promise<ArchiveReader>>;
+  readonly #maxArchiveBytes: number;
+  readonly #warnedOversizedKeys = new Set<string>();
+  readonly #logger: ReturnType<CreateLogger>;
+  readonly #downloadPolicy: RetryPolicy;
 
-  constructor(logger: LoggerService) {
+  constructor(logger: ReturnType<CreateLogger>, limits: CacheLimits = {}) {
+    const maxTotalBytes = limits.maxTotalBytes ?? MAX_CACHED_ARCHIVES_TOTAL_BYTES;
+    this.#maxArchiveBytes = limits.maxEntryBytes ?? maxBytesPerArchive(maxTotalBytes);
+    this.#cache = new LRUCache<string, Promise<ArchiveReader>>({
+      max: limits.maxEntries ?? MAX_CACHED_ARCHIVES,
+      maxSize: maxTotalBytes,
+      maxEntrySize: this.#maxArchiveBytes,
+      sizeCalculation: () => inFlightArchiveBytes(this.#maxArchiveBytes)
+    });
     this.#logger = logger;
+    cacheRegistry.register("GitHubArchiveService#archives", this.#cache);
+    this.#downloadPolicy = retry(
+      handleWhen(error => !(error instanceof ArchiveNotAvailableError)),
+      {
+        maxAttempts: MAX_DOWNLOAD_RETRIES,
+        backoff: new ExponentialBackoff({ initialDelay: RETRY_INITIAL_DELAY_MS, maxDelay: RETRY_MAX_DELAY_MS })
+      }
+    );
   }
 
   async getArchive(owner: string, repo: string, ref: string, fileFilter?: (relativePath: string) => boolean): Promise<ArchiveReader> {
@@ -41,7 +112,9 @@ export class GitHubArchiveService {
     this.#cache.set(cacheKey, promise);
 
     try {
-      return await promise;
+      const reader = await promise;
+      this.#chargeRetainedBytes(cacheKey, promise, reader.retainedBytes);
+      return reader;
     } catch (error) {
       this.#cache.delete(cacheKey);
       throw error;
@@ -50,84 +123,119 @@ export class GitHubArchiveService {
 
   clearCache(): void {
     this.#cache.clear();
+    this.#warnedOversizedKeys.clear();
+  }
+
+  /** lru-cache ignores a size given for a value it already holds, so the parsed archive has to replace its own in-flight entry. */
+  #chargeRetainedBytes(cacheKey: string, archive: Promise<ArchiveReader>, retainedBytes: number): void {
+    this.#cache.delete(cacheKey);
+
+    if (retainedBytes > this.#maxArchiveBytes) {
+      this.#warnArchiveTooLargeToCache(cacheKey, retainedBytes);
+      return;
+    }
+
+    this.#cache.set(cacheKey, archive, { size: retainedBytes });
+  }
+
+  /** An uncacheable archive is re-parsed by every template lookup for it, so the warning is reported once per key rather than once per lookup. */
+  #warnArchiveTooLargeToCache(cacheKey: string, retainedBytes: number): void {
+    if (this.#warnedOversizedKeys.has(cacheKey)) return;
+
+    if (this.#warnedOversizedKeys.size >= MAX_WARNED_OVERSIZED_ARCHIVES) {
+      this.#warnedOversizedKeys.clear();
+    }
+
+    this.#warnedOversizedKeys.add(cacheKey);
+    this.#logger.warn({ event: "ARCHIVE_TOO_LARGE_TO_CACHE", cacheKey, retainedBytes, maxArchiveBytes: this.#maxArchiveBytes });
   }
 
   async #downloadAndParse(owner: string, repo: string, ref: string, fileFilter?: (relativePath: string) => boolean): Promise<ArchiveReader> {
     const url = `https://github.com/${owner}/${repo}/archive/${ref}.tar.gz`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
 
-    if (!response.ok) {
-      throw new Error(`Failed to download archive from ${url}: ${response.status} ${response.statusText}`);
-    }
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-    const parsed = await this.#extractArchive(buffer, fileFilter);
-
-    return this.#createArchiveReader(parsed);
-  }
-
-  async #extractArchive(buffer: Buffer, fileFilter?: (relativePath: string) => boolean): Promise<ParsedArchive> {
-    const files = new Map<string, string>();
-    const dirChildren = new Map<string, Map<string, DirectoryEntry>>();
-    let rootPrefix = "";
-    let rootDetected = false;
-
-    const parser = new tar.Parse({
-      onentry: (entry: tar.ReadEntry) => {
-        if (!rootDetected) {
-          const slashIndex = entry.path.indexOf("/");
-          rootPrefix = slashIndex !== -1 ? entry.path.slice(0, slashIndex + 1) : "";
-          rootDetected = true;
-        }
-
-        const relativePath = entry.path.startsWith(rootPrefix) ? entry.path.slice(rootPrefix.length) : entry.path;
-
-        if (!relativePath) {
-          entry.resume();
-          return;
-        }
-
-        const isDir = entry.type === "Directory";
-
-        this.#registerInParentDirectory(dirChildren, relativePath, isDir);
-
-        if (isDir) {
-          const cleanPath = relativePath.endsWith("/") ? relativePath.slice(0, -1) : relativePath;
-          if (!dirChildren.has(cleanPath)) {
-            dirChildren.set(cleanPath, new Map());
-          }
-          entry.resume();
-          return;
-        }
-
-        if (fileFilter && !fileFilter(relativePath)) {
-          entry.resume();
-          return;
-        }
-
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-        entry.on("end", () => {
-          files.set(relativePath, Buffer.concat(chunks).toString("utf-8"));
+    const parsedArchive = await this.#downloadPolicy.execute(async ({ attempt }) => {
+      try {
+        return await this.#downloadAndExtract(url, fileFilter);
+      } catch (error) {
+        this.#logger.warn({
+          event: "ARCHIVE_DOWNLOAD_ATTEMPT_FAILED",
+          url,
+          attempt: attempt + 1,
+          maxAttempts: MAX_DOWNLOAD_RETRIES + 1,
+          error
         });
-        entry.on("error", (error: Error) => {
-          this.#logger.warn({
-            event: "ARCHIVE_READ_STREAM_ERROR",
-            relativePath,
-            error
-          });
-        });
+        throw error;
       }
     });
 
-    await pipeline(Readable.from(buffer), createGunzip(), parser);
+    return this.#createArchiveReader(parsedArchive);
+  }
+
+  async #downloadAndExtract(url: string, fileFilter?: (relativePath: string) => boolean): Promise<ParsedArchive> {
+    const abortWhenStalled = new AbortController();
+    let stallTimer: NodeJS.Timeout | undefined;
+
+    const restartStallTimer = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(
+        () => abortWhenStalled.abort(new Error(`Archive download from ${url} received no data for ${DOWNLOAD_STALL_TIMEOUT_MS}ms`)),
+        DOWNLOAD_STALL_TIMEOUT_MS
+      );
+    };
+
+    try {
+      restartStallTimer();
+      const response = await fetch(url, { signal: abortWhenStalled.signal });
+
+      if (!response.ok) {
+        const message = `Failed to download archive from ${url}: ${response.status} ${response.statusText}`;
+        throw PERMANENTLY_UNAVAILABLE_STATUSES.has(response.status) ? new ArchiveNotAvailableError(message) : new Error(message);
+      }
+
+      if (!response.body) {
+        throw new Error(`Archive download from ${url} returned no body`);
+      }
+
+      return await this.#extractArchive(streamWhileMakingProgress(response.body, restartStallTimer), fileFilter);
+    } finally {
+      clearTimeout(stallTimer);
+    }
+  }
+
+  async #extractArchive(source: AsyncIterable<Uint8Array>, fileFilter?: (relativePath: string) => boolean): Promise<ParsedArchive> {
+    const files = new Map<string, string>();
+    const dirChildren = new Map<string, Map<string, DirectoryEntry>>();
+    let rootPrefix: string | undefined;
+    let retainedBytes = 0;
+
+    for await (const entry of entries(source, { onwarn: rejectDamagedArchive })) {
+      rootPrefix ??= entry.path.slice(0, entry.path.indexOf("/") + 1);
+      const relativePath = entry.path.startsWith(rootPrefix) ? entry.path.slice(rootPrefix.length) : entry.path;
+
+      if (!relativePath) {
+        continue;
+      }
+
+      const isDir = entry.type === "Directory";
+
+      this.#registerInParentDirectory(dirChildren, relativePath, isDir);
+      retainedBytes += Buffer.byteLength(relativePath);
+
+      if (isDir || (fileFilter && !fileFilter(relativePath))) {
+        continue;
+      }
+
+      const content = await entry.bytes();
+      retainedBytes += content.byteLength;
+      files.set(relativePath, Buffer.from(content).toString());
+    }
 
     const directories = new Map<string, DirectoryEntry[]>();
     for (const [dirPath, childMap] of dirChildren) {
       directories.set(dirPath, Array.from(childMap.values()));
     }
 
-    return { files, directories };
+    return { files, directories, retainedBytes };
   }
 
   #registerInParentDirectory(dirChildren: Map<string, Map<string, DirectoryEntry>>, relativePath: string, isDir: boolean): void {
@@ -156,6 +264,8 @@ export class GitHubArchiveService {
 
   #createArchiveReader(parsed: ParsedArchive): ArchiveReader {
     return {
+      retainedBytes: parsed.retainedBytes,
+
       async readFile(path: string): Promise<string | null> {
         return parsed.files.get(GitHubArchiveService.#normalizePath(path)) ?? null;
       },

@@ -1,23 +1,23 @@
-import type { FC } from "react";
+import type { FC, MouseEvent } from "react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import type { Column, Row, SortingState } from "@tanstack/react-table";
 import { createColumnHelper, flexRender, getCoreRowModel, getSortedRowModel, useReactTable } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckIcon, ChevronsUpDown } from "lucide-react";
 
-import type { PlacementOffer } from "@src/queries/usePlacementOffers";
+import { CostRate } from "@src/components/shared/CostRate";
+import type { OfferedGpu, PlacementOffer } from "@src/queries/usePlacementOffers";
+import type { GpuVendor } from "@src/types/gpu";
 import { providerDisplayName } from "@src/utils/providerUtils";
 import type { ProviderUptime } from "./ProviderUptimeCell/deriveProviderUptime";
 import { useProvidersUptime } from "./ProviderUptimeCell/deriveProviderUptime";
 import { ProviderUptimeCell } from "./ProviderUptimeCell/ProviderUptimeCell";
-import { MarketplaceCostCell } from "./MarketplaceCostCell";
 import { MarketplaceProviderCell } from "./MarketplaceProviderCell";
 
 const columnHelper = createColumnHelper<PlacementOffer>();
 
-/** Shown when a provider has no region attribute, and as the cost placeholder for a row with no price. */
-const NO_REGION = "—";
+const EMPTY_CELL = "—";
 
 /** Fallback uptime for a provider missing from the derived map; treated as fully healthy. */
 const HEALTHY_UPTIME: ProviderUptime = { percent: 1, buckets: [] };
@@ -34,8 +34,22 @@ const COLUMN_WIDTH_CLASS: Record<string, string | undefined> = {
   status: "w-[18%]"
 };
 
+/** Clicks on these keep their own meaning (open a link, press a button, read a tooltip) instead of selecting the row. */
+const ROW_CLICK_IGNORED = "a,button,[data-row-click-ignore]";
+
+/** Region, Uptime and status give up width to the GPU column so Provider keeps its share. */
+const COLUMN_WIDTH_CLASS_WITH_GPU: Record<string, string | undefined> = {
+  location: "w-[15%]",
+  uptime: "w-[16%]",
+  gpu: "w-[15%]",
+  cost: "w-[16%]",
+  status: "w-[14%]"
+};
+
 interface Props {
   providers: PlacementOffer[];
+  /** Marks the listed candidates as still waiting for their bids. */
+  isBusy?: boolean;
   isLoading?: boolean;
   isSearchActive?: boolean;
   onClearSearch?: () => void;
@@ -47,10 +61,17 @@ interface Props {
   gpuCount?: number;
   /** Whether provider names link to their detail pages. */
   showProviderLink: boolean;
+  /** GPU catalog supplying display names for offered models; the raw model name is shown upper-cased until it loads. */
+  gpuVendors?: GpuVendor[];
+  /** Replaces the generic no-provider text when the spec asks for something specific enough to name, e.g. a CPU architecture. */
+  emptyMessage?: string;
+  /** Clicking a selectable row selects it, or picks it again once selected; the select button stays in the row for keyboard and assistive technology, visually hidden. */
+  selectOnRowClick?: boolean;
 }
 
 export const MarketplaceProvidersTable: FC<Props> = ({
   providers,
+  isBusy = false,
   isLoading,
   isSearchActive,
   onClearSearch,
@@ -58,7 +79,10 @@ export const MarketplaceProvidersTable: FC<Props> = ({
   onSelect,
   isSelectable = true,
   gpuCount = 0,
-  showProviderLink
+  showProviderLink,
+  emptyMessage,
+  gpuVendors,
+  selectOnRowClick = false
 }) => {
   const [sorting, setSorting] = useState<SortingState>([]);
 
@@ -67,9 +91,23 @@ export const MarketplaceProvidersTable: FC<Props> = ({
   const isMerged = providers.some(provider => provider.offerState !== "searching");
   /** Cost only makes sense once bids arrive: a submitted bid is priced and a closed/expired one keeps its last price, but a screened-only candidate has none. */
   const showCost = providers.some(provider => !!provider.price);
+  const showGpu = providers.some(provider => !!provider.gpus?.length);
+  const columnWidthClass = showGpu ? COLUMN_WIDTH_CLASS_WITH_GPU : COLUMN_WIDTH_CLASS;
   const columns = useMemo(
-    () => buildColumns(uptimeByOwner, { selectedBidId, onSelect, isSelectable, showCost, showStatus: isMerged, gpuCount, showProviderLink }),
-    [uptimeByOwner, selectedBidId, onSelect, isSelectable, showCost, isMerged, gpuCount, showProviderLink]
+    () =>
+      buildColumns(uptimeByOwner, {
+        selectedBidId,
+        onSelect,
+        isSelectable,
+        showCost,
+        showGpu,
+        showStatus: isMerged,
+        gpuCount,
+        showProviderLink,
+        gpuVendors,
+        selectOnRowClick
+      }),
+    [uptimeByOwner, selectedBidId, onSelect, isSelectable, showCost, showGpu, isMerged, gpuCount, showProviderLink, gpuVendors, selectOnRowClick]
   );
 
   const table = useReactTable({
@@ -98,7 +136,7 @@ export const MarketplaceProvidersTable: FC<Props> = ({
         </div>
       );
     }
-    return <p className="p-4 text-sm text-muted-foreground">No providers found.</p>;
+    return <p className="p-4 text-sm text-muted-foreground">{emptyMessage ?? "No providers found."}</p>;
   }
 
   const sortedRows = table.getRowModel().rows;
@@ -110,15 +148,20 @@ export const MarketplaceProvidersTable: FC<Props> = ({
   const biddableRows = sortedRows.filter(row => !isPinnedBelow(row.original.offerState));
   const noBidRows = sortedRows.filter(row => isPinnedBelow(row.original.offerState));
   const columnCount = table.getVisibleFlatColumns().length;
+  const rowSelectionOf = (offer: PlacementOffer) =>
+    selectOnRowClick && isSelectable && offer.offerState === "submitted" && offer.bidId ? () => onSelect?.(offer.bidId!) : undefined;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-zinc-300 bg-card shadow-sm dark:border-zinc-700">
-      <Table className="table-fixed">
+    <div
+      aria-busy={isBusy || undefined}
+      className="overflow-hidden rounded-lg border border-zinc-300 bg-card shadow-sm transition-opacity aria-busy:opacity-60 dark:border-zinc-700"
+    >
+      <Table className="min-w-[46rem] table-fixed md:min-w-0">
         <TableHeader>
           {table.getHeaderGroups().map(headerGroup => (
             <TableRow key={headerGroup.id} className="bg-muted/40 hover:bg-muted/40">
               {headerGroup.headers.map(header => (
-                <TableHead key={header.id} className={cn("h-10 pl-4 pr-2", COLUMN_WIDTH_CLASS[header.column.id])}>
+                <TableHead key={header.id} className={cn("h-10 pl-4 pr-2", columnWidthClass[header.column.id])}>
                   {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
                 </TableHead>
               ))}
@@ -127,7 +170,7 @@ export const MarketplaceProvidersTable: FC<Props> = ({
         </TableHeader>
         <TableBody>
           {biddableRows.map(row => (
-            <OfferRow key={row.id} row={row} />
+            <OfferRow key={row.id} row={row} onSelect={rowSelectionOf(row.original)} />
           ))}
           {noBidRows.length > 0 && biddableRows.length > 0 && (
             <TableRow key="didnt-bid-divider" className="hover:bg-transparent">
@@ -159,7 +202,7 @@ const SKELETON_COLUMNS = [
 function ProvidersTableSkeleton() {
   return (
     <div className="overflow-hidden rounded-lg border border-zinc-300 bg-card shadow-sm dark:border-zinc-700">
-      <Table className="table-fixed">
+      <Table className="min-w-[46rem] table-fixed md:min-w-0">
         <TableHeader>
           <TableRow className="bg-muted/40 hover:bg-muted/40">
             {SKELETON_COLUMNS.map(column => (
@@ -196,10 +239,23 @@ function isNonSelectable(state: PlacementOffer["offerState"]): boolean {
 }
 
 /** One marketplace row. Selectable rows read normally; closed/expired and never-bid rows are muted (which also greys their price). Cell content (price vs "—", Select vs status badge) comes from the column defs. Two-line Provider and Cost cells set the taller row height. */
-function OfferRow({ row }: { row: Row<PlacementOffer> }) {
+function OfferRow({ row, onSelect }: { row: Row<PlacementOffer>; onSelect?: () => void }) {
   const isDisabled = isNonSelectable(row.original.offerState);
+
+  function selectFromRow(event: MouseEvent<HTMLTableRowElement>) {
+    if ((event.target as HTMLElement).closest(ROW_CLICK_IGNORED)) return;
+    onSelect?.();
+  }
+
   return (
-    <TableRow className={cn("h-16", isDisabled && "text-muted-foreground hover:bg-transparent")}>
+    <TableRow
+      onClick={onSelect ? selectFromRow : undefined}
+      className={cn(
+        "h-16",
+        isDisabled && "text-muted-foreground hover:bg-transparent",
+        onSelect && "cursor-pointer focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring"
+      )}
+    >
       {row.getVisibleCells().map(cell => (
         <TableCell key={cell.id} className={cn("py-2 pl-4 pr-2 text-sm", !isDisabled && "font-medium text-foreground")}>
           {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -238,26 +294,54 @@ function buildColumns(
     onSelect?: (bidId: string) => void;
     isSelectable: boolean;
     showCost: boolean;
+    showGpu: boolean;
     showStatus: boolean;
     gpuCount: number;
     showProviderLink: boolean;
+    gpuVendors?: GpuVendor[];
+    selectOnRowClick: boolean;
   }
 ) {
   return [
     columnHelper.accessor(providerDisplayName, {
       id: "hostUri",
       header: ({ column }) => <SortableHeader column={column} title="Provider" />,
-      cell: info => <MarketplaceProviderCell offer={info.row.original} showProviderLink={selection.showProviderLink} />
+      cell: info => {
+        const isSelected = selection.selectOnRowClick && !!info.row.original.bidId && info.row.original.bidId === selection.selectedBidId;
+        return (
+          <div className="flex min-w-0 items-center gap-2">
+            {isSelected && <CheckIcon role="img" aria-label="Selected provider" className="h-4 w-4 shrink-0 text-green-600" />}
+            <MarketplaceProviderCell offer={info.row.original} showProviderLink={selection.showProviderLink} />
+          </div>
+        );
+      }
     }),
     columnHelper.accessor("location", {
       header: ({ column }) => <SortableHeader column={column} title="Region" />,
-      cell: info => info.getValue() ?? NO_REGION
+      cell: info => info.getValue() ?? EMPTY_CELL
     }),
     columnHelper.accessor(provider => (uptimeByOwner.get(provider.owner) ?? HEALTHY_UPTIME).percent, {
       id: "uptime",
       header: ({ column }) => <SortableHeader column={column} title="Uptime (7D)" />,
       cell: info => <ProviderUptimeCell uptime={uptimeByOwner.get(info.row.original.owner) ?? HEALTHY_UPTIME} />
     }),
+    ...(selection.showGpu
+      ? [
+          columnHelper.accessor(provider => formatOfferedGpus(provider.gpus ?? [], selection.gpuVendors), {
+            id: "gpu",
+            header: ({ column }) => <SortableHeader column={column} title="GPU" />,
+            cell: info => {
+              const label = info.getValue();
+              if (!label) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
+              return (
+                <span className="block truncate" title={label}>
+                  {label}
+                </span>
+              );
+            }
+          })
+        ]
+      : []),
     ...(selection.showCost
       ? [
           columnHelper.accessor(provider => (provider.price ? Number(provider.price.amount) : 0), {
@@ -265,8 +349,8 @@ function buildColumns(
             header: ({ column }) => <SortableHeader column={column} title="Cost" />,
             cell: ({ row }) => {
               const { price } = row.original;
-              if (!price) return <span className="text-muted-foreground">{NO_REGION}</span>;
-              return <MarketplaceCostCell price={price} gpuCount={selection.gpuCount} />;
+              if (!price) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
+              return <CostRate perBlockUDenom={price.amount} denom={price.denom} gpuCount={selection.gpuCount} />;
             }
           })
         ]
@@ -282,21 +366,31 @@ function buildColumns(
               if (offer.offerState === "unavailable") return <Badge variant="outline">No bid</Badge>;
               if (offer.offerState !== "submitted" || !offer.bidId) return null;
               const isSelected = offer.bidId === selection.selectedBidId;
-              return (
+              const selectButton = (
                 <Button
                   type="button"
                   size="sm"
                   variant={isSelected ? "default" : "outline"}
-                  disabled={isSelected || !selection.isSelectable}
+                  disabled={(isSelected && !selection.selectOnRowClick) || !selection.isSelectable}
                   aria-label={isSelected ? `Selected ${providerDisplayName(offer)}` : `Select ${providerDisplayName(offer)}`}
                   onClick={() => selection.onSelect?.(offer.bidId!)}
                 >
                   {isSelected ? "Selected" : "Select"}
                 </Button>
               );
+              return selection.selectOnRowClick ? <span className="sr-only">{selectButton}</span> : selectButton;
             }
           })
         ]
       : [])
   ];
+}
+
+function formatOfferedGpus(gpus: OfferedGpu[], gpuVendors: GpuVendor[] | undefined): string {
+  return gpus.map(gpu => findGpuDisplayName(gpu, gpuVendors) ?? gpu.model.toUpperCase()).join(", ");
+}
+
+function findGpuDisplayName(gpu: OfferedGpu, gpuVendors: GpuVendor[] | undefined): string | undefined {
+  const vendor = gpuVendors?.find(candidate => candidate.name === gpu.vendor);
+  return vendor?.models.find(model => model.name === gpu.model)?.displayName;
 }

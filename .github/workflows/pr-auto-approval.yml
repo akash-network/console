@@ -19,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           sparse-checkout: |
             ./.github/actions
       - name: Get associated PR
@@ -41,8 +42,8 @@ jobs:
             const prNumber = parseInt(process.env.PR_NUMBER || "");
             const baseRepo = `${context.repo.owner}/${context.repo.repo}`;
             const headRepo = process.env.PR_HEAD_REPO ?? "";
-            if (headRepo && headRepo !== baseRepo) {
-              core.info("Skipping: PR is from a fork");
+            if (headRepo !== baseRepo) {
+              core.info(`Skipping: PR head repository "${headRepo}" is not ${baseRepo}`);
               return;
             }
 
@@ -82,7 +83,18 @@ jobs:
               pull_number: prNumber,
               per_page: 100,
             });
-            const filenames = files.map(f => f.filename);
+            const filenames = files.flatMap(f => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename]));
+
+            const agentConfigFile = /(^|\/)(CLAUDE|AGENTS)\.md$|(^|\/)\.claude\//;
+            if (filenames.some(f => agentConfigFile.test(f))) {
+              core.info("Skipping: PR changes agent instructions or configuration");
+              return;
+            }
+
+            if (filenames.some(f => f.startsWith(".github/"))) {
+              core.info("Skipping: PR changes GitHub workflows or repository configuration");
+              return;
+            }
 
             if (isTest) {
               const testFilePattern = /(\.(spec|integration)\.(ts|tsx)$|\/tests?\/)|(jest|vitest)\.config\.[tj]s$/;
@@ -106,7 +118,7 @@ jobs:
             } else if (isChore) {
               const sourceCodeFile = /\.(ts|tsx|js|jsx)$/;
               const touchesCode = filenames.some(f => {
-                return sourceCodeFile.test(f) && (f.includes("/packages/") || f.includes("/apps/"));
+                return sourceCodeFile.test(f) && (f.startsWith("packages/") || f.startsWith("apps/"));
               });
               if (touchesCode) {
                 core.info("Skipping chore: PR touches code files in packages/ or apps/");

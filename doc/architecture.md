@@ -6,7 +6,7 @@ This document describes the architecture of the Akash Console monorepo: its appl
 
 Akash Console is a monorepo managed with npm workspaces. It powers the managed Console at [console.akash.network](https://console.akash.network), where users deploy Docker workloads on the [Akash Network](https://akash.network) using a managed wallet. The self-custody variant (Keplr / your own wallet) lives in a separate repository, [Akash Console Air](https://github.com/akash-network/console-air).
 
-The system is split into three frontends, six backend services, and a set of shared packages. Backend Node services use [tsyringe](https://github.com/microsoft/tsyringe) for dependency injection, except `notifications` (NestJS modules) and `indexer` (plain procedural code). Frontends are Next.js. All services are written in strict TypeScript and shipped as Docker images.
+The system is split into two frontends, six backend services, and a set of shared packages. Backend Node services use [tsyringe](https://github.com/microsoft/tsyringe) for dependency injection, except `notifications` (NestJS modules) and `indexer` (plain procedural code). Frontends are Next.js. All services are written in strict TypeScript and shipped as Docker images.
 
 ## Components
 
@@ -14,13 +14,12 @@ The system is split into three frontends, six backend services, and a set of sha
 
 - **deploy-web** ([`apps/deploy-web`](../apps/deploy-web)) - the flagship Console UI for building SDLs, deploying, and managing deployments. Talks to `api` over REST and to `provider-proxy` over REST + WebSocket (for manifest send, log/shell/event streaming). Serves [console.akash.network](https://console.akash.network). No direct database access.
 - **stats-web** ([`apps/stats-web`](../apps/stats-web)) - the public network-statistics site, [stats.akash.network](https://stats.akash.network). Renders charts of network usage, providers, leases, and market data, all fetched from `api`.
-- **provider-console** ([`apps/provider-console`](../apps/provider-console)) - a wizard UI for creating and managing an Akash provider, [provider-console.akash.network](https://provider-console.akash.network). Its primary backend is a separate Go service (`provider-console-api` / `provider-console-security`) that lives outside this monorepo; it calls the Console `api` only secondarily.
 
 ### Backend services
 
 - **api** ([`apps/api`](../apps/api)) - the central REST/OpenAPI backend behind [console-api.akash.network](https://console-api.akash.network/v1/swagger). Built with Hono + `@hono/zod-openapi` + tsyringe. It serves deployments, billing, certificates, dashboard/stats aggregation, templates, providers, bid-screening proxy, notifications proxy, and confidential-compute attestation. It forks worker-thread "interfaces": `rest` (HTTP, port 3080) and `background-jobs` (pg-boss queue + cron, port 3081). It is the only service that spans both databases: it reads the chain DB (Sequelize) and reads/writes the user DB (Drizzle + pg-boss).
 - **indexer** ([`apps/indexer`](../apps/indexer)) - downloads Akash chain blocks and indexes them into the chain DB. Plain Node + Hono (status endpoint on port 3079) driven by a custom scheduler. See [Indexer pipeline](#indexer-pipeline) below.
-- **notifications** ([`apps/notifications`](../apps/notifications)) - a NestJS service that listens to chain events, evaluates alerts, and sends email via Novu. Uses pg-boss as its message broker. The runtime interface is selected via the `INTERFACE` env var (`rest`, `chain-events`, `alert-events`, `notifications-events`, or `all`). Reached through `api`, which proxies `/notifications` routes to it.
+- **notifications** ([`apps/notifications`](../apps/notifications)) - a NestJS service that listens to chain events, evaluates alerts, and sends email via SendGrid. Uses pg-boss as its message broker. The runtime interface is selected via the `INTERFACE` env var (`rest`, `chain-events`, `alert-events`, `notifications-events`, or `all`). Reached through `api`, which proxies `/notifications` routes to it.
 - **provider-proxy** ([`apps/provider-proxy`](../apps/provider-proxy)) - bridges browser requests to Akash providers, which speak mTLS and cannot be reached directly from a browser. Hono + a bare `ws` WebSocket server on port 3040. Also validates certificates against a chain REST node. Serves [console-provider-proxy.akash.network](https://console-provider-proxy.akash.network).
 - **provider-inventory** ([`apps/provider-inventory`](../apps/provider-inventory)) - the bid-screening service. It keeps a live table of each provider's cluster capacity and pre-filters providers that could satisfy a deployment's GroupSpec. Hono + tsyringe + Drizzle. It forks two worker-thread interfaces: `rest` (port 3092, exposes `/v1/bid-screening`) and `providers-sync` (port 3093, the streamer/discovery scheduler that opens long-lived gRPC `streamStatus` connections to providers). Reached only through `api`. See [`apps/provider-inventory/CONTEXT.md`](../apps/provider-inventory/CONTEXT.md) for the full domain model.
 - **tx-signer** ([`apps/tx-signer`](../apps/tx-signer)) - an internal service that signs and broadcasts Akash transactions with the funding wallet or a derived wallet (the managed-wallet flow). Hono + tsyringe. Endpoints: `POST /v1/tx/funding`, `POST /v1/tx/derived`. Called by `api`; no database.
@@ -76,7 +75,7 @@ sequenceDiagram
   PP->>PR: mTLS to provider
 ```
 
-Billing runs alongside this flow through Stripe (handled in `api`), and deployment lifecycle events are picked up by `notifications`, which emails users via Novu.
+Billing runs alongside this flow through Stripe (handled in `api`), and deployment lifecycle events are picked up by `notifications`, which emails users via SendGrid.
 
 ## Indexer pipeline
 
@@ -108,7 +107,7 @@ flowchart LR
 | Akash providers | provider-proxy, provider-inventory | mTLS REST/WS bridge; gRPC `streamStatus` for capacity |
 | Auth0 | api, deploy-web | Authentication (M2M + user JWT); dev uses a mock OAuth server |
 | Stripe | api, deploy-web | Payments / billing and webhooks |
-| Novu | notifications | Email delivery |
+| SendGrid | notifications | Email delivery |
 | Amplitude | api, notifications, deploy-web | Product analytics |
 | Google Analytics / GTM | deploy-web | Web analytics |
 | Unleash | api, deploy-web, stats-web | Feature flags |
@@ -124,7 +123,7 @@ flowchart LR
 
 ## Deployment topology
 
-Apps are deployed to Kubernetes via Helm, with one values file per environment in [`.helm/`](../.helm). Environments are matrixed across prod / staging by mainnet / sandbox / testnet.
+Apps are deployed to Kubernetes via Helm, with one values file per environment in [`.helm/`](../.helm). Environments are matrixed across prod / staging by mainnet / sandbox.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'fontFamily':'Geist, Inter, system-ui, sans-serif','fontSize':'14px','background':'#171717','primaryColor':'#242422','primaryTextColor':'#e7e3da','primaryBorderColor':'#45423c','lineColor':'#8f8f8f','textColor':'#d9d5cd','clusterBkg':'#1a1a1a','clusterBorder':'#3a3a3a','titleColor':'#f5f2ec','edgeLabelBackground':'#1a1a1a'},'flowchart':{'curve':'basis','nodeSpacing':45,'rankSpacing':60}}}%%
@@ -144,15 +143,15 @@ flowchart TB
     C1["top-up-deployments · hourly"]:::env
     C2["refill-wallets · :45 hourly"]:::env
     C3["cleanup-stale-deployments · 10:30 and 22:30"]:::env
-    C4["gpu-pricing-bot · 12:00"]:::env
+    C4["gpu-pricing-bot · every 6 h"]:::env
     C5["mint-act · 06:00"]:::env
   end
   A --- cron
-  ENVS["Environments · prod / staging × mainnet / sandbox / testnet"]:::env
+  ENVS["Environments · prod / staging × mainnet / sandbox"]:::env
   k8s --- ENVS
   subgraph providers["Akash provider clusters"]
     LC["log-collector"]:::svc
   end
 ```
 
-The `api` release also runs scheduled CronJobs (defined inline in its values file), each invoking `dist/console.js <command>`. Not every service has its own Helm values file in this repo: `tx-signer`, `notifications`, `provider-proxy`, and `provider-console` are deployed through other pipelines, and `log-collector` runs on provider clusters. `provider-console`'s primary backend is a separate Go repository.
+The `api` release also runs scheduled CronJobs (defined inline in its values file), each invoking `dist/console.js <command>`. Not every service has its own Helm values file in this repo: `tx-signer`, `notifications`, and `provider-proxy` are deployed through other pipelines, and `log-collector` runs on provider clusters.

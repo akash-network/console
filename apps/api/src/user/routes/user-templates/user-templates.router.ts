@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
@@ -7,6 +7,8 @@ import { SECURITY_BEARER_OR_API_KEY, SECURITY_NONE } from "@src/core/services/op
 import { UserTemplatesController } from "@src/user/controllers/user-templates/user-templates.controller";
 
 export const userTemplatesRouter = new OpenApiHonoHandler();
+
+const ResourceQuantitySchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
 const getTemplateByIdRoute = createRoute({
   method: "get",
@@ -16,7 +18,7 @@ const getTemplateByIdRoute = createRoute({
   security: SECURITY_NONE,
   request: {
     params: z.object({
-      id: z.string().uuid()
+      id: z.guid()
     })
   },
   responses: {
@@ -49,14 +51,17 @@ const saveTemplateRoute = createRoute({
       content: {
         "application/json": {
           schema: z.object({
-            id: z.string().uuid().optional(),
+            id: z.guid().optional(),
             sdl: z.string(),
-            title: z.string(),
-            cpu: z.number(),
-            ram: z.number(),
-            storage: z.number(),
+            title: z.string().max(255),
+            cpu: ResourceQuantitySchema,
+            ram: ResourceQuantitySchema,
+            storage: ResourceQuantitySchema,
             isPublic: z.boolean(),
-            description: z.string().max(2000).optional()
+            description: z.string().max(2000).optional(),
+            projectId: z.guid().optional().openapi({
+              description: "Project to file a new template in. A template that already exists stays in its project."
+            })
           })
         }
       }
@@ -67,10 +72,25 @@ const saveTemplateRoute = createRoute({
       description: "Template saved successfully"
     },
     400: {
-      description: "Invalid input"
+      description:
+        "Invalid input, a new template needs a project (`project_required`), or with the template marketplace on a save to a public template fails its publish checks (`template_publish_checks_failed`)"
     },
     401: {
       description: "Unauthorized"
+    },
+    403: {
+      description: "Not allowed to change templates in this project"
+    },
+    404: {
+      description: "Project not found"
+    },
+    409: {
+      description:
+        "With the template marketplace on, a save that would make a template public; publish it from its Share dialog instead (`template_publish_gate_required`)"
+    },
+    429: {
+      description:
+        "With the template marketplace on, the caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`)"
     }
   }
 });
@@ -92,7 +112,7 @@ const saveTemplateDescRoute = createRoute({
       content: {
         "application/json": {
           schema: z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             description: z.string()
           })
         }
@@ -103,8 +123,15 @@ const saveTemplateDescRoute = createRoute({
     200: {
       description: "Template description saved successfully"
     },
+    400: {
+      description:
+        "Invalid input, or with the template marketplace on the description is shown as a public template's README and holds a credential (`template_publish_checks_failed`)"
+    },
     401: {
       description: "Unauthorized"
+    },
+    403: {
+      description: "Not allowed to change templates in this project"
     }
   }
 });
@@ -150,7 +177,7 @@ const deleteTemplateRoute = createRoute({
   security: SECURITY_BEARER_OR_API_KEY,
   request: {
     params: z.object({
-      id: z.string().uuid()
+      id: z.guid()
     })
   },
   responses: {
@@ -162,6 +189,9 @@ const deleteTemplateRoute = createRoute({
     },
     401: {
       description: "Unauthorized"
+    },
+    403: {
+      description: "Not allowed to change templates in this project"
     }
   }
 });
@@ -201,7 +231,7 @@ const addFavoriteTemplateRoute = createRoute({
   security: SECURITY_BEARER_OR_API_KEY,
   request: {
     params: z.object({
-      templateId: z.string().uuid()
+      templateId: z.guid()
     })
   },
   responses: {
@@ -231,7 +261,7 @@ const removeFavoriteTemplateRoute = createRoute({
   security: SECURITY_BEARER_OR_API_KEY,
   request: {
     params: z.object({
-      templateId: z.string().uuid()
+      templateId: z.guid()
     })
   },
   responses: {

@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { Test, type TestingModule } from "@nestjs/testing";
 import { describe, expect, it, type Mock, vi } from "vitest";
 import type { MockProxy } from "vitest-mock-extended";
@@ -6,6 +5,7 @@ import type { MockProxy } from "vitest-mock-extended";
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { EventClosedDeploymentDto } from "@src/modules/alert/dto/event-closed-deployment.dto";
 import { AlertMessageService } from "@src/modules/alert/services/alert-message/alert-message.service";
+import { ClosureAlertService } from "@src/modules/alert/services/closure-alert/closure-alert.service";
 import { TemplateService } from "@src/modules/alert/services/template/template.service";
 import type { AlertOutput } from "../../repositories/alert/alert.repository";
 import { AlertRepository } from "../../repositories/alert/alert.repository";
@@ -13,8 +13,10 @@ import { ConditionsMatcherService } from "../conditions-matcher/conditions-match
 import { ChainAlertService } from "./chain-alert.service";
 
 import { MockProvider } from "@test/mocks/provider.mock";
+import { mockAkashAddress } from "@test/seeders/akash-address.seeder";
 import { generateAlertMessage } from "@test/seeders/alert-message.seeder";
 import { generateGeneralAlert } from "@test/seeders/general-alert.seeder";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe(ChainAlertService.name, () => {
   describe("alertFor", () => {
@@ -64,6 +66,81 @@ describe(ChainAlertService.name, () => {
         }
       });
       expect(onMessage).toHaveBeenCalledWith(alertMessage);
+    });
+
+    it("records a deployment's deployment-closed alert as a closure notice, switching the alert off, instead of emailing it", async () => {
+      const { service, alertRepository, conditionsMatcher, alertMessageService, closureAlertService, loggerService, onMessage } = await setup();
+      const event = { ...generateMock(EventClosedDeploymentDto.schema), owner: mockAkashAddress(), dseq: "1001" };
+      const alert = generateGeneralAlert({ type: "CHAIN_EVENT", params: { dseq: "1001", type: "DEPLOYMENT_CLOSED" } });
+      alertRepository.paginateAll.mockImplementation(async options => {
+        options.callback([alert] as any);
+      });
+      alertRepository.updateById.mockImplementation(async (_, update) => ({ ...alert, ...update }) as AlertOutput);
+      conditionsMatcher.isMatching.mockReturnValue(true);
+
+      await service.alertFor({ type: "CHAIN_EVENT", payload: event }, onMessage);
+
+      expect(alertRepository.updateById).toHaveBeenCalledWith(alert.id, { status: "TRIGGERED", enabled: false, params: { suppressedBySystem: true } });
+      expect(closureAlertService.recordDeploymentClosure).toHaveBeenCalledWith(alert, event);
+      expect(alertMessageService.getMessage).not.toHaveBeenCalled();
+      expect(onMessage).not.toHaveBeenCalled();
+      expect(loggerService.info).toHaveBeenCalledWith(expect.objectContaining({ event: "ALERT_NOTIFIED", alertId: alert.id, triggerType: "CHAIN_EVENT" }));
+    });
+
+    it("logs a deployment-closed alert whose closure notice cannot be recorded", async () => {
+      const { service, alertRepository, conditionsMatcher, closureAlertService, loggerService, onMessage } = await setup();
+      const event = { ...generateMock(EventClosedDeploymentDto.schema), dseq: "1001" };
+      const alert = generateGeneralAlert({ type: "CHAIN_EVENT", params: { dseq: "1001", type: "DEPLOYMENT_CLOSED" } });
+      alertRepository.paginateAll.mockImplementation(async options => {
+        options.callback([alert] as any);
+      });
+      conditionsMatcher.isMatching.mockReturnValue(true);
+      const error = new Error("connection reset");
+      closureAlertService.recordDeploymentClosure.mockRejectedValue(error);
+
+      await service.alertFor({ type: "CHAIN_EVENT", payload: event }, onMessage);
+
+      expect(loggerService.error).toHaveBeenCalledWith({ event: "ALERT_FAILURE", alert, triggerEvent: { type: "CHAIN_EVENT", payload: event }, error });
+      expect(loggerService.info).not.toHaveBeenCalledWith(expect.objectContaining({ event: "ALERT_NOTIFIED" }));
+    });
+
+    it("emails a deployment-closed alert that a chain message rather than the close event matched", async () => {
+      const { service, alertRepository, conditionsMatcher, alertMessageService, closureAlertService, onMessage } = await setup();
+      const alert = generateGeneralAlert({ type: "CHAIN_MESSAGE", params: { dseq: "1001", type: "DEPLOYMENT_CLOSED" } });
+      alertRepository.paginateAll.mockImplementation(async options => {
+        options.callback([alert] as any);
+      });
+      alertRepository.updateById.mockImplementation(async (_, update) => ({ ...alert, ...update }) as AlertOutput);
+      conditionsMatcher.isMatching.mockReturnValue(true);
+      alertMessageService.getMessage.mockReturnValue({ summary: "A deployment was closed", description: "Something happened." });
+
+      await service.alertFor({ type: "CHAIN_MESSAGE", payload: { type: "akash.deployment.v1beta3.MsgCloseDeployment" } }, onMessage);
+
+      expect(closureAlertService.recordDeploymentClosure).not.toHaveBeenCalled();
+      expect(alertRepository.updateById).toHaveBeenCalledWith(alert.id, { status: "TRIGGERED" });
+      expect(onMessage).toHaveBeenCalledWith({
+        notificationChannelId: alert.notificationChannelId,
+        payload: { summary: "A deployment was closed", description: "Something happened." }
+      });
+    });
+
+    it("emails a chain event alert that is not a deployment's own deployment-closed alert from its templates", async () => {
+      const { service, alertRepository, conditionsMatcher, alertMessageService, closureAlertService, onMessage } = await setup();
+      const alert = generateGeneralAlert({ type: "CHAIN_EVENT", params: { dseq: "1001", type: "DEPLOYMENT_BALANCE" } });
+      alertRepository.paginateAll.mockImplementation(async options => {
+        options.callback([alert] as any);
+      });
+      alertRepository.updateById.mockImplementation(async (_, update) => ({ ...alert, ...update }) as AlertOutput);
+      conditionsMatcher.isMatching.mockReturnValue(true);
+      alertMessageService.getMessage.mockReturnValue({ summary: "Deployment 1001 changed", description: "Something happened." });
+
+      await service.alertFor({ type: "CHAIN_EVENT", payload: generateMock(EventClosedDeploymentDto.schema) }, onMessage);
+
+      expect(closureAlertService.recordDeploymentClosure).not.toHaveBeenCalled();
+      expect(onMessage).toHaveBeenCalledWith({
+        notificationChannelId: alert.notificationChannelId,
+        payload: { summary: "Deployment 1001 changed", description: "Something happened." }
+      });
     });
 
     it("should not send notification when event conditions do not match", async () => {
@@ -288,6 +365,7 @@ describe(ChainAlertService.name, () => {
     alertRepository: MockProxy<AlertRepository>;
     conditionsMatcher: MockProxy<ConditionsMatcherService>;
     alertMessageService: MockProxy<AlertMessageService>;
+    closureAlertService: MockProxy<ClosureAlertService>;
     onMessage: Mock;
   }> {
     const module: TestingModule = await Test.createTestingModule({
@@ -297,7 +375,8 @@ describe(ChainAlertService.name, () => {
         MockProvider(AlertRepository),
         MockProvider(ConditionsMatcherService),
         MockProvider(LoggerService),
-        MockProvider(AlertMessageService)
+        MockProvider(AlertMessageService),
+        MockProvider(ClosureAlertService)
       ]
     }).compile();
     const onMessage = vi.fn();
@@ -308,6 +387,7 @@ describe(ChainAlertService.name, () => {
       alertRepository: module.get<MockProxy<AlertRepository>>(AlertRepository),
       conditionsMatcher: module.get<MockProxy<ConditionsMatcherService>>(ConditionsMatcherService),
       alertMessageService: module.get<MockProxy<AlertMessageService>>(AlertMessageService),
+      closureAlertService: module.get<MockProxy<ClosureAlertService>>(ClosureAlertService),
       onMessage
     };
   }

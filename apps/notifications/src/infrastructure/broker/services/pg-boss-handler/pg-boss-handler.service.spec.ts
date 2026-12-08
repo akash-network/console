@@ -1,8 +1,8 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import type { DiscoveredMethod } from "@golevelup/nestjs-discovery";
 import { DiscoveryService } from "@golevelup/nestjs-discovery";
 import { Test, type TestingModule } from "@nestjs/testing";
+import { DrizzleQueryError } from "drizzle-orm";
 import type { ZodDto } from "nestjs-zod";
 import { createZodDto } from "nestjs-zod";
 import type { Job } from "pg-boss";
@@ -11,10 +11,11 @@ import type { MockProxy } from "vitest-mock-extended";
 import { z } from "zod";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
-import { BrokerService } from "@src/infrastructure/broker/services/broker/broker.service";
+import { BrokerService, type QueueRetryOptions } from "@src/infrastructure/broker/services/broker/broker.service";
 import { PgBossHandlerService } from "./pg-boss-handler.service";
 
 import { MockProvider } from "@test/mocks/provider.mock";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 describe(PgBossHandlerService.name, () => {
   it("should set the logger context in the constructor", async () => {
@@ -28,6 +29,14 @@ describe(PgBossHandlerService.name, () => {
     await service.startAllHandlers();
 
     expect(brokerService.subscribe).toHaveBeenCalledWith(testKey, { prefetchCount: 10 }, expect.any(Function));
+  });
+
+  it("subscribes with the handler's retry settings", async () => {
+    const retry = { retryLimit: 8, retryDelay: 30, retryBackoff: true };
+    const { service, brokerService, testKey } = await setup({ retry });
+    await service.startAllHandlers();
+
+    expect(brokerService.subscribe).toHaveBeenCalledWith(testKey, { prefetchCount: 10, retry }, expect.any(Function));
   });
 
   it("should process messages correctly when subscribed", async () => {
@@ -48,11 +57,11 @@ describe(PgBossHandlerService.name, () => {
     });
   });
 
-  it("should handle errors from the message handler", async () => {
+  it("logs the failed job by id without its payload", async () => {
     const { service, brokerService, loggerService, dto, handlerMethod, testKey } = await setup();
     const mockError = new Error(faker.lorem.sentence());
     const mockMessage = generateMock(dto.schema);
-    const mockJob = { data: mockMessage } as Job<any>;
+    const mockJob = { id: faker.string.uuid(), data: mockMessage } as Job<any>;
 
     brokerService.subscribe.mockImplementation(async (key, options, callback) => {
       try {
@@ -68,18 +77,38 @@ describe(PgBossHandlerService.name, () => {
     expect(loggerService.error).toHaveBeenCalledWith({
       event: "MESSAGE_WORKER_FAILURE",
       key: testKey,
-      job: mockJob,
+      jobId: mockJob.id,
       error: mockError
     });
   });
 
-  async function setup(): Promise<{
+  it("logs and rethrows a failed query's error with its params redacted, so neither the log nor pg-boss gets them", async () => {
+    const { service, brokerService, loggerService, dto, handlerMethod, testKey } = await setup();
+    const insertChannel = 'insert into "notification_channels" ("config") values ($1)';
+    let rethrown: unknown;
+
+    brokerService.subscribe.mockImplementation(async (key, options, callback) => {
+      try {
+        await callback({ data: generateMock(dto.schema) } as Job<any>);
+      } catch (error) {
+        rethrown = error;
+      }
+    });
+    handlerMethod.mockRejectedValue(new DrizzleQueryError(insertChannel, ['{"addresses":["user@example.com"]}'], new Error("connection terminated")));
+
+    await service.startAllHandlers();
+
+    expect((rethrown as DrizzleQueryError).message).toBe(`Failed query: ${insertChannel}\nparams: <redacted string>`);
+    expect(loggerService.error).toHaveBeenCalledWith(expect.objectContaining({ event: "MESSAGE_WORKER_FAILURE", key: testKey, error: rethrown }));
+  });
+
+  async function setup(input: { retry?: QueueRetryOptions } = {}): Promise<{
     service: PgBossHandlerService;
     brokerService: MockProxy<BrokerService>;
     loggerService: MockProxy<LoggerService>;
     discoveryService: MockProxy<DiscoveryService>;
     handlerMethod: Mock;
-    dto: ZodDto;
+    dto: ZodDto<z.ZodType>;
     testKey: string;
   }> {
     const TestMessageSchema = z.object({
@@ -101,7 +130,8 @@ describe(PgBossHandlerService.name, () => {
       {
         meta: {
           key,
-          dto: TestMessageDto
+          dto: TestMessageDto,
+          retry: input.retry
         },
         discoveredMethod: {
           handler(message: TestMessageDto) {

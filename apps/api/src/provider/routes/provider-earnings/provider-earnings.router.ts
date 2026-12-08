@@ -1,4 +1,3 @@
-import type { Context } from "hono";
 import { container } from "tsyringe";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
@@ -28,14 +27,17 @@ const providerEarningsRoute = createRoute({
     },
     404: {
       description: "Provider not found"
+    },
+    503: {
+      description: "Chain data query timed out"
     }
   }
 });
 
 export const providerEarningsRouter = new OpenApiHonoHandler();
 
-providerEarningsRouter.openapi(providerEarningsRoute, async function routeProviderEarnings(c: Context) {
-  const owner = c.req.param("owner");
+providerEarningsRouter.openapi(providerEarningsRoute, async function routeProviderEarnings(c) {
+  const { owner } = c.req.valid("param");
   const { from, to } = c.req.query();
 
   const response = await container.resolve(ProviderEarningsController).getProviderEarnings(owner, {

@@ -1,3 +1,4 @@
+import { dropCallerLogIdentity } from "@akashnetwork/instrumentation";
 import { HttpLoggerInterceptor } from "@akashnetwork/logging/hono";
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { otel } from "@hono/otel";
@@ -8,13 +9,18 @@ import assert from "http-assert";
 import { container } from "tsyringe";
 
 import { AuthInterceptor } from "./auth/services/auth.interceptor";
+import { cacheRegistry } from "./caching/cache-registry";
 import { HonoErrorHandlerService } from "./core/services/hono-error-handler/hono-error-handler.service";
 import { OpenApiDocsService } from "./core/services/openapi-docs/openapi-docs.service";
+import { RefusalBackoffInterceptor } from "./core/services/refusal-backoff-interceptor/refusal-backoff.interceptor";
 import { RequestContextInterceptor } from "./core/services/request-context-interceptor/request-context.interceptor";
 import { startServer } from "./core/services/start-server/start-server";
 import type { AppEnv } from "./core/types/app-context";
+import { CONSOLE_API } from "./feedback/providers/console-api.provider";
 import { healthzRouter } from "./healthz/routes/healthz.router";
 import { clientInfoMiddleware } from "./middlewares/clientInfoMiddleware";
+import { requirePrivateToken } from "./middlewares/privateMiddleware";
+import { redactSpanUrlCredentials } from "./middlewares/redact-span-url/redact-span-url.middleware";
 import { notificationsApiProxy } from "./notifications/routes/proxy/proxy.route";
 import { apiRouter } from "./routers/apiRouter";
 import { dashboardRouter } from "./routers/dashboardRouter";
@@ -29,6 +35,8 @@ import { CORE_CONFIG, migratePG } from "./core";
 
 const appHono = new Hono<AppEnv>();
 appHono.use("*", otel());
+appHono.use(dropCallerLogIdentity);
+appHono.use("*", redactSpanUrlCredentials);
 appHono.use(
   "/*",
   cors({
@@ -43,9 +51,10 @@ appHono.use(
 );
 
 appHono.use(container.resolve(HttpLoggerInterceptor).intercept());
+appHono.use(clientInfoMiddleware);
 appHono.use(container.resolve(RequestContextInterceptor).intercept());
 appHono.use(container.resolve(AuthInterceptor).intercept());
-appHono.use(clientInfoMiddleware);
+appHono.use(container.resolve(RefusalBackoffInterceptor).intercept());
 
 appHono.route("/", legacyRouter);
 appHono.route("/", apiRouter);
@@ -75,6 +84,18 @@ appHono.get("/status", c => {
   return c.json({ version, memory });
 });
 
+appHono.get("/status/caches", requirePrivateToken, c => {
+  const caches = cacheRegistry.getStats().map(stats => ({
+    name: stats.name,
+    entries: stats.entryCount,
+    maxEntries: stats.maxEntries,
+    size: bytesToHumanReadableSize(stats.calculatedSizeBytes),
+    maxSize: bytesToHumanReadableSize(stats.maxTotalBytes)
+  }));
+
+  return c.json({ caches });
+});
+
 appHono.get("/v1/doc", async c => {
   const scope = c.req.query("scope") || "full";
   assert(["full", "console"].includes(scope), 403, '"scope" query is invalid. Valid options: "full", "console"');
@@ -83,6 +104,13 @@ appHono.get("/v1/doc", async c => {
 appHono.get("/v1/swagger", swaggerUI({ url: "/v1/doc" }));
 
 appHono.onError(container.resolve(HonoErrorHandlerService).handle);
+
+container.register(CONSOLE_API, {
+  useValue: {
+    fetch: async request => await appHono.fetch(request),
+    publishedDocument: async () => await container.resolve(OpenApiDocsService).generateDocs(openApiHonoHandlers, { scope: "full", source: "http" })
+  }
+});
 
 export { appHono as app, connectUsingSequelize as initDb };
 

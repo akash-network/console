@@ -1,4 +1,3 @@
-import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context, Env } from "hono";
 import { container } from "tsyringe";
 
@@ -13,7 +12,8 @@ import {
   GpuPricesResponseSchema,
   ListGpuModelsResponseSchema,
   ListGpuQuerySchema,
-  ListGpuResponseSchema
+  ListGpuResponseSchema,
+  TrialGpuAvailabilityResponseSchema
 } from "@src/gpu/http-schemas/gpu.schema";
 import { isValidBech32Address } from "@src/utils/addresses";
 
@@ -86,7 +86,8 @@ const handleListGpus = async <E extends Env>(
   return c.json(blocks);
 };
 gpuRouter.openapi(listGpusRoute, handleListGpus<AppEnv>);
-export const listGpusInternalRouter = new OpenAPIHono().openapi(listGpusRoute, handleListGpus<Env>);
+export const listGpusInternalRouter = new OpenApiHonoHandler();
+listGpusInternalRouter.openapi(listGpusRoute, handleListGpus<AppEnv>);
 
 const listGpuModelsRoute = createRoute({
   method: "get",
@@ -126,7 +127,8 @@ const handleListGpuModels = async <E extends Env>(
   return c.json(gpuModels, 200);
 };
 gpuRouter.openapi(listGpuModelsRoute, handleListGpuModels<AppEnv>);
-export const listGpuModelsInternalRouter = new OpenAPIHono().openapi(listGpuModelsRoute, handleListGpuModels<Env>);
+export const listGpuModelsInternalRouter = new OpenApiHonoHandler();
+listGpuModelsInternalRouter.openapi(listGpuModelsRoute, handleListGpuModels<AppEnv>);
 
 const gpuBreakdownRoute = createRoute({
   method: "get",
@@ -134,18 +136,22 @@ const gpuBreakdownRoute = createRoute({
   tags: ["Gpu"],
   security: SECURITY_NONE,
   cache: { maxAge: 120, staleWhileRevalidate: 300 },
-  summary: "Gets gpu analytics breakdown by vendor and model. If no vendor or model is provided, all GPUs are returned.",
+  summary:
+    "Gets the daily gpu analytics breakdown by vendor and model over a date range (default: last 30 days, max 366 days). If no vendor or model is provided, all GPUs are returned.",
   request: {
     query: GpuBreakdownQuerySchema
   },
   responses: {
     200: {
-      description: "Gets gpu analytics breakdown by vendor and model. If no vendor or model is provided, all GPUs are returned.",
+      description: "Daily gpu breakdown rows for the requested date range, one per date, vendor and model.",
       content: {
         "application/json": {
           schema: GpuBreakdownResponseSchema
         }
       }
+    },
+    400: {
+      description: "Invalid date range: dates must be YYYY-MM-DD, startDate must not be after endDate and the range cannot exceed 366 days"
     }
   }
 });
@@ -194,4 +200,28 @@ const handleGetGpuPrices = async <E extends Env>(
   return c.json(gpuPrices, 200);
 };
 gpuRouter.openapi(getGpuPricesRoute, handleGetGpuPrices<AppEnv>);
-export const getGpuPricesInternalRouter = new OpenAPIHono().openapi(getGpuPricesRoute, handleGetGpuPrices<Env>);
+export const getGpuPricesInternalRouter = new OpenApiHonoHandler();
+getGpuPricesInternalRouter.openapi(getGpuPricesRoute, handleGetGpuPrices<AppEnv>);
+
+const listTrialGpuAvailabilityRoute = createRoute({
+  method: "get",
+  path: "/v1/trial-gpu-availability",
+  summary: "Get the gpu models a free trial deployment may request and how many units of each are free right now on the providers it can lease from.",
+  operationId: "listTrialGpuAvailability",
+  tags: ["Gpu"],
+  security: SECURITY_NONE,
+  cache: { maxAge: 60, staleWhileRevalidate: 60 },
+  responses: {
+    200: {
+      description: "Gpu models allowed on the free trial that have at least one free unit, most free first. An empty list means none are free.",
+      content: {
+        "application/json": {
+          schema: TrialGpuAvailabilityResponseSchema
+        }
+      }
+    }
+  }
+});
+gpuRouter.openapi(listTrialGpuAvailabilityRoute, async function routeListTrialGpuAvailability(c) {
+  return c.json(await container.resolve(GpuController).listTrialGpuAvailability(), 200);
+});

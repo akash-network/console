@@ -1,0 +1,23 @@
+import type { RegistryCredentials } from "@src/git-deployment/lib/build-runner/build-runner";
+import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
+
+export type AppRuntimeStatus = { state: "pending" | "ready" | "gone"; url?: string };
+
+export type BuildRun = { buildId: string; builderImage: string; script: string; env: Record<string, string> };
+
+export type AppRelease = { image: string; credentials?: RegistryCredentials };
+
+/** The runtime cannot take the release yet because an earlier change of the App is still under way; the same release can be offered again shortly. */
+export class AppRuntimeBusyError extends Error {}
+
+/** Where builds run and Apps live. Everything else in Git deployments is the same whichever runtime is behind it. */
+export interface AppRuntime {
+  /** True when a finished build keeps holding compute until `stopBuild`, so the build must idle instead of exiting into a restart. */
+  readonly keepsFinishedBuildsAlive: boolean;
+  startBuild(app: AppOutput, run: BuildRun): Promise<string>;
+  stopBuild(app: AppOutput, buildRef: string): Promise<void>;
+  /** Creates the production deployment, or moves the existing one to the release in place so its address stays the same. */
+  deploy(app: AppOutput, release: AppRelease): Promise<string>;
+  getStatus(app: AppOutput): Promise<AppRuntimeStatus>;
+  remove(app: AppOutput): Promise<void>;
+}

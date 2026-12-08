@@ -1,17 +1,20 @@
 import { createProxy } from "@akashnetwork/react-query-proxy";
 
 import { browserEnvConfig } from "@src/config/browser-env.config";
+import { createAccountStatusRefusalFetch } from "@src/services/account-status-refusal/account-status-refusal";
 import { createApiSdk } from "@src/services/api-sdk/createApiSdk";
 import { ApiUrlService } from "@src/services/api-url/api-url.service";
-import * as walletUtils from "@src/utils/walletUtils";
+import { AssistantConversationClient } from "@src/services/assistant-conversation/assistant-conversation-client";
 import { AuthService } from "../auth/auth/auth.service";
-import { withUserToken } from "../auth/auth/interceptors";
+import { PROXY_API_BASE_URL, withUserToken } from "../auth/auth/interceptors";
+import { BrowserFavoriteProvidersService } from "../browser-favorite-providers/browser-favorite-providers.service";
 import { createChildContainer } from "../container/createContainer";
+import { DeploymentNameBackfillService } from "../deployment-name-backfill/deployment-name-backfill.service";
 import { DeploymentStorageService } from "../deployment-storage/deployment-storage.service";
-import { BitbucketService } from "../remote-deploy/bitbucket-http.service";
-import { GitHubService } from "../remote-deploy/github-http.service";
-import { GitLabService } from "../remote-deploy/gitlab-http.service";
-import { SDLAnalyzer } from "../sdl-analyzer/sdl-analyzer";
+import { ProviderLookupService } from "../provider-lookup/provider-lookup.service";
+import { createSessionExpiryFetch } from "../session-expiry-notifier/session-expiry-notifier.service";
+import { SIGNED_IN_USER_CHANNEL_NAME, SignedInUserChannel } from "../signed-in-user-channel/signed-in-user-channel";
+import { createTabOrganizationFetch } from "../tab-organization/tab-organization";
 import { createAppRootContainer } from "./app-di-container";
 
 const rootContainer = createAppRootContainer({
@@ -23,15 +26,19 @@ const rootContainer = createAppRootContainer({
 });
 
 export const services = createChildContainer(rootContainer, {
-  api: () => createProxy(createApiSdk({ baseUrl: "/api/proxy" })),
-  githubService: () =>
-    new GitHubService(services.internalApiHttpClient, services.createAxios, {
-      githubAppInstallationUrl: services.publicConfig.NEXT_PUBLIC_GITHUB_APP_INSTALLATION_URL,
-      githubClientId: services.publicConfig.NEXT_PUBLIC_GITHUB_CLIENT_ID,
-      redirectUrl: services.publicConfig.NEXT_PUBLIC_REDIRECT_URI
-    }),
-  bitbucketService: () => new BitbucketService(services.internalApiHttpClient, services.createAxios),
-  gitlabService: () => new GitLabService(services.internalApiHttpClient, services.createAxios),
+  proxiedApiFetch: (): typeof fetch =>
+    createTabOrganizationFetch(
+      services.tabOrganization,
+      createSessionExpiryFetch(services.sessionExpiryNotifier, createAccountStatusRefusalFetch(services.accountStatusRefusalNotifier))
+    ),
+  api: () =>
+    createProxy(
+      createApiSdk({
+        baseUrl: PROXY_API_BASE_URL,
+        fetch: services.proxiedApiFetch
+      })
+    ),
+  assistantConversation: () => new AssistantConversationClient(services.proxiedApiFetch, PROXY_API_BASE_URL),
   internalApiHttpClient: () => services.createAxios(),
   consoleApiHttpClient: () =>
     services.applyAxiosInterceptors(services.createAxios({ baseURL: services.publicConfig.NEXT_PUBLIC_BASE_API_MAINNET_URL }), {
@@ -39,19 +46,13 @@ export const services = createChildContainer(rootContainer, {
     }),
   /** TODO: https://github.com/akash-network/console/issues/1720 */
   publicConsoleApiHttpClient: () => services.applyAxiosInterceptors(services.createAxios()),
-  fallbackChainApiHttpClient: () =>
-    services.applyAxiosInterceptors(services.createAxios(), {
-      request: [
-        config => {
-          config.baseURL = services.apiUrlService.getBaseApiUrlFor(services.networkStore.selectedNetworkId);
-          return config;
-        }
-      ]
-    }),
+  providerLookup: () =>
+    new ProviderLookupService(services.publicConsoleApiHttpClient, () => services.apiUrlService.getBaseApiUrlFor(services.networkStore.selectedNetworkId)),
   authService: () => new AuthService(services.urlService, services.internalApiHttpClient),
-  storedWalletsService: () => walletUtils,
   deploymentLocalStorage: () => new DeploymentStorageService(localStorage, services.networkStore),
+  browserFavoriteProviders: () => new BrowserFavoriteProvidersService(localStorage, services.networkStore),
+  deploymentNameBackfill: () => new DeploymentNameBackfillService(),
+  signedInUserChannel: () => new SignedInUserChannel(new BroadcastChannel(SIGNED_IN_USER_CHANNEL_NAME)),
   windowLocation: () => window.location,
-  windowHistory: () => window.history,
-  sdlAnalyzer: () => new SDLAnalyzer({ ciCdImageName: services.publicConfig.NEXT_PUBLIC_CI_CD_IMAGE_NAME })
+  windowHistory: () => window.history
 });

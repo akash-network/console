@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 
 import { useServices } from "@src/context/ServicesProvider";
 import { useUser } from "@src/hooks/useUser";
+import { SKIP_REPORTING_HANDLED_BY_CALLER } from "@src/services/query-error-policy/query-error-policy";
 
-export type SkipOnboardingSource = "picker" | "auto_deploy";
+export type SkipOnboardingSource = "picker" | "auto_deploy" | "api_key" | "billing";
 
 export const DEPENDENCIES = {
   useUser,
@@ -14,8 +15,8 @@ export const DEPENDENCIES = {
 
 /**
  * Permanently skips the onboarding flow: records the intent in analytics, persists the server-side flag, refreshes the
- * profile, then lands the user on the new-deployment page. Navigation waits until the refreshed profile actually carries
- * the skip flag — the onboarding gate reads that same profile, so navigating any earlier would bounce right back into
+ * profile, then lands the user on Projects.
+ * Navigation waits until the refreshed profile actually carries the skip flag — the onboarding gate reads that same profile, so navigating any earlier would bounce right back into
  * the funnel. This also covers the profile route failing open with a flagless 200 (it swallows its internal user
  * lookup's errors), which a resolved `checkSession()` alone cannot reveal. Any failure reports the error and stays
  * put: the flag is already persisted server-side, so retrying the (idempotent) skip or reloading gets the user
@@ -35,12 +36,13 @@ export function useSkipOnboarding(dependencies: typeof DEPENDENCIES = DEPENDENCI
       await checkSession();
     },
     onSuccess: () => setIsAwaitingSkippedProfile(true),
-    onError: error => errorHandler.reportError({ error, tags: { category: "onboarding" } })
+    onError: error => errorHandler.reportError({ error, tags: { category: "onboarding" } }),
+    meta: SKIP_REPORTING_HANDLED_BY_CALLER
   });
 
   useEffect(
     function navigateOnceProfileCarriesSkipFlag() {
-      if (isAwaitingSkippedProfile && user?.onboardingSkippedAt) router.push(urlService.newDeployment());
+      if (isAwaitingSkippedProfile && user?.onboardingSkippedAt) router.push(urlService.projects());
     },
     [isAwaitingSkippedProfile, user?.onboardingSkippedAt, router, urlService]
   );

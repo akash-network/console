@@ -187,9 +187,12 @@ export interface ApiProviderList {
   uptime30d: number;
   isValidVersion: boolean;
   isOnline: boolean;
-  lastOnlineDate: string;
+  lastOnlineDate: string | null;
   isAudited: boolean;
   gpuModels: { vendor: string; model: string; ram: string; interface: string }[];
+  cpuModels: ProviderCpuModel[];
+  cpuProfile: CpuProfile;
+  cpuUnreportedNodeCount: number;
   stats: {
     cpu: StatsItem;
     gpu: StatsItem;
@@ -234,12 +237,44 @@ export interface ApiProviderList {
   featEndpointIp: boolean;
 }
 
+export type ApiProviderLocation = Pick<
+  ApiProviderList,
+  "owner" | "name" | "hostUri" | "ipRegion" | "ipCountryCode" | "ipLat" | "ipLon" | "isAudited" | "locationRegion" | "uptime30d" | "stats"
+> & { gpuModels: string[]; cpus: ProviderCpu[] };
+
 export interface ClientProviderList extends ApiProviderList {
   userLeases?: number;
   userActiveLeases?: number;
 }
 
+export type CpuArchAgreement = "match" | "mismatch" | "unknown";
+
+export type CpuProfile = "uniform" | "mixed" | "virtual" | "unknown";
+
+export type ProviderCpuModel = {
+  vendor: "AMD" | "Intel" | null;
+  model: string;
+  generation: string | null;
+  baseFrequencyMhz: number | null;
+  isVirtual: boolean;
+  threads: number;
+  nodeCount: number;
+};
+
+export type ProviderCpu = Pick<ProviderCpuModel, "vendor" | "model" | "generation">;
+
+export type ProviderGpuDriver = {
+  driverVersion: string;
+  cudaVersion: string | null;
+  lastSeenDate: string;
+};
+
 export interface ApiProviderDetail extends ApiProviderList {
+  reportedCpuArchs: string[];
+  cpuArchAgreement: CpuArchAgreement;
+  gpuDrivers: ProviderGpuDriver[];
+  /** Seconds of notice before leased capacity is reclaimed; null when none is offered, absent when it couldn't be read. */
+  reclamationWindow?: number | null;
   uptime: Array<{
     id: string;
     isOnline: boolean;
@@ -253,13 +288,6 @@ export interface ClientProviderDetail extends ApiProviderDetail {
 }
 
 export type ClientProviderDetailWithStatus = ClientProviderDetail & ProviderStatusDto;
-
-export type Auditor = {
-  id: string;
-  name: string;
-  address: string;
-  website: string;
-};
 
 export interface ApiProviderRegion {
   key: string;

@@ -13,6 +13,9 @@ const HEADERS_TO_SKIP = new Set([
   "proxy-authorization"
 ]);
 
+/** The console calls the proxy from its own origin only, so the upstream's CORS grants are not passed on. */
+const CORS_RESPONSE_HEADER_PREFIX = "access-control-";
+
 export async function proxyRequest(req: NextApiRequest, res: NextApiResponse, options: ProxyOptions) {
   const abortController = new AbortController();
   const onClose = () => abortController.abort(new Error("client disconnected"));
@@ -50,6 +53,8 @@ interface ProxyOptions {
    */
   timeout?: number;
   headers?: HeadersInit;
+  /** Lowercase names of incoming request headers that are never forwarded, even when `headers` does not override them. */
+  omitRequestHeaders?: string[];
   fetch?: typeof globalThis.fetch;
   onError?: (error: Error) => void;
 }
@@ -64,6 +69,7 @@ async function forwardRequestStream(req: NextApiRequest, res: NextApiResponse, o
     const lowKey = key.toLowerCase();
     if (lowKey === "host" || lowKey === "connection" || lowKey === "cookie") return;
     if (HEADERS_TO_SKIP.has(lowKey)) return;
+    if (options.omitRequestHeaders?.includes(lowKey)) return;
     if (!Array.isArray(value)) {
       headers.set(key, value);
       return;
@@ -98,7 +104,7 @@ function filterResponseHeaders(headers: Headers) {
 
   for (const [k, v] of headers.entries()) {
     const lowKey = k.toLowerCase();
-    if (HEADERS_TO_SKIP.has(lowKey) || lowKey === "set-cookie") continue;
+    if (HEADERS_TO_SKIP.has(lowKey) || lowKey === "set-cookie" || lowKey.startsWith(CORS_RESPONSE_HEADER_PREFIX)) continue;
     result[k] = v;
   }
 

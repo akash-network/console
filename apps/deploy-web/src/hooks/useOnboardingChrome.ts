@@ -1,10 +1,10 @@
 import { usePathname } from "next/navigation";
 
 import { useWallet } from "@src/context/WalletProvider";
-import { useUser } from "@src/hooks/useUser";
+import { useIsOnboarded } from "@src/hooks/useIsOnboarded";
 import { useLeaseExistenceQuery } from "@src/queries/useLeaseQuery";
 
-export const DEPENDENCIES = { useWallet, usePathname, useLeaseExistenceQuery, useUser };
+export const DEPENDENCIES = { useWallet, usePathname, useLeaseExistenceQuery, useIsOnboarded };
 
 /**
  * Routes that get the stripped onboarding chrome. Matched with `startsWith`, so this
@@ -13,7 +13,7 @@ export const DEPENDENCIES = { useWallet, usePathname, useLeaseExistenceQuery, us
 export const ONBOARDING_CHROME_PATHS = ["/new-deployment/configure"];
 
 export type OnboardingChromeState = {
-  /** Render minimal chrome (no sidebar, logout-only menu, no WalletStatus). */
+  /** Render minimal chrome (no sidebar, logout-only menu). */
   isStripped: boolean;
 };
 
@@ -28,22 +28,19 @@ export type OnboardingChromeState = {
  */
 export const useOnboardingChrome = (d: typeof DEPENDENCIES = DEPENDENCIES): OnboardingChromeState => {
   const { address, hasWallet } = d.useWallet();
-  const { user } = d.useUser();
   const pathname = d.usePathname();
+  const isOnboarded = d.useIsOnboarded();
 
   const isRelevant = !!pathname && ONBOARDING_CHROME_PATHS.some(path => pathname.startsWith(path));
   const hasWalletAddress = hasWallet && !!address;
-  const hasSkippedOnboarding = !!user?.onboardingSkippedAt;
 
   const leaseExistenceQuery = d.useLeaseExistenceQuery(address, { enabled: isRelevant && hasWalletAddress });
-  const isOnboarded = hasWalletAddress && !!leaseExistenceQuery.data;
   const leasesErrored = hasWalletAddress && leaseExistenceQuery.isError;
 
   // A leases error that leaves onboarding unknowable (an undefined result is not "no leases") makes the funnel
   // decision unresolvable, so fail open to the full chrome rather than trap a possibly-onboarded user in the
-  // stripped funnel. Mirrors the gate's fail-open on a transient chain-API blip. A user who has skipped onboarding
-  // is treated as onboarded, so their chrome is never stripped when they return to the configure route.
-  if (!isRelevant || leasesErrored || hasSkippedOnboarding) {
+  // stripped funnel. Mirrors the gate's fail-open on a transient chain-API blip.
+  if (!isRelevant || leasesErrored) {
     return { isStripped: false };
   }
 

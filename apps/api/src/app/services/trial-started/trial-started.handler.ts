@@ -1,14 +1,17 @@
 import { addDays, subDays } from "date-fns";
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 
 import { TrialStarted } from "@src/billing/events/trial-started";
+import { getTrialEndsAt } from "@src/billing/lib/trial-window/trial-window";
+import { UserWalletRepository } from "@src/billing/repositories";
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
-import { EventPayload, JobHandler, JobQueueService, LoggerService } from "@src/core";
+import { type CreateLogger, EventPayload, JobHandler, type JobPermissions, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
 import { RESOLVED_MARKER } from "@src/notifications/services/notification-data-resolver/notification-data-resolver.service";
 import { NotificationJob } from "@src/notifications/services/notification-handler/notification.handler";
 import { startTrialNotification } from "@src/notifications/services/notification-templates/start-trial-notification";
 import { UserRepository } from "@src/user/repositories";
+import { TrialSignupReviewService } from "@src/workload-abuse/services/trial-signup-review/trial-signup-review.service";
 
 @singleton()
 export class TrialStartedHandler implements JobHandler<TrialStarted> {
@@ -16,13 +19,23 @@ export class TrialStartedHandler implements JobHandler<TrialStarted> {
 
   public readonly concurrency = 2;
 
+  private readonly logger: ReturnType<CreateLogger>;
+
   constructor(
     private readonly notificationService: NotificationService,
     private readonly jobQueueManager: JobQueueService,
     private readonly userRepository: UserRepository,
-    private readonly logger: LoggerService,
-    private readonly billingConfig: BillingConfigService
-  ) {}
+    private readonly userWalletRepository: UserWalletRepository,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger,
+    private readonly billingConfig: BillingConfigService,
+    private readonly trialSignupReviewService: TrialSignupReviewService
+  ) {
+    this.logger = createLogger({ context: TrialStartedHandler.name });
+  }
+
+  requiresPermission(): JobPermissions {
+    return [];
+  }
 
   async handle(payload: EventPayload<TrialStarted>): Promise<void> {
     const user = await this.userRepository.findById(payload.userId);
@@ -34,8 +47,19 @@ export class TrialStartedHandler implements JobHandler<TrialStarted> {
       return;
     }
 
+    const wallet = await this.userWalletRepository.findOneByUserId(user.id);
+    if (!wallet) {
+      this.logger.warn({
+        event: "TRIAL_STARTED_WALLET_NOT_FOUND",
+        userId: user.id
+      });
+      return;
+    }
+
+    await this.trialSignupReviewService.flagIfLinked(user);
+
     const TRIAL_ALLOWANCE_EXPIRATION_DAYS = this.billingConfig.get("TRIAL_ALLOWANCE_EXPIRATION_DAYS");
-    const trialEndsAt = addDays(user.createdAt!, TRIAL_ALLOWANCE_EXPIRATION_DAYS);
+    const trialEndsAt = getTrialEndsAt(wallet, TRIAL_ALLOWANCE_EXPIRATION_DAYS);
 
     if (user.email) {
       this.logger.info({ event: "START_TRIAL_NOTIFICATION_SENDING", userId: user.id });

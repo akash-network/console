@@ -43,6 +43,121 @@ export type BmeDashboardRow = {
   totalUaktReminted: number;
 };
 
+export type SinkTotalsRow = {
+  date: Date;
+  pendingUakt: number;
+  pendingTransfers: number;
+  mintedUakt: number;
+  mintedTransfers: number;
+  voidedUakt: number;
+  voidedTransfers: number;
+  refundPendingUakt: number;
+  refundPendingTransfers: number;
+  refundedUakt: number;
+  refundedTransfers: number;
+  uniqueSenders: number;
+};
+
+export type SinkDashboardTotalsRow = SinkTotalsRow & { medianSecondsToMint: number | null };
+
+export type SinkTransferSort = "latest" | "largest";
+
+export type SinkTransferRow = {
+  owner: string;
+  height: number;
+  sequence: number;
+  recipient: string;
+  amountUakt: number;
+  status: string;
+  createdAt: Date;
+  statusHeight: number;
+  statusUpdatedAt: Date;
+};
+
+export type SinkUnbondingSeries = "unbondStarted" | "unbondCompleting" | "cancelled" | "sentToSolana" | "sentBySendersWhoUnbonded";
+
+export type SinkUnbondingDailyAmountRow = {
+  series: SinkUnbondingSeries;
+  date: string;
+  amountUakt: number;
+};
+
+export type SinkUnbondingSummaryRow = {
+  unbondingUakt: number;
+  unbondingDelegators: number;
+  senders: number;
+  sendersWhoUnbonded: number;
+  sentUakt: number;
+  sentBySendersWhoUnbondedUakt: number;
+};
+
+export type SinkUnbondingMilestoneRow = {
+  height: number;
+  datetime: Date | null;
+  unbondedUakt: number;
+  delegators: number;
+};
+
+export type SinkUnbondingCohortRow = {
+  milestonesReached: number;
+  delegators: number;
+  unbondedUakt: number;
+  liquidUakt: number;
+  senders: number;
+  sentUakt: number;
+  sentFromLiquidUakt: number;
+};
+
+type SinkDashboardPeriod = "now" | "compare" | "second_compare";
+
+/** The chain merges unbondings of the same delegation started in the same block into one entry, and a cancellation names that entry by its creation height. */
+const SINK_UNBONDING_CTES = `WITH unbond_entries AS (
+          SELECT u."delegator", u."validator", u."height", u."completion_time", SUM(u."amount") AS "amount"
+          FROM "staking_unbonding" u
+          WHERE u."type" = 'unbond'
+          GROUP BY u."delegator", u."validator", u."height", u."completion_time"
+        ), cancellations AS (
+          SELECT c."delegator", c."validator", c."creation_height", c."height", c."amount"
+          FROM "staking_unbonding" c
+          WHERE c."type" = 'cancel'
+        ), cancelled_by_entry AS (
+          SELECT c."delegator", c."validator", c."creation_height", SUM(c."amount") AS "amount"
+          FROM cancellations c
+          GROUP BY c."delegator", c."validator", c."creation_height"
+        ), net_entries AS (
+          SELECT
+            e.*,
+            e."amount" - COALESCE(c."amount", 0) AS "netAmount"
+          FROM unbond_entries e
+          LEFT JOIN cancelled_by_entry c
+            ON c."delegator" = e."delegator" AND c."validator" = e."validator" AND c."creation_height" = e."height"
+        ), unbonders AS (
+          SELECT DISTINCT e."delegator" FROM unbond_entries e
+        ), counted_transfers AS (
+          SELECT t."owner", t."amount", t."height", t."owner" IN (SELECT d."delegator" FROM unbonders d) AS "byUnbonder"
+          FROM "sink_transfer" t
+          WHERE t."status" NOT IN ('voided', 'refund_pending', 'refunded')
+        )`;
+
+const UTC_DAY = (column: string) => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+
+const SINK_TRANSFER_ORDER: Record<SinkTransferSort, string> = {
+  latest: `t."height" DESC, t."sequence" DESC`,
+  largest: `t."amount" DESC, t."height" DESC, t."sequence" DESC`
+};
+
+const SINK_TOTALS_COLUMNS = `
+          COALESCE(s."pending_amount", 0)::float AS "pendingUakt",
+          COALESCE(s."pending_count", 0) AS "pendingTransfers",
+          COALESCE(s."minted_amount", 0)::float AS "mintedUakt",
+          COALESCE(s."minted_count", 0) AS "mintedTransfers",
+          COALESCE(s."voided_amount", 0)::float AS "voidedUakt",
+          COALESCE(s."voided_count", 0) AS "voidedTransfers",
+          COALESCE(s."refund_pending_amount", 0)::float AS "refundPendingUakt",
+          COALESCE(s."refund_pending_count", 0) AS "refundPendingTransfers",
+          COALESCE(s."refunded_amount", 0)::float AS "refundedUakt",
+          COALESCE(s."refunded_count", 0) AS "refundedTransfers"`;
+
 @injectable()
 export class StatsRepository {
   readonly #chainDb: Sequelize;
@@ -285,9 +400,248 @@ export class StatsRepository {
     return { now: nowRow, compare: compareRow, secondCompare: secondCompareRow };
   }
 
-  async findClosedLeases(owner: string, query: { dseq?: string; startDate: Date; endDate: Date }) {
+  async findSinkDailyTotals(): Promise<SinkTotalsRow[]> {
+    return this.#chainDb.query<SinkTotalsRow>(
+      `/* dashboard-stats:sink-daily-totals */ WITH first_transfers AS MATERIALIZED (
+          SELECT MIN(t."height") AS "height"
+          FROM "sink_transfer" t
+          GROUP BY t."owner"
+        )
+        SELECT
+          d."date",${SINK_TOTALS_COLUMNS},
+          (
+            SELECT COUNT(*)::int
+            FROM first_transfers f
+            WHERE f."height" <= COALESCE(d."lastBlockHeight", d."lastBlockHeightYet")
+          ) AS "uniqueSenders"
+        FROM "day" d
+        CROSS JOIN LATERAL (
+          SELECT t.*
+          FROM "sink_totals_snapshot" t
+          WHERE t."height" <= COALESCE(d."lastBlockHeight", d."lastBlockHeightYet")
+          ORDER BY t."height" DESC
+          LIMIT 1
+        ) s
+        WHERE d."firstBlockHeight" <= (
+          SELECT b."height"
+          FROM "block" b
+          WHERE b."isProcessed" = true
+          ORDER BY b."height" DESC
+          LIMIT 1
+        )
+        ORDER BY d."date" ASC`,
+      { type: QueryTypes.SELECT }
+    );
+  }
+
+  async findSinkDashboardData(): Promise<{ now: SinkDashboardTotalsRow; compare: SinkDashboardTotalsRow; secondCompare: SinkDashboardTotalsRow }> {
+    const rows = await this.#chainDb.query<SinkDashboardTotalsRow & { period: SinkDashboardPeriod }>(
+      `/* dashboard-stats:sink-dashboard */ WITH latest AS (
+          SELECT b."datetime"
+          FROM "block" b
+          WHERE b."isProcessed" = true
+          ORDER BY b."height" DESC
+          LIMIT 1
+        ), period_dates AS (
+          SELECT 'now' AS "period", latest."datetime" AS "date" FROM latest
+          UNION ALL
+          SELECT 'compare' AS "period", latest."datetime" - INTERVAL '24 hours' AS "date" FROM latest
+          UNION ALL
+          SELECT 'second_compare' AS "period", latest."datetime" - INTERVAL '48 hours' AS "date" FROM latest
+        ), periods AS (
+          SELECT
+            pd."period",
+            pd."date",
+            (
+              SELECT b."height"
+              FROM "block" b
+              WHERE b."datetime" <= pd."date"
+              ORDER BY b."datetime" DESC
+              LIMIT 1
+            ) AS "height"
+          FROM period_dates pd
+        )
+        SELECT
+          p."period",
+          p."date",${SINK_TOTALS_COLUMNS},
+          (
+            SELECT COUNT(DISTINCT t."owner")::int
+            FROM "sink_transfer" t
+            WHERE t."height" <= p."height"
+          ) AS "uniqueSenders",
+          (
+            SELECT (PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM minted."datetime" - created."datetime")))::float
+            FROM "sink_transfer" t
+            INNER JOIN "block" created ON created."height" = t."height"
+            INNER JOIN "block" minted ON minted."height" = t."status_height"
+            WHERE t."status" = 'minted' AND t."status_height" <= p."height"
+          ) AS "medianSecondsToMint"
+        FROM periods p
+        LEFT JOIN LATERAL (
+          SELECT t.*
+          FROM "sink_totals_snapshot" t
+          WHERE t."height" <= p."height"
+          ORDER BY t."height" DESC
+          LIMIT 1
+        ) s ON true`,
+      { type: QueryTypes.SELECT }
+    );
+
+    const findPeriod = (period: SinkDashboardPeriod): SinkDashboardTotalsRow => {
+      const { period: _period, ...totals } = rows.find(row => row.period === period) ?? { period, ...emptySinkTotals(), medianSecondsToMint: null };
+      return totals;
+    };
+
+    return { now: findPeriod("now"), compare: findPeriod("compare"), secondCompare: findPeriod("second_compare") };
+  }
+
+  async findSinkTransfers(query: { skip: number; limit: number; sort: SinkTransferSort }): Promise<SinkTransferRow[]> {
+    return this.#chainDb.query<SinkTransferRow>(
+      `/* dashboard-stats:sink-transfers */ SELECT
+          t."owner",
+          t."height",
+          t."sequence",
+          t."recipient",
+          t."amount"::float AS "amountUakt",
+          t."status",
+          created."datetime" AS "createdAt",
+          t."status_height" AS "statusHeight",
+          updated."datetime" AS "statusUpdatedAt"
+        FROM "sink_transfer" t
+        INNER JOIN "block" created ON created."height" = t."height"
+        INNER JOIN "block" updated ON updated."height" = t."status_height"
+        ORDER BY ${SINK_TRANSFER_ORDER[query.sort]}
+        LIMIT :limit OFFSET :skip`,
+      { type: QueryTypes.SELECT, replacements: { limit: query.limit, skip: query.skip } }
+    );
+  }
+
+  async countSinkTransfers(): Promise<number> {
+    const [{ count }] = await this.#chainDb.query<{ count: number }>(
+      `/* dashboard-stats:sink-transfers-count */ SELECT COUNT(*)::int AS "count" FROM "sink_transfer"`,
+      { type: QueryTypes.SELECT }
+    );
+
+    return count;
+  }
+
+  async findSinkUnbondingDailyAmounts(): Promise<SinkUnbondingDailyAmountRow[]> {
+    return this.#chainDb.query<SinkUnbondingDailyAmountRow>(
+      `/* dashboard-stats:sink-unbondings-daily */ ${SINK_UNBONDING_CTES}
+        SELECT 'unbondStarted' AS "series", ${UTC_DAY(`b."datetime"`)} AS "date", SUM(e."amount")::float AS "amountUakt"
+        FROM unbond_entries e
+        INNER JOIN "block" b ON b."height" = e."height"
+        GROUP BY 2
+        UNION ALL
+        SELECT 'unbondCompleting', ${UTC_DAY(`e."completion_time"`)}, SUM(e."netAmount")::float
+        FROM net_entries e
+        GROUP BY 2
+        UNION ALL
+        SELECT 'cancelled', ${UTC_DAY(`b."datetime"`)}, SUM(c."amount")::float
+        FROM cancellations c
+        INNER JOIN "block" b ON b."height" = c."height"
+        GROUP BY 2
+        UNION ALL
+        SELECT 'sentToSolana', ${UTC_DAY(`b."datetime"`)}, SUM(t."amount")::float
+        FROM counted_transfers t
+        INNER JOIN "block" b ON b."height" = t."height"
+        GROUP BY 2
+        UNION ALL
+        SELECT 'sentBySendersWhoUnbonded', ${UTC_DAY(`b."datetime"`)}, SUM(t."amount")::float
+        FROM counted_transfers t
+        INNER JOIN "block" b ON b."height" = t."height"
+        WHERE t."byUnbonder"
+        GROUP BY 2`,
+      { type: QueryTypes.SELECT }
+    );
+  }
+
+  async findSinkUnbondingSummary(): Promise<SinkUnbondingSummaryRow> {
+    const [summary] = await this.#chainDb.query<SinkUnbondingSummaryRow>(
+      `/* dashboard-stats:sink-unbondings-summary */ ${SINK_UNBONDING_CTES}, latest AS (
+          SELECT b."datetime"
+          FROM "block" b
+          WHERE b."isProcessed" = true
+          ORDER BY b."height" DESC
+          LIMIT 1
+        ), still_unbonding AS (
+          SELECT e.*
+          FROM net_entries e
+          WHERE e."completion_time" > (SELECT latest."datetime" FROM latest) AND e."netAmount" > 0
+        )
+        SELECT
+          COALESCE((SELECT SUM(e."netAmount") FROM still_unbonding e), 0)::float AS "unbondingUakt",
+          (SELECT COUNT(DISTINCT e."delegator") FROM still_unbonding e)::int AS "unbondingDelegators",
+          (SELECT COUNT(DISTINCT t."owner") FROM counted_transfers t)::int AS "senders",
+          (SELECT COUNT(DISTINCT t."owner") FROM counted_transfers t WHERE t."byUnbonder")::int AS "sendersWhoUnbonded",
+          COALESCE((SELECT SUM(t."amount") FROM counted_transfers t), 0)::float AS "sentUakt",
+          COALESCE((SELECT SUM(t."amount") FROM counted_transfers t WHERE t."byUnbonder"), 0)::float AS "sentBySendersWhoUnbondedUakt"`,
+      { type: QueryTypes.SELECT }
+    );
+
+    return summary;
+  }
+
+  async findSinkUnbondingMilestones(heights: number[]): Promise<SinkUnbondingMilestoneRow[]> {
+    return this.#chainDb.query<SinkUnbondingMilestoneRow>(
+      `/* dashboard-stats:sink-unbondings-milestones */ ${SINK_UNBONDING_CTES}
+        SELECT
+          m."height",
+          b."datetime",
+          COALESCE(SUM(e."netAmount"), 0)::float AS "unbondedUakt",
+          COUNT(DISTINCT e."delegator")::int AS "delegators"
+        FROM unnest(ARRAY[:heights]::int[]) AS m("height")
+        LEFT JOIN "block" b ON b."height" = m."height"
+        LEFT JOIN net_entries e ON e."height" >= m."height" AND e."netAmount" > 0
+        GROUP BY m."height", b."datetime"
+        ORDER BY m."height"`,
+      { type: QueryTypes.SELECT, replacements: { heights } }
+    );
+  }
+
+  async findSinkUnbondingCohorts(heights: number[]): Promise<SinkUnbondingCohortRow[]> {
+    return this.#chainDb.query<SinkUnbondingCohortRow>(
+      `/* dashboard-stats:sink-unbondings-cohorts */ ${SINK_UNBONDING_CTES}, latest AS (
+          SELECT b."datetime"
+          FROM "block" b
+          WHERE b."isProcessed" = true
+          ORDER BY b."height" DESC
+          LIMIT 1
+        ), delegator_unbondings AS (
+          SELECT
+            e."delegator",
+            MIN(e."height") AS "firstHeight",
+            SUM(e."netAmount") AS "unbonded",
+            COALESCE(SUM(e."netAmount") FILTER (WHERE e."completion_time" <= (SELECT latest."datetime" FROM latest)), 0) AS "liquid"
+          FROM net_entries e
+          WHERE e."netAmount" > 0
+          GROUP BY e."delegator"
+        ), delegator_sends AS (
+          SELECT d."delegator", SUM(t."amount") AS "sent"
+          FROM delegator_unbondings d
+          INNER JOIN counted_transfers t ON t."owner" = d."delegator" AND t."height" >= d."firstHeight"
+          GROUP BY d."delegator"
+        )
+        SELECT
+          (SELECT COUNT(*) FROM unnest(ARRAY[:heights]::int[]) AS m("height") WHERE m."height" <= d."firstHeight")::int AS "milestonesReached",
+          COUNT(*)::int AS "delegators",
+          SUM(d."unbonded")::float AS "unbondedUakt",
+          SUM(d."liquid")::float AS "liquidUakt",
+          COUNT(s."delegator")::int AS "senders",
+          COALESCE(SUM(s."sent"), 0)::float AS "sentUakt",
+          COALESCE(SUM(LEAST(COALESCE(s."sent", 0), d."liquid")), 0)::float AS "sentFromLiquidUakt"
+        FROM delegator_unbondings d
+        LEFT JOIN delegator_sends s ON s."delegator" = d."delegator"
+        GROUP BY 1
+        ORDER BY 1`,
+      { type: QueryTypes.SELECT, replacements: { heights } }
+    );
+  }
+
+  async findClosedLeases(owner: string, query: { dseq?: string; startDate: Date; endDate: Date }, options: { limit: number }) {
     const { dseq, startDate, endDate } = query;
     return Lease.findAll({
+      attributes: ["dseq", "oseq", "gseq", "providerAddress", "createdHeight", "closedHeight"],
       where: {
         owner,
         closedHeight: { [Op.not]: null },
@@ -296,9 +650,32 @@ export class StatsRepository {
         ...(dseq ? { dseq } : {})
       },
       include: [
-        { model: Block, as: "createdBlock" },
-        { model: Block, as: "closedBlock" }
-      ]
+        { model: Block, as: "createdBlock", attributes: ["datetime"] },
+        { model: Block, as: "closedBlock", attributes: ["datetime"] }
+      ],
+      order: [
+        ["createdHeight", "ASC"],
+        ["closedHeight", "ASC"],
+        ["id", "ASC"]
+      ],
+      limit: options.limit
     });
   }
+}
+
+function emptySinkTotals(): SinkTotalsRow {
+  return {
+    date: new Date(),
+    pendingUakt: 0,
+    pendingTransfers: 0,
+    mintedUakt: 0,
+    mintedTransfers: 0,
+    voidedUakt: 0,
+    voidedTransfers: 0,
+    refundPendingUakt: 0,
+    refundPendingTransfers: 0,
+    refundedUakt: 0,
+    refundedTransfers: 0,
+    uniqueSenders: 0
+  };
 }

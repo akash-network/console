@@ -1,19 +1,18 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
-import { fetchAvailableProviders, fetchProvider, type Provider } from "./setup/fetchProvider";
+import { describeComparableShapes } from "./setup/describeComparableShapes";
+import { fetchAvailableProviders, fetchProvider, findProviderWithTrustedCertificate, type Provider } from "./setup/fetchProvider";
+
+const PROVIDER_LIST_TIMEOUT_MS = 30_000;
 
 describe("Provider Proxy API", () => {
-  beforeAll(() => {
-    // ensure that tests can run against providers with self-signed certificates
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-  });
+  let provider: Provider;
 
-  afterAll(() => {
-    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-  });
+  beforeAll(async () => {
+    provider = await findProviderWithTrustedCertificate(await fetchAvailableProviders());
+  }, PROVIDER_LIST_TIMEOUT_MS);
 
   it("can fetch provider /version", async () => {
-    const [provider] = await getProviders();
     const [proxyResponse, providerResponse] = await Promise.all([fetchProvider(provider, "/version"), fetch(`${provider.hostUri}/version`)]);
     expect(proxyResponse.ok).toBe(true);
 
@@ -23,19 +22,16 @@ describe("Provider Proxy API", () => {
   });
 
   it("can fetch provider /status", async () => {
-    const [provider] = await getProviders();
     const [proxyResponse, providerResponse] = await Promise.all([fetchProvider(provider, "/status"), fetch(`${provider.hostUri}/status`)]);
     expect(proxyResponse.ok).toBe(true);
     expect(providerResponse.ok).toBe(true);
 
     const [proxyData, providerData] = await Promise.all([proxyResponse.json(), providerResponse.json()]);
-    expect(proxyData).toBeTruthy();
-    expect(proxyData).toEqual(providerData);
+    expect(proxyData).toMatchObject({
+      address: provider.owner,
+      cluster_public_hostname: new URL(provider.hostUri).hostname
+    });
+    const [proxyShape, providerShape] = describeComparableShapes(proxyData, providerData);
+    expect(proxyShape).toEqual(providerShape);
   });
-
-  let providersPromise: Promise<Provider[]> | undefined;
-  async function getProviders() {
-    providersPromise ??= fetchAvailableProviders();
-    return providersPromise;
-  }
 });

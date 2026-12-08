@@ -1,4 +1,3 @@
-import { generateMock } from "@anatine/zod-mock";
 import { faker } from "@faker-js/faker";
 import { ConfigService } from "@nestjs/config";
 import type { TestingModule } from "@nestjs/testing";
@@ -18,11 +17,12 @@ import { NotificationChannel } from "@src/modules/notifications/model-schemas";
 
 import { mockAkashAddress } from "@test/seeders/akash-address.seeder";
 import { generateDeploymentBalanceAlert } from "@test/seeders/deployment-balance-alert.seeder";
-import { generateDeploymentBalanceResponse } from "@test/seeders/deployment-balance-response.seeder";
 import { generateNotificationChannel } from "@test/seeders/notification-channel.seeder";
+import { generateMock } from "@test/seeders/schema-mock.seeder";
+import { generateWalletBalanceAlert } from "@test/seeders/wallet-balance-alert.seeder";
 
 describe("balance alerts", () => {
-  it("should send an alert based on conditions", async () => {
+  it("does not evaluate DEPLOYMENT_BALANCE alerts on processBlock", async () => {
     const { module, chainApi, db, schema } = await setup();
     try {
       const controller = module.get(ChainEventsHandler);
@@ -30,7 +30,6 @@ describe("balance alerts", () => {
 
       const owner = mockAkashAddress();
       const matchingDseq = faker.number.int({ min: 0, max: 999999 });
-      const throttlingDseq = faker.number.int({ min: 0, max: 999999 });
       const CURRENT_HEIGHT = 1000;
 
       vi.spyOn(brokerService, "publish").mockResolvedValue(undefined);
@@ -56,52 +55,9 @@ describe("balance alerts", () => {
         minBlockHeight: CURRENT_HEIGHT
       });
 
-      const throttlingAlert = generateDeploymentBalanceAlert({
-        notificationChannelId: notificationChannel.id,
-        conditions: {
-          field: "balance",
-          value: 10000000,
-          operator: "lt"
-        },
-        params: {
-          dseq: String(throttlingDseq),
-          owner: mockAkashAddress()
-        },
-        summary: `deployment low: ${matchingDseq}`,
-        description: `deployment ${matchingDseq} balance is {{data.balance}} < 10000000 uAKT`,
-        minBlockHeight: CURRENT_HEIGHT + 10
-      });
+      await db.insert(schema.Alert).values([matchingAlert]);
 
-      await db.insert(schema.Alert).values([matchingAlert, throttlingAlert]);
-
-      const balanceResponse = generateDeploymentBalanceResponse({
-        funds: [
-          {
-            denom: "uakt",
-            amount: 400000
-          },
-          {
-            denom: "uakt",
-            amount: 400000
-          }
-        ],
-        state: "active",
-        settledAt: 900
-      });
-
-      const leaseResponse = {
-        leases: [
-          {
-            lease: {
-              price: {
-                amount: "1000"
-              }
-            }
-          }
-        ]
-      };
-
-      let alertsProcessed = 0;
+      let deploymentInfoRequested = 0;
 
       chainApi
         .get("/akash/deployment/v1beta4/deployments/info")
@@ -110,32 +66,100 @@ describe("balance alerts", () => {
           "id.dseq": String(matchingDseq)
         })
         .reply(200, () => {
-          alertsProcessed++;
-          return balanceResponse;
+          deploymentInfoRequested++;
+          return {};
         });
-
-      chainApi
-        .get("/akash/market/v1beta5/leases/list")
-        .query({
-          "filters.owner": owner,
-          "filters.dseq": String(matchingDseq)
-        })
-        .reply(200, leaseResponse);
 
       const message = generateMock(ChainBlockCreatedDto.schema);
       message.height = CURRENT_HEIGHT;
 
       await controller.processBlock(message);
 
-      expect(alertsProcessed).toBe(1);
-      expect(brokerService.publish).toHaveBeenCalledTimes(1);
-      expect(brokerService.publish).toHaveBeenCalledWith(eventKeyRegistry.createNotification, {
+      expect(deploymentInfoRequested).toBe(0);
+      expect(brokerService.publish).not.toHaveBeenCalled();
+    } finally {
+      await module.close();
+    }
+  });
+
+  it("sends a team wallet's WALLET_BALANCE alert email as before, with one feed entry per block it fires at for the user who set it", async () => {
+    const { module, chainApi, db, schema } = await setup();
+    try {
+      const controller = module.get(ChainEventsHandler);
+      const brokerService = module.get(BrokerService);
+      const publish = vi.spyOn(brokerService, "publish").mockResolvedValue(undefined);
+      const owner = mockAkashAddress();
+      const organizationId = faker.string.uuid();
+      const projectId = faker.string.uuid();
+      const [notificationChannel] = await db
+        .insert(schema.NotificationChannel)
+        .values([generateNotificationChannel({ organizationId })])
+        .returning();
+      const alert = generateWalletBalanceAlert({
+        userId: faker.string.uuid(),
+        organizationId,
+        projectId,
         notificationChannelId: notificationChannel.id,
-        payload: {
-          summary: `deployment low: ${matchingDseq}`,
-          description: `deployment ${matchingDseq} balance is 700000 < 10000000 uAKT`
-        }
+        params: { owner, denom: "uakt" },
+        conditions: { field: "balance", value: 10_000_000, operator: "lt" },
+        summary:
+          '{{#if (eq alert.next.status "TRIGGERED")}}Wallet balance is below {{formatBalance alert.next.conditions.value data.denom 2}}{{else}}Wallet balance is back above {{formatBalance alert.next.conditions.value data.denom 2}}{{/if}}',
+        description: "Current balance is <strong>{{formatBalance data.amount data.denom 2}}</strong>.",
+        status: "OK",
+        minBlockHeight: 1000
       });
+      await db.insert(schema.Alert).values([alert]);
+      let balance = 9_000_000;
+      chainApi
+        .get(`/cosmos/bank/v1beta1/balances/${owner}/by_denom`)
+        .query({ denom: "uakt" })
+        .reply(200, () => ({ balance: { amount: String(balance), denom: "uakt" } }));
+
+      await controller.processBlock({ height: 1000 });
+      await controller.processBlock({ height: 1000 });
+      balance = 11_000_000;
+      await controller.processBlock({ height: 1010 });
+
+      expect(publish.mock.calls).toEqual([
+        [
+          eventKeyRegistry.createNotification,
+          {
+            notificationChannelId: notificationChannel.id,
+            category: "walletBalanceAlert",
+            payload: {
+              summary: "Wallet balance is below 10 AKT",
+              description: "Current balance is <strong>9 AKT</strong>.",
+              feedEntry: {
+                type: "wallet_balance_alert",
+                alertId: alert.id,
+                userId: alert.userId,
+                organizationId,
+                projectId,
+                dedupeKey: `wallet_balance_alert.${alert.id}.1000`
+              }
+            }
+          }
+        ],
+        [
+          eventKeyRegistry.createNotification,
+          {
+            notificationChannelId: notificationChannel.id,
+            category: "walletBalanceAlert",
+            payload: {
+              summary: "Wallet balance is back above 10 AKT",
+              description: "Current balance is <strong>11 AKT</strong>.",
+              feedEntry: {
+                type: "wallet_balance_alert",
+                alertId: alert.id,
+                userId: alert.userId,
+                organizationId,
+                projectId,
+                dedupeKey: `wallet_balance_alert.${alert.id}.1010`
+              }
+            }
+          }
+        ]
+      ]);
     } finally {
       await module.close();
     }

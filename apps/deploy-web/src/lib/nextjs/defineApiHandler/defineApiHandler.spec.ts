@@ -200,6 +200,36 @@ describe("defineApiHandler", () => {
     expect(handler).toHaveBeenCalledWith(expect.objectContaining({ session: null }));
   });
 
+  it("reports an error the handler throws and answers 500 instead of letting it escape", async () => {
+    const errorHandler = mock<ErrorHandlerService>();
+    const error = new Error("upstream unavailable");
+    const res = mock<NextApiResponse>({ headersSent: false });
+    res.status.mockReturnValue(res);
+
+    await setup({
+      handler: vi.fn().mockRejectedValue(error),
+      context: { res, services: { errorHandler } }
+    });
+
+    expect(errorHandler.reportError).toHaveBeenCalledWith({ error, tags: { event: "API_HANDLER_ERROR" } });
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.end).toHaveBeenCalledWith("Internal Server Error");
+  });
+
+  it("reports an error the handler throws after it started answering without answering again", async () => {
+    const errorHandler = mock<ErrorHandlerService>();
+    const error = new Error("stream broke");
+    const res = mock<NextApiResponse>({ headersSent: true });
+
+    await setup({
+      handler: vi.fn().mockRejectedValue(error),
+      context: { res, services: { errorHandler } }
+    });
+
+    expect(errorHandler.reportError).toHaveBeenCalledWith({ error, tags: { event: "API_HANDLER_ERROR" } });
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
   it("returns 400 error and logs warning when schema validation fails", async () => {
     const schema = z.object({
       query: z.object({
@@ -246,6 +276,44 @@ describe("defineApiHandler", () => {
     });
   });
 
+  it("refuses a write another origin sends before looking up the session", async () => {
+    const handler = vi.fn();
+    const getSession = vi.fn(async () => null);
+    const logger = mock<LoggerService>();
+    const res = mock<NextApiResponse>({ status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() });
+
+    await setup({
+      context: {
+        req: createRequest({ method: "POST", url: "/api/test", headers: { "sec-fetch-site": "cross-site", origin: "https://other.example" } }),
+        res,
+        services: { getSession, logger }
+      },
+      handler
+    });
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({ message: "Forbidden" });
+    expect(handler).not.toHaveBeenCalled();
+    expect(getSession).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith({
+      event: "CROSS_ORIGIN_WRITE_REFUSED",
+      url: "/api/test",
+      origin: "https://other.example",
+      fetchSite: "cross-site"
+    });
+  });
+
+  it("runs a write the console's own page sends", async () => {
+    const handler = vi.fn();
+
+    await setup({
+      context: { req: createRequest({ method: "POST", headers: { "sec-fetch-site": "same-origin" } }) },
+      handler
+    });
+
+    expect(handler).toHaveBeenCalled();
+  });
+
   function setup(input: {
     route?: string;
     schema?: z.ZodSchema<any>;
@@ -276,14 +344,13 @@ describe("defineApiHandler", () => {
   }
 
   function createRequest(input?: Partial<NextApiRequest>) {
-    return mock<NextApiRequest>({
-      headers: {
-        "content-type": "application/json",
-        "x-forwarded-host": "localhost",
-        "x-forwarded-for": "127.0.0.1",
-        "x-forwarded-proto": "http"
-      },
-      ...input
-    });
+    const req = mock<NextApiRequest>(input);
+    req.headers = input?.headers ?? {
+      "content-type": "application/json",
+      "x-forwarded-host": "localhost",
+      "x-forwarded-for": "127.0.0.1",
+      "x-forwarded-proto": "http"
+    };
+    return req;
   }
 });

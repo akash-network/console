@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
 import Stripe from "stripe";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
@@ -10,13 +10,17 @@ import { create as StripeSeederCreate } from "@test/seeders/stripe.seeder";
 import { TEST_CONSTANTS } from "@test/seeders/stripe-test-data.seeder";
 
 describe(StripeService.name, () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   describe("createSetupIntent", () => {
     it("creates setup intent with correct parameters when not a free trial", async () => {
       const { service, stripe } = setup();
       const stripeData = StripeSeederCreate();
       vi.spyOn(stripe.setupIntents, "create").mockResolvedValue(stripeData.setupIntent);
 
-      const result = await service.createSetupIntent(TEST_CONSTANTS.CUSTOMER_ID, { isFreeTrial: false });
+      const result = await service.createSetupIntent(TEST_CONSTANTS.CUSTOMER_ID, { isFreeTrial: false, isCardOnly: false });
       expect(stripe.setupIntents.create).toHaveBeenCalledWith({
         customer: TEST_CONSTANTS.CUSTOMER_ID,
         usage: "off_session",
@@ -30,12 +34,26 @@ describe(StripeService.name, () => {
       const stripeData = StripeSeederCreate();
       vi.spyOn(stripe.setupIntents, "create").mockResolvedValue(stripeData.setupIntent);
 
-      const result = await service.createSetupIntent(TEST_CONSTANTS.CUSTOMER_ID, { isFreeTrial: true });
+      const result = await service.createSetupIntent(TEST_CONSTANTS.CUSTOMER_ID, { isFreeTrial: true, isCardOnly: false });
       expect(stripe.setupIntents.create).toHaveBeenCalledWith({
         customer: TEST_CONSTANTS.CUSTOMER_ID,
         usage: "off_session",
         payment_method_types: ["card", "link"],
         metadata: { is_free_trial: "true" }
+      });
+      expect(result).toEqual(stripeData.setupIntent);
+    });
+
+    it("allows only a card on the setup intent when asked for a card only", async () => {
+      const { service, stripe } = setup();
+      const stripeData = StripeSeederCreate();
+      vi.spyOn(stripe.setupIntents, "create").mockResolvedValue(stripeData.setupIntent);
+
+      const result = await service.createSetupIntent(TEST_CONSTANTS.CUSTOMER_ID, { isFreeTrial: false, isCardOnly: true });
+      expect(stripe.setupIntents.create).toHaveBeenCalledWith({
+        customer: TEST_CONSTANTS.CUSTOMER_ID,
+        usage: "off_session",
+        payment_method_types: ["card"]
       });
       expect(result).toEqual(stripeData.setupIntent);
     });
@@ -135,6 +153,54 @@ describe(StripeService.name, () => {
       expect(billingConfig.get).toHaveBeenCalledWith("STRIPE_WEBHOOK_SECRET");
       expect(stripe.webhooks.constructEvent).toHaveBeenCalledWith("raw-body", "sig-header", webhookSecret);
       expect(result).toBe(event);
+    });
+
+    it("constructWebhookEvent answers 400 when the signature does not verify", () => {
+      const { service, stripe } = setup();
+      const verificationError = new Stripe.errors.StripeSignatureVerificationError({
+        type: "invalid_request_error",
+        message: "No signatures found matching the expected signature"
+      });
+      vi.spyOn(stripe.webhooks, "constructEvent").mockImplementation(() => {
+        throw verificationError;
+      });
+
+      expect(() => service.constructWebhookEvent("raw-body", "sig-header")).toThrow(
+        expect.objectContaining({ status: 400, message: "Stripe signature is invalid", cause: verificationError })
+      );
+    });
+
+    it("constructWebhookEvent returns the event from a header signed with the configured webhook secret", () => {
+      const { service, stripe, billingConfig } = setup();
+      const webhookSecret = `whsec_${faker.string.alphanumeric(32)}`;
+      billingConfig.get.mockReturnValue(webhookSecret);
+      const payload = JSON.stringify({ id: "evt_1", object: "event" });
+      const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: webhookSecret });
+
+      const result = service.constructWebhookEvent(payload, signature);
+
+      expect(result).toEqual({ id: "evt_1", object: "event" });
+    });
+
+    it.each(["t=1700000000,v1=", "t=1700000000,v1", "t=1700000000,v1=abc,v1="])(
+      "constructWebhookEvent answers 400 to the signature header %s with an empty signature",
+      signature => {
+        const { service } = setup();
+
+        expect(() => service.constructWebhookEvent("raw-body", signature)).toThrow(
+          expect.objectContaining({ status: 400, message: "Stripe signature is invalid" })
+        );
+      }
+    );
+
+    it("constructWebhookEvent rethrows errors other than a failed signature check", () => {
+      const { service, stripe } = setup();
+      const error = new Error("unexpected failure");
+      vi.spyOn(stripe.webhooks, "constructEvent").mockImplementation(() => {
+        throw error;
+      });
+
+      expect(() => service.constructWebhookEvent("raw-body", "sig-header")).toThrow(error);
     });
   });
 });

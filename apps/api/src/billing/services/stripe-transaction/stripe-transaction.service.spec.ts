@@ -1,15 +1,23 @@
 import type { LoggerService } from "@akashnetwork/logging";
 import { faker } from "@faker-js/faker";
+import { DrizzleQueryError } from "drizzle-orm";
+import createError from "http-errors";
 import Stripe from "stripe";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { StripeTransactionRepository } from "@src/billing/repositories";
 import type { FirstPurchaseBonusService } from "@src/billing/services/first-purchase-bonus/first-purchase-bonus.service";
+import type { PayerService } from "@src/billing/services/payer/payer.service";
+import type { PaymentCreditService } from "@src/billing/services/payment-credit/payment-credit.service";
 import type { RefillService } from "@src/billing/services/refill/refill.service";
 import { IDEMPOTENCY_KEY_MISMATCH_ERROR_MESSAGE, PAYMENT_IN_PROGRESS_ERROR_MESSAGE } from "@src/billing/services/stripe-error/stripe-error.service";
+import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
+import type { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
+import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { TimerService } from "@src/core/services/timer/timer.service";
-import type { UserRepository } from "@src/user/repositories/user/user.repository";
+import type { TxService } from "@src/core/services/tx/tx.service";
+import type { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
 import { StripeTransactionService } from "./stripe-transaction.service";
 
 import { generateDatabaseStripeTransaction } from "@test/seeders/database-stripe-transaction.seeder";
@@ -54,6 +62,23 @@ describe(StripeTransactionService.name, () => {
         transactionId: "test-transaction-id",
         transactionStatus: "created"
       });
+    });
+
+    it("marks an off-session charge so Stripe fails it instead of parking it on authentication", async () => {
+      const { service, stripe } = setup();
+
+      await service.createPaymentIntent({ ...mockPaymentParams, offSession: true });
+
+      expect(stripe.paymentIntents.create).toHaveBeenCalledWith(expect.objectContaining({ off_session: true, error_on_requires_action: true }));
+    });
+
+    it("leaves an on-session charge free to ask the present customer to authenticate", async () => {
+      const { service, stripe } = setup();
+
+      await service.createPaymentIntent(mockPaymentParams);
+
+      expect(stripe.paymentIntents.create).toHaveBeenCalledWith(expect.not.objectContaining({ off_session: expect.anything() }));
+      expect(stripe.paymentIntents.create).toHaveBeenCalledWith(expect.not.objectContaining({ error_on_requires_action: expect.anything() }));
     });
 
     it("does not consult the idempotency-key row lookup on keyless calls", async () => {
@@ -293,9 +318,82 @@ describe(StripeTransactionService.name, () => {
         await expect(service.createPaymentIntent(keyedParams)).rejects.toThrow("socket hang up");
         expect(stripeTransactionRepository.updateByIdUnlessSettled).toHaveBeenCalledWith(
           transaction.id,
-          expect.objectContaining({ status: "failed", errorMessage: "socket hang up" })
+          expect.objectContaining({ status: "failed", errorMessage: "Payment failed" })
         );
         expect(stripeTransactionRepository.updateById).not.toHaveBeenCalled();
+      });
+
+      describe("when the charge fails", () => {
+        it("records a card error's message, which Stripe writes for the customer", async () => {
+          const { service, stripe, stripeTransactionRepository } = setup();
+          const transaction = generateDatabaseStripeTransaction({ amount: 10000, status: "created", stripePaymentIntentId: null });
+          stripeTransactionRepository.findOrCreateByIdempotencyKey.mockResolvedValue({ transaction, isNew: true });
+          const cardError = new Stripe.errors.StripeCardError({
+            type: "card_error",
+            code: "card_declined",
+            message: "Your card has insufficient funds.",
+            payment_intent: createTestPaymentIntent({ id: "pi_declined", status: "requires_payment_method" })
+          } as Stripe.StripeRawError);
+          vi.mocked(stripe.paymentIntents.create).mockRejectedValue(cardError);
+
+          await expect(service.createPaymentIntent(keyedParams)).rejects.toBe(cardError);
+          expect(stripeTransactionRepository.updateByIdUnlessSettled).toHaveBeenCalledWith(transaction.id, {
+            status: "failed",
+            errorMessage: "Your card has insufficient funds.",
+            stripePaymentIntentId: "pi_declined"
+          });
+        });
+
+        it("records the decline it raises when the new intent needs another payment method", async () => {
+          const { service, stripe, stripeTransactionRepository } = setup();
+          const transaction = generateDatabaseStripeTransaction({ amount: 10000, status: "created", stripePaymentIntentId: null });
+          stripeTransactionRepository.findOrCreateByIdempotencyKey.mockResolvedValue({ transaction, isNew: true });
+          vi.mocked(stripe.paymentIntents.create).mockResolvedValue(createTestPaymentIntent({ id: "pi_declined", status: "requires_payment_method" }));
+
+          await expect(service.createPaymentIntent(keyedParams)).rejects.toMatchObject({ status: 402 });
+          expect(stripeTransactionRepository.updateByIdUnlessSettled).toHaveBeenLastCalledWith(
+            transaction.id,
+            expect.objectContaining({ status: "failed", errorMessage: "Payment method was declined. Please try a different card." })
+          );
+        });
+
+        it("records a generic reason instead of a failed query's message and still rethrows the query error", async () => {
+          const { service, stripeTransactionRepository } = setup();
+          const transaction = generateDatabaseStripeTransaction({ amount: 10000, status: "created", stripePaymentIntentId: null });
+          stripeTransactionRepository.findOrCreateByIdempotencyKey.mockResolvedValue({ transaction, isNew: true });
+          const failedQuery = new DrizzleQueryError(
+            'update "stripe_transactions" set "stripe_payment_intent_id" = $1',
+            ["pi_created"],
+            new Error("connection terminated")
+          );
+          stripeTransactionRepository.updateByIdUnlessSettled.mockRejectedValueOnce(failedQuery);
+
+          await expect(service.createPaymentIntent(keyedParams)).rejects.toBe(failedQuery);
+          expect(stripeTransactionRepository.updateByIdUnlessSettled).toHaveBeenLastCalledWith(
+            transaction.id,
+            expect.objectContaining({ status: "failed", errorMessage: "Payment failed" })
+          );
+        });
+
+        it.each([
+          ["a network failure", new Error("socket hang up")],
+          [
+            "a request Stripe rejected",
+            new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error", message: "No such customer: 'cus_123'" } as Stripe.StripeRawError)
+          ],
+          ["an http error the api does not expose", createError(503, "Signer unavailable")]
+        ])("records a generic reason instead of the message of %s", async (_, error) => {
+          const { service, stripe, stripeTransactionRepository } = setup();
+          const transaction = generateDatabaseStripeTransaction({ amount: 10000, status: "created", stripePaymentIntentId: null });
+          stripeTransactionRepository.findOrCreateByIdempotencyKey.mockResolvedValue({ transaction, isNew: true });
+          vi.mocked(stripe.paymentIntents.create).mockRejectedValue(error);
+
+          await expect(service.createPaymentIntent(keyedParams)).rejects.toBe(error);
+          expect(stripeTransactionRepository.updateByIdUnlessSettled).toHaveBeenCalledWith(
+            transaction.id,
+            expect.objectContaining({ status: "failed", errorMessage: "Payment failed" })
+          );
+        });
       });
 
       describe("when a webhook settles the row mid-request", () => {
@@ -371,6 +469,74 @@ describe(StripeTransactionService.name, () => {
           await expect(service.createPaymentIntent(keyedParams)).rejects.toThrow("socket hang up");
         });
       });
+    });
+  });
+
+  describe("hasRecordedPayment", () => {
+    const idempotencyKey = `topup_${TEST_CONSTANTS.USER_ID}_11111111-2222-4333-8444-555555555555`;
+
+    it("looks the attempt up by its key and user", async () => {
+      const { service, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findOneBy.mockResolvedValue(undefined);
+
+      await service.hasRecordedPayment(TEST_CONSTANTS.USER_ID, idempotencyKey);
+
+      expect(stripeTransactionRepository.findOneBy).toHaveBeenCalledWith({ stripeIdempotencyKey: idempotencyKey, userId: TEST_CONSTANTS.USER_ID });
+    });
+
+    it("returns false for an attempt key that was never used", async () => {
+      const { service, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findOneBy.mockResolvedValue(undefined);
+
+      expect(await service.hasRecordedPayment(TEST_CONSTANTS.USER_ID, idempotencyKey)).toBe(false);
+    });
+
+    it("returns true when the attempt already reached Stripe", async () => {
+      const { service, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findOneBy.mockResolvedValue(
+        generateDatabaseStripeTransaction({ status: "pending", stripePaymentIntentId: "pi_recorded", stripeIdempotencyKey: idempotencyKey })
+      );
+
+      expect(await service.hasRecordedPayment(TEST_CONSTANTS.USER_ID, idempotencyKey)).toBe(true);
+    });
+
+    it("returns true when the attempt already settled", async () => {
+      const { service, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findOneBy.mockResolvedValue(
+        generateDatabaseStripeTransaction({ status: "succeeded", stripePaymentIntentId: null, stripeIdempotencyKey: idempotencyKey })
+      );
+
+      expect(await service.hasRecordedPayment(TEST_CONSTANTS.USER_ID, idempotencyKey)).toBe(true);
+    });
+
+    it("returns false when the attempt was recorded but never reached Stripe", async () => {
+      const { service, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findOneBy.mockResolvedValue(
+        generateDatabaseStripeTransaction({ status: "created", stripePaymentIntentId: null, stripeIdempotencyKey: idempotencyKey })
+      );
+
+      expect(await service.hasRecordedPayment(TEST_CONSTANTS.USER_ID, idempotencyKey)).toBe(false);
+    });
+  });
+
+  describe("cancelUnauthenticatedPaymentIntent", () => {
+    it("cancels the intent at Stripe and records the row as canceled", async () => {
+      const { service, stripe, stripeTransactionRepository } = setup();
+
+      await service.cancelUnauthenticatedPaymentIntent("pi_stalled");
+
+      expect(stripe.paymentIntents.cancel).toHaveBeenCalledWith("pi_stalled", { cancellation_reason: "abandoned" });
+      expect(stripeTransactionRepository.updateByPaymentIntentIdUnlessSettled).toHaveBeenCalledWith("pi_stalled", { status: "canceled" });
+    });
+
+    it("logs a refused cancel instead of throwing, so the decline it accompanies is still recorded", async () => {
+      const { service, stripe, logger } = setup();
+      const error = new Stripe.errors.StripeAPIError({ type: "api_error", message: "Service unavailable" });
+      vi.mocked(stripe.paymentIntents.cancel).mockRejectedValue(error);
+
+      await expect(service.cancelUnauthenticatedPaymentIntent("pi_stalled")).resolves.toBeUndefined();
+
+      expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ event: "PAYMENT_INTENT_CANCEL_FAILED", paymentIntentId: "pi_stalled", error }));
     });
   });
 
@@ -455,22 +621,32 @@ describe(StripeTransactionService.name, () => {
   function setup(params: { paymentIntent?: Stripe.Response<Stripe.PaymentIntent> } = {}) {
     const stripeTransactionRepository = mock<StripeTransactionRepository>();
     const timerService = mock<TimerService>();
+    const logger = mock<LoggerService>();
 
     const stripe = new Stripe(`sk_test_${faker.string.alphanumeric(32)}`, { apiVersion: "2025-10-29.clover", httpClient: Stripe.createFetchHttpClient() });
 
+    const txService = mock<TxService>();
+    txService.transaction.mockImplementation(async callback => await callback());
     const service = new StripeTransactionService(
       stripe,
       stripeTransactionRepository,
       mock<RefillService>(),
       mock<FirstPurchaseBonusService>(),
       timerService,
-      mock<UserRepository>(),
-      () => mock<LoggerService>()
+      mock<PayerService>(),
+      mock<DomainEventsService>(),
+      mock<JobQueueService>(),
+      mock<AnalyticsService>(),
+      mock<OrganizationRepository>(),
+      mock<PaymentCreditService>(),
+      txService,
+      () => logger
     );
 
     stripeTransactionRepository.create.mockImplementation(async input => ({
       id: "test-transaction-id",
-      userId: input.userId,
+      userId: input.userId ?? null,
+      organizationId: input.organizationId ?? "organization-1",
       type: input.type,
       status: input.status ?? "created",
       amount: input.amount,
@@ -489,6 +665,13 @@ describe(StripeTransactionService.name, () => {
       receiptUrl: input.receiptUrl ?? null,
       description: input.description ?? null,
       errorMessage: input.errorMessage ?? null,
+      sourceTransactionId: input.sourceTransactionId ?? null,
+      sourceStripeChargeId: input.sourceStripeChargeId ?? null,
+      affiliateBonus: input.affiliateBonus ?? false,
+      disputeOpenedAt: input.disputeOpenedAt ?? null,
+      disputeClosedAt: input.disputeClosedAt ?? null,
+      disputeFundsWithdrawnAt: input.disputeFundsWithdrawnAt ?? null,
+      disputeLostAt: input.disputeLostAt ?? null,
       createdAt: new Date(),
       updatedAt: new Date()
     }));
@@ -498,12 +681,14 @@ describe(StripeTransactionService.name, () => {
     const paymentIntentToReturn = params.paymentIntent || stripeData.paymentIntent;
     vi.spyOn(stripe.paymentIntents, "create").mockResolvedValue(paymentIntentToReturn);
     vi.spyOn(stripe.paymentIntents, "retrieve").mockResolvedValue(paymentIntentToReturn);
+    vi.spyOn(stripe.paymentIntents, "cancel").mockResolvedValue(paymentIntentToReturn);
 
     return {
       service,
       stripe,
       stripeTransactionRepository,
-      timerService
+      timerService,
+      logger
     };
   }
 });

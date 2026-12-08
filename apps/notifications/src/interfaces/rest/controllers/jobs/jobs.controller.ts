@@ -1,11 +1,13 @@
-import { BadRequestException, Body, Controller, HttpCode, Post } from "@nestjs/common";
+import { BadRequestException, Body, Controller, HttpCode, Post, UsePipes } from "@nestjs/common";
 import { ApiNoContentResponse } from "@nestjs/swagger";
-import { createZodDto } from "nestjs-zod";
+import { createZodDto, ZodValidationPipe } from "nestjs-zod";
 import { Err, Ok, Result } from "ts-results";
 import { z } from "zod";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import { BrokerService, PublishOptions } from "@src/infrastructure/broker/services/broker/broker.service";
+import { isoDateTimeSchema } from "@src/lib/http-schema/http-schema";
+import { EmailRecipientSchema, EmailUnsubscribeSchema } from "@src/modules/notifications/dto/NotificationCommand.dto";
 import { NotificationChannelRepository } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";
 import { AuthService } from "../../services/auth/auth.service";
 
@@ -13,11 +15,22 @@ class NotificationJobDto extends createZodDto(
   z.object({
     notificationId: z.string(),
     notificationChannelId: z.string().optional(),
-    startAfter: z.string().datetime().optional(),
+    startAfter: isoDateTimeSchema.optional(),
     payload: z.object({
       summary: z.string(),
-      description: z.string()
-    })
+      description: z.string(),
+      code: z.string().optional(),
+      actions: z
+        .array(
+          z.object({
+            label: z.string(),
+            url: z.string().url()
+          })
+        )
+        .optional()
+    }),
+    unsubscribe: EmailUnsubscribeSchema.optional(),
+    recipient: EmailRecipientSchema.optional()
   })
 ) {}
 
@@ -33,12 +46,13 @@ export class JobsController {
 
   @Post("notification")
   @HttpCode(204)
+  @UsePipes(ZodValidationPipe)
   @ApiNoContentResponse({ description: "Creates a notification job" })
   async createNotification(@Body() job: NotificationJobDto): Promise<Result<void, BadRequestException>> {
     const notificationChannelRepository = this.notificationChannelRepository.accessibleBy(this.authService.ability, "read");
     const notificationChannel = job.notificationChannelId
       ? await notificationChannelRepository.findById(job.notificationChannelId)
-      : await notificationChannelRepository.findDefaultByUserId(this.authService.userId);
+      : await notificationChannelRepository.findDefault(this.authService.defaultChannelOwner);
 
     if (!notificationChannel) {
       return Err(
@@ -59,7 +73,10 @@ export class JobsController {
       eventKeyRegistry.createNotification,
       {
         payload: job.payload,
-        notificationChannelId: notificationChannel.id
+        notificationChannelId: notificationChannel.id,
+        notificationId: job.notificationId,
+        unsubscribe: job.unsubscribe,
+        recipient: job.recipient
       },
       publishOptions
     );

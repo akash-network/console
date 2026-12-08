@@ -1,5 +1,7 @@
+import { dropCallerLogIdentity } from "@akashnetwork/instrumentation";
 import { serve } from "@hono/node-server";
 import { otel } from "@hono/otel";
+import type { Hook } from "@hono/zod-openapi";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -18,7 +20,7 @@ import type { Container } from "./container";
 import { createContainer } from "./container";
 
 export function createApp(container: Container): Hono<AppEnv> {
-  const app = new OpenAPIHono<AppEnv>({ router: new RegExpRouter() });
+  const app = new OpenAPIHono<AppEnv>({ router: new RegExpRouter(), defaultHook: respondWithValidationIssues });
 
   const corsWhitelist = [
     "http://localhost:3001",
@@ -29,7 +31,8 @@ export function createApp(container: Container): Hono<AppEnv> {
     "https://console-beta.akash.network"
   ];
 
-  app.use("*", otel({ captureRequestHeaders: ["baggage"] }));
+  app.use("*", otel());
+  app.use(dropCallerLogIdentity);
   app.use((c, next) => {
     c.set("container", container);
     return next();
@@ -50,6 +53,13 @@ export function createApp(container: Container): Hono<AppEnv> {
   return app;
 }
 
+/** zod 4 errors serialize without their issues, so the 400 body lists them explicitly to keep the shape clients parse. */
+const respondWithValidationIssues: Hook<unknown, AppEnv, string, unknown> = (result, c) => {
+  if (!result.success) {
+    return c.json({ success: false, error: { issues: result.error.issues, name: result.error.name } }, 400);
+  }
+};
+
 export async function startAppServer(untrustedConfig: Record<string, unknown> | AppConfigInput): Promise<AppServer> {
   let appContainer: Container | undefined;
   try {
@@ -60,7 +70,14 @@ export async function startAppServer(untrustedConfig: Record<string, unknown> | 
       fetch: app.fetch,
       port: container.appConfig.PORT
     }) as http.Server;
-    const wss = new WebsocketServer(httpAppServer, container.certificateValidator, container.wsStats, container.wsLogger);
+    const wss = new WebsocketServer(
+      httpAppServer,
+      container.certificateValidator,
+      container.providerHostVerifier,
+      container.wsStats,
+      container.wsLogger,
+      container.networkLookup
+    );
     wss.listen();
     let isClosingPromise: Promise<void> | undefined;
 

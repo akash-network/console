@@ -6,6 +6,7 @@ import type { DEPENDENCIES } from "./AddCreditsTabs";
 import { AddCreditsTabs } from "./AddCreditsTabs";
 
 import { render, screen } from "@testing-library/react";
+import { buildAccountStatus } from "@tests/seeders/accountStatus";
 
 describe(AddCreditsTabs.name, () => {
   it("renders a trigger for each tab", () => {
@@ -44,6 +45,22 @@ describe(AddCreditsTabs.name, () => {
     expect(RedeemCouponForm.mock.calls[0][0]).toEqual(expect.objectContaining({ onRedeemed }));
   });
 
+  it("forwards where the modal was opened from to the purchase form", () => {
+    const AddCreditsForm = vi.fn((_props: Parameters<typeof DEPENDENCIES.AddCreditsForm>[0]) => <div>purchase-form</div>);
+
+    setup({ context: "auto_deploy_needs_funds", dependencies: { AddCreditsForm } });
+
+    expect(AddCreditsForm.mock.calls[0][0]).toEqual(expect.objectContaining({ context: "auto_deploy_needs_funds" }));
+  });
+
+  it("forwards the daily cost of the deployment the credits are for to the purchase form", () => {
+    const AddCreditsForm = vi.fn((_props: Parameters<typeof DEPENDENCIES.AddCreditsForm>[0]) => <div>purchase-form</div>);
+
+    setup({ deploymentDailyCostUsd: 12, dependencies: { AddCreditsForm } });
+
+    expect(AddCreditsForm.mock.calls[0][0]).toEqual(expect.objectContaining({ deploymentDailyCostUsd: 12 }));
+  });
+
   it("forwards aggregated processing state to the parent", () => {
     const onProcessingChange = vi.fn();
 
@@ -66,9 +83,27 @@ describe(AddCreditsTabs.name, () => {
     };
   }
 
+  it("explains instead of selling credits to a suspended account", () => {
+    const AddCreditsForm = vi.fn(() => <div>purchase-form</div>);
+    setup({ dependencies: { AddCreditsForm, useAccountStatus: () => buildAccountStatus("suspended") } });
+
+    expect(screen.getByText(/Your account is suspended, so you can't buy credits or redeem coupons\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Contact support" })).toHaveAttribute("href", "mailto:support@akash.network");
+    expect(screen.queryByRole("tab", { name: /redeem coupon/i })).not.toBeInTheDocument();
+    expect(AddCreditsForm).not.toHaveBeenCalled();
+  });
+
+  it("explains instead of selling credits to a terminated account", () => {
+    setup({ dependencies: { useAccountStatus: () => buildAccountStatus("terminated") } });
+
+    expect(screen.getByText(/Your account has been terminated, so you can't buy credits or redeem coupons\./)).toBeInTheDocument();
+  });
+
   function setup(input: {
     initialTab?: "purchase" | "coupon";
-    onDone?: (amount: number, organization?: string) => void;
+    context?: string;
+    deploymentDailyCostUsd?: number;
+    onDone?: (amount: number, bonusAmount?: number) => void;
     onRedeemed?: () => void;
     onProcessingChange?: (isProcessing: boolean) => void;
     dependencies?: Partial<typeof DEPENDENCIES>;
@@ -76,6 +111,8 @@ describe(AddCreditsTabs.name, () => {
     return render(
       <AddCreditsTabs
         initialTab={input.initialTab}
+        context={input.context}
+        deploymentDailyCostUsd={input.deploymentDailyCostUsd}
         onDone={input.onDone ?? vi.fn()}
         onRedeemed={input.onRedeemed}
         onProcessingChange={input.onProcessingChange}
@@ -86,6 +123,7 @@ describe(AddCreditsTabs.name, () => {
           TabsContent,
           AddCreditsForm: () => <></>,
           RedeemCouponForm: () => <></>,
+          useAccountStatus: () => buildAccountStatus("active"),
           ...input.dependencies
         }}
       />

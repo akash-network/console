@@ -27,18 +27,23 @@ inputs:
   auth0-m2m-client-secret:
     description: Auth0 M2M client secret
     required: true
-  mailsac-api-key:
-    description: Mailsac API key for email verification
+  e2e-inbox-api-url:
+    description: Base URL of the e2e inbox worker that captures OTP emails (see https://github.com/akash-network/e2e-inbox-worker)
     required: true
-  email-verification-strategy:
-    description: Email verification strategy (mailsac-code or auth0-ticket)
-    required: false
-    default: "mailsac-code"
+  e2e-inbox-api-token:
+    description: Bearer token for the e2e inbox worker HTTP endpoint
+    required: true
+  e2e-inbox-email-domain:
+    description: Email domain routed to the e2e inbox worker (dedicated domain, e.g. e2e.example.com)
+    required: true
   test-user-email:
     description: Pre-registered test user email for authenticated tests
     required: false
   test-user-password:
     description: Pre-registered test user password for authenticated tests
+    required: false
+  sandbox-provider-granter-mnemonic:
+    description: Mnemonic of the wallet whose fee grants let fresh test accounts deploy on the sandbox E2E provider
     required: false
 
 runs:
@@ -47,10 +52,9 @@ runs:
     - uses: ./.github/actions/setup-app-deps
       with:
         app: deploy-web
-    - name: Install Playwright Dependencies
-      shell: bash
-      working-directory: apps/deploy-web
-      run: npx playwright install-deps chromium
+    # No `playwright install-deps` (or `--with-deps`): the runner image's preinstalled Google Chrome already brings every
+    # library Chromium needs, so it only added fonts, and fetching them from the runner's Azure apt mirror stalled the gate.
+    # Playwright checks the host libraries at launch and names any that are missing.
     - name: Install Playwright Browsers
       shell: bash
       working-directory: apps/deploy-web
@@ -63,10 +67,12 @@ runs:
         AUTH0_M2M_DOMAIN: ${{ inputs.auth0-m2m-domain }}
         AUTH0_M2M_CLIENT_ID: ${{ inputs.auth0-m2m-client-id }}
         AUTH0_M2M_CLIENT_SECRET: ${{ inputs.auth0-m2m-client-secret }}
-        MAILSAC_API_KEY: ${{ inputs.mailsac-api-key }}
-        EMAIL_VERIFICATION_STRATEGY: ${{ inputs.email-verification-strategy }}
+        E2E_INBOX_API_URL: ${{ inputs.e2e-inbox-api-url }}
+        E2E_INBOX_API_TOKEN: ${{ inputs.e2e-inbox-api-token }}
+        E2E_INBOX_EMAIL_DOMAIN: ${{ inputs.e2e-inbox-email-domain }}
         TEST_USER_EMAIL: ${{ inputs.test-user-email }}
         TEST_USER_PASSWORD: ${{ inputs.test-user-password }}
+        E2E_SANDBOX_PROVIDER_GRANTER_MNEMONIC: ${{ inputs.sandbox-provider-granter-mnemonic }}
         USER_DATA_DIR: ${{ runner.temp }}/chrome-profile-${{ github.run_id }}-${{ github.run_attempt }}
         CI: "true"
       shell: bash
@@ -80,13 +86,14 @@ runs:
         retention-days: 5
 
     - uses: ./.github/actions/slack-tests-failed-notification
-      if: ${{ !cancelled() && steps.e2e-tests.outcome == 'failure' }}
+      if: ${{ !cancelled() && steps.e2e-tests.outcome != 'success' }}
       with:
         ref: ${{ inputs.ref }}
         url: ${{ inputs.url }}
         gh-user-to-slack-user: ${{ inputs.gh-user-to-slack-user }}
         slack-webhook-url: ${{ inputs.slack-webhook-url }}
-        message-title: "Console web UI tests failed on beta"
+        message-title: ${{ steps.e2e-tests.outcome == 'failure' && 'Console web UI tests failed on beta' || 'Console web UI tests did not run on beta' }}
+        tests-ran: ${{ steps.e2e-tests.outcome == 'failure' }}
 
     - name: Summarize Test Results
       if: ${{ !cancelled() }}
@@ -99,5 +106,11 @@ runs:
         prefix=":white_check_mark: Passed"
         if [ "${STEPS_E2E_TESTS_OUTCOME}" == "failure" ]; then
           prefix=":x: Failed"
+        elif [ "${STEPS_E2E_TESTS_OUTCOME}" != "success" ]; then
+          prefix=":x: Did not run"
         fi
-        echo "${prefix}, [download tests report](${STEPS_PLAYWRIGHT_REPORT_OUTPUTS_ARTIFACT_URL})" >> $GITHUB_STEP_SUMMARY
+        line="${prefix}"
+        if [ -n "${STEPS_PLAYWRIGHT_REPORT_OUTPUTS_ARTIFACT_URL}" ]; then
+          line="${line}, [download tests report](${STEPS_PLAYWRIGHT_REPORT_OUTPUTS_ARTIFACT_URL})"
+        fi
+        echo "${line}" >> $GITHUB_STEP_SUMMARY

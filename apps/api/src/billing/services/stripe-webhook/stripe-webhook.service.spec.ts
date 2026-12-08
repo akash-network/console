@@ -1,8 +1,11 @@
 import type Stripe from "stripe";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { AutoRechargeSucceeded } from "@src/billing/events/auto-recharge-succeeded";
+import { CreditsAdded } from "@src/billing/events/credits-added";
 import { FirstPurchaseBonusGranted } from "@src/billing/events/first-purchase-bonus-granted";
+import { FirstPurchaseBonusWindowOpened } from "@src/billing/events/first-purchase-bonus-window-opened";
 import type { PaymentMethodService } from "@src/billing/services/payment-method/payment-method.service";
 import type { StripeService } from "@src/billing/services/stripe/stripe.service";
 import type { StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
@@ -59,6 +62,32 @@ describe(StripeWebhookService.name, () => {
       expect(stripeTransaction.refundCharge).toHaveBeenCalledWith(event);
     });
 
+    it("routes charge.dispute.created to recordDisputeOpened", async () => {
+      const { service, event, stripeTransaction } = setup("charge.dispute.created");
+
+      await service.routeStripeEvent("sig", "body");
+
+      expect(stripeTransaction.recordDisputeOpened).toHaveBeenCalledWith(event);
+    });
+
+    it("routes charge.dispute.funds_withdrawn to recordDisputeFundsWithdrawn", async () => {
+      const { service, event, stripeTransaction } = setup("charge.dispute.funds_withdrawn");
+
+      await service.routeStripeEvent("sig", "body");
+
+      expect(stripeTransaction.recordDisputeFundsWithdrawn).toHaveBeenCalledWith(event);
+      expect(stripeTransaction.recordDisputeOpened).not.toHaveBeenCalled();
+      expect(stripeTransaction.recordDisputeClosed).not.toHaveBeenCalled();
+    });
+
+    it("routes charge.dispute.closed to recordDisputeClosed", async () => {
+      const { service, event, stripeTransaction } = setup("charge.dispute.closed");
+
+      await service.routeStripeEvent("sig", "body");
+
+      expect(stripeTransaction.recordDisputeClosed).toHaveBeenCalledWith(event);
+    });
+
     it("routes payment_method.attached to syncAttachedFromEvent", async () => {
       const { service, event, paymentMethodService } = setup("payment_method.attached");
 
@@ -77,27 +106,78 @@ describe(StripeWebhookService.name, () => {
 
     it("publishes a first-purchase bonus event when settlePaymentIntent grants one", async () => {
       const { service, stripeTransaction, domainEventsService } = setup("payment_intent.succeeded");
-      const grant = { userId: "user_1", bonusAmountCents: 1500, paidAmountCents: 15000 };
-      stripeTransaction.settlePaymentIntent.mockResolvedValue(grant);
+      const bonusGrant = { userId: "user_1", bonusAmountCents: 1500, paidAmountCents: 15000 };
+      stripeTransaction.settlePaymentIntent.mockResolvedValue({ bonusGrant });
 
       await service.routeStripeEvent("sig", "body");
 
-      expect(domainEventsService.publish).toHaveBeenCalledWith(new FirstPurchaseBonusGranted(grant));
+      expect(domainEventsService.publish).toHaveBeenCalledWith(new FirstPurchaseBonusGranted(bonusGrant));
     });
 
     it("publishes a first-purchase bonus event when settleInvoice grants one", async () => {
       const { service, stripeTransaction, domainEventsService } = setup("invoice.paid");
-      const grant = { userId: "user_1", bonusAmountCents: 1000, paidAmountCents: 10000 };
-      stripeTransaction.settleInvoice.mockResolvedValue(grant);
+      const bonusGrant = { userId: "user_1", bonusAmountCents: 1000, paidAmountCents: 10000 };
+      stripeTransaction.settleInvoice.mockResolvedValue({ bonusGrant });
 
       await service.routeStripeEvent("sig", "body");
 
-      expect(domainEventsService.publish).toHaveBeenCalledWith(new FirstPurchaseBonusGranted(grant));
+      expect(domainEventsService.publish).toHaveBeenCalledWith(new FirstPurchaseBonusGranted(bonusGrant));
     });
 
-    it("does not publish when the settlement returns no grant", async () => {
+    it.each(["payment_intent.succeeded", "invoice.paid"] as const)("publishes the opening of a bonus window when a %s settlement opens one", async type => {
+      const { service, stripeTransaction, domainEventsService } = setup(type);
+      const bonusWindowOpened = { userId: "user_1", reason: "small_first_purchase" as const, closesAt: "2026-10-26T18:00:00.000Z" };
+      stripeTransaction.settlePaymentIntent.mockResolvedValue({ bonusWindowOpened });
+      stripeTransaction.settleInvoice.mockResolvedValue({ bonusWindowOpened });
+
+      await service.routeStripeEvent("sig", "body");
+
+      expect(domainEventsService.publish).toHaveBeenCalledExactlyOnceWith(new FirstPurchaseBonusWindowOpened(bonusWindowOpened));
+    });
+
+    it("publishes an auto-recharge event when settlePaymentIntent settles one", async () => {
       const { service, stripeTransaction, domainEventsService } = setup("payment_intent.succeeded");
-      stripeTransaction.settlePaymentIntent.mockResolvedValue(undefined);
+      const autoRecharge = { userId: "user_1", transactionId: "txn-1", amountCents: 5000 };
+      stripeTransaction.settlePaymentIntent.mockResolvedValue({ autoRecharge });
+
+      await service.routeStripeEvent("sig", "body");
+
+      expect(domainEventsService.publish).toHaveBeenCalledWith(new AutoRechargeSucceeded(autoRecharge));
+    });
+
+    it("publishes both events when the settlement returns a bonus and an auto recharge", async () => {
+      const { service, stripeTransaction, domainEventsService } = setup("payment_intent.succeeded");
+      const bonusGrant = { userId: "user_1", bonusAmountCents: 1500, paidAmountCents: 15000 };
+      const autoRecharge = { userId: "user_1", transactionId: "txn-1", amountCents: 5000 };
+      stripeTransaction.settlePaymentIntent.mockResolvedValue({ bonusGrant, autoRecharge });
+
+      await service.routeStripeEvent("sig", "body");
+
+      expect(domainEventsService.publish).toHaveBeenCalledWith(new FirstPurchaseBonusGranted(bonusGrant));
+      expect(domainEventsService.publish).toHaveBeenCalledWith(new AutoRechargeSucceeded(autoRecharge));
+    });
+
+    it.each(["payment_intent.succeeded", "invoice.paid"] as const)("publishes a credits-added event when a %s settlement credits the wallet", async type => {
+      const { service, stripeTransaction, domainEventsService } = setup(type);
+      const creditsAdded = {
+        userId: "user_1",
+        transactionId: "txn-1",
+        source: "payment_intent" as const,
+        isAutoRecharge: false,
+        paidAmountCents: 5000,
+        bonusAmountCents: 0
+      };
+      stripeTransaction.settlePaymentIntent.mockResolvedValue({ creditsAdded });
+      stripeTransaction.settleInvoice.mockResolvedValue({ creditsAdded });
+
+      await service.routeStripeEvent("sig", "body");
+
+      expect(domainEventsService.publish).toHaveBeenCalledExactlyOnceWith(new CreditsAdded(creditsAdded));
+    });
+
+    it("does not publish when the settlement returns an empty outcome", async () => {
+      const { service, stripeTransaction, domainEventsService } = setup("payment_intent.succeeded");
+      stripeTransaction.settlePaymentIntent.mockResolvedValue({});
 
       await service.routeStripeEvent("sig", "body");
 
@@ -115,7 +195,10 @@ describe(StripeWebhookService.name, () => {
 
   function setup(type: Stripe.Event["type"]) {
     const stripe = mock<StripeService>();
-    const stripeTransaction = mock<StripeTransactionService>();
+    const stripeTransaction = mock<StripeTransactionService>({
+      settlePaymentIntent: vi.fn().mockResolvedValue({}),
+      settleInvoice: vi.fn().mockResolvedValue({})
+    });
     const paymentMethodService = mock<PaymentMethodService>();
     const domainEventsService = mock<DomainEventsService>();
 

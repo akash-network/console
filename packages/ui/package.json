@@ -24,7 +24,6 @@
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {
-    "@mui/material": "^5.15.20",
     "@radix-ui/react-avatar": "^1.0.4",
     "@radix-ui/react-checkbox": "^1.0.4",
     "@radix-ui/react-collapsible": "^1.0.3",
@@ -53,8 +52,7 @@
     "cmdk": "^1.0.0",
     "date-fns": "^4.1.0",
     "framer-motion": "^12.0.5",
-    "iconoir-react": "^7.3.0",
-    "lucide-react": "^0.394.0",
+    "lucide-react": "^1.18.0",
     "notistack": "^3.0.1",
     "react": "^18.3.1",
     "react-day-picker": "^9.8.0",
@@ -78,13 +76,13 @@
     "@types/react-dom": "^18.3.0",
     "autoprefixer": "^10.4.16",
     "jsdom": "^25.0.0",
-    "postcss": "^8.4.31",
+    "postcss": "^8.5.33",
     "prettier": "^3.3.0",
     "prettier-plugin-tailwindcss": "^0.6.1",
     "tailwind-scrollbar": "^3.1.0",
     "tailwindcss": "^3.4.3",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "~5.8.2",
-    "vitest": "^4.1.5"
+    "vitest": "^4.1.12"
   }
 }

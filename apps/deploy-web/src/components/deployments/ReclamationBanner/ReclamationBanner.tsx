@@ -1,19 +1,24 @@
 "use client";
 import { useMemo } from "react";
-import { Alert, AlertDescription, AlertTitle, Button } from "@akashnetwork/ui/components";
-import { WarningTriangle } from "iconoir-react";
+import { Alert, AlertDescription, AlertTitle, Button, buttonVariants } from "@akashnetwork/ui/components";
+import { cn } from "@akashnetwork/ui/utils";
+import { TriangleAlert } from "lucide-react";
+import Link from "next/link";
 
-import { useLocalNotes } from "@src/components/LocalNoteManager";
+import { useCanManageDeployment } from "@src/hooks/useCanManageDeployment/useCanManageDeployment";
+import { isUsableDeploymentDefinition, useDeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
+import { useNewDeploymentUrl } from "@src/hooks/useNewDeploymentUrl/useNewDeploymentUrl";
 import { useRedeploy } from "@src/hooks/useRedeploy/useRedeploy";
 import type { LeaseDto } from "@src/types/deployment";
-import { getLeaseCloseReasonLabel, getReclamationDeadline, isReclaiming } from "@src/utils/reclamationUtils";
+import { getLeaseCloseReasonLabel, getNearestReclamationDeadline, isReclaiming } from "@src/utils/reclamationUtils";
 import { useCountdown } from "./useCountdown";
 
-export const DEPENDENCIES = { useLocalNotes, useRedeploy };
+export const DEPENDENCIES = { useDeploymentDefinition, useNewDeploymentUrl, useRedeploy, useCanManageDeployment };
 
 type Props = {
   leases: LeaseDto[] | undefined | null;
   dseq: string;
+  className?: string;
   dependencies?: typeof DEPENDENCIES;
 };
 
@@ -22,17 +27,16 @@ type Props = {
  * Reclamation is terminal — it can't be cancelled — so the call to action is to redeploy elsewhere
  * before the grace-period deadline. The terminal (already-closed) case is handled by ReclamationCard.
  */
-export const ReclamationBanner: React.FunctionComponent<Props> = ({ leases, dseq, dependencies = DEPENDENCIES }) => {
-  const { getDeploymentData } = dependencies.useLocalNotes();
+export const ReclamationBanner: React.FunctionComponent<Props> = ({ leases, dseq, className, dependencies = DEPENDENCIES }) => {
+  const definition = dependencies.useDeploymentDefinition(dseq, { acceptReferences: true });
+  const newDeploymentUrl = dependencies.useNewDeploymentUrl();
   const redeploy = dependencies.useRedeploy();
-  const deploymentData = getDeploymentData(dseq);
+  const { canManage, isLoading: isLoadingManagement } = dependencies.useCanManageDeployment(dseq);
+  const isReadOnly = !canManage && !isLoadingManagement;
+  const canRedeploy = definition.source === "resolving" || isUsableDeploymentDefinition(definition);
   const reclaimingLeases = useMemo(() => (leases ?? []).filter(isReclaiming), [leases]);
 
-  const nearestDeadline = useMemo(() => {
-    const deadlines = reclaimingLeases.map(getReclamationDeadline).filter((d): d is Date => d !== null);
-    if (deadlines.length === 0) return null;
-    return deadlines.reduce((earliest, current) => (current < earliest ? current : earliest));
-  }, [reclaimingLeases]);
+  const nearestDeadline = useMemo(() => getNearestReclamationDeadline(reclaimingLeases), [reclaimingLeases]);
 
   const countdown = useCountdown(nearestDeadline);
   const reasonLabel = getLeaseCloseReasonLabel(reclaimingLeases[0]?.reclamation?.reason ?? reclaimingLeases[0]?.reason);
@@ -40,8 +44,8 @@ export const ReclamationBanner: React.FunctionComponent<Props> = ({ leases, dseq
   if (reclaimingLeases.length === 0) return null;
 
   return (
-    <Alert variant="warning" className="mt-4">
-      <WarningTriangle className="h-4 w-4" />
+    <Alert variant="warning" className={className}>
+      <TriangleAlert className="h-4 w-4" />
       <AlertTitle>This deployment is being reclaimed</AlertTitle>
       <AlertDescription>
         <p>
@@ -51,10 +55,28 @@ export const ReclamationBanner: React.FunctionComponent<Props> = ({ leases, dseq
           </span>
         </p>
         <p className="mt-1 text-xs text-muted-foreground">Reason: {reasonLabel}</p>
-        <p className="mt-2">Reclamation can&apos;t be cancelled. Redeploy to another provider before the deadline to avoid downtime.</p>
-        <Button variant="default" size="sm" className="mt-3" onClick={() => redeploy({ sdl: deploymentData?.manifest, name: deploymentData?.name })}>
-          Redeploy
-        </Button>
+        <p className="mt-2">
+          Reclamation can&apos;t be cancelled.{" "}
+          {isReadOnly
+            ? "Ask someone who can deploy into this project to redeploy it before the deadline to avoid downtime."
+            : "Redeploy to another provider before the deadline to avoid downtime."}
+        </p>
+        {canManage &&
+          (canRedeploy ? (
+            <Button
+              variant="default"
+              size="sm"
+              className="mt-3"
+              disabled={definition.source === "resolving"}
+              onClick={() => redeploy({ sdl: definition.sdl, name: definition.name, sourceDseq: dseq })}
+            >
+              Redeploy
+            </Button>
+          ) : (
+            <Link href={newDeploymentUrl()} className={cn(buttonVariants({ variant: "default", size: "sm" }), "mt-3")}>
+              Start a new deployment
+            </Link>
+          ))}
       </AlertDescription>
     </Alert>
   );

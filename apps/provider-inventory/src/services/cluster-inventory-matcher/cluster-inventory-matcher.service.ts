@@ -1,6 +1,7 @@
 import { singleton } from "tsyringe";
 
-import { canAllocate } from "@src/domain/resource-pair/resource-pair";
+import { availableCapacity, canAllocate } from "@src/domain/resource-pair/resource-pair";
+import { type CpuArch, DEFAULT_CPU_ARCH, resolveNodeCpuArch } from "../../mappers/cpu-attribute-parser/cpu-attribute-parser";
 import { matchesGPU, type ParsedGPUAttributes } from "../../mappers/gpu-attribute-parser/gpu-attribute-parser";
 import type { ClusterState, MatchResult, NodeState, RequestedResourceUnit } from "../../types/inventory";
 
@@ -10,28 +11,31 @@ const GPU_CHECK_FAIL = Object.freeze({ ok: false } as const);
 const NO_CAPACITY = Object.freeze({ matched: false, error: "INSUFFICIENT_CAPACITY" } as MatchResult);
 const MATCHED = Object.freeze({ matched: true } as MatchResult);
 const EMPTY_NODES = Object.freeze([] as readonly NodeState[]);
+const NO_PROVIDER_CONTEXT = Object.freeze({ declaredCpuArch: null } as ProviderContext);
 
 @singleton()
 export class ClusterInventoryMatcherService {
-  match(cluster: ClusterState | undefined, resourceUnits: RequestedResourceUnit[]): MatchResult {
+  match(cluster: ClusterState | undefined, resourceUnits: RequestedResourceUnit[], provider: ProviderContext = NO_PROVIDER_CONTEXT): MatchResult {
     if (!cluster) return NO_CAPACITY;
 
     const clusterNodes = cluster.nodes ?? EMPTY_NODES;
     const nodeCount = clusterNodes.length;
     const nodeDeltas: NodeDelta[] = new Array(nodeCount);
+    const nodeArchs: (CpuArch | null)[] = new Array(nodeCount);
     for (let i = 0; i < nodeCount; i++) {
       nodeDeltas[i] = { cpu: 0n, mem: 0n, eph: 0n, gpu: 0n };
+      nodeArchs[i] = resolveNodeCpuArch(clusterNodes[i].cpus, provider.declaredCpuArch);
     }
     const storageDeltas: Record<string, bigint> = Object.create(null);
 
     for (let i = resourceUnits.length - 1; i >= 0; i--) {
       const group = resourceUnits[i];
-      let canonical: CanonicalHardware = { gpuSpecs: null, cpuFingerprint: group.resources.cpu.fingerprint };
+      let canonical: CanonicalHardware = { gpuSpecs: null };
 
       let remaining = group.count;
 
       for (let nodeIdx = 0; nodeIdx < nodeCount && remaining > 0; ) {
-        const result = this.#tryAdjust(clusterNodes[nodeIdx], nodeDeltas[nodeIdx], cluster.storage, storageDeltas, group, canonical);
+        const result = this.#tryAdjust(clusterNodes[nodeIdx], nodeArchs[nodeIdx], nodeDeltas[nodeIdx], cluster.storage, storageDeltas, group, canonical);
         if (!result.clusterOk) return NO_CAPACITY;
 
         if (result.nodeOk) {
@@ -61,14 +65,39 @@ export class ClusterInventoryMatcherService {
     return MATCHED;
   }
 
+  /** A node lends its free matching GPUs to the count only when a whole replica of some GPU unit fits on it, so a node short on CPU, memory or disk counts none. */
+  countAvailableGpus(cluster: ClusterState | undefined, resourceUnits: RequestedResourceUnit[], provider: ProviderContext = NO_PROVIDER_CONTEXT): number {
+    const gpuUnits = resourceUnits.filter(unit => unit.resources.gpu.units > 0n);
+    if (!cluster || gpuUnits.length === 0) return 0;
+
+    let availableGpus = 0;
+    for (const node of cluster.nodes ?? EMPTY_NODES) {
+      const nodeArch = resolveNodeCpuArch(node.cpus, provider.declaredCpuArch);
+      availableGpus += Math.max(...gpuUnits.map(unit => this.#countNodeGpusFor(node, nodeArch, cluster.storage, unit)));
+    }
+
+    return availableGpus;
+  }
+
+  #countNodeGpusFor(node: NodeState, nodeArch: CpuArch | null, clusterStorage: ClusterState["storage"], unit: RequestedResourceUnit): number {
+    const replica = this.#tryAdjust(node, nodeArch, { cpu: 0n, mem: 0n, eph: 0n, gpu: 0n }, clusterStorage, Object.create(null), unit, { gpuSpecs: null });
+    if (!replica.nodeOk) return 0;
+
+    const matchingGpus = BigInt(countMatchingGpus(node, unit.resources.gpu.attributes));
+    const freeGpus = availableCapacity(node.gpu.quantity);
+    return Number(freeGpus < matchingGpus ? freeGpus : matchingGpus);
+  }
+
   #tryAdjust(
     node: NodeState,
+    nodeArch: CpuArch | null,
     baseDelta: NodeDelta,
     clusterStorage: ClusterState["storage"],
     storageDeltas: Record<string, bigint>,
     group: RequestedResourceUnit,
     canonical: CanonicalHardware
   ): AttemptResult {
+    if (nodeArch !== (group.resources.cpu.arch ?? DEFAULT_CPU_ARCH)) return FAIL_NODE;
     if (!canAllocate(node.cpu, group.resources.cpu.units + baseDelta.cpu)) return FAIL_NODE;
     if (!canAllocate(node.memory, group.resources.memory.quantity + baseDelta.mem)) return FAIL_NODE;
     if (!canAllocate(node.gpu.quantity, group.resources.gpu.units + baseDelta.gpu)) return FAIL_NODE;
@@ -132,55 +161,52 @@ export class ClusterInventoryMatcherService {
     };
   }
 
+  /** Must stay a copy of the provider's tryAdjustGPU, quirks included, or screening lists providers that never bid on the order. */
   #tryAdjustGPU(node: NodeState, requestedUnits: bigint, gpuSpecs: ParsedGPUAttributes[]): { ok: boolean; resolved?: ParsedGPUAttributes } {
     if (!node.gpu?.info || node.gpu.info.length === 0) return GPU_CHECK_FAIL;
 
-    if (gpuSpecs.length === 0) {
-      const first = node.gpu.info[0];
-      return this.#tryAdjustGPU(node, requestedUnits, [
-        {
-          vendor: first.vendor,
-          model: first.name,
-          ram: first.memorySize || null,
-          interface: first.interface || null
-        }
-      ]);
-    }
-
+    const specsByModel = indexSpecsByModel(gpuSpecs);
     let remaining = Number(requestedUnits);
-    let pinnedSpec: ParsedGPUAttributes | undefined;
 
     for (const info of node.gpu.info) {
-      if (pinnedSpec) {
-        if (!matchesGPU(pinnedSpec, info)) continue;
-      } else {
-        const attr = gpuSpecs.find(spec => matchesGPU(spec, info));
-        if (!attr) continue;
-
-        pinnedSpec = {
-          vendor: info.vendor,
-          model: info.name,
-          ram: info.memorySize || null,
-          interface: info.interface || null
-        };
-      }
+      const spec = specsByModel.get(modelKey(info.vendor, info.name)) ?? specsByModel.get(modelKey(info.vendor, "*"));
+      if (!spec || !matchesGPU(spec, info)) continue;
 
       remaining--;
-      if (remaining === 0) break;
+      if (remaining === 0) {
+        return { ok: true, resolved: { vendor: info.vendor, model: info.name, ram: spec.ram, interface: spec.interface } };
+      }
     }
 
-    if (remaining > 0) return GPU_CHECK_FAIL;
-
-    return {
-      ok: true,
-      resolved: pinnedSpec!
-    };
+    return GPU_CHECK_FAIL;
   }
+}
+
+/** Resolves each device to a spec the way tryAdjustGPU does, so the count never includes a device the bid engine would skip. */
+function countMatchingGpus(node: NodeState, gpuSpecs: ParsedGPUAttributes[]): number {
+  const specsByModel = indexSpecsByModel(gpuSpecs);
+
+  return node.gpu.info.filter(info => {
+    const spec = specsByModel.get(modelKey(info.vendor, info.name)) ?? specsByModel.get(modelKey(info.vendor, "*"));
+    return !!spec && matchesGPU(spec, info);
+  }).length;
+}
+
+function indexSpecsByModel(gpuSpecs: ParsedGPUAttributes[]): Map<string, ParsedGPUAttributes> {
+  return new Map(gpuSpecs.map(spec => [modelKey(spec.vendor, spec.model), spec]));
+}
+
+function modelKey(vendor: string, model: string): string {
+  return `${vendor}/${model}`;
+}
+
+/** What a provider declares about itself on chain, standing in for inventory a node has not reported. */
+export interface ProviderContext {
+  declaredCpuArch: string | null;
 }
 
 interface CanonicalHardware {
   gpuSpecs: ParsedGPUAttributes | null;
-  cpuFingerprint: string | null;
 }
 
 interface NodeDelta {

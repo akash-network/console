@@ -1,13 +1,72 @@
+import { z } from "@hono/zod-openapi";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
-import { z } from "zod";
 
 import { cacheEngine } from "@src/caching/helpers";
-import type { LoggerService } from "@src/core";
+import type { CreateLogger } from "@src/core";
+import { GetTemplatesListResponseSchema } from "../../http-schemas/template.schema";
 import type { Category, Template } from "../../types/template";
 import type { TemplateFetcherService } from "../template-fetcher/template-fetcher.service";
 import type { FileSystemApi, TemplateTagsConfig } from "./template-gallery.service";
 import { TemplateGalleryService } from "./template-gallery.service";
+
+const GPU_SDL = `
+version: "2.0"
+services:
+  app:
+    image: comfyui
+profiles:
+  compute:
+    app:
+      resources:
+        cpu:
+          units: 6
+        memory:
+          size: 35Gi
+        gpu:
+          units: 1
+          attributes:
+            vendor:
+              nvidia:
+                - model: a100
+        storage:
+          size: 50Gi
+deployment:
+  app:
+    akash:
+      profile: app
+      count: 1
+`;
+
+const PLACEMENT_ATTRIBUTES_SDL = `
+version: "2.0"
+services:
+  app:
+    image: google/dart-hello
+profiles:
+  compute:
+    app:
+      resources:
+        cpu:
+          units: 0.1
+        memory:
+          size: 512Mi
+        storage:
+          size: 512Mi
+  placement:
+    akash:
+      attributes:
+        host: akash
+      pricing:
+        app:
+          denom: uact
+          amount: 10000
+deployment:
+  app:
+    akash:
+      profile: app
+      count: 1
+`;
 
 describe(TemplateGalleryService.name, () => {
   afterEach(() => {
@@ -95,6 +154,30 @@ describe(TemplateGalleryService.name, () => {
       );
     });
 
+    it("refetches and overwrites a cache file poisoned with an empty gallery", async () => {
+      const { service, templateFetcher, fsMock } = setup();
+      const freshTemplates = [createCategory({ title: "AI", templates: [{ id: "fresh-1", name: "Fresh 1" }] })];
+
+      fsMock.access.mockResolvedValue(undefined);
+      fsMock.readFile.mockResolvedValue(JSON.stringify([]));
+      templateFetcher.fetchAwesomeAkashTemplates.mockResolvedValue(freshTemplates);
+
+      const result = await service.getTemplateGallery();
+
+      expect(templateFetcher.fetchAwesomeAkashTemplates).toHaveBeenCalled();
+      expect(result.map(category => category.title)).toContain("AI");
+      expect(fsMock.writeFile).toHaveBeenCalledWith(expect.stringContaining("akash-network-awesome-akash"), expect.stringContaining("fresh-1"));
+    });
+
+    it("refuses to publish a repository that yielded no categories", async () => {
+      const { service, templateFetcher, fsMock } = setup();
+
+      templateFetcher.fetchAwesomeAkashTemplates.mockResolvedValue([]);
+
+      await expect(service.getTemplateGallery()).rejects.toThrow("Refusing to cache an empty template gallery for akash-network/awesome-akash@abc123");
+      expect(fsMock.writeFile).not.toHaveBeenCalledWith(expect.stringContaining("akash-network-awesome-akash"), expect.anything());
+    });
+
     it("throws error when github request for latest commit sha fails and no cached files exist", async () => {
       const { service, templateFetcher, fsMock } = setup();
       const error = new Error("Network error");
@@ -156,7 +239,6 @@ describe(TemplateGalleryService.name, () => {
       const { service, templateFetcher, fsMock } = setup();
       const categoriesSchema = z.array(z.object({ title: z.string() }));
 
-      templateFetcher.fetchAwesomeAkashTemplates.mockResolvedValue([]);
       fsMock.mkdir.mockResolvedValue(undefined);
       fsMock.writeFile.mockResolvedValue(undefined);
 
@@ -249,6 +331,41 @@ describe(TemplateGalleryService.name, () => {
       expect(resultTemplates.map((t: Template) => t.id)).toEqual(["t3", "t1", "t2"]);
     });
 
+    it("writes each template's hardware into the summary, leaving it out where the SDL cannot be read", async () => {
+      const { service, templateFetcher, fsMock } = setup();
+      const gpuTemplate = createTemplate({ id: "gpu", deploy: GPU_SDL });
+      const brokenTemplate = createTemplate({ id: "broken", deploy: "services: [unclosed" });
+      templateFetcher.fetchAwesomeAkashTemplates.mockResolvedValue([createCategory({ title: "AI", templates: [gpuTemplate, brokenTemplate] })]);
+      templateFetcher.fetchOmnibusTemplates.mockResolvedValue([createCategory({ title: "Blockchain", templates: [createTemplate({ id: "omnibus" })] })]);
+      fsMock.mkdir.mockResolvedValue(undefined);
+      fsMock.writeFile.mockResolvedValue(undefined);
+
+      await service.buildTemplateGalleryCache(GetTemplatesListResponseSchema.shape.data);
+
+      const summaryCall = fsMock.writeFile.mock.calls.find(call => String(call[0]).includes("templates-list.json"));
+      const summaryCategories: { title: string; templates: { id: string }[] }[] = JSON.parse(String(summaryCall![1])).data;
+      const summaryTemplates = summaryCategories.find(category => category.title === "AI")!.templates;
+      const summaryTemplateById = new Map(summaryTemplates.map(template => [template.id, template]));
+      expect(summaryTemplateById.get("gpu")).toMatchObject({
+        hardware: { cpu: 6, memoryBytes: 35 * 1024 ** 3, storageBytes: 50 * 1024 ** 3, gpu: { units: 1, models: ["a100"] } }
+      });
+      expect(summaryTemplateById.get("broken")).toBeDefined();
+      expect(summaryTemplateById.get("broken")).not.toHaveProperty("hardware");
+    });
+
+    it("keeps the hardware out of individual template files", async () => {
+      const { service, templateFetcher, fsMock } = setup();
+      const gpuTemplate = createTemplate({ id: "gpu", deploy: GPU_SDL });
+      templateFetcher.fetchAwesomeAkashTemplates.mockResolvedValue([createCategory({ title: "AI", templates: [gpuTemplate] })]);
+      templateFetcher.fetchOmnibusTemplates.mockResolvedValue([createCategory({ title: "Blockchain", templates: [createTemplate({ id: "omnibus" })] })]);
+      fsMock.mkdir.mockResolvedValue(undefined);
+      fsMock.writeFile.mockResolvedValue(undefined);
+
+      await service.buildTemplateGalleryCache(GetTemplatesListResponseSchema.shape.data);
+
+      expect(fsMock.writeFile).toHaveBeenCalledWith("/data/templates/v1/templates/gpu.json", JSON.stringify({ data: gpuTemplate }));
+    });
+
     it("writes individual template files", async () => {
       const { service, templateFetcher, fsMock } = setup();
       const template1 = { id: "t1", name: "Template 1" } as Template;
@@ -270,7 +387,7 @@ describe(TemplateGalleryService.name, () => {
   describe("getTemplateById", () => {
     it("returns template when found in file", async () => {
       const { service, fsMock } = setup();
-      const template = { id: "t1", name: "Template 1" };
+      const template = createTemplate({ id: "t1", name: "Template 1" });
 
       fsMock.readFile.mockResolvedValue(JSON.stringify({ data: template }));
 
@@ -278,6 +395,16 @@ describe(TemplateGalleryService.name, () => {
 
       expect(result).toEqual(template);
       expect(fsMock.readFile).toHaveBeenCalledWith("/data/templates/v1/templates/t1.json", "utf8");
+    });
+
+    it("serves the template's SDL without its placement attributes, keeping the rest of the template", async () => {
+      const { service, fsMock } = setup();
+      const template = createTemplate({ id: "dart", deploy: PLACEMENT_ATTRIBUTES_SDL });
+      fsMock.readFile.mockResolvedValue(JSON.stringify({ data: template }));
+
+      const result = await service.getTemplateById("dart");
+
+      expect(result).toEqual({ ...template, deploy: PLACEMENT_ATTRIBUTES_SDL.replace("      attributes:\n        host: akash\n", "") });
     });
 
     it("returns null when template file not found", async () => {
@@ -298,7 +425,7 @@ describe(TemplateGalleryService.name, () => {
 
     it("caches parsed template in memory", async () => {
       const { service, fsMock } = setup();
-      const template = { id: "t1", name: "Template 1" };
+      const template = createTemplate({ id: "t1", name: "Template 1" });
 
       fsMock.readFile.mockResolvedValue(JSON.stringify({ data: template }));
 
@@ -327,7 +454,7 @@ describe(TemplateGalleryService.name, () => {
 
     it("reads the correct file for a legit id containing dots", async () => {
       const { service, fsMock } = setup();
-      const template = { id: "akash-network-awesome-akash-DeepSeek-V3.1", name: "DeepSeek" };
+      const template = createTemplate({ id: "akash-network-awesome-akash-DeepSeek-V3.1", name: "DeepSeek" });
 
       fsMock.readFile.mockResolvedValue(JSON.stringify({ data: template }));
 
@@ -339,7 +466,7 @@ describe(TemplateGalleryService.name, () => {
   });
 
   function setup(input?: { getTagsConfig?: () => TemplateTagsConfig }) {
-    const logger = mock<LoggerService>();
+    const logger = mock<ReturnType<CreateLogger>>();
     const fsMock = mock<FileSystemApi>({
       access: vi.fn(() => Promise.reject(new Error("File not found")))
     });
@@ -353,8 +480,10 @@ describe(TemplateGalleryService.name, () => {
 
     const templateFetcher = mock<TemplateFetcherService>({
       fetchLatestCommitSha: vi.fn(() => Promise.resolve("abc123")),
-      fetchAwesomeAkashTemplates: vi.fn(() => Promise.resolve([])),
-      fetchOmnibusTemplates: vi.fn(() => Promise.resolve([])),
+      fetchAwesomeAkashTemplates: vi.fn(() =>
+        Promise.resolve([createCategory({ title: "AI", templates: [{ id: "awesome-akash-1", name: "Awesome Akash 1" }] })])
+      ),
+      fetchOmnibusTemplates: vi.fn(() => Promise.resolve([createCategory({ title: "Blockchain", templates: [{ id: "omnibus-1", name: "Omnibus 1" }] })])),
       clearArchiveCache: vi.fn()
     });
 
@@ -374,6 +503,21 @@ describe(TemplateGalleryService.name, () => {
         yield item;
       }
     } as unknown as FileSystemApi["glob"];
+  }
+
+  function createTemplate(overrides: Partial<Template> & { id: string }): Template {
+    return {
+      name: overrides.id,
+      path: overrides.id,
+      readme: "",
+      summary: `${overrides.id} summary`,
+      logoUrl: "https://example.com/logo.png",
+      deploy: "",
+      githubUrl: `https://github.com/akash-network/awesome-akash/tree/master/${overrides.id}`,
+      persistentStorageEnabled: false,
+      config: {},
+      ...overrides
+    };
   }
 
   function createCategory(overrides: Partial<Omit<Category, "templates">> & { templates?: Array<{ id: string; name?: string }> }): Category {

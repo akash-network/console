@@ -18,6 +18,13 @@ export interface TemplateOutput {
   };
 }
 
+export interface TemplateHardware {
+  cpu: number;
+  memoryBytes: number;
+  storageBytes: number;
+  gpu?: { units: number; models: string[] };
+}
+
 export interface TemplateOutputSummary {
   id: string;
   name: string;
@@ -25,11 +32,16 @@ export interface TemplateOutputSummary {
   summary: string;
   deploy: string;
   tags?: string[];
+  hardware?: TemplateHardware;
 }
 
 export interface TemplateCategory {
   title: string;
   templates: TemplateOutputSummary[];
+}
+
+export interface TemplateReadOptions {
+  signal?: AbortSignal;
 }
 
 export class TemplateHttpService {
@@ -39,12 +51,12 @@ export class TemplateHttpService {
     this.#httpClient = httpClient;
   }
 
-  async findById(id: string): Promise<TemplateOutput> {
-    const response = extractData(await this.#httpClient.get<{ data: TemplateOutput }>(`/v1/templates/${id}.json`));
+  async findById(id: string, options: TemplateReadOptions = {}): Promise<TemplateOutput> {
+    const response = extractData(await this.#httpClient.get<{ data: TemplateOutput }>(`/v1/templates/${id}.json`, { signal: options.signal }));
     return response.data;
   }
 
-  async findGroupedByCategory(): Promise<ApiOutput<TemplateCategory[]>> {
-    return extractData(await this.#httpClient.get<{ data: TemplateCategory[] }>("/v1/templates-list.json"));
+  async findGroupedByCategory(options: TemplateReadOptions = {}): Promise<ApiOutput<TemplateCategory[]>> {
+    return extractData(await this.#httpClient.get<{ data: TemplateCategory[] }>("/v1/templates-list.json", { signal: options.signal }));
   }
 }

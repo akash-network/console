@@ -1,9 +1,11 @@
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { HTTPException } from "hono/http-exception";
-import { isHttpError } from "http-errors";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { BadRequest, isHttpError } from "http-errors";
 import { inject, singleton } from "tsyringe";
 import { ZodError } from "zod";
 
+import { MessageExecutionFailedError } from "@src/lib/signing-stargate-client-factory/message-execution-failed.error";
 import { ChainErrorService } from "@src/services/chain-error/chain-error.service";
 import type { AppContext } from "@src/types/app-context";
 
@@ -18,6 +20,10 @@ export class HonoErrorHandlerService {
   async handle(error: unknown, c: AppContext): Promise<Response> {
     this.logger.error(error);
 
+    return this.respond(error, c);
+  }
+
+  private respond(error: unknown, c: AppContext): Response {
     if (error instanceof HTTPException) {
       return c.json(
         {
@@ -40,7 +46,7 @@ export class HonoErrorHandlerService {
           type: this.getErrorType(error),
           data: error.data
         },
-        { status: error.status }
+        { status: error.status as ContentfulStatusCode }
       );
     }
 
@@ -51,7 +57,7 @@ export class HonoErrorHandlerService {
           message: "Validation error",
           code: "validation_error",
           type: "validation_error",
-          data: error.errors
+          data: error.issues
         },
         { status: 400 }
       );
@@ -70,6 +76,10 @@ export class HonoErrorHandlerService {
           { status: chainErrorStatus }
         );
       }
+    }
+
+    if (error instanceof MessageExecutionFailedError) {
+      return this.respond(new BadRequest(error.message), c);
     }
 
     const message = error instanceof Error ? error.message : "Internal server error";
@@ -104,6 +114,8 @@ export class HonoErrorHandlerService {
         return "service_unavailable";
       case 503:
         return "service_unavailable";
+      case 504:
+        return "gateway_timeout";
       default:
         return "unknown_error";
     }

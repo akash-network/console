@@ -1,57 +1,217 @@
-import { createMongoAbility, MongoAbility } from "@casl/ability";
+import { redactQueryError } from "@akashnetwork/logging";
+import { createMongoAbility, type MongoAbility, type RawRuleOf } from "@casl/ability";
 import { context, propagation, SpanStatusCode, trace } from "@opentelemetry/api";
-import { Job as PgBossJob, PgBoss, Queue as PgBossQueue, SendOptions as PgBossSendOptions, WorkOptions as PgBossWorkOptions } from "pg-boss";
+import {
+  type ConstructorOptions as PgBossConstructorOptions,
+  type JobWithMetadata as PgBossJobWithMetadata,
+  PgBoss,
+  Queue as PgBossQueue,
+  type QueueResult as PgBossQueueResult,
+  SendOptions as PgBossSendOptions,
+  WorkOptions as PgBossWorkOptions
+} from "pg-boss";
 import type { Sql } from "postgres";
 import { Disposable, inject, InjectionToken, singleton } from "tsyringe";
 
-import { LoggerService } from "@src/core/providers/logging.provider";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { CoreConfigService } from "../core-config/core-config.service";
 import { ExecutionContextService } from "../execution-context/execution-context.service";
 import { TxService } from "../tx/tx.service";
 
 export const PG_BOSS_TOKEN: InjectionToken<PgBoss> = Symbol("pgBoss");
 
+type QueueRetryOptions = Pick<PgBossQueue, "retryLimit" | "retryBackoff" | "retryDelay" | "retryDelayMax">;
+
+/** pg-boss multiplies its backoff by `retryDelay` and defaults it to 0, which would collapse every retry gap to zero. */
+const QUEUE_RETRY_OPTIONS: QueueRetryOptions = {
+  retryLimit: 5,
+  retryBackoff: true,
+  retryDelay: 30,
+  retryDelayMax: 5 * 60
+};
+
+export const PG_BOSS_FEATURES_KEPT_OFF = { reindex: false, openTelemetry: { enabled: false } } satisfies PgBossConstructorOptions;
+
+const DEFAULT_QUEUE_POLICY: NonNullable<PgBossQueue["policy"]> = "standard";
+
+const RETRY_OPTION_KEYS = Object.keys(QUEUE_RETRY_OPTIONS) as (keyof QueueRetryOptions)[];
+
+function retryOptionsOf(queue: QueueRetryOptions) {
+  return RETRY_OPTION_KEYS.map(key => [key, queue[key]] as const);
+}
+
+function assertOneHandlerPerQueue(handlers: JobHandler<Job>[]): void {
+  const seenQueueNames = new Set<string>();
+
+  for (const handler of handlers) {
+    const queueName = handler.accepts[JOB_NAME];
+    if (seenQueueNames.has(queueName)) {
+      throw new Error(`JobQueue does not support multiple handlers for the same queue: ${queueName}`);
+    }
+    seenQueueNames.add(queueName);
+  }
+}
+
+const NUL_BYTE = "\u0000";
+
+function withoutNulBytes(text: string): string {
+  return text.replaceAll(NUL_BYTE, " ");
+}
+
+function carriesNulByte(value: unknown, seen: WeakSet<object>): boolean {
+  if (typeof value === "string") return value.includes(NUL_BYTE);
+  if (value === null || typeof value !== "object" || seen.has(value)) return false;
+
+  seen.add(value);
+  const serializedFields = value instanceof Error ? [value.message, value.stack, value.cause, ...Object.values(value)] : Object.values(value);
+
+  return serializedFields.some(field => carriesNulByte(field, seen));
+}
+
+function describeRejection(value: unknown): string {
+  try {
+    return typeof value === "string" ? value : JSON.stringify(value);
+  } catch {
+    return "unserializable rejection";
+  }
+}
+
+type StorableError = Error & { code?: string | number; status?: string | number; originalError?: StorableError };
+
+type FailedJobError = Error & { code?: unknown; status?: unknown; originalError?: unknown };
+
+const STORABLE_ERROR_FIELDS = ["code", "status"] as const;
+
+/** pg-boss serializes the whole thrown value into the job's jsonb output, so an error keeps only the fields that explain it, never a request's headers or body, and nothing carries a NUL, which Postgres rejects. */
+function toStorableError(error: unknown): unknown {
+  if (error instanceof Error) return rebuildStorableError(error, new WeakSet());
+  if (!carriesNulByte(error, new WeakSet())) return error;
+
+  return withoutNulBytes(describeRejection(error));
+}
+
+function rebuildStorableError(error: FailedJobError, seen: WeakSet<Error>): StorableError {
+  seen.add(error);
+  const storable: StorableError = new Error(withoutNulBytes(error.message));
+  storable.name = error.name;
+  storable.stack = error.stack === undefined ? undefined : withoutNulBytes(error.stack);
+
+  for (const field of STORABLE_ERROR_FIELDS) {
+    const value = error[field];
+    if (typeof value === "string") storable[field] = withoutNulBytes(value);
+    if (typeof value === "number") storable[field] = value;
+  }
+
+  if (error.cause instanceof Error && !seen.has(error.cause)) storable.cause = rebuildStorableError(error.cause, seen);
+  if (error.originalError instanceof Error && !seen.has(error.originalError)) storable.originalError = rebuildStorableError(error.originalError, seen);
+
+  return storable;
+}
+
+type WorkerError = Error & { queue: string; worker: string };
+
+/** pg-boss stamps `queue` and `worker` together, and only on an error that escaped a worker loop: a failed fetch, or a completion or failure write it could not make. */
+function isWorkerError(error: Error): error is WorkerError {
+  return "queue" in error;
+}
+
 @singleton()
 export class JobQueueService implements Disposable {
   private readonly pgBoss: PgBoss;
   private handlers?: JobHandler<Job>[];
   private readonly tracer = trace.getTracer("job-queue");
+  private readonly logger: ReturnType<CreateLogger>;
 
   constructor(
-    private readonly logger: LoggerService,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger,
     private readonly coreConfig: CoreConfigService,
     private readonly executionContextService: ExecutionContextService,
     private readonly txService: TxService,
     @inject(PG_BOSS_TOKEN, { isOptional: true }) pgBoss?: PgBoss
   ) {
+    this.logger = createLogger({ context: JobQueueService.name });
     this.pgBoss =
       pgBoss ??
       new PgBoss({
         connectionString: this.coreConfig.get("POSTGRES_DB_URI"),
         schema: this.coreConfig.get("POSTGRES_BACKGROUND_JOBS_SCHEMA"),
         schedule: false,
+        ...PG_BOSS_FEATURES_KEPT_OFF,
         max: this.coreConfig.get("POSTGRES_BACKGROUND_JOBS_POOL_SIZE"),
         connectionTimeoutMillis: this.coreConfig.get("POSTGRES_BACKGROUND_JOBS_CONNECT_TIMEOUT") * 1000
       });
   }
 
   async registerHandlers(handlers: JobHandler<Job>[]): Promise<void> {
-    const seenJobs = new Set<string>();
-    const promises = handlers.map(async handler => {
-      const queueName = handler.accepts[JOB_NAME];
-      if (seenJobs.has(queueName)) {
-        throw new Error(`JobQueue does not support multiple handlers for the same queue: ${queueName}`);
-      }
-      seenJobs.add(queueName);
-      await this.pgBoss.createQueue(queueName, {
-        retryLimit: 5,
-        retryBackoff: true,
-        retryDelayMax: 5 * 60,
-        policy: handler.policy
-      });
-    });
-    await Promise.all(promises);
+    assertOneHandlerPerQueue(handlers);
+    const liveQueues = await this.#readLiveQueues(handlers);
+    await this.#createMissingQueues(handlers, liveQueues);
+    await this.#convergeRetryOptions(handlers, liveQueues);
     this.handlers = handlers.slice(0);
+  }
+
+  /** Every API pod runs this on boot, so creating queues in parallel lets a rollout claim a full pg-boss pool per pod from the shared database. */
+  async #createMissingQueues(handlers: JobHandler<Job>[], liveQueues: Map<string, PgBossQueueResult>): Promise<void> {
+    for (const handler of handlers) {
+      const queueName = handler.accepts[JOB_NAME];
+      if (liveQueues.has(queueName)) continue;
+
+      await this.pgBoss.createQueue(queueName, { ...QUEUE_RETRY_OPTIONS, policy: handler.policy });
+    }
+  }
+
+  /** `createQueue` never touches a queue that already exists, so settings corrected in code reach production only from here. */
+  async #convergeRetryOptions(handlers: JobHandler<Job>[], liveQueues: Map<string, PgBossQueueResult>): Promise<void> {
+    for (const handler of handlers) {
+      const queue = liveQueues.get(handler.accepts[JOB_NAME]);
+      if (!queue) continue;
+
+      await this.#convergePolicy(queue, handler.policy ?? DEFAULT_QUEUE_POLICY);
+
+      if (retryOptionsOf(queue).every(([key, value]) => value === QUEUE_RETRY_OPTIONS[key])) continue;
+
+      try {
+        await this.pgBoss.updateQueue(queue.name, QUEUE_RETRY_OPTIONS);
+        this.logger.info({
+          event: "JOB_QUEUE_RETRY_OPTIONS_CONVERGED",
+          queue: queue.name,
+          from: Object.fromEntries(retryOptionsOf(queue)),
+          to: QUEUE_RETRY_OPTIONS
+        });
+      } catch (error) {
+        this.logger.error({ event: "JOB_QUEUE_RETRY_OPTIONS_CONVERGE_FAILED", queue: queue.name, error });
+      }
+    }
+  }
+
+  /** pg-boss refuses this through `updateQueue` because a partitioned queue's own table only carries the index of the policy it was created with; the shared table of every unpartitioned queue carries all of them. */
+  async #convergePolicy(queue: PgBossQueueResult, declaredPolicy: NonNullable<PgBossQueue["policy"]>): Promise<void> {
+    if (queue.policy === declaredPolicy) return;
+
+    if (queue.partition) {
+      this.logger.warn({ event: "JOB_QUEUE_POLICY_UNCHANGEABLE", queue: queue.name, declared: declaredPolicy, live: queue.policy });
+      return;
+    }
+
+    const schema = this.coreConfig.get("POSTGRES_BACKGROUND_JOBS_SCHEMA");
+
+    try {
+      await this.pgBoss.getDb().executeSql(`UPDATE ${schema}.queue SET policy = $2, updated_on = now() WHERE name = $1`, [queue.name, declaredPolicy]);
+      this.logger.info({ event: "JOB_QUEUE_POLICY_CONVERGED", queue: queue.name, from: queue.policy, to: declaredPolicy });
+    } catch (error) {
+      this.logger.error({ event: "JOB_QUEUE_POLICY_CONVERGE_FAILED", queue: queue.name, error });
+    }
+  }
+
+  /** A failed read reports no live queues, so every queue is still created and drift correction waits for the next boot instead of keeping the workers down. */
+  async #readLiveQueues(handlers: JobHandler<Job>[]): Promise<Map<string, PgBossQueueResult>> {
+    try {
+      const queues = await this.pgBoss.getQueues(handlers.map(handler => handler.accepts[JOB_NAME]));
+      return new Map(queues.map(queue => [queue.name, queue]));
+    } catch (error) {
+      this.logger.error({ event: "JOB_QUEUE_READ_FAILED", error });
+      return new Map();
+    }
   }
 
   /**
@@ -87,17 +247,18 @@ export class JobQueueService implements Disposable {
    */
   async enqueue(job: Job, options?: EnqueueOptions): Promise<string | null> {
     const connection = this.txService.getConnection();
+    const groupedOptions = { ...options, ...(job.group && { group: { id: job.group } }) };
     const jobId = await this.pgBoss.send({
       name: job.name,
       data: { ...job.data, version: job.version },
-      options: { ...options, db: connection ? this.#toTransactionDb(connection) : undefined }
+      options: { ...groupedOptions, db: connection ? this.#toTransactionDb(connection) : undefined }
     });
 
     this.logger.info({
       event: "JOB_ENQUEUED",
       job,
       jobId,
-      options
+      options: groupedOptions
     });
 
     return jobId;
@@ -133,6 +294,105 @@ export class JobQueueService implements Disposable {
     }
   }
 
+  /** Singleton keys of the queue's jobs that have not finished: queued, waiting on a retry, or running. */
+  async findPendingSingletonKeys(name: string): Promise<Set<string>> {
+    const connection = this.txService.getConnection();
+    const db = connection ? this.#toTransactionDb(connection) : await this.pgBoss.getDb();
+    const schema = this.coreConfig.get("POSTGRES_BACKGROUND_JOBS_SCHEMA");
+    const result = (await db.executeSql(
+      `
+        SELECT DISTINCT singleton_key
+        FROM ${schema}.job
+        WHERE name = $1
+          AND state IN ('created', 'retry', 'active')
+          AND singleton_key IS NOT NULL
+      `,
+      [name]
+    )) as { rows: { singleton_key: string }[] };
+
+    return new Set(result.rows.map(row => row.singleton_key));
+  }
+
+  /** The data of the job under this key that has not finished: queued, waiting on a retry, or running. */
+  async findPendingJobData<T extends Job>(jobType: JobType<T>, singletonKey: string): Promise<JobPayload<T> | undefined> {
+    const connection = this.txService.getConnection();
+    const db = connection ? this.#toTransactionDb(connection) : await this.pgBoss.getDb();
+    const schema = this.coreConfig.get("POSTGRES_BACKGROUND_JOBS_SCHEMA");
+    const result = (await db.executeSql(
+      `
+        SELECT data
+        FROM ${schema}.job
+        WHERE name = $1
+          AND singleton_key = $2
+          AND state IN ('created', 'retry', 'active')
+        LIMIT 1
+      `,
+      [jobType[JOB_NAME], singletonKey]
+    )) as { rows: { data: JobPayload<T> }[] };
+
+    return result.rows[0]?.data;
+  }
+
+  /** `completedOn` stays null while the job is queued, waiting on a retry or running; a job pg-boss no longer keeps is not found. */
+  async findJob<T extends Job>(jobType: JobType<T>, id: string): Promise<{ completedOn: Date | null } | undefined> {
+    const connection = this.txService.getConnection();
+    const db = connection ? this.#toTransactionDb(connection) : await this.pgBoss.getDb();
+    const schema = this.coreConfig.get("POSTGRES_BACKGROUND_JOBS_SCHEMA");
+    const result = (await db.executeSql(
+      `
+        SELECT completed_on
+        FROM ${schema}.job
+        WHERE name = $1
+          AND id = $2
+      `,
+      [jobType[JOB_NAME], id]
+    )) as { rows: { completed_on: Date | null }[] };
+    const [job] = result.rows;
+
+    return job && { completedOn: job.completed_on };
+  }
+
+  /** Singleton keys of the queue's jobs that finished at or after `since`, which reaches back only as far as pg-boss keeps finished jobs. */
+  async findRecentlyFinishedSingletonKeys(query: { name: string; since: Date }): Promise<Set<string>> {
+    const connection = this.txService.getConnection();
+    const db = connection ? this.#toTransactionDb(connection) : await this.pgBoss.getDb();
+    const schema = this.coreConfig.get("POSTGRES_BACKGROUND_JOBS_SCHEMA");
+    const result = (await db.executeSql(
+      `
+        SELECT DISTINCT singleton_key
+        FROM ${schema}.job
+        WHERE name = $1
+          AND state IN ('completed', 'failed')
+          AND completed_on >= $2::timestamptz
+          AND singleton_key IS NOT NULL
+      `,
+      [query.name, query.since.toISOString()]
+    )) as { rows: { singleton_key: string }[] };
+
+    return new Set(result.rows.map(row => row.singleton_key));
+  }
+
+  /** Whether a job under this key is still waiting, so `cancelCreatedBy` can call it off, and will not come due before `notDueBefore`. */
+  async hasWaitingSingleton(query: { name: string; singletonKey: string; notDueBefore: Date }): Promise<boolean> {
+    const connection = this.txService.getConnection();
+    const db = connection ? this.#toTransactionDb(connection) : await this.pgBoss.getDb();
+    const schema = this.coreConfig.get("POSTGRES_BACKGROUND_JOBS_SCHEMA");
+    const result = (await db.executeSql(
+      `
+        SELECT 1
+        FROM ${schema}.job
+        WHERE name = $1
+          AND singleton_key = $2
+          AND state IN ('created', 'retry')
+          AND start_after > $3::timestamptz
+        LIMIT 1
+      `,
+      [query.name, query.singletonKey, query.notDueBefore.toISOString()]
+    )) as { rows: unknown[] };
+
+    return result.rows.length > 0;
+  }
+
   async cancelCreatedBy(query: { name: string; singletonKey: string }): Promise<void> {
     const connection = this.txService.getConnection();
     const db = connection ? this.#toTransactionDb(connection) : await this.pgBoss.getDb();
@@ -144,7 +404,7 @@ export class JobQueueService implements Disposable {
           SET completed_on = now(),
             state = 'cancelled'
           WHERE name = $1
-            AND state = 'created'
+            AND state IN ('created', 'retry')
             AND singleton_key = $2
           RETURNING id
         )
@@ -205,12 +465,14 @@ export class JobQueueService implements Disposable {
 
     const workerOptions = {
       ...options,
-      batchSize: 1
+      batchSize: 1,
+      includeMetadata: true as const
     };
     const jobs = this.handlers.map(async handler => {
       const queueName = handler.accepts[JOB_NAME];
+      const queueWorkerOptions = { ...workerOptions, groupConcurrency: handler.groupConcurrency };
       const workersPromises = Array.from({ length: handler.concurrency ?? concurrency ?? 2 }).map(() =>
-        this.pgBoss.work<JobPayload<Job>>(queueName, workerOptions, async ([job]) => {
+        this.pgBoss.work<JobPayload<Job>, void, typeof queueWorkerOptions>(queueName, queueWorkerOptions, async ([job]) => {
           await this.#executeWithOtelContext(queueName, job.id, async () => {
             await this.executionContextService.runWithContext(async () => {
               this.executionContextService.set("CURRENT_USER", {
@@ -229,17 +491,29 @@ export class JobQueueService implements Disposable {
                 twitterUsername: null,
                 githubUsername: null,
                 onboardingSkippedAt: null,
+                fairUsePolicyAcceptedAt: null,
+                productUpdatesUnsubscribedAt: null,
+                getStartedDismissedAt: null,
+                agentSetupCopiedAt: null,
+                githubStarPromptedAt: null,
+                whatsNewSeenReleaseIds: [],
+                timezone: null,
+                timezonePickedAt: null,
+                lastUsedOrganizationId: null,
+                accountStatus: "active",
+                teamOrganizationLimit: null,
+                projectsPerOrganizationLimit: null,
                 userId: "system:bg-job-user",
                 username: "___bg_job_user___",
                 trial: false
               });
-              this.executionContextService.set("ABILITY", createMongoAbility<MongoAbility>());
               this.logger.info({
                 event: "JOB_STARTED",
                 jobId: job.id
               });
               try {
-                await handler.handle(job.data, { id: job.id });
+                this.executionContextService.set("ABILITY", createMongoAbility<MongoAbility>(handler.requiresPermission(job.data)));
+                await handler.handle(job.data, { id: job.id, retryCount: job.retryCount, retryLimit: job.retryLimit });
                 this.logger.info({
                   event: "JOB_DONE",
                   jobId: job.id
@@ -248,9 +522,11 @@ export class JobQueueService implements Disposable {
                 this.logger.error({
                   event: "JOB_FAILED",
                   jobId: job.id,
+                  queue: queueName,
+                  isFinalAttempt: job.retryCount >= job.retryLimit,
                   error
                 });
-                throw error;
+                throw toStorableError(redactQueryError(error));
               }
             });
           });
@@ -301,6 +577,10 @@ export class JobQueueService implements Disposable {
   async setup(): Promise<void> {
     this.logger.info({ event: "JOB_QUEUE_STARTING" });
     this.pgBoss.on("error", error => {
+      if (isWorkerError(error)) {
+        this.logger.error({ event: "JOB_QUEUE_WORKER_ERROR", queue: error.queue, worker: error.worker, error });
+        return;
+      }
       this.logger.error({ event: "JOB_QUEUE_ERROR", error });
     });
     await this.pgBoss.start();
@@ -320,6 +600,8 @@ export interface Job {
   version: number;
   name: string;
   data: Record<string, unknown>;
+  /** The jobs sharing a group count together against their handler's `groupConcurrency`. */
+  readonly group?: string;
 }
 
 export type JobPayload<T extends Job> = T["data"] & { version: T["version"] };
@@ -331,17 +613,24 @@ export type JobType<T extends Job> = {
   [JOB_NAME]: string;
 };
 
-export type JobMeta = Pick<PgBossJob, "id">;
+/** `retryCount` counts the retries already made, so the attempt that fails for good is the one where it equals `retryLimit`. */
+export type JobMeta = Pick<PgBossJobWithMetadata, "id" | "retryCount" | "retryLimit">;
+
+export type JobPermissions = RawRuleOf<MongoAbility>[];
 
 export interface JobHandler<T extends Job> {
   accepts: JobType<T>;
   concurrency?: ProcessOptions["concurrency"];
   policy?: PgBossQueue["policy"];
+  /** How many jobs of one group may run at once across every worker of every pod; a job without a group is never held back. */
+  groupConcurrency?: number;
+  /** Declared rules gate rather than filter: `accessibleBy` refuses outright any action its rules omit, so a declaration covers everything the handler's services ask for. */
+  requiresPermission(payload: JobPayload<T>): JobPermissions;
   handle(payload: JobPayload<T>, job?: JobMeta): Promise<void>;
 }
 
-export type EnqueueOptions = PgBossSendOptions;
-export interface ProcessOptions extends Omit<PgBossWorkOptions, "batchSize"> {
+export type EnqueueOptions = Omit<PgBossSendOptions, "group">;
+export interface ProcessOptions extends Omit<PgBossWorkOptions, "batchSize" | "groupConcurrency" | "localGroupConcurrency"> {
   /**
    * The number of workers to start. Defaults to 2.
    * Specify higher concurrency to process jobs faster. Specify 1 to process jobs one by one.

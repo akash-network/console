@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
@@ -38,6 +38,14 @@ providerJwtTokenRouter.openapi(
             })
           }
         }
+      },
+      400: {
+        description:
+          "The `ttl` is over 3600 seconds while the request runs in a team organization or is limited to some projects, the `leases` claim is not valid, or the caller has no wallet"
+      },
+      403: {
+        description:
+          "With `code` `project_forbidden`, the caller is limited to some projects and the token does not name its deployments one by one, or names one filed in a project the caller cannot view, or cannot change when the token does more than read"
       }
     }
   }),

@@ -2,6 +2,7 @@ import { Readable } from "stream";
 import { container } from "tsyringe";
 
 import { StripeController } from "@src/billing/controllers/stripe/stripe.controller";
+import { TransactionInvoiceController } from "@src/billing/controllers/transaction-invoice/transaction-invoice.controller";
 import {
   ConfirmPaymentRequestSchema,
   ConfirmPaymentResponseSchema,
@@ -9,6 +10,7 @@ import {
   CustomerTransactionsQuerySchema,
   CustomerTransactionsResponseSchema
 } from "@src/billing/http-schemas/stripe.schema";
+import { TransactionInvoiceParamsSchema } from "@src/billing/http-schemas/transaction-invoice.schema";
 import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_BEARER_OR_API_KEY } from "@src/core/services/openapi-docs/openapi-security";
@@ -146,6 +148,46 @@ stripeTransactionsRouter.openapi(exportTransactionsCsvRoute, async function expo
       "Content-Type": "text/csv",
       "Content-Disposition": `attachment; filename="${filename}"`,
       "Transfer-Encoding": "chunked"
+    }
+  });
+});
+
+const createTransactionInvoiceRoute = createRoute({
+  method: "post",
+  operationId: "createStripeTransactionInvoice",
+  path: "/v1/stripe/transactions/{id}/invoice",
+  summary: "Download the invoice PDF of a card payment, issuing the invoice first when it has none",
+  tags: ["Payment"],
+  security: SECURITY_BEARER_OR_API_KEY,
+  hiddenInOpenApiDocs: true,
+  request: {
+    params: TransactionInvoiceParamsSchema
+  },
+  responses: {
+    200: {
+      description: "PDF of the card payment's paid invoice",
+      content: {
+        "application/pdf": {
+          schema: {
+            type: "string",
+            format: "binary"
+          }
+        }
+      }
+    },
+    400: { description: "The transaction is not a successful card payment" },
+    403: { description: "The caller cannot read this billing, or cannot have a missing invoice issued" },
+    404: { description: "No such transaction for the caller" }
+  }
+});
+stripeTransactionsRouter.openapi(createTransactionInvoiceRoute, async function createTransactionInvoice(c) {
+  const { id } = c.req.valid("param");
+  const { content, filename } = await container.resolve(TransactionInvoiceController).getInvoicePdf(id);
+
+  return new Response(content, {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="${filename}"`
     }
   });
 });

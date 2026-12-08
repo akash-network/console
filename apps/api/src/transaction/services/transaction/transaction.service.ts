@@ -10,18 +10,24 @@ import { averageBlockTime } from "@src/utils/constants";
 export class TransactionService {
   constructor(private readonly transactionRepository: TransactionRepository) {}
 
-  @Memoize({ ttlInSeconds: averageBlockTime })
+  @Memoize({ ttlInSeconds: averageBlockTime, maxEntries: 500 })
   async getTransactions(limit: number): Promise<ListTransactionsResponse> {
     return await this.transactionRepository.getTransactions(limit);
   }
 
-  @Memoize({ ttlInSeconds: 60 })
+  @Memoize({ ttlInSeconds: 60, maxEntries: 500 })
   async getTransactionByHash(hash: string): Promise<GetTransactionByHashResponse | null> {
     return await this.transactionRepository.getTransactionByHash(hash);
   }
 
-  @Memoize({ ttlInSeconds: averageBlockTime })
-  async getTransactionsByAddress(address: string, skip: number = -1, limit: number = -1): Promise<GetAddressTransactionsResponse> {
-    return await this.transactionRepository.getTransactionsByAddress(address, skip === -1 ? undefined : skip, limit === -1 ? undefined : limit);
+  @Memoize({ ttlInSeconds: averageBlockTime, maxEntries: 500 })
+  async getTransactionsByAddress(address: string, skip: number, limit: number): Promise<GetAddressTransactionsResponse> {
+    const transactions = await this.transactionRepository.findTransactionsByAddress(address, skip, limit + 1);
+
+    return { results: transactions.slice(0, limit), hasMore: transactions.length > limit };
+  }
+
+  async getLatestTransactionsByAddress(address: string, limit: number): Promise<GetAddressTransactionsResponse["results"]> {
+    return await this.transactionRepository.findTransactionsByAddress(address, 0, limit);
   }
 }

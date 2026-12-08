@@ -1,11 +1,15 @@
+import { createMongoAbility, ForbiddenError } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import subDays from "date-fns/subDays";
+import subHours from "date-fns/subHours";
 import { container } from "tsyringe";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { UserWalletRepository } from "@src/billing/repositories";
 import { UserRepository } from "./user.repository";
 
-import { createAkashAddress } from "@test/seeders/akash-address.seeder";
+import { seedOrganization } from "@test/seeders/db/organization.seeder";
+import { seedOwnWalletOf } from "@test/seeders/db/user-with-wallet.seeder";
 
 describe(UserRepository.name, () => {
   describe("markAsActive", () => {
@@ -98,6 +102,103 @@ describe(UserRepository.name, () => {
       expect(second.wasInserted).toBe(false);
       expect(second.user.id).toBe(first.user.id);
     });
+
+    it("reports the address as changed only on the sign-in that replaces it", async () => {
+      const { userRepository, trackForCleanup } = setup();
+      const input = newUserInput();
+      const created = await userRepository.upsertOnExternalIdConflict(input);
+      trackForCleanup(created.user.id);
+
+      const sameAddress = await userRepository.upsertOnExternalIdConflict(input);
+      const newAddress = await userRepository.upsertOnExternalIdConflict({ ...input, email: faker.internet.email() });
+
+      expect([created.emailChanged, sameAddress.emailChanged, newAddress.emailChanged]).toEqual([false, false, true]);
+      expect(Object.keys(newAddress.user)).toEqual(Object.keys(created.user));
+    });
+
+    it("reports the address of a terminated account as unchanged, since it is kept", async () => {
+      const { userRepository, trackForCleanup } = setup();
+      const input = newUserInput();
+      const { user } = await userRepository.upsertOnExternalIdConflict(input);
+      trackForCleanup(user.id);
+      await userRepository.updateById(user.id, { accountStatus: "terminated" });
+
+      const { emailChanged } = await userRepository.upsertOnExternalIdConflict({ ...input, email: faker.internet.email() });
+
+      expect(emailChanged).toBe(false);
+    });
+
+    it("refreshes the address and its verification of an account that is not terminated", async () => {
+      const { userRepository, trackForCleanup } = setup();
+      const input = { ...newUserInput(), emailVerified: false };
+      const { user } = await userRepository.upsertOnExternalIdConflict(input);
+      trackForCleanup(user.id);
+      await userRepository.updateById(user.id, { accountStatus: "suspended" });
+      const email = faker.internet.email();
+
+      const { user: updated } = await userRepository.upsertOnExternalIdConflict({ ...input, email, emailVerified: true });
+
+      expect(updated).toMatchObject({ email, emailVerified: true });
+    });
+
+    it("keeps the address and its verification of a terminated account while refreshing the rest", async () => {
+      const { userRepository, trackForCleanup } = setup();
+      const input = { ...newUserInput(), emailVerified: true, lastIp: faker.internet.ipv4() };
+      const { user } = await userRepository.upsertOnExternalIdConflict(input);
+      trackForCleanup(user.id);
+      await userRepository.updateById(user.id, { accountStatus: "terminated" });
+      const lastIp = faker.internet.ipv4();
+
+      const { user: updated } = await userRepository.upsertOnExternalIdConflict({ ...input, email: faker.internet.email(), emailVerified: false, lastIp });
+
+      expect(updated).toMatchObject({ email: input.email, emailVerified: true, lastIp });
+      expect(await userRepository.findById(user.id)).toMatchObject({ email: input.email, emailVerified: true });
+    });
+
+    it("refuses a user the attached ability may not write, and writes nothing", async () => {
+      const { userRepository } = setup();
+      const input = newUserInput();
+      const ability = createMongoAbility([{ action: "create", subject: "User", conditions: { userId: faker.string.uuid() } }]);
+
+      await expect(userRepository.accessibleBy(ability, "create").upsertOnExternalIdConflict(input)).rejects.toThrow(ForbiddenError);
+      expect(await userRepository.findByUserId(input.userId)).toBeUndefined();
+    });
+  });
+
+  describe("create", () => {
+    it("refuses a user the attached ability may not create, and writes nothing", async () => {
+      const { userRepository } = setup();
+      const userId = faker.string.uuid();
+      const ability = createMongoAbility([{ action: "create", subject: "User", conditions: { userId: faker.string.uuid() } }]);
+
+      await expect(userRepository.accessibleBy(ability, "create").create({ userId })).rejects.toThrow(ForbiddenError);
+      expect(await userRepository.findByUserId(userId)).toBeUndefined();
+    });
+  });
+
+  describe("markOnboarded", () => {
+    it("marks a user onboarded once, keeping the first time", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+
+      await userRepository.markOnboarded(user.id);
+      const firstOnboardedAt = (await userRepository.findById(user.id))?.onboardingSkippedAt;
+      await userRepository.markOnboarded(user.id);
+      const secondOnboardedAt = (await userRepository.findById(user.id))?.onboardingSkippedAt;
+
+      expect(firstOnboardedAt).toBeInstanceOf(Date);
+      expect(secondOnboardedAt).toEqual(firstOnboardedAt);
+    });
+
+    it("leaves every other user as they were", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      const otherUser = await createTestUser();
+
+      await userRepository.markOnboarded(user.id);
+
+      expect((await userRepository.findById(otherUser.id))?.onboardingSkippedAt).toBeNull();
+    });
   });
 
   describe("findTrialUsersByFingerprint", () => {
@@ -107,17 +208,43 @@ describe(UserRepository.name, () => {
       const fingerprint = faker.string.alphanumeric(24);
 
       const activatedTrialUser = await createTestUser({ lastFingerprint: fingerprint });
-      const activatedWallet = await userWalletRepository.create({ userId: activatedTrialUser.id, address: createAkashAddress() });
-      await userWalletRepository.claimActivation(activatedWallet.id);
+      const activatedWallet = await seedOwnWalletOf(activatedTrialUser.id);
+      await userWalletRepository.claimActivation(activatedWallet.id, { endTrial: false });
 
       const registeredOnlyUser = await createTestUser({ lastFingerprint: fingerprint });
-      await userWalletRepository.create({ userId: registeredOnlyUser.id, address: createAkashAddress() });
+      await seedOwnWalletOf(registeredOnlyUser.id);
 
       const currentUser = await createTestUser({ lastFingerprint: fingerprint });
 
       const matches = await userRepository.findTrialUsersByFingerprint(fingerprint, currentUser.id);
 
       expect(matches).toEqual([{ id: activatedTrialUser.id }]);
+    });
+
+    it("matches users by their own trial wallet only, whatever team organizations they created", async () => {
+      const { userRepository, createTestUser } = setup();
+      const userWalletRepository = container.resolve(UserWalletRepository);
+      const fingerprint = faker.string.alphanumeric(24);
+      const createActivatedTeamWallet = async (createdByUserId: string) => {
+        const team = await seedOrganization({ createdByUserId, type: "team" });
+        const { wallet } = await userWalletRepository.getOrCreateForOrganization({ organizationId: team.id, createdByUserId });
+        await userWalletRepository.claimActivation(wallet.id, { endTrial: false });
+      };
+
+      const trialUser = await createTestUser({ lastFingerprint: fingerprint });
+      const trialWallet = await seedOwnWalletOf(trialUser.id);
+      await userWalletRepository.claimActivation(trialWallet.id, { endTrial: false });
+      await createActivatedTeamWallet(trialUser.id);
+      await createActivatedTeamWallet(trialUser.id);
+
+      const teamOnlyUser = await createTestUser({ lastFingerprint: fingerprint });
+      await createActivatedTeamWallet(teamOnlyUser.id);
+
+      const currentUser = await createTestUser({ lastFingerprint: fingerprint });
+
+      const matches = await userRepository.findTrialUsersByFingerprint(fingerprint, currentUser.id);
+
+      expect(matches).toEqual([{ id: trialUser.id }]);
     });
   });
 
@@ -140,6 +267,164 @@ describe(UserRepository.name, () => {
       emailVerified: false,
       subscribedToNewsletter: false
     };
+  }
+
+  describe("hasEstablishedUserWithEmailDomain", () => {
+    it("answers true for a domain with an account older than the window", async () => {
+      const { userRepository, domain, createUserOnDomain, someoneElse } = setupDomain();
+      await createUserOnDomain({ createdAt: subDays(new Date(), 45) });
+
+      await expect(userRepository.hasEstablishedUserWithEmailDomain(domain, 30, someoneElse)).resolves.toBe(true);
+    });
+
+    it("answers false when every account on the domain is newer than the window", async () => {
+      const { userRepository, domain, createUserOnDomain, someoneElse } = setupDomain();
+      await createUserOnDomain({ createdAt: subDays(new Date(), 5) });
+
+      await expect(userRepository.hasEstablishedUserWithEmailDomain(domain, 30, someoneElse)).resolves.toBe(false);
+    });
+
+    it("ignores the excluded account, so aging one signup cannot vouch for its own domain", async () => {
+      const { userRepository, domain, createUserOnDomain } = setupDomain();
+      const attacker = await createUserOnDomain({ createdAt: subDays(new Date(), 45) });
+
+      await expect(userRepository.hasEstablishedUserWithEmailDomain(domain, 30, attacker.id)).resolves.toBe(false);
+    });
+
+    it("still answers true when another account on the domain predates the window", async () => {
+      const { userRepository, domain, createUserOnDomain } = setupDomain();
+      const attacker = await createUserOnDomain({ createdAt: subDays(new Date(), 45) });
+      await createUserOnDomain({ createdAt: subDays(new Date(), 45) });
+
+      await expect(userRepository.hasEstablishedUserWithEmailDomain(domain, 30, attacker.id)).resolves.toBe(true);
+    });
+
+    it("matches the domain part only, never a domain that merely contains it", async () => {
+      const { userRepository, domain, createUserOnDomain, someoneElse } = setupDomain();
+      await createUserOnDomain({ createdAt: subDays(new Date(), 45) }, `x${domain}`);
+      await createUserOnDomain({ createdAt: subDays(new Date(), 45) }, `${domain}.attacker.net`);
+
+      await expect(userRepository.hasEstablishedUserWithEmailDomain(domain, 30, someoneElse)).resolves.toBe(false);
+    });
+
+    it("counts an account on a subdomain of the domain", async () => {
+      const { userRepository, domain, createUserOnDomain, someoneElse } = setupDomain();
+      await createUserOnDomain({ createdAt: subDays(new Date(), 45) }, `eu.mail.${domain}`);
+
+      await expect(userRepository.hasEstablishedUserWithEmailDomain(domain, 30, someoneElse)).resolves.toBe(true);
+    });
+
+    it("matches a stored address whatever its case", async () => {
+      const { userRepository, domain, createUserOnDomain, someoneElse } = setupDomain();
+      await createUserOnDomain({ createdAt: subDays(new Date(), 45) }, domain.toUpperCase());
+
+      await expect(userRepository.hasEstablishedUserWithEmailDomain(domain, 30, someoneElse)).resolves.toBe(true);
+    });
+  });
+
+  describe("countVerifiedCreatedWithEmailDomainSince", () => {
+    it("counts the verified accounts on the domain and its subdomains created within the window", async () => {
+      const { userRepository, domain, createUserOnDomain } = setupDomain();
+      await createUserOnDomain({ createdAt: subHours(new Date(), 2), emailVerified: true });
+      await createUserOnDomain({ createdAt: subHours(new Date(), 5), emailVerified: true }, `eu.${domain}`);
+      await createUserOnDomain({ createdAt: subHours(new Date(), 2), emailVerified: true }, domain.toUpperCase());
+
+      await expect(userRepository.countVerifiedCreatedWithEmailDomainSince(domain, 24)).resolves.toBe(3);
+    });
+
+    it("leaves out accounts created before the window", async () => {
+      const { userRepository, domain, createUserOnDomain } = setupDomain();
+      await createUserOnDomain({ createdAt: subHours(new Date(), 2), emailVerified: true });
+      await createUserOnDomain({ createdAt: subHours(new Date(), 30), emailVerified: true });
+
+      await expect(userRepository.countVerifiedCreatedWithEmailDomainSince(domain, 24)).resolves.toBe(1);
+    });
+
+    it("leaves out unverified accounts, which anyone can create on someone else's domain", async () => {
+      const { userRepository, domain, createUserOnDomain } = setupDomain();
+      await createUserOnDomain({ createdAt: subHours(new Date(), 2), emailVerified: true });
+      await createUserOnDomain({ createdAt: subHours(new Date(), 2), emailVerified: false });
+
+      await expect(userRepository.countVerifiedCreatedWithEmailDomainSince(domain, 24)).resolves.toBe(1);
+    });
+
+    it("leaves out domains that merely contain it", async () => {
+      const { userRepository, domain, createUserOnDomain } = setupDomain();
+      await createUserOnDomain({ createdAt: subHours(new Date(), 2), emailVerified: true }, `x${domain}`);
+      await createUserOnDomain({ createdAt: subHours(new Date(), 2), emailVerified: true }, `${domain}.attacker.net`);
+
+      await expect(userRepository.countVerifiedCreatedWithEmailDomainSince(domain, 24)).resolves.toBe(0);
+    });
+  });
+
+  describe("findVerifiedCreatedWithEmailDomainSince", () => {
+    it("lists the verified accounts on the domain and its subdomains created within the window, newest first", async () => {
+      const { userRepository, domain, createUserOnDomain } = setupDomain();
+      const older = await createUserOnDomain({ createdAt: subHours(new Date(), 5), emailVerified: true }, `eu.${domain}`);
+      const newer = await createUserOnDomain({ createdAt: subHours(new Date(), 2), emailVerified: true });
+      await createUserOnDomain({ createdAt: subHours(new Date(), 30), emailVerified: true });
+      await createUserOnDomain({ createdAt: subHours(new Date(), 2), emailVerified: false });
+      await createUserOnDomain({ createdAt: subHours(new Date(), 2), emailVerified: true }, `x${domain}`);
+
+      await expect(userRepository.findVerifiedCreatedWithEmailDomainSince(domain, 24)).resolves.toEqual([
+        { id: newer.id, email: newer.email },
+        { id: older.id, email: older.email }
+      ]);
+    });
+
+    it("lists at most 20 accounts", async () => {
+      const { userRepository, domain, createUserOnDomain } = setupDomain();
+      await Promise.all(Array.from({ length: 21 }, () => createUserOnDomain({ createdAt: subHours(new Date(), 1), emailVerified: true })));
+
+      await expect(userRepository.findVerifiedCreatedWithEmailDomainSince(domain, 24)).resolves.toHaveLength(20);
+    });
+  });
+
+  describe("hasVerifiedEmail", () => {
+    it("answers true for an address a verified account uses, whatever its case and padding", async () => {
+      const { userRepository, domain } = setupDomain();
+      await userRepository.create({ userId: faker.string.uuid(), email: `Jane@${domain.toUpperCase()}`, emailVerified: true });
+
+      await expect(userRepository.hasVerifiedEmail(` jane@${domain} `)).resolves.toBe(true);
+    });
+
+    it("answers false when only an unverified account uses the address", async () => {
+      const { userRepository, domain } = setupDomain();
+      await userRepository.create({ userId: faker.string.uuid(), email: `jane@${domain}`, emailVerified: false });
+
+      await expect(userRepository.hasVerifiedEmail(`jane@${domain}`)).resolves.toBe(false);
+    });
+  });
+
+  describe("findIdsWithVerifiedEmail", () => {
+    it("finds the account that verified an address, whatever its case and padding", async () => {
+      const { userRepository, domain } = setupDomain();
+      const user = await userRepository.create({ userId: faker.string.uuid(), email: `Jane@${domain.toUpperCase()}`, emailVerified: true });
+
+      await expect(userRepository.findIdsWithVerifiedEmail(` jane@${domain} `)).resolves.toEqual([{ id: user.id }]);
+    });
+
+    it("leaves out an account that never verified the address", async () => {
+      const { userRepository, domain } = setupDomain();
+      await userRepository.create({ userId: faker.string.uuid(), email: `jane@${domain}`, emailVerified: false });
+
+      await expect(userRepository.findIdsWithVerifiedEmail(`jane@${domain}`)).resolves.toEqual([]);
+    });
+  });
+
+  function setupDomain() {
+    const userRepository = container.resolve(UserRepository);
+    const domain = `${faker.string.alphanumeric(16).toLowerCase()}.com`;
+
+    async function createUserOnDomain(overrides: { createdAt: Date; emailVerified?: boolean }, onDomain = domain) {
+      return await userRepository.create({
+        userId: faker.string.uuid(),
+        email: `${faker.string.alphanumeric(10)}@${onDomain}`,
+        ...overrides
+      });
+    }
+
+    return { userRepository, domain, createUserOnDomain, someoneElse: faker.string.uuid() };
   }
 
   function setup() {

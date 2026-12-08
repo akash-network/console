@@ -7,3 +7,7 @@ export * from "./useTransactionsQuery";
 export * from "./useValidatorsQuery";
 export * from "./useBmeDashboardData";
 export * from "./useBmeStatusHistory";
+export * from "./useSinkDashboardData";
+export * from "./useSinkTransfers";
+export * from "./useSinkUnbondings";
+export * from "./useGpuPrices";

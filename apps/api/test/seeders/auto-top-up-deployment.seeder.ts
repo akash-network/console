@@ -4,15 +4,23 @@ import type { AutoTopUpDeployment } from "@src/deployment/repositories/deploymen
 import { createAkashAddress } from "./akash-address.seeder";
 
 export function createAutoTopUpDeployment(overrides: Partial<AutoTopUpDeployment> = {}): AutoTopUpDeployment {
+  const userId = overrides.userId ?? faker.string.uuid();
+
   return {
     id: faker.string.uuid(),
+    userId,
     walletId: faker.number.int(),
-    dseq: faker.string.numeric(),
+    walletUserId: userId,
+    dseq: faker.string.numeric({ length: 8, allowLeadingZeros: false }),
     address: createAkashAddress(),
     isWalletAutoTopUpEnabled: false,
     walletIsTrialing: false,
     walletCreatedAt: faker.date.recent(),
     walletActivatedAt: faker.date.recent(),
+    walletCreditsLowNotifiedAt: null,
+    runtimeLimitHours: null,
+    runtimeEndsAt: null,
+    lastFundedAt: null,
     ...overrides
   };
 }

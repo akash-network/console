@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
@@ -9,9 +9,12 @@ import { UserSchema } from "@src/user/schemas/user.schema";
 
 const registerUserInputSchema = z.object({
   wantedUsername: z.string(),
-  email: z.string(),
-  emailVerified: z.boolean(),
-  subscribedToNewsletter: z.boolean().optional()
+  subscribedToNewsletter: z.boolean().optional(),
+  timezone: z.string().optional().openapi({
+    description: "The browser's IANA timezone, kept on the account until the user picks one in their profile. A value that names no zone is ignored.",
+    example: "Europe/Paris"
+  }),
+  referralCode: z.string().max(64).optional()
 });
 export type RegisterUserInput = z.infer<typeof registerUserInputSchema>;
 

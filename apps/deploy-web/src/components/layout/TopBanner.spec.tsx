@@ -8,10 +8,13 @@ import {
   type MAINTENANCE_BANNER_DEPENDENCIES,
   MaintenanceBanner,
   type NETWORK_DOWN_BANNER_DEPENDENCIES,
-  NetworkDownBanner
+  NetworkDownBanner,
+  TOP_BANNER_DEPENDENCIES,
+  TopBanner
 } from "./TopBanner";
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MockComponents } from "@tests/unit/mocks";
 
 describe(GenericBanner.name, () => {
   it("renders the message and each provided link with safe external attributes", () => {
@@ -65,22 +68,22 @@ describe(NetworkDownBanner.name, () => {
   it("shows the read-only message when no upgrade time is set", () => {
     setup({ date: "" });
 
-    expect(screen.getByText(/read-only mode until service is restored/)).toBeInTheDocument();
+    expect(screen.getByText("We can't reach Akash Network right now. Console is read-only until service is restored.")).toBeInTheDocument();
   });
 
   it("shows the upgrading message once the upgrade window has started", () => {
     setup({ date: "2000-01-01T00:00:00Z" });
 
-    expect(screen.getByText(/We are upgrading the blockchain/)).toBeInTheDocument();
+    expect(screen.getByText("Network upgrade in progress. Console is read-only until it completes.")).toBeInTheDocument();
   });
 
   it("reverts to the read-only message when a started upgrade window is later cleared", () => {
     const { rerenderWithDate } = setup({ date: "2000-01-01T00:00:00Z" });
-    expect(screen.getByText(/We are upgrading the blockchain/)).toBeInTheDocument();
+    expect(screen.getByText("Network upgrade in progress. Console is read-only until it completes.")).toBeInTheDocument();
 
     rerenderWithDate("");
 
-    expect(screen.getByText(/read-only mode until service is restored/)).toBeInTheDocument();
+    expect(screen.getByText("We can't reach Akash Network right now. Console is read-only until service is restored.")).toBeInTheDocument();
   });
 
   function setup(input: { date: string }) {
@@ -126,5 +129,115 @@ describe(MaintenanceBanner.name, () => {
       </IntlProvider>
     );
     return { onClose };
+  }
+});
+
+describe(TopBanner.name, () => {
+  it("shows the team payment method banner when no other banner applies", () => {
+    setup({ hasTeamPaymentMethodBanner: true });
+
+    expect(screen.getByText("TeamPaymentMethodBanner")).toBeInTheDocument();
+  });
+
+  it("keeps an open generic banner above the team payment method banner", () => {
+    setup({ hasTeamPaymentMethodBanner: true, isGenericBannerOpen: true });
+
+    expect(screen.getByRole("button", { name: "Close generic banner" })).toBeInTheDocument();
+    expect(screen.queryByText("TeamPaymentMethodBanner")).not.toBeInTheDocument();
+  });
+
+  it("shows the team payment method banner above the funding banner", () => {
+    setup({ hasTeamPaymentMethodBanner: true, hasFundingBanner: true });
+
+    expect(screen.getByText("TeamPaymentMethodBanner")).toBeInTheDocument();
+    expect(screen.queryByText("FundingBanner")).not.toBeInTheDocument();
+  });
+
+  it("closes the generic banner it shows", () => {
+    const { setIsGenericBannerOpen } = setup({ isGenericBannerOpen: true });
+
+    fireEvent.click(screen.getByRole("button", { name: "Close generic banner" }));
+
+    expect(setIsGenericBannerOpen).toHaveBeenCalledWith(false);
+  });
+
+  it("puts the account status banner above every other banner", () => {
+    setup({ hasAccountStatusBanner: true, isGenericBannerOpen: true, hasFundingBanner: true });
+
+    expect(screen.getByText("AccountStatusBanner")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close generic banner" })).not.toBeInTheDocument();
+    expect(screen.queryByText("FundingBanner")).not.toBeInTheDocument();
+  });
+
+  it("shows the trial refused banner above the team payment method and funding banners", () => {
+    setup({ hasTrialRefusedBanner: true, hasTeamPaymentMethodBanner: true, hasFundingBanner: true });
+
+    expect(screen.getByText("TrialRefusedBanner")).toBeInTheDocument();
+    expect(screen.queryByText("TeamPaymentMethodBanner")).not.toBeInTheDocument();
+    expect(screen.queryByText("FundingBanner")).not.toBeInTheDocument();
+  });
+
+  it("keeps an open maintenance banner above the trial refused banner", () => {
+    setup({ hasTrialRefusedBanner: true, isMaintenanceBannerOpen: true });
+
+    expect(screen.getByText("MaintenanceBanner")).toBeInTheDocument();
+    expect(screen.queryByText("TrialRefusedBanner")).not.toBeInTheDocument();
+  });
+
+  it("keeps an open generic banner above the trial refused banner", () => {
+    setup({ hasTrialRefusedBanner: true, isGenericBannerOpen: true });
+
+    expect(screen.getByRole("button", { name: "Close generic banner" })).toBeInTheDocument();
+    expect(screen.queryByText("TrialRefusedBanner")).not.toBeInTheDocument();
+  });
+
+  it("keeps the account status banner above the trial refused banner", () => {
+    setup({ hasAccountStatusBanner: true, hasTrialRefusedBanner: true });
+
+    expect(screen.getByText("AccountStatusBanner")).toBeInTheDocument();
+    expect(screen.queryByText("TrialRefusedBanner")).not.toBeInTheDocument();
+  });
+
+  it("renders nothing when no banner applies", () => {
+    const { container } = setup({});
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  function setup(input: {
+    isMaintenanceBannerOpen?: boolean;
+    isGenericBannerOpen?: boolean;
+    hasTeamPaymentMethodBanner?: boolean;
+    hasFundingBanner?: boolean;
+    hasAccountStatusBanner?: boolean;
+    hasTrialRefusedBanner?: boolean;
+  }) {
+    const setIsGenericBannerOpen = vi.fn();
+    const useTopBanner: typeof TOP_BANNER_DEPENDENCIES.useTopBanner = () =>
+      mock<ReturnType<typeof TOP_BANNER_DEPENDENCIES.useTopBanner>>({
+        isBlockchainDown: false,
+        isMaintenanceBannerOpen: input.isMaintenanceBannerOpen ?? false,
+        isGenericBannerOpen: input.isGenericBannerOpen ?? false,
+        setIsGenericBannerOpen,
+        hasTeamPaymentMethodBanner: input.hasTeamPaymentMethodBanner ?? false,
+        hasFundingBanner: input.hasFundingBanner ?? false,
+        hasAccountStatusBanner: input.hasAccountStatusBanner ?? false,
+        hasTrialRefusedBanner: input.hasTrialRefusedBanner ?? false
+      });
+    const dependencies = MockComponents(TOP_BANNER_DEPENDENCIES, {
+      useTopBanner,
+      MaintenanceBanner: () => <>MaintenanceBanner</>,
+      GenericBanner: ({ onClose }) => (
+        <button type="button" onClick={onClose}>
+          Close generic banner
+        </button>
+      ),
+      TeamPaymentMethodBanner: () => <>TeamPaymentMethodBanner</>,
+      FundingBanner: () => <>FundingBanner</>,
+      AccountStatusBanner: () => <>AccountStatusBanner</>,
+      TrialRefusedBanner: () => <>TrialRefusedBanner</>
+    });
+
+    return { ...render(<TopBanner dependencies={dependencies} />), setIsGenericBannerOpen };
   }
 });

@@ -1,17 +1,19 @@
-import type { IssueData } from "zod";
 import { z } from "zod";
 
 import { datadogEnvSchema } from "@src/components/sdl/DatadogEnvConfig/DatadogEnvConfig";
 import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/LogCollectorControl";
+import { invalidTypeError } from "@src/lib/zod/invalidTypeError/invalidTypeError";
 import { memoryUnits, storageUnits, validationConfig } from "@src/utils/akash/units";
 import { ENDPOINT_NAME_VALIDATION_REGEX } from "@src/utils/deploymentData/v1beta3";
 import { kvArrayToObject } from "@src/utils/keyValue/keyValue";
 import { roundDecimal } from "@src/utils/mathHelpers";
+import { isReservedSdlValue, isSdlReference, isValidSecretName } from "@src/utils/sdl/sdlSecrets";
 import { isVmImage } from "@src/utils/sdl/vmImages";
 import { bytesToShrink } from "@src/utils/unitUtils";
 
-const VALID_IMAGE_NAME =
-  /^(?:(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9])(?:(?:\.(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]))+)?(?::[0-9]+)?\/)?[a-z0-9]+(?:(?:(?:[._]|__|[-]*)[a-z0-9]+)+)?(?:\/[a-z0-9]+(?:(?:(?:[._]|__|[-]*)[a-z0-9]+)+)?)*(?::[a-zA-Z0-9_.-]+)?(?:@[a-zA-Z0-9_.:+-]+)?$/;
+/** Each separator and host label must match in only one way, or crafted names backtrack exponentially and freeze the tab. */
+export const VALID_IMAGE_NAME =
+  /^(?:[a-zA-Z0-9]+(?:-+[a-zA-Z0-9]+)*(?:\.[a-zA-Z0-9]+(?:-+[a-zA-Z0-9]+)*)*(?::[0-9]+)?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*(?::[a-zA-Z0-9_.-]+)?(?:@[a-zA-Z0-9_.:+-]+)?$/;
 
 /**
  * Returns the indexes of every item whose `selectKey` value is shared by more
@@ -42,7 +44,7 @@ export const ProfileGpuModelSchema = z.object({
 });
 
 export const ServiceStorageSchema = z.object({
-  size: z.number({ invalid_type_error: "Storage is required.", required_error: "Storage is required." }).min(1, { message: "Storage is required." }).default(1),
+  size: z.number({ error: "Storage is required." }).min(1, { message: "Storage is required." }).default(1),
   unit: z.string().min(1, { message: "Storage unit is required." }).default("Gi"),
   isPersistent: z.boolean().optional().default(false),
   name: z
@@ -63,7 +65,9 @@ export const ServiceStorageSchema = z.object({
 
 export const CommandSchema = z.object({
   command: z.string().optional(),
-  arg: z.string().optional()
+  arg: z.string().optional(),
+  importedCommand: z.array(z.string()).optional(),
+  importedArg: z.array(z.string()).optional()
 });
 
 /** Env key under which the managed SSH public key is mirrored onto every service. */
@@ -75,6 +79,19 @@ export const SSH_PUBKEY_ENV_KEY = "SSH_PUBKEY";
  * entry is exempt from the check via the `id === key` sentinel it carries.
  */
 export const RESERVED_ENV_KEYS = [SSH_PUBKEY_ENV_KEY] as const;
+
+export const SSH_KEY_REQUIRED_MESSAGE = "SSH Public key is required.";
+
+export const NO_PUBLIC_PORT_MESSAGE = "Set at least one port to Public. Providers refuse a deployment whose ports are all internal.";
+
+export const RESERVED_ENV_VALUE_MESSAGE = 'Plain values may not start with "ac-", which the console reserves for secret references.';
+
+export const SECRET_NAME_MESSAGE = "A secret name may only contain letters, digits and underscores, cannot start with a digit and is at most 64 characters.";
+
+/** Kubernetes' own env var name grammar, which the api's patch route holds a quoting-window edit to. */
+const ENV_KEY_PATTERN = /^[-._a-zA-Z][-._a-zA-Z0-9]*$/;
+
+export const ENV_KEY_MESSAGE = "A variable name may only contain letters, digits, dots, dashes and underscores, and cannot start with a digit.";
 
 export const EnvironmentVariableSchema = z
   .object({
@@ -88,10 +105,20 @@ export const EnvironmentVariableSchema = z
     const isManagedEntry = env.id === env.key;
     if (isReserved && !isManagedEntry) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["key"],
         message: `"${env.key}" is a reserved variable name`
       });
+    }
+    if (!env.isSecret && env.value !== undefined && isReservedSdlValue(env.value)) {
+      ctx.addIssue({ code: "custom", path: ["value"], message: RESERVED_ENV_VALUE_MESSAGE });
+    }
+    const isCheckedAsSecretName = env.isSecret && !isSdlReference(env.value ?? "");
+    if (isCheckedAsSecretName && !isValidSecretName(env.key.trim())) {
+      ctx.addIssue({ code: "custom", path: ["key"], message: SECRET_NAME_MESSAGE });
+    }
+    if (!isCheckedAsSecretName && !ENV_KEY_PATTERN.test(env.key.trim())) {
+      ctx.addIssue({ code: "custom", path: ["key"], message: ENV_KEY_MESSAGE });
     }
   });
 
@@ -105,13 +132,93 @@ export const AcceptSchema = z.object({
   value: z.string().min(1, { message: "Value is required." })
 });
 
+export const PROXY_BUFFER_SIZE_MAX = 131072;
+export const PROXY_BUFFERS_NUMBER_MAX = 16;
+export const PROXY_BUFFERS_SIZE_MAX = 131072;
+export const PROXY_BUSY_BUFFERS_SIZE_MAX = 262144;
+
+type ProxyBufferGroup = { bufferSize?: number; buffersNumber?: number; buffersSize?: number; busyBuffersSize?: number };
+
+/** Reports why the provider (nginx_gateway.go proxyBufferLines) would silently drop the proxy_buffer group, or undefined when it is valid or absent. Mirrors the provider: an unset size fills from the other, an unset count defaults to 8, a 0 reads as unset, and busy defaults to the minimum. */
+function proxyBufferGroupIssue(proxy: ProxyBufferGroup): { path: string; message: string } | undefined {
+  const bufferSize = proxy.bufferSize || undefined;
+  const busy = proxy.busyBuffersSize || undefined;
+  const effectiveBufferSize = bufferSize ?? proxy.buffersSize;
+  const effectiveBuffersSize = proxy.buffersSize ?? bufferSize;
+  const effectiveBuffersNumber = proxy.buffersNumber ?? 8;
+
+  if (busy !== undefined && effectiveBufferSize === undefined) {
+    return { path: "busyBuffersSize", message: "Set a buffer size or buffers size before busy buffers size." };
+  }
+  if (effectiveBufferSize === undefined || effectiveBuffersSize === undefined) return undefined;
+
+  const minBusy = Math.max(effectiveBufferSize, effectiveBuffersSize);
+  const maxBusy = (effectiveBuffersNumber - 1) * effectiveBuffersSize;
+  if (minBusy > maxBusy) {
+    return { path: "busyBuffersSize", message: "These buffer settings leave no room for busy buffers; increase buffers number or buffers size." };
+  }
+  if (busy !== undefined && (busy < minBusy || busy > maxBusy)) {
+    return { path: "busyBuffersSize", message: `Busy buffers size must be between ${minBusy} and ${maxBusy} bytes for these buffer settings.` };
+  }
+
+  return undefined;
+}
+
+/** zod 4's `.int()` skips the proxy's cross-field checks while a field holds a fraction, where zod 3 reported both. */
+const proxyInteger = () => z.number().refine(Number.isInteger, { message: "Expected integer, received float" });
+
+export const ServiceExposeHTTPProxySchema = z
+  .object({
+    bufferingDisable: z.boolean().optional(),
+    bufferSize: proxyInteger()
+      .min(0)
+      .max(PROXY_BUFFER_SIZE_MAX, { message: `Buffer size must be at most ${PROXY_BUFFER_SIZE_MAX} bytes.` })
+      .optional(),
+    buffersNumber: proxyInteger()
+      .min(2, { message: "Buffers number must be at least 2." })
+      .max(PROXY_BUFFERS_NUMBER_MAX, { message: `Buffers number must be at most ${PROXY_BUFFERS_NUMBER_MAX}.` })
+      .optional(),
+    buffersSize: proxyInteger()
+      .min(1, { message: "Buffers size must be at least 1 byte." })
+      .max(PROXY_BUFFERS_SIZE_MAX, { message: `Buffers size must be at most ${PROXY_BUFFERS_SIZE_MAX} bytes.` })
+      .optional(),
+    busyBuffersSize: proxyInteger()
+      .min(0)
+      .max(PROXY_BUSY_BUFFERS_SIZE_MAX, { message: `Busy buffers size must be at most ${PROXY_BUSY_BUFFERS_SIZE_MAX} bytes.` })
+      .optional(),
+    connectTimeout: proxyInteger().min(0).optional()
+  })
+  .superRefine((proxy, ctx) => {
+    const hasNumber = proxy.buffersNumber !== undefined;
+    const hasSize = proxy.buffersSize !== undefined;
+    if (hasNumber !== hasSize) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Buffers number and buffers size must be set together.",
+        path: [hasNumber ? "buffersSize" : "buffersNumber"]
+      });
+      return;
+    }
+
+    const issue = proxyBufferGroupIssue(proxy);
+    if (issue) {
+      ctx.addIssue({ code: "custom", message: issue.message, path: [issue.path] });
+    }
+  });
+
+/** Whether a port carries any explicitly set proxy value, so a hidden `proxy` block is never left validating with no field to show its error. */
+export function hasProxyValues(proxy: ServiceExposeHTTPProxyType | undefined): boolean {
+  return !!proxy && Object.values(proxy).some(value => value !== undefined);
+}
+
 export const ServiceExposeHTTPOptionsSchema = z.object({
   maxBodySize: z.number().min(1, { message: "Max body size is required." }),
   readTimeout: z.number().min(1, { message: "Read timeout is required." }),
   sendTimeout: z.number().min(1, { message: "Send timeout is required." }),
   nextTries: z.number().min(1, { message: "Next tries is required." }),
-  nextTimeout: z.number().min(1, { message: "Next timeout is required." }),
-  nextCases: z.array(z.string()).min(1, { message: "Next cases is required." })
+  nextTimeout: z.number().min(0, { message: "Next timeout can't be negative." }),
+  nextCases: z.array(z.string()).min(1, { message: "Next cases is required." }),
+  proxy: ServiceExposeHTTPProxySchema.optional()
 });
 
 export const PlacementAttributeSchema = z.object({
@@ -144,28 +251,33 @@ export const CredentialsSchema = z
         { message: "Host is not a valid registry URL" }
       )
       .default("docker.io"),
-    username: z.string(),
-    password: z.string().min(6, { message: "Password must be at least 6 characters." })
+    username: z.string().min(1, { message: "Registry username is required." }),
+    password: z.string().min(6, { message: "Registry password must be at least 6 characters." })
   })
   .optional();
 
+/** The architectures an SDL may ask for. Omitting the attribute is a third state, and the only one that writes nothing. */
+export const CPU_ARCHITECTURES = ["amd64", "arm64"] as const;
+
 export const ProfileSchema = z
   .object({
-    cpu: z.number({ invalid_type_error: "CPU count is required." }).min(0.1, { message: "Minimum amount of CPU for a single service instance is 0.1." }),
+    cpu: z.number({ error: invalidTypeError("CPU count is required.") }).min(0.1, { message: "Minimum amount of CPU for a single service instance is 0.1." }),
+    /** Requested CPU architecture. Undefined writes no `arch` attribute at all, which is what every pre-arm64 deployment has. */
+    arch: z.enum(CPU_ARCHITECTURES).optional(),
     hasGpu: z.boolean().optional(),
-    gpu: z.number({ invalid_type_error: "GPU amount is required." }).optional(),
+    gpu: z.number({ error: invalidTypeError("GPU amount is required.") }).optional(),
     gpuModels: z.array(ProfileGpuModelSchema).optional(),
     /** GPU interconnect opt-in. Presence = enabled; `group` set = explicit named group, absent = implicit "auto" group. */
     interconnect: z.object({ group: z.string().optional() }).optional(),
-    ram: z.number({ invalid_type_error: "RAM is required." }),
+    ram: z.number({ error: invalidTypeError("RAM is required.") }),
     ramUnit: z.string().min(1, { message: "RAM unit is required." }),
     storage: z.array(ServiceStorageSchema).min(1, { message: "Storage is required." })
   })
   .superRefine((data, ctx) => {
-    const customIssues: IssueData[] = [];
+    const customIssues: z.core.$ZodSuperRefineIssue[] = [];
 
     if (data.hasGpu && !data.gpu) {
-      customIssues.push({ code: z.ZodIssueCode.custom, message: "Gpu amount is required.", path: ["gpu"], fatal: true });
+      customIssues.push({ code: "custom", message: "Gpu amount is required.", path: ["gpu"], continue: false });
     }
 
     if (data.storage.length > 1) {
@@ -175,23 +287,23 @@ export const ProfileSchema = z
         }
 
         if (!storage.size || storage.size < 1) {
-          customIssues.push({ code: z.ZodIssueCode.custom, message: "Storage amount is required", path: ["storage", index, "size"], fatal: true });
+          customIssues.push({ code: "custom", message: "Storage amount is required", path: ["storage", index, "size"], continue: false });
         }
 
         if (!storage.unit) {
-          customIssues.push({ code: z.ZodIssueCode.custom, message: "Storage unit is required", path: ["storage", index, "unit"], fatal: true });
+          customIssues.push({ code: "custom", message: "Storage unit is required", path: ["storage", index, "unit"], continue: false });
         }
 
         if (!storage.name) {
-          customIssues.push({ code: z.ZodIssueCode.custom, message: "Storage name is required", path: ["storage", index, "name"], fatal: true });
+          customIssues.push({ code: "custom", message: "Storage name is required", path: ["storage", index, "name"], continue: false });
         }
 
         if (!storage.type) {
-          customIssues.push({ code: z.ZodIssueCode.custom, message: "Storage type is required", path: ["storage", index, "type"], fatal: true });
+          customIssues.push({ code: "custom", message: "Storage type is required", path: ["storage", index, "type"], continue: false });
         }
 
         if (!storage.mount) {
-          customIssues.push({ code: z.ZodIssueCode.custom, message: "Storage mount is required", path: ["storage", index, "mount"], fatal: true });
+          customIssues.push({ code: "custom", message: "Storage mount is required", path: ["storage", index, "mount"], continue: false });
         }
       });
 
@@ -199,10 +311,10 @@ export const ProfileSchema = z
 
       for (const position of findDuplicateIndexes(namedStorages, ({ storage }) => storage.name ?? "")) {
         customIssues.push({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "Storage name must be unique",
           path: ["storage", namedStorages[position].index, "name"],
-          fatal: true
+          continue: false
         });
       }
 
@@ -210,10 +322,10 @@ export const ProfileSchema = z
 
       for (const position of findDuplicateIndexes(mountedStorages, ({ storage }) => storage.mount ?? "")) {
         customIssues.push({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "Storage mount must be unique",
           path: ["storage", mountedStorages[position].index, "mount"],
-          fatal: true
+          continue: false
         });
       }
     }
@@ -238,7 +350,7 @@ export const ExposeSchema = z.object({
   port: Port,
   as: Port,
   to: z.array(ToSchema).optional(),
-  proto: z.enum(["http", "tcp"]).optional(),
+  proto: z.enum(["http", "tcp", "udp"]).optional(),
   global: z.boolean().optional(),
   accept: z.array(AcceptSchema).optional(),
   hasCustomHttpOptions: z.boolean().optional(),
@@ -262,7 +374,7 @@ export const PlacementSchema = z.object({
     .regex(/^[a-z0-9-]+$/, { message: "Invalid placement name. It must only be lower case letters, numbers and dashes." })
     .regex(/^[a-z]/, { message: "Invalid starting character. It can only start with a lowercase letter." })
     .regex(/[^-]$/, { message: "Invalid ending character. It can only end with a lowercase letter or number" }),
-  region: z.string().optional(),
+  regions: z.array(z.string()).optional(),
   attributes: z.array(PlacementAttributeSchema).optional(),
   signedBy: z
     .object({
@@ -285,26 +397,26 @@ export const EndpointSchema = z.object({
 const validateCpuAmount = (value: number, serviceCount: number, context: z.RefinementCtx) => {
   if (serviceCount === 1 && value < 0.1) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "Minimum amount of CPU for a single service instance is 0.1.",
       path: ["profile", "cpu"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   } else if (serviceCount === 1 && value > validationConfig.maxCpuAmount) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: `Maximum amount of CPU for a single service instance is ${validationConfig.maxCpuAmount}.`,
       path: ["profile", "cpu"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   } else if (serviceCount > 1 && serviceCount * value > validationConfig.maxGroupCpuCount) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: `Maximum total amount of CPU for a single service instance group is ${validationConfig.maxGroupCpuCount}.`,
       path: ["profile", "cpu"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   }
@@ -315,26 +427,26 @@ const validateCpuAmount = (value: number, serviceCount: number, context: z.Refin
 const validateGpuAmount = (value: number, serviceCount: number, context: z.RefinementCtx) => {
   if (value < 1) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "GPU amount must be greater than 0.",
       path: ["profile", "gpu"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   } else if (serviceCount === 1 && value > validationConfig.maxGpuAmount) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: `Maximum amount of GPU for a single service instance is ${validationConfig.maxGpuAmount}.`,
       path: ["profile", "gpu"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   } else if (serviceCount > 1 && serviceCount * value > validationConfig.maxGroupGpuCount) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: `Maximum total amount of GPU for a single service instance group is ${validationConfig.maxGroupGpuCount}.`,
       path: ["profile", "gpu"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   }
@@ -348,26 +460,26 @@ const validateMemoryAmount = (value: number, ramUnit: string, serviceCount: numb
 
   if (serviceCount === 1 && _value < validationConfig.minMemory) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "Minimum amount of memory for a single service instance is 1 Mi.",
       path: ["profile", "ram"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   } else if (serviceCount === 1 && _value > validationConfig.maxMemory) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: `Maximum amount of memory for a single service instance is ${roundDecimal(maxValue.value, 2)} ${maxValue.unit}.`,
       path: ["profile", "ram"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   } else if (serviceCount > 1 && serviceCount * _value > validationConfig.maxGroupMemory) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: `Maximum total amount of memory for a single service instance group is ${roundDecimal(maxGroupValue.value, 2)} ${maxGroupValue.unit}.`,
       path: ["profile", "ram"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   }
@@ -380,18 +492,18 @@ const validateStorageAmount = (value: number, storageUnit: string, serviceCount:
 
   if (serviceCount === 1 && _value < validationConfig.minStorage) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "Minimum amount of storage for a single service instance is 5 Mi.",
       path: ["profile", "storage", 0, "size"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   } else if (serviceCount === 1 && _value > validationConfig.maxStorage) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: `Maximum amount of storage for a single service instance is ${roundDecimal(maxValue.value, 2)} ${maxValue.unit}.`,
       path: ["profile", "storage", 0, "size"],
-      fatal: true
+      continue: false
     });
     return z.NEVER;
   }
@@ -455,13 +567,9 @@ const logProviderVars = z.discriminatedUnion("PROVIDER", [
   })
 ]);
 
-/**
- * Allowed `reclamation.min_window` durations exposed by the builder. The user picks a friendly label
- * (1hr / 4hrs / 1day / 3days) and "Any"; "Any" means no requirement and is represented as an absent
- * field, so it is intentionally not part of this enum.
- */
+/** The reclamation windows the dropdown offers; an imported SDL may carry any other duration the SDL schema accepts. */
 export const RECLAMATION_MIN_WINDOW_VALUES = ["1h", "4h", "24h", "72h"] as const;
-export const ReclamationMinWindowSchema = z.enum(RECLAMATION_MIN_WINDOW_VALUES);
+export const ReclamationMinWindowSchema = z.string().regex(/^[1-9][0-9]*(s|m|h)$/);
 export type ReclamationMinWindow = z.infer<typeof ReclamationMinWindowSchema>;
 
 export const SdlBuilderFormValuesSchema = z
@@ -480,10 +588,10 @@ export const SdlBuilderFormValuesSchema = z
       const placementId = data.placements[i].id;
       if (placementIds.has(placementId)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "Placement id must be unique.",
           path: ["placements", i, "id"],
-          fatal: true
+          continue: false
         });
         continue;
       }
@@ -492,38 +600,46 @@ export const SdlBuilderFormValuesSchema = z
 
     for (const index of findDuplicateIndexes(data.placements, placement => placement.name)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "Placement name must be unique.",
         path: ["placements", index, "name"],
-        fatal: true
+        continue: false
       });
     }
 
     for (let i = 0; i < data.services.length; i++) {
       if (!placementIds.has(data.services[i].placementId)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "Service references a placement that does not exist.",
           path: ["services", i, "placementId"],
-          fatal: true
+          continue: false
         });
       }
     }
 
     for (const index of findDuplicateIndexes(data.services, service => service.title)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "Service name must be unique.",
         path: ["services", index, "title"],
-        fatal: true
+        continue: false
       });
     }
 
     for (const index of findDuplicateIndexes(data.endpoints ?? [], endpoint => endpoint.name)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "Endpoint name must be unique.",
         path: ["endpoints", index, "name"]
+      });
+    }
+
+    if (data.services.length > 0 && !data.services.some(service => service.expose.some(expose => expose.global))) {
+      ctx.addIssue({
+        code: "custom",
+        message: NO_PUBLIC_PORT_MESSAGE,
+        path: ["services", 0, "expose"]
       });
     }
 
@@ -531,10 +647,10 @@ export const SdlBuilderFormValuesSchema = z
       for (let i = 0; i < data.services.length; i++) {
         if (!data.imageList.includes(data.services[i].image)) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: "Docker image is not in the valid image list.",
             path: ["services", i, "image"],
-            fatal: true
+            continue: false
           });
           return z.NEVER;
         }
@@ -543,10 +659,10 @@ export const SdlBuilderFormValuesSchema = z
       for (let i = 0; i < data.services.length; i++) {
         if (!VALID_IMAGE_NAME.test(data.services[i].image)) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: "Invalid docker image name.",
             path: ["services", i, "image"],
-            fatal: true
+            continue: false
           });
           return z.NEVER;
         }
@@ -565,7 +681,7 @@ export const SdlBuilderFormValuesSchema = z
         }
         if (expose[j].port === 22 || expose[j].as === 22) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: "Port 22 is reserved for SSH.",
             path: ["services", i, "expose", j, "port"]
           });
@@ -574,12 +690,12 @@ export const SdlBuilderFormValuesSchema = z
     }
 
     for (let i = 0; i < data.services.length; i++) {
-      if ((data.hasSSHKey || isVmImage(data.services[i].image)) && !data.services[i].sshPubKey?.trim()) {
+      if (isVmImage(data.services[i].image) && !data.services[i].sshPubKey?.trim()) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "SSH Public key is required.",
+          code: "custom",
+          message: SSH_KEY_REQUIRED_MESSAGE,
           path: ["services", i, "sshPubKey"],
-          fatal: true
+          continue: false
         });
         return z.NEVER;
       }
@@ -593,10 +709,10 @@ export const SdlBuilderFormValuesSchema = z
 
         if (!result.success) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: "Invalid log provider configuration.",
             path: ["services", i, "env"],
-            fatal: true
+            continue: false
           });
         }
       }
@@ -606,10 +722,12 @@ export const SdlBuilderFormValuesSchema = z
 export type ServiceType = z.infer<typeof ServiceSchema>;
 export type SdlBuilderFormValuesType = z.infer<typeof SdlBuilderFormValuesSchema>;
 export type ProfileGpuModelType = z.infer<typeof ProfileGpuModelSchema>;
+export type CpuArchType = (typeof CPU_ARCHITECTURES)[number];
 export type EnvironmentVariableType = z.infer<typeof EnvironmentVariableSchema>;
 export type AcceptType = z.infer<typeof AcceptSchema>;
 export type PlacementAttributeType = z.infer<typeof PlacementAttributeSchema>;
 export type SignedByType = z.infer<typeof SignedBySchema>;
 export type ExposeType = z.infer<typeof ExposeSchema>;
+export type ServiceExposeHTTPProxyType = z.infer<typeof ServiceExposeHTTPProxySchema>;
 export type PlacementType = z.infer<typeof PlacementSchema>;
 export type EndpointType = z.infer<typeof EndpointSchema>;

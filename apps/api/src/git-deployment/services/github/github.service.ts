@@ -1,0 +1,269 @@
+import createError from "http-errors";
+import { singleton } from "tsyringe";
+
+import { signGithubAppJwt } from "@src/git-deployment/lib/github-app-jwt/github-app-jwt";
+import type { RepositoryReference } from "@src/git-deployment/lib/repository-reference/repository-reference";
+import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
+
+const REQUEST_TIMEOUT_MS = 10_000;
+const PAGE_SIZE = 100;
+const MAX_PAGES = 10;
+/** Bounds what Console reads from a repository it knows nothing about. */
+export const MAX_REPOSITORY_FILE_BYTES = 256 * 1024;
+
+export type GithubRepository = { id: string; fullName: string; defaultBranch: string; isPrivate: boolean };
+export type GithubCommit = { sha: string; message: string; author: string | null };
+export type GithubAccountInstallation = { installationId: string; accountLogin: string; accountType: string };
+
+type GithubAppCredentials = {
+  appId: string;
+  slug: string;
+  privateKey: string;
+  clientId: string;
+  clientSecret: string;
+  webhookSecret: string;
+};
+
+type RepositoryPayload = { id: number; full_name: string; default_branch: string; private: boolean };
+type InstallationPayload = { id: number; account: { login: string; type: string } };
+
+/** Every call Console makes to GitHub, so another Git provider can later stand behind the same shape. */
+@singleton()
+export class GithubService {
+  constructor(@InjectGitDeploymentConfig() private readonly config: GitDeploymentConfig) {}
+
+  /** Undefined until every GitHub App setting is present, so a half-configured environment offers public repositories only. */
+  get app(): GithubAppCredentials | undefined {
+    const {
+      GITHUB_APP_ID: appId,
+      GITHUB_APP_SLUG: slug,
+      GITHUB_APP_PRIVATE_KEY: privateKey,
+      GITHUB_APP_CLIENT_ID: clientId,
+      GITHUB_APP_CLIENT_SECRET: clientSecret,
+      GITHUB_APP_WEBHOOK_SECRET: webhookSecret
+    } = this.config;
+
+    if (!appId || !slug || !privateKey || !clientId || !clientSecret || !webhookSecret) return undefined;
+
+    return { appId, slug, privateKey, clientId, clientSecret, webhookSecret };
+  }
+
+  installUrl(state: string): string {
+    const url = new URL(`/apps/${this.#requireApp().slug}/installations/new`, this.config.GITHUB_WEB_URL);
+    url.searchParams.set("state", state);
+
+    return url.toString();
+  }
+
+  cloneUrl({ owner, name }: RepositoryReference): string {
+    return new URL(`/${owner}/${name}.git`, this.config.GITHUB_WEB_URL).toString();
+  }
+
+  /** The user token proves who is connecting and is dropped once the installation is checked: Console keeps no GitHub token. */
+  async findInstallationOfUser(code: string, installationId: string): Promise<GithubAccountInstallation | undefined> {
+    const { clientId, clientSecret } = this.#requireApp();
+    const response = await fetch(new URL("/login/oauth/access_token", this.config.GITHUB_WEB_URL), {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+    const { access_token: userToken } = (response.ok ? await response.json() : {}) as { access_token?: string };
+
+    if (!userToken) throw createError(400, "GitHub did not accept this authorization. Start connecting again.", { errorCode: "github_authorization_refused" });
+
+    const installations = await this.#getAllPages<{ installations: InstallationPayload[] }, InstallationPayload>(
+      `/user/installations?per_page=${PAGE_SIZE}`,
+      userToken,
+      page => page.installations
+    );
+    const installation = installations.find(({ id }) => String(id) === installationId);
+
+    return installation && toAccountInstallation(installation);
+  }
+
+  /** Limited to one repository and to reading its contents when a repository is named, and always expires within an hour. */
+  async createInstallationToken(installationId: string, repository?: RepositoryReference): Promise<string> {
+    const { appId, privateKey } = this.#requireApp();
+    const response = await fetch(new URL(`/app/installations/${encodeURIComponent(installationId)}/access_tokens`, this.config.GITHUB_API_URL), {
+      method: "POST",
+      headers: { ...githubHeaders(signGithubAppJwt({ appId, privateKey, now: Date.now() })), "Content-Type": "application/json" },
+      body: JSON.stringify(repository ? { repositories: [repository.name], permissions: { contents: "read" } } : {}),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+
+    if (repository && response.status === 422) {
+      throw createError(404, "The connected GitHub account has not given Console access to this repository.", { errorCode: "app_repository_not_found" });
+    }
+    if (!response.ok) throw githubError(response);
+
+    return ((await response.json()) as { token: string }).token;
+  }
+
+  async listInstallationRepositories(installationId: string): Promise<GithubRepository[]> {
+    const token = await this.createInstallationToken(installationId);
+    const repositories = await this.#getAllPages<{ repositories: RepositoryPayload[] }, RepositoryPayload>(
+      `/installation/repositories?per_page=${PAGE_SIZE}`,
+      token,
+      page => page.repositories
+    );
+
+    return repositories.map(toRepository);
+  }
+
+  async findRepository(reference: RepositoryReference, token?: string): Promise<GithubRepository | undefined> {
+    const repository = await this.#find<RepositoryPayload>(pathOf(reference), token);
+
+    return repository && toRepository(repository);
+  }
+
+  async listBranches(reference: RepositoryReference, token?: string): Promise<string[]> {
+    const branches = await this.#getAllPages<{ name: string }[], { name: string }>(`${pathOf(reference)}/branches?per_page=${PAGE_SIZE}`, token, page => page);
+
+    return branches.map(({ name }) => name);
+  }
+
+  async findCommit(reference: RepositoryReference, branch: string, token?: string): Promise<GithubCommit | undefined> {
+    const commit = await this.#find<{ sha: string; commit: { message: string; author: { name: string } | null } }>(
+      `${pathOf(reference)}/commits/${encodeURIComponent(branch)}`,
+      token
+    );
+
+    return commit && { sha: commit.sha, message: commit.commit.message, author: commit.commit.author?.name ?? null };
+  }
+
+  /** Names of the files at the top of the repository, which is all detection looks at. */
+  async listRootFiles(reference: RepositoryReference, branch: string, token?: string): Promise<string[]> {
+    const entries = await this.#get<{ name: string; type: string }[]>(`${pathOf(reference)}/contents?ref=${encodeURIComponent(branch)}`, token);
+
+    return entries.filter(({ type }) => type === "file").map(({ name }) => name);
+  }
+
+  /** Undefined for a missing file and for one over the size bound, which detection treats the same way. */
+  async readFile(reference: RepositoryReference, path: string, branch: string, token?: string): Promise<string | undefined> {
+    const response = await this.#request(`${pathOf(reference)}/contents/${encodeURIComponent(path)}?ref=${encodeURIComponent(branch)}`, token, {
+      Accept: "application/vnd.github.raw+json"
+    });
+
+    if (response.status === 404) return undefined;
+    if (!response.ok) throw githubError(response);
+    if (Number(response.headers.get("content-length") ?? 0) > MAX_REPOSITORY_FILE_BYTES) return undefined;
+
+    return await readBoundedText(response, MAX_REPOSITORY_FILE_BYTES);
+  }
+
+  #requireApp(): GithubAppCredentials {
+    const app = this.app;
+
+    if (!app) throw createError(503, "GitHub is not connected to this Console environment", { errorCode: "github_app_not_configured" });
+
+    return app;
+  }
+
+  async #get<T>(path: string, token?: string): Promise<T> {
+    const response = await this.#request(path, token);
+
+    if (!response.ok) throw githubError(response);
+
+    return (await response.json()) as T;
+  }
+
+  /** Follows GitHub's `next` links up to a bound, so a long list is read whole rather than cut at its first page. */
+  async #getAllPages<Page, Item>(path: string, token: string | undefined, itemsOf: (page: Page) => Item[]): Promise<Item[]> {
+    const items: Item[] = [];
+    let url: string | undefined = `${this.config.GITHUB_API_URL}${path}`;
+
+    for (let pagesRead = 0; url && pagesRead < MAX_PAGES; pagesRead++) {
+      const response = await this.#requestUrl(url, token);
+
+      if (!response.ok) throw githubError(response);
+
+      items.push(...itemsOf((await response.json()) as Page));
+      url = nextPageUrlOf(response);
+    }
+
+    return items;
+  }
+
+  async #find<T>(path: string, token?: string): Promise<T | undefined> {
+    const response = await this.#request(path, token);
+
+    if (response.status === 404) return undefined;
+    if (!response.ok) throw githubError(response);
+
+    return (await response.json()) as T;
+  }
+
+  async #request(path: string, token?: string, headers: Record<string, string> = {}): Promise<Response> {
+    return await this.#requestUrl(`${this.config.GITHUB_API_URL}${path}`, token, headers);
+  }
+
+  /** Reads made for no installation fall back to Console's own token, which only lifts GitHub's anonymous rate limit: callers still refuse private repositories. */
+  async #requestUrl(url: string, token?: string, headers: Record<string, string> = {}): Promise<Response> {
+    return await fetch(url, {
+      headers: { ...githubHeaders(token ?? this.config.GITHUB_PAT), ...headers },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+  }
+}
+
+function githubHeaders(token?: string): Record<string, string> {
+  return {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "akash-console",
+    ...(token && { Authorization: `Bearer ${token}` })
+  };
+}
+
+function pathOf({ owner, name }: RepositoryReference): string {
+  return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+}
+
+function toRepository(repository: RepositoryPayload): GithubRepository {
+  return { id: String(repository.id), fullName: repository.full_name, defaultBranch: repository.default_branch, isPrivate: repository.private };
+}
+
+function toAccountInstallation({ id, account }: InstallationPayload): GithubAccountInstallation {
+  return { installationId: String(id), accountLogin: account.login, accountType: account.type };
+}
+
+function nextPageUrlOf(response: Response): string | undefined {
+  return response.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
+}
+
+/** Returning from the loop cancels the body, so an oversized file sent without a length is never read whole. */
+async function readBoundedText(response: Response, maxBytes: number): Promise<string | undefined> {
+  const chunks: Uint8Array[] = [];
+  let bytesRead = 0;
+
+  for await (const chunk of response.body ?? []) {
+    bytesRead += chunk.byteLength;
+
+    if (bytesRead > maxBytes) return undefined;
+
+    chunks.push(chunk);
+  }
+
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** GitHub also answers 403 for missing permissions, so only a 403 that says it is a rate limit is reported as one. */
+function isRateLimited(response: Response): boolean {
+  if (response.status === 429) return true;
+
+  return response.status === 403 && (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after"));
+}
+
+function githubError(response: Response) {
+  const { status } = response;
+  const isRateLimitedNow = isRateLimited(response);
+
+  return createError(
+    isRateLimitedNow ? 429 : 502,
+    isRateLimitedNow ? "GitHub is limiting requests right now. Try again in a few minutes." : `GitHub answered with status ${status}`,
+    {
+      errorCode: isRateLimitedNow ? "github_rate_limited" : "github_unavailable"
+    }
+  );
+}

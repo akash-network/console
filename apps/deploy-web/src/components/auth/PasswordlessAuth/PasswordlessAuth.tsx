@@ -15,6 +15,7 @@ import { useUser } from "@src/hooks/useUser";
 import { EmailCodeStart } from "../EmailCodeStart/EmailCodeStart";
 import { EmailCodeVerify } from "../EmailCodeVerify/EmailCodeVerify";
 import { OAuthRow } from "../OAuthRow/OAuthRow";
+import { ReferralWelcome, TrialCreditsNotice, useSignUpTrialOffer } from "../SignUpTrialOffer/SignUpTrialOffer";
 import type { PassedFlowProps } from "./withPersistedPasswordlessFlow";
 import { withPersistedPasswordlessFlow } from "./withPersistedPasswordlessFlow";
 
@@ -24,26 +25,33 @@ export const DEPENDENCIES = {
   EmailCodeVerify,
   Link,
   OAuthRow,
+  ReferralWelcome,
+  TrialCreditsNotice,
   Turnstile: ClientOnlyTurnstile,
   useReturnTo,
   useRouter,
   useSearchParams,
+  useSignUpTrialOffer,
   useUser
 };
 
 interface Props extends PassedFlowProps {
+  referralCode?: string;
   dependencies?: typeof DEPENDENCIES;
 }
 
 export function PasswordlessAuth({ dependencies: d = DEPENDENCIES, ...props }: Props) {
   const { publicConfig, analyticsService } = useServices();
+  const trialOffer = d.useSignUpTrialOffer(props.referralCode);
   const { navigateBack } = d.useReturnTo({ defaultReturnTo: "/" });
-  const { checkSession, user } = d.useUser();
+  const { checkSession, user, error } = d.useUser();
   const router = d.useRouter();
   const searchParams = d.useSearchParams();
   const [email, setEmail] = useState(props.initialEmail);
   const [screenKey, setScreenKey] = useState(0);
+  const [isSessionRevalidated, setIsSessionRevalidated] = useState(false);
   const turnstileRef = useRef<TurnstileRef>(null);
+  const hadCachedUserOnMountRef = useRef(!!user);
 
   const screen: "entry" | "verify" = searchParams.get("step") === "verify" ? "verify" : "entry";
 
@@ -68,6 +76,16 @@ export function PasswordlessAuth({ dependencies: d = DEPENDENCIES, ...props }: P
     [router, searchParams, onEmailChange]
   );
 
+  /**
+   * Drops whatever the active screen has in flight. Turnstile keeps a silent challenge running until it
+   * needs interaction, so an abandoned one would otherwise solve later and fire the request for a screen
+   * the user has left; remounting discards the rejected mutation's error along with it.
+   */
+  const abandonActiveAttempt = useCallback(() => {
+    turnstileRef.current?.abandonPendingChallenge();
+    setScreenKey(value => value + 1);
+  }, []);
+
   const goBackToEntry = useCallback(() => {
     const params = new URLSearchParams(searchParams);
     params.delete("step");
@@ -75,28 +93,58 @@ export function PasswordlessAuth({ dependencies: d = DEPENDENCIES, ...props }: P
     router.replace(query ? `?${query}` : router.pathname, undefined, { shallow: true });
   }, [router, searchParams]);
 
+  const restartEmailEntry = useCallback(() => {
+    abandonActiveAttempt();
+    goBackToEntry();
+  }, [abandonActiveAttempt, goBackToEntry]);
+
   /**
    * Sends a visitor who reached `?step=verify` without an in-flight email (a deep link, or a reload
-   * after the flow was cleared) back to the entry screen. Skipped once authenticated: a successful
-   * verification clears the persisted email and remounts this component (an ancestor provider swaps
-   * on the anon→authed transition) with an empty `email`; firing here would `router.replace` back to
-   * entry and clobber the post-verify `navigateBack()`.
+   * after the flow was cleared) back to the entry screen. Skipped only for a confirmed user (`!error`)
+   * about to leave via `leaveWhenAuthenticated`: a successful verification clears the persisted email
+   * and remounts this component (an ancestor provider swaps on the anon→authed transition) with an
+   * empty `email`; firing here would `router.replace` back to entry and clobber the post-verify
+   * `navigateBack()`. When a re-check errors and retains a stale user, none of the leave guards fire,
+   * so this must still redirect rather than leave a blank screen.
    */
   useEffect(
     function redirectToEntryWhenEmailMissing() {
-      if (user) return;
+      if (user && !error) return;
       if (screen === "verify" && !email) {
         goBackToEntry();
       }
     },
-    [screen, email, goBackToEntry, user]
+    [screen, email, goBackToEntry, user, error]
   );
 
+  /**
+   * The Auth0 client context can hold a stale user whose server session has already expired (the
+   * session cookie outlives the access token). Trusting it here would `navigateBack()` to a gated
+   * page whose SSR guard bounces straight back to /login — an infinite loop on a boot spinner
+   * (DEPLOY-WEB-2C4). When a user is cached, re-fetch the profile to clear a dead one before any
+   * navigation; a logged-out visitor has nothing to revalidate, so skip the redundant round trip.
+   */
+  useEffect(
+    function revalidateSessionOnMount() {
+      if (!hadCachedUserOnMountRef.current) {
+        setIsSessionRevalidated(true);
+        return;
+      }
+      checkSession().finally(() => setIsSessionRevalidated(true));
+    },
+    [checkSession]
+  );
+
+  /**
+   * Auth0's `checkSession` keeps the cached user and only populates `error` when the profile
+   * re-fetch itself fails (network error or 5xx, as opposed to a clean 401 that clears the user).
+   * Gating on `!error` avoids navigating away on a stale user a transient failure couldn't confirm.
+   */
   useEffect(
     function leaveWhenAuthenticated() {
-      if (user) navigateBack();
+      if (isSessionRevalidated && user && !error) navigateBack();
     },
-    [user, navigateBack]
+    [isSessionRevalidated, user, error, navigateBack]
   );
 
   const handleVerified = useCallback(async () => {
@@ -104,19 +152,14 @@ export function PasswordlessAuth({ dependencies: d = DEPENDENCIES, ...props }: P
     await checkSession();
   }, [checkSession, onFlowReset]);
 
-  const remountActiveScreen = useCallback(() => {
-    setScreenKey(value => value + 1);
-  }, []);
-
-  if (user) return <d.BootLoading />;
+  if (user && !error) return <d.BootLoading />;
 
   return (
     <>
+      {screen === "entry" && <d.ReferralWelcome offer={trialOffer} />}
       <div className="flex w-full flex-col items-center gap-2 text-center">
         <h1 className="text-[30px] leading-9 text-neutral-950 dark:text-neutral-50">{screen === "verify" ? "Check your email" : "Start deploying"}</h1>
-        {screen === "entry" && (
-          <p className="text-sm leading-5 text-neutral-500 dark:text-neutral-400">$1 credit to deploy your first container. No card required.</p>
-        )}
+        {screen === "entry" && <d.TrialCreditsNotice offer={trialOffer} />}
       </div>
       {screen === "entry" && (
         <>
@@ -136,7 +179,7 @@ export function PasswordlessAuth({ dependencies: d = DEPENDENCIES, ...props }: P
                 prefetch={false}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => analyticsService.track("terms_link_clk")}
+                onClick={() => analyticsService.track("terms_link_clk", "GA")}
                 className="font-medium text-neutral-950 underline dark:text-neutral-50"
               >
                 Terms
@@ -147,7 +190,7 @@ export function PasswordlessAuth({ dependencies: d = DEPENDENCIES, ...props }: P
                 prefetch={false}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => analyticsService.track("privacy_policy_link_clk")}
+                onClick={() => analyticsService.track("privacy_policy_link_clk", "GA")}
                 className="font-medium text-neutral-950 underline dark:text-neutral-50"
               >
                 Privacy Policy
@@ -162,7 +205,7 @@ export function PasswordlessAuth({ dependencies: d = DEPENDENCIES, ...props }: P
           key={`verify-${screenKey}`}
           email={email}
           getCaptchaToken={getCaptchaToken}
-          onEditEmail={goBackToEntry}
+          onEditEmail={restartEmailEntry}
           onVerified={handleVerified}
         />
       )}
@@ -170,7 +213,7 @@ export function PasswordlessAuth({ dependencies: d = DEPENDENCIES, ...props }: P
         turnstileRef={turnstileRef}
         enabled={publicConfig.NEXT_PUBLIC_TURNSTILE_ENABLED}
         siteKey={publicConfig.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
-        onDismissed={remountActiveScreen}
+        onDismissed={abandonActiveAttempt}
       />
     </>
   );

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { parseCPUAttributes } from "@src/mappers/cpu-attribute-parser/cpu-attribute-parser";
 import { parseGPUAttributes } from "@src/mappers/gpu-attribute-parser/gpu-attribute-parser";
-import { getAttributeFingerprint } from "@src/mappers/groupspec-mapper/groupspec-mapper";
 import { parseStorageAttributes } from "@src/mappers/storage-attribute-parser/storage-attribute-parser";
 import type { ClusterState, CpuInfo, GpuInfo, NodeState, RequestedResourceUnit, ResourceAttribute } from "../../types/inventory";
 import { ClusterInventoryMatcherService } from "./cluster-inventory-matcher.service";
@@ -342,7 +342,7 @@ describe(ClusterInventoryMatcherService.name, () => {
       expect(service.match(cluster, units).matched).toBe(false);
     });
 
-    it("pins to first GPU type when no GPU specs provided", () => {
+    it("rejects a GPU request that names no GPU attributes", () => {
       const service = new ClusterInventoryMatcherService();
       const cluster = makeCluster([
         {
@@ -362,7 +362,7 @@ describe(ClusterInventoryMatcherService.name, () => {
         gpuAttributes: []
       });
 
-      expect(service.match(cluster, units).matched).toBe(true);
+      expect(service.match(cluster, units).matched).toBe(false);
     });
 
     it("fails GPU request when node has no GPU info", () => {
@@ -388,7 +388,7 @@ describe(ClusterInventoryMatcherService.name, () => {
       expect(service.match(cluster, units).matched).toBe(false);
     });
 
-    it("rejects wildcard request for 2 GPUs when node has mixed RAM variants of the same model", () => {
+    it("places 2 GPUs of one model on a node mixing its memory sizes when the request names no memory", () => {
       const service = new ClusterInventoryMatcherService();
       const cluster = makeCluster([
         {
@@ -411,10 +411,10 @@ describe(ClusterInventoryMatcherService.name, () => {
         gpuAttributes: [{ key: "vendor/nvidia/model/a100", value: "true" }]
       });
 
-      expect(service.match(cluster, units).matched).toBe(false);
+      expect(service.match(cluster, units).matched).toBe(true);
     });
 
-    it("rejects wildcard request for 2 GPUs when node has mixed interfaces of the same model", () => {
+    it("places 2 GPUs of one model on a node mixing its interfaces when the request names no interface", () => {
       const service = new ClusterInventoryMatcherService();
       const cluster = makeCluster([
         {
@@ -437,7 +437,7 @@ describe(ClusterInventoryMatcherService.name, () => {
         gpuAttributes: [{ key: "vendor/nvidia/model/a100", value: "true" }]
       });
 
-      expect(service.match(cluster, units).matched).toBe(false);
+      expect(service.match(cluster, units).matched).toBe(true);
     });
 
     it("matches wildcard request for 2 GPUs when node has identical SKUs", () => {
@@ -461,6 +461,132 @@ describe(ClusterInventoryMatcherService.name, () => {
         count: 1,
         gpuUnits: 2n,
         gpuAttributes: [{ key: "vendor/nvidia/model/a100", value: "true" }]
+      });
+
+      expect(service.match(cluster, units).matched).toBe(true);
+    });
+    it("looks the requested model up case-sensitively, as the provider does", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        {
+          cpu: 16000n,
+          memory: 34359738368n,
+          ephemeral: 107374182400n,
+          gpuCount: 1n,
+          gpuInfo: [{ vendor: "nvidia", name: "a100", modelId: "20b5", interface: "PCIe", memorySize: "80Gi" }]
+        }
+      ]);
+      const units = makeResourceUnits({
+        cpu: 1000n,
+        memory: 1073741824n,
+        ephemeral: 5368709120n,
+        count: 1,
+        gpuUnits: 1n,
+        gpuAttributes: [{ key: "vendor/nvidia/model/A100", value: "true" }]
+      });
+
+      expect(service.match(cluster, units).matched).toBe(false);
+    });
+
+    it("keeps only the last alternative a request lists for a model", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        {
+          cpu: 16000n,
+          memory: 34359738368n,
+          ephemeral: 107374182400n,
+          gpuCount: 1n,
+          gpuInfo: [{ vendor: "nvidia", name: "a100", modelId: "20b0", interface: "PCIe", memorySize: "40Gi" }]
+        }
+      ]);
+      const units = makeResourceUnits({
+        cpu: 1000n,
+        memory: 1073741824n,
+        ephemeral: 5368709120n,
+        count: 1,
+        gpuUnits: 1n,
+        gpuAttributes: [
+          { key: "vendor/nvidia/model/a100/ram/40Gi", value: "true" },
+          { key: "vendor/nvidia/model/a100/ram/80Gi", value: "true" }
+        ]
+      });
+
+      expect(service.match(cluster, units).matched).toBe(false);
+    });
+
+    it("holds a model to its own alternative rather than a wildcard alongside it", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        {
+          cpu: 16000n,
+          memory: 34359738368n,
+          ephemeral: 107374182400n,
+          gpuCount: 1n,
+          gpuInfo: [{ vendor: "nvidia", name: "a100", modelId: "20b0", interface: "PCIe", memorySize: "40Gi" }]
+        }
+      ]);
+      const units = makeResourceUnits({
+        cpu: 1000n,
+        memory: 1073741824n,
+        ephemeral: 5368709120n,
+        count: 1,
+        gpuUnits: 1n,
+        gpuAttributes: [
+          { key: "vendor/nvidia/model/*", value: "true" },
+          { key: "vendor/nvidia/model/a100/ram/80Gi", value: "true" }
+        ]
+      });
+
+      expect(service.match(cluster, units).matched).toBe(false);
+    });
+
+    it("applies a wildcard alternative to a model no other alternative names", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        {
+          cpu: 16000n,
+          memory: 34359738368n,
+          ephemeral: 107374182400n,
+          gpuCount: 1n,
+          gpuInfo: [{ vendor: "nvidia", name: "h100", modelId: "2330", interface: "SXM5", memorySize: "80Gi" }]
+        }
+      ]);
+      const units = makeResourceUnits({
+        cpu: 1000n,
+        memory: 1073741824n,
+        ephemeral: 5368709120n,
+        count: 1,
+        gpuUnits: 1n,
+        gpuAttributes: [
+          { key: "vendor/nvidia/model/*", value: "true" },
+          { key: "vendor/nvidia/model/a100/ram/80Gi", value: "true" }
+        ]
+      });
+
+      expect(service.match(cluster, units).matched).toBe(true);
+    });
+
+    it("counts GPUs of different models toward one replica under a wildcard", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        {
+          cpu: 16000n,
+          memory: 34359738368n,
+          ephemeral: 107374182400n,
+          gpuCount: 2n,
+          gpuInfo: [
+            { vendor: "nvidia", name: "a100", modelId: "20b5", interface: "PCIe", memorySize: "80Gi" },
+            { vendor: "nvidia", name: "v100", modelId: "1db4", interface: "PCIe", memorySize: "32Gi" }
+          ]
+        }
+      ]);
+      const units = makeResourceUnits({
+        cpu: 1000n,
+        memory: 1073741824n,
+        ephemeral: 5368709120n,
+        count: 1,
+        gpuUnits: 2n,
+        gpuAttributes: [{ key: "vendor/nvidia/model/*", value: "true" }]
       });
 
       expect(service.match(cluster, units).matched).toBe(true);
@@ -637,7 +763,7 @@ describe(ClusterInventoryMatcherService.name, () => {
       expect(service.match(cluster, units).matched).toBe(false);
     });
 
-    it("fails when a later replica on another node has a different RAM size than the first (wildcard)", () => {
+    it("places a later replica on a node holding the same model with another memory size when the request names no memory", () => {
       const service = new ClusterInventoryMatcherService();
       const cluster = makeCluster([
         {
@@ -662,6 +788,35 @@ describe(ClusterInventoryMatcherService.name, () => {
         count: 2,
         gpuUnits: 1n,
         gpuAttributes: [{ key: "vendor/nvidia/model/a100", value: "true" }]
+      });
+
+      expect(service.match(cluster, units).matched).toBe(true);
+    });
+    it("holds later replicas to the memory size the request names", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        {
+          cpu: 16000n,
+          memory: 34359738368n,
+          ephemeral: 107374182400n,
+          gpuCount: 1n,
+          gpuInfo: [{ vendor: "nvidia", name: "a100", modelId: "20b5", interface: "PCIe", memorySize: "80Gi" }]
+        },
+        {
+          cpu: 16000n,
+          memory: 34359738368n,
+          ephemeral: 107374182400n,
+          gpuCount: 1n,
+          gpuInfo: [{ vendor: "nvidia", name: "a100", modelId: "20b0", interface: "PCIe", memorySize: "40Gi" }]
+        }
+      ]);
+      const units = makeResourceUnits({
+        cpu: 1000n,
+        memory: 1073741824n,
+        ephemeral: 5368709120n,
+        count: 2,
+        gpuUnits: 1n,
+        gpuAttributes: [{ key: "vendor/nvidia/model/a100/ram/80Gi", value: "true" }]
       });
 
       expect(service.match(cluster, units).matched).toBe(false);
@@ -749,30 +904,30 @@ describe(ClusterInventoryMatcherService.name, () => {
       expect(service.match(cluster, [wildcardService, h100Service]).matched).toBe(true);
     });
 
-    it("places two services with different non-empty CPU fingerprints independently", () => {
+    it("places two services requesting different architectures independently", () => {
       const service = new ClusterInventoryMatcherService();
       const cluster = makeCluster([
-        { cpu: 8000n, memory: 17179869184n, ephemeral: 107374182400n },
-        { cpu: 8000n, memory: 17179869184n, ephemeral: 107374182400n }
+        { cpu: 8000n, memory: 17179869184n, ephemeral: 107374182400n, cpus: [cpuInfo("amd64")] },
+        { cpu: 8000n, memory: 17179869184n, ephemeral: 107374182400n, cpus: [cpuInfo("arm64")] }
       ]);
-      const intelService = buildResourceUnit({
+      const amdService = buildResourceUnit({
         id: 1,
         cpu: 1000n,
-        cpuAttributes: [{ key: "vendor", value: "intel" }],
+        cpuAttributes: [{ key: "arch", value: "amd64" }],
         memory: 1073741824n,
         storage: [{ name: "default", quantity: 1073741824n, attributes: [{ key: "persistent", value: "false" }] }],
         count: 1
       });
-      const amdService = buildResourceUnit({
+      const armService = buildResourceUnit({
         id: 2,
         cpu: 1000n,
-        cpuAttributes: [{ key: "vendor", value: "amd" }],
+        cpuAttributes: [{ key: "arch", value: "arm64" }],
         memory: 1073741824n,
         storage: [{ name: "default", quantity: 1073741824n, attributes: [{ key: "persistent", value: "false" }] }],
         count: 1
       });
 
-      const result = service.match(cluster, [intelService, amdService]);
+      const result = service.match(cluster, [amdService, armService]);
       expect(result.matched).toBe(true);
       expect(result.error).toBeUndefined();
     });
@@ -1039,6 +1194,198 @@ describe(ClusterInventoryMatcherService.name, () => {
     });
   });
 
+  describe("CPU architecture matching", () => {
+    it("matches a cluster reporting no architecture, as every provider does before the operator upgrade", () => {
+      const { service, cluster, resourceUnits } = setup({});
+      expect(service.match(cluster, resourceUnits).matched).toBe(true);
+    });
+
+    it("excludes an amd64-only provider from an arm64 request", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, cpus: [cpuInfo("amd64")] }]);
+
+      expect(service.match(cluster, archUnits("arm64")).matched).toBe(false);
+    });
+
+    it("excludes an arm64-only provider from an amd64 request", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, cpus: [cpuInfo("arm64")] }]);
+
+      expect(service.match(cluster, archUnits("amd64")).matched).toBe(false);
+    });
+
+    it("excludes an arm64-only provider from a request naming no architecture", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, cpus: [cpuInfo("arm64")] }]);
+
+      expect(service.match(cluster, archUnits(null)).matched).toBe(false);
+    });
+
+    it("serves both architectures from a mixed provider", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        { ...roomyNode, cpus: [cpuInfo("amd64")] },
+        { ...roomyNode, cpus: [cpuInfo("arm64")] }
+      ]);
+
+      expect(service.match(cluster, archUnits("amd64")).matched).toBe(true);
+      expect(service.match(cluster, archUnits("arm64")).matched).toBe(true);
+    });
+
+    it("places replicas of one unit only on nodes of the requested architecture", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        { cpu: 2000n, memory: 17179869184n, ephemeral: 107374182400n, cpus: [cpuInfo("arm64")] },
+        { cpu: 8000n, memory: 17179869184n, ephemeral: 107374182400n, cpus: [cpuInfo("amd64")] }
+      ]);
+
+      expect(service.match(cluster, archUnits("arm64", 2)).matched).toBe(true);
+      expect(service.match(cluster, archUnits("arm64", 3)).matched).toBe(false);
+    });
+
+    it("falls back to the declared architecture when the node reports none", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([roomyNode]);
+
+      expect(service.match(cluster, archUnits("arm64"), { declaredCpuArch: "arm64" }).matched).toBe(true);
+    });
+
+    it("normalizes a declared architecture written the way a provider spells it", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([roomyNode]);
+
+      expect(service.match(cluster, archUnits("amd64"), { declaredCpuArch: "x86_64" }).matched).toBe(true);
+      expect(service.match(cluster, archUnits("arm64"), { declaredCpuArch: "x86_64" }).matched).toBe(false);
+    });
+
+    it("ignores a declared architecture the node's own inventory contradicts", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, cpus: [cpuInfo("amd64")] }]);
+
+      expect(service.match(cluster, archUnits("arm64"), { declaredCpuArch: "arm64" }).matched).toBe(false);
+    });
+
+    it("excludes a node reporting an architecture no request can name", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, cpus: [cpuInfo("ppc64le")] }]);
+
+      expect(service.match(cluster, archUnits("amd64")).matched).toBe(false);
+      expect(service.match(cluster, archUnits(null)).matched).toBe(false);
+      expect(service.match(cluster, archUnits("arm64"), { declaredCpuArch: "arm64" }).matched).toBe(false);
+    });
+
+    it("treats a provider that says nothing at all as amd64", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([roomyNode]);
+
+      expect(service.match(cluster, archUnits("amd64"), { declaredCpuArch: null }).matched).toBe(true);
+      expect(service.match(cluster, archUnits("arm64"), { declaredCpuArch: null }).matched).toBe(false);
+    });
+  });
+
+  describe("countAvailableGpus", () => {
+    it("counts the free GPUs of the requested model on a node that fits a replica", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, gpuCount: 8n, gpuAllocated: 3n, gpuInfo: gpuInfos("a100", 8) }]);
+
+      expect(service.countAvailableGpus(cluster, a100Units())).toBe(5);
+    });
+
+    it("sums the free GPUs across every node that fits a replica", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        { ...roomyNode, gpuCount: 4n, gpuAllocated: 1n, gpuInfo: gpuInfos("a100", 4) },
+        { ...roomyNode, gpuCount: 2n, gpuInfo: gpuInfos("a100", 2) }
+      ]);
+
+      expect(service.countAvailableGpus(cluster, a100Units())).toBe(5);
+    });
+
+    it("skips a node whose free disk cannot fit a replica, however many GPUs it has free", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        { ...roomyNode, ephemeral: 306162202n, gpuCount: 3n, gpuInfo: gpuInfos("a100", 3) },
+        { ...roomyNode, gpuCount: 2n, gpuInfo: gpuInfos("a100", 2) }
+      ]);
+
+      expect(service.countAvailableGpus(cluster, a100Units({ ephemeral: 536870912n }))).toBe(2);
+    });
+
+    it("skips a node with fewer free GPUs than one replica asks for", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([
+        { ...roomyNode, gpuCount: 8n, gpuAllocated: 5n, gpuInfo: gpuInfos("a100", 8) },
+        { ...roomyNode, gpuCount: 4n, gpuInfo: gpuInfos("a100", 4) }
+      ]);
+
+      expect(service.countAvailableGpus(cluster, a100Units({ gpuUnits: 4n }))).toBe(4);
+    });
+
+    it("counts only the devices of the requested model on a mixed node", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, gpuCount: 6n, gpuInfo: [...gpuInfos("a100", 2), ...gpuInfos("h100", 4)] }]);
+
+      expect(service.countAvailableGpus(cluster, a100Units())).toBe(2);
+    });
+
+    it("counts every model of the vendor for a request naming no model", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, gpuCount: 6n, gpuInfo: [...gpuInfos("a100", 2), ...gpuInfos("h100", 4)] }]);
+
+      expect(service.countAvailableGpus(cluster, a100Units({ gpuAttributes: [{ key: "vendor/nvidia/model/*", value: "true" }] }))).toBe(6);
+    });
+
+    it("counts the matching devices of a node that reports unlimited GPU capacity", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, gpuCount: -1n, gpuInfo: gpuInfos("a100", 3) }]);
+
+      expect(service.countAvailableGpus(cluster, a100Units())).toBe(3);
+    });
+
+    it("counts a node once, for the GPU unit that draws the most from it", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, gpuCount: 6n, gpuInfo: [...gpuInfos("a100", 2), ...gpuInfos("h100", 4)] }]);
+      const units = [
+        buildResourceUnit({ id: 1, cpu: 1000n, memory: 1073741824n, gpuUnits: 1n, gpuAttributes: [gpuAttribute("a100")], storage: [], count: 1 }),
+        buildResourceUnit({ id: 2, cpu: 1000n, memory: 1073741824n, gpuUnits: 1n, gpuAttributes: [gpuAttribute("h100")], storage: [], count: 1 })
+      ];
+
+      expect(service.countAvailableGpus(cluster, units)).toBe(4);
+    });
+
+    it("counts only the GPU units of a request that also asks for a service without GPUs", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, gpuCount: 2n, gpuInfo: gpuInfos("a100", 2) }]);
+      const units = [
+        buildResourceUnit({ id: 1, cpu: 1000n, memory: 1073741824n, storage: [], count: 1 }),
+        buildResourceUnit({ id: 2, cpu: 1000n, memory: 1073741824n, gpuUnits: 1n, gpuAttributes: [gpuAttribute("a100")], storage: [], count: 1 })
+      ];
+
+      expect(service.countAvailableGpus(cluster, units)).toBe(2);
+    });
+
+    it("skips a node whose declared architecture the request does not ask for", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, gpuCount: 2n, gpuInfo: gpuInfos("a100", 2) }]);
+
+      expect(service.countAvailableGpus(cluster, a100Units(), { declaredCpuArch: "arm64" })).toBe(0);
+      expect(service.countAvailableGpus(cluster, a100Units(), { declaredCpuArch: "amd64" })).toBe(2);
+    });
+
+    it("returns 0 for a request that asks for no GPU", () => {
+      const service = new ClusterInventoryMatcherService();
+      const cluster = makeCluster([{ ...roomyNode, gpuCount: 2n, gpuInfo: gpuInfos("a100", 2) }]);
+
+      expect(service.countAvailableGpus(cluster, makeResourceUnits({ cpu: 1000n, memory: 1073741824n, ephemeral: 5368709120n, count: 1 }))).toBe(0);
+    });
+
+    it("returns 0 for a provider with no reported inventory", () => {
+      const service = new ClusterInventoryMatcherService();
+
+      expect(service.countAvailableGpus(undefined, a100Units())).toBe(0);
+    });
+  });
+
   describe("input immutability", () => {
     it("does not mutate the cluster argument on a successful match", () => {
       const service = new ClusterInventoryMatcherService();
@@ -1113,6 +1460,44 @@ describe(ClusterInventoryMatcherService.name, () => {
     return { service, cluster, resourceUnits };
   }
 });
+
+const roomyNode = { cpu: 8000n, memory: 17179869184n, ephemeral: 107374182400n };
+
+function gpuInfos(name: string, count: number): GpuInfo[] {
+  return Array.from({ length: count }, () => ({ vendor: "nvidia", name, modelId: "20b5", interface: "SXM4", memorySize: "80Gi" }));
+}
+
+function gpuAttribute(model: string): ResourceAttribute {
+  return { key: `vendor/nvidia/model/${model}`, value: "true" };
+}
+
+function a100Units(input: { ephemeral?: bigint; gpuUnits?: bigint; gpuAttributes?: ResourceAttribute[] } = {}) {
+  return makeResourceUnits({
+    cpu: 1000n,
+    memory: 1073741824n,
+    ephemeral: input.ephemeral ?? 5368709120n,
+    count: 1,
+    gpuUnits: input.gpuUnits ?? 1n,
+    gpuAttributes: input.gpuAttributes ?? [gpuAttribute("a100")]
+  });
+}
+
+function cpuInfo(arch: string): CpuInfo {
+  return { vendor: "vendor", model: "model", arch };
+}
+
+function archUnits(arch: string | null, count = 1): RequestedResourceUnit[] {
+  return [
+    buildResourceUnit({
+      id: 1,
+      cpu: 1000n,
+      cpuAttributes: arch ? [{ key: "arch", value: arch }] : [],
+      memory: 1073741824n,
+      storage: [{ name: "default", quantity: 1073741824n, attributes: [{ key: "persistent", value: "false" }] }],
+      count
+    })
+  ];
+}
 
 function makeCluster(
   nodes: {
@@ -1221,10 +1606,10 @@ function buildResourceUnit(input: {
   return {
     id: input.id,
     resources: {
-      cpu: { units: input.cpu, fingerprint: getAttributeFingerprint(input.cpuAttributes) },
-      gpu: { units: input.gpuUnits ?? 0n, attributes: parseGPUAttributes(input.gpuAttributes ?? []) },
+      cpu: { units: input.cpu, arch: parseCPUAttributes(input.cpuAttributes ?? []).arch },
+      gpu: { units: input.gpuUnits ?? 0n, attributes: parseGPUAttributes(input.gpuAttributes ?? []), capabilities: input.gpuAttributes ?? [] },
       memory: { quantity: input.memory },
-      storage: input.storage.map(s => ({ name: s.name, quantity: s.quantity, attributes: parseStorageAttributes(s.attributes) })),
+      storage: input.storage.map(s => ({ name: s.name, quantity: s.quantity, attributes: parseStorageAttributes(s.attributes), capabilities: s.attributes })),
       endpoints: []
     },
     count: input.count

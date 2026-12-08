@@ -1,5 +1,5 @@
 import type { NetworkStore } from "@akashnetwork/network-store";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { toBase64 } from "@src/utils/encoding";
@@ -73,7 +73,7 @@ describe(DeploymentStorageService.name, () => {
 
       expect(result).toBeDefined();
       expect(result?.manifestVersion).toBeInstanceOf(Uint8Array);
-      expect(Array.from(result!.manifestVersion)).toEqual([1, 2, 3, 4, 5]);
+      expect(Array.from(result?.manifestVersion ?? [])).toEqual([1, 2, 3, 4, 5]);
     });
 
     it("handles manifestVersion as base64 string and converts to Uint8Array", () => {
@@ -256,8 +256,86 @@ describe(DeploymentStorageService.name, () => {
     });
   });
 
-  function setup() {
-    const storage = mock<Storage>();
+  describe("dseqsOf", () => {
+    const copyKey = (address: string, copyDseq: string) => `testnet/${address}/deployments/${copyDseq}.data`;
+
+    it("lists the deployments this browser holds a copy of for the wallet", () => {
+      const { service } = setup({
+        keys: [
+          copyKey(walletAddress, "100"),
+          "theme",
+          copyKey(walletAddress, "200"),
+          copyKey("akash1other", "300"),
+          `mainnet/${walletAddress}/deployments/400.data`
+        ]
+      });
+
+      expect(service.dseqsOf(walletAddress)).toEqual(["100", "200"]);
+    });
+
+    it("leaves out a wallet whose address only starts like this one", () => {
+      const { service } = setup({ keys: [copyKey(`${walletAddress}ff`, "100")] });
+
+      expect(service.dseqsOf(walletAddress)).toEqual([]);
+    });
+
+    it("leaves out a key with no deployment in it", () => {
+      const { service } = setup({ keys: [copyKey(walletAddress, ""), `testnet/${walletAddress}/deployments/100.json`] });
+
+      expect(service.dseqsOf(walletAddress)).toEqual([]);
+    });
+
+    it("lists nothing without a wallet", () => {
+      const { service } = setup({ keys: [copyKey(walletAddress, "100")] });
+
+      expect(service.dseqsOf(null)).toEqual([]);
+      expect(service.dseqsOf("")).toEqual([]);
+    });
+  });
+
+  describe("deleteOtherNetworks", () => {
+    it("removes every wallet's copies kept under another network", () => {
+      const { service, storage } = setup({
+        keys: [`mainnet/${walletAddress}/deployments/100.data`, "sandbox-01/akash1other/deployments/200.data", `testnet/${walletAddress}/deployments/300.data`]
+      });
+
+      service.deleteOtherNetworks();
+
+      expect(storage.removeItem.mock.calls).toEqual([[`mainnet/${walletAddress}/deployments/100.data`], ["sandbox-01/akash1other/deployments/200.data"]]);
+    });
+
+    it("leaves keys that hold no deployment copy alone", () => {
+      const { service, storage } = setup({
+        keys: [
+          "mainnet/provider.data",
+          "theme",
+          `mainnet/${walletAddress}/deployments/100.json`,
+          `mainnet/${walletAddress}/deployments/.data`,
+          `mainnet/${walletAddress}/deployments/100.data.bak`,
+          `mainnet/${walletAddress}/deployments/100/200.data`,
+          `mainnet/${walletAddress}/templates/100.data`,
+          `mainnet/${walletAddress}/nested/deployments/100.data`,
+          `prefix/mainnet/${walletAddress}/deployments/100.data`
+        ]
+      });
+
+      service.deleteOtherNetworks();
+
+      expect(storage.removeItem).not.toHaveBeenCalled();
+    });
+
+    it("tells this network apart from one whose name only starts like it", () => {
+      const { service, storage } = setup({ keys: [`testnet-02/${walletAddress}/deployments/100.data`] });
+
+      service.deleteOtherNetworks();
+
+      expect(storage.removeItem).toHaveBeenCalledWith(`testnet-02/${walletAddress}/deployments/100.data`);
+    });
+  });
+
+  function setup(input: { keys?: string[] } = {}) {
+    const keys = input.keys ?? [];
+    const storage = mock<Storage>({ length: keys.length, key: vi.fn((index: number) => keys[index] ?? null) });
     const networkId = "testnet";
     const networkStore = mock<NetworkStore>({
       selectedNetworkId: networkId

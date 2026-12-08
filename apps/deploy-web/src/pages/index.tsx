@@ -1,7 +1,13 @@
-import React from "react";
+import { defineServerSideProps } from "@src/lib/nextjs/defineServerSideProps/defineServerSideProps";
+import { resolveHomePath } from "@src/lib/nextjs/resolveHomePath/resolveHomePath";
+import { definePublicPage } from "@src/lib/pages/definePublicPage";
 
-import { HomeContainer } from "@src/components/home/HomeContainer";
+const HomePage = () => null;
 
-export default function Home() {
-  return <HomeContainer />;
-}
+export default definePublicPage(HomePage);
+
+export const getServerSideProps = defineServerSideProps({
+  route: "/",
+  public: true,
+  handler: async context => ({ redirect: { destination: await resolveHomePath(context), permanent: false } })
+});

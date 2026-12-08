@@ -1,31 +1,39 @@
+import { useSetAtom } from "jotai";
 import { useRouter } from "next/navigation";
 
 import { createConfigureDraft } from "@src/components/deployments/ConfigureDeployment/useConfigureDraft/useConfigureDraft";
+import { deployTargetProjectIdAtom } from "@src/store/deployTargetStore";
+import { secretReferenceNamesIn } from "@src/utils/sdl/sdlSecrets";
 import { UrlService } from "@src/utils/urlUtils";
 
 // eslint-disable-next-line akash/dependencies-component-or-hook
 export const DEPENDENCIES = { useRouter, UrlService, createConfigureDraft };
 
 export interface RedeployInput {
-  /** The previous deployment's SDL, recovered from local storage. Seeds the editor when present. */
+  /** The previous deployment's resolved SDL, which seeds the editor when present. */
   sdl?: string;
   /** The previous deployment's name, carried through so it prefills on the new flow. */
   name?: string;
+  /** The deployment being redeployed; named on the draft when its SDL references secrets, so the new deployment can inherit their stored values. */
+  sourceDseq?: string;
+  /** The project the previous deployment is filed in, which the new one goes to; without one the project picker asks. */
+  projectId?: string | null;
+  /** The gallery template the previous deployment was created from, which the new one is recorded as created from too. */
+  templateId?: string;
 }
 
-/**
- * Navigates to the configure flow to redeploy a deployment. A recovered SDL is minted into a draft and opened at
- * `configure?draftId=<id>` (name carried through) so the previous spec prefills; with no SDL it opens a blank
- * configure screen. Redeploy always starts a fresh deployment, so the original dseq is not part of the destination.
- */
+/** Opens the configure flow on a draft minted from the previous SDL, or blank without one; redeploy always starts a fresh deployment, so the original dseq is dropped. */
 export function useRedeploy(dependencies = DEPENDENCIES) {
   const d = dependencies;
   const router = d.useRouter();
+  const handOverProject = useSetAtom(deployTargetProjectIdAtom);
 
-  return function redeploy({ sdl, name }: RedeployInput) {
+  return function redeploy({ sdl, name, sourceDseq, projectId, templateId }: RedeployInput) {
+    handOverProject(projectId ?? null);
     if (sdl) {
-      const draftId = d.createConfigureDraft(sdl, name);
-      router.push(d.UrlService.configureDeployment({ draftId }));
+      const inheritsSecrets = !!sourceDseq && secretReferenceNamesIn(sdl).size > 0;
+      const draftId = d.createConfigureDraft(sdl, { name, ...(inheritsSecrets ? { inheritSecretsFrom: sourceDseq } : {}) });
+      router.push(d.UrlService.configureDeployment({ draftId, templateId }));
       return;
     }
     router.push(d.UrlService.configureDeployment({}));

@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { CloseOutcome } from "@src/hooks/useCloseDeployment/useCloseDeployment";
+import type { DeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import type { LeaseDto } from "@src/types/deployment";
 import { DEPENDENCIES, ReclamationCard } from "./ReclamationCard";
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MockComponents } from "@tests/unit/mocks";
-
-type DeploymentData = NonNullable<ReturnType<ReturnType<typeof DEPENDENCIES.useLocalNotes>["getDeploymentData"]>>;
 
 describe("ReclamationCard", () => {
   it("shows the provider close reason as the title", () => {
@@ -17,7 +17,7 @@ describe("ReclamationCard", () => {
   });
 
   it("offers Close + Redeploy and no restart control", () => {
-    setup({ hasLocalManifest: true });
+    setup({ definition: { sdl: "version: 2.0" } });
 
     expect(screen.getByRole("button", { name: "Close & refund" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Redeploy" })).toBeInTheDocument();
@@ -25,60 +25,163 @@ describe("ReclamationCard", () => {
     expect(screen.queryByRole("button", { name: /resume/i })).not.toBeInTheDocument();
   });
 
-  it("redeploys with the stored sdl and name when Redeploy is clicked", async () => {
-    const { redeploy } = setup({ hasLocalManifest: true, manifest: "version: 2.0", name: "my-app" });
+  it("offers neither close nor redeploy to a caller who only views the deployment's project", () => {
+    const { useCanManageDeployment } = setup({ canManage: false });
+
+    expect(screen.getByText("Closed by provider (workloads unstable)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close & refund" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Redeploy" })).not.toBeInTheDocument();
+    expect(useCanManageDeployment).toHaveBeenCalledWith("123");
+    expect(screen.getByText(/Ask someone who can deploy into this project to redeploy or close it./)).toBeInTheDocument();
+    expect(screen.queryByText(/Redeploy to get back online, or close it to recover any unused funds./)).not.toBeInTheDocument();
+  });
+
+  it("tells a caller who manages the deployment to redeploy or close it", () => {
+    setup({});
+
+    expect(screen.getByText(/Redeploy to get back online, or close it to recover any unused funds./)).toBeInTheDocument();
+    expect(screen.queryByText(/Ask someone who can deploy into this project to redeploy or close it./)).not.toBeInTheDocument();
+  });
+
+  it("keeps telling the caller to redeploy or close while their access is still being read", () => {
+    setup({ canManage: false, isLoadingManagement: true });
+
+    expect(screen.getByText(/Redeploy to get back online, or close it to recover any unused funds./)).toBeInTheDocument();
+  });
+
+  it("redeploys with the resolved sdl and name when Redeploy is clicked", async () => {
+    const { redeploy } = setup({ definition: { sdl: "version: 2.0", name: "my-app" } });
 
     await userEvent.click(screen.getByRole("button", { name: "Redeploy" }));
 
-    expect(redeploy).toHaveBeenCalledWith({ sdl: "version: 2.0", name: "my-app" });
+    expect(redeploy).toHaveBeenCalledWith({ sdl: "version: 2.0", name: "my-app", sourceDseq: expect.any(String) });
   });
 
-  it("falls back to a 'new SDL' link when there is no local manifest", () => {
-    setup({ hasLocalManifest: false });
+  it("redeploys from the api definition on a device holding no local copy", async () => {
+    const { redeploy } = setup({ definition: { sdl: "version: 2.0 # from-the-api", name: undefined, source: "api" } });
+
+    await userEvent.click(screen.getByRole("button", { name: "Redeploy" }));
+
+    expect(redeploy).toHaveBeenCalledWith({ sdl: "version: 2.0 # from-the-api", name: undefined, sourceDseq: expect.any(String) });
+  });
+
+  it("falls back to a 'new SDL' link when neither source holds a definition", () => {
+    setup({ definition: { sdl: undefined, source: "absent" } });
 
     expect(screen.getByRole("link", { name: "Start a new deployment" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Redeploy" })).not.toBeInTheDocument();
   });
 
-  it("closes the deployment when confirmed", async () => {
+  it("falls back to a 'new SDL' link when the definition is absent despite an inspection-only api sdl", () => {
+    setup({ definition: { sdl: "version: 2.0 # not-self-contained", source: "absent" } });
+
+    expect(screen.getByRole("link", { name: "Start a new deployment" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Redeploy" })).not.toBeInTheDocument();
+  });
+
+  it("offers Redeploy disabled rather than the link while the definition is resolving", () => {
+    setup({ definition: { sdl: undefined, source: "resolving" } });
+
+    expect(screen.getByRole("button", { name: "Redeploy" })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: "Start a new deployment" })).not.toBeInTheDocument();
+  });
+
+  it("closes the deployment when confirmed and refreshes once the close has landed", async () => {
     const onClosed = vi.fn();
-    const { wallet, confirm } = setup({ isConfirmed: true, onClosed });
+    const { closeDeployment, confirm } = setup({ isConfirmed: true, outcome: "closed", onClosed });
 
     await userEvent.click(screen.getByRole("button", { name: "Close & refund" }));
 
-    await waitFor(() => expect(wallet.signAndBroadcastTx).toHaveBeenCalled());
+    await waitFor(() => expect(onClosed).toHaveBeenCalled());
     expect(confirm.closeDeploymentConfirm).toHaveBeenCalledWith(["123"]);
-    expect(onClosed).toHaveBeenCalled();
+    expect(closeDeployment).toHaveBeenCalledWith("123");
+  });
+
+  it("leaves the refresh to the activity host while the close runs in the background", async () => {
+    const onClosed = vi.fn();
+    const { closeDeployment } = setup({ isConfirmed: true, outcome: "closing", onClosed });
+
+    await userEvent.click(screen.getByRole("button", { name: "Close & refund" }));
+
+    await waitFor(() => expect(closeDeployment).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Close & refund" })).toBeEnabled());
+    expect(onClosed).not.toHaveBeenCalled();
+  });
+
+  it("survives a close that lands with nothing to refresh", async () => {
+    const { closeDeployment } = setup({ isConfirmed: true, outcome: "closed" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Close & refund" }));
+
+    await waitFor(() => expect(closeDeployment).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Close & refund" })).toBeEnabled());
+  });
+
+  it("keeps close disabled while the request to close is on its way", async () => {
+    setup({ isConfirmed: true, closeNeverAnswers: true });
+
+    await userEvent.click(screen.getByRole("button", { name: "Close & refund" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled());
   });
 
   it("does not close when the confirmation is declined", async () => {
-    const { wallet, confirm } = setup({ isConfirmed: false });
+    const { closeDeployment, confirm } = setup({ isConfirmed: false });
 
     await userEvent.click(screen.getByRole("button", { name: "Close & refund" }));
 
     await waitFor(() => expect(confirm.closeDeploymentConfirm).toHaveBeenCalled());
-    expect(wallet.signAndBroadcastTx).not.toHaveBeenCalled();
+    expect(closeDeployment).not.toHaveBeenCalled();
   });
 
-  function setup(input: { reason?: string; hasLocalManifest?: boolean; manifest?: string; name?: string; isConfirmed?: boolean; onClosed?: () => void } = {}) {
-    const wallet = mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ address: "akash1owner" });
-    wallet.signAndBroadcastTx.mockResolvedValue(true);
+  it("shows the close as under way and keeps it disabled while it runs in the background", () => {
+    setup({ closingDseqs: ["123"] });
+
+    expect(screen.getByRole("button", { name: "Closing…" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Close & refund" })).not.toBeInTheDocument();
+  });
+
+  it("keeps close available while only other deployments are closing", () => {
+    setup({ closingDseqs: ["42"] });
+
+    expect(screen.getByRole("button", { name: "Close & refund" })).toBeEnabled();
+  });
+
+  function setup(
+    input: {
+      reason?: string;
+      definition?: Partial<DeploymentDefinition>;
+      isConfirmed?: boolean;
+      outcome?: CloseOutcome;
+      closeNeverAnswers?: boolean;
+      closingDseqs?: string[];
+      onClosed?: () => void;
+      canManage?: boolean;
+      isLoadingManagement?: boolean;
+    } = {}
+  ) {
+    const closeDeployment = input.closeNeverAnswers
+      ? vi.fn(() => new Promise<CloseOutcome>(() => undefined))
+      : vi.fn(async () => input.outcome ?? ("closing" as const));
 
     const confirm = mock<ReturnType<typeof DEPENDENCIES.useManagedDeploymentConfirm>>();
     confirm.closeDeploymentConfirm.mockResolvedValue(input.isConfirmed ?? true);
 
-    const localNotes = mock<ReturnType<typeof DEPENDENCIES.useLocalNotes>>();
-    localNotes.getDeploymentData.mockReturnValue(
-      input.hasLocalManifest ? mock<DeploymentData>({ manifest: input.manifest ?? "version: 2.0", name: input.name }) : null
-    );
-
+    const definition: DeploymentDefinition = { sdl: "version: 2.0", name: undefined, source: "local", ...input.definition };
     const redeploy = vi.fn();
 
-    const useWallet: typeof DEPENDENCIES.useWallet = () => wallet;
+    const useCloseDeployment: typeof DEPENDENCIES.useCloseDeployment = () => closeDeployment;
+    const useClosingDeployments: typeof DEPENDENCIES.useClosingDeployments = () => new Set(input.closingDseqs ?? []);
     const useManagedDeploymentConfirm: typeof DEPENDENCIES.useManagedDeploymentConfirm = () => confirm;
-    const useLocalNotes: typeof DEPENDENCIES.useLocalNotes = () => localNotes;
+    const useDeploymentDefinition: typeof DEPENDENCIES.useDeploymentDefinition = () => definition;
     const useRedeploy: typeof DEPENDENCIES.useRedeploy = () => redeploy;
     const useNewDeploymentUrl: typeof DEPENDENCIES.useNewDeploymentUrl = () => () => "/new-deployment";
+    const useCanManageDeployment = vi.fn((_dseq: string) => ({
+      canManage: input.canManage ?? true,
+      isLoading: input.isLoadingManagement ?? false,
+      isError: false,
+      retry: vi.fn()
+    }));
 
     const lease = mock<LeaseDto>({
       id: "1",
@@ -97,10 +200,18 @@ describe("ReclamationCard", () => {
         lease={lease}
         dseq="123"
         onClosed={input.onClosed}
-        dependencies={MockComponents(DEPENDENCIES, { useWallet, useManagedDeploymentConfirm, useLocalNotes, useRedeploy, useNewDeploymentUrl })}
+        dependencies={MockComponents(DEPENDENCIES, {
+          useCloseDeployment,
+          useClosingDeployments,
+          useManagedDeploymentConfirm,
+          useDeploymentDefinition,
+          useRedeploy,
+          useNewDeploymentUrl,
+          useCanManageDeployment
+        })}
       />
     );
 
-    return { wallet, confirm, redeploy };
+    return { closeDeployment, confirm, redeploy, useCanManageDeployment };
   }
 });

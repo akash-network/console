@@ -7,12 +7,16 @@ import type { UserWalletRepository } from "@src/billing/repositories";
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { EventPayload } from "@src/core";
 import { DOMAIN_EVENT_NAME } from "@src/core";
-import type { LoggerService } from "@src/core/providers/logging.provider";
+import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
+import type { TxService } from "@src/core/services/tx/tx.service";
 import { NotificationJob } from "@src/notifications/services/notification-handler/notification.handler";
+import type { TrialWorkloadProbeJobService } from "@src/workload-abuse/services/trial-workload-probe-job/trial-workload-probe-job.service";
 import { CloseTrialDeployment } from "../close-trial-deployment/close-trial-deployment.handler";
+import { WarnTrialDeploymentClosing } from "../warn-trial-deployment-closing/warn-trial-deployment-closing.handler";
 import { TrialDeploymentLeaseCreatedHandler } from "./trial-deployment-lease-created.handler";
 
+import { mockConfigService } from "@test/mocks/config-service.mock";
 import { createUserWallet } from "@test/seeders/user-wallet.seeder";
 
 describe(TrialDeploymentLeaseCreatedHandler.name, () => {
@@ -75,7 +79,7 @@ describe(TrialDeploymentLeaseCreatedHandler.name, () => {
     });
   });
 
-  it("enqueues notification and close job when wallet is in trial", async () => {
+  it("enqueues the closing warning and close job when wallet is in trial", async () => {
     const wallet = createUserWallet({
       id: 123,
       userId: "user-123",
@@ -103,20 +107,14 @@ describe(TrialDeploymentLeaseCreatedHandler.name, () => {
     expect(userWalletRepository.findById).toHaveBeenCalledWith(payload.walletId);
     expect(billingConfig.get).toHaveBeenCalledWith("TRIAL_DEPLOYMENT_CLEANUP_HOURS");
     expect(jobQueueService.enqueue).toHaveBeenCalledWith(
-      new NotificationJob({
-        template: "beforeCloseTrialDeployment",
-        userId: wallet.userId!,
-        conditions: { trial: true },
-        vars: {
-          deploymentClosedAt: addHours(deploymentCreatedAt, trialDeploymentLifetimeInHours).toISOString(),
-          dseq: payload.dseq,
-          owner: wallet.address!,
-          firstPurchaseBonus: "$resolved"
-        }
+      new WarnTrialDeploymentClosing({
+        walletId: wallet.id,
+        dseq: payload.dseq,
+        closesAt: addHours(deploymentCreatedAt, trialDeploymentLifetimeInHours).toISOString()
       }),
       {
         startAfter: addHours(deploymentCreatedAt, trialDeploymentLifetimeInHours - 1).toISOString(),
-        singletonKey: `notification.beforeCloseTrialDeployment.${payload.dseq}.${wallet.id}`
+        singletonKey: `warnTrialDeploymentClosing.${payload.dseq}.${wallet.id}`
       }
     );
     expect(jobQueueService.enqueue).toHaveBeenCalledWith(
@@ -204,6 +202,90 @@ describe(TrialDeploymentLeaseCreatedHandler.name, () => {
     );
   });
 
+  it("sends no notification again for a lease whose deployment already has its close queued", async () => {
+    const wallet = createUserWallet({ isTrialing: true });
+    const { handler, jobQueueService, probeJobService, logger } = setup({
+      findWalletById: vi.fn().mockResolvedValue(wallet),
+      enqueueJob: vi.fn(async job => (job instanceof CloseTrialDeployment ? null : "job-id"))
+    });
+
+    await handler.handle({ walletId: wallet.id, dseq: "test-dseq", createdAt: new Date().toISOString(), version: 1, isFirstLease: true });
+
+    expect(jobQueueService.enqueue).toHaveBeenCalledOnce();
+    expect(jobQueueService.enqueue).toHaveBeenCalledWith(expect.any(CloseTrialDeployment), expect.anything());
+    expect(logger.debug).toHaveBeenCalledWith({
+      event: "SKIP_TRIAL_DEPLOYMENT_CLOSING_TRIAL",
+      reason: "Trial deployment close is already scheduled",
+      domainEvent: TrialDeploymentLeaseCreated[DOMAIN_EVENT_NAME],
+      dseq: "test-dseq",
+      walletId: wallet.id
+    });
+    expect(probeJobService.scheduleInitial).toHaveBeenCalledOnce();
+  });
+
+  it("queues the close ahead of its notifications, all in one transaction", async () => {
+    const wallet = createUserWallet({ isTrialing: true });
+    const enqueuedInTransaction: boolean[] = [];
+    let inTransaction = false;
+    const { handler, jobQueueService, txService } = setup({
+      findWalletById: vi.fn().mockResolvedValue(wallet),
+      enqueueJob: vi.fn(async () => {
+        enqueuedInTransaction.push(inTransaction);
+        return "job-id";
+      })
+    });
+    txService.transaction.mockImplementation(async callback => {
+      inTransaction = true;
+      const result = await callback();
+      inTransaction = false;
+      return result;
+    });
+
+    await handler.handle({ walletId: wallet.id, dseq: "test-dseq", createdAt: new Date().toISOString(), version: 1, isFirstLease: true });
+
+    expect(enqueuedInTransaction).toEqual([true, true, true]);
+    expect(jobQueueService.enqueue.mock.calls[0][0]).toBeInstanceOf(CloseTrialDeployment);
+  });
+
+  it("creates the logger with the service context", () => {
+    const { createLogger } = setup();
+
+    expect(createLogger).toHaveBeenCalledWith({ context: TrialDeploymentLeaseCreatedHandler.name });
+  });
+
+  it("schedules the first workload probe for the lease", async () => {
+    const wallet = createUserWallet({ isTrialing: true });
+    const deploymentCreatedAt = new Date("2026-09-06T13:19:00.000Z");
+    const { handler, probeJobService } = setup({ findWalletById: vi.fn().mockResolvedValue(wallet) });
+
+    await handler.handle({ walletId: wallet.id, dseq: "test-dseq", createdAt: deploymentCreatedAt.toISOString(), version: 1, isFirstLease: false });
+
+    expect(probeJobService.scheduleInitial).toHaveBeenCalledWith({ walletId: wallet.id, dseq: "test-dseq", leaseCreatedAt: deploymentCreatedAt });
+  });
+
+  it("keeps the rest of the lease-created work when the probe cannot be scheduled", async () => {
+    const wallet = createUserWallet({ isTrialing: true });
+    const { handler, probeJobService, jobQueueService, logger } = setup({ findWalletById: vi.fn().mockResolvedValue(wallet) });
+    probeJobService.scheduleInitial.mockRejectedValue(new Error("queue unavailable"));
+
+    await handler.handle({ walletId: wallet.id, dseq: "test-dseq", createdAt: new Date().toISOString(), version: 1, isFirstLease: true });
+
+    expect(jobQueueService.enqueue).toHaveBeenCalledTimes(3);
+    expect(jobQueueService.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ template: "trialFirstDeploymentLeaseCreated" }) }),
+      expect.anything()
+    );
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "TRIAL_WORKLOAD_PROBE_SCHEDULE_FAILED", walletId: wallet.id, dseq: "test-dseq", error: expect.any(Error) })
+    );
+  });
+
+  it("declares no permissions for its execution", () => {
+    const { handler } = setup();
+
+    expect(handler.requiresPermission()).toEqual([]);
+  });
+
   function setup(input?: {
     findWalletById?: UserWalletRepository["findById"];
     enqueueJob?: JobQueueService["enqueue"];
@@ -213,17 +295,30 @@ describe(TrialDeploymentLeaseCreatedHandler.name, () => {
       userWalletRepository: mock<UserWalletRepository>({
         findById: input?.findWalletById ?? vi.fn()
       }),
-      logger: mock<LoggerService>(),
+      logger: mock<ReturnType<CreateLogger>>(),
       jobQueueService: mock<JobQueueService>({
-        enqueue: input?.enqueueJob ?? vi.fn().mockResolvedValue(undefined)
+        enqueue: input?.enqueueJob ?? vi.fn().mockResolvedValue("job-id")
       }),
-      billingConfig: mock<BillingConfigService>({
-        get: vi.fn().mockReturnValue(input?.trialDeploymentLifetimeInHours ?? 24)
+      billingConfig: mockConfigService<BillingConfigService>({
+        TRIAL_DEPLOYMENT_CLEANUP_HOURS: input?.trialDeploymentLifetimeInHours ?? 24
+      }),
+      probeJobService: mock<TrialWorkloadProbeJobService>(),
+      txService: mock<TxService>({
+        transaction: vi.fn(async callback => await callback())
       })
     };
 
-    const handler = new TrialDeploymentLeaseCreatedHandler(mocks.userWalletRepository, mocks.logger, mocks.jobQueueService, mocks.billingConfig);
+    const createLogger = vi.fn<CreateLogger>(() => mocks.logger);
 
-    return { handler, ...mocks };
+    const handler = new TrialDeploymentLeaseCreatedHandler(
+      mocks.userWalletRepository,
+      createLogger,
+      mocks.jobQueueService,
+      mocks.billingConfig,
+      mocks.probeJobService,
+      mocks.txService
+    );
+
+    return { handler, createLogger, ...mocks };
   }
 });

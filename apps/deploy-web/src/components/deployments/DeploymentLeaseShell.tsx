@@ -1,34 +1,55 @@
 "use client";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle, Button, Spinner } from "@akashnetwork/ui/components";
-import { cn } from "@akashnetwork/ui/utils";
-import { WarningCircle } from "iconoir-react";
+import { copyTextToClipboard } from "@akashnetwork/ui/utils";
+import { CircleAlert, Copy, RefreshCw } from "lucide-react";
 
 import { ViewPanel } from "@src/components/shared/ViewPanel";
 import { useServices } from "@src/context/ServicesProvider";
+import { useNotificator } from "@src/hooks/useNotificator";
 import { useProviderAccess } from "@src/hooks/useProviderAccess/useProviderAccess";
-import { useProviderCredentials } from "@src/hooks/useProviderCredentials/useProviderCredentials";
+import { canRequestScope, LEASE_SHELL_SCOPE, useProviderCredentials } from "@src/hooks/useProviderCredentials/useProviderCredentials";
 import { XTerm } from "@src/lib/XTerm";
 import type { XTermRefType } from "@src/lib/XTerm/XTerm";
 import { useLeaseStatus } from "@src/queries/useLeaseQuery";
-import { useProviderList } from "@src/queries/useProvidersQuery";
+import { useProvidersByAddresses } from "@src/queries/useProvidersQuery";
 import type { ReceivedShellMessage } from "@src/services/provider-proxy/provider-proxy.service";
 import type { LeaseDto } from "@src/types/deployment";
 import { LeaseShellCode } from "@src/types/shell";
 import { forEachGeneratedItem } from "@src/utils/array";
+import { keepSelectedLease } from "@src/utils/leaseUtils";
+import { EDGE_TO_EDGE_ON_PHONES } from "./DeploymentDetail/pageBand";
 import { LeaseSelect } from "./LeaseSelect";
 import { ProviderAuthFallback } from "./ProviderAuthGate";
 import { ServiceSelect } from "./ServiceSelect";
 import { ShellDownloadModal } from "./ShellDownloadModal";
 
+export const DEPENDENCIES = {
+  useServices,
+  useNotificator,
+  useProviderAccess,
+  useProviderCredentials,
+  useLeaseStatus,
+  useProvidersByAddresses,
+  // eslint-disable-next-line akash/dependencies-component-or-hook
+  copyTextToClipboard,
+  XTerm,
+  LeaseSelect,
+  ServiceSelect,
+  ShellDownloadModal,
+  ProviderAuthFallback
+};
+
 type Props = {
   leases: LeaseDto[] | null | undefined;
+  dependencies?: typeof DEPENDENCIES;
 };
 
 const textDecoder = new TextDecoder("utf-8");
 
-export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases }) => {
-  const { providerProxy, errorHandler } = useServices();
+export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases, dependencies: d = DEPENDENCIES }) => {
+  const { providerProxy, errorHandler } = d.useServices();
+  const notificator = d.useNotificator();
 
   const [isConnectionEstablished, setIsConnectionEstablished] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
@@ -37,10 +58,11 @@ export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases })
   const [selectedLease, setSelectedLease] = useState<LeaseDto | null>(null);
   const [isShowingDownloadModal, setIsShowingDownloadModal] = useState(false);
   const [isChangingSocket, setIsChangingSocket] = useState(false);
-  const { data: providers } = useProviderList();
-  const providerCredentials = useProviderCredentials();
-  const hasShellAccess = useProviderAccess(providerCredentials);
-  const providerInfo = providers?.find(p => p.owner === selectedLease?.provider);
+  const [shellSessionRequest, requestNewShellSession] = useState({});
+  const { data: providers } = d.useProvidersByAddresses(selectedLease ? [selectedLease.provider] : []);
+  const providerCredentials = d.useProviderCredentials();
+  const hasShellAccess = d.useProviderAccess(providerCredentials) && canRequestScope(providerCredentials.tokenMode, LEASE_SHELL_SCOPE);
+  const providerInfo = providers.find(p => p.owner === selectedLease?.provider);
   const providerHostUri = providerInfo?.hostUri;
   const providerAddress = providerInfo?.owner;
   const dseq = selectedLease?.dseq;
@@ -50,7 +72,7 @@ export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases })
     data: leaseStatus,
     refetch: getLeaseStatus,
     isFetching: isLoadingStatus
-  } = useLeaseStatus({
+  } = d.useLeaseStatus({
     provider: providerInfo,
     lease: selectedLease
   });
@@ -68,7 +90,7 @@ export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases })
   useEffect(() => {
     if (!leases || leases.length === 0) return;
 
-    setSelectedLease(leases[0]);
+    setSelectedLease(selected => keepSelectedLease(selected, leases));
   }, [leases]);
 
   useEffect(() => {
@@ -81,10 +103,11 @@ export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases })
     if (!providerHostUri || !providerAddress || !hasShellAccess || !dseq || gseq === undefined || oseq === undefined || !selectedService) return null;
 
     const abortController = new AbortController();
+    const access = { provider: providerAddress, dseqs: [dseq], scope: LEASE_SHELL_SCOPE };
     const conn = providerProxy.connectToShell({
       providerBaseUrl: providerHostUri,
       providerAddress,
-      ensureToken: providerCredentials.ensureToken,
+      ensureToken: () => providerCredentials.ensureToken({ access }),
       dseq,
       gseq,
       oseq,
@@ -98,7 +121,7 @@ export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases })
       conn,
       abortController
     };
-  }, [providerHostUri, providerAddress, hasShellAccess, dseq, gseq, oseq, selectedService, providerCredentials.ensureToken]);
+  }, [providerHostUri, providerAddress, hasShellAccess, dseq, gseq, oseq, selectedService, providerCredentials.ensureToken, shellSessionRequest]);
 
   useEffect(() => {
     if (!shellSession) return;
@@ -223,6 +246,25 @@ export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases })
     }
   };
 
+  const resetShell = () => {
+    terminalRef.current?.reset();
+
+    setIsConnectionEstablished(false);
+    setIsConnectionClosed(false);
+    isConnectionEstablishedRef.current = false;
+    requestNewShellSession({});
+  };
+
+  const copyShellOutput = async () => {
+    const isCopied = await d.copyTextToClipboard(terminalRef.current?.getOutput() ?? "");
+
+    if (isCopied) {
+      notificator.success("Shell output copied to clipboard");
+    } else {
+      notificator.error("Couldn't copy the shell output to your clipboard");
+    }
+  };
+
   const onDownloadFileClick = async () => {
     setIsShowingDownloadModal(true);
   };
@@ -235,10 +277,16 @@ export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases })
   return (
     <div>
       {isShowingDownloadModal && selectedLease && providerInfo && selectedService && (
-        <ShellDownloadModal onCloseClick={onCloseDownloadClick} selectedLease={selectedLease} providerInfo={providerInfo} selectedService={selectedService} />
+        <d.ShellDownloadModal onCloseClick={onCloseDownloadClick} selectedLease={selectedLease} providerInfo={providerInfo} selectedService={selectedService} />
       )}
 
-      <ProviderAuthFallback hasAccess={hasShellAccess} error={providerCredentials.details.error} />
+      <d.ProviderAuthFallback
+        hasAccess={hasShellAccess}
+        error={providerCredentials.details.error}
+        tokenMode={providerCredentials.tokenMode}
+        scope={LEASE_SHELL_SCOPE}
+        viewOnlyMessage="The shell isn't available for view-only access."
+      />
 
       {hasShellAccess && (
         <>
@@ -246,20 +294,28 @@ export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases })
             <>
               {!isConnectionClosed && (
                 <>
-                  <div className="flex h-[56px] items-center space-x-4 p-2">
-                    <div className="flex items-center">
-                      {(leases?.length || 0) > 1 && <LeaseSelect leases={leases || []} defaultValue={selectedLease.id} onSelectedChange={handleLeaseChange} />}
+                  <div className="flex min-h-[50px] flex-wrap items-center gap-x-4 gap-y-2 pb-2 sm:pb-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(leases?.length || 0) > 1 && (
+                        <d.LeaseSelect leases={leases || []} defaultValue={selectedLease.id} onSelectedChange={handleLeaseChange} />
+                      )}
 
                       {services?.length > 0 && selectedService && (
-                        <div className={cn({ ["ml-2"]: (leases?.length || 0) > 1 })}>
-                          <ServiceSelect services={services} defaultValue={selectedService} onSelectedChange={onSelectedServiceChange} />
-                        </div>
+                        <d.ServiceSelect services={services} defaultValue={selectedService} onSelectedChange={onSelectedServiceChange} />
                       )}
                     </div>
 
-                    <div className="flex items-center">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button onClick={onDownloadFileClick} variant="default" size="sm" disabled={!isConnectionEstablished}>
                         Download file
+                      </Button>
+                      <Button onClick={copyShellOutput} variant="outline" size="sm" disabled={!isConnectionEstablished}>
+                        <Copy className="mr-2 h-4 w-4" />
+                        Copy output
+                      </Button>
+                      <Button onClick={resetShell} variant="outline" size="sm">
+                        <RefreshCw className="mr-2 h-4 w-4" />
+                        Reset shell
                       </Button>
                     </div>
 
@@ -272,26 +328,32 @@ export const DeploymentLeaseShell: React.FunctionComponent<Props> = ({ leases })
                 </>
               )}
 
-              <ViewPanel stickToBottom className="overflow-hidden">
-                {isConnectionClosed ? (
-                  <Alert variant="destructive" className="mt-6 bg-card">
-                    <WarningCircle className="mt-2 h-5 w-5" />
-                    <AlertTitle className="mb-4">Shell access unavailable</AlertTitle>
-                    <AlertDescription className="text-primary">
-                      <p>We recommend:</p>
-                      <ul className="mt-2 list-disc space-y-1 pl-5">
-                        <li>Reviewing your service logs to confirm the container is running normally</li>
-                        <li>Checking your manifest to ensure shell access is enabled (e.g., exec is configured)</li>
-                        <li>Waiting briefly if the deployment was just created</li>
-                        <li>Redeploying if the container appears stuck or unresponsive</li>
-                        <li>Verifying the provider is healthy</li>
-                      </ul>
-                    </AlertDescription>
-                  </Alert>
-                ) : (
-                  <XTerm ref={terminalRef} onKey={onTerminalKey} onTerminalPaste={onTerminalPaste} />
-                )}
-              </ViewPanel>
+              <div className={EDGE_TO_EDGE_ON_PHONES}>
+                <ViewPanel stickToBottom className="overflow-hidden">
+                  {isConnectionClosed ? (
+                    <Alert variant="destructive" className="mt-6 bg-card">
+                      <CircleAlert className="mt-2 h-5 w-5" />
+                      <AlertTitle className="mb-4">Shell access unavailable</AlertTitle>
+                      <AlertDescription className="text-primary">
+                        <p>We recommend:</p>
+                        <ul className="mt-2 list-disc space-y-1 pl-5">
+                          <li>Reviewing your service logs to confirm the container is running normally</li>
+                          <li>Checking your manifest to ensure shell access is enabled (e.g., exec is configured)</li>
+                          <li>Waiting briefly if the deployment was just created</li>
+                          <li>Redeploying if the container appears stuck or unresponsive</li>
+                          <li>Verifying the provider is healthy</li>
+                        </ul>
+                        <Button onClick={resetShell} variant="default" size="sm" className="mt-4">
+                          <RefreshCw className="mr-2 h-4 w-4" />
+                          Reset shell
+                        </Button>
+                      </AlertDescription>
+                    </Alert>
+                  ) : (
+                    <d.XTerm ref={terminalRef} className="[&>.terminal]:px-2 sm:[&>.terminal]:px-0" onKey={onTerminalKey} onTerminalPaste={onTerminalPaste} />
+                  )}
+                </ViewPanel>
+              </div>
             </>
           )}
         </>

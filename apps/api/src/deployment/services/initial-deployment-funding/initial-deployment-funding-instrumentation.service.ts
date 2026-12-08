@@ -6,14 +6,27 @@ import { MetricsService } from "@src/core";
 
 export type FundingFailureReason = "lease_not_visible" | "deposit_tx_failed" | "unknown";
 
-export type FundingSkipReason = "deployment_closed" | "sufficient_runway" | "insufficient_balance" | "no_fee_allowance" | "wallet_not_found";
+export type FundingSkipReason =
+  | "deployment_closed"
+  | "sufficient_runway"
+  | "insufficient_balance"
+  | "no_fee_allowance"
+  | "wallet_not_found"
+  | "runtime_limit_reached"
+  | "recently_funded"
+  | "project_budget_reached"
+  | "account_not_active";
 
 const SKIP_LOG_LEVEL: Record<FundingSkipReason, "info" | "warn" | "error"> = {
   sufficient_runway: "info",
   deployment_closed: "info",
   insufficient_balance: "warn",
   no_fee_allowance: "warn",
-  wallet_not_found: "error"
+  wallet_not_found: "error",
+  runtime_limit_reached: "info",
+  recently_funded: "info",
+  project_budget_reached: "info",
+  account_not_active: "info"
 };
 
 export function classifyFailure(error: unknown): FundingFailureReason {
@@ -36,6 +49,7 @@ export class InitialDeploymentFundingInstrumentationService {
   private readonly deposits: Counter;
   private readonly depositAmount: Histogram;
   private readonly skips: Counter;
+  private readonly undecidedTxOutcomes: Counter;
 
   private readonly logger = createOtelLogger({ context: "InitialDeploymentFundingService" });
 
@@ -62,6 +76,10 @@ export class InitialDeploymentFundingInstrumentationService {
     this.skips = this.metricsService.createCounter(this.meter, "initial_deployment_funding_skips_total", {
       description: "Total number of initial deployment funding runs that skipped depositing, by reason"
     });
+
+    this.undecidedTxOutcomes = this.metricsService.createCounter(this.meter, "initial_deployment_funding_undecided_tx_outcomes_total", {
+      description: "Total number of initial funding deposits whose transaction may still land, so their funding claim was held rather than released"
+    });
   }
 
   recordJobSucceeded(durationMs: number): void {
@@ -83,6 +101,11 @@ export class InitialDeploymentFundingInstrumentationService {
     this.deposits.add(1);
     this.depositAmount.record(amount, { denom });
     this.emitLog("info", { ...logContext, event: "INITIAL_FUNDING_DEPOSITED", amount, denom });
+  }
+
+  recordUndecidedTxOutcome(logContext: Record<string, unknown>): void {
+    this.undecidedTxOutcomes.add(1);
+    this.emitLog("error", { ...logContext, event: "INITIAL_FUNDING_UNDECIDED_TX_OUTCOME" });
   }
 
   recordSkipped(reason: FundingSkipReason, logContext: Record<string, unknown>): void {

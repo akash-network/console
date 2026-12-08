@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixture/base-test";
 import { testEnvConfig } from "./fixture/test-env.config";
 import { AppNav } from "./pages/AppNav";
+import { OnboardingPickerPage } from "./pages/OnboardingPickerPage";
 
 /**
  * Exercises the onboarding gate's routing contract: a not-onboarded user is confined to the onboarding +
@@ -40,7 +41,13 @@ test.describe("Onboarding gate — not-onboarded user", () => {
 
     await test.step("allowed on the onboarding picker", async () => {
       await visit(page, "/onboarding");
-      await expect(page.getByRole("heading", { name: /deploy your first app/i })).toBeVisible({ timeout: 30_000 });
+      await expect(new OnboardingPickerPage(page).getHeading()).toBeVisible({ timeout: 30_000 });
+    });
+
+    await test.step("allowed on billing, where the trial converts", async () => {
+      await visit(page, "/billing");
+      await expect(page.getByRole("heading", { level: 1, name: "Billing", exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page).not.toHaveURL(/\/onboarding/);
     });
   });
 });
@@ -61,8 +68,9 @@ test.describe("Onboarding gate — onboarded user", () => {
       await expect(page).toHaveURL(/\/deployments(\?|$)/, { timeout: 60_000 });
     });
 
-    await test.step("can open the app home — where a not-onboarded user is bounced", async () => {
+    await test.step("opening the app home lands on the deployments list, or on projects under intent-first onboarding — where a not-onboarded user is bounced", async () => {
       await visit(page, "/");
+      await expect(page).toHaveURL(/\/(deployments|projects)(\?|$)/, { timeout: 60_000 });
       await expect(new AppNav(page).accountMenuButton()).toBeVisible({ timeout: 60_000 });
     });
   });
@@ -74,15 +82,13 @@ test.describe("Onboarding gate — onboarded user", () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await visit(page, "/deployments");
       await expect(page).toHaveURL(/\/deployments(\?|$)/, { timeout: 30_000 });
-      await expect(page.getByRole("link", { name: /^(deploy|create deployment)$/i }).first()).toHaveAttribute("href", /\/new-deployment(\?|$)/, {
-        timeout: 30_000
-      });
+      await expect(new AppNav(page).deployLink()).toHaveAttribute("href", /\/new-deployment(\?|$)/, { timeout: 30_000 });
     });
 
     await test.step("the classic deployment-type/template picker is reachable and renders", async () => {
       await visit(page, "/new-deployment");
       await expect(page).toHaveURL(/\/new-deployment(\?|$)/, { timeout: 30_000 });
-      await expect(page.getByRole("heading", { name: "Build Your Own" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("heading", { name: "What do you want to deploy?" })).toBeVisible({ timeout: 30_000 });
     });
 
     await test.step("an inbound edit-deployment link redirects to configure", async () => {

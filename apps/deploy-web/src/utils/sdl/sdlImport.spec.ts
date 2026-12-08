@@ -7,6 +7,7 @@ import { SdlBuilderFormValuesSchema } from "@src/types/sdlBuilder/sdlBuilder";
 import { defaultServiceWithPlacement } from "./data";
 import { buildCommand, generateSdl } from "./sdlGenerator";
 import { importSimpleSdl, parseSvcCommand } from "./sdlImport";
+import { validateGeneratedSdl } from "./validateGeneratedSdl";
 
 describe("sdlImport", () => {
   describe("parseSvcCommand", () => {
@@ -120,8 +121,16 @@ describe("sdlImport", () => {
 
       const { placements } = importSimpleSdl(yml);
 
-      expect(placements[0].region).toBe("us-west");
+      expect(placements[0].regions).toEqual(["us-west"]);
       expect(placements[0].attributes?.some(a => a.key === "location-region")).toBe(false);
+    });
+
+    it("picks no region for a placement without a location-region attribute", () => {
+      const yml = fs.readFileSync(path.resolve(__dirname, "../../../tests/mocks/two-services-sdl.yml"), "utf8");
+
+      const { placements } = importSimpleSdl(yml);
+
+      expect(placements.map(placement => placement.regions)).toEqual(placements.map(() => []));
     });
 
     it("lifts pricing onto each service", () => {
@@ -158,6 +167,23 @@ describe("sdlImport", () => {
 
       expect(services[0].env).toContainEqual(expect.objectContaining({ key: "DB_URL", value: "postgres://u:p@h/db?a=1&b=2" }));
       expect(services[0].env).toContainEqual(expect.objectContaining({ key: "TOKEN", value: "YWJjZGVm==" }));
+    });
+
+    it("imports an env entry whose value is a secret reference as a secret, keeping the reference as its value", () => {
+      const yml = envSdl(["API_KEY=ac-secret://API_KEY", "PORT=8080"]);
+
+      const { services } = importSimpleSdl(yml);
+
+      expect(services[0].env).toContainEqual(expect.objectContaining({ key: "API_KEY", value: "ac-secret://API_KEY", isSecret: true }));
+      expect(services[0].env?.find(e => e.key === "PORT")).not.toHaveProperty("isSecret");
+    });
+
+    it("leaves a reference of another kind as a plain value for the schema to refuse", () => {
+      const yml = envSdl(["X=ac-vault://X"]);
+
+      const { services } = importSimpleSdl(yml);
+
+      expect(services[0].env?.[0]).not.toHaveProperty("isSecret");
     });
 
     function sshPubKeySdl(sshPubKey: string) {
@@ -214,6 +240,25 @@ describe("sdlImport", () => {
       expect(services[0].params).toBeUndefined();
     });
 
+    it("imports all six http_options.proxy fields onto httpOptions.proxy in camelCase", () => {
+      const { services } = importSimpleSdl(proxySdl(fullProxyYamlLines));
+
+      expect(services[0].expose[0].httpOptions?.proxy).toEqual({
+        bufferingDisable: true,
+        bufferSize: 8192,
+        buffersNumber: 4,
+        buffersSize: 4096,
+        busyBuffersSize: 16384,
+        connectTimeout: 5000
+      });
+    });
+
+    it("imports an empty http_options.proxy block as undefined", () => {
+      const { services } = importSimpleSdl(proxySdl([]));
+
+      expect(services[0].expose[0].httpOptions?.proxy).toBeUndefined();
+    });
+
     it("captures an implicit gpu interconnect opt-in onto the profile model", () => {
       const { services } = importSimpleSdl(interconnectSdl("implicit"));
 
@@ -234,6 +279,17 @@ describe("sdlImport", () => {
   });
 
   describe("SDL roundtrip", () => {
+    it("keeps the placement attributes of an SDL the user imported", () => {
+      const yml = fs
+        .readFileSync(path.resolve(__dirname, "../../../tests/mocks/two-services-sdl.yml"), "utf8")
+        .replace('        console/trials: "true"', '        console/trials: "true"\n        host: akash');
+
+      const regenerated = generateSdl(importSimpleSdl(yml));
+      const parsed = yaml.load(regenerated) as { profiles: { placement: Record<string, { attributes?: Record<string, string> }> } };
+
+      expect(parsed.profiles.placement.dcloud.attributes).toEqual({ "console/trials": "true", host: "akash" });
+    });
+
     it("preserves params.tee when importing then regenerating the SDL", () => {
       const regenerated = generateSdl(importSimpleSdl(teeSdl("cpu")));
       const parsed = yaml.load(regenerated) as { services: Record<string, { params?: { tee?: string } }> };
@@ -362,6 +418,60 @@ const sdlWithCommandBlock = (serviceLines: string[]) =>
     "        as: 80",
     "        to:",
     "          - global: true",
+    "profiles:",
+    "  compute:",
+    "    web:",
+    "      resources:",
+    "        cpu:",
+    "          units: 0.5",
+    "        memory:",
+    "          size: 512Mi",
+    "        storage:",
+    "          - size: 512Mi",
+    "  placement:",
+    "    dcloud:",
+    "      pricing:",
+    "        web:",
+    "          denom: uact",
+    "          amount: 1000",
+    "deployment:",
+    "  web:",
+    "    dcloud:",
+    "      profile: web",
+    "      count: 1"
+  ].join("\n");
+
+const fullProxyYamlLines = [
+  "            buffering_disable: true",
+  "            buffer_size: 8192",
+  "            buffers_number: 4",
+  "            buffers_size: 4096",
+  "            busy_buffers_size: 16384",
+  "            connect_timeout: 5000"
+];
+
+/** Single-service SDL whose `expose[0].http_options.proxy` block holds the given lines. */
+const proxySdl = (proxyLines: string[]) =>
+  [
+    "version: '2.0'",
+    "services:",
+    "  web:",
+    "    image: nginx:1.0",
+    "    expose:",
+    "      - port: 80",
+    "        as: 80",
+    "        to:",
+    "          - global: true",
+    "        http_options:",
+    "          max_body_size: 1048576",
+    "          read_timeout: 60000",
+    "          send_timeout: 60000",
+    "          next_tries: 3",
+    "          next_timeout: 60000",
+    "          next_cases:",
+    "            - error",
+    "          proxy:",
+    ...(proxyLines.length ? proxyLines : ["            {}"]),
     "profiles:",
     "  compute:",
     "    web:",
@@ -550,14 +660,511 @@ describe("importSimpleSdl reclamation", () => {
     expect(importSimpleSdl(yml).reclamationMinWindow).toBeUndefined();
   });
 
-  it("ignores a reclamation window the builder cannot represent", () => {
-    expect(importSimpleSdl(reclamationSdl("30m")).reclamationMinWindow).toBeUndefined();
+  it("imports a reclamation window the dropdown does not offer", () => {
+    expect(importSimpleSdl(reclamationSdl("30m")).reclamationMinWindow).toBe("30m");
   });
 
-  it.each([["1h"], ["24h"]] as const)("round-trips reclamation.min_window %s through import then regeneration", minWindow => {
+  it("ignores a reclamation window the SDL schema refuses", () => {
+    expect(importSimpleSdl(reclamationSdl("1d")).reclamationMinWindow).toBeUndefined();
+  });
+
+  it.each([["1h"], ["24h"], ["90m"]] as const)("round-trips reclamation.min_window %s through import then regeneration", minWindow => {
     const regenerated = generateSdl(importSimpleSdl(reclamationSdl(minWindow)));
     const parsed = yaml.load(regenerated) as { reclamation?: { min_window?: string } };
 
     expect(parsed.reclamation).toEqual({ min_window: minWindow });
   });
+});
+
+describe("importSimpleSdl cpu architecture", () => {
+  it("imports the architecture an SDL requests", () => {
+    const services = importSimpleSdl(archSdl("arm64"));
+
+    expect(services.services[0].profile.arch).toBe("arm64");
+  });
+
+  it("leaves the architecture unset when the SDL declares no cpu attributes", () => {
+    const services = importSimpleSdl(archSdl(undefined));
+
+    expect(services.services[0].profile.arch).toBeUndefined();
+  });
+
+  it.each(["amd64", "arm64"] as const)("round-trips an explicit %s without changing it", arch => {
+    const regenerated = generateSdl(importSimpleSdl(archSdl(arch)));
+    const parsed = yaml.load(regenerated) as { profiles: { compute: Record<string, { resources: { cpu: { attributes?: { arch: string } } } }> } };
+
+    expect(parsed.profiles.compute.web.resources.cpu.attributes).toEqual({ arch });
+  });
+
+  it("writes no cpu attributes when round-tripping an SDL that declared none", () => {
+    const regenerated = generateSdl(importSimpleSdl(archSdl(undefined)));
+    const parsed = yaml.load(regenerated) as { profiles: { compute: Record<string, { resources: { cpu: { attributes?: { arch: string } } } }> } };
+
+    expect(parsed.profiles.compute.web.resources.cpu).not.toHaveProperty("attributes");
+  });
+
+  it("rejects an architecture no provider could serve", () => {
+    expect(() => importSimpleSdl(archSdl("sparc64"))).toThrow('Unsupported CPU architecture "sparc64"');
+  });
+
+  function archSdl(arch: string | undefined): string {
+    const cpuAttributes = arch ? ["          attributes:", `            arch: ${arch}`] : [];
+    return [
+      "---",
+      'version: "2.0"',
+      "services:",
+      "  web:",
+      "    image: nginx",
+      "    expose:",
+      "      - port: 80",
+      "        to:",
+      "          - global: true",
+      "profiles:",
+      "  compute:",
+      "    web:",
+      "      resources:",
+      "        cpu:",
+      "          units: 0.5",
+      ...cpuAttributes,
+      "        memory:",
+      "          size: 512Mi",
+      "        storage:",
+      "          - size: 512Mi",
+      "  placement:",
+      "    dcloud:",
+      "      pricing:",
+      "        web:",
+      "          denom: uakt",
+      "          amount: 1000",
+      "deployment:",
+      "  web:",
+      "    dcloud:",
+      "      profile: web",
+      "      count: 1",
+      ""
+    ].join("\n");
+  }
+});
+
+describe("importSimpleSdl exposed ports", () => {
+  it("exposes a port that declares no `as` on its container port", () => {
+    const imported = importSimpleSdl(exposeSdl({ port: 8080 }));
+
+    expect(imported.services[0].expose[0]).toMatchObject({ port: 8080, as: 8080 });
+  });
+
+  it("keeps an explicit `as`", () => {
+    const imported = importSimpleSdl(exposeSdl({ port: 8080, as: 80 }));
+
+    expect(imported.services[0].expose[0]).toMatchObject({ port: 8080, as: 80 });
+  });
+
+  it("regenerates a port that declared no `as` on the same external port", () => {
+    const regenerated = generateSdl(importSimpleSdl(exposeSdl({ port: 8080 })));
+
+    expect(regeneratedExposeOf(regenerated)).toMatchObject({ port: 8080, as: 8080 });
+  });
+
+  it.each([
+    ["udp", "udp"],
+    ["UDP", "udp"],
+    ["tcp", "tcp"],
+    ["TCP", "tcp"]
+  ] as const)("imports protocol %s as %s", (proto, expected) => {
+    const imported = importSimpleSdl(exposeSdl({ port: 53, as: 53, proto }));
+
+    expect(imported.services[0].expose[0].proto).toBe(expected);
+  });
+
+  it("imports a port that declares no protocol as http", () => {
+    const imported = importSimpleSdl(exposeSdl({ port: 80, as: 80 }));
+
+    expect(imported.services[0].expose[0].proto).toBe("http");
+  });
+
+  it("regenerates a udp port with its protocol", () => {
+    const regenerated = generateSdl(importSimpleSdl(exposeSdl({ port: 53, as: 53, proto: "udp" })));
+
+    expect(regeneratedExposeOf(regenerated).proto).toBe("udp");
+  });
+
+  function regeneratedExposeOf(sdl: string): { port: number; as?: number; proto?: string } {
+    return (yaml.load(sdl) as { services: Record<string, { expose: { port: number; as?: number; proto?: string }[] }> }).services.web.expose[0];
+  }
+
+  function exposeSdl(expose: { port: number; as?: number; proto?: string }): string {
+    const asLine = expose.as === undefined ? [] : [`        as: ${expose.as}`];
+    const protoLine = expose.proto === undefined ? [] : [`        proto: ${expose.proto}`];
+    return [
+      "---",
+      'version: "2.0"',
+      "services:",
+      "  web:",
+      "    image: nginx",
+      "    expose:",
+      `      - port: ${expose.port}`,
+      ...asLine,
+      ...protoLine,
+      "        to:",
+      "          - global: true",
+      "profiles:",
+      "  compute:",
+      "    web:",
+      "      resources:",
+      "        cpu:",
+      "          units: 0.5",
+      "        memory:",
+      "          size: 512Mi",
+      "        storage:",
+      "          - size: 512Mi",
+      "  placement:",
+      "    dcloud:",
+      "      pricing:",
+      "        web:",
+      "          denom: uakt",
+      "          amount: 1000",
+      "deployment:",
+      "  web:",
+      "    dcloud:",
+      "      profile: web",
+      "      count: 1",
+      ""
+    ].join("\n");
+  }
+});
+
+describe("importSimpleSdl service params", () => {
+  it("captures params.permissions onto the service model", () => {
+    const imported = importSimpleSdl(serviceSdl({ serviceLines: ["    params:", "      permissions:", "        read:", "          - logs"] }));
+
+    expect(imported.services[0].params).toEqual({ permissions: { read: ["logs"] } });
+  });
+
+  it("regenerates the permissions of a service that is not a log collector", () => {
+    const regenerated = generateSdl(
+      importSimpleSdl(serviceSdl({ serviceLines: ["    params:", "      permissions:", "        read:", "          - events"] }))
+    );
+    const parsed = yaml.load(regenerated) as { services: Record<string, { params?: unknown }> };
+
+    expect(parsed.services.web.params).toEqual({ permissions: { read: ["events"] } });
+  });
+});
+
+describe("importSimpleSdl command tokens", () => {
+  const multiLineScript = ["    command:", "      - sh", "      - -c", "      - |", "        echo a", "        echo b"];
+
+  it("keeps a token an SDL wrote across lines as written beside the one-per-line text", () => {
+    const imported = importSimpleSdl(serviceSdl({ serviceLines: multiLineScript }));
+
+    expect(imported.services[0].command).toMatchObject({ command: "sh\n-c\necho a\necho b\n", importedCommand: ["sh", "-c", "echo a\necho b\n"] });
+  });
+
+  it.each([['"  --verbose"'], ['"--verbose  "']])("keeps the padded argument %s as written", argument => {
+    const imported = importSimpleSdl(serviceSdl({ serviceLines: ["    args:", `      - ${argument}`] }));
+
+    expect(imported.services[0].command?.importedArg).toEqual([JSON.parse(argument)]);
+  });
+
+  it("keeps an empty argument an SDL writes to clear the image's command", () => {
+    const regenerated = generateSdl(importSimpleSdl(serviceSdl({ serviceLines: ["    args:", '      - ""'] })));
+    const parsed = yaml.load(regenerated) as { services: Record<string, { args?: string[] }> };
+
+    expect(parsed.services.web.args).toEqual([""]);
+  });
+
+  it("skips a null token an SDL writes as ~", () => {
+    const imported = importSimpleSdl(serviceSdl({ serviceLines: ["    args:", "      - --verbose", "      - ~"] }));
+
+    expect(imported.services[0].command).toMatchObject({ arg: "--verbose", importedArg: undefined });
+  });
+
+  it("keeps no written tokens for a command the form holds one per line", () => {
+    const imported = importSimpleSdl(serviceSdl({ serviceLines: ["    command:", "      - sh", "      - -c", "      - echo a"] }));
+
+    expect(imported.services[0].command?.importedCommand).toBeUndefined();
+  });
+
+  it("regenerates a multi-line script unchanged", () => {
+    const regenerated = generateSdl(importSimpleSdl(serviceSdl({ serviceLines: multiLineScript })));
+    const parsed = yaml.load(regenerated) as { services: Record<string, { command?: string[] }> };
+
+    expect(parsed.services.web.command).toEqual(["sh", "-c", "echo a\necho b\n"]);
+  });
+});
+
+describe("importSimpleSdl http options", () => {
+  it("regenerates the provider's next timeout for a port whose http options leave it out", () => {
+    const sdl = serviceSdl({}).replace("        as: 80\n", "        as: 80\n        http_options:\n          max_body_size: 104857600\n");
+    const parsed = yaml.load(generateSdl(importSimpleSdl(sdl))) as {
+      services: Record<string, { expose: { http_options: { max_body_size: number; next_timeout: number } }[] }>;
+    };
+
+    expect(parsed.services.web.expose[0].http_options).toMatchObject({ max_body_size: 104857600, next_timeout: 0 });
+  });
+});
+
+describe("importSimpleSdl resource sizes", () => {
+  it("keeps the fraction of a memory size", () => {
+    const imported = importSimpleSdl(serviceSdl({ memorySize: "4.75Gi" }));
+
+    expect(imported.services[0].profile).toMatchObject({ ram: 4.75, ramUnit: "Gi" });
+  });
+
+  it("regenerates a fractional storage size unchanged", () => {
+    const regenerated = generateSdl(importSimpleSdl(serviceSdl({ storageLines: ["          - size: 2.5Gi"] })));
+    const parsed = yaml.load(regenerated) as { profiles: { compute: Record<string, { resources: { storage: { size: string }[] } }> } };
+
+    expect(parsed.profiles.compute.web.resources.storage[0].size).toBe("2.5Gi");
+  });
+});
+
+describe("importSimpleSdl storage order", () => {
+  const volumeBeforeRootStorage = {
+    serviceLines: ["    params:", "      storage:", "        data:", "          mount: /data"],
+    storageLines: [
+      "          - name: data",
+      "            size: 10Gi",
+      "            attributes:",
+      "              persistent: true",
+      "              class: beta2",
+      "          - size: 1Gi"
+    ]
+  };
+
+  it("holds the root storage first when the SDL lists a volume before it", () => {
+    const imported = importSimpleSdl(serviceSdl(volumeBeforeRootStorage));
+
+    expect(imported.services[0].profile.storage.map(storage => storage.mount)).toEqual(["", "/data"]);
+  });
+
+  it("regenerates the volume with its mount after the root storage", () => {
+    const regenerated = generateSdl(importSimpleSdl(serviceSdl(volumeBeforeRootStorage)));
+    const parsed = yaml.load(regenerated) as {
+      services: Record<string, { params?: unknown }>;
+      profiles: { compute: Record<string, { resources: { storage: unknown[] } }> };
+    };
+
+    expect(parsed.profiles.compute.web.resources.storage).toEqual([
+      { size: "1Gi" },
+      { name: "data", size: "10Gi", attributes: { persistent: true, class: "beta2" } }
+    ]);
+    expect(parsed.services.web.params).toEqual({ storage: { data: { mount: "/data", readOnly: false } } });
+  });
+});
+
+describe("importSimpleSdl storage attributes", () => {
+  const mountedVolume = (attributeLines: string[]) =>
+    serviceSdl({
+      serviceLines: ["    params:", "      storage:", "        data:", "          mount: /data"],
+      storageLines: ["          - size: 1Gi", "          - name: data", "            size: 10Gi", ...attributeLines]
+    });
+
+  it("imports a volume without attributes as ephemeral with no class", () => {
+    const imported = importSimpleSdl(mountedVolume([]));
+
+    expect(imported.services[0].profile.storage[1]).toMatchObject({ name: "data", mount: "/data", isPersistent: false, type: undefined });
+  });
+
+  it("regenerates a volume without attributes without inventing any", () => {
+    const sdl = mountedVolume([]);
+    expect(validateGeneratedSdl(sdl)).toEqual([]);
+
+    const regenerated = generateSdl(importSimpleSdl(sdl));
+
+    expect(validateGeneratedSdl(regenerated)).toEqual([]);
+    expect(storagesOf(regenerated)).toEqual([{ size: "1Gi" }, { name: "data", size: "10Gi" }]);
+  });
+
+  it.each([
+    { attributes: { persistent: false, class: "ram" }, lines: ["            attributes:", "              persistent: false", "              class: ram"] },
+    { attributes: { persistent: true, class: "beta2" }, lines: ["            attributes:", "              persistent: true", "              class: beta2"] },
+    { attributes: { persistent: true, class: "beta3" }, lines: ["            attributes:", "              persistent: true"] }
+  ])("regenerates a volume with attributes $attributes as a valid sdl", ({ attributes, lines }) => {
+    const regenerated = generateSdl(importSimpleSdl(mountedVolume(lines)));
+
+    expect(validateGeneratedSdl(regenerated)).toEqual([]);
+    expect(storagesOf(regenerated)).toEqual([{ size: "1Gi" }, { name: "data", size: "10Gi", attributes }]);
+  });
+
+  function storagesOf(sdl: string) {
+    const parsed = yaml.load(sdl) as { profiles: { compute: Record<string, { resources: { storage: unknown[] } }> } };
+    return parsed.profiles.compute.web.resources.storage;
+  }
+});
+
+function serviceSdl(input: { serviceLines?: string[]; storageLines?: string[]; memorySize?: string }): string {
+  return [
+    "---",
+    'version: "2.0"',
+    "services:",
+    "  web:",
+    "    image: nginx",
+    ...(input.serviceLines ?? []),
+    "    expose:",
+    "      - port: 80",
+    "        as: 80",
+    "        to:",
+    "          - global: true",
+    "profiles:",
+    "  compute:",
+    "    web:",
+    "      resources:",
+    "        cpu:",
+    "          units: 0.5",
+    "        memory:",
+    `          size: ${input.memorySize ?? "512Mi"}`,
+    "        storage:",
+    ...(input.storageLines ?? ["          - size: 512Mi"]),
+    "  placement:",
+    "    dcloud:",
+    "      pricing:",
+    "        web:",
+    "          denom: uakt",
+    "          amount: 1000",
+    "deployment:",
+    "  web:",
+    "    dcloud:",
+    "      profile: web",
+    "      count: 1",
+    ""
+  ].join("\n");
+}
+
+describe("importSimpleSdl shapes the sdl allows", () => {
+  it("imports a service whose compute profile is named apart from it", () => {
+    const sdl = handWrittenSdl({ profile: "web-profile" });
+    expect(validateGeneratedSdl(sdl)).toEqual([]);
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.services[0]).toMatchObject({
+      title: "web",
+      image: "ghcr.io/acme/app:1.2.3",
+      profile: { cpu: 2, ram: 3, ramUnit: "Gi" },
+      pricing: { amount: 1234, denom: "uakt" },
+      count: 2
+    });
+  });
+
+  it("regenerates a service whose compute profile is named apart from it as a valid sdl", () => {
+    const regenerated = generateSdl(importSimpleSdl(handWrittenSdl({ profile: "web-profile" })));
+
+    expect(validateGeneratedSdl(regenerated)).toEqual([]);
+  });
+
+  it("imports a gpu section that asks for no units and names no attributes", () => {
+    const sdl = handWrittenSdl({ gpuLines: ["        gpu:", "          units: 0"] });
+    expect(validateGeneratedSdl(sdl)).toEqual([]);
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.services[0]).toMatchObject({ image: "ghcr.io/acme/app:1.2.3", profile: { gpu: 0, gpuModels: [] } });
+  });
+
+  it("imports a port exposed to nothing as private", () => {
+    const sdl = handWrittenSdl({ exposeToLines: [] });
+    expect(validateGeneratedSdl(sdl)).toEqual([]);
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.services[0].image).toBe("ghcr.io/acme/app:1.2.3");
+    expect(imported.services[0].expose[0]).toMatchObject({ port: 80, global: false, to: [] });
+  });
+
+  it("rejects a deployment naming a compute profile the sdl does not define", () => {
+    const sdl = handWrittenSdl({ profile: "web-profile" }).replace("      profile: web-profile", "      profile: missing");
+
+    expect(() => importSimpleSdl(sdl)).toThrow(
+      expect.objectContaining({ name: "CustomValidationError", message: 'Unable to find compute profile "missing" for service "web"' })
+    );
+  });
+
+  it("keeps the services a port is exposed to beside its global exposure", () => {
+    const imported = importSimpleSdl(handWrittenSdl({ exposeToLines: ["        to:", "          - global: true", "          - service: api"] }));
+
+    expect(imported.services[0].expose[0]).toMatchObject({ global: true });
+    expect(imported.services[0].expose[0].to).toEqual([{ id: expect.any(String), value: "api" }]);
+  });
+
+  it("keeps a service a port is exposed to when the sdl marks it explicitly not global", () => {
+    const sdl = handWrittenSdl({ exposeToLines: ["        to:", "          - service: api", "            global: false"] });
+    expect(validateGeneratedSdl(sdl)).toEqual([]);
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.services[0].expose[0]).toMatchObject({ global: false });
+    expect(imported.services[0].expose[0].to).toEqual([{ id: expect.any(String), value: "api" }]);
+  });
+
+  it("drops a target that names no service from the services a port is exposed to", () => {
+    const imported = importSimpleSdl(handWrittenSdl({ exposeToLines: ["        to:", "          - global: false"] }));
+
+    expect(imported.services[0].expose[0]).toMatchObject({ global: false, to: [] });
+  });
+
+  it("names the compute profile it could not find pricing for", () => {
+    const sdl = handWrittenSdl({ profile: "web-profile" }).replace("        web-profile:\n          denom", "        other:\n          denom");
+
+    expect(() => importSimpleSdl(sdl)).toThrow(
+      expect.objectContaining({
+        name: "CustomValidationError",
+        message: 'Unable to find pricing for compute profile "web-profile" (used by service "web") in placement "dcloud"'
+      })
+    );
+  });
+
+  it("reads a service deployed to several placements from the first one by name", () => {
+    const sdl = handWrittenSdl({ profile: "web-profile" })
+      .replace("  placement:\n", "  placement:\n    west:\n      pricing:\n        web-profile:\n          denom: uakt\n          amount: 99\n")
+      .replace("deployment:\n  web:\n", "deployment:\n  web:\n    west:\n      profile: web-profile\n      count: 5\n");
+
+    const imported = importSimpleSdl(sdl);
+
+    expect(imported.placements.map(placement => placement.name)).toEqual(["dcloud"]);
+    expect(imported.services[0]).toMatchObject({ pricing: { amount: 1234 }, count: 2 });
+  });
+
+  it("rejects a placement that prices nothing", () => {
+    const sdl = handWrittenSdl({}).replace(/ {6}pricing:\n {8}web:\n {10}denom: uakt\n {10}amount: 1234\n/, "      attributes:\n        tier: community\n");
+
+    expect(() => importSimpleSdl(sdl)).toThrow(expect.objectContaining({ name: "CustomValidationError" }));
+  });
+
+  function handWrittenSdl(input: { profile?: string; gpuLines?: string[]; exposeToLines?: string[] }): string {
+    const profile = input.profile ?? "web";
+    return [
+      "---",
+      'version: "2.0"',
+      "services:",
+      "  web:",
+      "    image: ghcr.io/acme/app:1.2.3",
+      "    expose:",
+      "      - port: 80",
+      "        as: 80",
+      ...(input.exposeToLines ?? ["        to:", "          - global: true"]),
+      "profiles:",
+      "  compute:",
+      `    ${profile}:`,
+      "      resources:",
+      "        cpu:",
+      "          units: 2",
+      "        memory:",
+      "          size: 3Gi",
+      "        storage:",
+      "          - size: 1Gi",
+      ...(input.gpuLines ?? []),
+      "  placement:",
+      "    dcloud:",
+      "      pricing:",
+      `        ${profile}:`,
+      "          denom: uakt",
+      "          amount: 1234",
+      "deployment:",
+      "  web:",
+      "    dcloud:",
+      `      profile: ${profile}`,
+      "      count: 2",
+      ""
+    ].join("\n");
+  }
 });

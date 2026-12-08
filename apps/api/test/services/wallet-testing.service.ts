@@ -1,20 +1,25 @@
 import { faker } from "@faker-js/faker";
+import type { GetUsers200ResponseOneOfInner } from "auth0";
 import type { Hono } from "hono";
 import { decode } from "jsonwebtoken";
 import { container } from "tsyringe";
 import { vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import { AbilityService } from "@src/auth/services/ability/ability.service";
 import { AuthService } from "@src/auth/services/auth.service";
-import type { UserWalletOutput } from "@src/billing/repositories/user-wallet/user-wallet.repository";
+import { Auth0Service } from "@src/auth/services/auth0/auth0.service";
 import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
 import { WalletInitializerService } from "@src/billing/services";
 import { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
-import type { UserOutput } from "@src/user/repositories";
+import { OrganizationContextResolver } from "@src/organization/services/organization-context/organization-context.resolver";
+import { type UserOutput, UserRepository } from "@src/user/repositories";
 
 export class WalletTestingService<T extends Hono<any>> {
+  readonly #auth0Users = new Map<string, GetUsers200ResponseOneOfInner>();
+
   constructor(private readonly app: T) {}
 
   async createUserAndWallet() {
@@ -32,13 +37,13 @@ export class WalletTestingService<T extends Hono<any>> {
   private async createWallet(user: UserOutput) {
     vi.spyOn(container.resolve(DomainEventsService), "publish").mockResolvedValue(null);
 
+    const organizationContext = await container.resolve(OrganizationContextResolver).resolve({ user });
+
     return container.resolve(ExecutionContextService).runWithContext(async () => {
       container.resolve(AuthService).currentUser = user;
-      const role = "REGULAR_USER";
-      container.resolve(AuthService).ability = container.resolve(AbilityService).getAbilityFor(role, user);
-      return (await container.resolve(WalletInitializerService).initializeAndGrantTrialLimits(user.id)) as {
-        [K in keyof UserWalletOutput]: NonNullable<UserWalletOutput[K]>;
-      };
+      container.resolve(ExecutionContextService).set("ORGANIZATION_CONTEXT", organizationContext);
+      container.resolve(AuthService).ability = container.resolve(AbilityService).getAbilityFor("REGULAR_USER", user);
+      return await container.resolve(WalletInitializerService).initializeAndGrantTrialLimits(user.id);
     });
   }
 
@@ -116,6 +121,11 @@ export class WalletTestingService<T extends Hono<any>> {
 
     const decoded = decode(access_token) as { sub: string; email: string; nickname: string; email_verified: boolean };
 
+    this.#auth0Users.set(
+      decoded.sub,
+      mock<GetUsers200ResponseOneOfInner>({ user_id: decoded.sub, email: decoded.email, email_verified: decoded.email_verified })
+    );
+    vi.spyOn(container.resolve(Auth0Service), "getUser").mockImplementation(async userId => this.#auth0Users.get(userId) ?? null);
     vi.spyOn(container.resolve(NotificationService), "createDefaultChannel").mockResolvedValue(undefined);
     const userResponse = await this.app.request(`/v1/register-user`, {
       method: "POST",
@@ -125,8 +135,6 @@ export class WalletTestingService<T extends Hono<any>> {
       }),
       body: JSON.stringify({
         wantedUsername: decoded.nickname,
-        email: decoded.email,
-        emailVerified: decoded.email_verified,
         subscribedToNewsletter: false
       })
     });
@@ -136,7 +144,14 @@ export class WalletTestingService<T extends Hono<any>> {
       throw new Error("User registration failed");
     }
 
+    await this.acceptFairUsePolicy(body.data.id);
+
     return { user: body.data, token: access_token };
+  }
+
+  /** Registration leaves the policy unaccepted, and a trial create without it is refused, so every test user accepts up front. */
+  async acceptFairUsePolicy(userId: string) {
+    await container.resolve(UserRepository).updateById(userId, { fairUsePolicyAcceptedAt: new Date() });
   }
 
   async getWalletByUserId(userId: string, token: string): Promise<{ id: number; address: string; creditAmount: number }> {

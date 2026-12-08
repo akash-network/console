@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Pool } from "pg";
-import { type Job, PgBoss, type SendOptions } from "pg-boss";
+import { type Job, PgBoss, type QueueOptions, type SendOptions } from "pg-boss";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { BrokerConfig } from "@src/infrastructure/broker/config";
@@ -34,9 +34,19 @@ export class BrokerService {
     this.logger.log({ event: "EVENT_PUBLISHED", eventName });
   }
 
-  async subscribe<ReqData>(eventName: string, options: { prefetchCount: number }, handler: SingleMsgWorkHandler<ReqData>): Promise<void> {
+  /** Must run before any worker starts, so the queue gets its policy before the handler's subscribe would create it with the default one, and an event published during startup still finds it. */
+  async createSubscribedQueue(eventName: keyof EventToPayload, options: Parameters<PgBoss["createQueue"]>[1]): Promise<void> {
+    const queueName = this.toQueueName(eventName);
+    await this.boss.createQueue(queueName, options);
+    await this.boss.subscribe(eventName, queueName);
+  }
+
+  async subscribe<ReqData>(eventName: string, options: SubscribeOptions, handler: SingleMsgWorkHandler<ReqData>): Promise<void> {
     const queueName = this.toQueueName(eventName);
     await this.boss.createQueue(queueName);
+    if (options.retry) {
+      await this.boss.updateQueue(queueName, options.retry);
+    }
     await this.boss.subscribe(eventName, queueName);
 
     await Promise.all(
@@ -86,3 +96,11 @@ export class BrokerService {
 }
 
 export type PublishOptions = SendOptions;
+
+export type QueueRetryOptions = Pick<QueueOptions, "retryLimit" | "retryDelay" | "retryBackoff" | "retryDelayMax">;
+
+export type SubscribeOptions = {
+  prefetchCount: number;
+  /** Applied with an update because creating a queue that already exists leaves its settings untouched. */
+  retry?: QueueRetryOptions;
+};

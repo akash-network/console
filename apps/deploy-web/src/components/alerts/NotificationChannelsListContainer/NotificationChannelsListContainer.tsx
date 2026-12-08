@@ -5,14 +5,17 @@ import React from "react";
 import { useEffect } from "react";
 import { useCallback, useState } from "react";
 import type { components } from "@akashnetwork/console-api-types/notifications";
-import { extractApiErrorMessage } from "@akashnetwork/openapi-sdk";
+import { extractApiErrorMessage, isApiError } from "@akashnetwork/openapi-sdk";
 
 import { useServices } from "@src/context/ServicesProvider";
 import { useNotificator } from "@src/hooks/useNotificator";
+import { SKIP_REPORTING_REFUSED_INPUT } from "@src/services/query-error-policy/query-error-policy";
 
 type NotificationChannel = components["schemas"]["NotificationChannelOutput"]["data"];
 export type NotificationChannelsOutput = components["schemas"]["NotificationChannelListOutput"]["data"];
 type NotificationChannelsPagination = components["schemas"]["NotificationChannelListOutput"]["pagination"];
+
+export type RemoveNotificationChannelResult = "removed" | "in-use" | "failed";
 
 export type ChildrenProps = {
   data: NotificationChannelsOutput;
@@ -20,7 +23,9 @@ export type ChildrenProps = {
   isLoading: boolean;
   isFetched: boolean;
   removingIds: Set<NotificationChannel["id"]>;
-  onRemove: (id: NotificationChannel["id"]) => Promise<void>;
+  onRemove: (id: NotificationChannel["id"]) => Promise<RemoveNotificationChannelResult>;
+  onResendConfirmation: (id: NotificationChannel["id"], address: string) => Promise<void>;
+  isResendingConfirmation: boolean;
   onPaginationChange: (state: { page: number; limit: number }) => void;
   isError: boolean;
   refetch: () => void;
@@ -31,9 +36,11 @@ type NotificationChannelsListContainerProps = {
   children: (props: ChildrenProps) => ReactNode;
 };
 
-const ERROR_MESSAGES: Record<string, string> = {
-  "Cannot delete notification channel with alerts": "Cannot delete notification channel with alerts"
-};
+const CHANNEL_IN_USE_ERROR = "Cannot delete notification channel with alerts";
+
+function isTooManyRequestsError(error: unknown): boolean {
+  return isApiError(error) && error.status === 429;
+}
 
 export const NotificationChannelsListContainer: FC<NotificationChannelsListContainerProps> = ({ onFetched, children }) => {
   const [page, setPage] = useState(1);
@@ -42,10 +49,11 @@ export const NotificationChannelsListContainer: FC<NotificationChannelsListConta
   const { api } = useServices();
   const { data, isError, isLoading, isFetched, refetch } = api.v1.listNotificationChannels.useQuery({ page, limit });
   const mutation = api.v1.deleteNotificationChannel.useMutation();
+  const confirmationEmailMutation = api.v1.createNotificationChannelConfirmationEmail.useMutation({ meta: SKIP_REPORTING_REFUSED_INPUT });
   const notificator = useNotificator();
 
   const remove = useCallback(
-    async (id: NotificationChannel["id"]) => {
+    async (id: NotificationChannel["id"]): Promise<RemoveNotificationChannelResult> => {
       try {
         setRemovingIds(prev => new Set(prev).add(id));
 
@@ -58,12 +66,17 @@ export const NotificationChannelsListContainer: FC<NotificationChannelsListConta
         } else {
           refetch();
         }
+
+        return "removed";
       } catch (error) {
-        const backendMessage = extractApiErrorMessage(error);
-        const message = (backendMessage && ERROR_MESSAGES[backendMessage]) || "Failed to remove notification channel";
-        notificator.error(message, {
+        if (extractApiErrorMessage(error) === CHANNEL_IN_USE_ERROR) {
+          return "in-use";
+        }
+
+        notificator.error("Failed to remove notification channel", {
           dataTestId: "notification-channel-remove-error-notification"
         });
+        return "failed";
       } finally {
         setRemovingIds(prev => {
           const nextSet = new Set(prev);
@@ -73,6 +86,21 @@ export const NotificationChannelsListContainer: FC<NotificationChannelsListConta
       }
     },
     [mutation, data?.data.length, page, refetch, notificator]
+  );
+
+  const resendConfirmation = useCallback(
+    async (id: NotificationChannel["id"], address: string) => {
+      try {
+        await confirmationEmailMutation.mutateAsync({ id, data: { address } });
+        notificator.success(`Confirmation email sent to ${address}`, { dataTestId: "notification-channel-confirmation-sent-notification" });
+      } catch (error) {
+        notificator.error(
+          isTooManyRequestsError(error) ? "Too many confirmation emails were sent today. Try again tomorrow." : "Failed to send the confirmation email",
+          { dataTestId: "notification-channel-confirmation-error-notification" }
+        );
+      }
+    },
+    [confirmationEmailMutation, notificator]
   );
 
   useEffect(() => {
@@ -98,6 +126,8 @@ export const NotificationChannelsListContainer: FC<NotificationChannelsListConta
         data: data?.data || [],
         onPaginationChange: changePage,
         onRemove: remove,
+        onResendConfirmation: resendConfirmation,
+        isResendingConfirmation: confirmationEmailMutation.isPending,
         refetch,
         removingIds,
         isLoading,

@@ -1,0 +1,40 @@
+import { z } from "@hono/zod-openapi";
+
+export const GithubInstallationSchema = z.object({
+  id: z.string().uuid(),
+  accountLogin: z.string(),
+  accountType: z.string()
+});
+
+export const GithubConnectionResponseSchema = z.object({
+  data: z.object({
+    isConfigured: z.boolean().openapi({ description: "False in an environment with no GitHub App, where only public repositories can be imported." }),
+    installations: z.array(GithubInstallationSchema)
+  })
+});
+
+export const GithubInstallUrlResponseSchema = z.object({
+  data: z.object({ url: z.string().url().openapi({ description: "GitHub's own screen for installing the app and choosing repositories." }) })
+});
+
+export const ConnectGithubInstallationRequestSchema = z.object({
+  data: z.object({
+    installationId: z.string().regex(/^\d{1,20}$/),
+    code: z.string().min(1).max(200),
+    state: z.string().min(1).max(2000)
+  })
+});
+
+export const GithubInstallationResponseSchema = z.object({ data: GithubInstallationSchema });
+
+export const GithubInstallationParamsSchema = z.object({ id: z.string().uuid() });
+
+export const ListGithubRepositoriesResponseSchema = z.object({
+  data: z.array(z.object({ name: z.string(), isPrivate: z.boolean(), defaultBranch: z.string() }))
+});
+
+export type GithubConnectionResponse = z.infer<typeof GithubConnectionResponseSchema>;
+export type GithubInstallUrlResponse = z.infer<typeof GithubInstallUrlResponseSchema>;
+export type ConnectGithubInstallationRequest = z.infer<typeof ConnectGithubInstallationRequestSchema>;
+export type GithubInstallationResponse = z.infer<typeof GithubInstallationResponseSchema>;
+export type ListGithubRepositoriesResponse = z.infer<typeof ListGithubRepositoriesResponseSchema>;

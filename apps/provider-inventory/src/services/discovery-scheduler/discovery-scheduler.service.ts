@@ -99,7 +99,8 @@ export class DiscoverySchedulerService {
   async #runDiscoveryTick(signal?: AbortSignal): Promise<void> {
     try {
       const watchedProviders = this.#lifecycle.getRegistry();
-      const providersToStop = new Set(watchedProviders.keys());
+      const storedOwners = await this.#repository.findAllOwners();
+      const providersToStop = new Set([...watchedProviders.keys(), ...storedOwners]);
 
       this.#logger.info({ event: "DISCOVERY_TICK_START", watchedProviders: watchedProviders.size });
 
@@ -108,14 +109,15 @@ export class DiscoverySchedulerService {
       let restartedProvidersCount = 0;
       let totalProviders = 0;
       let deadProvidersCount = 0;
+      let reverifiedProvidersCount = 0;
       for await (const providers of this.#poller.poll({ signal, batchSize: 500 })) {
         if (signal?.aborted) break;
 
         // important to upsert before starting new stream,
         // otherwise stream will have nothing to update in the db
-        const [updatedProviders, offlineSincePerProvider] = await Promise.all([
+        const [updatedProviders, openIncidentPerProvider] = await Promise.all([
           this.#upsertProviders(providers),
-          this.#incidentRepository.getOfflineSince(providers.map(p => p.owner))
+          this.#incidentRepository.getOpenIncidents(providers.map(p => p.owner))
         ]);
         for (const provider of providers) {
           totalProviders++;
@@ -126,19 +128,32 @@ export class DiscoverySchedulerService {
           providersToStop.delete(provider.owner);
 
           const observedProvider = watchedProviders.get(provider.owner);
-          const offlineSince = offlineSincePerProvider.get(provider.owner);
+          const openIncident = openIncidentPerProvider.get(provider.owner);
+          const offlineSince = openIncident?.startedAt;
 
           if (
             !updatedProviders?.has(provider.owner) &&
-            offlineSince &&
-            Date.now() - offlineSince.getTime() >= this.#config.DEAD_PROVIDER_UPDATED_THRESHOLD_MS
+            openIncident &&
+            Date.now() - openIncident.startedAt.getTime() >= this.#config.DEAD_PROVIDER_UPDATED_THRESHOLD_MS
           ) {
-            this.#logger.debug({
-              event: "DISCOVERY_SKIP_PROVIDER",
-              owner: provider.owner,
-              reason: "provider has an open incident older than the dead-provider threshold"
-            });
             deadProvidersCount++;
+            const isDueForReverification = Date.now() - openIncident.lastAttemptAt.getTime() >= this.#config.DEAD_PROVIDER_RETRY_INTERVAL_MS;
+
+            if (isDueForReverification && !observedProvider) {
+              this.#logger.debug({
+                event: "DISCOVERY_REVERIFY_DEAD_PROVIDER",
+                owner: provider.owner,
+                lastAttemptAt: openIncident.lastAttemptAt
+              });
+              void this.#lifecycle.start({ ...provider, offlineSince: openIncident.startedAt }, signal);
+              reverifiedProvidersCount++;
+            } else {
+              this.#logger.debug({
+                event: "DISCOVERY_SKIP_PROVIDER",
+                owner: provider.owner,
+                reason: observedProvider ? "dead provider is already being dialled" : "dead provider was dialled recently enough"
+              });
+            }
             continue;
           }
 
@@ -154,16 +169,14 @@ export class DiscoverySchedulerService {
         }
       }
 
-      for (const chunk of chunkify(providersToStop, 100)) {
-        if (signal?.aborted) break;
-        await this.#lifecycle.stopAndDelete(chunk as string[]);
-      }
+      const stoppedCount = await this.#stopProvidersGoneFromChain(providersToStop, totalProviders, signal);
 
       this.#logger.info({
         event: "DISCOVERY_TICK_COMPLETE",
-        stoppedCount: providersToStop.size,
+        stoppedCount,
         startedCount: startedProvidersCount,
         restartedCount: restartedProvidersCount,
+        reverifiedCount: reverifiedProvidersCount,
         completedInMs: Date.now() - startedAt
       });
 
@@ -177,9 +190,10 @@ export class DiscoverySchedulerService {
       this.#logger.info({
         event: "DISCOVERY_PROVIDERS_INVENTORY_CONNECTED",
         connectedCount: this.#lifecycle.getRegistry().size,
-        stoppedCount: providersToStop.size,
+        stoppedCount,
         startedCount: startedProvidersCount,
         restartedCount: restartedProvidersCount,
+        reverifiedCount: reverifiedProvidersCount,
         completedInMs: Date.now() - startedAt
       });
     } catch (error) {
@@ -189,6 +203,25 @@ export class DiscoverySchedulerService {
     if (!signal?.aborted) {
       await this.#cleanupOldIncidents();
     }
+  }
+
+  /** An empty poll reads as a failed poll, not as every provider having left the chain. */
+  async #stopProvidersGoneFromChain(providersToStop: Set<string>, polledCount: number, signal?: AbortSignal): Promise<number> {
+    if (polledCount === 0) {
+      if (!signal?.aborted) {
+        this.#logger.warn({ event: "DISCOVERY_STOP_SKIPPED_EMPTY_POLL", knownProviderCount: providersToStop.size });
+      }
+      return 0;
+    }
+
+    let stoppedCount = 0;
+    for (const chunk of chunkify(providersToStop, 100)) {
+      if (signal?.aborted) break;
+      await this.#lifecycle.stopAndDelete(chunk as string[]);
+      stoppedCount += chunk.length;
+    }
+
+    return stoppedCount;
   }
 
   async #cleanupOldIncidents(): Promise<void> {

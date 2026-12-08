@@ -4,6 +4,7 @@ import {
   ProviderAttributeSignature,
   ProviderSnapshot,
   ProviderSnapshotNode,
+  ProviderSnapshotNodeCPU,
   ProviderSnapshotNodeGPU
 } from "@akashnetwork/database/dbSchemas/akash";
 import { Op } from "sequelize";
@@ -27,6 +28,18 @@ export class ProviderRepository {
     return trialProviders.map(provider => provider.provider);
   }
 
+  async findLocationRegions(owners: string[]): Promise<Map<string, string>> {
+    if (owners.length === 0) return new Map();
+
+    const attributes = await ProviderAttribute.findAll({
+      attributes: ["provider", "value"],
+      where: { provider: { [Op.in]: owners }, key: "location-region" },
+      raw: true
+    });
+
+    return new Map(attributes.map(attribute => [attribute.provider, attribute.value]));
+  }
+
   async getWithAttributesAndAuditors({
     trial = false,
     addresses,
@@ -38,7 +51,10 @@ export class ProviderRepository {
         deletedHeight: null,
         ...(addresses && { owner: { [Op.in]: addresses } })
       },
-      order: [["createdHeight", "ASC"]],
+      order: [
+        ["createdHeight", "ASC"],
+        ["owner", "ASC"]
+      ],
       limit,
       offset,
       include: [
@@ -69,6 +85,7 @@ export class ProviderRepository {
         deletedHeight: null,
         ...(addresses && { owner: { [Op.in]: addresses } })
       },
+      order: [["owner", "ASC"]],
       limit,
       offset,
       include: [
@@ -81,7 +98,10 @@ export class ProviderRepository {
               model: ProviderSnapshotNode,
               attributes: ["id"],
               required: false,
-              include: [{ model: ProviderSnapshotNodeGPU, required: false }]
+              include: [
+                { model: ProviderSnapshotNodeGPU, required: false },
+                { model: ProviderSnapshotNodeCPU, required: false, separate: true, attributes: ["id", "snapshotNodeId", "vendor", "model", "vcores"] }
+              ]
             }
           ]
         }

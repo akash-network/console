@@ -1,15 +1,13 @@
-import { type Manifest, manifestToSortedJSON } from "@akashnetwork/chain-sdk/web";
 import type { HttpClient } from "@akashnetwork/http-sdk";
 import type { LoggerService } from "@akashnetwork/logging";
 import type { AxiosResponse } from "axios";
 import saveFileInBrowser from "file-saver";
 
 import { WebsocketSession } from "@src/lib/websocket/WebsocketSession";
-import type { ApiProviderList } from "@src/types/provider";
+import { LeaseShellCode } from "@src/types/shell";
 import type { AttestationEvidence, AttestationQuote } from "@src/utils/confidentialCompute";
 import { generateAttestationNonce } from "@src/utils/confidentialCompute";
 import { toBase64 } from "@src/utils/encoding";
-import { wait } from "@src/utils/timer";
 import { formatK8sEvent, formatLogMessage } from "./logFormatters";
 import { type ReceivedShellMessage, RotatingShellSession } from "./RotatingShellSession";
 import { isTokenExpiredMessage, mergeSignals, RotationTracker } from "./ws-rotation";
@@ -22,8 +20,6 @@ export const WS_ERRORS = {
 };
 
 export class ProviderProxyService {
-  static readonly BEFORE_SEND_MANIFEST_DELAY = 5000;
-
   constructor(
     private readonly axios: HttpClient,
     private readonly logger: LoggerService,
@@ -72,53 +68,6 @@ export class ProviderProxyService {
     return { nonce, quote: response.data };
   }
 
-  async sendManifest(providerInfo: ApiProviderList | undefined | null, manifest: Manifest, options: SendManifestToProviderOptions) {
-    if (!providerInfo) return;
-    this.logger.info({ event: "START_SEND_MANIFEST", providerAddress: providerInfo.owner, dseq: options.dseq });
-
-    // Waiting for provider to have lease
-    await wait(ProviderProxyService.BEFORE_SEND_MANIFEST_DELAY);
-
-    const serializedManifest = manifestToSortedJSON(manifest);
-    const credentials: ProviderCredentials = { type: "jwt", value: await options.ensureToken() };
-    let response: AxiosResponse | undefined;
-
-    for (let i = 1; i <= 3 && !response; i++) {
-      this.logger.info({ event: "ATTEMPT_SEND_MANIFEST", attempt: i, providerAddress: providerInfo.owner, dseq: options.dseq });
-      try {
-        if (!response) {
-          response = await this.request(`/deployment/${options.dseq}/manifest`, {
-            method: "PUT",
-            credentials,
-            body: serializedManifest,
-            timeout: 60_000,
-            providerIdentity: providerInfo
-          });
-          this.logger.info({ event: "SEND_MANIFEST_SUCCESS", response, providerAddress: providerInfo.owner, dseq: options.dseq });
-        }
-      } catch (err) {
-        if (typeof err === "string" && err.indexOf("no lease for deployment") !== -1 && i < 3) {
-          this.logger.info({
-            event: "LEASE_NOT_FOUND",
-            error: err,
-            message: "Lease not found, retrying...",
-            providerAddress: providerInfo.owner,
-            dseq: options.dseq
-          });
-          await wait(ProviderProxyService.BEFORE_SEND_MANIFEST_DELAY + 1000);
-        } else {
-          this.logger.error({ event: "SEND_MANIFEST_ERROR", error: err, providerAddress: providerInfo.owner, dseq: options.dseq });
-          throw err;
-        }
-      }
-    }
-
-    // Waiting for provider to boot up workload
-    await wait(5000);
-
-    return response;
-  }
-
   async downloadLogs(input: {
     providerBaseUrl: string;
     providerAddress: string;
@@ -129,33 +78,7 @@ export class ProviderProxyService {
     type: "logs" | "events";
     signal?: AbortSignal;
   }): Promise<DownloadMessagesResult> {
-    const abortController = new AbortController();
-    const logsStream = this.getLogsStream({
-      ...input,
-      follow: false,
-      tail: 10000000,
-      signal: input.signal ? AbortSignal.any([abortController.signal, input.signal]) : abortController.signal
-    });
-    let abortTimerId: NodeJS.Timeout | undefined;
-    const scheduleAbortTimeout = () => {
-      if (abortTimerId) clearTimeout(abortTimerId);
-      abortTimerId = setTimeout(() => abortController.abort(), 3_000);
-    };
-
-    scheduleAbortTimeout();
-    let logFileContent = "";
-    for await (const logEntry of logsStream) {
-      scheduleAbortTimeout();
-
-      if (logEntry.closed) {
-        clearTimeout(abortTimerId);
-        break;
-      }
-      if (!logEntry.message) continue;
-
-      const logMessage = input.type === "logs" ? formatLogMessage(logEntry.message as LogEntryMessage) : formatK8sEvent(logEntry.message as K8sEventMessage);
-      logFileContent += logMessage + "\n";
-    }
+    const logFileContent = await this.readLogs({ ...input, tail: 10000000 });
 
     if (input.signal?.aborted) {
       return { ok: false, code: "cancelled" };
@@ -169,6 +92,49 @@ export class ProviderProxyService {
     return { ok: false, code: "unknown", message: "No log content received from server" };
   }
 
+  /** Reads what the lease has logged so far, one formatted line each, and stops once the provider goes quiet for 3 seconds. */
+  async readLogs(input: {
+    providerBaseUrl: string;
+    providerAddress: string;
+    ensureToken: () => Promise<string>;
+    dseq: string;
+    gseq: number;
+    oseq: number;
+    type: "logs" | "events";
+    tail: number;
+    services?: string[];
+    signal?: AbortSignal;
+  }): Promise<string> {
+    const abortController = new AbortController();
+    const logsStream = this.getLogsStream({
+      ...input,
+      follow: false,
+      signal: input.signal ? AbortSignal.any([abortController.signal, input.signal]) : abortController.signal
+    });
+    let abortTimerId: NodeJS.Timeout | undefined;
+    const scheduleAbortTimeout = () => {
+      if (abortTimerId) clearTimeout(abortTimerId);
+      abortTimerId = setTimeout(() => abortController.abort(), 3_000);
+    };
+
+    scheduleAbortTimeout();
+    let content = "";
+    for await (const logEntry of logsStream) {
+      scheduleAbortTimeout();
+
+      if (logEntry.closed) {
+        clearTimeout(abortTimerId);
+        break;
+      }
+      if (!logEntry.message) continue;
+
+      const line = input.type === "logs" ? formatLogMessage(logEntry.message as LogEntryMessage) : formatK8sEvent(logEntry.message as K8sEventMessage);
+      content += line + "\n";
+    }
+
+    return content;
+  }
+
   async downloadFileFromShell(input: {
     providerBaseUrl: string;
     providerAddress: string;
@@ -180,74 +146,53 @@ export class ProviderProxyService {
     service: string;
     filePath: string;
   }): Promise<DownloadMessagesResult> {
-    const printCommand = "cat"; // print command on Windows is "type"
-    const session = this.connectToShell({ ...input, command: [printCommand, input.filePath] });
-
-    session.send(new Uint8Array());
-
-    const textDecoder = new TextDecoder("utf-8");
-    let fileContent: Uint8Array | null = null;
-    let exitCode: unknown;
-    let errorMessage = "";
-
-    for await (const message of session.receive()) {
-      if (!message.message?.data) continue;
-
-      const bufferData = new Uint8Array(message.message.data.slice(1));
-      const stringData = textDecoder.decode(bufferData).trim();
-
-      if (stringData[0] === "{" && stringData[stringData.length - 1] === "}" && stringData.includes('"exit_code"')) {
-        try {
-          const jsonData = JSON.parse(stringData);
-          exitCode = jsonData["exit_code"];
-          errorMessage = jsonData["message"];
-        } catch {
-          // empty
-        }
-      }
-
-      if (exitCode !== undefined) {
-        if (exitCode !== 0) {
-          errorMessage = fileContent ? textDecoder.decode(fileContent!).trim() : "Did not receive file content from server";
-          fileContent = null;
-          this.logger.error({ event: "DOWNLOAD_FILE_FROM_SHELL_ERROR", error: errorMessage });
-        } else if (fileContent) {
-          this.logger.info({ event: "DOWNLOAD_FILE_FROM_SHELL_SUCCESS", length: fileContent.length });
-        }
-
-        session.disconnect();
-        break;
-      }
-
-      if (!fileContent) {
-        this.logger.info({ event: "DOWNLOAD_FILE_FROM_SHELL_INIT" });
-        fileContent = bufferData;
-      } else {
-        this.logger.info({ event: "DOWNLOAD_FILE_FROM_SHELL_APPEND", length: fileContent.length });
-        const newFileContent: Uint8Array = new Uint8Array(fileContent.length + bufferData.length);
-        newFileContent.set(fileContent, 0);
-        newFileContent.set(bufferData, fileContent.length);
-        fileContent = newFileContent;
-      }
-    }
+    const expectedSize = await this.readShellFileSize(input);
+    const download = await this.runShellCommand({ ...input, command: ["cat", input.filePath] });
 
     if (input.signal?.aborted) {
       return { ok: false, code: "cancelled" };
     }
 
-    if (fileContent) {
-      this.logger.info({ event: "DOWNLOAD_FILE_FROM_SHELL_SUCCESS" });
-      const fileName = input.filePath.replace(/^.*[\\/]/, "");
-      this.saveFile(new Blob([fileContent as BlobPart]), fileName);
-      return { ok: true };
+    if (!download.ok) {
+      this.logger.error({ event: "DOWNLOAD_FILE_FROM_SHELL_ERROR", error: download.message });
+      return { ok: false, code: "unknown", message: download.message };
     }
 
-    if (errorMessage) {
-      this.logger.error({ event: "DOWNLOAD_FILE_FROM_SHELL_ERROR", error: errorMessage });
-      return { ok: false, code: "unknown", message: errorMessage };
+    if (expectedSize !== undefined && download.file.size < expectedSize) {
+      const sourceSize = (await this.readShellFileSize(input)) ?? expectedSize;
+
+      if (input.signal?.aborted) {
+        return { ok: false, code: "cancelled" };
+      }
+
+      if (download.file.size < sourceSize) {
+        this.logger.error({ event: "DOWNLOAD_FILE_FROM_SHELL_INCOMPLETE", expectedSize: sourceSize, receivedSize: download.file.size });
+        return {
+          ok: false,
+          code: "unknown",
+          message: `The provider ended the download early (${download.file.size} of ${sourceSize} bytes). Try again.`
+        };
+      }
     }
 
-    return { ok: false, code: "unknown", message: "No file content received from server" };
+    this.logger.info({ event: "DOWNLOAD_FILE_FROM_SHELL_SUCCESS", size: download.file.size });
+    this.saveFile(download.file, input.filePath.replace(/^.*[\\/]/, ""));
+    return { ok: true };
+  }
+
+  /** Providers can end a command's output early yet still report exit code 0, so a download is only trusted once it matches this size. */
+  private async readShellFileSize(input: ShellCommandInput & { filePath: string }): Promise<number | undefined> {
+    const result = await this.runShellCommand({ ...input, command: ["sh", "-c", 'wc -c < "$1"', "sh", input.filePath] });
+    if (!result.ok) return undefined;
+
+    const completeSizeLine = /^\s*(\d+)\n$/.exec(await result.file.text());
+    return completeSizeLine ? Number(completeSizeLine[1]) : undefined;
+  }
+
+  private runShellCommand(input: ShellCommandInput & { command: string[] }): Promise<ShellDownload> {
+    const session = this.connectToShell(input);
+    session.send(new Uint8Array());
+    return receiveShellDownload(session);
   }
 
   async *getLogsStream<T extends "logs" | "events">(input: {
@@ -378,6 +323,59 @@ function providerLeaseUrl(input: { providerBaseUrl: string; dseq: string; gseq: 
   return `${input.providerBaseUrl}/lease/${input.dseq}/${input.gseq}/${input.oseq}/${type}`;
 }
 
+const SHELL_DOWNLOAD_INTERRUPTED_MESSAGE = "The connection to the provider closed before the file finished downloading.";
+
+type ShellDownload = { ok: true; file: Blob } | { ok: false; message: string };
+
+type ShellCommandInput = Pick<
+  Parameters<ProviderProxyService["connectToShell"]>[0],
+  "providerBaseUrl" | "providerAddress" | "ensureToken" | "dseq" | "gseq" | "oseq" | "service" | "signal"
+>;
+
+interface ShellCommandResult {
+  exit_code: number;
+  message?: string;
+}
+
+async function receiveShellDownload(session: RotatingShellSession): Promise<ShellDownload> {
+  const stdoutChunks: BlobPart[] = [];
+  const stderrChunks: BlobPart[] = [];
+
+  for await (const message of session.receive()) {
+    if (message.closed || message.error) {
+      return { ok: false, message: SHELL_DOWNLOAD_INTERRUPTED_MESSAGE };
+    }
+    if (!message.message?.data) continue;
+
+    const frame = new Uint8Array(message.message.data);
+    const payload = frame.subarray(1);
+
+    switch (frame[0]) {
+      case LeaseShellCode.LeaseShellCodeStdout:
+        stdoutChunks.push(payload);
+        break;
+      case LeaseShellCode.LeaseShellCodeStderr:
+        stderrChunks.push(payload);
+        break;
+      case LeaseShellCode.LeaseShellCodeResult:
+        return toShellDownload(JSON.parse(new TextDecoder().decode(payload)), stdoutChunks, stderrChunks);
+      case LeaseShellCode.LeaseShellCodeFailure:
+        return { ok: false, message: "The provider failed to run the download command." };
+    }
+  }
+
+  return { ok: false, message: SHELL_DOWNLOAD_INTERRUPTED_MESSAGE };
+}
+
+async function toShellDownload(result: ShellCommandResult, stdoutChunks: BlobPart[], stderrChunks: BlobPart[]): Promise<ShellDownload> {
+  if (result.exit_code === 0 && !result.message) {
+    return stdoutChunks.length > 0 ? { ok: true, file: new Blob(stdoutChunks) } : { ok: false, message: "No file content received from server" };
+  }
+
+  const stderr = (await new Blob(stderrChunks).text()).trim();
+  return { ok: false, message: stderr || result.message || `The download command exited with code ${result.exit_code}.` };
+}
+
 export interface ProviderProxyPayload {
   method?: "GET" | "POST" | "PUT" | "DELETE";
   credentials?: ProviderCredentials | null;
@@ -389,11 +387,6 @@ export interface ProviderProxyPayload {
 export interface ProviderIdentity {
   owner: string;
   hostUri: string;
-}
-
-export interface SendManifestToProviderOptions {
-  dseq: string;
-  ensureToken: () => Promise<string>;
 }
 
 export type ProviderCredentials = {

@@ -2,25 +2,58 @@ import { describe, expect, it, vi } from "vitest";
 
 import { type DEPENDENCIES, FundingBanner } from "./FundingBanner";
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 describe(FundingBanner.name, () => {
-  it("opens the Add Credits sheet on click and closes it once the purchase completes", () => {
-    const { getSheetProps } = setup();
-    expect(getSheetProps().open).toBe(false);
+  it("offers the first-purchase bonus while the trial can still deploy", () => {
+    setup({ isOutOfDeployCredit: false });
 
-    fireEvent.click(screen.getByRole("button"));
-    expect(getSheetProps().open).toBe(true);
-
-    act(() => getSheetProps().onDone(50));
-    expect(getSheetProps().open).toBe(false);
+    expect(screen.getByRole("button")).toHaveTextContent("Get $100");
+    expect(screen.queryByText("Your free trial credit is used up")).not.toBeInTheDocument();
   });
 
-  function setup() {
-    const AddCreditsSheet = vi.fn<typeof DEPENDENCIES.AddCreditsSheet>(() => <></>);
+  it("opens the app-wide Add Credits sheet on the purchase tab on click, recorded as opened from the funding banner", () => {
+    const { openAddCredits } = setup({ isOutOfDeployCredit: false });
 
-    render(<FundingBanner dependencies={{ AddCreditsSheet }} />);
+    fireEvent.click(screen.getByRole("button"));
 
-    return { getSheetProps: () => AddCreditsSheet.mock.calls.at(-1)![0] };
+    expect(openAddCredits).toHaveBeenCalledWith({
+      initialTab: "purchase",
+      description: expect.stringContaining("You're on the free plan"),
+      context: "funding_banner"
+    });
+  });
+
+  describe("when the trial has no credit left to deploy with", () => {
+    it("says the free trial credit is used up and that adding credits keeps the user deploying", () => {
+      setup({ isOutOfDeployCredit: true });
+
+      expect(screen.getByRole("button")).toHaveTextContent("Your free trial credit is used up");
+      expect(screen.getByRole("button")).toHaveTextContent("Add credits to keep deploying");
+      expect(screen.getByRole("button")).toHaveClass("bg-warning");
+      expect(screen.queryByText("Get $100")).not.toBeInTheDocument();
+    });
+
+    it("opens the Add Credits sheet on the purchase tab on click, recorded as opened from the used-up banner", () => {
+      const { openAddCredits } = setup({ isOutOfDeployCredit: true });
+
+      fireEvent.click(screen.getByRole("button"));
+
+      expect(openAddCredits).toHaveBeenCalledWith({
+        initialTab: "purchase",
+        description: expect.stringContaining("Your free trial credit is used up"),
+        context: "funding_banner_trial_credit_used_up"
+      });
+    });
+  });
+
+  function setup(input: { isOutOfDeployCredit: boolean }) {
+    const openAddCredits = vi.fn();
+    const useAddCredits: typeof DEPENDENCIES.useAddCredits = () => openAddCredits;
+    const useIsOutOfDeployCredit: typeof DEPENDENCIES.useIsOutOfDeployCredit = () => input.isOutOfDeployCredit;
+
+    render(<FundingBanner dependencies={{ useAddCredits, useIsOutOfDeployCredit }} />);
+
+    return { openAddCredits };
   }
 });

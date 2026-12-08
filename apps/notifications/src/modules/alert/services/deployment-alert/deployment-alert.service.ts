@@ -49,8 +49,12 @@ export type DeploymentAlertOutput = {
 
 type AuthMeta = {
   userId: string;
+  organizationId: string | null;
+  projectId: string | null;
   ability: MongoAbility;
 };
+
+type AlertOwnership = Pick<AuthMeta, "userId" | "organizationId" | "projectId">;
 
 interface RepositoryAlert {
   id: string;
@@ -82,7 +86,11 @@ export class DeploymentAlertService {
     }
 
     const existingAlerts = await this.get(dseq, auth.ability);
-    if (existingAlerts.alerts.deploymentBalance?.suppressedBySystem || existingAlerts.alerts.deploymentClosed?.suppressedBySystem) {
+    const isTargetingSuppressedAlert =
+      (!!alerts.deploymentBalance && !!existingAlerts.alerts.deploymentBalance?.suppressedBySystem) ||
+      (!!alerts.deploymentClosed && !!existingAlerts.alerts.deploymentClosed?.suppressedBySystem);
+
+    if (isTargetingSuppressedAlert) {
       return Err(new BadRequestException("Cannot upsert because deployment alert is suppressed by system"));
     }
 
@@ -115,7 +123,7 @@ export class DeploymentAlertService {
         }
       });
     } else {
-      await this.alertRepository.accessibleBy(auth.ability, "create", "DeploymentAlert").create(this.toBalanceRepositoryInput(input, auth.userId));
+      await this.alertRepository.accessibleBy(auth.ability, "create", "DeploymentAlert").create(this.toBalanceRepositoryInput(input, auth));
     }
   }
 
@@ -132,16 +140,21 @@ export class DeploymentAlertService {
         enabled: input.enabled
       });
     } else {
-      await this.alertRepository.accessibleBy(auth.ability, "create", "DeploymentAlert").create(this.toClosedRepositoryInput(input, auth.userId));
+      await this.alertRepository.accessibleBy(auth.ability, "create", "DeploymentAlert").create(this.toClosedRepositoryInput(input, auth));
     }
   }
 
-  private toBalanceRepositoryInput(input: DeploymentBalanceAlertInput & { dseq: string; owner: string }, userId: string): AlertInput {
+  private toBalanceRepositoryInput(
+    input: DeploymentBalanceAlertInput & { dseq: string; owner: string },
+    { userId, organizationId, projectId }: AlertOwnership
+  ): AlertInput {
     const { dseq, owner, threshold, notificationChannelId, enabled } = input;
     const consoleLink = this.getConsoleLink(dseq);
     return {
       name: `Deployment ${dseq} balance`,
       userId,
+      organizationId,
+      projectId,
       notificationChannelId,
       enabled,
       type: "DEPLOYMENT_BALANCE",
@@ -171,11 +184,16 @@ export class DeploymentAlertService {
     return `{{#if (eq data.cause "DEPLOYMENT_CLOSED")}}${templates.suspended}{{else}}{{#if (eq alert.next.status "TRIGGERED")}}${templates.triggered}{{else}}${templates.recovered}{{/if}}{{/if}}`;
   }
 
-  private toClosedRepositoryInput(input: DeploymentClosedAlertInput & { dseq: string; owner: string }, userId: string): AlertInput {
+  private toClosedRepositoryInput(
+    input: DeploymentClosedAlertInput & { dseq: string; owner: string },
+    { userId, organizationId, projectId }: AlertOwnership
+  ): AlertInput {
     const { dseq, owner, notificationChannelId, enabled } = input;
     return {
       name: `Deployment ${dseq} closed`,
       userId,
+      organizationId,
+      projectId,
       notificationChannelId,
       enabled,
       type: "CHAIN_EVENT",
@@ -203,14 +221,14 @@ export class DeploymentAlertService {
         ],
         operator: "and"
       },
-      summary: `Deployment {{alert.next.params.dseq}} is now closed`,
-      description: `Please visit ${this.getConsoleLink(dseq)} to manage your deployment and re-deploy if needed.`
+      summary: "Deployment {{{deployment.label}}} is now closed",
+      description: "Please visit {{{deployment.link}}} to manage your deployment and re-deploy if needed."
     };
   }
 
   private getConsoleLink(dseq: string): string {
     const baseUrl = this.configService.getOrThrow("alert.CONSOLE_WEB_URL");
-    return `<a href="https://${baseUrl}/deployments/${dseq}?tab=ALERTS">${baseUrl}</a>`;
+    return `<a href="https://${baseUrl}/deployments/${dseq}?tab=SETTINGS">${baseUrl}</a>`;
   }
 
   async get(dseq: string, ability: MongoAbility): Promise<DeploymentAlertOutput> {

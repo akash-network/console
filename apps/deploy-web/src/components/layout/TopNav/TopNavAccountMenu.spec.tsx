@@ -17,10 +17,10 @@ describe(TopNavAccountMenu.name, () => {
     expect(screen.queryByRole("button", { name: /account menu/i })).not.toBeInTheDocument();
   });
 
-  it("renders the user's initial when signed in", () => {
-    setup({ username: "alice" });
+  it("renders the user's initials when signed in", () => {
+    setup({ username: "Joshua Meyer" });
 
-    expect(screen.getByRole("button", { name: /account menu/i })).toHaveTextContent("A");
+    expect(screen.getByRole("button", { name: /account menu/i })).toHaveTextContent("JM");
   });
 
   it("shows the signed-in items when opened", async () => {
@@ -38,13 +38,18 @@ describe(TopNavAccountMenu.name, () => {
     expect(screen.queryByText("Sign in")).not.toBeInTheDocument();
   });
 
-  it("navigates to profile settings when Profile is selected", async () => {
+  it.each([
+    { item: "Profile", path: "/user/settings" },
+    { item: "Privacy Policy", path: "/privacy-policy" },
+    { item: "Terms of Service", path: "/terms-of-service" },
+    { item: "Contact us", path: "/contact" }
+  ])("navigates to $path when $item is selected", async ({ item, path }) => {
     const { push } = setup({ username: "alice" });
 
     await userEvent.click(screen.getByRole("button", { name: /account menu/i }));
-    await userEvent.click(await screen.findByText("Profile"));
+    await userEvent.click(await screen.findByText(item));
 
-    expect(push).toHaveBeenCalledWith("/user/settings");
+    expect(push).toHaveBeenCalledWith(path);
   });
 
   it("opens the docs in a new tab when Docs is selected", async () => {
@@ -63,6 +68,42 @@ describe(TopNavAccountMenu.name, () => {
     await userEvent.click(await screen.findByText("Log out"));
 
     expect(authService.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers to create an organization", async () => {
+    const { onCreateOrganization } = setup({ username: "alice" });
+
+    await userEvent.click(screen.getByRole("button", { name: /account menu/i }));
+    await userEvent.click(await screen.findByText("Create organization"));
+
+    expect(onCreateOrganization).toHaveBeenCalledOnce();
+  });
+
+  it("replays the release announcement when What's new is selected", async () => {
+    const { onOpenWhatsNew } = setup({ username: "alice" });
+
+    await userEvent.click(screen.getByRole("button", { name: /account menu/i }));
+    await userEvent.click(await screen.findByText("What's new"));
+
+    expect(onOpenWhatsNew).toHaveBeenCalledOnce();
+  });
+
+  it("opens the feedback form when Send feedback is selected", async () => {
+    const { onSendFeedback } = setup({ username: "alice", onSendFeedback: vi.fn() });
+
+    await userEvent.click(screen.getByRole("button", { name: /account menu/i }));
+    await userEvent.click(await screen.findByText("Send feedback"));
+
+    expect(onSendFeedback).toHaveBeenCalledOnce();
+  });
+
+  it("leaves Send feedback out when the entry is not enabled", async () => {
+    setup({ username: "alice" });
+
+    await userEvent.click(screen.getByRole("button", { name: /account menu/i }));
+
+    await screen.findByText("Profile");
+    expect(screen.queryByText("Send feedback")).not.toBeInTheDocument();
   });
 
   it("shows sign up and sign in when signed out", async () => {
@@ -124,11 +165,46 @@ describe(TopNavAccountMenu.name, () => {
       expect(authService.logout).toHaveBeenCalledTimes(1);
       expect(onNavigate).toHaveBeenCalledTimes(1);
     });
+
+    it("opens the create organization flow and closes the sheet", async () => {
+      const { onCreateOrganization, onNavigate } = setup({ username: "alice", variant: "inline" });
+
+      await userEvent.click(screen.getByText("Create organization"));
+
+      expect(onCreateOrganization).toHaveBeenCalledOnce();
+      expect(onNavigate).toHaveBeenCalledOnce();
+    });
+
+    it("replays the release announcement and closes the sheet", async () => {
+      const { onOpenWhatsNew, onNavigate } = setup({ username: "alice", variant: "inline" });
+
+      await userEvent.click(screen.getByText("What's new"));
+
+      expect(onOpenWhatsNew).toHaveBeenCalledOnce();
+      expect(onNavigate).toHaveBeenCalledOnce();
+    });
+
+    it("opens the feedback form and closes the sheet", async () => {
+      const { onSendFeedback, onNavigate } = setup({ username: "alice", variant: "inline", onSendFeedback: vi.fn() });
+
+      await userEvent.click(screen.getByText("Send feedback"));
+
+      expect(onSendFeedback).toHaveBeenCalledOnce();
+      expect(onNavigate).toHaveBeenCalledOnce();
+    });
+
+    it("leaves Send feedback out when the entry is not enabled", () => {
+      setup({ username: "alice", variant: "inline" });
+
+      expect(screen.queryByText("Send feedback")).not.toBeInTheDocument();
+    });
   });
 
-  function setup(input: { isLoading?: boolean; username?: string; minimal?: boolean; variant?: "dropdown" | "inline" }) {
+  function setup(input: { isLoading?: boolean; username?: string; minimal?: boolean; variant?: "dropdown" | "inline"; onSendFeedback?: () => void }) {
     const push = vi.fn();
     const onNavigate = vi.fn();
+    const onCreateOrganization = vi.fn();
+    const onOpenWhatsNew = vi.fn();
     const authService = mock<AuthService>();
     const windowOpen = vi.spyOn(window, "open").mockImplementation(() => null);
 
@@ -143,10 +219,27 @@ describe(TopNavAccountMenu.name, () => {
 
     const { container } = render(
       <TestContainerProvider services={{ authService: () => authService }}>
-        <TopNavAccountMenu dependencies={dependencies} minimal={input.minimal} variant={input.variant} onNavigate={onNavigate} />
+        <TopNavAccountMenu
+          dependencies={dependencies}
+          minimal={input.minimal}
+          variant={input.variant}
+          onNavigate={onNavigate}
+          onCreateOrganization={onCreateOrganization}
+          onOpenWhatsNew={onOpenWhatsNew}
+          onSendFeedback={input.onSendFeedback}
+        />
       </TestContainerProvider>
     );
 
-    return { authService, push, windowOpen, onNavigate, container };
+    return {
+      authService,
+      push,
+      windowOpen,
+      onNavigate,
+      onCreateOrganization,
+      onOpenWhatsNew,
+      onSendFeedback: input.onSendFeedback,
+      container
+    };
   }
 });

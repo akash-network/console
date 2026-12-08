@@ -7,7 +7,8 @@ services:
       target: production
       args:
         WORKSPACE: apps/api
-        GITHUB_PAT: ${GITHUB_PAT}
+      secrets:
+        - github_pat
 
   tx-signer:
     image: ${TX_SIGNER_REPO:-console-tx-signer}:${TX_SIGNER_TAG:-latest}
@@ -72,8 +73,11 @@ services:
       args:
         WORKSPACE: apps/deploy-web
         DEPLOYMENT_ENV: ${DEPLOYMENT_ENV}
-        SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN}
         GIT_COMMIT_HASH: ${GIT_COMMIT_HASH}
+        # without --enable-source-maps: source-mapping each server error stack blocks the event loop long enough to fail the liveness probe
+        NODE_OPTIONS: --no-network-family-autoselection
+      secrets:
+        - sentry_auth_token
 
   stats-web:
     image: ${STATS_WEB_REPO:-console-stats-web}:${STATS_WEB_TAG:-latest}
@@ -84,13 +88,14 @@ services:
       args:
         WORKSPACE: apps/stats-web
         DEPLOYMENT_ENV: ${DEPLOYMENT_ENV}
+        GIT_COMMIT_HASH: ${GIT_COMMIT_HASH}
+        # without --enable-source-maps: source-mapping each server error stack blocks the event loop long enough to fail the liveness probe
+        NODE_OPTIONS: --no-network-family-autoselection
+      secrets:
+        - sentry_auth_token
 
-  provider-console:
-    image: ${PROVIDER_CONSOLE_REPO:-console-provider}:${PROVIDER_CONSOLE_TAG:-latest}
-    build:
-      context: ../..
-      dockerfile: packages/docker/Dockerfile.nextjs
-      target: production
-      args:
-        WORKSPACE: apps/provider-console
-        DEPLOYMENT_ENV: ${DEPLOYMENT_ENV}
+secrets:
+  github_pat:
+    environment: GITHUB_PAT
+  sentry_auth_token:
+    environment: SENTRY_AUTH_TOKEN

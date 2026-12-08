@@ -1,4 +1,3 @@
-import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context, Env } from "hono";
 import { container } from "tsyringe";
 
@@ -11,7 +10,8 @@ import type { LeasesDurationParams, LeasesDurationQuery } from "@src/dashboard/h
 import {
   LeasesDurationParamsSchema,
   LeasesDurationQuerySchema,
-  LeasesDurationResponseSchema
+  LeasesDurationResponseSchema,
+  MAX_LEASES_DURATION_RESULTS
 } from "@src/dashboard/http-schemas/leases-duration/leases-duration.schema";
 
 export const route = createRoute({
@@ -34,7 +34,7 @@ export const route = createRoute({
       }
     },
     400: {
-      description: "Invalid start date, must be in the following format: YYYY-MM-DD"
+      description: `Invalid query or too many matches: dates must be YYYY-MM-DD, endDate must not be before startDate and at most ${MAX_LEASES_DURATION_RESULTS} closed leases may match (narrow the date range or filter by dseq)`
     }
   }
 });
@@ -83,4 +83,5 @@ const leasesDurationHandler = async <E extends Env>(
 export const leasesDurationRouter = new OpenApiHonoHandler();
 leasesDurationRouter.openapi(route, leasesDurationHandler<AppEnv>);
 
-export const leasesDurationInternalRouter = new OpenAPIHono().openapi(route, leasesDurationHandler<Env>);
+export const leasesDurationInternalRouter = new OpenApiHonoHandler();
+leasesDurationInternalRouter.openapi(route, leasesDurationHandler<AppEnv>);

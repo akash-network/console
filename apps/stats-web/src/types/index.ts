@@ -6,6 +6,7 @@ export * from "./address";
 export * from "./validator";
 export * from "./proposal";
 export * from "./deployment";
+export * from "./gpu";
 
 export type IGraphDataPoint = {
   date: string;
@@ -15,6 +16,11 @@ export type IGraphDataPoint = {
 export type PaginatedResults<T> = {
   results: T[];
   count: number;
+};
+
+export type ResultsPage<T> = {
+  results: T[];
+  hasMore: boolean;
 };
 
 export type ISidebarGroupMenu = {

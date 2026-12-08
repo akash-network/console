@@ -4,7 +4,7 @@ import type { INestApplication } from "@nestjs/common";
 import { DocumentBuilder } from "@nestjs/swagger";
 import { SwaggerModule } from "@nestjs/swagger";
 import fs from "fs";
-import { patchNestJsSwagger } from "nestjs-zod";
+import { cleanupOpenApiDoc } from "nestjs-zod";
 import path from "path";
 
 import { Logger } from "@src/common/providers/logger.provider";
@@ -28,7 +28,7 @@ export class SwaggerSetup {
 
   constructor(
     private readonly app: INestApplication,
-    private readonly patchSwagger: typeof patchNestJsSwagger = patchNestJsSwagger,
+    private readonly cleanupDocument: typeof cleanupOpenApiDoc = cleanupOpenApiDoc,
     private readonly documentBuilder: typeof DocumentBuilder = DocumentBuilder,
     private readonly swaggerModule: SwaggerModuleAPI = SwaggerModule,
     private readonly fsModule: typeof fs = fs,
@@ -63,8 +63,6 @@ export class SwaggerSetup {
   }
 
   private createSwaggerDocument(scope: SwaggerScope) {
-    this.patchSwagger();
-
     const builder = new this.documentBuilder()
       .setTitle(scope === "public" ? "NotificationsAPI" : "NotificationsAPI (Internal)")
       .setDescription(
@@ -90,7 +88,7 @@ export class SwaggerSetup {
       const document = this.swaggerModule.createDocument(this.app, config, {
         operationIdFactory: (_, methodKey) => methodKey
       });
-      return filterDocumentByScope(document, scope);
+      return filterDocumentByScope(this.cleanupDocument(document), scope);
     };
   }
 }

@@ -52,6 +52,49 @@ export function getLeaseCloseReasonLabel(reason?: string): string {
   }
 }
 
+/** Since node v2.1.1 an owner's close and an out-of-funds close both record the provider-range "unspecified" reason, so the group's final state tells them apart. */
+const CLOSE_REASON_BY_GROUP_STATE: Record<string, string> = {
+  closed: "lease_closed_owner",
+  insufficient_funds: "lease_closed_reason_insufficient_funds"
+};
+
+export function closeReasonOf(lease: ReclaimableLease): string | undefined {
+  const reason = lease.reason ?? lease.reclamation?.reason;
+  const isUnspecified = toNumericCloseReason(reason) === LeaseClosedReason.lease_closed_reason_unspecified;
+  if (!isUnspecified || hasReclamationStarted(lease)) return reason;
+  return CLOSE_REASON_BY_GROUP_STATE[lease.group?.state ?? ""] ?? reason;
+}
+
+export function isClosedByOwner(lease: ReclaimableLease): boolean {
+  return toNumericCloseReason(closeReasonOf(lease)) === LeaseClosedReason.lease_closed_owner;
+}
+
+/**
+ * The same close reason at list density, where a parenthetical detail would wrap the status badge onto a
+ * second line; the full label stays on the badge's tooltip and on the deployment detail page.
+ */
+export function getClosedLeaseSummaryLabel(lease: ReclaimableLease): string {
+  switch (toNumericCloseReason(closeReasonOf(lease))) {
+    case LeaseClosedReason.lease_closed_reason_unstable:
+    case LeaseClosedReason.lease_closed_reason_decommission:
+    case LeaseClosedReason.lease_closed_reason_manifest_timeout:
+      return "Closed by provider";
+    case LeaseClosedReason.lease_closed_reason_insufficient_funds:
+      return "Out of funds";
+    default:
+      return getClosedLeaseLabel(lease);
+  }
+}
+
+/**
+ * How a closed lease reads to its owner: who closed it and, where the chain says so, why. A reclaimed lease
+ * whose reason didn't classify (e.g. only the group is paused) still reads as provider-closed.
+ */
+export function getClosedLeaseLabel(lease: ReclaimableLease): string {
+  const label = getLeaseCloseReasonLabel(closeReasonOf(lease));
+  return label === "Closed" && isProviderReclaimed(lease) ? "Closed by provider" : label;
+}
+
 /**
  * Parse a bid's offered reclamation window (REST Duration, e.g. "86400s") to seconds, or null when
  * absent/empty/non-positive/unparseable. The trailing "s" is optional for resilience against a bare
@@ -77,9 +120,14 @@ export function isReclaiming(lease: Pick<LeaseDto, "state">): boolean {
   return lease.state === "reclaiming";
 }
 
-/** A lease whose workload is still running — actively leased or in the reclamation grace period. */
-export function isLeaseLive(lease: Pick<LeaseDto, "state">): boolean {
-  return lease.state === "active" || lease.state === "reclaiming";
+/** The soonest deadline among a deployment's reclaiming leases: the moment the workload actually goes dark. */
+export function getNearestReclamationDeadline(leases: LeaseDto[] | null | undefined): Date | null {
+  const deadlines = (leases ?? [])
+    .filter(isReclaiming)
+    .map(getReclamationDeadline)
+    .filter((deadline): deadline is Date => deadline !== null);
+  if (deadlines.length === 0) return null;
+  return deadlines.reduce((earliest, current) => (current < earliest ? current : earliest));
 }
 
 function hasReclamationStarted(lease: Pick<LeaseDto, "reclamation">): boolean {

@@ -4,8 +4,11 @@ interface TopUpSummary {
   deploymentCount: number;
   deploymentTopUpCount: number;
   deploymentTopUpErrorCount: number;
+  deploymentTopUpUndecidedCount: number;
   deploymentsMarkedClosedCount: number;
   insufficientBalanceCount: number;
+  depositsBelowUsefulRunwayCount: number;
+  headroomConcessionCount: number;
   walletsCount: number;
   walletsTopUpCount: number;
   walletsTopUpErrorCount: number;
@@ -24,7 +27,13 @@ export class TopUpSummarizer {
 
   private insufficientBalanceCount = 0;
 
+  private depositsBelowUsefulRunwayCount = 0;
+
+  private headroomConcessionCount = 0;
+
   private deploymentTopUpErrorCount = 0;
+
+  private deploymentTopUpUndecidedCount = 0;
 
   private deploymentsMarkedClosedCount = 0;
 
@@ -47,7 +56,14 @@ export class TopUpSummarizer {
   inc(
     param: keyof Pick<
       TopUpSummary,
-      "deploymentCount" | "deploymentTopUpCount" | "deploymentTopUpErrorCount" | "deploymentsMarkedClosedCount" | "insufficientBalanceCount"
+      | "deploymentCount"
+      | "deploymentTopUpCount"
+      | "deploymentTopUpErrorCount"
+      | "deploymentTopUpUndecidedCount"
+      | "deploymentsMarkedClosedCount"
+      | "insufficientBalanceCount"
+      | "depositsBelowUsefulRunwayCount"
+      | "headroomConcessionCount"
     >,
     value = 1
   ) {
@@ -104,8 +120,11 @@ export class TopUpSummarizer {
       deploymentCount: this.deploymentCount,
       deploymentTopUpCount: this.deploymentTopUpCount,
       deploymentTopUpErrorCount: this.deploymentTopUpErrorCount,
+      deploymentTopUpUndecidedCount: this.deploymentTopUpUndecidedCount,
       deploymentsMarkedClosedCount: this.deploymentsMarkedClosedCount,
       insufficientBalanceCount: this.insufficientBalanceCount,
+      depositsBelowUsefulRunwayCount: this.depositsBelowUsefulRunwayCount,
+      headroomConcessionCount: this.headroomConcessionCount,
       walletsCount: this.walletAddresses.size,
       walletsTopUpCount: this.successfulWalletAddresses.size,
       walletsTopUpErrorCount: this.failedWalletAddresses.size,

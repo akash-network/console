@@ -1,18 +1,35 @@
 import React, { type FC } from "react";
 import { NextSeo } from "next-seo";
 
-import { BillingUsageLayout, BillingUsageTabs } from "@src/components/billing-usage/BillingUsageLayout";
 import { UsageContainer } from "@src/components/billing-usage/UsageContainer/UsageContainer";
+import { UsageHeaderActions } from "@src/components/billing-usage/UsageHeaderActions/UsageHeaderActions";
 import { UsageView } from "@src/components/billing-usage/UsageView/UsageView";
 import Layout from "@src/components/layout/Layout";
+import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
 
 export const UsagePage: FC = () => {
   return (
-    <Layout containerClassName="flex h-full flex-col justify-between">
+    <Layout background="dots" disableContainer containerClassName="flex h-full flex-col justify-between">
       <NextSeo title="Usage" />
-      <BillingUsageLayout page={BillingUsageTabs.USAGE}>
-        <UsageContainer>{props => <UsageView {...props} />}</UsageContainer>
-      </BillingUsageLayout>
+      <UsageContainer>
+        {({ onExport, canExport, projectScope, ...props }) => (
+          <SettingsLayout
+            title="Usage"
+            description="Track your spending and resource usage over time."
+            headerActions={
+              <UsageHeaderActions
+                datePreset={props.datePreset}
+                onDatePresetChange={props.onDatePresetChange}
+                onExport={onExport}
+                isExportDisabled={!canExport}
+                projectScope={projectScope}
+              />
+            }
+          >
+            <UsageView {...props} />
+          </SettingsLayout>
+        )}
+      </UsageContainer>
     </Layout>
   );
 };

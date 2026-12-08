@@ -7,14 +7,6 @@ import { DEPENDENCIES as TRIAL_BADGE_DEPENDENCIES, TrialDeploymentBadge } from "
 import { render, screen } from "@testing-library/react";
 import { ComponentMock } from "@tests/unit/mocks";
 
-interface BlockResponse {
-  block: {
-    header: {
-      height: string;
-    };
-  };
-}
-
 describe("TrialDeploymentBadge", () => {
   it("renders trial badge with correct text", () => {
     setup({ blockHeight: 10001440 });
@@ -124,27 +116,31 @@ describe("TrialDeploymentBadge", () => {
     expect(badge?.closest("div")).toBeInTheDocument();
   });
 
+  it("carries the info tone while the trial runs, so it reads apart from the status and capability badges beside it", () => {
+    setup({ blockHeight: 10000720 });
+
+    expect(screen.getByTestId("badge")).toHaveAttribute("data-variant", "info");
+  });
+
+  it("switches to the destructive tone once the trial expires", () => {
+    setup({ blockHeight: 10002880 });
+
+    expect(screen.getByTestId("badge")).toHaveAttribute("data-variant", "destructive");
+  });
+
   function setup(input: { blockHeight: number; trialDurationHours?: number; averageBlockTime?: number; className?: string; createdHeight?: number }) {
     const mockUseTrialTimeRemaining = mockFn<
       () => {
         isExpired: boolean;
         timeRemainingText: string | null;
         timeLeft: Date | null;
-        latestBlock: BlockResponse;
       }
     >();
 
     mockUseTrialTimeRemaining.mockReturnValue({
       isExpired: input.blockHeight > 10001440, // Simple logic for expired state
       timeRemainingText: input.blockHeight > 10001440 ? "Trial expired" : "in 24 hours",
-      timeLeft: input.blockHeight > 10001440 ? null : new Date(Date.now() + 24 * 60 * 60 * 1000),
-      latestBlock: {
-        block: {
-          header: {
-            height: input.blockHeight.toString()
-          }
-        }
-      }
+      timeLeft: input.blockHeight > 10001440 ? null : new Date(Date.now() + 24 * 60 * 60 * 1000)
     });
 
     const props = {
@@ -154,7 +150,7 @@ describe("TrialDeploymentBadge", () => {
       className: input.className,
       dependencies: {
         ...TRIAL_BADGE_DEPENDENCIES,
-        Badge: ComponentMock,
+        Badge: BadgeMock,
         CustomTooltip: ComponentMock,
         TrialDeploymentTooltip: ComponentMock,
         useTrialTimeRemaining: mockUseTrialTimeRemaining
@@ -164,3 +160,11 @@ describe("TrialDeploymentBadge", () => {
     render(<TrialDeploymentBadge {...props} />);
   }
 });
+
+function BadgeMock({ variant, children }: React.ComponentProps<typeof TRIAL_BADGE_DEPENDENCIES.Badge>) {
+  return (
+    <div data-testid="badge" data-variant={variant}>
+      {children}
+    </div>
+  );
+}

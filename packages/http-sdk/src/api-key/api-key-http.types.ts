@@ -1,26 +1,29 @@
 import { z } from "zod";
 
+import { isoDateTime } from "../utils/isoDateTime";
+
 export const ApiKeyResponseSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
-  expiresAt: z.string().datetime().nullable(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
-  lastUsedAt: z.string().datetime().nullable(),
+  expiresAt: isoDateTime().nullable(),
+  createdAt: isoDateTime(),
+  updatedAt: isoDateTime(),
+  lastUsedAt: isoDateTime().nullable(),
   keyFormat: z.string(),
+  organizationId: z.guid().nullish(),
+  projectId: z.guid().nullish(),
   apiKey: z.string().optional()
 });
 
 export const CreateApiKeySchema = z.object({
   name: z.string(),
-  expiresAt: z
-    .string()
-    .datetime()
+  expiresAt: isoDateTime()
     .transform(str => new Date(str))
     .refine(date => date > new Date(), {
       message: "Expiration date must be in the future"
     })
-    .optional()
+    .optional(),
+  projectId: z.guid().optional()
 });
 
 export const ListApiKeysSchema = z.array(ApiKeyResponseSchema);

@@ -5,12 +5,10 @@ import {
   AuthHttpService,
   createHttpClient,
   DeploymentSettingHttpService,
-  isHttpError,
   ManagedDeploymentHttpService,
   ManagedWalletHttpService,
   StripeService as HttpStripeService,
   TemplateHttpService,
-  TxHttpService,
   UsageHttpService
 } from "@akashnetwork/http-sdk";
 import { LoggerService } from "@akashnetwork/logging";
@@ -19,15 +17,19 @@ import type { Axios, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } 
 
 import { browserEnvConfig } from "@src/config/browser-env.config";
 import { UrlReturnToStack } from "@src/hooks/useReturnTo/UrlReturnToStack";
+import { AccountStatusRefusalNotifier, createAccountStatusRefusalInterceptor } from "@src/services/account-status-refusal/account-status-refusal";
 import { AnalyticsService } from "@src/services/analytics/analytics.service";
+import { retryOnServerError, shouldReportError } from "@src/services/query-error-policy/query-error-policy";
+import { StaleOrganizationRecovery } from "@src/services/stale-organization-recovery/stale-organization-recovery";
+import { createTabOrganizationInterceptor, TabOrganization } from "@src/services/tab-organization/tab-organization";
 import networkStore from "@src/store/networkStore";
-import { registry } from "@src/utils/customRegistry";
 import { UrlService } from "@src/utils/urlUtils";
 import type { ApiUrlService } from "../api-url/api-url.service";
 import { withUserToken } from "../auth/auth/interceptors";
 import { createContainer } from "../container/createContainer";
 import { ErrorHandlerService } from "../error-handler/error-handler.service";
 import { ProviderProxyService } from "../provider-proxy/provider-proxy.service";
+import { createSessionExpiryResponseInterceptor, SessionExpiryNotifier } from "../session-expiry-notifier/session-expiry-notifier.service";
 import { StripeService } from "../stripe/stripe.service";
 import { UserTracker } from "../user-tracker/user-tracker.service";
 
@@ -47,12 +49,24 @@ export const createAppRootContainer = (config: ServicesConfig) => {
         if (traceData?.baggage) config.headers.set("Baggage", traceData.baggage);
         return config;
       };
-      return (axiosInstance, interceptors?) =>
-        withInterceptors(axiosInstance, {
-          request: [config.globalRequestMiddleware, otelInterceptor, ...(interceptors?.request || [])],
+      return (axiosInstance, interceptors?) => {
+        axiosInstance.interceptors.response.use(undefined, createSessionExpiryResponseInterceptor(container.sessionExpiryNotifier));
+        axiosInstance.interceptors.response.use(undefined, createAccountStatusRefusalInterceptor(container.accountStatusRefusalNotifier));
+        return withInterceptors(axiosInstance, {
+          request: [
+            config.globalRequestMiddleware,
+            otelInterceptor,
+            createTabOrganizationInterceptor(container.tabOrganization),
+            ...(interceptors?.request || [])
+          ],
           response: [...(interceptors?.response || [])]
         });
+      };
     },
+    sessionExpiryNotifier: () => new SessionExpiryNotifier(),
+    accountStatusRefusalNotifier: () => new AccountStatusRefusalNotifier(),
+    tabOrganization: () => new TabOrganization(),
+    staleOrganizationRecovery: () => new StaleOrganizationRecovery(container.tabOrganization),
     stripe: () =>
       new HttpStripeService(
         container.applyAxiosInterceptors(createHttpClient(apiConfig), {
@@ -64,10 +78,6 @@ export const createAppRootContainer = (config: ServicesConfig) => {
         config: {
           publishableKey: container.publicConfig.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!
         }
-      }),
-    tx: () =>
-      container.applyAxiosInterceptors(new TxHttpService(registry, apiConfig), {
-        request: [withUserToken]
       }),
     template: () => {
       const httpClient = container.createAxios({
@@ -149,22 +159,35 @@ export const createAppRootContainer = (config: ServicesConfig) => {
       });
       return new ManagedWalletHttpService(httpClient);
     },
-    queryClient: () =>
-      new QueryClient({
+    queryClient: () => {
+      const queryClient = new QueryClient({
         defaultOptions: {
           queries: {
-            retry(failureCount, error) {
-              return isHttpError(error) && !!error.response && error.response.status >= 500 && failureCount < 3;
-            }
+            retry: retryOnServerError
           }
         },
         queryCache: new QueryCache({
-          onError: error => container.errorHandler.reportError({ error })
+          onError: (error, query) => {
+            const isDropped = queryClient.getQueryCache().get(query.queryHash) !== query;
+            if (container.staleOrganizationRecovery.recover(error, queryClient, { isDropped })) return;
+            if (!shouldReportError(error, query.meta)) return;
+            container.errorHandler.reportError({ error });
+          }
         }),
         mutationCache: new MutationCache({
-          onError: error => container.errorHandler.reportError({ error })
+          onError: (error, _variables, _context, mutation) => {
+            const isDropped = !queryClient
+              .getMutationCache()
+              .getAll()
+              .some(cached => cached.mutationId === mutation.mutationId);
+            if (container.staleOrganizationRecovery.recover(error, queryClient, { isDropped })) return;
+            if (!shouldReportError(error, mutation.meta)) return;
+            container.errorHandler.reportError({ error });
+          }
         })
-      }),
+      });
+      return queryClient;
+    },
     errorHandler: () => new ErrorHandlerService(container.logger),
     logger: () =>
       new LoggerService({

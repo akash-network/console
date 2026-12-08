@@ -6,7 +6,7 @@ import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user
 import { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
 import { CHAIN_DB } from "@src/chain/providers/sequelize.provider";
 
-const WALLET_MIGRATION_DATE = new Date("2025-11-24");
+export const WALLET_MIGRATION_DATE = new Date("2025-11-24");
 
 export interface BillingUsageRawResult {
   date: string;
@@ -132,7 +132,8 @@ export class UsageRepository {
     }));
   }
 
-  private async resolveAddresses(address: string): Promise<string[]> {
+  /** A wallet made before the derivation migration also spent from its earlier address, so its history reads both. */
+  async resolveAddresses(address: string): Promise<string[]> {
     const userWallet = await this.userWalletRepository.findOneByAddress(address);
 
     if (!userWallet) {

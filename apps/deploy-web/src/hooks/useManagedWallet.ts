@@ -1,28 +1,17 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import type { ApiManagedWalletOutput } from "@akashnetwork/http-sdk";
 
 import { useUser } from "@src/hooks/useUser";
 import { useManagedWalletQuery } from "@src/queries/useManagedWalletQuery";
-import { ensureUserManagedWalletOwnership, updateStorageManagedWallet } from "@src/utils/walletUtils";
 
 export const useManagedWallet = () => {
   const { user } = useUser();
-  const { data: queried, isLoading: isInitialLoading, isFetching, refetch } = useManagedWalletQuery(user?.id);
+  const { data: queried, isLoading, isPending, isFetched, isFetching, isError, refetch } = useManagedWalletQuery(user?.id);
   const wallet = queried as ApiManagedWalletOutput | undefined;
-
-  useEffect(() => {
-    if (!wallet?.address) {
-      return;
-    }
-
-    updateStorageManagedWallet(wallet);
-  }, [wallet]);
-
-  useEffect(() => {
-    if (user?.id && !user.userId) {
-      ensureUserManagedWalletOwnership(user.id);
-    }
-  }, [user]);
+  /** React Query reports `isLoading` again while it retries a failed first lookup, which must not re-close the wallet boot gate. */
+  const isInitialLoading = isLoading && !isFetched;
+  /** That retry also clears `isError` while it runs, yet the lookup has still not succeeded. */
+  const isLookupFailed = isError || (isPending && isFetched);
 
   return useMemo(() => {
     return {
@@ -34,7 +23,8 @@ export const useManagedWallet = () => {
        */
       isInitializing: isInitialLoading,
       isFetching,
+      isLookupFailed,
       refetch
     };
-  }, [wallet, isInitialLoading, isFetching, refetch]);
+  }, [wallet, isInitialLoading, isFetching, isLookupFailed, refetch]);
 };

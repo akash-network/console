@@ -16,20 +16,12 @@ export const operations = {
     },
     listStripePrices: { path: "/v1/stripe/prices", method: "get", operationId: "listStripePrices", pathParams: [], queryParams: [], hasBody: false },
     applyStripeCoupon: { path: "/v1/stripe/coupons/apply", method: "post", operationId: "applyStripeCoupon", pathParams: [], queryParams: [], hasBody: true },
-    updateStripeCustomerOrganization: {
-      path: "/v1/stripe/customers/organization",
-      method: "put",
-      operationId: "updateStripeCustomerOrganization",
-      pathParams: [],
-      queryParams: [],
-      hasBody: true
-    },
     createSetupIntent: {
       path: "/v1/stripe/payment-methods/setup",
       method: "post",
       operationId: "createSetupIntent",
       pathParams: [],
-      queryParams: [],
+      queryParams: ["cardOnly"],
       hasBody: false
     },
     setDefaultPaymentMethod: {
@@ -52,6 +44,14 @@ export const operations = {
       path: "/v1/stripe/payment-methods",
       method: "get",
       operationId: "listPaymentMethods",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    listPaymentMethodRefusals: {
+      path: "/v1/stripe/payment-methods/refusals",
+      method: "get",
+      operationId: "listPaymentMethodRefusals",
       pathParams: [],
       queryParams: [],
       hasBody: false
@@ -96,24 +96,245 @@ export const operations = {
       queryParams: ["timezone", "startDate", "endDate"],
       hasBody: false
     },
+    createStripeTransactionInvoice: {
+      path: "/v1/stripe/transactions/{id}/invoice",
+      method: "post",
+      operationId: "createStripeTransactionInvoice",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    getBillingDetails: { path: "/v1/billing-details", method: "get", operationId: "getBillingDetails", pathParams: [], queryParams: [], hasBody: false },
+    updateBillingDetails: { path: "/v1/billing-details", method: "put", operationId: "updateBillingDetails", pathParams: [], queryParams: [], hasBody: true },
+    getFirstPurchaseBonus: {
+      path: "/v1/stripe/first-purchase-bonus",
+      method: "get",
+      operationId: "getFirstPurchaseBonus",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    acceptFairUsePolicy: {
+      path: "/v1/user/acceptFairUsePolicy",
+      method: "post",
+      operationId: "acceptFairUsePolicy",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    markGetStartedDismissed: {
+      path: "/v1/user/markGetStartedDismissed",
+      method: "post",
+      operationId: "markGetStartedDismissed",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    markAgentSetupCopied: {
+      path: "/v1/user/markAgentSetupCopied",
+      method: "post",
+      operationId: "markAgentSetupCopied",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    markGithubStarPrompted: {
+      path: "/v1/user/markGithubStarPrompted",
+      method: "post",
+      operationId: "markGithubStarPrompted",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    markWhatsNewReleasesSeen: {
+      path: "/v1/user/markWhatsNewReleasesSeen",
+      method: "post",
+      operationId: "markWhatsNewReleasesSeen",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    createAccountDeletionRequest: {
+      path: "/v1/user/me/initiate-deletion",
+      method: "post",
+      operationId: "createAccountDeletionRequest",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    getAccountDeletionEligibility: {
+      path: "/v1/user/me/deletion-eligibility",
+      method: "get",
+      operationId: "getAccountDeletionEligibility",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    confirmAccountDeletion: {
+      path: "/v1/user/me/confirm-deletion",
+      method: "post",
+      operationId: "confirmAccountDeletion",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    createProductUpdateUnsubscription: {
+      path: "/v1/product-update-unsubscriptions",
+      method: "post",
+      operationId: "createProductUpdateUnsubscription",
+      pathParams: [],
+      queryParams: ["token"],
+      hasBody: false
+    },
+    getDeploymentFundingConfig: {
+      path: "/v1/deployment-funding-config",
+      method: "get",
+      operationId: "getDeploymentFundingConfig",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
     getDeployment: { path: "/v1/deployments/{dseq}", method: "get", operationId: "getDeployment", pathParams: ["dseq"], queryParams: [], hasBody: false },
     closeDeployment: {
       path: "/v1/deployments/{dseq}",
       method: "delete",
       operationId: "closeDeployment",
       pathParams: ["dseq"],
-      queryParams: [],
+      queryParams: ["async", "batchId"],
       hasBody: false
     },
     updateDeployment: { path: "/v1/deployments/{dseq}", method: "put", operationId: "updateDeployment", pathParams: ["dseq"], queryParams: [], hasBody: true },
-    createDeployment: { path: "/v1/deployments", method: "post", operationId: "createDeployment", pathParams: [], queryParams: [], hasBody: true },
-    listDeployments: { path: "/v1/deployments", method: "get", operationId: "listDeployments", pathParams: [], queryParams: ["skip", "limit"], hasBody: false },
-    depositDeployment: { path: "/v1/deposit-deployment", method: "post", operationId: "depositDeployment", pathParams: [], queryParams: [], hasBody: true },
-    createLease: { path: "/v1/leases", method: "post", operationId: "createLease", pathParams: [], queryParams: [], hasBody: true },
+    patchDeployment: {
+      path: "/v1/deployments/{dseq}",
+      method: "patch",
+      operationId: "patchDeployment",
+      pathParams: ["dseq"],
+      queryParams: ["async"],
+      hasBody: true
+    },
+    listDeploymentSecrets: {
+      path: "/v1/deployments/{dseq}/secrets",
+      method: "get",
+      operationId: "listDeploymentSecrets",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: false
+    },
+    getDeploymentInfo: {
+      path: "/v1/deployments/{dseq}/info",
+      method: "get",
+      operationId: "getDeploymentInfo",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: false
+    },
+    listDeploymentNames: {
+      path: "/v1/deployment-names",
+      method: "get",
+      operationId: "listDeploymentNames",
+      pathParams: [],
+      queryParams: ["dseq"],
+      hasBody: false
+    },
+    createDeployment: {
+      path: "/v1/deployments",
+      method: "post",
+      operationId: "createDeployment",
+      pathParams: [],
+      queryParams: ["async", "autoLease"],
+      hasBody: true
+    },
+    listDeployments: {
+      path: "/v1/deployments",
+      method: "get",
+      operationId: "listDeployments",
+      pathParams: [],
+      queryParams: ["state", "reverse", "search", "skip", "limit", "projectId"],
+      hasBody: false
+    },
+    createDeploymentDefinition: {
+      path: "/v1/deployments/{dseq}/definition",
+      method: "post",
+      operationId: "createDeploymentDefinition",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: true
+    },
+    updateDeploymentDefinition: {
+      path: "/v1/deployments/{dseq}/definition",
+      method: "put",
+      operationId: "updateDeploymentDefinition",
+      pathParams: ["dseq"],
+      queryParams: ["async"],
+      hasBody: true
+    },
+    validateDeployment: { path: "/v1/deployments/validate", method: "post", operationId: "validateDeployment", pathParams: [], queryParams: [], hasBody: true },
+    validateDeploymentDefinition: {
+      path: "/v1/deployments/{dseq}/definition/validate",
+      method: "post",
+      operationId: "validateDeploymentDefinition",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: true
+    },
+    getSpendRate: { path: "/v1/spend-rate", method: "get", operationId: "getSpendRate", pathParams: [], queryParams: [], hasBody: false },
+    updateDeploymentProject: {
+      path: "/v1/deployments/{dseq}/project",
+      method: "patch",
+      operationId: "updateDeploymentProject",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: true
+    },
+    getDeploymentLocation: {
+      path: "/v1/deployment-locations/{dseq}",
+      method: "get",
+      operationId: "getDeploymentLocation",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: false
+    },
+    getSDLSecretsContext: {
+      path: "/v1/sdl-secrets-context",
+      method: "get",
+      operationId: "getSDLSecretsContext",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    createLease: { path: "/v1/leases", method: "post", operationId: "createLease", pathParams: [], queryParams: ["async"], hasBody: true },
+    listLeases: {
+      path: "/v1/leases",
+      method: "get",
+      operationId: "listLeases",
+      pathParams: [],
+      queryParams: ["dseq", "provider", "state", "limit"],
+      hasBody: false
+    },
     listApiKeys: { path: "/v1/api-keys", method: "get", operationId: "listApiKeys", pathParams: [], queryParams: [], hasBody: false },
     listBids: { path: "/v1/bids", method: "get", operationId: "listBids", pathParams: [], queryParams: ["dseq"], hasBody: false },
+    getWalletBalances: { path: "/v1/wallet-balances", method: "get", operationId: "getWalletBalances", pathParams: [], queryParams: [], hasBody: false },
+    listFeeAllowances: { path: "/v1/fee-allowances", method: "get", operationId: "listFeeAllowances", pathParams: [], queryParams: [], hasBody: false },
+    listProviders: { path: "/v1/providers", method: "get", operationId: "listProviders", pathParams: [], queryParams: ["scope", "addresses"], hasBody: false },
+    getBlock: { path: "/v1/blocks/{height}", method: "get", operationId: "getBlock", pathParams: ["height"], queryParams: [], hasBody: false },
     listGpuPrices: { path: "/v1/gpu-prices", method: "get", operationId: "listGpuPrices", pathParams: [], queryParams: [], hasBody: false },
+    listTrialGpuAvailability: {
+      path: "/v1/trial-gpu-availability",
+      method: "get",
+      operationId: "listTrialGpuAvailability",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
     screenProviders: { path: "/v1/bid-screening", method: "post", operationId: "screenProviders", pathParams: [], queryParams: [], hasBody: true },
+    listPlacementOptions: {
+      path: "/v1/placement-options",
+      method: "get",
+      operationId: "listPlacementOptions",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
     validateConfidentialComputeAttestation: {
       path: "/v1/confidential-compute/attestation/validate",
       method: "post",
@@ -121,6 +342,507 @@ export const operations = {
       pathParams: [],
       queryParams: [],
       hasBody: true
+    },
+    createHardwareRequest: {
+      path: "/v1/hardware-requests",
+      method: "post",
+      operationId: "createHardwareRequest",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    listHardwareRequests: {
+      path: "/v1/hardware-requests",
+      method: "get",
+      operationId: "listHardwareRequests",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    listHardwareRequestOffers: {
+      path: "/v1/hardware-requests/{id}/offers",
+      method: "get",
+      operationId: "listHardwareRequestOffers",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    withdrawHardwareRequest: {
+      path: "/v1/hardware-requests/{id}/withdraw",
+      method: "post",
+      operationId: "withdrawHardwareRequest",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    acceptHardwareRequestOffer: {
+      path: "/v1/hardware-requests/{id}/offers/{offerId}/accept",
+      method: "post",
+      operationId: "acceptHardwareRequestOffer",
+      pathParams: ["id", "offerId"],
+      queryParams: [],
+      hasBody: false
+    },
+    declineHardwareRequestOffer: {
+      path: "/v1/hardware-requests/{id}/offers/{offerId}/decline",
+      method: "post",
+      operationId: "declineHardwareRequestOffer",
+      pathParams: ["id", "offerId"],
+      queryParams: [],
+      hasBody: false
+    },
+    requestHardwareRequestOfferApproval: {
+      path: "/v1/hardware-requests/{id}/offers/{offerId}/request-approval",
+      method: "post",
+      operationId: "requestHardwareRequestOfferApproval",
+      pathParams: ["id", "offerId"],
+      queryParams: [],
+      hasBody: false
+    },
+    joinGpuWaitlist: { path: "/v1/gpu-waitlist", method: "post", operationId: "joinGpuWaitlist", pathParams: [], queryParams: [], hasBody: true },
+    listGpuWaitlist: { path: "/v1/gpu-waitlist", method: "get", operationId: "listGpuWaitlist", pathParams: [], queryParams: [], hasBody: false },
+    leaveGpuWaitlist: { path: "/v1/gpu-waitlist/{id}", method: "delete", operationId: "leaveGpuWaitlist", pathParams: ["id"], queryParams: [], hasBody: false },
+    keepGpuWaitlistEntry: {
+      path: "/v1/gpu-waitlist/{id}/keep",
+      method: "post",
+      operationId: "keepGpuWaitlistEntry",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    createNotificationAddressConfirmation: {
+      path: "/v1/notification-address-confirmations",
+      method: "post",
+      operationId: "createNotificationAddressConfirmation",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    listActivities: {
+      path: "/v1/activities",
+      method: "get",
+      operationId: "listActivities",
+      pathParams: [],
+      queryParams: ["limit", "cursor", "status", "type"],
+      hasBody: false
+    },
+    getActivity: { path: "/v1/activities/{id}", method: "get", operationId: "getActivity", pathParams: ["id"], queryParams: [], hasBody: false },
+    markActivitiesSeen: { path: "/v1/activities/seen", method: "post", operationId: "markActivitiesSeen", pathParams: [], queryParams: [], hasBody: true },
+    listFavoriteProviders: {
+      path: "/v1/favorite-providers",
+      method: "get",
+      operationId: "listFavoriteProviders",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    createFavoriteProviders: {
+      path: "/v1/favorite-providers",
+      method: "post",
+      operationId: "createFavoriteProviders",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    deleteFavoriteProvider: {
+      path: "/v1/favorite-providers/{providerAddress}",
+      method: "delete",
+      operationId: "deleteFavoriteProvider",
+      pathParams: ["providerAddress"],
+      queryParams: [],
+      hasBody: false
+    },
+    getConfigureDraft: {
+      path: "/v1/configure-drafts/{draftId}",
+      method: "get",
+      operationId: "getConfigureDraft",
+      pathParams: ["draftId"],
+      queryParams: [],
+      hasBody: false
+    },
+    updateConfigureDraft: {
+      path: "/v1/configure-drafts/{draftId}",
+      method: "put",
+      operationId: "updateConfigureDraft",
+      pathParams: ["draftId"],
+      queryParams: [],
+      hasBody: true
+    },
+    deleteConfigureDraft: {
+      path: "/v1/configure-drafts/{draftId}",
+      method: "delete",
+      operationId: "deleteConfigureDraft",
+      pathParams: ["draftId"],
+      queryParams: [],
+      hasBody: false
+    },
+    getAffiliateProfile: { path: "/v1/affiliates/me", method: "get", operationId: "getAffiliateProfile", pathParams: [], queryParams: [], hasBody: false },
+    joinAffiliateProgram: { path: "/v1/affiliates/me", method: "post", operationId: "joinAffiliateProgram", pathParams: [], queryParams: [], hasBody: false },
+    getAffiliateEnrollmentEligibility: {
+      path: "/v1/affiliates/me/eligibility",
+      method: "get",
+      operationId: "getAffiliateEnrollmentEligibility",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    listAffiliateReferrals: {
+      path: "/v1/affiliates/me/referrals",
+      method: "get",
+      operationId: "listAffiliateReferrals",
+      pathParams: [],
+      queryParams: ["limit", "offset"],
+      hasBody: false
+    },
+    getReferral: { path: "/v1/referral", method: "get", operationId: "getReferral", pathParams: [], queryParams: [], hasBody: false },
+    getReferralCode: {
+      path: "/v1/referral-codes/{code}",
+      method: "get",
+      operationId: "getReferralCode",
+      pathParams: ["code"],
+      queryParams: [],
+      hasBody: false
+    },
+    listOrganizations: { path: "/v1/organizations", method: "get", operationId: "listOrganizations", pathParams: [], queryParams: [], hasBody: false },
+    createOrganization: { path: "/v1/organizations", method: "post", operationId: "createOrganization", pathParams: [], queryParams: [], hasBody: true },
+    updateOrganization: {
+      path: "/v1/organizations/{id}",
+      method: "patch",
+      operationId: "updateOrganization",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    deleteOrganization: {
+      path: "/v1/organizations/{id}",
+      method: "delete",
+      operationId: "deleteOrganization",
+      pathParams: ["id"],
+      queryParams: ["acknowledgedForfeitUsd"],
+      hasBody: false
+    },
+    deleteOrganizationMembership: {
+      path: "/v1/organizations/{id}/membership",
+      method: "delete",
+      operationId: "deleteOrganizationMembership",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    createOrganizationAdminAccessRequest: {
+      path: "/v1/organizations/{id}/admin-access-requests",
+      method: "post",
+      operationId: "createOrganizationAdminAccessRequest",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    listProjects: { path: "/v1/projects", method: "get", operationId: "listProjects", pathParams: [], queryParams: [], hasBody: false },
+    createProject: { path: "/v1/projects", method: "post", operationId: "createProject", pathParams: [], queryParams: [], hasBody: true },
+    getProject: { path: "/v1/projects/{id}", method: "get", operationId: "getProject", pathParams: ["id"], queryParams: [], hasBody: false },
+    updateProject: { path: "/v1/projects/{id}", method: "patch", operationId: "updateProject", pathParams: ["id"], queryParams: [], hasBody: true },
+    deleteProject: { path: "/v1/projects/{id}", method: "delete", operationId: "deleteProject", pathParams: ["id"], queryParams: [], hasBody: false },
+    listOrganizationActivities: {
+      path: "/v1/organization-activities",
+      method: "get",
+      operationId: "listOrganizationActivities",
+      pathParams: [],
+      queryParams: ["projectId", "dseq", "type", "limit", "cursor"],
+      hasBody: false
+    },
+    listOrganizationMembers: {
+      path: "/v1/organization-members",
+      method: "get",
+      operationId: "listOrganizationMembers",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    listOrganizationMemberProjectGrants: {
+      path: "/v1/organization-members/{id}/project-grants",
+      method: "get",
+      operationId: "listOrganizationMemberProjectGrants",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    updateOrganizationMember: {
+      path: "/v1/organization-members/{id}",
+      method: "patch",
+      operationId: "updateOrganizationMember",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    deleteOrganizationMember: {
+      path: "/v1/organization-members/{id}",
+      method: "delete",
+      operationId: "deleteOrganizationMember",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    transferOrganizationOwnership: {
+      path: "/v1/organization-members/{id}/ownership-transfer",
+      method: "post",
+      operationId: "transferOrganizationOwnership",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    listOrganizationInvitations: {
+      path: "/v1/organization-invitations",
+      method: "get",
+      operationId: "listOrganizationInvitations",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    createOrganizationInvitations: {
+      path: "/v1/organization-invitations",
+      method: "post",
+      operationId: "createOrganizationInvitations",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    resendOrganizationInvitation: {
+      path: "/v1/organization-invitations/{id}/resend",
+      method: "post",
+      operationId: "resendOrganizationInvitation",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    createOrganizationInvitationLink: {
+      path: "/v1/organization-invitations/{id}/link",
+      method: "post",
+      operationId: "createOrganizationInvitationLink",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    deleteOrganizationInvitation: {
+      path: "/v1/organization-invitations/{id}",
+      method: "delete",
+      operationId: "deleteOrganizationInvitation",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    previewInvitation: { path: "/v1/invitations/preview", method: "post", operationId: "previewInvitation", pathParams: [], queryParams: [], hasBody: true },
+    acceptInvitation: { path: "/v1/invitations/accept", method: "post", operationId: "acceptInvitation", pathParams: [], queryParams: [], hasBody: true },
+    listReceivedInvitations: {
+      path: "/v1/received-invitations",
+      method: "get",
+      operationId: "listReceivedInvitations",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    acceptReceivedInvitation: {
+      path: "/v1/received-invitations/{id}/accept",
+      method: "post",
+      operationId: "acceptReceivedInvitation",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    declineReceivedInvitation: {
+      path: "/v1/received-invitations/{id}/decline",
+      method: "post",
+      operationId: "declineReceivedInvitation",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    listProjectMembers: {
+      path: "/v1/projects/{id}/members",
+      method: "get",
+      operationId: "listProjectMembers",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    createProjectMember: { path: "/v1/project-members", method: "post", operationId: "createProjectMember", pathParams: [], queryParams: [], hasBody: true },
+    updateProjectMember: {
+      path: "/v1/project-members/{id}",
+      method: "patch",
+      operationId: "updateProjectMember",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    deleteProjectMember: {
+      path: "/v1/project-members/{id}",
+      method: "delete",
+      operationId: "deleteProjectMember",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    listProjectSpend: {
+      path: "/v1/project-spend",
+      method: "get",
+      operationId: "listProjectSpend",
+      pathParams: [],
+      queryParams: ["startDate", "endDate"],
+      hasBody: false
+    },
+    listDeploymentSpend: {
+      path: "/v1/deployment-spend",
+      method: "get",
+      operationId: "listDeploymentSpend",
+      pathParams: [],
+      queryParams: ["startDate", "endDate"],
+      hasBody: false
+    },
+    listProjectBudgets: {
+      path: "/v1/project-budgets",
+      method: "get",
+      operationId: "listProjectBudgets",
+      pathParams: [],
+      queryParams: ["projectId"],
+      hasBody: false
+    },
+    createProjectBudget: { path: "/v1/project-budgets", method: "post", operationId: "createProjectBudget", pathParams: [], queryParams: [], hasBody: true },
+    updateProjectBudget: {
+      path: "/v1/project-budgets/{id}",
+      method: "patch",
+      operationId: "updateProjectBudget",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    deleteProjectBudget: {
+      path: "/v1/project-budgets/{id}",
+      method: "delete",
+      operationId: "deleteProjectBudget",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    createUserTemplate: { path: "/v1/user-templates", method: "post", operationId: "createUserTemplate", pathParams: [], queryParams: [], hasBody: true },
+    listUserTemplates: {
+      path: "/v1/user-templates",
+      method: "get",
+      operationId: "listUserTemplates",
+      pathParams: [],
+      queryParams: ["visibility", "projectId"],
+      hasBody: false
+    },
+    getUserTemplatePublishReadiness: {
+      path: "/v1/user-templates/{id}/publish-readiness",
+      method: "get",
+      operationId: "getUserTemplatePublishReadiness",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    publishUserTemplate: {
+      path: "/v1/user-templates/{id}/publish",
+      method: "post",
+      operationId: "publishUserTemplate",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    createUserTemplateReport: {
+      path: "/v1/user-templates/{id}/reports",
+      method: "post",
+      operationId: "createUserTemplateReport",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    createUserTemplateView: {
+      path: "/v1/user-templates/{id}/views",
+      method: "post",
+      operationId: "createUserTemplateView",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    getUserTemplateInsights: {
+      path: "/v1/user-templates/{id}/insights",
+      method: "get",
+      operationId: "getUserTemplateInsights",
+      pathParams: ["id"],
+      queryParams: ["days"],
+      hasBody: false
+    },
+    listCommunityTemplates: {
+      path: "/v1/community-templates",
+      method: "get",
+      operationId: "listCommunityTemplates",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    getCurrentTemplatePublisher: {
+      path: "/v1/template-publishers/current",
+      method: "get",
+      operationId: "getCurrentTemplatePublisher",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    updateCurrentTemplatePublisher: {
+      path: "/v1/template-publishers/current",
+      method: "patch",
+      operationId: "updateCurrentTemplatePublisher",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    getTemplatePublisher: {
+      path: "/v1/template-publishers/{handle}",
+      method: "get",
+      operationId: "getTemplatePublisher",
+      pathParams: ["handle"],
+      queryParams: [],
+      hasBody: false
+    },
+    getUserTemplate: { path: "/v1/user-templates/{id}", method: "get", operationId: "getUserTemplate", pathParams: ["id"], queryParams: [], hasBody: false },
+    updateUserTemplate: {
+      path: "/v1/user-templates/{id}",
+      method: "patch",
+      operationId: "updateUserTemplate",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    deleteUserTemplate: {
+      path: "/v1/user-templates/{id}",
+      method: "delete",
+      operationId: "deleteUserTemplate",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    listUserTemplateVersions: {
+      path: "/v1/user-templates/{id}/versions",
+      method: "get",
+      operationId: "listUserTemplateVersions",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    },
+    createUserTemplateVersion: {
+      path: "/v1/user-templates/{id}/versions",
+      method: "post",
+      operationId: "createUserTemplateVersion",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    getUserTemplateVersion: {
+      path: "/v1/user-templates/{id}/versions/{version}",
+      method: "get",
+      operationId: "getUserTemplateVersion",
+      pathParams: ["id", "version"],
+      queryParams: [],
+      hasBody: false
     },
     createAlert: { path: "/v1/alerts", method: "post", operationId: "createAlert", pathParams: [], queryParams: [], hasBody: true },
     listAlerts: {
@@ -182,6 +904,14 @@ export const operations = {
       queryParams: [],
       hasBody: false
     },
+    createNotificationChannelConfirmationEmail: {
+      path: "/v1/notification-channels/{id}/confirmation-emails",
+      method: "post",
+      operationId: "createNotificationChannelConfirmationEmail",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
     upsertDeploymentAlert: {
       path: "/v1/deployment-alerts/{dseq}",
       method: "post",
@@ -197,6 +927,168 @@ export const operations = {
       pathParams: ["dseq"],
       queryParams: [],
       hasBody: false
+    },
+    createFeedback: { path: "/v1/feedback", method: "post", operationId: "createFeedback", pathParams: [], queryParams: [], hasBody: true },
+    getFeedbackOutcomePrompt: {
+      path: "/v1/feedback/outcome-prompts/{dseq}",
+      method: "get",
+      operationId: "getFeedbackOutcomePrompt",
+      pathParams: ["dseq"],
+      queryParams: [],
+      hasBody: false
+    },
+    getAssistantConsent: { path: "/v1/assistant/consent", method: "get", operationId: "getAssistantConsent", pathParams: [], queryParams: [], hasBody: false },
+    updateAssistantConsent: {
+      path: "/v1/assistant/consent",
+      method: "put",
+      operationId: "updateAssistantConsent",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    deleteAssistantConversations: {
+      path: "/v1/assistant/conversations",
+      method: "delete",
+      operationId: "deleteAssistantConversations",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    createAssistantConversation: {
+      path: "/v1/assistant/conversations",
+      method: "post",
+      operationId: "createAssistantConversation",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    sendAssistantMessage: {
+      path: "/v1/assistant/conversations/{id}/messages",
+      method: "post",
+      operationId: "sendAssistantMessage",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    submitAssistantClientToolResults: {
+      path: "/v1/assistant/conversations/{id}/client-tool-results",
+      method: "post",
+      operationId: "submitAssistantClientToolResults",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    endAssistantConversation: {
+      path: "/v1/assistant/conversations/{id}/end",
+      method: "post",
+      operationId: "endAssistantConversation",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    createAssistantActionResult: {
+      path: "/v1/assistant/conversations/{id}/action-results",
+      method: "post",
+      operationId: "createAssistantActionResult",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    updateAssistantTurnRating: {
+      path: "/v1/assistant/conversations/{id}/turns/{turnId}/rating",
+      method: "put",
+      operationId: "updateAssistantTurnRating",
+      pathParams: ["id", "turnId"],
+      queryParams: [],
+      hasBody: true
+    },
+    createAssistantProblemReport: {
+      path: "/v1/assistant/conversations/{id}/problem-reports",
+      method: "post",
+      operationId: "createAssistantProblemReport",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: true
+    },
+    previewAppRepository: {
+      path: "/v1/app-repositories/preview",
+      method: "post",
+      operationId: "previewAppRepository",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    createApp: { path: "/v1/apps", method: "post", operationId: "createApp", pathParams: [], queryParams: [], hasBody: true },
+    listApps: { path: "/v1/apps", method: "get", operationId: "listApps", pathParams: [], queryParams: [], hasBody: false },
+    getApp: { path: "/v1/apps/{id}", method: "get", operationId: "getApp", pathParams: ["id"], queryParams: [], hasBody: false },
+    deleteApp: { path: "/v1/apps/{id}", method: "delete", operationId: "deleteApp", pathParams: ["id"], queryParams: [], hasBody: false },
+    listAppBuilds: { path: "/v1/apps/{id}/builds", method: "get", operationId: "listAppBuilds", pathParams: ["id"], queryParams: [], hasBody: false },
+    createAppBuild: { path: "/v1/apps/{id}/builds", method: "post", operationId: "createAppBuild", pathParams: ["id"], queryParams: [], hasBody: false },
+    getAppBuild: {
+      path: "/v1/apps/{id}/builds/{buildId}",
+      method: "get",
+      operationId: "getAppBuild",
+      pathParams: ["id", "buildId"],
+      queryParams: [],
+      hasBody: false
+    },
+    createAppBuildRollback: {
+      path: "/v1/apps/{id}/builds/{buildId}/rollback",
+      method: "post",
+      operationId: "createAppBuildRollback",
+      pathParams: ["id", "buildId"],
+      queryParams: [],
+      hasBody: false
+    },
+    listGithubInstallations: {
+      path: "/v1/github/installations",
+      method: "get",
+      operationId: "listGithubInstallations",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    createGithubInstallation: {
+      path: "/v1/github/installations",
+      method: "post",
+      operationId: "createGithubInstallation",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    createGithubInstallUrl: {
+      path: "/v1/github/install-urls",
+      method: "post",
+      operationId: "createGithubInstallUrl",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    listGithubInstallationRepositories: {
+      path: "/v1/github/installations/{id}/repositories",
+      method: "get",
+      operationId: "listGithubInstallationRepositories",
+      pathParams: ["id"],
+      queryParams: [],
+      hasBody: false
+    }
+  },
+  v2: {
+    getDeploymentSetting: {
+      path: "/v2/deployment-settings/{dseq}",
+      method: "get",
+      operationId: "getDeploymentSetting",
+      pathParams: ["dseq"],
+      queryParams: ["userId"],
+      hasBody: false
+    },
+    updateDeploymentSetting: {
+      path: "/v2/deployment-settings/{dseq}",
+      method: "patch",
+      operationId: "updateDeploymentSetting",
+      pathParams: ["dseq"],
+      queryParams: ["userId"],
+      hasBody: true
     }
   }
 } as const;

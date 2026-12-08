@@ -3,16 +3,19 @@ import { addDays, subDays } from "date-fns";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { UserWalletRepository } from "@src/billing/repositories";
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
-import type { LoggerService } from "@src/core/providers/logging.provider";
+import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { NotificationService } from "@src/notifications/services/notification/notification.service";
 import { NotificationJob } from "@src/notifications/services/notification-handler/notification.handler";
 import { startTrialNotification } from "@src/notifications/services/notification-templates/start-trial-notification";
 import type { UserRepository } from "@src/user/repositories";
+import type { TrialSignupReviewService } from "@src/workload-abuse/services/trial-signup-review/trial-signup-review.service";
 import { TrialStartedHandler } from "./trial-started.handler";
 
 import { createUser } from "@test/seeders/user.seeder";
+import { createUserWallet } from "@test/seeders/user-wallet.seeder";
 import { mockConfig } from "@test/services/mock-config.service";
 
 describe(TrialStartedHandler.name, () => {
@@ -30,6 +33,21 @@ describe(TrialStartedHandler.name, () => {
       expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "TRIAL_STARTED_USER_NOT_FOUND" }));
     });
 
+    it("returns early when the user's wallet is not found", async () => {
+      const user = createUser({ id: "user-123", email: "user@example.com" });
+      const { handler, userWalletRepository, notificationService, jobQueueManager, logger } = setup({
+        findUserById: vi.fn().mockResolvedValue(user),
+        findWalletByUserId: vi.fn().mockResolvedValue(undefined)
+      });
+
+      await handler.handle({ userId: user.id, version: 1 });
+
+      expect(userWalletRepository.findOneByUserId).toHaveBeenCalledWith(user.id);
+      expect(notificationService.createNotification).not.toHaveBeenCalled();
+      expect(jobQueueManager.enqueue).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith({ event: "TRIAL_STARTED_WALLET_NOT_FOUND", userId: user.id });
+    });
+
     it("does not send start trial notification when user has no email but enqueues notification jobs", async () => {
       const user = createUser({
         id: "user-123",
@@ -40,6 +58,7 @@ describe(TrialStartedHandler.name, () => {
 
       const { handler, userRepository, notificationService, jobQueueManager, logger } = setup({
         findUserById: vi.fn().mockResolvedValue(user),
+        findWalletByUserId: vi.fn().mockResolvedValue(createUserWallet({ userId: user.id })),
         trialExpirationDays: 30
       });
 
@@ -52,19 +71,20 @@ describe(TrialStartedHandler.name, () => {
     });
 
     it("sends start trial notification when user has email and enqueues notification jobs", async () => {
-      const USER_CREATED_AT = new Date("2025-09-22T07:58:47.770Z");
+      const TRIAL_STARTED_AT = new Date("2025-09-22T07:58:47.770Z");
       const TRIAL_ENDS_AT = "2025-10-22T07:58:47.770Z";
       const user = createUser({
         id: "user-123",
         email: "user@example.com",
         emailVerified: true,
         subscribedToNewsletter: true,
-        createdAt: USER_CREATED_AT
+        createdAt: new Date("2025-08-01T10:00:00.000Z")
       });
       const deploymentLifetimeInHours = faker.number.int({ min: 1, max: 24 });
 
       const { handler, userRepository, notificationService, jobQueueManager, logger } = setup({
         findUserById: vi.fn().mockResolvedValue(user),
+        findWalletByUserId: vi.fn().mockResolvedValue(createUserWallet({ userId: user.id, activatedAt: TRIAL_STARTED_AT })),
         trialExpirationDays: 30,
         deploymentLifetimeInHours
       });
@@ -89,6 +109,18 @@ describe(TrialStartedHandler.name, () => {
       expect(jobQueueManager.enqueue).toHaveBeenCalledTimes(4);
     });
 
+    it("hands the trial sign-up to review", async () => {
+      const user = createUser({ email: "user@example.com" });
+      const { handler, trialSignupReviewService } = setup({
+        findUserById: vi.fn().mockResolvedValue(user),
+        findWalletByUserId: vi.fn().mockResolvedValue(createUserWallet({ userId: user.id, activatedAt: new Date() }))
+      });
+
+      await handler.handle({ userId: user.id, version: 1 });
+
+      expect(trialSignupReviewService.flagIfLinked).toHaveBeenCalledWith(user);
+    });
+
     it("enqueues all notification jobs with correct timing and data", async () => {
       const user = createUser({
         id: "user-123",
@@ -97,12 +129,14 @@ describe(TrialStartedHandler.name, () => {
         subscribedToNewsletter: true,
         createdAt: new Date("2023-10-15T12:00:00Z")
       });
+      const wallet = createUserWallet({ userId: user.id, activatedAt: new Date("2023-12-01T09:30:00Z") });
 
       const trialDays = 30;
-      const trialEndsAt = addDays(user.createdAt!, trialDays);
+      const trialEndsAt = addDays(wallet.activatedAt!, trialDays);
 
       const { handler, jobQueueManager, paymentLink } = setup({
         findUserById: vi.fn().mockResolvedValue(user),
+        findWalletByUserId: vi.fn().mockResolvedValue(wallet),
         trialExpirationDays: trialDays
       });
 
@@ -187,12 +221,14 @@ describe(TrialStartedHandler.name, () => {
         subscribedToNewsletter: true,
         createdAt: new Date("2023-10-15T12:00:00Z")
       });
+      const wallet = createUserWallet({ userId: user.id, activatedAt: new Date("2023-12-01T09:30:00Z") });
 
       const trialDays = 10;
-      const trialEndsAt = addDays(user.createdAt!, trialDays);
+      const trialEndsAt = addDays(wallet.activatedAt!, trialDays);
 
       const { handler, jobQueueManager } = setup({
         findUserById: vi.fn().mockResolvedValue(user),
+        findWalletByUserId: vi.fn().mockResolvedValue(wallet),
         trialExpirationDays: trialDays
       });
 
@@ -217,8 +253,21 @@ describe(TrialStartedHandler.name, () => {
     });
   });
 
+  it("creates the logger with the service context", () => {
+    const { createLogger } = setup();
+
+    expect(createLogger).toHaveBeenCalledWith({ context: TrialStartedHandler.name });
+  });
+
+  it("declares no permissions for its execution", () => {
+    const { handler } = setup();
+
+    expect(handler.requiresPermission()).toEqual([]);
+  });
+
   function setup(input?: {
     findUserById?: UserRepository["findById"];
+    findWalletByUserId?: UserWalletRepository["findOneByUserId"];
     createNotification?: NotificationService["createNotification"];
     enqueueJob?: JobQueueService["enqueue"];
     trialExpirationDays?: number;
@@ -235,7 +284,11 @@ describe(TrialStartedHandler.name, () => {
       userRepository: mock<UserRepository>({
         findById: input?.findUserById ?? vi.fn()
       }),
-      logger: mock<LoggerService>(),
+      userWalletRepository: mock<UserWalletRepository>({
+        findOneByUserId: input?.findWalletByUserId ?? vi.fn()
+      }),
+      logger: mock<ReturnType<CreateLogger>>(),
+      trialSignupReviewService: mock<TrialSignupReviewService>(),
       coreConfig: mockConfig<BillingConfigService>({
         TRIAL_ALLOWANCE_EXPIRATION_DAYS: input?.trialExpirationDays ?? 30,
         CONSOLE_WEB_PAYMENT_LINK: paymentLink,
@@ -243,8 +296,18 @@ describe(TrialStartedHandler.name, () => {
       })
     };
 
-    const handler = new TrialStartedHandler(mocks.notificationService, mocks.jobQueueManager, mocks.userRepository, mocks.logger, mocks.coreConfig);
+    const createLogger = vi.fn<CreateLogger>(() => mocks.logger);
 
-    return { handler, ...mocks, paymentLink };
+    const handler = new TrialStartedHandler(
+      mocks.notificationService,
+      mocks.jobQueueManager,
+      mocks.userRepository,
+      mocks.userWalletRepository,
+      createLogger,
+      mocks.coreConfig,
+      mocks.trialSignupReviewService
+    );
+
+    return { handler, createLogger, ...mocks, paymentLink };
   }
 });

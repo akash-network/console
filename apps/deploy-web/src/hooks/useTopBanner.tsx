@@ -4,9 +4,12 @@ import { atom, useAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 
 import { useServices } from "@src/context/ServicesProvider";
+import { useAccountStatus } from "@src/hooks/useAccountStatus/useAccountStatus";
 import { useHasFundingBanner } from "@src/hooks/useHasFundingBanner";
+import { useHasTrialRefusedBanner } from "@src/hooks/useHasTrialRefusedBanner";
+import { useTeamWithoutPaymentMethod } from "@src/hooks/useTeamWithoutPaymentMethod";
 import { useWhen } from "@src/hooks/useWhen";
-import { useSettings } from "../context/SettingsProvider";
+import { useBlockchainStatus } from "../context/BlockchainStatusProvider";
 
 const GENERIC_BANNER_DISMISSED_PREFIX = "generic_banner_dismissed:";
 const SAFE_LINK_PROTOCOLS = new Set(["http:", "https:"]);
@@ -29,7 +32,10 @@ interface ITopBannerContext {
   setIsGenericBannerOpen: (isGenericBannerOpen: boolean) => void;
   isGenericBannerOpen: boolean;
   isBlockchainDown: boolean;
+  hasTeamPaymentMethodBanner: boolean;
   hasFundingBanner: boolean;
+  hasAccountStatusBanner: boolean;
+  hasTrialRefusedBanner: boolean;
 }
 
 const IS_MAINTENANCE_ATOM = atom(false);
@@ -45,12 +51,27 @@ export function useGenericBannerVisibility(input: { isFlagEnabled: boolean; dism
   return [isOpen, setIsOpen] as const;
 }
 
-export function useTopBanner(): ITopBannerContext {
-  const maintenanceBannerFlag = useVariant("maintenance_banner");
-  const genericBannerFlag = useVariant("generic_banner");
-  const { settings } = useSettings();
-  const hasFundingBanner = useHasFundingBanner();
-  const { dismissId } = useGenericBannerDetails();
+type BannerFlag = ReturnType<typeof useVariant>;
+
+export const DEPENDENCIES = {
+  useVariant: useVariant<string, BannerFlag>,
+  useBlockchainStatus,
+  useTeamWithoutPaymentMethod,
+  useHasFundingBanner,
+  useAccountStatus,
+  useHasTrialRefusedBanner,
+  useGenericBannerDetails
+};
+
+export function useTopBanner(dependencies: typeof DEPENDENCIES = DEPENDENCIES): ITopBannerContext {
+  const maintenanceBannerFlag = dependencies.useVariant("maintenance_banner");
+  const genericBannerFlag = dependencies.useVariant("generic_banner");
+  const { isBlockchainDown } = dependencies.useBlockchainStatus();
+  const hasTeamPaymentMethodBanner = !!dependencies.useTeamWithoutPaymentMethod();
+  const hasFundingBanner = dependencies.useHasFundingBanner();
+  const hasAccountStatusBanner = dependencies.useAccountStatus().status !== "active";
+  const hasTrialRefusedBanner = dependencies.useHasTrialRefusedBanner();
+  const { dismissId } = dependencies.useGenericBannerDetails();
 
   const [isMaintenanceBannerOpen, setIsMaintenanceBannerOpen] = useAtom(IS_MAINTENANCE_ATOM);
   useWhen(maintenanceBannerFlag.enabled, () => setIsMaintenanceBannerOpen(true));
@@ -61,8 +82,23 @@ export function useTopBanner(): ITopBannerContext {
   });
 
   const hasBanner = useMemo(
-    () => isMaintenanceBannerOpen || isGenericBannerOpen || settings.isBlockchainDown || hasFundingBanner,
-    [isMaintenanceBannerOpen, isGenericBannerOpen, settings.isBlockchainDown, hasFundingBanner]
+    () =>
+      hasAccountStatusBanner ||
+      hasTrialRefusedBanner ||
+      isMaintenanceBannerOpen ||
+      isGenericBannerOpen ||
+      isBlockchainDown ||
+      hasTeamPaymentMethodBanner ||
+      hasFundingBanner,
+    [
+      hasAccountStatusBanner,
+      hasTrialRefusedBanner,
+      isMaintenanceBannerOpen,
+      isGenericBannerOpen,
+      isBlockchainDown,
+      hasTeamPaymentMethodBanner,
+      hasFundingBanner
+    ]
   );
 
   return useMemo(
@@ -72,10 +108,24 @@ export function useTopBanner(): ITopBannerContext {
       setIsMaintenanceBannerOpen,
       isGenericBannerOpen,
       setIsGenericBannerOpen,
-      isBlockchainDown: settings.isBlockchainDown,
-      hasFundingBanner
+      isBlockchainDown,
+      hasTeamPaymentMethodBanner,
+      hasFundingBanner,
+      hasAccountStatusBanner,
+      hasTrialRefusedBanner
     }),
-    [hasBanner, isMaintenanceBannerOpen, setIsMaintenanceBannerOpen, isGenericBannerOpen, setIsGenericBannerOpen, settings.isBlockchainDown, hasFundingBanner]
+    [
+      hasBanner,
+      isMaintenanceBannerOpen,
+      setIsMaintenanceBannerOpen,
+      isGenericBannerOpen,
+      setIsGenericBannerOpen,
+      isBlockchainDown,
+      hasTeamPaymentMethodBanner,
+      hasFundingBanner,
+      hasAccountStatusBanner,
+      hasTrialRefusedBanner
+    ]
   );
 }
 

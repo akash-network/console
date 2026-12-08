@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { DEPENDENCIES as IS_ONBOARDED_DEPENDENCIES } from "@src/hooks/useIsOnboarded";
+import { useIsOnboarded } from "@src/hooks/useIsOnboarded";
 import type { DEPENDENCIES } from "@src/hooks/useOnboardingChrome";
 import { useOnboardingChrome } from "@src/hooks/useOnboardingChrome";
+import type { OrganizationOutput } from "@src/types/organization";
 import type { CustomUserProfile } from "@src/types/user";
 
 import { renderHook } from "@testing-library/react";
@@ -80,7 +83,24 @@ describe(useOnboardingChrome.name, () => {
     expect(result.current).toEqual({ isStripped: false });
   });
 
+  it("keeps the full chrome in a team organization, which never goes through onboarding", () => {
+    const { dependencies } = setup({ pathname: "/new-deployment/configure", leaseCount: 0, organizationType: "team" });
+
+    const { result } = renderHook(() => useOnboardingChrome(dependencies));
+
+    expect(result.current).toEqual({ isStripped: false });
+  });
+
+  it("strips the chrome in a personal organization without a lease", () => {
+    const { dependencies } = setup({ pathname: "/new-deployment/configure", leaseCount: 0, organizationType: "personal" });
+
+    const { result } = renderHook(() => useOnboardingChrome(dependencies));
+
+    expect(result.current).toEqual({ isStripped: true });
+  });
+
   function setup(input: {
+    organizationType?: "personal" | "team";
     pathname: string;
     leaseCount?: number;
     isLeasesLoading?: boolean;
@@ -100,11 +120,18 @@ describe(useOnboardingChrome.name, () => {
         isError: (input.isLeasesError ?? false) as never,
         data: (input.isLeasesError ? undefined : (input.leaseCount ?? 0) > 0) as never
       })) as typeof DEPENDENCIES.useLeaseExistenceQuery;
-    const useUser: typeof DEPENDENCIES.useUser = () =>
-      mock<ReturnType<typeof DEPENDENCIES.useUser>>({
+    const useUser: typeof IS_ONBOARDED_DEPENDENCIES.useUser = () =>
+      mock<ReturnType<typeof IS_ONBOARDED_DEPENDENCIES.useUser>>({
         user: mock<CustomUserProfile>({ onboardingSkippedAt: input.onboardingSkippedAt ?? null })
       });
 
-    return { dependencies: { useWallet, usePathname, useLeaseExistenceQuery, useUser } };
+    const useActiveOrganization: typeof IS_ONBOARDED_DEPENDENCIES.useActiveOrganization = () =>
+      mock<ReturnType<typeof IS_ONBOARDED_DEPENDENCIES.useActiveOrganization>>({
+        activeOrganization: input.organizationType ? mock<OrganizationOutput>({ type: input.organizationType }) : undefined
+      });
+    const useIsOnboardedFromInput: typeof DEPENDENCIES.useIsOnboarded = () =>
+      useIsOnboarded({ useWallet, useUser, useLeaseExistenceQuery, useActiveOrganization });
+
+    return { dependencies: { useWallet, usePathname, useLeaseExistenceQuery, useIsOnboarded: useIsOnboardedFromInput } };
   }
 });

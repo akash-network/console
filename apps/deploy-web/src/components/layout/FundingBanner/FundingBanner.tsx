@@ -1,45 +1,43 @@
 "use client";
-import { useState } from "react";
 import { Banner } from "@akashnetwork/ui/components";
 
-import { AddCreditsSheet } from "@src/components/auth/AddCreditsSheet/AddCreditsSheet";
+import { useAddCredits } from "@src/hooks/useAddCredits";
+import { useIsOutOfDeployCredit } from "@src/hooks/useIsOutOfDeployCredit/useIsOutOfDeployCredit";
 
-/** Copy for the Add Credits sheet when opened from the always-on funding banner — no specific template context. */
-const FUNDING_SHEET_DESCRIPTION = "You're on the free plan — CPU deployments only. Unlock GPUs, unlimited runtime, and the full Console.";
+const FREE_PLAN_SHEET_DESCRIPTION = "You're on the free plan, with CPU deployments only. Unlock GPUs, unlimited runtime, and the full Console.";
+const TRIAL_CREDIT_USED_UP_SHEET_DESCRIPTION = "Your free trial credit is used up. Add credits to keep deploying, with GPUs and unlimited runtime unlocked.";
 
-export const DEPENDENCIES = { AddCreditsSheet };
+export const DEPENDENCIES = { useAddCredits, useIsOutOfDeployCredit };
 
 interface FundingBannerProps {
   dependencies?: typeof DEPENDENCIES;
 }
 
 export function FundingBanner({ dependencies: d = DEPENDENCIES }: FundingBannerProps) {
-  const [isAddCreditsOpen, setIsAddCreditsOpen] = useState(false);
+  const openAddCredits = d.useAddCredits();
+  const isTrialCreditUsedUp = d.useIsOutOfDeployCredit();
 
-  return (
-    <>
-      <Banner variant="info" onClick={openAddCredits}>
+  if (isTrialCreditUsedUp) {
+    return (
+      <Banner
+        variant="warning"
+        onClick={() =>
+          openAddCredits({ initialTab: "purchase", description: TRIAL_CREDIT_USED_UP_SHEET_DESCRIPTION, context: "funding_banner_trial_credit_used_up" })
+        }
+      >
         <span>
-          <span className="font-semibold">Get $100</span> · Purchase your first credits and get up to $100 free. Access the full GPU marketplace and unlimited
-          deployments.
+          <span className="font-semibold">Your free trial credit is used up</span> · Add credits to keep deploying. Your first purchase gets up to $100 free.
         </span>
       </Banner>
+    );
+  }
 
-      <d.AddCreditsSheet
-        open={isAddCreditsOpen}
-        onOpenChange={setIsAddCreditsOpen}
-        initialTab="purchase"
-        description={FUNDING_SHEET_DESCRIPTION}
-        onDone={closeAddCredits}
-      />
-    </>
+  return (
+    <Banner variant="info" onClick={() => openAddCredits({ initialTab: "purchase", description: FREE_PLAN_SHEET_DESCRIPTION, context: "funding_banner" })}>
+      <span>
+        <span className="font-semibold">Get $100</span> · Purchase your first credits and get up to $100 free. Access the full GPU marketplace and unlimited
+        deployments.
+      </span>
+    </Banner>
   );
-
-  function openAddCredits() {
-    setIsAddCreditsOpen(true);
-  }
-
-  function closeAddCredits() {
-    setIsAddCreditsOpen(false);
-  }
 }

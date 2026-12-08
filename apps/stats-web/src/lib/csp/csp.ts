@@ -3,17 +3,19 @@ const CSP_HEADER_REPORT_ONLY = "Content-Security-Policy-Report-Only";
 const CSP_REPORT_ENDPOINT_NAME = "csp-endpoint";
 const CSP_REPORT_MAX_AGE_SECONDS = 10886400;
 
+/** Every violation report counts as an error against the monthly Sentry quota. */
+export const VIOLATION_REPORT_SAMPLE_RATE = 0.1;
+
 const NONCE_BYTE_LENGTH = 16;
 
 const isDevelopment = process.env.NODE_ENV !== "production";
 
-/** Google Analytics / Tag Manager endpoints the app connects to directly; these never vary by environment. */
-const FIXED_VENDOR_CONNECT_ORIGINS = [
-  "https://www.google-analytics.com",
-  "https://region1.google-analytics.com",
-  "https://analytics.google.com",
-  "https://www.googletagmanager.com"
-];
+/** Google's documented connect-src for GA4 without Ads features; gtag also sends hits to www.google.com. */
+const FIXED_VENDOR_CONNECT_ORIGINS = ["https://www.googletagmanager.com", "https://*.google-analytics.com", "https://*.google.com"];
+
+const CONSOLE_CDN_ORIGIN = "https://console-cdn.akash.network";
+
+const CHAIN_REGISTRY_ASSET_LOGO_ORIGIN = "https://raw.githubusercontent.com";
 
 export interface ContentSecurityPolicyInput {
   apiBaseUrl?: string;
@@ -22,6 +24,11 @@ export interface ContentSecurityPolicyInput {
   sandboxApiUrl?: string;
   unleashFrontendApiUrl?: string;
   sentryDsn?: string;
+  reportViolations?: boolean;
+}
+
+export function isSampledForViolationReports(random: () => number = Math.random): boolean {
+  return random() < VIOLATION_REPORT_SAMPLE_RATE;
 }
 
 /**
@@ -83,7 +90,7 @@ export function buildContentSecurityPolicy(nonce: string, input: ContentSecurity
   ];
 
   const connectSrc = dedupeOrigins(["'self'", ...envConnectOrigins, ...FIXED_VENDOR_CONNECT_ORIGINS]);
-  const sentrySecurityReportUri = toSentrySecurityReportUri(input.sentryDsn);
+  const sentrySecurityReportUri = toViolationReportUri(input);
 
   if (isDevelopment) {
     scriptSrc.push("'unsafe-eval'");
@@ -99,7 +106,7 @@ export function buildContentSecurityPolicy(nonce: string, input: ContentSecurity
     "form-action 'self'",
     `script-src ${scriptSrc.join(" ")}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https://www.google-analytics.com https://www.googletagmanager.com",
+    `img-src 'self' data: blob: https://www.google-analytics.com https://www.googletagmanager.com ${CONSOLE_CDN_ORIGIN} ${CHAIN_REGISTRY_ASSET_LOGO_ORIGIN}`,
     "font-src 'self' data:",
     `connect-src ${connectSrc.join(" ")}`,
     "worker-src 'self' blob:",
@@ -114,7 +121,7 @@ export function getContentSecurityPolicyHeaderName() {
 }
 
 export function getContentSecurityPolicyReportHeaders(input: ContentSecurityPolicyInput) {
-  const sentrySecurityReportUri = toSentrySecurityReportUri(input.sentryDsn);
+  const sentrySecurityReportUri = toViolationReportUri(input);
 
   if (!sentrySecurityReportUri) return [];
 
@@ -133,6 +140,10 @@ export function getContentSecurityPolicyReportHeaders(input: ContentSecurityPoli
       value: `${CSP_REPORT_ENDPOINT_NAME}="${sentrySecurityReportUri}"`
     }
   ];
+}
+
+function toViolationReportUri(input: ContentSecurityPolicyInput) {
+  return input.reportViolations ? toSentrySecurityReportUri(input.sentryDsn) : undefined;
 }
 
 function dedupeOrigins(origins: Array<string | undefined>) {

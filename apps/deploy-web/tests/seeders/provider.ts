@@ -100,6 +100,12 @@ export function buildProvider(overrides?: Partial<ApiProviderDetail>): ApiProvid
     workloadSupportChia: faker.datatype.boolean(),
     workloadSupportChiaCapabilities: [],
     featEndpointIp: faker.datatype.boolean(),
+    reportedCpuArchs: [],
+    cpuArchAgreement: "unknown",
+    cpuModels: [],
+    cpuProfile: "unknown",
+    cpuUnreportedNodeCount: 0,
+    gpuDrivers: [],
     uptime: [],
     ...overrides
   } as ApiProviderDetail;

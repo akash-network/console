@@ -1,13 +1,17 @@
 import type { HttpClient } from "@akashnetwork/http-sdk";
 import { minutesToSeconds } from "date-fns";
+import uniqBy from "lodash/uniqBy";
 import { inject, singleton } from "tsyringe";
 
-import { Memoize } from "@src/caching/helpers";
+import { Memoize, memoizeAsync } from "@src/caching/helpers";
 import type { ProviderConfigGpusType } from "@src/types/gpu";
 import { type GpuBreakdownQuery } from "../http-schemas/gpu.schema";
 import { GPU_MODELS_HTTP_CLIENT } from "../providers/gpu-models-client.provider";
 import { GpuRepository } from "../repositories/gpu.repository";
 import { GpuFormattingService } from "./gpu-formatting/gpu-formatting.service";
+
+/** A one-year breakdown of every model takes about 2 MB of heap, and the cache charges each entry a flat 1 KiB, so its entry count is its only real bound. */
+export const GPU_BREAKDOWN_CACHE_ENTRIES = 50;
 
 @singleton()
 export class GpuService {
@@ -44,7 +48,7 @@ export class GpuService {
           allocatable: gpuNodes.map(x => x.allocatable).reduce((acc, x) => acc + x, 0),
           allocated: gpuNodes.map(x => x.allocated).reduce((acc, x) => acc + x, 0)
         },
-        details: {} as { [key: string]: { model: string; ram: string; interface: string; allocatable: number; allocated: number }[] }
+        details: Object.create(null) as { [key: string]: { model: string; ram: string; interface: string; allocatable: number; allocated: number }[] }
       }
     };
 
@@ -81,14 +85,33 @@ export class GpuService {
     return response;
   }
 
+  /** The catalog as published, keyed by the pci ids `mapProviderConfig` drops, which is what identifies a card the driver reports. */
+  @Memoize({ ttlInSeconds: minutesToSeconds(2) })
+  async getGpuModelCatalog(): Promise<ProviderConfigGpusType> {
+    const response = await this.httpClient.get<ProviderConfigGpusType>("/gpus.json");
+    return response.data;
+  }
+
+  /** Fetches on its own rather than through `getGpuModelCatalog`, since nesting two stale-while-revalidate caches serves a stale list a cycle longer. */
   @Memoize({ ttlInSeconds: minutesToSeconds(2) })
   async getGpuModels() {
     const response = await this.httpClient.get<ProviderConfigGpusType>("/gpus.json");
     return this.gpuFormattingService.mapProviderConfig(response.data);
   }
 
+  /** Lists a model an online provider has even when every unit is taken, since that tells a model the network lacks from one that is only busy. */
   @Memoize({ ttlInSeconds: minutesToSeconds(5) })
-  async getGpuBreakdown(query: GpuBreakdownQuery) {
-    return await this.gpuRepository.getGpuBreakdown(query);
+  async findOfferedGpuModels(): Promise<Array<{ vendor: string; model: string }>> {
+    const gpuNodes = await this.gpuRepository.getGpuList({});
+    const models = gpuNodes.flatMap(({ vendor, modelName }) => (vendor && modelName ? [{ vendor: vendor.toLowerCase(), model: modelName.toLowerCase() }] : []));
+
+    return uniqBy(models, ({ vendor, model }) => `${vendor}/${model}`);
   }
+
+  readonly getGpuBreakdown = memoizeAsync((query: GpuBreakdownQuery) => this.gpuRepository.getGpuBreakdown(query), {
+    cacheItemLimit: GPU_BREAKDOWN_CACHE_ENTRIES,
+    ttl: minutesToSeconds(5) * 1000,
+    getCacheKey: query => JSON.stringify([query.vendor, query.model, query.startDate, query.endDate]),
+    name: "GpuService#getGpuBreakdown"
+  });
 }

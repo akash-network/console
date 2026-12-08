@@ -1,10 +1,13 @@
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { singleton } from "tsyringe";
 
+import { AutoRechargeSucceeded } from "@src/billing/events/auto-recharge-succeeded";
+import { CreditsAdded } from "@src/billing/events/credits-added";
 import { FirstPurchaseBonusGranted } from "@src/billing/events/first-purchase-bonus-granted";
+import { FirstPurchaseBonusWindowOpened } from "@src/billing/events/first-purchase-bonus-window-opened";
 import { PaymentMethodService } from "@src/billing/services/payment-method/payment-method.service";
 import { StripeService } from "@src/billing/services/stripe/stripe.service";
-import { type FirstPurchaseBonusGrant, StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
+import { type SettlementOutcome, StripeTransactionService } from "@src/billing/services/stripe-transaction/stripe-transaction.service";
 import { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
 
 @singleton()
@@ -28,18 +31,18 @@ export class StripeWebhookService {
     });
 
     try {
-      let bonusGrant: FirstPurchaseBonusGrant | undefined;
+      let outcome: SettlementOutcome = {};
 
       switch (event.type) {
         case "payment_intent.succeeded":
-          bonusGrant = await this.stripeTransaction.settlePaymentIntent(event);
+          outcome = await this.stripeTransaction.settlePaymentIntent(event);
           break;
         case "invoice.paid":
         case "invoice.payment_succeeded":
           // invoice.paid covers out-of-band-paid invoices (e.g. admin-comped manual credits);
           // invoice.payment_succeeded covers charged invoices. Both credit the matching
           // pre-created transaction row idempotently (an already-succeeded row no-ops).
-          bonusGrant = await this.stripeTransaction.settleInvoice(event);
+          outcome = await this.stripeTransaction.settleInvoice(event);
           break;
         case "payment_intent.payment_failed":
           await this.stripeTransaction.failPaymentIntent(event);
@@ -50,6 +53,15 @@ export class StripeWebhookService {
         case "charge.refunded":
           await this.stripeTransaction.refundCharge(event);
           break;
+        case "charge.dispute.created":
+          await this.stripeTransaction.recordDisputeOpened(event);
+          break;
+        case "charge.dispute.funds_withdrawn":
+          await this.stripeTransaction.recordDisputeFundsWithdrawn(event);
+          break;
+        case "charge.dispute.closed":
+          await this.stripeTransaction.recordDisputeClosed(event);
+          break;
         case "payment_method.attached":
           await this.paymentMethodService.syncAttachedFromEvent(event);
           break;
@@ -58,10 +70,18 @@ export class StripeWebhookService {
           break;
       }
 
-      // Published after the settling transaction has committed so the bonus-granted email never fires on a
-      // rolled-back grant.
-      if (bonusGrant) {
-        await this.domainEventsService.publish(new FirstPurchaseBonusGranted(bonusGrant));
+      // Published after the settling transaction has committed so nothing notifies on a rolled-back credit.
+      if (outcome.bonusGrant) {
+        await this.domainEventsService.publish(new FirstPurchaseBonusGranted(outcome.bonusGrant));
+      }
+      if (outcome.bonusWindowOpened) {
+        await this.domainEventsService.publish(new FirstPurchaseBonusWindowOpened(outcome.bonusWindowOpened));
+      }
+      if (outcome.autoRecharge) {
+        await this.domainEventsService.publish(new AutoRechargeSucceeded(outcome.autoRecharge));
+      }
+      if (outcome.creditsAdded) {
+        await this.domainEventsService.publish(new CreditsAdded(outcome.creditsAdded));
       }
     } catch (error) {
       this.logger.error({

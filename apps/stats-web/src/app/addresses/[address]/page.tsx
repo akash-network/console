@@ -9,8 +9,10 @@ import { AssetList } from "./AssetList";
 import { LatestTransactions } from "./LatestTransactions";
 
 import { Title } from "@/components/Title";
-import { networkId } from "@/config/env-config.schema";
+import { serverEnvConfig } from "@/config/server-env.config";
 import { createLogger } from "@/lib/createLogger/createLogger";
+import { createNetworkSearchParamsSchema } from "@/lib/networkSearchParams/networkSearchParams";
+import { notFoundOnMalformedId } from "@/lib/notFoundOnMalformedId/notFoundOnMalformedId";
 import { serverFetch } from "@/lib/serverFetch";
 import { UrlService } from "@/lib/urlUtils";
 import { serverApiUrlService } from "@/services/api-url/server-api-url.service";
@@ -22,9 +24,7 @@ const AddressDetailPageSchema = z.object({
   params: z.object({
     address: z.string()
   }),
-  searchParams: z.object({
-    network: networkId
-  })
+  searchParams: createNetworkSearchParamsSchema(serverEnvConfig.NEXT_PUBLIC_DEFAULT_NETWORK_ID)
 });
 type ParsedAddressDetailProps = z.infer<typeof AddressDetailPageSchema>;
 type AddressDetailPageProps = {
@@ -50,6 +50,8 @@ export async function generateMetadata({ params }: AddressDetailPageProps): Prom
 async function fetchAddressData(address: string, network: Network["id"]): Promise<AddressDetail | null> {
   const apiUrl = serverApiUrlService.getBaseApiUrlFor(network);
   const response = await serverFetch(`${apiUrl}/v1/addresses/${address}`);
+
+  notFoundOnMalformedId(response);
 
   logger.debug({ event: "FETCHING_ADDRESS_DATA", address, network, status: response.status });
 

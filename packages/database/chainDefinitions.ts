@@ -20,7 +20,10 @@ import {
   ProviderSnapshotNode,
   ProviderSnapshotNodeCPU,
   ProviderSnapshotNodeGPU,
-  ProviderSnapshotStorage
+  ProviderSnapshotStorage,
+  SinkTotalsSnapshot,
+  SinkTransfer,
+  StakingUnbonding
 } from "./dbSchemas/akash";
 import type { Block, Message } from "./dbSchemas/base";
 dotenv.config({ path: ".env.local" });
@@ -54,6 +57,9 @@ export interface ChainDef {
   customModels?: ModelCtor<Model<any, any>>[];
 }
 
+/** Kept out of akash-network/net because the address is temporary, so the published sandbox nodes must stay in the list beside it. */
+const TEMPORARY_SANDBOX_ARCHIVAL_RPC_NODE = "http://23.147.152.118:26657";
+
 export const chainDefinitions: { [key: string]: ChainDef } = {
   akash: {
     code: "akash",
@@ -64,7 +70,7 @@ export const chainDefinitions: { [key: string]: ChainDef } = {
     coinGeckoId: "akash-network",
     logoUrlSVG: "https://raw.githubusercontent.com/cosmos/chain-registry/master/akash/images/akt.svg",
     logoUrlPNG: "https://console.akash.network/images/chains/akash.png",
-    customIndexers: ["AkashStatsIndexer", "BmeIndexer"],
+    customIndexers: ["AkashStatsIndexer", "BmeIndexer", "SinkIndexer", "StakingUnbondingIndexer"],
     bech32Prefix: "akash",
     denom: "akt",
     udenom: "uakt",
@@ -88,7 +94,10 @@ export const chainDefinitions: { [key: string]: ChainDef } = {
       ProviderSnapshotStorage,
       BmeLedgerRecord,
       BmeRawEvent,
-      BmeStatusChange
+      BmeStatusChange,
+      SinkTotalsSnapshot,
+      SinkTransfer,
+      StakingUnbonding
     ]
   },
   get akashTestnet() {
@@ -101,7 +110,7 @@ export const chainDefinitions: { [key: string]: ChainDef } = {
       coinGeckoId: "akash-network",
       logoUrlSVG: "https://raw.githubusercontent.com/cosmos/chain-registry/master/akash/images/akt.svg",
       logoUrlPNG: "https://console.akash.network/images/chains/akash.png",
-      customIndexers: ["AkashStatsIndexer", "BmeIndexer"],
+      customIndexers: ["AkashStatsIndexer", "BmeIndexer", "SinkIndexer", "StakingUnbondingIndexer"],
       bech32Prefix: "akash",
       denom: "act",
       udenom: "uact",
@@ -125,20 +134,23 @@ export const chainDefinitions: { [key: string]: ChainDef } = {
         ProviderSnapshotStorage,
         BmeLedgerRecord,
         BmeRawEvent,
-        BmeStatusChange
+        BmeStatusChange,
+        SinkTotalsSnapshot,
+        SinkTransfer,
+        StakingUnbonding
       ]
     };
   },
   akashSandbox: {
     code: "akash-sandbox",
-    rpcNodes: netConfig.getAllBaseRpcUrls("sandbox"),
+    rpcNodes: [...netConfig.getAllBaseRpcUrls("sandbox"), TEMPORARY_SANDBOX_ARCHIVAL_RPC_NODE],
     cosmosDirectoryId: "akash",
     connectionString: process.env.AKASH_SANDBOX_DATABASE_CS,
     genesisFileUrl: `https://raw.githubusercontent.com/akash-network/net/main/${netConfig.mapped("sandbox")}/genesis.json`,
     coinGeckoId: "akash-network",
     logoUrlSVG: "https://raw.githubusercontent.com/cosmos/chain-registry/master/akash/images/akt.svg",
     logoUrlPNG: "https://console.akash.network/images/chains/akash.png",
-    customIndexers: ["AkashStatsIndexer", "BmeIndexer"],
+    customIndexers: ["AkashStatsIndexer", "BmeIndexer", "SinkIndexer", "StakingUnbondingIndexer"],
     bech32Prefix: "akash",
     denom: "akt",
     udenom: "uakt",
@@ -162,7 +174,10 @@ export const chainDefinitions: { [key: string]: ChainDef } = {
       ProviderSnapshotStorage,
       BmeLedgerRecord,
       BmeRawEvent,
-      BmeStatusChange
+      BmeStatusChange,
+      SinkTotalsSnapshot,
+      SinkTransfer,
+      StakingUnbonding
     ]
   }
 };

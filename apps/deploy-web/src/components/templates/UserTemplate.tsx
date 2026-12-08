@@ -2,8 +2,7 @@
 import { useEffect, useState } from "react";
 import { Button, buttonVariants, Card, CardContent, Popup } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
-import { Bin, Edit, Rocket } from "iconoir-react";
-import { useAtom } from "jotai";
+import { Rocket, SquarePen, Trash } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -11,37 +10,46 @@ import { EditDescriptionForm } from "@src/components/sdl/EditDescriptionForm";
 import { LeaseSpecDetail } from "@src/components/shared/LeaseSpecDetail";
 import { Title } from "@src/components/shared/Title";
 import { UserFavoriteButton } from "@src/components/shared/UserFavoriteButton";
-import { USER_TEMPLATE_CODE } from "@src/config/deploy.config";
 import { useServices } from "@src/context/ServicesProvider";
 import { useCustomUser } from "@src/hooks/useCustomUser";
 import { getShortText } from "@src/hooks/useShortText";
 import { useDeleteTemplate } from "@src/queries/useTemplateQuery";
-import sdlStore from "@src/store/sdlStore";
 import type { ITemplate } from "@src/types";
-import { RouteStep } from "@src/types/route-steps.type";
+import { DELETED_ACCOUNT_LABEL } from "@src/utils/deletedAccount";
 import { roundDecimal } from "@src/utils/mathHelpers";
 import { bytesToShrink } from "@src/utils/unitUtils";
 import { domainName, UrlService } from "@src/utils/urlUtils";
 import Layout from "../layout/Layout";
 import { CustomNextSeo } from "../shared/CustomNextSeo";
+import { AccountSpendGate } from "../user/AccountActionGate/AccountActionGate";
+
+export const DEPENDENCIES = {
+  Layout,
+  CustomNextSeo,
+  UserFavoriteButton,
+  useCustomUser,
+  useDeleteTemplate,
+  useRouter,
+  AccountSpendGate
+};
 
 type Props = {
   id: string;
   template: ITemplate;
+  dependencies?: typeof DEPENDENCIES;
 };
 
-export const UserTemplate: React.FunctionComponent<Props> = ({ id, template }) => {
+export const UserTemplate: React.FunctionComponent<Props> = ({ id, template, dependencies: d = DEPENDENCIES }) => {
   const { analyticsService } = useServices();
   const [description, setDescription] = useState("");
   const [isShowingDelete, setIsShowingDelete] = useState(false);
   const [isEditingDescription, setIsEditingDescription] = useState(false);
-  const { user } = useCustomUser();
-  const { mutate: deleteTemplate, isPending: isDeleting } = useDeleteTemplate(id);
+  const { user } = d.useCustomUser();
+  const { mutate: deleteTemplate, isPending: isDeleting } = d.useDeleteTemplate(id);
   const isCurrentUserTemplate = user?.sub === template.userId;
   const _ram = bytesToShrink(template.ram);
   const _storage = bytesToShrink(template.storage);
-  const router = useRouter();
-  const [, setDeploySdl] = useAtom(sdlStore.deploySdl);
+  const router = d.useRouter();
 
   useEffect(() => {
     const desc = template.description || "";
@@ -74,8 +82,12 @@ export const UserTemplate: React.FunctionComponent<Props> = ({ id, template }) =
   };
 
   return (
-    <Layout>
-      <CustomNextSeo title={`${template.title}`} url={`${domainName}${UrlService.template(id)}`} description={getShortText(template.description || "", 140)} />
+    <d.Layout>
+      <d.CustomNextSeo
+        title={`${template.title}`}
+        url={`${domainName}${UrlService.template(id)}`}
+        description={getShortText(template.description || "", 140)}
+      />
 
       <Popup
         fullWidth
@@ -109,45 +121,43 @@ export const UserTemplate: React.FunctionComponent<Props> = ({ id, template }) =
       <div className="mb-6 flex items-baseline">
         <Title className="m-0">{template.title}</Title>
         &nbsp;&nbsp;by&nbsp;
-        <span
-          onClick={() => {
-            analyticsService.track("click_sdl_profile", {
-              category: "sdl_builder",
-              label: "Click on SDL user profile in template detail"
-            });
-          }}
-        >
-          <Link href={UrlService.userProfile(template.username)}>{template.username}</Link>
-        </span>
+        {template.userId === null ? (
+          <span className="text-muted-foreground">{DELETED_ACCOUNT_LABEL}</span>
+        ) : (
+          <span
+            onClick={() => {
+              analyticsService.track("click_sdl_profile", {
+                category: "sdl_builder",
+                label: "Click on SDL user profile in template detail"
+              });
+            }}
+          >
+            <Link href={UrlService.userProfile(template.username)}>{template.username}</Link>
+          </span>
+        )}
       </div>
 
       <div className="flex items-center space-x-6">
-        <Button
-          onClick={() => {
-            analyticsService.track("deploy_sdl", {
-              category: "sdl_builder",
-              label: "Deploy SDL from template detail"
-            });
+        <d.AccountSpendGate>
+          <Button
+            onClick={() => {
+              analyticsService.track("deploy_sdl", {
+                category: "sdl_builder",
+                label: "Deploy SDL from template detail"
+              });
 
-            setDeploySdl({
-              title: "",
-              category: "",
-              code: USER_TEMPLATE_CODE,
-              description: "",
-              content: template.sdl
-            });
-
-            router.push(UrlService.newDeployment({ step: RouteStep.editDeployment }));
-          }}
-          size="sm"
-          className="space-x-2"
-        >
-          <Rocket className="rotate-45 text-sm" />
-          <span className="whitespace-nowrap">Deploy</span>
-        </Button>
+              router.push(UrlService.configureDeployment({ userTemplateId: template.id }));
+            }}
+            size="sm"
+            className="space-x-2"
+          >
+            <Rocket className="h-5 w-5 rotate-45" />
+            <span className="whitespace-nowrap">Deploy</span>
+          </Button>
+        </d.AccountSpendGate>
 
         <Link
-          href={UrlService.sdlBuilder(template.id)}
+          href={UrlService.configureDeployment({ userTemplateId: template.id })}
           className={cn(buttonVariants({ variant: "text", size: "sm" }))}
           onClick={() => {
             analyticsService.track("click_edit_sdl_template", {
@@ -159,7 +169,7 @@ export const UserTemplate: React.FunctionComponent<Props> = ({ id, template }) =
           Edit
         </Link>
 
-        <UserFavoriteButton
+        <d.UserFavoriteButton
           isFavorite={template.isFavorite}
           id={id}
           onAddFavorite={() => {
@@ -178,7 +188,7 @@ export const UserTemplate: React.FunctionComponent<Props> = ({ id, template }) =
 
         {isCurrentUserTemplate && (
           <Button size="icon" variant="ghost" onClick={() => setIsShowingDelete(true)}>
-            <Bin />
+            <Trash className="h-5 w-5" />
           </Button>
         )}
       </div>
@@ -197,7 +207,7 @@ export const UserTemplate: React.FunctionComponent<Props> = ({ id, template }) =
             {isCurrentUserTemplate && (
               <div className="absolute right-4 top-4">
                 <Button onClick={() => setIsEditingDescription(true)} size="icon" variant="ghost">
-                  <Edit />
+                  <SquarePen className="h-5 w-5" />
                 </Button>
               </div>
             )}
@@ -206,6 +216,6 @@ export const UserTemplate: React.FunctionComponent<Props> = ({ id, template }) =
           </CardContent>
         </Card>
       )}
-    </Layout>
+    </d.Layout>
   );
 };

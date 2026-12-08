@@ -3,7 +3,7 @@ import type { usePopup } from "@akashnetwork/ui/context";
 import type { useNavigationGuard as useNavigationGuardOriginal } from "next-navigation-guard";
 import { describe, expect, it, vi } from "vitest";
 
-import type { UseNavigationGuardOptions } from "./useNavigationGuard";
+import type { NavigationGuardParams, UseNavigationGuardOptions } from "./useNavigationGuard";
 import { useNavigationGuard } from "./useNavigationGuard";
 
 import { act, renderHook } from "@testing-library/react";
@@ -51,6 +51,18 @@ describe(useNavigationGuard.name, () => {
       expect(skipWhen).toHaveBeenCalledWith({ to: "", type: "push" });
       expect(confirm).toHaveBeenCalledWith("You have unsaved changes. Are you sure you want to leave?");
     });
+  });
+
+  it("does not guard a page unload that skipWhen lets through", () => {
+    const { isGuarding } = setup({ enabled: true, skipWhen: params => params.type === "beforeunload" });
+
+    expect(isGuarding({ to: "", type: "beforeunload" })).toBe(false);
+  });
+
+  it("guards a page unload while enabled", () => {
+    const { isGuarding } = setup({ enabled: true });
+
+    expect(isGuarding({ to: "", type: "beforeunload" })).toBe(true);
   });
 
   it("should toggle enabled state when called with boolean", async () => {
@@ -142,7 +154,7 @@ describe(useNavigationGuard.name, () => {
   });
 
   it("should prevent toggle when enabled prop is provided", async () => {
-    const consoleSpy = vi.spyOn(console, "warn").mockImplementation();
+    const consoleSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { toggle, confirm } = setup({ enabled: false });
 
     await vi.waitFor(() => {
@@ -164,12 +176,15 @@ describe(useNavigationGuard.name, () => {
 
   function setup(props: UseNavigationGuardOptions) {
     const confirm = vi.fn();
+    let isGuarding: (params: NavigationGuardParams) => boolean = () => false;
 
     const useNavigationGuardOriginalMock: typeof useNavigationGuardOriginal = options => {
       useEffect(() => {
-        if (options.enabled) {
-          options?.confirm?.({ to: "", type: "push" });
+        const push: NavigationGuardParams = { to: "", type: "push" };
+        if (typeof options.enabled === "function" && options.enabled(push)) {
+          options.confirm?.(push);
         }
+        isGuarding = typeof options.enabled === "function" ? options.enabled : () => false;
       }, [options.enabled]);
 
       return {
@@ -192,7 +207,8 @@ describe(useNavigationGuard.name, () => {
 
     return {
       toggle: res.result.current.toggle,
-      confirm
+      confirm,
+      isGuarding: (params: NavigationGuardParams) => isGuarding(params)
     };
   }
 });

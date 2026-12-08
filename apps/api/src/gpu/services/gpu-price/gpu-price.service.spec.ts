@@ -5,14 +5,14 @@ import type { Day } from "@akashnetwork/database/dbSchemas/base";
 import { faker } from "@faker-js/faker";
 import { subDays } from "date-fns";
 import { container } from "tsyringe";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { Registry } from "@src/billing/providers/type-registry.provider";
 import { TYPE_REGISTRY } from "@src/billing/providers/type-registry.provider";
 import type { AkashBlockRepository } from "@src/block/repositories/akash-block/akash-block.repository";
 import { cacheEngine } from "@src/caching/helpers";
-import type { LoggerService } from "@src/core";
+import type { CreateLogger } from "@src/core";
 import type { DeploymentRepository } from "@src/deployment/repositories/deployment/deployment.repository";
 import type { GpuConfig } from "../../config/env.config";
 import type { DayRepository } from "../../repositories/day.repository";
@@ -376,6 +376,43 @@ describe(GpuPriceService.name, () => {
       expect(result.models[0].providersWithBestBid![0].bestBid.deployment.owner).toBe(pricingBotAddress);
     });
 
+    it("leaves out the pricing bot's bids on orders larger than its pricing order", async () => {
+      const provider = createProvider();
+      const pricingBotAddress = "akash1pricingbot123";
+      const gpu = createGpuType({ vendor: "nvidia", model: "h100", providers: [provider] });
+      const regularBid = createMsgCreateBidV5({ provider: provider.owner, gpuVendor: "nvidia", gpuModel: "h100", priceAmount: "1000" });
+      const typicalCheckBid = createMsgCreateBidV5({ provider: provider.owner, gpuVendor: "nvidia", gpuModel: "h100", priceAmount: "500", cpuUnits: 4000 });
+      const days = [createDay({ aktPrice: 3.0 })];
+
+      const { service } = setup({
+        gpusForPricing: [gpu],
+        deploymentsWithGpu: [
+          createDeploymentWithBid({
+            owner: faker.string.alphanumeric(43),
+            dayId: days[0].id,
+            bidData: regularBid.encoded,
+            bidType: `/akash.market.v1beta5.MsgCreateBid`,
+            height: 100
+          }),
+          createDeploymentWithBid({
+            owner: pricingBotAddress,
+            dayId: days[0].id,
+            bidData: typicalCheckBid.encoded,
+            bidType: `/akash.market.v1beta5.MsgCreateBid`,
+            height: 200
+          })
+        ],
+        days,
+        pricingBotAddress
+      });
+
+      const result = await service.getGpuPrices(true);
+
+      expect(result.models[0].providersWithBestBid).toHaveLength(1);
+      expect(result.models[0].providersWithBestBid![0].bestBid.deployment.owner).not.toBe(pricingBotAddress);
+      expect(result.models[0].bidCount).toBe(1);
+    });
+
     it("includes debug information when debug flag is true", async () => {
       const provider = createProvider();
       const gpu = createGpuType({
@@ -625,6 +662,12 @@ describe(GpuPriceService.name, () => {
     });
   });
 
+  it("creates the logger with the service context", () => {
+    const { createLogger } = setup({ gpusForPricing: [], deploymentsWithGpu: [], days: [] });
+
+    expect(createLogger).toHaveBeenCalledWith({ context: GpuPriceService.name });
+  });
+
   function setup(input: {
     gpusForPricing: GpuType[];
     deploymentsWithGpu: ReturnType<typeof createDeploymentWithBid>[];
@@ -635,11 +678,15 @@ describe(GpuPriceService.name, () => {
     const deploymentRepository = mock<DeploymentRepository>();
     const akashBlockRepository = mock<AkashBlockRepository>();
     const dayRepository = mock<DayRepository>();
-    const logger = mock<LoggerService>();
+    const logger = mock<ReturnType<CreateLogger>>();
+    const createLogger = vi.fn<CreateLogger>(() => logger);
 
     const gpuConfig: GpuConfig = {
       PROVIDER_UPTIME_GRACE_PERIOD_MINUTES: 180,
-      PRICING_BOT_ADDRESS: input.pricingBotAddress ?? "akash1pas6v0905jgyznpvnjhg7tsthuyqek60gkz7uf"
+      PRICING_BOT_ADDRESS: input.pricingBotAddress ?? "akash1pas6v0905jgyznpvnjhg7tsthuyqek60gkz7uf",
+      GPU_MARKET_PRICE_WINDOW_DAYS: 30,
+      GPU_MARKET_PRICE_MIN_PROVIDERS: 3,
+      GPU_MARKET_PRICE_MIN_SAMPLES: 5
     };
 
     const typeRegistry = container.resolve<Registry>(TYPE_REGISTRY);
@@ -655,9 +702,9 @@ describe(GpuPriceService.name, () => {
     );
     dayRepository.getDaysAfter.mockResolvedValue(input.days as Day[]);
 
-    const service = new GpuPriceService(gpuRepository, deploymentRepository, akashBlockRepository, dayRepository, gpuConfig, typeRegistry, logger);
+    const service = new GpuPriceService(gpuRepository, deploymentRepository, akashBlockRepository, dayRepository, gpuConfig, typeRegistry, createLogger);
 
-    return { service, gpuRepository, deploymentRepository, akashBlockRepository, dayRepository, logger };
+    return { service, gpuRepository, deploymentRepository, akashBlockRepository, dayRepository, logger, createLogger };
   }
 
   function createProvider(overrides?: Partial<GpuType["providers"][0]>) {

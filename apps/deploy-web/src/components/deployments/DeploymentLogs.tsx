@@ -1,12 +1,11 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, CheckboxWithLabel, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, Spinner } from "@akashnetwork/ui/components";
-import { cn } from "@akashnetwork/ui/utils";
 import type { Monaco } from "@monaco-editor/react";
 import { useTheme as useMuiTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { Download, MoreHoriz } from "iconoir-react";
 import { isEqual } from "lodash";
+import { Download, Ellipsis } from "lucide-react";
 import type { editor } from "monaco-editor";
 
 import { CustomDropdownLinkItem } from "@src/components/shared/CustomDropdownLinkItem";
@@ -15,20 +14,19 @@ import { LinearLoadingSkeleton } from "@src/components/shared/LinearLoadingSkele
 import { SelectCheckbox } from "@src/components/shared/SelectCheckbox";
 import { ViewPanel } from "@src/components/shared/ViewPanel";
 import { useServices } from "@src/context/ServicesProvider";
+import type { LOGS_MODE } from "@src/hooks/useLogStream/useLogStream";
+import { useLogStream } from "@src/hooks/useLogStream/useLogStream";
 import { useProviderAccess } from "@src/hooks/useProviderAccess/useProviderAccess";
 import { useProviderApiActions } from "@src/hooks/useProviderApiActions";
-import { useProviderCredentials } from "@src/hooks/useProviderCredentials/useProviderCredentials";
-import { useThrottledCallback } from "@src/hooks/useThrottle";
+import { LEASE_LOGS_SCOPE, useProviderCredentials } from "@src/hooks/useProviderCredentials/useProviderCredentials";
 import { useLeaseStatus } from "@src/queries/useLeaseQuery";
-import { useProviderList } from "@src/queries/useProvidersQuery";
-import { formatK8sEvent, formatLogMessage } from "@src/services/provider-proxy/logFormatters";
-import type { K8sEventMessage, LogEntryMessage, ProviderProxyMessage } from "@src/services/provider-proxy/provider-proxy.service";
+import { useProvidersByAddresses } from "@src/queries/useProvidersQuery";
 import type { LeaseDto } from "@src/types/deployment";
-import { forEachGeneratedItem } from "@src/utils/array";
+import { keepSelectedLease } from "@src/utils/leaseUtils";
+import { EDGE_TO_EDGE_ON_PHONES } from "./DeploymentDetail/pageBand";
 import { LeaseSelect } from "./LeaseSelect";
+import { LogStreamDisconnectedBar, LogStreamPlaceholder } from "./LogStreamPlaceholder";
 import { ProviderAuthFallback } from "./ProviderAuthGate";
-
-export type LOGS_MODE = "logs" | "events";
 
 type Props = {
   leases: Array<LeaseDto> | null | undefined;
@@ -36,23 +34,18 @@ type Props = {
 };
 
 export const DeploymentLogs: React.FunctionComponent<Props> = ({ leases, selectedLogsMode }) => {
-  const { analyticsService, providerProxy, errorHandler } = useServices();
-  const [isLoadingLogs, setIsLoadingLogs] = useState(true);
-  const [isConnectionEstablished, setIsConnectionEstablished] = useState(false);
-  // TODO Type
-  const logs = useRef<string[]>([]);
-  const [logText, setLogText] = useState("");
+  const { analyticsService } = useServices();
   const [isDownloadingLogs, setIsDownloadingLogs] = useState(false);
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const [stickToBottom, setStickToBottom] = useState(true);
   const [selectedLease, setSelectedLease] = useState<LeaseDto | null>(null);
-  const { data: providers } = useProviderList();
+  const { data: providers } = useProvidersByAddresses(selectedLease ? [selectedLease.provider] : []);
   const providerCredentials = useProviderCredentials();
   const hasLogsAccess = useProviderAccess(providerCredentials);
   const { downloadLogs } = useProviderApiActions();
   const monacoEditorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
-  const providerInfo = providers?.find(p => p.owner === selectedLease?.provider);
+  const providerInfo = providers.find(p => p.owner === selectedLease?.provider);
   const providerHostUri = providerInfo?.hostUri;
   const providerAddress = providerInfo?.owner;
   const dseq = selectedLease?.dseq;
@@ -67,8 +60,29 @@ export const DeploymentLogs: React.FunctionComponent<Props> = ({ leases, selecte
     lease: selectedLease
   });
   const services = useMemo(() => (leaseStatus ? Object.keys(leaseStatus.services) : []), [leaseStatus]);
+  const { ensureToken } = providerCredentials;
+  const ensureLogsToken = useCallback(
+    () => ensureToken({ access: providerAddress && dseq ? { provider: providerAddress, dseqs: [dseq], scope: LEASE_LOGS_SCOPE } : undefined }),
+    [ensureToken, providerAddress, dseq]
+  );
   const muiTheme = useMuiTheme();
   const smallScreen = useMediaQuery(muiTheme.breakpoints.down("md"));
+
+  const { logText, status, reconnect } = useLogStream({
+    mode: selectedLogsMode,
+    enabled: hasLogsAccess,
+    providerBaseUrl: providerHostUri,
+    providerAddress,
+    ensureToken: ensureLogsToken,
+    dseq,
+    gseq,
+    oseq,
+    services,
+    selectedServices
+  });
+  const emptyStreamStatus = !logText && (status === "silent" || status === "closed") ? status : null;
+  const isResolvingStream = status === "idle" && (isLoadingStatus || services.length === 0);
+  const isDisconnectedWithOutput = !!logText && status === "closed";
 
   function handleEditorDidMount(editor: editor.IStandaloneCodeEditor, monaco: Monaco) {
     // here is another way to get monaco instance
@@ -96,20 +110,10 @@ export const DeploymentLogs: React.FunctionComponent<Props> = ({ leases, selecte
     setSelectedServices(prev => (isEqual(prev, next) ? prev : next));
   }, [leaseStatus]);
 
-  const updateLogText = useThrottledCallback(
-    () => {
-      const logText = logs.current.join("\n");
-      setLogText(logText);
-      setIsLoadingLogs(false);
-    },
-    [],
-    1000
-  );
-
   useEffect(() => {
     if (!leases || leases.length === 0) return;
 
-    setSelectedLease(leases[0]);
+    setSelectedLease(selected => keepSelectedLease(selected, leases));
   }, [leases]);
 
   useEffect(() => {
@@ -118,82 +122,12 @@ export const DeploymentLogs: React.FunctionComponent<Props> = ({ leases, selecte
     getLeaseStatus();
   }, [selectedLease, providerInfo, getLeaseStatus]);
 
-  useEffect(() => {
-    if (
-      !providerHostUri ||
-      !providerAddress ||
-      !hasLogsAccess ||
-      !dseq ||
-      gseq === undefined ||
-      oseq === undefined ||
-      !services?.length ||
-      !selectedServices?.length
-    )
-      return;
-
-    logs.current = [];
-
-    setIsLoadingLogs(true);
-    const abortController = new AbortController();
-    forEachGeneratedItem(
-      providerProxy.getLogsStream({
-        providerBaseUrl: providerHostUri,
-        providerAddress,
-        ensureToken: providerCredentials.ensureToken,
-        dseq,
-        gseq,
-        oseq,
-        type: selectedLogsMode,
-        follow: true,
-        services: selectedServices.length < services.length ? selectedServices : undefined,
-        signal: abortController.signal
-      }),
-      onLogReceived
-    ).catch(error => {
-      if (abortController.signal.aborted) return;
-
-      setIsLoadingLogs(false);
-      setIsConnectionEstablished(false);
-
-      errorHandler.reportError({
-        error,
-        tags: { category: "deployments", label: "followLogs" }
-      });
-    });
-
-    return () => {
-      abortController.abort();
-      setIsLoadingLogs(false);
-      setIsConnectionEstablished(false);
-    };
-  }, [
-    hasLogsAccess,
-    selectedLogsMode,
-    dseq,
-    gseq,
-    oseq,
-    selectedServices,
-    services?.length,
-    providerHostUri,
-    providerAddress,
-    providerCredentials.ensureToken
-  ]);
-
-  function onLogReceived(proxyMessage: ProviderProxyMessage<LogEntryMessage> | ProviderProxyMessage<K8sEventMessage>) {
-    if (proxyMessage.closed) return;
-
-    const message = proxyMessage.message;
-    setIsLoadingLogs(true);
-
-    if (logs.current.length === 0) {
-      setStickToBottom(true);
-    }
-
-    const logMessage = selectedLogsMode === "logs" ? formatLogMessage(message as LogEntryMessage) : formatK8sEvent(message as K8sEventMessage);
-    logs.current = logs.current.concat(logMessage);
-    updateLogText();
-    setIsConnectionEstablished(true);
-  }
+  useEffect(
+    function followNewOutput() {
+      if (status === "streaming") setStickToBottom(true);
+    },
+    [status]
+  );
 
   useEffect(() => {
     if (stickToBottom && monacoEditorRef.current && monacoRef.current) {
@@ -210,20 +144,9 @@ export const DeploymentLogs: React.FunctionComponent<Props> = ({ leases, selecte
     setSelectedLease(leases?.find(x => x.id === id) || null);
 
     if (id !== selectedLease?.id) {
-      setLogText("");
       setSelectedServices([]);
-      setIsLoadingLogs(true);
-      setIsConnectionEstablished(false);
     }
   }
-
-  const onSelectedServicesChange = (selected: string[]) => {
-    setSelectedServices(selected);
-
-    setLogText("");
-    setIsLoadingLogs(selected.length > 0);
-    setIsConnectionEstablished(selected.length === 0);
-  };
 
   const onDownloadLogsClick = async () => {
     if (!isDownloadingLogs && providerInfo && selectedLease) {
@@ -242,27 +165,31 @@ export const DeploymentLogs: React.FunctionComponent<Props> = ({ leases, selecte
 
   return (
     <div>
-      <ProviderAuthFallback hasAccess={hasLogsAccess} error={providerCredentials.details.error} />
+      <ProviderAuthFallback
+        hasAccess={hasLogsAccess}
+        error={providerCredentials.details.error}
+        tokenMode={providerCredentials.tokenMode}
+        scope={LEASE_LOGS_SCOPE}
+        viewOnlyMessage="Logs aren't available for view-only access yet."
+      />
 
       {hasLogsAccess && (
         <>
           {selectedLease && (
             <>
-              <div className="flex h-[56px] items-center space-x-4 p-2">
-                <div className="flex items-center">
+              <div className="flex min-h-[50px] flex-wrap items-center gap-x-4 gap-y-2 pb-2 sm:pb-0">
+                <div className="flex flex-wrap items-center gap-2">
                   {(leases?.length || 0) > 1 && <LeaseSelect leases={leases || []} defaultValue={selectedLease.id} onSelectedChange={handleLeaseChange} />}
 
                   {services?.length > 0 && (
-                    <div className={cn({ ["ml-2"]: (leases?.length || 0) > 1 })}>
-                      <SelectCheckbox
-                        options={services}
-                        selected={selectedServices}
-                        onSelectedChange={onSelectedServicesChange}
-                        label="Services"
-                        placeholder="Select services"
-                        disabled={selectedLogsMode !== "logs"}
-                      />
-                    </div>
+                    <SelectCheckbox
+                      options={services}
+                      selected={selectedServices}
+                      onSelectedChange={setSelectedServices}
+                      label="Services"
+                      placeholder="Select services"
+                      disabled={selectedLogsMode !== "logs"}
+                    />
                   )}
                 </div>
 
@@ -271,7 +198,7 @@ export const DeploymentLogs: React.FunctionComponent<Props> = ({ leases, selecte
                     <DropdownMenu modal={false}>
                       <DropdownMenuTrigger asChild>
                         <Button size="icon" variant="ghost" className="rounded-full">
-                          <MoreHoriz className="text-xs" />
+                          <Ellipsis className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
@@ -288,8 +215,8 @@ export const DeploymentLogs: React.FunctionComponent<Props> = ({ leases, selecte
                         </CustomDropdownLinkItem>
                         <CustomDropdownLinkItem
                           onClick={onDownloadLogsClick}
-                          icon={isDownloadingLogs ? <Spinner /> : <Download />}
-                          disabled={isDownloadingLogs}
+                          icon={isDownloadingLogs ? <Spinner /> : <Download className="h-4 w-4" />}
+                          disabled={isDownloadingLogs || !logText}
                         >
                           {selectedLogsMode === "logs" ? "Download logs" : "Download events"}
                         </CustomDropdownLinkItem>
@@ -300,13 +227,7 @@ export const DeploymentLogs: React.FunctionComponent<Props> = ({ leases, selecte
                   <div className="flex items-center">
                     <CheckboxWithLabel label="Stick to bottom" checked={stickToBottom} onCheckedChange={checked => setStickToBottom(checked as boolean)} />
                     <div className="ml-4">
-                      <Button
-                        onClick={onDownloadLogsClick}
-                        variant="default"
-                        size="sm"
-                        color="secondary"
-                        disabled={isDownloadingLogs || !isConnectionEstablished}
-                      >
+                      <Button onClick={onDownloadLogsClick} variant="default" size="sm" color="secondary" disabled={isDownloadingLogs || !logText}>
                         {isDownloadingLogs ? <Spinner size="small" /> : selectedLogsMode === "logs" ? "Download logs" : "Download events"}
                       </Button>
                     </div>
@@ -320,18 +241,24 @@ export const DeploymentLogs: React.FunctionComponent<Props> = ({ leases, selecte
                 )}
               </div>
 
-              <LinearLoadingSkeleton isLoading={isLoadingLogs} />
+              <div className={EDGE_TO_EDGE_ON_PHONES}>
+                {isDisconnectedWithOutput && <LogStreamDisconnectedBar onRetry={reconnect} />}
 
-              <ViewPanel stickToBottom style={{ overflow: "hidden" }}>
-                <Editor
-                  value={logText}
-                  language={selectedLogsMode === "logs" ? "log" : "k8s-events"}
-                  onMount={handleEditorDidMount}
-                  options={{
-                    readOnly: true
-                  }}
-                />
-              </ViewPanel>
+                <LinearLoadingSkeleton isLoading={status === "connecting" || isResolvingStream} />
+
+                <ViewPanel stickToBottom className="relative" style={{ overflow: "hidden" }}>
+                  <Editor
+                    value={logText}
+                    language={selectedLogsMode === "logs" ? "log" : "k8s-events"}
+                    onMount={handleEditorDidMount}
+                    options={{
+                      readOnly: true
+                    }}
+                  />
+
+                  {emptyStreamStatus && <LogStreamPlaceholder mode={selectedLogsMode} status={emptyStreamStatus} onRetry={reconnect} />}
+                </ViewPanel>
+              </div>
             </>
           )}
         </>

@@ -22,11 +22,13 @@ jobs:
     needs: should-validate
     if: needs.should-validate.outputs.has_changes == 'true'
     name: Validate local packages
-    runs-on: [self-hosted, akash]
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-app-deps
 

@@ -2,13 +2,32 @@
 
 import { Button } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
-import { ArrowRight, Check } from "iconoir-react";
 import { capitalize } from "lodash";
+import { ArrowRight, Check } from "lucide-react";
+
+import { describeDepositShortfall, TOP_UP_PENDING_MESSAGE } from "@src/components/deployments/ConfigureDeployment/depositShortfall/depositShortfall";
+import type { DeployFailure, DeployProgressState } from "@src/hooks/useAutoDeploymentFlow/deployPhases";
 
 type DeploymentPhaseStatus = "pending" | "active" | "completed";
 
 /** Upper bound for `progressPercent` — the bar fills the rounded segment up to 100%. */
 const BAR_MAX_PERCENT = 100;
+
+const CREATE_FAILED_FALLBACK_MESSAGE =
+  "Something went wrong while creating your deployment. You can try again from the start, or contact support if the problem keeps happening.";
+
+const LEASE_FAILED_FALLBACK_MESSAGE =
+  "The provider couldn't start your deployment. Pick another provider from the bids you received, or try again from the start.";
+
+const NEEDS_FUNDS_FALLBACK_MESSAGE = "Your balance doesn't cover this deployment yet. Add funds, then try again.";
+
+const BUDGET_EXCEEDED_MESSAGE = "Starting this deployment would take the project past its monthly budget. An owner or admin can raise the budget.";
+
+const TYPICAL_DEPLOY_MESSAGE =
+  "We'll pick the best host for you. Typical deploys take 15–30 seconds. When your deployment is ready, we'll automatically redirect you.";
+
+const WAITING_FOR_LATE_BIDS_MESSAGE =
+  "Providers are busy right now, so this is taking longer than usual. We'll keep waiting and pick a provider as soon as one bids.";
 
 type DeploymentPhase = {
   id: "creating" | "matching" | "preparing";
@@ -16,16 +35,17 @@ type DeploymentPhase = {
   status: DeploymentPhaseStatus;
 };
 
-type DeployOverlayState = { kind: "creating" | "matching" | "preparing" | "success" } | { kind: "error"; message?: string };
-
 type DeployProgressOverlayProps = {
-  state: DeployOverlayState;
+  state: DeployProgressState;
   templateName: string;
   progressPercent: number;
   phases: [DeploymentPhase, DeploymentPhase, DeploymentPhase];
   onChooseProvider?: () => void;
   onTryAgain?: () => void;
+  onTryAnotherProvider?: () => void;
   onContactSupport?: () => void;
+  onAddFunds?: () => void;
+  onViewProject?: () => void;
 };
 
 export function PhasedDeploymentProgress({
@@ -35,18 +55,32 @@ export function PhasedDeploymentProgress({
   phases,
   onChooseProvider,
   onTryAgain,
-  onContactSupport
+  onTryAnotherProvider,
+  onContactSupport,
+  onAddFunds,
+  onViewProject
 }: DeployProgressOverlayProps) {
   if (state.kind === "error") {
-    return <DeployErrorPanel templateName={templateName} message={state.message} onTryAgain={onTryAgain} onContactSupport={onContactSupport} />;
+    return (
+      <DeployErrorPanel
+        templateName={templateName}
+        failure={state}
+        onTryAgain={onTryAgain}
+        onTryAnotherProvider={onTryAnotherProvider}
+        onContactSupport={onContactSupport}
+        onAddFunds={onAddFunds}
+        onViewProject={onViewProject}
+      />
+    );
   }
 
-  const canChooseProvider = state.kind === "matching" || state.kind === "creating";
+  const canChooseProvider = state.kind === "matching" && !!state.hasBids;
   return (
     <DeployProgressPanel
       templateName={templateName}
       progressPercent={progressPercent}
       phases={phases}
+      isWaitingForLateBids={!!state.isWaitingForLateBids}
       onChooseProvider={canChooseProvider ? onChooseProvider : undefined}
     />
   );
@@ -54,42 +88,91 @@ export function PhasedDeploymentProgress({
 
 type DeployErrorPanelProps = {
   templateName: string;
-  message?: string;
+  failure: DeployFailure;
   onTryAgain?: () => void;
+  onTryAnotherProvider?: () => void;
   onContactSupport?: () => void;
+  onAddFunds?: () => void;
+  onViewProject?: () => void;
 };
 
-function DeployErrorPanel({ templateName, message, onTryAgain, onContactSupport }: DeployErrorPanelProps) {
+function DeployErrorPanel({ templateName, failure, onTryAgain, onTryAnotherProvider, onContactSupport, onAddFunds, onViewProject }: DeployErrorPanelProps) {
+  const { title, description } = errorCopyOf(templateName, failure);
+
   return (
     <div className="relative z-10 flex w-full flex-col gap-6">
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
-          <h1 className="text-3xl leading-9 text-foreground">We couldn&apos;t deploy {templateName}</h1>
-          <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
-            {message ??
-              "Something went wrong while creating your deployment. You can try again from the start, or contact support if the problem keeps happening."}
-          </p>
+          <h1 className="text-3xl leading-9 text-foreground">{title}</h1>
+          <p className="max-w-2xl text-sm leading-5 text-muted-foreground">{description}</p>
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row">
-          <Button onClick={onTryAgain}>Try again</Button>
-          <Button variant="outline" onClick={onContactSupport}>
-            Contact support
-          </Button>
+          {failure.reason === "needs-funds" ? (
+            <>
+              <Button onClick={onAddFunds}>Add funds</Button>
+              {onTryAgain && (
+                <Button variant="outline" onClick={onTryAgain}>
+                  Try again
+                </Button>
+              )}
+            </>
+          ) : failure.reason === "budget-exceeded" && onViewProject ? (
+            <>
+              <Button onClick={onViewProject}>View project</Button>
+              <Button variant="outline" onClick={onTryAgain}>
+                Try again
+              </Button>
+            </>
+          ) : failure.reason === "lease-failed" && onTryAnotherProvider ? (
+            <>
+              <Button onClick={onTryAnotherProvider}>Try another provider</Button>
+              <Button variant="outline" onClick={onTryAgain}>
+                Try again
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button onClick={onTryAgain}>Try again</Button>
+              <Button variant="outline" onClick={onContactSupport}>
+                Contact support
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
+function errorCopyOf(templateName: string, { reason, message, shortfall }: DeployFailure): { title: string; description: string } {
+  if (reason === "needs-funds") {
+    return {
+      title: `Add funds to deploy ${templateName}`,
+      description: shortfall ? describeDepositShortfall(shortfall) : message ?? NEEDS_FUNDS_FALLBACK_MESSAGE
+    };
+  }
+  if (reason === "top-up-pending") {
+    return { title: "Your balance is being topped up", description: TOP_UP_PENDING_MESSAGE };
+  }
+  if (reason === "budget-exceeded") {
+    return { title: "This project is at its monthly budget", description: BUDGET_EXCEEDED_MESSAGE };
+  }
+  return {
+    title: `We couldn't deploy ${templateName}`,
+    description: message ?? (reason === "lease-failed" ? LEASE_FAILED_FALLBACK_MESSAGE : CREATE_FAILED_FALLBACK_MESSAGE)
+  };
+}
+
 type DeployProgressPanelProps = {
   templateName: string;
   progressPercent: number;
   phases: [DeploymentPhase, DeploymentPhase, DeploymentPhase];
+  isWaitingForLateBids: boolean;
   onChooseProvider?: () => void;
 };
 
-function DeployProgressPanel({ templateName, progressPercent, phases, onChooseProvider }: DeployProgressPanelProps) {
+function DeployProgressPanel({ templateName, progressPercent, phases, isWaitingForLateBids, onChooseProvider }: DeployProgressPanelProps) {
   const checkpoints = phases.map((phase, i) => ({
     at: ((i + 1) / phases.length) * BAR_MAX_PERCENT,
     status: phase.status
@@ -105,9 +188,7 @@ function DeployProgressPanel({ templateName, progressPercent, phases, onChoosePr
 
         <h1 className="text-3xl leading-9 text-foreground">Deploying {templateName}</h1>
 
-        <p className="max-w-2xl text-sm leading-5 text-muted-foreground">
-          We&apos;ll pick the best host for you. Typical deploys take 15–30 seconds. When your deployment is ready, we&apos;ll automatically redirect you.
-        </p>
+        <p className="max-w-2xl text-sm leading-5 text-muted-foreground">{isWaitingForLateBids ? WAITING_FOR_LATE_BIDS_MESSAGE : TYPICAL_DEPLOY_MESSAGE}</p>
       </div>
 
       <div className="flex w-full flex-col gap-3 rounded-xl border border-border bg-card p-4">

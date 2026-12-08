@@ -6,6 +6,7 @@ import { mock } from "vitest-mock-extended";
 
 import { ACCOUNT_CREATED_COOKIE } from "@src/lib/analytics/account-created-cookie";
 import { Session } from "@src/lib/auth0";
+import { BROWSER_TIMEZONE_COOKIE_NAME } from "@src/lib/browser-timezone/browser-timezone-cookie";
 import type { NextApiRequestWithServices } from "@src/lib/nextjs/defineApiHandler/defineApiHandler";
 import { REQ_SERVICES_KEY } from "@src/lib/nextjs/defineApiHandler/defineApiHandler";
 import handler from "@src/pages/api/auth/email-code-verify";
@@ -21,10 +22,21 @@ describe("POST /api/auth/email-code-verify", () => {
     });
 
     expect(sessionService.verifyEmailCode).toHaveBeenCalledWith({ email: "user@example.com", code: "123456" });
-    expect(sessionService.createLocalUser).toHaveBeenCalledWith(session);
+    expect(sessionService.createLocalUser).toHaveBeenCalledWith(session, { timezone: undefined, referralCode: undefined });
     expect(setSession).toHaveBeenCalled();
     expect(sessionService.createLocalUser.mock.invocationCallOrder[0]).toBeLessThan(setSession.mock.invocationCallOrder[0]);
     expect(res.status).toHaveBeenCalledWith(204);
+  });
+
+  it("hands the timezone the browser left in its cookie to register-user", async () => {
+    const session = Object.assign(new Session({ sub: "auth0|email|abc", email: "user@example.com" }), { accessToken: "at" });
+    const { sessionService } = await callHandler({
+      body: { email: "user@example.com", code: "123456", captchaToken: "tok" },
+      verifyResult: Ok(session),
+      cookies: { [BROWSER_TIMEZONE_COOKIE_NAME]: "Europe/Paris" }
+    });
+
+    expect(sessionService.createLocalUser).toHaveBeenCalledWith(session, { timezone: "Europe/Paris", referralCode: undefined });
   });
 
   it("merges the local user settings into the session before persisting it", async () => {
@@ -60,17 +72,18 @@ describe("POST /api/auth/email-code-verify", () => {
     expect(res.setHeader).not.toHaveBeenCalledWith("Set-Cookie", expect.anything());
   });
 
-  it("does not set the session if createLocalUser throws", async () => {
+  it("reports the error and answers 500 without setting the session if createLocalUser throws", async () => {
     const session = Object.assign(new Session({ sub: "auth0|email|abc", email: "user@example.com" }), { accessToken: "at" });
-    const { res, setSession } = await callHandler({
+    const createLocalUserError = new Error("downstream failure");
+    const { res, setSession, errorHandler } = await callHandler({
       body: { email: "user@example.com", code: "123456", captchaToken: "tok" },
       verifyResult: Ok(session),
-      createLocalUserError: new Error("downstream failure"),
-      expectThrow: true
+      createLocalUserError
     });
 
     expect(setSession).not.toHaveBeenCalled();
-    expect(res.status).not.toHaveBeenCalledWith(204);
+    expect(errorHandler.reportError).toHaveBeenCalledWith(expect.objectContaining({ error: createLocalUserError }));
+    expect(res.status).toHaveBeenCalledWith(500);
   });
 
   it("returns 429 with Retry-After when rate_limited", async () => {
@@ -104,13 +117,46 @@ describe("POST /api/auth/email-code-verify", () => {
     expect(res.json).toHaveBeenCalledWith(expect.not.objectContaining({ cause: expect.anything() }));
   });
 
+  it("refuses a sign-in another site posts before checking the code", async () => {
+    const { res, sessionService, setSession } = await callHandler({
+      body: { email: "user@example.com", code: "123456", captchaToken: "tok" },
+      headers: { "sec-fetch-site": "cross-site", origin: "https://other.example" }
+    });
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(sessionService.verifyEmailCode).not.toHaveBeenCalled();
+    expect(setSession).not.toHaveBeenCalled();
+  });
+
+  it("forwards the referral cookie to createLocalUser", async () => {
+    const session = Object.assign(new Session({ sub: "auth0|email|abc", email: "user@example.com" }), { accessToken: "at" });
+    const { sessionService } = await callHandler({
+      body: { email: "user@example.com", code: "123456", captchaToken: "tok" },
+      verifyResult: Ok(session),
+      cookies: { console_referral: "creator" }
+    });
+
+    expect(sessionService.createLocalUser).toHaveBeenCalledWith(session, { timezone: undefined, referralCode: "creator" });
+  });
+
+  it("omits the referral code when no cookie is present", async () => {
+    const session = Object.assign(new Session({ sub: "auth0|email|abc", email: "user@example.com" }), { accessToken: "at" });
+    const { sessionService } = await callHandler({
+      body: { email: "user@example.com", code: "123456", captchaToken: "tok" },
+      verifyResult: Ok(session)
+    });
+
+    expect(sessionService.createLocalUser).toHaveBeenCalledWith(session, { timezone: undefined, referralCode: undefined });
+  });
+
   async function callHandler(input: {
     body: object;
+    headers?: Record<string, string>;
     verifyResult?: Awaited<ReturnType<SessionService["verifyEmailCode"]>>;
     createLocalUserError?: Error;
     isNewUser?: boolean;
     userSettings?: Awaited<ReturnType<SessionService["createLocalUser"]>>["userSettings"];
-    expectThrow?: boolean;
+    cookies?: Record<string, string>;
   }) {
     const sessionService = mock<SessionService>();
     if (input.verifyResult) {
@@ -145,22 +191,20 @@ describe("POST /api/auth/email-code-verify", () => {
       body: input.body,
       [REQ_SERVICES_KEY]: requestServices
     });
-    req.headers = {};
+    req.headers = input.headers ?? {};
     req.query = {};
+    req.cookies = input.cookies ?? {};
 
     const res = mock<NextApiResponse>({
+      headersSent: false,
       status: vi.fn().mockReturnThis(),
       json: vi.fn().mockReturnThis(),
       end: vi.fn().mockReturnThis(),
       setHeader: vi.fn().mockReturnThis()
     });
 
-    if (input.expectThrow) {
-      await expect(handler(req, res)).rejects.toThrow();
-    } else {
-      await handler(req, res);
-    }
+    await handler(req, res);
 
-    return { req, res, sessionService, setSession };
+    return { req, res, sessionService, setSession, errorHandler: requestServices.errorHandler };
   }
 });

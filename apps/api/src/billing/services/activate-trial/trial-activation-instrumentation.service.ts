@@ -4,6 +4,7 @@ import { isHttpError } from "http-errors";
 import { singleton } from "tsyringe";
 
 import { MetricsService } from "@src/core";
+import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import type { UserOutput } from "@src/user/repositories";
 
 /**
@@ -17,6 +18,7 @@ function classifyFailure(error: unknown): string {
     if (error.status === 404) return "user_or_wallet_not_found";
     if (error.status === 400 && /email not verified/i.test(error.message)) return "email_not_verified";
     if (error.status === 400 && /unable to start trial/i.test(error.message)) return "fingerprint_block";
+    if (error.status === 400 && /not available for this email domain/i.test(error.message)) return "blocked_domain";
   }
   return "grant_failed";
 }
@@ -30,7 +32,10 @@ export class TrialActivationInstrumentationService {
 
   private readonly logger = createOtelLogger({ context: "TrialActivation" });
 
-  constructor(private readonly metricsService: MetricsService) {
+  constructor(
+    private readonly metricsService: MetricsService,
+    private readonly analyticsService: AnalyticsService
+  ) {
     this.meter = this.metricsService.getMeter("trial-activation", "1.0.0");
 
     this.jobCompletions = this.metricsService.createCounter(this.meter, "trial_activation_job_completions_total", {
@@ -61,8 +66,13 @@ export class TrialActivationInstrumentationService {
   }
 
   /** Recorded once, at the moment a wallet is newly activated, so the latency histogram isn't double-counted on idempotent re-runs. */
-  recordActivated(userId: UserOutput["id"], latencyMs: number): void {
+  recordActivated(userId: UserOutput["id"], latencyMs: number, trial: { isReferral: boolean; trialCreditsUsd: number }): void {
     this.activationLatency.record(latencyMs);
     this.logger.info({ event: "TRIAL_ACTIVATED", userId, latencyMs });
+    this.analyticsService.track(userId, "trial_started", {
+      activation_latency_ms: latencyMs,
+      is_referral: trial.isReferral,
+      trial_credits_usd: trial.trialCreditsUsd
+    });
   }
 }

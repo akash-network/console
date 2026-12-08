@@ -8,10 +8,18 @@ inputs:
   sha:
     description: 'SHA to check the status on (defaults to the workflow run head SHA)'
     required: false
+  app_id:
+    description: 'ID of the GitHub App that publishes the check run; check runs from any other app are ignored'
+    required: false
+    default: ""
   expected_conclusions:
     description: 'Expected conclusions of the check (e.g., success, failure or "success;neutral"). If not provided, any completed status is accepted.'
     required: false
     default: "success"
+  pending_conclusions:
+    description: 'Conclusions of a completed check that can still change, polled again like an unfinished check (e.g., "neutral")'
+    required: false
+    default: ""
   check_type:
     description: 'Type of check: "check_run" (Checks API) or "status" (Status API)'
     required: false
@@ -32,10 +40,12 @@ runs:
       env:
         CHECK_NAME: ${{ inputs.name }}
         CHECK_SHA: ${{ inputs.sha || github.sha }}
+        CHECK_APP_ID: ${{ inputs.app_id }}
         CHECK_TYPE: ${{ inputs.check_type }}
         SLEEP_TIMEOUT: ${{ inputs.retry_delay }}
         MAX_RETRIES: ${{ inputs.max_retries }}
         EXPECTED_CONCLUSIONS: ${{ inputs.expected_conclusions }}
+        PENDING_CONCLUSIONS: ${{ inputs.pending_conclusions }}
       with:
         script: | # js
           const checkName = process.env.CHECK_NAME;
@@ -44,6 +54,7 @@ runs:
           const maxRetries = Number(process.env.MAX_RETRIES);
           const sleepMs = Number(process.env.SLEEP_TIMEOUT);
           const expectedConclusions = process.env.EXPECTED_CONCLUSIONS.split(";").map(s => s.trim());
+          const pendingConclusions = process.env.PENDING_CONCLUSIONS.split(";").map(s => s.trim()).filter(Boolean);
 
           console.log(`Checking ${checkName} for SHA=${sha} (type: ${checkType})`);
 
@@ -68,6 +79,15 @@ runs:
               throw new Error(`${checkName} check did not complete after ${maxRetries} attempts (${statusMsg})`);
             }
 
+            if (pendingConclusions.includes(check.conclusion)) {
+              if (attempt < maxRetries - 1) {
+                console.log(`Check ${checkName} conclusion=${check.conclusion} can still change. Retry ${attempt + 1}/${maxRetries} in ${sleepMs / 1000}s...`);
+                await new Promise(resolve => setTimeout(resolve, sleepMs));
+                continue;
+              }
+              throw new Error(`${checkName} conclusion=${check.conclusion} after ${maxRetries} attempts`);
+            }
+
             if (!expectedConclusions.includes(check.conclusion)) {
               throw new Error(`${checkName} conclusion=${check.conclusion}`);
             }
@@ -77,12 +97,15 @@ runs:
           }
 
           async function getCheckRun() {
+            const appId = process.env.CHECK_APP_ID;
             const { data } = await github.rest.checks.listForRef({
               ...checksParams,
-              check_name: checkName
+              check_name: checkName,
+              ...(appId && { app_id: Number(appId) })
             });
 
-            const check = data.check_runs[0];
+            // A run cancelled by a newer one for the same commit leaves its check run in progress for good.
+            const check = data.check_runs.reduce((newest, run) => (!newest || run.id > newest.id ? run : newest), null);
             if (!check) return null;
 
             return {

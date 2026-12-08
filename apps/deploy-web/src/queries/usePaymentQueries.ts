@@ -10,9 +10,14 @@ import type {
 } from "@akashnetwork/http-sdk";
 import { ApiError } from "@akashnetwork/openapi-sdk";
 import type { UseQueryOptions, UseQueryResult } from "@tanstack/react-query";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useServices } from "@src/context/ServicesProvider";
+import {
+  SKIP_REPORTING_BELOW_SERVER_ERROR,
+  SKIP_REPORTING_HANDLED_BY_CALLER,
+  SKIP_REPORTING_REFUSED_INPUT
+} from "@src/services/query-error-policy/query-error-policy";
 import { walletProvisioningRetry } from "@src/utils/walletProvisioning";
 import { QueryKeys } from "./queryKeys";
 
@@ -64,8 +69,19 @@ export const usePaymentTransactionsQuery = ({ limit, offset, startDate, endDate 
       startDate: startDate?.toISOString(),
       endDate: endDate?.toISOString()
     },
-    { select: response => response.data }
+    { select: response => response.data, placeholderData: keepPreviousData }
   );
+};
+
+export const useFirstPurchaseBonusQuery = () => {
+  const { api } = useServices();
+  return api.v1.getFirstPurchaseBonus.useQuery(undefined, { select: response => response.data, meta: SKIP_REPORTING_REFUSED_INPUT });
+};
+
+/** Refusals seen by other tabs and devices only narrow what Add credits offers; the API still refuses those payments if this read fails. */
+export const useRecentPaymentRefusalsQuery = () => {
+  const { api } = useServices();
+  return api.v1.listPaymentMethodRefusals.useQuery(undefined, { select: response => response.data, meta: SKIP_REPORTING_BELOW_SERVER_ERROR });
 };
 
 export const useSetupIntentMutation = () => {
@@ -78,24 +94,30 @@ export const useSetupIntentMutation = () => {
     },
     onError: error => {
       errorHandler.reportError({ error, tags: { category: "billing" } });
-    }
+    },
+    meta: SKIP_REPORTING_HANDLED_BY_CALLER
   });
 };
 
 /**
- * Refreshes the payment-methods list, then the default-payment-method query. The order is load
- * bearing: the awaited list refetch resolves only after the server-side read-repair in
+ * Refreshes the payment-methods list, then the queries derived from it. The order is load
+ * bearing: the awaited list fetch resolves only after the server-side read-repair in
  * getPaymentMethods has committed, so the following default fetch observes the healed state rather
- * than the stale drift it was about to repair.
+ * than the stale drift it was about to repair, the wallet settings observe the auto top-up
+ * pause that same repair lifts, and the organizations observe a team's first card. The list is
+ * fetched even when no page shows it, since a card added from the team billing banner is often
+ * recorded by that repair before its webhook lands.
  */
 export const useRefreshPaymentMethods = () => {
-  const { api } = useServices();
+  const { api, stripe } = useServices();
   const queryClient = useQueryClient();
 
   return useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: QueryKeys.getPaymentMethodsKey() });
+    await queryClient.prefetchQuery({ queryKey: QueryKeys.getPaymentMethodsKey(), queryFn: () => stripe.getPaymentMethods() });
     await queryClient.invalidateQueries({ queryKey: api.v1.getDefaultPaymentMethod.getKey() });
-  }, [api, queryClient]);
+    await queryClient.invalidateQueries({ queryKey: api.v1.getWalletSettings.getKey() });
+    await queryClient.invalidateQueries({ queryKey: api.v1.listOrganizations.getKey() });
+  }, [api, stripe, queryClient]);
 };
 
 export const usePaymentMutations = () => {
@@ -149,7 +171,6 @@ export const usePaymentMutations = () => {
     },
     onSuccess: () => {
       refreshPaymentMethods();
-      queryClient.invalidateQueries({ queryKey: api.v1.getWalletSettings.getKey() });
     }
   });
 

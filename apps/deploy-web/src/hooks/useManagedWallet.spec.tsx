@@ -4,9 +4,9 @@ import { UserProvider } from "@auth0/nextjs-auth0/client";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { getStorageManagedWallet, updateStorageManagedWallet } from "@src/utils/walletUtils";
 import { useManagedWallet } from "./useManagedWallet";
 
+import { act } from "@testing-library/react";
 import { setupQuery } from "@tests/unit/query-client";
 
 describe(useManagedWallet.name, () => {
@@ -16,58 +16,88 @@ describe(useManagedWallet.name, () => {
     expect(result.current.managed.isInitializing).toBe(false);
   });
 
-  it("keeps the stored wallet untouched when the API returns a wallet without an address", async () => {
-    const userId = "user-guard-merge";
-    updateStorageManagedWallet({ userId, address: "akash1existing", creditAmount: 100, isTrialing: true, selected: true });
-
-    const { result } = setup({ userId, apiWallet: buildApiWallet({ userId, address: null, creditAmount: 0 }) });
-
-    await vi.waitFor(() => {
-      expect(result.current.managed.wallet).toBeDefined();
-    });
-    expect(getStorageManagedWallet(userId)).toMatchObject({ address: "akash1existing", creditAmount: 100, isTrialing: true });
-  });
-
-  it("does not persist a wallet without an address to storage", async () => {
-    const userId = "user-guard-empty";
-
-    const { result } = setup({ userId, apiWallet: buildApiWallet({ userId, address: null }) });
-
-    await vi.waitFor(() => {
-      expect(result.current.managed.wallet).toBeDefined();
-    });
-    expect(getStorageManagedWallet(userId)).toBeUndefined();
-  });
-
-  it("persists the queried wallet to storage once it has an address", async () => {
+  it("hands back the queried wallet", async () => {
     const userId = "user-sync";
 
-    setup({ userId, apiWallet: buildApiWallet({ userId, address: "akash1queried", creditAmount: 25 }) });
+    const { result } = setup({ userId, apiWallet: buildApiWallet({ userId, address: "akash1queried", creditAmount: 25 }) });
 
     await vi.waitFor(() => {
-      expect(getStorageManagedWallet(userId)).toMatchObject({ address: "akash1queried", creditAmount: 25, isTrialing: true });
+      expect(result.current.managed.wallet).toMatchObject({ address: "akash1queried", creditAmount: 25, isTrialing: true });
     });
   });
 
-  /** Mirrors the real API contract: `address` is nullable while a wallet is mid-provisioning, even though the SDK type claims `string`. */
-  function buildApiWallet(overrides: { userId: string; address: string | null; creditAmount?: number }) {
+  it("reports a failed wallet lookup", async () => {
+    const { result } = setup({ userId: "user-failed", lookupError: new Error("wallet service down") });
+
+    await vi.waitFor(() => {
+      expect(result.current.managed.isLookupFailed).toBe(true);
+    });
+  });
+
+  it("is initializing while the first wallet lookup is in flight", async () => {
+    const { result } = setup({ userId: "user-pending", isLookupPending: true });
+
+    await vi.waitFor(() => {
+      expect(result.current.managed.isInitializing).toBe(true);
+    });
+  });
+
+  it("stays settled and failed while a failed wallet lookup is retried", async () => {
+    const { result, managedWalletService } = setup({ userId: "user-retried", lookupError: new Error("wallet service down") });
+    await vi.waitFor(() => {
+      expect(result.current.managed.isLookupFailed).toBe(true);
+    });
+    managedWalletService.getWallet.mockReturnValue(new Promise(() => {}));
+
+    act(() => {
+      void result.current.managed.refetch();
+    });
+
+    await vi.waitFor(() => {
+      expect(result.current.managed.isFetching).toBe(true);
+    });
+    expect(result.current.managed).toMatchObject({ isInitializing: false, isLookupFailed: true });
+  });
+
+  it("clears the lookup failure once a retry finds the wallet", async () => {
+    const userId = "user-recovered";
+    const { result, managedWalletService } = setup({ userId, lookupError: new Error("wallet service down") });
+    await vi.waitFor(() => {
+      expect(result.current.managed.isLookupFailed).toBe(true);
+    });
+    managedWalletService.getWallet.mockResolvedValue(buildApiWallet({ userId, address: "akash1recovered" }));
+
+    act(() => {
+      void result.current.managed.refetch();
+    });
+
+    await vi.waitFor(() => {
+      expect(result.current.managed.wallet?.address).toBe("akash1recovered");
+    });
+    expect(result.current.managed.isLookupFailed).toBe(false);
+  });
+
+  function buildApiWallet(overrides: { userId: string; address: string; creditAmount?: number }) {
     return {
       ...mock<ApiManagedWalletOutput>(),
       isTrialing: true,
       creditAmount: overrides.creditAmount ?? 0,
       userId: overrides.userId,
       address: overrides.address
-    } as ApiManagedWalletOutput;
+    };
   }
 
-  function setup(input?: { userId?: string; apiWallet?: ApiManagedWalletOutput }) {
+  function setup(input?: { userId?: string; apiWallet?: ApiManagedWalletOutput; lookupError?: Error; isLookupPending?: boolean }) {
     const managedWalletService = mock<ManagedWalletHttpService>({
-      getWallet: vi.fn().mockResolvedValue(input?.apiWallet ?? null)
+      getWallet: vi.fn((): Promise<ApiManagedWalletOutput | null> => {
+        if (input?.isLookupPending) return new Promise(() => {});
+        return input?.lookupError ? Promise.reject(input.lookupError) : Promise.resolve(input?.apiWallet ?? null);
+      })
     });
 
     const user = { email: "test@akash.network", id: input?.userId, userId: input?.userId } as UserProfile;
 
-    return setupQuery(
+    const view = setupQuery(
       () => {
         const managed = useManagedWallet();
         return { managed };
@@ -77,5 +107,7 @@ describe(useManagedWallet.name, () => {
         wrapper: ({ children }) => <UserProvider user={user}>{children}</UserProvider>
       }
     );
+
+    return { ...view, managedWalletService };
   }
 });

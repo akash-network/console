@@ -1,14 +1,17 @@
 import { createHash, randomInt } from "crypto";
 import assert from "http-assert";
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 
 import { EmailVerificationCodeRepository } from "@src/auth/repositories/email-verification-code/email-verification-code.repository";
 import { Auth0Service } from "@src/auth/services/auth0/auth0.service";
 import { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
-import { LoggerService } from "@src/core/providers/logging.provider";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
+import { TxService } from "@src/core/services/tx/tx.service";
+import { HardwareRequestClaimService } from "@src/hardware-request/services/hardware-request-claim/hardware-request-claim.service";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
 import { emailVerificationCodeNotification } from "@src/notifications/services/notification-templates/email-verification-code-notification";
 import { UserRepository } from "@src/user/repositories/user/user.repository";
+import { AccountStatusService } from "@src/user/services/account-status/account-status.service";
 
 const CODE_EXPIRY_MS = 10 * 60 * 1000;
 const COOLDOWN_MS = 60 * 1000;
@@ -18,16 +21,28 @@ function hashCode(code: string): string {
   return createHash("sha256").update(code).digest("hex");
 }
 
+/** The account's address can change after a code was sent, and only the address the code reached was proven. */
+function isSameAddress(codeEmail: string, accountEmail: string | null): boolean {
+  return codeEmail.trim().toLowerCase() === accountEmail?.trim().toLowerCase();
+}
+
 @singleton()
 export class EmailVerificationCodeService {
+  private readonly logger: ReturnType<CreateLogger>;
+
   constructor(
     private readonly emailVerificationCodeRepository: EmailVerificationCodeRepository,
     private readonly auth0Service: Auth0Service,
     private readonly notificationService: NotificationService,
     private readonly userRepository: UserRepository,
     private readonly trialActivationJobService: TrialActivationJobService,
-    private readonly logger: LoggerService
-  ) {}
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger,
+    private readonly hardwareRequestClaimService: HardwareRequestClaimService,
+    private readonly accountStatusService: AccountStatusService,
+    private readonly txService: TxService
+  ) {
+    this.logger = createLogger({ context: EmailVerificationCodeService.name });
+  }
 
   async sendCode(userInternalId: string): Promise<{ codeSentAt: string }> {
     const user = await this.userRepository.findById(userInternalId);
@@ -69,17 +84,23 @@ export class EmailVerificationCodeService {
     assert(user.userId, 400, "User has no Auth0 ID");
     assert(record, 400, "No active verification code. Please request a new one.");
     assert(new Date(record.expiresAt) > new Date(), 400, "Verification code expired. Please request a new one.");
-    assert(record.attempts < MAX_ATTEMPTS, 429, "Too many attempts. Please request a new code.");
 
-    if (record.code !== hashCode(code)) {
-      await this.emailVerificationCodeRepository.incrementAttempts(record.id);
-      assert(false, 400, "Invalid verification code");
-    }
+    const attempt = await this.emailVerificationCodeRepository.claimAttempt(record.id, MAX_ATTEMPTS);
+    assert(attempt, 429, "Too many attempts. Please request a new code.");
+    assert(attempt.code === hashCode(code), 400, "Invalid verification code");
 
-    await this.userRepository.updateById(userInternalId, { emailVerified: true });
+    await this.txService.transaction(async () => {
+      const verified = await this.userRepository.updateById(userInternalId, { emailVerified: true }, { returning: true });
+      await this.accountStatusService.terminateIfVerifiedEmailWasTerminated(verified);
+    });
     await this.trialActivationJobService.schedule(userInternalId).catch(error => {
       this.logger.error({ event: "FAILED_TO_SCHEDULE_TRIAL_ACTIVATION", userId: userInternalId, error });
     });
+    if (isSameAddress(record.email, user.email)) {
+      await this.hardwareRequestClaimService.claimForVerifiedEmail({ id: user.id, email: record.email }).catch(error => {
+        this.logger.error({ event: "FAILED_TO_CLAIM_HARDWARE_REQUESTS", userId: userInternalId, error });
+      });
+    }
 
     try {
       await this.auth0Service.markEmailVerified(user.userId);
@@ -87,6 +108,10 @@ export class EmailVerificationCodeService {
       this.logger.error({ event: "EMAIL_VERIFIED_MARK_AUTH0_FAILED", userId: userInternalId, auth0UserId: user.userId, error });
       throw error;
     }
+
+    await this.notificationService.confirmAccountEmail(user).catch(error => {
+      this.logger.error({ event: "FAILED_TO_CONFIRM_ACCOUNT_EMAIL_ON_CHANNELS", userId: userInternalId, error });
+    });
 
     this.logger.info({ event: "EMAIL_VERIFIED_VIA_CODE", userId: userInternalId });
   }

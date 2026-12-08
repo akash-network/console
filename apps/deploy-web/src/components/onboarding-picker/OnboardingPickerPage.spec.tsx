@@ -3,381 +3,217 @@ import type { ReadonlyURLSearchParams } from "next/navigation";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import type { EnsureTrialStartedResult } from "@src/hooks/useEnsureTrialStarted";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
+import { gemmaTrialTemplate } from "@src/utils/templates";
 import { UrlService } from "@src/utils/urlUtils";
 import { DEPENDENCIES, OnboardingPickerPage } from "./OnboardingPickerPage";
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { ComponentMock, MockComponents } from "@tests/unit/mocks";
 
 const HELLO_WORLD_ID = "hello-world";
 const SPACE_AGENT_ID = "akash-network-awesome-akash-Space-Agent";
-const LLM_ID = "akash-network-awesome-akash-Llama-3.1-8B";
 
-type PickerCardProps = Parameters<typeof DEPENDENCIES.DeploymentTemplatePickerCard>[0];
 type SheetProps = Parameters<typeof DEPENDENCIES.AddCreditsSheet>[0];
-type ButtonProps = Parameters<typeof DEPENDENCIES.Button>[0];
+type IntentFirstPickerProps = Parameters<typeof DEPENDENCIES.IntentFirstPicker>[0];
 
 describe(OnboardingPickerPage.name, () => {
-  it("renders a card per template", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    setup({ dependencies: { DeploymentTemplatePickerCard } });
+  it("renders the question-first picker", () => {
+    const { IntentFirstPicker } = setup({});
 
-    const titles = DeploymentTemplatePickerCard.mock.calls.map(call => (call[0] as PickerCardProps).title);
-    expect(titles).toEqual(["Hello world", "Space Agent", "LLM Chatbot"]);
+    expect(IntentFirstPicker).toHaveBeenCalled();
   });
 
-  it("renders the account menu in its minimal variant", () => {
-    // AccountMenu's optional-props signature isn't assignable from the generic ComponentMock, so cast the override only.
-    const AccountMenu = vi.fn(ComponentMock);
-    setup({ dependencies: { AccountMenu: AccountMenu as unknown as typeof DEPENDENCIES.AccountMenu } });
+  it("redirects to the auto-deploy intent when a template is deployed with credit left", () => {
+    const { IntentFirstPicker, push, analyticsService } = setup({});
 
-    expect((AccountMenu.mock.calls.at(-1)![0] as { minimal?: boolean }).minimal).toBe(true);
-  });
-
-  it("renders the trial credit amount from public config", () => {
-    setup({ trialCreditsAmount: 1 });
-
-    expect(screen.getByText("$1 in free trial credits")).toBeInTheDocument();
-  });
-
-  it("renders the first-purchase bonus offer", () => {
-    const { container } = setup({});
-
-    expect(container).toHaveTextContent("up to $100 free credits, full GPU access and 30 day deployments");
-    expect(container).toHaveTextContent("Plus, get 10% in bonus credits on your first purchase, up to $100.");
-  });
-
-  it("redirects to the configure view with the hello-world auto-deploy intent when its card deploys", () => {
-    const push = vi.fn();
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    setup({ push, dependencies: { DeploymentTemplatePickerCard } });
-
-    act(() => getCard(DeploymentTemplatePickerCard, "Hello world").onDeploy!());
-
-    expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ templateId: HELLO_WORLD_ID, sdlStrategy: "default", bidStrategy: "auto" }));
-  });
-
-  it("redirects to the configure view with the space-agent auto-deploy intent when its card deploys", () => {
-    const push = vi.fn();
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    setup({ push, dependencies: { DeploymentTemplatePickerCard } });
-
-    act(() => getCard(DeploymentTemplatePickerCard, "Space Agent").onDeploy!());
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(SPACE_AGENT_ID));
 
     expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ templateId: SPACE_AGENT_ID, sdlStrategy: "default", bidStrategy: "auto" }));
-  });
-
-  it("labels the LLM card with the unlock CTA when the user is still trialing", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    setup({ isTrialing: true, dependencies: { DeploymentTemplatePickerCard } });
-
-    expect(getCard(DeploymentTemplatePickerCard, "LLM Chatbot").ctaLabel).toBe("Add credits to unlock");
-    expect(getCard(DeploymentTemplatePickerCard, "LLM Chatbot").ctaIcon).toBe("lock");
-  });
-
-  it("labels the LLM card with the deploy CTA once the user is no longer trialing", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    setup({ isTrialing: false, dependencies: { DeploymentTemplatePickerCard } });
-
-    expect(getCard(DeploymentTemplatePickerCard, "LLM Chatbot").ctaLabel).toBe("Deploy now");
-    expect(getCard(DeploymentTemplatePickerCard, "LLM Chatbot").ctaIcon).toBe("arrow");
-  });
-
-  it("keeps the gated LLM card enabled while the wallet is still being prepared", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    setup({
-      isTrialing: true,
-      dependencies: {
-        DeploymentTemplatePickerCard,
-        useEnsureTrialStarted: () => mock<EnsureTrialStartedResult>({ wallet: undefined, isWalletReady: false, isLoading: true })
-      }
-    });
-
-    const card = getCard(DeploymentTemplatePickerCard, "LLM Chatbot");
-    expect(card.disabled).toBeFalsy();
-    expect(card.ctaLabel).toBe("Add credits to unlock");
-  });
-
-  it("opens the verification sheet instead of redirecting when the LLM CTA is clicked while trialing", () => {
-    const push = vi.fn();
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    const AddCreditsSheet = vi.fn(ComponentMock);
-    setup({ isTrialing: true, push, dependencies: { DeploymentTemplatePickerCard, AddCreditsSheet } });
-
-    act(() => getCard(DeploymentTemplatePickerCard, "LLM Chatbot").onDeploy!());
-
-    expect((AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).open).toBe(true);
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it("redirects to the LLM auto-deploy intent when the user is no longer trialing", () => {
-    const push = vi.fn();
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    setup({ isTrialing: false, push, dependencies: { DeploymentTemplatePickerCard } });
-
-    act(() => getCard(DeploymentTemplatePickerCard, "LLM Chatbot").onDeploy!());
-
-    expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ templateId: LLM_ID, sdlStrategy: "default", bidStrategy: "auto" }));
-  });
-
-  it("closes the verification sheet when the sheet requests to close", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    const AddCreditsSheet = vi.fn(ComponentMock);
-    setup({ isTrialing: true, dependencies: { DeploymentTemplatePickerCard, AddCreditsSheet } });
-
-    act(() => getCard(DeploymentTemplatePickerCard, "LLM Chatbot").onDeploy!());
-    expect((AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).open).toBe(true);
-
-    act(() => (AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).onOpenChange(false));
-
-    expect((AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).open).toBe(false);
-  });
-
-  it("closes the verification sheet without deploying when a coupon is redeemed", () => {
-    const push = vi.fn();
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    const AddCreditsSheet = vi.fn(ComponentMock);
-    setup({ isTrialing: true, push, dependencies: { DeploymentTemplatePickerCard, AddCreditsSheet } });
-
-    act(() => getCard(DeploymentTemplatePickerCard, "LLM Chatbot").onDeploy!());
-    expect((AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).open).toBe(true);
-
-    act(() => (AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).onRedeemed!());
-
-    expect((AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).open).toBe(false);
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it("deploys the LLM template when the verification sheet completes after the gated LLM prompt", () => {
-    const push = vi.fn();
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    const AddCreditsSheet = vi.fn(ComponentMock);
-    setup({ isTrialing: true, push, dependencies: { DeploymentTemplatePickerCard, AddCreditsSheet } });
-
-    act(() => getCard(DeploymentTemplatePickerCard, "LLM Chatbot").onDeploy!());
-    act(() => (AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).onDone(100, "Acme"));
-
-    expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ templateId: LLM_ID, sdlStrategy: "default", bidStrategy: "auto" }));
-  });
-
-  it("renders the skip-onboarding button in the body with the picker source", () => {
-    const SkipOnboardingButton = vi.fn(ComponentMock);
-    setup({ dependencies: { SkipOnboardingButton } });
-
-    expect((SkipOnboardingButton.mock.calls.at(-1)![0] as { source?: string }).source).toBe("picker");
-  });
-
-  it("keeps the skip-onboarding button visible after the trial ends", () => {
-    const SkipOnboardingButton = vi.fn(ComponentMock);
-    setup({ isTrialing: false, dependencies: { SkipOnboardingButton } });
-
-    expect(SkipOnboardingButton).toHaveBeenCalled();
-  });
-
-  it("renders a 'Hackathon? click here' header link while trialing when the hackathons flag is on", () => {
-    setup({ isTrialing: true, isHackathonsEnabled: true });
-
-    expect(screen.getByText(/Hackathon\? click here/i)).toBeInTheDocument();
-  });
-
-  it("hides the hackathon link when the hackathons flag is off", () => {
-    setup({ isTrialing: true, isHackathonsEnabled: false });
-
-    expect(screen.queryByText(/Hackathon\? click here/i)).not.toBeInTheDocument();
-  });
-
-  it("hides the hackathon link when the user is no longer trialing", () => {
-    setup({ isTrialing: false, isHackathonsEnabled: true });
-
-    expect(screen.queryByText(/Hackathon\? click here/i)).not.toBeInTheDocument();
-  });
-
-  it("opens the add-credits sheet on the coupon tab when the hackathon link is clicked", () => {
-    const push = vi.fn();
-    const Button = vi.fn(ComponentMock);
-    const AddCreditsSheet = vi.fn(ComponentMock);
-    setup({
-      isTrialing: true,
-      isHackathonsEnabled: true,
-      push,
-      dependencies: { Button: Button as unknown as typeof DEPENDENCIES.Button, AddCreditsSheet }
-    });
-
-    const hackathonButton = getButtonByText(Button, "Hackathon? click here");
-    act(() => (hackathonButton.onClick as () => void)());
-
-    const sheetProps = AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps;
-    expect(sheetProps.open).toBe(true);
-    expect(sheetProps.initialTab).toBe("coupon");
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it("opens the add-credits sheet on the coupon tab and strips the param when landing with redeemCoupon=true", () => {
-    const replace = vi.fn();
-    const AddCreditsSheet = vi.fn(ComponentMock);
-    setup({ isTrialing: true, isHackathonsEnabled: true, searchParams: "redeemCoupon=true", replace, dependencies: { AddCreditsSheet } });
-
-    const sheetProps = AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps;
-    expect(sheetProps.open).toBe(true);
-    expect(sheetProps.initialTab).toBe("coupon");
-    expect(replace).toHaveBeenCalledWith(UrlService.onboardingPicker(), { scroll: false });
-  });
-
-  it("ignores the redeemCoupon param when the hackathons flag is off", () => {
-    const replace = vi.fn();
-    const AddCreditsSheet = vi.fn(ComponentMock);
-    setup({ isTrialing: true, isHackathonsEnabled: false, searchParams: "redeemCoupon=true", replace, dependencies: { AddCreditsSheet } });
-
-    expect((AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).open).toBe(false);
-    expect(replace).not.toHaveBeenCalled();
-  });
-
-  it("ignores the redeemCoupon param when the user is not trialing", () => {
-    const replace = vi.fn();
-    const AddCreditsSheet = vi.fn(ComponentMock);
-    setup({ isTrialing: false, isHackathonsEnabled: true, searchParams: "redeemCoupon=true", replace, dependencies: { AddCreditsSheet } });
-
-    expect((AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).open).toBe(false);
-    expect(replace).not.toHaveBeenCalled();
-  });
-
-  it("tracks a deploy click for the hello-world template", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    const { analyticsService } = setup({ dependencies: { DeploymentTemplatePickerCard } });
-
-    act(() => getCard(DeploymentTemplatePickerCard, "Hello world").onDeploy!());
-
-    expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: HELLO_WORLD_ID });
-  });
-
-  it("tracks a deploy click for the space-agent template", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    const { analyticsService } = setup({ dependencies: { DeploymentTemplatePickerCard } });
-
-    act(() => getCard(DeploymentTemplatePickerCard, "Space Agent").onDeploy!());
-
     expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: SPACE_AGENT_ID });
   });
 
-  it("tracks a deploy click for the llm template once the user is no longer trialing", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    const { analyticsService } = setup({ isTrialing: false, dependencies: { DeploymentTemplatePickerCard } });
+  it("deploys hello world from the question through the same auto-deploy intent and counts it as a deploy from the question", () => {
+    const { IntentFirstPicker, push, analyticsService, markAutoDeployStart } = setup({});
 
-    act(() => getCard(DeploymentTemplatePickerCard, "LLM Chatbot").onDeploy!());
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID, "question"));
 
-    expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: LLM_ID });
+    expect(markAutoDeployStart).toHaveBeenCalledWith(HELLO_WORLD_ID);
+    expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ templateId: HELLO_WORLD_ID, sdlStrategy: "default", bidStrategy: "auto" }));
+    expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: HELLO_WORLD_ID, via: "question" });
   });
 
-  it("tracks a deploy click with the custom-image option from the Deploy image link", () => {
-    const { analyticsService } = setup({});
+  it("redirects a model card deploy to the auto-deploy intent of its gpu-pinned template", () => {
+    const { IntentFirstPicker, push } = setup({});
 
-    act(() => fireEvent.click(screen.getByRole("link", { name: /deploy image/i })));
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(gemmaTrialTemplate.code));
 
-    expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: "custom-image" });
+    expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ templateId: "gemma-3-4b-v100", sdlStrategy: "default", bidStrategy: "auto" }));
   });
 
   it("flushes the deploy click before redirecting so it survives the navigation", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    const { analyticsService } = setup({ dependencies: { DeploymentTemplatePickerCard } });
+    const { IntentFirstPicker, analyticsService } = setup({});
 
-    act(() => getCard(DeploymentTemplatePickerCard, "Hello world").onDeploy!());
-
-    expect(analyticsService.flush).toHaveBeenCalled();
-  });
-
-  it("flushes the deploy click when the custom-image Deploy image link is clicked", () => {
-    const { analyticsService } = setup({});
-
-    act(() => fireEvent.click(screen.getByRole("link", { name: /deploy image/i })));
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
 
     expect(analyticsService.flush).toHaveBeenCalled();
   });
 
-  it("tracks a deploy click with the llm option when the gated LLM card is clicked while trialing", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    const { analyticsService } = setup({ isTrialing: true, dependencies: { DeploymentTemplatePickerCard } });
+  it("tracks and flushes the custom image deploy click", () => {
+    const { IntentFirstPicker, analyticsService } = setup({});
 
-    act(() => getCard(DeploymentTemplatePickerCard, "LLM Chatbot").onDeploy!());
+    act(() => pickerProps(IntentFirstPicker).onDeployImage());
 
-    expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: LLM_ID });
+    expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: "custom-image" });
+    expect(analyticsService.flush).toHaveBeenCalled();
   });
 
-  it("fires the gated LLM deploy click once and does not re-fire it when the sheet completes", () => {
-    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
+  it("opens the add-credits sheet for the out-of-credit funnel instead of redirecting when a template is deployed without credit", () => {
+    const { IntentFirstPicker, AddCreditsSheet, push, analyticsService } = setup({ isOutOfCredit: true });
+
+    expect(pickerProps(IntentFirstPicker).isOutOfCredit).toBe(true);
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+
+    expect(sheetProps(AddCreditsSheet)).toMatchObject({
+      open: true,
+      context: "out-of-credit",
+      initialTab: "purchase",
+      nextStepLabel: "Continue to deploy",
+      description: "Your balance is too low to start a deployment. Add credits, then continue to deploy this template."
+    });
+    expect(push).not.toHaveBeenCalled();
+    expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: HELLO_WORLD_ID });
+  });
+
+  it.each([HELLO_WORLD_ID, SPACE_AGENT_ID])("deploys %s once credits are added after it was deployed without credit", templateId => {
+    const { IntentFirstPicker, AddCreditsSheet, push, markAutoDeployStart } = setup({ isOutOfCredit: true });
+
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(templateId));
+    expect(markAutoDeployStart).not.toHaveBeenCalled();
+    act(() => sheetProps(AddCreditsSheet).onDone(100));
+
+    expect(markAutoDeployStart).toHaveBeenCalledWith(templateId);
+    expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ templateId, sdlStrategy: "default", bidStrategy: "auto" }));
+  });
+
+  it("keeps the add-credits sheet open when it reports itself open", () => {
+    const { IntentFirstPicker, AddCreditsSheet } = setup({ isOutOfCredit: true });
+
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+    act(() => sheetProps(AddCreditsSheet).onOpenChange(true));
+
+    expect(sheetProps(AddCreditsSheet).open).toBe(true);
+  });
+
+  it("closes the add-credits sheet when the sheet requests to close", () => {
+    const { IntentFirstPicker, AddCreditsSheet } = setup({ isOutOfCredit: true });
+
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+    act(() => sheetProps(AddCreditsSheet).onOpenChange(false));
+
+    expect(sheetProps(AddCreditsSheet).open).toBe(false);
+  });
+
+  it("closes the add-credits sheet without deploying when a coupon is redeemed", () => {
+    const { IntentFirstPicker, AddCreditsSheet, push } = setup({ isOutOfCredit: true });
+
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+    act(() => sheetProps(AddCreditsSheet).onRedeemed!());
+
+    expect(sheetProps(AddCreditsSheet).open).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("opens the coupon tab from the picker's coupon link with the sheet's default description and label", () => {
+    const { IntentFirstPicker, AddCreditsSheet } = setup({ isTrialing: true, isHackathonsEnabled: true });
+
+    act(() => pickerProps(IntentFirstPicker).onRedeemCoupon!());
+
+    expect(sheetProps(AddCreditsSheet)).toMatchObject({ open: true, context: "hackathon-coupon", initialTab: "coupon" });
+    expect(sheetProps(AddCreditsSheet).description).toBeUndefined();
+    expect(sheetProps(AddCreditsSheet).nextStepLabel).toBeUndefined();
+  });
+
+  it("closes the hackathon coupon sheet without deploying when a purchase completes", () => {
+    const { IntentFirstPicker, AddCreditsSheet, push } = setup({ isTrialing: true, isHackathonsEnabled: true });
+
+    act(() => pickerProps(IntentFirstPicker).onRedeemCoupon!());
+    act(() => sheetProps(AddCreditsSheet).onDone(100));
+
+    expect(sheetProps(AddCreditsSheet).open).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { isTrialing: false, isHackathonsEnabled: true },
+    { isTrialing: true, isHackathonsEnabled: false }
+  ])("offers no coupon link when trialing is $isTrialing and hackathons is $isHackathonsEnabled", ({ isTrialing, isHackathonsEnabled }) => {
+    const { IntentFirstPicker } = setup({ isTrialing, isHackathonsEnabled });
+
+    expect(pickerProps(IntentFirstPicker).onRedeemCoupon).toBeUndefined();
+  });
+
+  it("opens the coupon tab from the redeemCoupon deep link and strips the param", () => {
+    const { AddCreditsSheet, replace } = setup({ isTrialing: true, isHackathonsEnabled: true, searchParams: "redeemCoupon=true" });
+
+    expect(sheetProps(AddCreditsSheet)).toMatchObject({ open: true, initialTab: "coupon" });
+    expect(replace).toHaveBeenCalledWith(UrlService.onboardingPicker(), { scroll: false });
+  });
+
+  it("keeps the picked intent when it strips the coupon deep link", () => {
+    const { replace } = setup({ isTrialing: true, isHackathonsEnabled: true, searchParams: "intent=tools&redeemCoupon=true" });
+
+    expect(replace).toHaveBeenCalledWith(UrlService.onboardingPicker({ intent: "tools" }), { scroll: false });
+  });
+
+  it.each([
+    { isTrialing: true, isHackathonsEnabled: false },
+    { isTrialing: false, isHackathonsEnabled: true }
+  ])("ignores the redeemCoupon param when trialing is $isTrialing and hackathons is $isHackathonsEnabled", ({ isTrialing, isHackathonsEnabled }) => {
+    const { AddCreditsSheet, replace } = setup({ isTrialing, isHackathonsEnabled, searchParams: "redeemCoupon=true" });
+
+    expect(sheetProps(AddCreditsSheet).open).toBe(false);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  function pickerProps(IntentFirstPicker: ReturnType<typeof vi.fn>) {
+    return IntentFirstPicker.mock.calls.at(-1)![0] as IntentFirstPickerProps;
+  }
+
+  function sheetProps(AddCreditsSheet: ReturnType<typeof vi.fn>) {
+    return AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps;
+  }
+
+  function setup(input: { searchParams?: string; isTrialing?: boolean; isHackathonsEnabled?: boolean; isOutOfCredit?: boolean }) {
+    const push = vi.fn();
+    const replace = vi.fn();
+    const markAutoDeployStart = vi.fn();
+    const IntentFirstPicker = vi.fn(ComponentMock);
     const AddCreditsSheet = vi.fn(ComponentMock);
-    const { analyticsService } = setup({ isTrialing: true, dependencies: { DeploymentTemplatePickerCard, AddCreditsSheet } });
-
-    act(() => getCard(DeploymentTemplatePickerCard, "LLM Chatbot").onDeploy!());
-    act(() => (AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps).onDone(100, "Acme"));
-
-    const deployClicks = analyticsService.track.mock.calls.filter(call => call[0] === "onboarding_deploy_click");
-    expect(deployClicks).toHaveLength(1);
-  });
-
-  function getCard(DeploymentTemplatePickerCard: ReturnType<typeof vi.fn>, title: string) {
-    return DeploymentTemplatePickerCard.mock.calls.find(call => (call[0] as PickerCardProps).title === title)![0] as PickerCardProps;
-  }
-
-  function getButtonByText(Button: ReturnType<typeof vi.fn>, text: string) {
-    return Button.mock.calls
-      .map(call => call[0] as ButtonProps)
-      .find(props => {
-        const children = Array.isArray(props.children) ? props.children : [props.children];
-        return children.some(child => typeof child === "string" && child.includes(text));
-      })!;
-  }
-
-  function setup(
-    input: {
-      push?: () => void;
-      replace?: () => void;
-      searchParams?: string;
-      isTrialing?: boolean;
-      isHackathonsEnabled?: boolean;
-      trialCreditsAmount?: number;
-      dependencies?: Partial<typeof DEPENDENCIES>;
-    } = {}
-  ) {
-    const push = input.push ?? vi.fn();
-    const replace = input.replace ?? vi.fn();
-    const isTrialing = input.isTrialing ?? true;
-    const isHackathonsEnabled = input.isHackathonsEnabled ?? false;
-    const trialCreditsAmount = input.trialCreditsAmount ?? 100;
-
-    const useRouter: typeof DEPENDENCIES.useRouter = vi.fn(() => mock<AppRouterInstance>({ push, replace }));
-    const useSearchParams: typeof DEPENDENCIES.useSearchParams = () => new URLSearchParams(input.searchParams ?? "") as ReadonlyURLSearchParams;
-    const useEnsureTrialStarted: typeof DEPENDENCIES.useEnsureTrialStarted = vi.fn(() =>
-      mock<EnsureTrialStartedResult>({
-        isWalletReady: true,
-        isLoading: false
-      })
-    );
-    const useWallet: typeof DEPENDENCIES.useWallet = () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing });
-    const useFlag: typeof DEPENDENCIES.useFlag = flag => (flag === "hackathons" ? isHackathonsEnabled : false);
     const analyticsService = mock<AnalyticsService>();
-    const useServices: typeof DEPENDENCIES.useServices = () =>
-      mock<ReturnType<typeof DEPENDENCIES.useServices>>({
-        publicConfig: { NEXT_PUBLIC_TRIAL_CREDITS_AMOUNT: trialCreditsAmount },
-        urlService: UrlService,
-        analyticsService
-      });
 
-    const result = render(
+    const useRouter: typeof DEPENDENCIES.useRouter = () => mock<AppRouterInstance>({ push, replace });
+    const useSearchParams: typeof DEPENDENCIES.useSearchParams = () => new URLSearchParams(input.searchParams ?? "") as ReadonlyURLSearchParams;
+    const useWallet: typeof DEPENDENCIES.useWallet = () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? true });
+    const useFlag: typeof DEPENDENCIES.useFlag = flag => flag === "hackathons" && !!input.isHackathonsEnabled;
+    const useServices: typeof DEPENDENCIES.useServices = () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ urlService: UrlService, analyticsService });
+
+    render(
       <OnboardingPickerPage
         dependencies={MockComponents(DEPENDENCIES, {
           useRouter,
           useSearchParams,
-          useEnsureTrialStarted,
           useWallet,
           useFlag,
           useServices,
-          ...input.dependencies
+          useIsOutOfDeployCredit: () => input.isOutOfCredit ?? false,
+          useMarkAutoDeployStart: () => markAutoDeployStart,
+          IntentFirstPicker,
+          AddCreditsSheet
         })}
       />
     );
 
-    return { ...result, analyticsService };
+    return { IntentFirstPicker, AddCreditsSheet, push, replace, analyticsService, markAutoDeployStart };
   }
 });

@@ -19,6 +19,8 @@ export class UrlService {
   static proposal = (id: number) => `/proposals/${id}`;
   static bme = () => "/bme";
   static bmeGraph = (snapshot: string) => `/bme-graph/${snapshot}`;
+  static solanaMigration = () => "/solana-migration";
+  static solanaMigrationGraph = (snapshot: string) => `/solana-migration-graph/${snapshot}`;
 }
 
 export function appendSearchParams(params: { [key: string]: string | number | boolean }) {
@@ -43,16 +45,4 @@ export function removeEmptyFilters(obj: { [key: string]: string }) {
   });
 
   return copy;
-}
-
-export function isValidHttpUrl(str: string): boolean {
-  let url;
-
-  try {
-    url = new URL(str);
-  } catch {
-    return false;
-  }
-
-  return url.protocol === "http:" || url.protocol === "https:";
 }

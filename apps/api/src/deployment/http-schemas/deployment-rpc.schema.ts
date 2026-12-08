@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 import { DseqSchema } from "@src/utils/schema";
 
@@ -142,12 +142,22 @@ const PaginationSchema = z.object({
   total: z.string()
 });
 
+/** Requests above this cap are clamped rather than rejected so deploy-web's fallback pager, which sends limit=1000, keeps working. */
+export const MAX_FALLBACK_LIST_LIMIT = 100;
+
 export const FallbackDeploymentListQuerySchema = z.object({
   "filters.owner": z.string().optional(),
   "filters.state": z.enum(["active", "closed"]).optional(),
-  "pagination.offset": z.coerce.number().optional(),
-  "pagination.limit": z.coerce.number().optional(),
-  "pagination.key": z.string().optional(),
+  "pagination.offset": z.coerce.number().finite().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  "pagination.limit": z.coerce
+    .number()
+    .min(0)
+    .optional()
+    .transform(limit => (limit === undefined ? undefined : Math.min(limit, MAX_FALLBACK_LIST_LIMIT))),
+  "pagination.key": z
+    .string()
+    .regex(/^\d{0,15}$/, "Must be a next_key returned by a previous page")
+    .optional(),
   "pagination.count_total": z
     .string()
     .optional()
@@ -174,7 +184,12 @@ export const FallbackDeploymentInfoResponseSchema = z.union([
   DeploymentWithGroupsSchema
 ]);
 
+export const GetDeploymentInfoResponseSchema = z.object({
+  data: DeploymentWithGroupsSchema.openapi({ description: "The deployment with its groups and escrow account, as the Akash Network holds them." })
+});
+
 export type FallbackDeploymentListQuery = z.infer<typeof FallbackDeploymentListQuerySchema>;
 export type FallbackDeploymentListResponse = z.infer<typeof FallbackDeploymentListResponseSchema>;
 export type FallbackDeploymentInfoQuery = z.infer<typeof FallbackDeploymentInfoQuerySchema>;
 export type FallbackDeploymentInfoResponse = z.infer<typeof FallbackDeploymentInfoResponseSchema>;
+export type GetDeploymentInfoResponse = z.infer<typeof GetDeploymentInfoResponseSchema>;

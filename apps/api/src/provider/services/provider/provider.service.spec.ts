@@ -3,11 +3,13 @@ import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
 import type { ProviderAttributesSchema } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
 import { AxiosError } from "axios";
+import createError, { type HttpError } from "http-errors";
 import { Ok } from "ts-results";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { cacheEngine } from "@src/caching/helpers";
+import type { CreateLogger } from "@src/core";
 import { AUDITOR } from "@src/deployment/config/provider.config";
 import { createLeaseStatus } from "../../../../test/seeders/lease-status.seeder";
 import { createProviderSeed, createProviderWithAttributeSignatures } from "../../../../test/seeders/provider.seeder";
@@ -15,8 +17,10 @@ import { createUserWallet } from "../../../../test/seeders/user-wallet.seeder";
 import type { ProviderRepository } from "../../repositories/provider/provider.repository";
 import type { AuditorService } from "../auditors/auditors.service";
 import type { ProviderAttributesSchemaService } from "../provider-attributes-schema/provider-attributes-schema.service";
+import type { ProviderGpuDriverService } from "../provider-gpu-driver/provider-gpu-driver.service";
+import type { ProviderInventoryHttpService } from "../provider-inventory-http/provider-inventory-http.service";
 import type { ProviderJwtTokenService } from "../provider-jwt-token/provider-jwt-token.service";
-import { ProviderService } from "./provider.service";
+import { isManifestInvalid, ProviderService } from "./provider.service";
 import type { ProviderProxyService } from "./provider-proxy.service";
 
 const schemaDetail = { key: "test", type: "string" as const, required: false, description: "test", values: null };
@@ -50,7 +54,19 @@ const providerAttributeSchemaStub: ProviderAttributesSchema = {
   "feat-endpoint-custom-domain": schemaDetail
 };
 
+function axiosErrorWithStatus(status: number) {
+  const error = new AxiosError(`Request failed with status code ${status}`);
+  error.response = { status, statusText: "", data: "", headers: {}, config: {} as any };
+  return error;
+}
+
 describe(ProviderService.name, () => {
+  it("names its logger after the service", () => {
+    const { createLogger } = setup();
+
+    expect(createLogger).toHaveBeenCalledWith({ context: ProviderService.name });
+  });
+
   describe("sendManifest", () => {
     afterEach(() => {
       vi.useRealTimers();
@@ -307,6 +323,331 @@ describe(ProviderService.name, () => {
 
       expect(providerProxyService.request).toHaveBeenCalledTimes(1);
     });
+
+    it("logs nothing about the provider's version when the first push goes through", async () => {
+      const { service, providerRepository, providerProxyService, logger } = setup();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockResolvedValue({ success: true });
+
+      await service.sendManifest({
+        provider: provider.owner,
+        dseq: faker.string.numeric(6),
+        manifest: '{"quantity":{"val":"1"}}',
+        auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+      });
+
+      expect(logger.info).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("keeps a refusal that carries the version text under another status as an ordinary provider error", async () => {
+      const { service, providerRepository, providerProxyService, logger } = setup();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockRejectedValue(staleVersionRefusal({ status: 400 }));
+
+      await expect(
+        service.sendManifest({
+          provider: provider.owner,
+          dseq: faker.string.numeric(6),
+          manifest: '{"quantity":{"val":"1"}}',
+          auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+        })
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(providerProxyService.request).toHaveBeenCalledTimes(1);
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("rethrows a request that got no answer from the provider unchanged", async () => {
+      const { service, providerRepository, providerProxyService } = setup();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+      const unanswered = new AxiosError("socket hang up");
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockRejectedValue(unanswered);
+
+      await expect(
+        service.sendManifest({
+          provider: provider.owner,
+          dseq: faker.string.numeric(6),
+          manifest: '{"quantity":{"val":"1"}}',
+          auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+        })
+      ).rejects.toBe(unanswered);
+
+      expect(providerProxyService.request).toHaveBeenCalledTimes(1);
+    });
+
+    it("retries when the provider has not registered the deployment's version yet and succeeds once it has", async () => {
+      const { service, jwtTokenService, providerRepository, providerProxyService } = setup();
+
+      vi.useFakeTimers();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      jwtTokenService.generateJwtToken.mockResolvedValue(Ok(faker.string.alphanumeric(32)));
+      providerProxyService.request.mockRejectedValueOnce(staleVersionRefusal()).mockResolvedValueOnce({ success: true });
+
+      const result = service.sendManifest({
+        provider: provider.owner,
+        dseq: faker.string.numeric(6),
+        manifest: '{"quantity":{"val":"1"}}',
+        auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+      });
+      await vi.runAllTimersAsync();
+
+      await expect(result).resolves.toEqual({ success: true });
+      expect(providerProxyService.request).toHaveBeenCalledTimes(2);
+    });
+
+    it("logs that the provider caught up when a retried push goes through", async () => {
+      const { service, jwtTokenService, providerRepository, providerProxyService, logger } = setup();
+
+      vi.useFakeTimers();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+      const dseq = faker.string.numeric(6);
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      jwtTokenService.generateJwtToken.mockResolvedValue(Ok(faker.string.alphanumeric(32)));
+      providerProxyService.request.mockRejectedValueOnce(staleVersionRefusal()).mockResolvedValueOnce({ success: true });
+
+      const result = service.sendManifest({
+        provider: provider.owner,
+        dseq,
+        manifest: '{"quantity":{"val":"1"}}',
+        auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+      });
+      await vi.runAllTimersAsync();
+      await result;
+
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "PROVIDER_MANIFEST_VERSION_CAUGHT_UP",
+        provider: provider.owner,
+        hostUri: provider.hostUri,
+        dseq,
+        attempts: 2
+      });
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 with guidance and a stable code once the provider keeps refusing the deployment's version", async () => {
+      const { service, jwtTokenService, providerRepository, providerProxyService } = setup();
+
+      vi.useFakeTimers();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      jwtTokenService.generateJwtToken.mockResolvedValue(Ok(faker.string.alphanumeric(32)));
+      providerProxyService.request.mockRejectedValue(staleVersionRefusal());
+
+      const result = service
+        .sendManifest({
+          provider: provider.owner,
+          dseq: faker.string.numeric(6),
+          manifest: '{"quantity":{"val":"1"}}',
+          auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+        })
+        .catch(error => ({ error }));
+      await vi.runAllTimersAsync();
+      const { error } = (await result) as { error: HttpError };
+
+      expect(error).toMatchObject({
+        status: 409,
+        errorCode: "provider_manifest_version_stale",
+        message:
+          "Your update was accepted, but the provider has not picked it up yet. Wait a minute and try again. If it keeps failing, change any other value (such as an environment variable) along with your change so the provider receives a fresh update, or contact support."
+      });
+      expect(providerProxyService.request).toHaveBeenCalledTimes(3);
+    });
+
+    it("logs the provider catching up once when it goes on answering pushes with an empty body", async () => {
+      const { service, providerRepository, providerProxyService, logger } = setup();
+
+      vi.useFakeTimers();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockRejectedValueOnce(staleVersionRefusal()).mockResolvedValue("");
+
+      const result = service.sendManifest({
+        provider: provider.owner,
+        dseq: faker.string.numeric(6),
+        manifest: '{"quantity":{"val":"1"}}',
+        auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+      });
+      await vi.runAllTimersAsync();
+      await result;
+
+      expect(providerProxyService.request).toHaveBeenCalledTimes(3);
+      expect(logger.info).toHaveBeenCalledTimes(1);
+    });
+
+    it("logs which provider is still on the previous version once the retries run out", async () => {
+      const { service, jwtTokenService, providerRepository, providerProxyService, logger } = setup();
+
+      vi.useFakeTimers();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+      const dseq = faker.string.numeric(6);
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      jwtTokenService.generateJwtToken.mockResolvedValue(Ok(faker.string.alphanumeric(32)));
+      providerProxyService.request.mockRejectedValue(staleVersionRefusal());
+
+      const result = service
+        .sendManifest({
+          provider: provider.owner,
+          dseq,
+          manifest: '{"quantity":{"val":"1"}}',
+          auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+        })
+        .catch(error => ({ error }));
+      await vi.runAllTimersAsync();
+      await result;
+
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "PROVIDER_MANIFEST_VERSION_STALE",
+        provider: provider.owner,
+        hostUri: provider.hostUri,
+        dseq,
+        attempts: 3
+      });
+    });
+
+    it("answers 422 once, with a stable code and the provider's reason, when the provider refuses the manifest itself as invalid", async () => {
+      const { service, providerRepository, providerProxyService } = setup();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockRejectedValue(invalidManifestRefusal());
+
+      const error = await service
+        .sendManifest({
+          provider: provider.owner,
+          dseq: faker.string.numeric(6),
+          manifest: '{"quantity":{"val":"1"}}',
+          auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+        })
+        .catch(error => error);
+
+      expect(error).toMatchObject({
+        status: 422,
+        errorCode: "provider_manifest_invalid",
+        data: { reason: "invalid manifest: zero global services" },
+        message: `Provider ${provider.owner} refused the manifest (invalid manifest: zero global services). Sending it again cannot help: correct the SDL and update the deployment.`
+      });
+      expect(isManifestInvalid(error)).toBe(true);
+      expect(providerProxyService.request).toHaveBeenCalledTimes(1);
+    });
+
+    it("logs which provider refused the manifest as invalid and why", async () => {
+      const { service, providerRepository, providerProxyService, logger } = setup();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+      const dseq = faker.string.numeric(6);
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockRejectedValue(invalidManifestRefusal());
+
+      await service
+        .sendManifest({
+          provider: provider.owner,
+          dseq,
+          manifest: '{"quantity":{"val":"1"}}',
+          auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+        })
+        .catch(() => undefined);
+
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "PROVIDER_MANIFEST_INVALID",
+        provider: provider.owner,
+        hostUri: provider.hostUri,
+        dseq,
+        reason: "invalid manifest: zero global services"
+      });
+    });
+
+    it.each([
+      { case: "carries the invalid manifest text under another status", status: 400, body: "invalid manifest: zero global services\n" },
+      { case: "mentions an invalid manifest anywhere but at its start", status: 422, body: "provider says invalid manifest: zero global services\n" }
+    ])("keeps a refusal that $case as an ordinary provider error", async ({ status, body }) => {
+      const { service, providerRepository, providerProxyService } = setup();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockRejectedValue(invalidManifestRefusal({ status, body }));
+
+      const error = await service
+        .sendManifest({
+          provider: provider.owner,
+          dseq: faker.string.numeric(6),
+          manifest: '{"quantity":{"val":"1"}}',
+          auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+        })
+        .catch(error => error);
+
+      expect(error).toMatchObject({ status, message: body });
+      expect(isManifestInvalid(error)).toBe(false);
+    });
+
+    it.each([502, 503, 504])("passes status %i through so an unreachable provider is not reported as a console fault", async upstreamStatus => {
+      const { service, jwtTokenService, providerRepository, providerProxyService } = setup();
+
+      const provider = createProviderSeed() as unknown as Provider;
+      const wallet = createUserWallet();
+      const unavailableMessage = `Provider ${provider.hostUri} is temporarily unavailable`;
+
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      jwtTokenService.generateJwtToken.mockResolvedValue(Ok(faker.string.alphanumeric(32)));
+
+      const axiosError = new AxiosError(`Request failed with status code ${upstreamStatus}`);
+      axiosError.response = {
+        status: upstreamStatus,
+        statusText: "Service Unavailable",
+        data: unavailableMessage,
+        headers: {},
+        config: {} as any
+      };
+      providerProxyService.request.mockRejectedValue(axiosError);
+
+      await expect(
+        service.sendManifest({
+          provider: provider.owner,
+          dseq: faker.string.numeric(6),
+          manifest: '{"quantity":{"val":"1"}}',
+          auth: await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner })
+        })
+      ).rejects.toMatchObject({
+        status: upstreamStatus,
+        message: unavailableMessage
+      });
+
+      expect(providerProxyService.request).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("getLeaseStatus", () => {
@@ -371,6 +712,73 @@ describe(ProviderService.name, () => {
       await expect(
         service.getLeaseStatus(provider.owner, dseq, gseq, oseq, await service.toProviderAuth({ walletId: wallet.id, provider: provider.owner }))
       ).rejects.toThrow(`Provider ${provider.owner} not found`);
+    });
+  });
+
+  describe("assertReachable", () => {
+    it("dials the provider's public version endpoint without credentials", async () => {
+      const { service, providerRepository, providerProxyService } = setup();
+      const provider = createProviderSeed() as unknown as Provider;
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockResolvedValue({});
+
+      await service.assertReachable(provider.owner);
+
+      expect(providerProxyService.request).toHaveBeenCalledWith("/version", {
+        method: "GET",
+        providerIdentity: { owner: provider.owner, hostUri: provider.hostUri },
+        timeout: 5_000
+      });
+    });
+
+    it("treats an answer the provider gave, even a 404, as reachable", async () => {
+      const { service, providerRepository, providerProxyService } = setup();
+      const provider = createProviderSeed() as unknown as Provider;
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockRejectedValue(axiosErrorWithStatus(404));
+
+      await expect(service.assertReachable(provider.owner)).resolves.toBeUndefined();
+    });
+
+    it.each([400, 495, 502, 503, 504])("refuses with provider_unreachable when provider-proxy answers %i", async status => {
+      const { service, providerRepository, providerProxyService } = setup();
+      const provider = createProviderSeed() as unknown as Provider;
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockRejectedValue(axiosErrorWithStatus(status));
+
+      await expect(service.assertReachable(provider.owner)).rejects.toMatchObject({
+        status: 502,
+        errorCode: "provider_unreachable",
+        message: `Provider ${provider.hostUri} could not be reached, so no lease was created. Choose another bid or try again later.`
+      });
+    });
+
+    it("lets a failure to get any answer from provider-proxy through unchanged", async () => {
+      const { service, providerRepository, providerProxyService } = setup();
+      const provider = createProviderSeed() as unknown as Provider;
+      const failure = new AxiosError("connect ECONNREFUSED", "ECONNREFUSED");
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockRejectedValue(failure);
+
+      await expect(service.assertReachable(provider.owner)).rejects.toBe(failure);
+    });
+
+    it("answers 404 without dialling for a provider it does not know", async () => {
+      const { service, providerRepository, providerProxyService } = setup();
+      providerRepository.findActiveByAddress.mockResolvedValue(null);
+
+      await expect(service.assertReachable("akash1unknown")).rejects.toMatchObject({ status: 404, message: "Provider akash1unknown not found" });
+      expect(providerProxyService.request).not.toHaveBeenCalled();
+    });
+
+    it("lets an error that is not a dial failure through unchanged", async () => {
+      const { service, providerRepository, providerProxyService } = setup();
+      const provider = createProviderSeed() as unknown as Provider;
+      const failure = new Error("boom");
+      providerRepository.findActiveByAddress.mockResolvedValue(provider);
+      providerProxyService.request.mockRejectedValue(failure);
+
+      await expect(service.assertReachable(provider.owner)).rejects.toBe(failure);
     });
   });
 
@@ -508,6 +916,32 @@ describe(ProviderService.name, () => {
     });
   });
 
+  function invalidManifestRefusal(input?: { status?: number; body?: string }) {
+    const status = input?.status ?? 422;
+    const axiosError = new AxiosError(`Request failed with status code ${status}`);
+    axiosError.response = {
+      status,
+      statusText: "Unprocessable Entity",
+      data: input?.body ?? "invalid manifest: zero global services\n",
+      headers: {},
+      config: {} as any
+    };
+    return axiosError;
+  }
+
+  function staleVersionRefusal(input?: { status?: number }) {
+    const status = input?.status ?? 422;
+    const axiosError = new AxiosError(`Request failed with status code ${status}`);
+    axiosError.response = {
+      status,
+      statusText: "Unprocessable Entity",
+      data: "manifest version validation failed\n",
+      headers: {},
+      config: {} as any
+    };
+    return axiosError;
+  }
+
   function setup() {
     const providerProxyService = mock<ProviderProxyService>();
     const providerRepository = mock<ProviderRepository>();
@@ -516,11 +950,27 @@ describe(ProviderService.name, () => {
     const jwtTokenService = mock<ProviderJwtTokenService>({
       generateJwtToken: vi.fn().mockResolvedValue(Ok("mock-jwt-token"))
     });
+    const providerGpuDriverService = mock<ProviderGpuDriverService>();
+    const providerInventoryHttpService = mock<ProviderInventoryHttpService>();
 
-    const service = new ProviderService(providerProxyService, providerRepository, providerAttributesSchemaService, auditorsService, jwtTokenService);
+    const logger = mock<ReturnType<CreateLogger>>();
+    const createLogger = vi.fn<CreateLogger>(() => logger);
+
+    const service = new ProviderService(
+      providerProxyService,
+      providerRepository,
+      providerAttributesSchemaService,
+      auditorsService,
+      jwtTokenService,
+      providerGpuDriverService,
+      providerInventoryHttpService,
+      createLogger
+    );
 
     return {
       service,
+      logger,
+      createLogger,
       providerRepository,
       providerAttributesSchemaService,
       auditorsService,
@@ -528,4 +978,12 @@ describe(ProviderService.name, () => {
       providerProxyService
     };
   }
+});
+
+describe(isManifestInvalid.name, () => {
+  it("recognises only an http error carrying the invalid manifest code", () => {
+    expect(isManifestInvalid(createError(422, "refused", { errorCode: "provider_manifest_invalid" }))).toBe(true);
+    expect(isManifestInvalid(createError(422, "refused", { errorCode: "provider_manifest_version_stale" }))).toBe(false);
+    expect(isManifestInvalid(Object.assign(new Error("refused"), { errorCode: "provider_manifest_invalid" }))).toBe(false);
+  });
 });

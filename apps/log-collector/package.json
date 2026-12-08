@@ -24,7 +24,8 @@
     "test": "vitest run",
     "test:cov": "vitest run --coverage",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "test:watch": "vitest --watch"
+    "test:watch": "vitest --watch",
+    "validate:types": "tsc --noEmit"
   },
   "dependencies": {
     "@akashnetwork/env-loader": "*",
@@ -32,20 +33,20 @@
     "@kubernetes/client-node": "^1.3.0",
     "reflect-metadata": "^0.2.2",
     "tsyringe": "^4.10.0",
-    "zod": "^3.24.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",
     "@akashnetwork/releaser": "*",
     "@dotenvx/dotenvx": "1.14.0",
-    "@faker-js/faker": "^8.4.1",
+    "@faker-js/faker": "^10.6.0",
     "@swc/core": "^1.11.10",
     "@types/node": "^22.13.11",
-    "@vitest/coverage-v8": "^4.1.5",
+    "@vitest/coverage-v8": "^4.1.12",
     "tsup": "^8.5.1",
     "typescript": "~5.8.2",
     "unplugin-swc": "^1.5.9",
-    "vitest": "^4.1.5",
+    "vitest": "^4.1.12",
     "vitest-mock-extended": "^4.0.0"
   }
 }

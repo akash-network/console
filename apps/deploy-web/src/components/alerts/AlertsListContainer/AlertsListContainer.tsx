@@ -7,9 +7,9 @@ import { useCallback, useState } from "react";
 import type { components } from "@akashnetwork/console-api-types/notifications";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { useLocalNotes } from "@src/components/LocalNoteManager";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
+import { useDeploymentNames } from "@src/hooks/useDeploymentNames/useDeploymentNames";
 import { useNotificator } from "@src/hooks/useNotificator";
 import { QueryKeys } from "@src/queries";
 
@@ -17,13 +17,16 @@ type Alert = components["schemas"]["AlertOutputResponse"]["data"];
 type AlertsOutput = components["schemas"]["AlertListOutputResponse"]["data"][0];
 type AlertsPagination = components["schemas"]["AlertListOutputResponse"]["pagination"];
 
+export type AlertWithDeploymentName = AlertsOutput & { deploymentName: string | null };
+
 export type ChildrenProps = {
-  data: (AlertsOutput & { deploymentName: string })[];
+  data: AlertWithDeploymentName[];
   pagination: Pick<AlertsPagination, "page" | "limit" | "total" | "totalPages">;
   isLoading: boolean;
   onPaginationChange: (state: { page: number; limit: number }) => void;
   onToggle: (id: string, enabled: boolean, dseq?: string) => void;
   loadingIds: Set<string>;
+  removingIds: Set<string>;
   onRemove: (id: Alert["id"]) => Promise<void>;
   isError: boolean;
 };
@@ -36,10 +39,11 @@ export const AlertsListContainer: FC<AlertsListContainerProps> = ({ children }) 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set());
+  const [removingIds, setRemovingIds] = useState<Set<string>>(new Set());
   const { api } = useServices();
   const queryClient = useQueryClient();
   const { data, isError, isLoading, refetch } = api.v1.listAlerts.useQuery({ page, limit });
-  const { getDeploymentName } = useLocalNotes();
+  const { getDeploymentName } = useDeploymentNames(data?.data.map(item => (item.params && "dseq" in item.params ? item.params.dseq : null)) ?? []);
   const notificator = useNotificator();
   const deleteMutation = api.v1.deleteAlert.useMutation();
   const patchMutation = api.v1.updateAlert.useMutation();
@@ -48,7 +52,7 @@ export const AlertsListContainer: FC<AlertsListContainerProps> = ({ children }) 
   const remove = useCallback(
     async (id: Alert["id"]) => {
       try {
-        setLoadingIds(prev => new Set(prev).add(id));
+        setRemovingIds(prev => new Set(prev).add(id));
 
         await deleteMutation.mutateAsync({ id });
 
@@ -64,7 +68,7 @@ export const AlertsListContainer: FC<AlertsListContainerProps> = ({ children }) 
           dataTestId: "alert-remove-error-notification"
         });
       } finally {
-        setLoadingIds(prev => {
+        setRemovingIds(prev => {
           const nextSet = new Set(prev);
           nextSet.delete(id);
           return nextSet;
@@ -106,7 +110,7 @@ export const AlertsListContainer: FC<AlertsListContainerProps> = ({ children }) 
   const dataWithNames = useMemo(() => {
     return data?.data.map(item => ({
       ...item,
-      deploymentName: (item.params && "dseq" in item.params && getDeploymentName(item.params.dseq)) || "NA"
+      deploymentName: item.params && "dseq" in item.params ? getDeploymentName(item.params.dseq) : null
     }));
   }, [data?.data, getDeploymentName]);
 
@@ -123,6 +127,7 @@ export const AlertsListContainer: FC<AlertsListContainerProps> = ({ children }) 
         onPaginationChange: changePage,
         onToggle: toggle,
         loadingIds,
+        removingIds,
         onRemove: remove,
         isLoading,
         isError

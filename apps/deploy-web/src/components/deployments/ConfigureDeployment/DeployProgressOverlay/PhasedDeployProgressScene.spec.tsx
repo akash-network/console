@@ -17,15 +17,21 @@ describe(PhasedDeployProgressScene.name, () => {
   it("forwards the progress state and callbacks to the progress panel", () => {
     const PhasedDeploymentProgress = vi.fn(ComponentMock);
     const onTryAgain = vi.fn();
+    const onTryAnotherProvider = vi.fn();
     const onContactSupport = vi.fn();
     const onChooseProvider = vi.fn();
+    const onAddFunds = vi.fn();
+    const onViewProject = vi.fn();
     setup({
       templateName: "my-app",
       state: { kind: "preparing" },
       progressPercent: 67,
       onTryAgain,
+      onTryAnotherProvider,
       onContactSupport,
       onChooseProvider,
+      onAddFunds,
+      onViewProject,
       dependencies: { PhasedDeploymentProgress }
     });
 
@@ -36,8 +42,11 @@ describe(PhasedDeployProgressScene.name, () => {
         progressPercent: 67,
         phases: PHASES,
         onTryAgain,
+        onTryAnotherProvider,
         onContactSupport,
-        onChooseProvider
+        onChooseProvider,
+        onAddFunds,
+        onViewProject
       }),
       expect.anything()
     );
@@ -64,8 +73,11 @@ describe(PhasedDeployProgressScene.name, () => {
       focusedProviderAddress?: string | null;
       className?: string;
       onTryAgain?: () => void;
+      onTryAnotherProvider?: () => void;
       onContactSupport?: () => void;
       onChooseProvider?: () => void;
+      onAddFunds?: () => void;
+      onViewProject?: () => void;
       dependencies?: Partial<typeof DEPENDENCIES>;
     } = {}
   ) {
@@ -78,8 +90,11 @@ describe(PhasedDeployProgressScene.name, () => {
         focusedProviderAddress={input.focusedProviderAddress}
         className={input.className}
         onTryAgain={input.onTryAgain}
+        onTryAnotherProvider={input.onTryAnotherProvider}
         onContactSupport={input.onContactSupport}
         onChooseProvider={input.onChooseProvider}
+        onAddFunds={input.onAddFunds}
+        onViewProject={input.onViewProject}
         dependencies={{ PhasedDeploymentProgress: vi.fn(ComponentMock), ProviderGlobe: vi.fn(ComponentMock), ...input.dependencies }}
       />
     );

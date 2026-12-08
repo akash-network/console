@@ -50,12 +50,14 @@ describe(BidScreeningRepository.name, () => {
       await seed({
         owner: "akash1tightOnMemory",
         totalAvailableMemory: effectivePerReplica - 1n,
-        maxNodeFreeMemory: effectivePerReplica - 1n
+        maxNodeFreeMemory: effectivePerReplica - 1n,
+        selfAttributes: advertisedStorage(["ram"])
       });
       await seed({
         owner: "akash1fits",
         totalAvailableMemory: effectivePerReplica,
-        maxNodeFreeMemory: effectivePerReplica
+        maxNodeFreeMemory: effectivePerReplica,
+        selfAttributes: advertisedStorage(["ram"])
       });
 
       const rows = await repository.findCandidates(
@@ -91,6 +93,157 @@ describe(BidScreeningRepository.name, () => {
       const rows = await repository.findCandidates([unit({})], requirements({ signedBy: { allOf: [], anyOf: ["aud-a", "aud-b"] } }));
 
       expect(owners(rows)).toEqual(["akash1a"]);
+    });
+
+    it("requires an allOf auditor to have signed each requested placement attribute", async () => {
+      await seed({
+        owner: "akash1signed",
+        auditedBy: ["aud-a"],
+        selfAttributes: [{ key: "location-region", value: "us-east" }],
+        signedAttributes: [{ key: "location-region", value: "us-east", auditor: "aud-a" }]
+      });
+      await seed({
+        owner: "akash1staleSignature",
+        auditedBy: ["aud-a"],
+        selfAttributes: [{ key: "location-region", value: "us-east" }],
+        signedAttributes: [{ key: "location-region", value: "us-west", auditor: "aud-a" }]
+      });
+
+      const rows = await repository.findCandidates(
+        [unit({})],
+        requirements({ signedBy: { allOf: ["aud-a"], anyOf: [] }, attributes: [{ key: "location-region", value: "us-east" }] })
+      );
+
+      expect(owners(rows)).toEqual(["akash1signed"]);
+    });
+
+    it("accepts an anyOf auditor only when that same auditor signed the requested attributes", async () => {
+      await seed({
+        owner: "akash1signedByB",
+        auditedBy: ["aud-a", "aud-b"],
+        selfAttributes: [{ key: "location-region", value: "us-east" }],
+        signedAttributes: [
+          { key: "location-region", value: "us-west", auditor: "aud-a" },
+          { key: "location-region", value: "us-east", auditor: "aud-b" }
+        ]
+      });
+      await seed({
+        owner: "akash1signedElsewhere",
+        auditedBy: ["aud-a"],
+        selfAttributes: [{ key: "location-region", value: "us-east" }],
+        signedAttributes: [
+          { key: "location-region", value: "us-west", auditor: "aud-a" },
+          { key: "location-region", value: "us-east", auditor: "aud-c" }
+        ]
+      });
+
+      const rows = await repository.findCandidates(
+        [unit({})],
+        requirements({ signedBy: { allOf: [], anyOf: ["aud-a", "aud-b"] }, attributes: [{ key: "location-region", value: "us-east" }] })
+      );
+
+      expect(owners(rows)).toEqual(["akash1signedByB"]);
+    });
+
+    it("rejects a provider whose anyOf auditor audited it without signing the attribute it self-declares", async () => {
+      await seed({
+        owner: "akash1selfDeclaredOnly",
+        auditedBy: ["aud-a"],
+        selfAttributes: [{ key: "host", value: "akash" }],
+        signedAttributes: []
+      });
+      await seed({
+        owner: "akash1signedHost",
+        auditedBy: ["aud-a"],
+        selfAttributes: [{ key: "host", value: "akash" }],
+        signedAttributes: [{ key: "host", value: "akash", auditor: "aud-a" }]
+      });
+
+      const rows = await repository.findCandidates(
+        [unit({})],
+        requirements({ signedBy: { allOf: [], anyOf: ["aud-a"] }, attributes: [{ key: "host", value: "akash" }] })
+      );
+
+      expect(owners(rows)).toEqual(["akash1signedHost"]);
+    });
+
+    it("rejects a provider whose auditor signed only some of the requested attributes", async () => {
+      const selfAttributes = [
+        { key: "host", value: "akash" },
+        { key: "tier", value: "community" }
+      ];
+      await seed({
+        owner: "akash1partlySigned",
+        auditedBy: ["aud-a"],
+        selfAttributes,
+        signedAttributes: [{ key: "host", value: "akash", auditor: "aud-a" }]
+      });
+      await seed({
+        owner: "akash1fullySigned",
+        auditedBy: ["aud-a"],
+        selfAttributes,
+        signedAttributes: selfAttributes.map(attribute => ({ ...attribute, auditor: "aud-a" }))
+      });
+
+      const rows = await repository.findCandidates([unit({})], requirements({ signedBy: { allOf: [], anyOf: ["aud-a"] }, attributes: selfAttributes }));
+
+      expect(owners(rows)).toEqual(["akash1fullySigned"]);
+    });
+
+    it("rejects a provider when one allOf auditor audited it without signing the requested attribute", async () => {
+      await seed({
+        owner: "akash1signedByOne",
+        auditedBy: ["aud-a", "aud-b"],
+        selfAttributes: [{ key: "host", value: "akash" }],
+        signedAttributes: [{ key: "host", value: "akash", auditor: "aud-a" }]
+      });
+      await seed({
+        owner: "akash1signedByBoth",
+        auditedBy: ["aud-a", "aud-b"],
+        selfAttributes: [{ key: "host", value: "akash" }],
+        signedAttributes: [
+          { key: "host", value: "akash", auditor: "aud-a" },
+          { key: "host", value: "akash", auditor: "aud-b" }
+        ]
+      });
+
+      const rows = await repository.findCandidates(
+        [unit({})],
+        requirements({ signedBy: { allOf: ["aud-a", "aud-b"], anyOf: [] }, attributes: [{ key: "host", value: "akash" }] })
+      );
+
+      expect(owners(rows)).toEqual(["akash1signedByBoth"]);
+    });
+
+    it("matches self-declared attributes alone when signedBy is empty", async () => {
+      await seed({ owner: "akash1selfDeclared", auditedBy: [], selfAttributes: [{ key: "host", value: "akash" }], signedAttributes: [] });
+      await seed({ owner: "akash1otherHost", auditedBy: [], selfAttributes: [{ key: "host", value: "other" }], signedAttributes: [] });
+
+      const rows = await repository.findCandidates([unit({})], requirements({ attributes: [{ key: "host", value: "akash" }] }));
+
+      expect(owners(rows)).toEqual(["akash1selfDeclared"]);
+    });
+
+    it("matches a glob placement attribute against the auditor's signed keys", async () => {
+      await seed({
+        owner: "akash1leaf",
+        auditedBy: ["aud-a"],
+        selfAttributes: [{ key: "host/gpu", value: "true" }],
+        signedAttributes: [{ key: "host/gpu", value: "true", auditor: "aud-a" }]
+      });
+      await seed({
+        owner: "akash1nested",
+        auditedBy: ["aud-a"],
+        selfAttributes: [{ key: "host/gpu", value: "true" }],
+        signedAttributes: [{ key: "host/gpu/foo", value: "true", auditor: "aud-a" }]
+      });
+
+      const rows = await repository.findCandidates(
+        [unit({})],
+        requirements({ signedBy: { allOf: ["aud-a"], anyOf: [] }, attributes: [{ key: "host/*", value: "true" }] })
+      );
+
+      expect(owners(rows)).toEqual(["akash1leaf"]);
     });
 
     it("omits the clause entirely when signedBy is empty", async () => {
@@ -150,6 +303,14 @@ describe(BidScreeningRepository.name, () => {
       );
 
       expect(owners(rows)).toEqual(["akash1both"]);
+    });
+
+    it("matches glob keys case-sensitively", async () => {
+      await seed({ owner: "akash1upper", selfAttributes: [{ key: "Host/gpu", value: "true" }] });
+
+      const rows = await repository.findCandidates([unit({})], requirements({ attributes: [{ key: "host/*", value: "true" }] }));
+
+      expect(rows).toEqual([]);
     });
 
     it("compares values case-sensitively", async () => {
@@ -258,10 +419,56 @@ describe(BidScreeningRepository.name, () => {
     });
   });
 
+  describe("declared CPU architecture projection", () => {
+    it("prefers hardware-cpu-arch from signed_attributes when both sets define it", async () => {
+      await seed({
+        owner: "akash1signedarch",
+        selfAttributes: [{ key: "hardware-cpu-arch", value: "amd64" }],
+        signedAttributes: [{ key: "hardware-cpu-arch", value: "arm64", auditor: AUDITOR }]
+      });
+
+      const [row] = await repository.findCandidates([unit({})], requirements());
+
+      expect(row.declaredCpuArch).toBe("arm64");
+    });
+
+    it("falls back to self_attributes when signed_attributes has no hardware-cpu-arch", async () => {
+      await seed({
+        owner: "akash1selfarch",
+        selfAttributes: [{ key: "hardware-cpu-arch", value: "arm64" }],
+        signedAttributes: [{ key: "country", value: "us", auditor: AUDITOR }]
+      });
+
+      const [row] = await repository.findCandidates([unit({})], requirements());
+
+      expect(row.declaredCpuArch).toBe("arm64");
+    });
+
+    it("returns null when neither attribute set defines hardware-cpu-arch", async () => {
+      await seed({ owner: "akash1noarch", selfAttributes: [{ key: "country", value: "us" }] });
+
+      const [row] = await repository.findCandidates([unit({})], requirements());
+
+      expect(row.declaredCpuArch).toBeNull();
+    });
+  });
+
   describe("gpu_models filter", () => {
     it("vendor-only request matches mixed-model providers via the vendor token", async () => {
-      await seed({ owner: "akash1nvidiaA100", gpuModels: ["nvidia", "nvidia/a100"], totalAvailableGpu: 8n, maxNodeFreeGpu: 8n });
-      await seed({ owner: "akash1nvidiaH100", gpuModels: ["nvidia", "nvidia/h100"], totalAvailableGpu: 8n, maxNodeFreeGpu: 8n });
+      await seed({
+        owner: "akash1nvidiaA100",
+        gpuModels: ["nvidia", "nvidia/a100"],
+        selfAttributes: advertisedGpus(["nvidia", "nvidia/a100"]),
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
+      await seed({
+        owner: "akash1nvidiaH100",
+        gpuModels: ["nvidia", "nvidia/h100"],
+        selfAttributes: advertisedGpus(["nvidia", "nvidia/h100"]),
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
 
       const rows = await repository.findCandidates([unit({ gpu: 1n, gpuAttributes: [{ key: "vendor/nvidia", value: "true" }] })], requirements());
 
@@ -269,8 +476,20 @@ describe(BidScreeningRepository.name, () => {
     });
 
     it("vendor-only request excludes wrong-vendor providers", async () => {
-      await seed({ owner: "akash1nvidia", gpuModels: ["nvidia", "nvidia/a100"], totalAvailableGpu: 8n, maxNodeFreeGpu: 8n });
-      await seed({ owner: "akash1amd", gpuModels: ["amd", "amd/mi300x"], totalAvailableGpu: 8n, maxNodeFreeGpu: 8n });
+      await seed({
+        owner: "akash1nvidia",
+        gpuModels: ["nvidia", "nvidia/a100"],
+        selfAttributes: advertisedGpus(["nvidia", "nvidia/a100"]),
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
+      await seed({
+        owner: "akash1amd",
+        gpuModels: ["amd", "amd/mi300x"],
+        selfAttributes: advertisedGpus(["amd", "amd/mi300x"]),
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
 
       const rows = await repository.findCandidates([unit({ gpu: 1n, gpuAttributes: [{ key: "vendor/nvidia", value: "true" }] })], requirements());
 
@@ -278,9 +497,27 @@ describe(BidScreeningRepository.name, () => {
     });
 
     it("treats multiple GPU attributes on one unit as OR alternatives via overlap", async () => {
-      await seed({ owner: "akash1nvidia", gpuModels: ["nvidia", "nvidia/a100"], totalAvailableGpu: 8n, maxNodeFreeGpu: 8n });
-      await seed({ owner: "akash1amd", gpuModels: ["amd", "amd/mi300x"], totalAvailableGpu: 8n, maxNodeFreeGpu: 8n });
-      await seed({ owner: "akash1intel", gpuModels: ["intel", "intel/gaudi3"], totalAvailableGpu: 8n, maxNodeFreeGpu: 8n });
+      await seed({
+        owner: "akash1nvidia",
+        gpuModels: ["nvidia", "nvidia/a100"],
+        selfAttributes: advertisedGpus(["nvidia", "nvidia/a100"]),
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
+      await seed({
+        owner: "akash1amd",
+        gpuModels: ["amd", "amd/mi300x"],
+        selfAttributes: advertisedGpus(["amd", "amd/mi300x"]),
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
+      await seed({
+        owner: "akash1intel",
+        gpuModels: ["intel", "intel/gaudi3"],
+        selfAttributes: advertisedGpus(["intel", "intel/gaudi3"]),
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
 
       const rows = await repository.findCandidates(
         [
@@ -299,10 +536,17 @@ describe(BidScreeningRepository.name, () => {
     });
 
     it("emits a separate clause per non-empty unit and ANDs them, so providers must cover divergent GPU needs", async () => {
-      await seed({ owner: "akash1nvidiaOnly", gpuModels: ["nvidia", "nvidia/a100"], totalAvailableGpu: 8n, maxNodeFreeGpu: 8n });
+      await seed({
+        owner: "akash1nvidiaOnly",
+        gpuModels: ["nvidia", "nvidia/a100"],
+        selfAttributes: advertisedGpus(["nvidia", "nvidia/a100"]),
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
       await seed({
         owner: "akash1mixed",
         gpuModels: ["nvidia", "nvidia/a100", "amd", "amd/mi300x"],
+        selfAttributes: advertisedGpus(["nvidia", "nvidia/a100", "amd", "amd/mi300x"]),
         totalAvailableGpu: 8n,
         maxNodeFreeGpu: 8n
       });
@@ -320,11 +564,140 @@ describe(BidScreeningRepository.name, () => {
 
     it("omits the clause for units without GPU requirements, so no-GPU providers stay in the result", async () => {
       await seed({ owner: "akash1noGpu", gpuModels: [] });
-      await seed({ owner: "akash1withGpu", gpuModels: ["nvidia", "nvidia/a100"], totalAvailableGpu: 8n, maxNodeFreeGpu: 8n });
+      await seed({
+        owner: "akash1withGpu",
+        gpuModels: ["nvidia", "nvidia/a100"],
+        selfAttributes: advertisedGpus(["nvidia", "nvidia/a100"]),
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
 
       const rows = await repository.findCandidates([unit({})], requirements());
 
       expect(owners(rows)).toEqual(["akash1noGpu", "akash1withGpu"]);
+    });
+  });
+
+  describe("advertised gpu capability filter", () => {
+    it("excludes a provider whose advertised model differs from the requested one even when its hardware matches", async () => {
+      await seed({
+        owner: "akash1rtx4000",
+        gpuModels: ["nvidia", "nvidia/rtx4000ada"],
+        selfAttributes: [{ key: "capabilities/gpu/vendor/nvidia/model/rtx4000", value: "true" }],
+        totalAvailableGpu: 4n,
+        maxNodeFreeGpu: 4n
+      });
+
+      const rows = await repository.findCandidates(
+        [unit({ gpu: 1n, gpuAttributes: [{ key: "vendor/nvidia/model/rtx4000ada", value: "true" }] })],
+        requirements()
+      );
+
+      expect(owners(rows)).toEqual([]);
+    });
+
+    it("keeps a provider that advertises the requested key", async () => {
+      await seed({
+        owner: "akash1advertised",
+        gpuModels: ["nvidia", "nvidia/rtx4000ada"],
+        selfAttributes: [{ key: "capabilities/gpu/vendor/nvidia/model/rtx4000ada", value: "true" }],
+        totalAvailableGpu: 4n,
+        maxNodeFreeGpu: 4n
+      });
+
+      const rows = await repository.findCandidates(
+        [unit({ gpu: 1n, gpuAttributes: [{ key: "vendor/nvidia/model/rtx4000ada", value: "true" }] })],
+        requirements()
+      );
+
+      expect(owners(rows)).toEqual(["akash1advertised"]);
+    });
+
+    it("lets a trailing * on the request span one advertised segment", async () => {
+      await seed({
+        owner: "akash1model",
+        gpuModels: ["nvidia", "nvidia/rtx4000"],
+        selfAttributes: [{ key: "capabilities/gpu/vendor/nvidia/model/rtx4000", value: "true" }],
+        totalAvailableGpu: 4n,
+        maxNodeFreeGpu: 4n
+      });
+      await seed({
+        owner: "akash1pinnedOnly",
+        gpuModels: ["nvidia", "nvidia/rtx4000"],
+        selfAttributes: [{ key: "capabilities/gpu/vendor/nvidia/model/rtx4000/ram/20Gi", value: "true" }],
+        totalAvailableGpu: 4n,
+        maxNodeFreeGpu: 4n
+      });
+
+      const rows = await repository.findCandidates([unit({ gpu: 1n, gpuAttributes: [{ key: "vendor/nvidia/model/*", value: "true" }] })], requirements());
+
+      expect(owners(rows)).toEqual(["akash1model"]);
+    });
+
+    it("requires the advertised segments in the requested order", async () => {
+      await seed({
+        owner: "akash1ramFirst",
+        gpuModels: ["nvidia", "nvidia/h100"],
+        selfAttributes: [{ key: "capabilities/gpu/vendor/nvidia/model/h100/ram/80Gi/interface/sxm", value: "true" }],
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
+      await seed({
+        owner: "akash1interfaceFirst",
+        gpuModels: ["nvidia", "nvidia/h100"],
+        selfAttributes: [{ key: "capabilities/gpu/vendor/nvidia/model/h100/interface/sxm/ram/80Gi", value: "true" }],
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
+
+      const rows = await repository.findCandidates(
+        [unit({ gpu: 1n, gpuAttributes: [{ key: "vendor/nvidia/model/h100/ram/80Gi/interface/sxm", value: "true" }] })],
+        requirements()
+      );
+
+      expect(owners(rows)).toEqual(["akash1ramFirst"]);
+    });
+
+    it("requires the advertised value to equal the requested one", async () => {
+      await seed({
+        owner: "akash1disabled",
+        gpuModels: ["nvidia", "nvidia/rtx4000ada"],
+        selfAttributes: [{ key: "capabilities/gpu/vendor/nvidia/model/rtx4000ada", value: "false" }],
+        totalAvailableGpu: 4n,
+        maxNodeFreeGpu: 4n
+      });
+
+      const rows = await repository.findCandidates(
+        [unit({ gpu: 1n, gpuAttributes: [{ key: "vendor/nvidia/model/rtx4000ada", value: "true" }] })],
+        requirements()
+      );
+
+      expect(owners(rows)).toEqual([]);
+    });
+
+    it("accepts a provider advertising any one of the unit's GPU alternatives", async () => {
+      await seed({
+        owner: "akash1a100",
+        gpuModels: ["nvidia", "nvidia/a100"],
+        selfAttributes: [{ key: "capabilities/gpu/vendor/nvidia/model/a100", value: "true" }],
+        totalAvailableGpu: 8n,
+        maxNodeFreeGpu: 8n
+      });
+
+      const rows = await repository.findCandidates(
+        [
+          unit({
+            gpu: 1n,
+            gpuAttributes: [
+              { key: "vendor/nvidia/model/rtx4000ada", value: "true" },
+              { key: "vendor/nvidia/model/a100", value: "true" }
+            ]
+          })
+        ],
+        requirements()
+      );
+
+      expect(owners(rows)).toEqual(["akash1a100"]);
     });
   });
 
@@ -333,12 +706,14 @@ describe(BidScreeningRepository.name, () => {
       await seed({
         owner: "akash1beta2",
         storageClasses: ["beta2"],
-        totalAvailablePersistent: 10_000n
+        totalAvailablePersistent: 10_000n,
+        selfAttributes: advertisedStorage(["beta2"])
       });
       await seed({
         owner: "akash1beta3",
         storageClasses: ["beta3"],
-        totalAvailablePersistent: 10_000n
+        totalAvailablePersistent: 10_000n,
+        selfAttributes: advertisedStorage(["beta3"])
       });
 
       const rows = await repository.findCandidates([unit({ storage: [persistentVolume("data", 1_000n, "beta2")] })], requirements());
@@ -350,17 +725,20 @@ describe(BidScreeningRepository.name, () => {
       await seed({
         owner: "akash1beta2Only",
         storageClasses: ["beta2"],
-        totalAvailablePersistent: 10_000n
+        totalAvailablePersistent: 10_000n,
+        selfAttributes: advertisedStorage(["beta2"])
       });
       await seed({
         owner: "akash1beta3Only",
         storageClasses: ["beta3"],
-        totalAvailablePersistent: 10_000n
+        totalAvailablePersistent: 10_000n,
+        selfAttributes: advertisedStorage(["beta3"])
       });
       await seed({
         owner: "akash1both",
         storageClasses: ["beta2", "beta3"],
-        totalAvailablePersistent: 10_000n
+        totalAvailablePersistent: 10_000n,
+        selfAttributes: advertisedStorage(["beta2", "beta3"])
       });
 
       const rows = await repository.findCandidates(
@@ -388,7 +766,8 @@ describe(BidScreeningRepository.name, () => {
       await seed({
         owner: "akash1beta2",
         storageClasses: ["beta2"],
-        totalAvailablePersistent: 10_000n
+        totalAvailablePersistent: 10_000n,
+        selfAttributes: advertisedStorage(["beta2"])
       });
       await seed({
         owner: "akash1noStorage",
@@ -402,6 +781,67 @@ describe(BidScreeningRepository.name, () => {
       );
 
       expect(owners(rows)).toEqual(["akash1beta2"]);
+    });
+  });
+
+  describe("advertised storage capability filter", () => {
+    it("excludes a provider that does not advertise the volume's class, whatever its cluster reports", async () => {
+      await seed({ owner: "akash1unadvertised", storageClasses: ["beta3"], totalAvailablePersistent: 10_000n });
+      await seed({ owner: "akash1advertised", storageClasses: ["beta3"], totalAvailablePersistent: 10_000n, selfAttributes: advertisedStorage(["beta3"]) });
+
+      const rows = await repository.findCandidates([unit({ storage: [persistentVolume("data", 1_000n, "beta3")] })], requirements());
+
+      expect(owners(rows)).toEqual(["akash1advertised"]);
+    });
+
+    it("requires the class and the persistence to be advertised in the same group", async () => {
+      await seed({
+        owner: "akash1split",
+        storageClasses: ["beta3"],
+        totalAvailablePersistent: 10_000n,
+        selfAttributes: [
+          { key: "capabilities/storage/1/class", value: "beta3" },
+          { key: "capabilities/storage/1/persistent", value: "false" },
+          { key: "capabilities/storage/2/class", value: "beta2" },
+          { key: "capabilities/storage/2/persistent", value: "true" }
+        ]
+      });
+
+      const rows = await repository.findCandidates([unit({ storage: [persistentVolume("data", 1_000n, "beta3")] })], requirements());
+
+      expect(rows).toEqual([]);
+    });
+
+    it("requires a RAM volume's class to be advertised", async () => {
+      await seed({ owner: "akash1noRam", selfAttributes: advertisedStorage(["beta3"]) });
+      await seed({ owner: "akash1ram", selfAttributes: advertisedStorage(["beta3", "ram"]) });
+
+      const rows = await repository.findCandidates([unit({ storage: [ramVolume("shm", 100n)] })], requirements());
+
+      expect(owners(rows)).toEqual(["akash1ram"]);
+    });
+
+    it("ignores storage keys that do not name a group", async () => {
+      await seed({
+        owner: "akash1ungrouped",
+        selfAttributes: [
+          { key: "capabilities/storage/class", value: "ram" },
+          { key: "capabilities/storage/persistent", value: "false" }
+        ]
+      });
+
+      const rows = await repository.findCandidates([unit({ storage: [ramVolume("shm", 100n)] })], requirements());
+
+      expect(rows).toEqual([]);
+    });
+
+    it("requires a group for every volume on the unit", async () => {
+      await seed({ owner: "akash1persistentOnly", storageClasses: ["beta3"], totalAvailablePersistent: 10_000n, selfAttributes: advertisedStorage(["beta3"]) });
+      await seed({ owner: "akash1both", storageClasses: ["beta3"], totalAvailablePersistent: 10_000n, selfAttributes: advertisedStorage(["beta3", "ram"]) });
+
+      const rows = await repository.findCandidates([unit({ storage: [persistentVolume("data", 1_000n, "beta3"), ramVolume("shm", 100n)] })], requirements());
+
+      expect(owners(rows)).toEqual(["akash1both"]);
     });
   });
 
@@ -662,12 +1102,42 @@ function unit(input: {
     id: 1,
     count: input.count ?? 1,
     resources: {
-      cpu: { units: input.cpu ?? 0n, fingerprint: null },
+      cpu: { units: input.cpu ?? 0n, arch: null },
       memory: { quantity: input.memory ?? 0n },
-      gpu: { units: input.gpu ?? 0n, attributes: parseGPUAttributes(input.gpuAttributes ?? []) },
-      storage: (input.storage ?? []).map(s => ({ name: s.name, quantity: s.quantity, attributes: parseStorageAttributes(s.attributes) })),
+      gpu: { units: input.gpu ?? 0n, attributes: parseGPUAttributes(input.gpuAttributes ?? []), capabilities: input.gpuAttributes ?? [] },
+      storage: (input.storage ?? []).map(s => ({
+        name: s.name,
+        quantity: s.quantity,
+        attributes: parseStorageAttributes(s.attributes),
+        capabilities: s.attributes
+      })),
       endpoints: input.endpoints ?? []
     }
+  };
+}
+
+function advertisedGpus(gpuModels: string[]): ResourceAttribute[] {
+  return gpuModels.map(token => {
+    const [vendor, model] = token.split("/");
+    return { key: model ? `capabilities/gpu/vendor/${vendor}/model/${model}` : `capabilities/gpu/vendor/${vendor}`, value: "true" };
+  });
+}
+
+function advertisedStorage(storageClasses: string[]): ResourceAttribute[] {
+  return storageClasses.flatMap((storageClass, index) => [
+    { key: `capabilities/storage/${index + 1}/class`, value: storageClass },
+    { key: `capabilities/storage/${index + 1}/persistent`, value: String(storageClass !== "ram") }
+  ]);
+}
+
+function ramVolume(name: string, quantity: bigint): RawStorageVolume {
+  return {
+    name,
+    quantity,
+    attributes: [
+      { key: "class", value: "ram" },
+      { key: "persistent", value: "false" }
+    ]
   };
 }
 

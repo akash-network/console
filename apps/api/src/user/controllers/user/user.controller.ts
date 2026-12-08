@@ -6,7 +6,8 @@ import { AuthService, Protected } from "@src/auth/services/auth.service";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { RegisterUserInput, RegisterUserResponse } from "@src/user/routes/register-user/register-user.router";
-import { UserSchema } from "@src/user/schemas/user.schema";
+import type { CurrentUserSchema } from "@src/user/schemas/user.schema";
+import { AccountStatusService } from "@src/user/services/account-status/account-status.service";
 import { UserService } from "@src/user/services/user/user.service";
 
 @singleton()
@@ -15,7 +16,8 @@ export class UserController {
     private readonly authService: AuthService,
     private readonly executionContextService: ExecutionContextService,
     private readonly userService: UserService,
-    private readonly userAuthTokenService: UserAuthTokenService
+    private readonly userAuthTokenService: UserAuthTokenService,
+    private readonly accountStatusService: AccountStatusService
   ) {}
 
   get httpContext(): Context {
@@ -23,27 +25,29 @@ export class UserController {
   }
 
   async registerUser(data: RegisterUserInput): Promise<RegisterUserResponse> {
-    const { req, env, var: httpVars } = this.httpContext;
-    const userId = await this.userAuthTokenService.getValidUserId(req.header("authorization") || "", env);
+    const { req, var: httpVars } = this.httpContext;
+    const userId = await this.userAuthTokenService.getValidUserId(req.header("authorization") || "");
     assert(userId, 401, "Invalid or expired token");
     const { isNewUser, ...user } = await this.userService.registerUser({
       userId,
       wantedUsername: data.wantedUsername,
-      email: data.email,
-      emailVerified: data.emailVerified,
       subscribedToNewsletter: !!data.subscribedToNewsletter,
+      timezone: data.timezone,
       ip: httpVars.clientInfo?.ip,
       userAgent: httpVars.clientInfo?.userAgent,
-      fingerprint: httpVars.clientInfo?.fingerprint
+      fingerprint: httpVars.clientInfo?.fingerprint,
+      referralCode: data.referralCode
     });
     return { data: user, isNewUser };
   }
 
   @Protected([{ action: "read", subject: "User" }])
-  async getCurrentUser(): Promise<{ data: UserSchema }> {
+  async getCurrentUser(): Promise<{ data: CurrentUserSchema }> {
     assert(this.authService.currentUser, 401);
+    const { lastUsedOrganizationId, ...user } = this.authService.currentUser;
+    const accountStatusReason = await this.accountStatusService.findUserReasonOf(user);
 
-    return { data: this.authService.currentUser as UserSchema };
+    return { data: { ...user, accountStatusReason } as CurrentUserSchema };
   }
 
   async getUserByUsername(username: string) {
@@ -59,6 +63,8 @@ export class UserController {
     youtubeUsername?: string | null;
     twitterUsername?: string | null;
     githubUsername?: string | null;
+    subscribedToProductUpdates?: boolean;
+    timezone?: string;
   }): Promise<void> {
     assert(this.authService.currentUser?.id, 401);
 
@@ -82,5 +88,35 @@ export class UserController {
     assert(this.authService.currentUser?.id, 401);
     const userId = this.authService.currentUser.id;
     await this.userService.skipOnboarding(userId);
+  }
+
+  async acceptFairUsePolicy() {
+    assert(this.authService.currentUser?.id, 401);
+    const userId = this.authService.currentUser.id;
+    await this.userService.acceptFairUsePolicy(userId);
+  }
+
+  async markGetStartedDismissed() {
+    assert(this.authService.currentUser?.id, 401);
+    const userId = this.authService.currentUser.id;
+    await this.userService.markGetStartedDismissed(userId);
+  }
+
+  async markAgentSetupCopied() {
+    assert(this.authService.currentUser?.id, 401);
+    const userId = this.authService.currentUser.id;
+    await this.userService.markAgentSetupCopied(userId);
+  }
+
+  async markGithubStarPrompted() {
+    assert(this.authService.currentUser?.id, 401);
+    const userId = this.authService.currentUser.id;
+    await this.userService.markGithubStarPrompted(userId);
+  }
+
+  async markWhatsNewReleasesSeen(releaseIds: string[]) {
+    assert(this.authService.currentUser?.id, 401);
+    const userId = this.authService.currentUser.id;
+    await this.userService.markWhatsNewReleasesSeen(userId, releaseIds);
   }
 }

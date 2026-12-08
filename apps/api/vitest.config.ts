@@ -2,10 +2,16 @@ import path from "path";
 import swc, { type Options } from "unplugin-swc";
 import { defineConfig } from "vitest/config";
 
+import isolatedUnitTests from "./test/isolated-unit-tests.json";
 import { localConfig } from "./test/services/local.config";
 import tsconfig from "./tsconfig.build.json";
 
+/** Set when a fork starts, so date specs run behind UTC and across DST without switching the process zone inside a timed test. */
+const UNIT_TEST_TIMEZONE = "America/New_York";
+
 export default defineConfig({
+  /** unplugin-swc turns Vite's TypeScript transform off with `esbuild: false`, which Vite 8 ignores, so Oxc would transpile every file SWC already did. */
+  oxc: false,
   plugins: [
     swc.vite({
       jsc: {
@@ -47,6 +53,7 @@ export default defineConfig({
         "src/*/routers/**/*.ts",
         "src/*/http-schemas/**/*.ts",
         "src/routers/**/*.ts",
+        "src/*/config/*.ts",
         "src/server.ts",
         "src/background-jobs-app.ts",
         "src/bootstrap-entry.ts",
@@ -62,7 +69,19 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          include: ["src/**/*.spec.ts"],
+          isolate: false,
+          include: ["src/**/*.spec.ts", "test/services/**/*.spec.ts"],
+          exclude: isolatedUnitTests,
+          env: { TZ: UNIT_TEST_TIMEZONE },
+          setupFiles: ["./test/setup-unit-env.ts", "./test/setup-shared-unit-tests.ts"]
+        }
+      },
+      {
+        extends: true,
+        test: {
+          name: "unit-isolated",
+          include: isolatedUnitTests,
+          env: { TZ: UNIT_TEST_TIMEZONE },
           setupFiles: ["./test/setup-unit-env.ts", "./test/setup-unit-tests.ts"]
         }
       },
@@ -70,10 +89,11 @@ export default defineConfig({
         extends: true,
         test: {
           name: "integration",
-          include: ["src/**/*.integration.ts"],
+          include: ["src/**/*.integration.ts", "test/services/**/*.integration.ts"],
+          globalSetup: ["./test/global-setup-db.ts"],
           setupFiles: ["./test/setup-integration-env.ts", "./test/setup-integration-tests.ts"],
           testTimeout: 60_000,
-          hookTimeout: 30_000
+          hookTimeout: 60_000
         }
       },
       {
@@ -81,6 +101,7 @@ export default defineConfig({
         test: {
           name: "functional",
           include: ["test/functional/**/*.spec.ts"],
+          globalSetup: ["./test/global-setup-db.ts"],
           setupFiles: ["./test/setup-functional-env.ts", "./test/setup-functional-tests.ts"],
           testTimeout: 30_000,
           hookTimeout: 15_000,

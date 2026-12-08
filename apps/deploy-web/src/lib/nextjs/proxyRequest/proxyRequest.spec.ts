@@ -239,6 +239,25 @@ describe(proxyRequest.name, () => {
       expect(passedHeaders.get("x-custom")).toBe("custom-value");
     });
 
+    it("omits request headers listed in omitRequestHeaders", async () => {
+      const { mockFetch } = await setup({
+        reqHeaders: {
+          "x-organization-id": "request-value",
+          "x-custom": "value"
+        },
+        omitRequestHeaders: ["x-organization-id"],
+        fetchResponse: {
+          status: 200,
+          headers: new Headers(),
+          body: null
+        }
+      });
+
+      const passedHeaders = mockFetch.mock.calls[0]![1]!.headers!;
+      expect(passedHeaders.has("x-organization-id")).toBe(false);
+      expect(passedHeaders.get("x-custom")).toBe("value");
+    });
+
     it("filters hop-by-hop headers from response", async () => {
       const { res } = await setup({
         fetchResponse: {
@@ -247,6 +266,25 @@ describe(proxyRequest.name, () => {
             "content-type": "application/json",
             "transfer-encoding": "chunked",
             connection: "keep-alive"
+          }),
+          body: null
+        }
+      });
+
+      expect(res.writeHead).toHaveBeenCalledWith(200, {
+        "content-type": "application/json"
+      });
+    });
+
+    it("does not pass on the upstream's CORS headers", async () => {
+      const { res } = await setup({
+        fetchResponse: {
+          status: 200,
+          headers: new Headers({
+            "content-type": "application/json",
+            "access-control-allow-origin": "https://stats.akash.network",
+            "access-control-allow-credentials": "true",
+            "Access-Control-Expose-Headers": "x-request-id"
           }),
           body: null
         }
@@ -398,6 +436,40 @@ describe(proxyRequest.name, () => {
     });
   });
 
+  describe("when upstream streams server-sent events", () => {
+    it("passes each event on as it arrives, with the headers that keep later proxies from buffering it", async () => {
+      const firstEvent = 'event: text_delta\ndata: {"type":"text_delta","text":"Your "}\n\n';
+      const lastEvent = 'event: done\ndata: {"type":"done","reason":"stop"}\n\n';
+      let sendLastEvent = () => {};
+      const lastEventReleased = new Promise<void>(resolve => {
+        sendLastEvent = resolve;
+      });
+      const upstream = await startUpstream(async (_req, res) => {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" });
+        res.write(firstEvent);
+        await lastEventReleased;
+        res.end(lastEvent);
+      });
+      const res = createCapturingRes();
+
+      try {
+        const proxied = proxyRequest(createStreamingReq({ method: "POST", body: "{}" }), res, { target: upstream.url });
+        await vi.waitFor(() => expect(res.body).toBe(firstEvent));
+        sendLastEvent();
+        await proxied;
+      } finally {
+        sendLastEvent();
+        await upstream.close();
+      }
+
+      expect(res.body).toBe(firstEvent + lastEvent);
+      expect(res.writeHead).toHaveBeenCalledWith(
+        200,
+        expect.objectContaining({ "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" })
+      );
+    });
+  });
+
   describe("when upstream returns 401 for a request with a body", () => {
     it("forwards the 401 and its body to the client instead of failing with a proxy error", async () => {
       const upstream = await startUpstream((_req, res) => {
@@ -425,6 +497,7 @@ describe(proxyRequest.name, () => {
     requestBody?: string;
     reqHeaders?: Record<string, string | string[] | undefined>;
     customHeaders?: HeadersInit;
+    omitRequestHeaders?: string[];
     fetchResponse?: {
       status: number;
       headers: Headers;
@@ -514,6 +587,7 @@ describe(proxyRequest.name, () => {
       timeout: input.timeout,
       signal: input.signal,
       headers: input.customHeaders,
+      omitRequestHeaders: input.omitRequestHeaders,
       fetch: mockFetch as unknown as typeof globalThis.fetch
     });
 

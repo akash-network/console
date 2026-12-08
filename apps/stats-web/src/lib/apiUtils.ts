@@ -2,6 +2,7 @@ import { appendSearchParams } from "./urlUtils";
 
 import { browserApiUrlService } from "@/services/api-url/browser-api-url.service";
 import { networkStore } from "@/store/network.store";
+import type { SinkTransferSort } from "@/types";
 
 export class ApiUrlService {
   static dashboardData() {
@@ -37,6 +38,9 @@ export class ApiUrlService {
   static providerAttributesSchema() {
     return `${this.baseApiUrl}/v1/provider-attributes-schema`;
   }
+  static gpuPrices() {
+    return `${this.baseApiUrl}/v1/gpu-prices`;
+  }
   static networkCapacity() {
     return `${this.baseApiUrl}/v1/network-capacity`;
   }
@@ -45,6 +49,15 @@ export class ApiUrlService {
   }
   static bmeStatusHistory() {
     return `${this.baseApiUrl}/v1/bme/status-history`;
+  }
+  static sinkDashboardData() {
+    return `${this.baseApiUrl}/v1/sink/dashboard-data`;
+  }
+  static sinkTransfers(sort: SinkTransferSort, limit: number) {
+    return `${this.baseApiUrl}/v1/sink/transfers${appendSearchParams({ sort, limit })}`;
+  }
+  static sinkUnbondings() {
+    return `${this.baseApiUrl}/v1/sink/unbondings`;
   }
   static blockchainStatus() {
     return `${this.baseApiUrl}/v1/blockchain-status`;

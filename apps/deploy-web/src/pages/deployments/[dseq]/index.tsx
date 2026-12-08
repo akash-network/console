@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { DeploymentDetail } from "@src/components/deployments/DeploymentDetail";
+import { DeploymentDetail } from "@src/components/deployments/DeploymentDetail/DeploymentDetail";
 import { defineServerSideProps } from "@src/lib/nextjs/defineServerSideProps/defineServerSideProps";
 
 export default DeploymentDetail;

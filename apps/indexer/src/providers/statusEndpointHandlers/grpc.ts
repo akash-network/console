@@ -1,13 +1,16 @@
 import { createProviderSDK } from "@akashnetwork/chain-sdk";
-import type { NodeResources, ResourcesMetric, Status as ProviderStatus } from "@akashnetwork/chain-sdk/private-types/provider.akash.v1";
+import type { CPUInfo, NodeResources, ResourcesMetric, Status as ProviderStatus } from "@akashnetwork/chain-sdk/private-types/provider.akash.v1";
 import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
 import { minutesToMilliseconds } from "date-fns";
 import memoize from "lodash/memoize";
 
+import { assertEndpointNotOwnedByAnotherProvider } from "@src/providers/providerIdentity";
 import { parseDecimalKubernetesString, parseSizeStr } from "@src/shared/utils/files";
+import { assertPublicHost } from "@src/shared/utils/private-network";
 import type { ProviderStatusInfo } from "./types";
 
 export async function fetchProviderStatusFromGRPC(provider: Provider, timeout: number): Promise<ProviderStatusInfo> {
+  await assertEndpointNotOwnedByAnotherProvider({ owner: provider.owner, hostUri: provider.hostUri, timeoutMs: timeout });
   const data = await queryStatus(provider.hostUri, timeout);
 
   const activeResources = parseResources(data.cluster?.inventory?.reservations?.active?.resources);
@@ -73,11 +76,7 @@ export async function fetchProviderStatusFromGRPC(provider: Provider, timeout: n
         capabilitiesStorageNVME: !!node.capabilities?.storageClasses.includes("beta3"),
         gpuAllocatable: parsedResources.allocatableGPU,
         gpuAllocated: parsedResources.allocatedGPU,
-        cpus: (node.resources?.cpu?.info ?? []).map(cpuInfo => ({
-          vendor: cpuInfo.vendor,
-          model: cpuInfo.model,
-          vcores: cpuInfo.vcores
-        })),
+        cpus: (node.resources?.cpu?.info ?? []).map(mapCpuInfo),
         gpus: (node.resources?.gpu?.info ?? []).map(gpuInfo => ({
           vendor: gpuInfo.vendor,
           name: gpuInfo.name,
@@ -91,7 +90,18 @@ export async function fetchProviderStatusFromGRPC(provider: Provider, timeout: n
   };
 }
 
+export function mapCpuInfo(cpuInfo: CPUInfo): ProviderStatusInfo["nodes"][number]["cpus"][number] {
+  return {
+    vendor: cpuInfo.vendor,
+    model: cpuInfo.model,
+    vcores: cpuInfo.vcores,
+    arch: cpuInfo.arch || null
+  };
+}
+
 async function queryStatus(hostUri: string, timeoutMs: number): Promise<ProviderStatus> {
+  await assertPublicHost(hostUri);
+
   try {
     return await getProviderSDK(hostUri).akash.provider.v1.getStatus({}, { timeoutMs });
   } catch (error) {
@@ -101,7 +111,6 @@ async function queryStatus(hostUri: string, timeoutMs: number): Promise<Provider
 }
 
 const getProviderSDK = memoize((hostUri: string) => {
-  // TODO: fetch port from chain
   const url = hostUri.replace(":8443", ":8444");
   return createProviderSDK({
     baseUrl: url,

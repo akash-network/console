@@ -1,7 +1,22 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { testEnvConfig } from "../fixture/test-env.config";
+
 export class AlertsPage {
   constructor(readonly page: Page) {}
+
+  async goto() {
+    await this.page.goto(`${testEnvConfig.BASE_URL}/alerts`);
+  }
+
+  /** The list once it has loaded, whether it holds alerts or none. */
+  loadedAlertList() {
+    return this.page.getByRole("table", { name: "Deployment alerts" }).or(this.page.getByText("No alerts yet", { exact: true }));
+  }
+
+  alertRowsOf(dseq: string) {
+    return this.page.getByRole("row").filter({ hasText: dseq });
+  }
 
   async waitForPage() {
     await this.page.waitForURL(/\/alerts/);
@@ -12,7 +27,9 @@ export class AlertsPage {
   }
 
   async openNotificationChannelsTab() {
-    await this.page.getByRole("tab", { name: /notification channels/i }).click();
+    const tab = this.page.getByRole("tab", { name: /notification channels/i });
+    await tab.click();
+    await tab.and(this.page.getByRole("tab", { selected: true })).waitFor();
   }
 
   getAlertRow(index: number) {
@@ -20,15 +37,14 @@ export class AlertsPage {
   }
 
   getAlertToggle(row: Locator) {
-    return row.getByRole("checkbox", { name: /toggle alert/i });
+    return row.getByRole("checkbox", { name: /^enable .* alert for /i });
   }
 
   async findAlertRowByDseq(dseq: string, options: { timeout?: number } = {}) {
     const { timeout = 30_000 } = options;
     const deadline = Date.now() + timeout;
-    // A deployment can render up to one row per configured alert type (Escrow Threshold,
-    // Deployment Close), all sharing the same DSEQ. Scope to the first match so downstream
-    // toggle/link actions stay strict-mode-safe regardless of how many are configured.
+    // A deployment can still share a DSEQ across alert rows. Scope to the first match so
+    // downstream toggle/link actions stay strict-mode-safe.
     const row = this.page.getByRole("row").filter({ hasText: dseq }).first();
     const nextButton = this.page.getByRole("link", { name: /go to next page/i });
 

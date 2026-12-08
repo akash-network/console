@@ -6,6 +6,7 @@ export function generateDatabaseStripeTransaction(overrides: Partial<StripeTrans
   const baseTransaction: StripeTransactionOutput = {
     id: faker.string.uuid(),
     userId: faker.string.uuid(),
+    organizationId: faker.string.uuid(),
     type: "payment_intent",
     status: "created",
     amount: faker.number.int({ min: 1000, max: 100000 }),
@@ -24,6 +25,13 @@ export function generateDatabaseStripeTransaction(overrides: Partial<StripeTrans
     receiptUrl: null,
     description: null,
     errorMessage: null,
+    sourceTransactionId: null,
+    sourceStripeChargeId: null,
+    affiliateBonus: false,
+    disputeOpenedAt: null,
+    disputeClosedAt: null,
+    disputeFundsWithdrawnAt: null,
+    disputeLostAt: null,
     createdAt: faker.date.recent(),
     updatedAt: faker.date.recent()
   };

@@ -2,15 +2,20 @@ import { nanoid } from "nanoid";
 
 import { UACT_DENOM } from "@src/config/denom.config";
 import type { EndpointType, ExposeType, PlacementType, SdlBuilderFormValuesType, ServiceType } from "@src/types";
-import { SSH_VM_IMAGES, sshVmDistros, sshVmImages } from "./vmImages";
+import { HELLO_WORLD_IMAGE, HELLO_WORLD_PORT } from "@src/utils/templates";
+import { SSH_VM_IMAGES } from "./vmImages";
 
-export { SSH_VM_IMAGES, sshVmDistros, sshVmImages };
+export { SSH_VM_IMAGES };
 
 export const protoTypes = [
   { id: 1, name: "http" },
   // { id: 2, name: "https" },
-  { id: 3, name: "tcp" }
+  { id: 3, name: "tcp" },
+  { id: 4, name: "udp" }
 ];
+
+/** The provider's own `next_timeout` for an SDL that leaves it out, unlike the one a new port is seeded with. */
+export const SDL_DEFAULT_NEXT_TIMEOUT = 0;
 
 export const defaultHttpOptions = {
   maxBodySize: 1048576,
@@ -50,6 +55,29 @@ export const defaultPricing = (): ServiceType["pricing"] => ({
   denom: UACT_DENOM
 });
 
+export const DEFAULT_HTTP_PORT = 80;
+
+/** Builds a fresh HTTP port published globally on port 80 with the default HTTP options. */
+export const defaultHttpExpose = (overrides?: Partial<ExposeType>): ExposeType => ({
+  id: nanoid(),
+  port: DEFAULT_HTTP_PORT,
+  as: DEFAULT_HTTP_PORT,
+  proto: "http",
+  global: true,
+  to: [],
+  accept: [],
+  ipName: "",
+  httpOptions: {
+    maxBodySize: defaultHttpOptions.maxBodySize,
+    readTimeout: defaultHttpOptions.readTimeout,
+    sendTimeout: defaultHttpOptions.sendTimeout,
+    nextCases: [...defaultHttpOptions.nextCases],
+    nextTries: defaultHttpOptions.nextTries,
+    nextTimeout: defaultHttpOptions.nextTimeout
+  },
+  ...overrides
+});
+
 /**
  * Builds a fresh service bound to the given placement id and seeded with the
  * standard single-port HTTP expose / compute / pricing defaults.
@@ -75,26 +103,7 @@ export const defaultService = (placementId: string, overrides?: Partial<ServiceT
       }
     ]
   },
-  expose: [
-    {
-      id: nanoid(),
-      port: 80,
-      as: 80,
-      proto: "http",
-      global: true,
-      to: [],
-      accept: [],
-      ipName: "",
-      httpOptions: {
-        maxBodySize: defaultHttpOptions.maxBodySize,
-        readTimeout: defaultHttpOptions.readTimeout,
-        sendTimeout: defaultHttpOptions.sendTimeout,
-        nextCases: [...defaultHttpOptions.nextCases],
-        nextTries: defaultHttpOptions.nextTries,
-        nextTimeout: defaultHttpOptions.nextTimeout
-      }
-    }
-  ],
+  expose: [defaultHttpExpose()],
   command: { command: "", arg: "" },
   env: [],
   placementId,
@@ -114,25 +123,6 @@ export const defaultServiceWithPlacement = (serviceOverrides?: Partial<ServiceTy
     placements: [placement],
     services: [defaultService(placement.id, serviceOverrides)],
     endpoints: []
-  };
-};
-
-const hasValidPricing = (service: Record<string, any>): boolean => typeof service.pricing?.amount === "number" && typeof service.pricing?.denom === "string";
-
-/**
- * Heals sdl-builder drafts persisted to storage before the uact pricing model
- * (or corrupted in storage): fills each service's missing/malformed pricing with
- * the current default, leaving the rest of the draft untouched. Idempotent and
- * safe on malformed input.
- */
-export const healSdlBuilderDraft = (values: Record<string, any>): Record<string, any> => {
-  if (!values || !Array.isArray(values.services)) return values;
-
-  return {
-    ...values,
-    services: values.services.map(service =>
-      service && typeof service === "object" && !hasValidPricing(service) ? { ...service, pricing: defaultPricing() } : service
-    )
   };
 };
 
@@ -167,18 +157,8 @@ export const SSH_EXPOSE = {
 };
 
 /**
- * Overrides applied to a fresh service when the surrounding flow exposes SSH:
- * picks a known SSH-enabled VM image and drops the default HTTP expose.
- */
-export const sshServiceOverrides: Partial<ServiceType> = {
-  image: sshVmDistros[0],
-  expose: []
-};
-
-/**
  * The managed SSH expose row a fresh Container-VM service is seeded with: container port 22 published
- * globally as 22 over tcp. The configure flow generates the SDL straight from form state (no
- * `transformCustomSdlFields` pass), so the row must exist on the model itself.
+ * globally as 22 over tcp. The SDL is generated straight from form state, so the row must exist on the model itself.
  */
 export const vmSshExpose = (): ExposeType => ({
   id: nanoid(),
@@ -191,15 +171,17 @@ export const vmSshExpose = (): ExposeType => ({
   ipName: ""
 });
 
-/**
- * Overrides for a fresh Container-VM service on the configure screen: the real distro image ref
- * (unlike the legacy `sshServiceOverrides`, which stores a display label mapped at generation time),
- * the managed SSH expose, and the single instance VMs run as.
- */
+/** Overrides for a fresh Container-VM service on the configure screen: the real distro image ref, the managed SSH expose, and the single instance VMs run as. */
 export const vmServiceOverrides = (): Partial<ServiceType> => ({
   image: SSH_VM_IMAGES["Ubuntu 24.04"],
   expose: [vmSshExpose()],
   count: 1
+});
+
+/** Overrides for a fresh service running the hello world example, which listens on its own port behind the usual port 80. */
+export const exampleImageServiceOverrides = (): Partial<ServiceType> => ({
+  image: HELLO_WORLD_IMAGE,
+  expose: [defaultHttpExpose({ port: HELLO_WORLD_PORT })]
 });
 
 export const nextCases = [

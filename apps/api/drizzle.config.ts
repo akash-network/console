@@ -9,7 +9,24 @@ if (!POSTGRES_DB_URI) {
 }
 
 export default defineConfig({
-  schema: ["billing", "user", "deployment", "auth"].map(schema => `./src/${schema}/model-schemas`),
+  schema: [
+    "billing",
+    "user",
+    "deployment",
+    "auth",
+    "secret",
+    "workload-abuse",
+    "hardware-request",
+    "activity",
+    "organization",
+    "feedback",
+    "affiliate",
+    "gpu",
+    "gpu-waitlist",
+    "template-marketplace",
+    "dashboard",
+    "git-deployment"
+  ].map(schema => `./src/${schema}/model-schemas`),
   out: "./drizzle",
   dialect: "postgresql",
   dbCredentials: {

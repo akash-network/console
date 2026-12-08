@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { Alert, AlertDescription } from "@akashnetwork/ui/components";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "next/router";
 import { NextSeo } from "next-seo";
@@ -21,14 +22,16 @@ export const DEPENDENCIES = {
 };
 
 interface Props {
+  referralCode?: string;
   dependencies?: typeof DEPENDENCIES;
 }
 
-export function AuthPage({ dependencies: d = DEPENDENCIES }: Props = {}) {
+export function AuthPage({ referralCode, dependencies: d = DEPENDENCIES }: Props = {}) {
   const router = d.useRouter();
   const searchParams = d.useSearchParams();
   const forcePassword = searchParams.get("auth") === "password";
   const showPasswordless = !forcePassword;
+  const hasSignInFailed = searchParams.has("error");
 
   useEffect(
     function stripTabParamWhenPasswordless() {
@@ -45,7 +48,12 @@ export function AuthPage({ dependencies: d = DEPENDENCIES }: Props = {}) {
     <d.AuthLayout topRightContent={<d.H100PriceStatus />}>
       <d.NextSeo title="Sign in to Akash Console" />
       <div className="flex w-full max-w-[420px] flex-col items-center gap-6 px-3 py-4 sm:px-6 lg:px-0">
-        {showPasswordless ? <d.PasswordlessAuth /> : <d.PasswordAuth />}
+        {hasSignInFailed && (
+          <Alert variant="destructive">
+            <AlertDescription>Sign-in with your provider did not complete. Please try again or use another sign-in method.</AlertDescription>
+          </Alert>
+        )}
+        {showPasswordless ? <d.PasswordlessAuth referralCode={referralCode} /> : <d.PasswordAuth referralCode={referralCode} />}
       </div>
     </d.AuthLayout>
   );

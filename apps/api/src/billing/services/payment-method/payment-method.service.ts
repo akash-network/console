@@ -5,14 +5,37 @@ import keyBy from "lodash/keyBy";
 import Stripe from "stripe";
 import { inject, singleton } from "tsyringe";
 
+import type { BillingOwner } from "@src/billing/lib/billing-owner/billing-owner";
 import { extractFingerprint } from "@src/billing/lib/payment-method/extract-fingerprint";
 import { STRIPE_CLIENT } from "@src/billing/providers/stripe-client.provider";
 import { type PaymentMethodOutput, PaymentMethodRepository } from "@src/billing/repositories";
+import { AutoReloadPauseService } from "@src/billing/services/auto-reload-pause/auto-reload-pause.service";
+import { billingOwnerOf, type ChargedPayer, type Payer, type PayingPayer } from "@src/billing/services/payer/payer";
+import { billingOwnerOfCustomer, PayerService } from "@src/billing/services/payer/payer.service";
 import { type CreateLogger, LOGGER_FACTORY, WithTransaction } from "@src/core";
-import { type UserOutput, UserRepository } from "@src/user/repositories/user/user.repository";
-import { assertIsPayingUser, type PayingUser } from "../paying-user/paying-user";
 
 export type PaymentMethod = Stripe.PaymentMethod & { validated: boolean; isDefault: boolean };
+
+/** Who a payment method row is written for: the member who acted, the organization billed and the owner whose payment methods it joins. */
+export interface PaymentMethodHolder {
+  userId: string;
+  organizationId?: string;
+  owner: BillingOwner;
+}
+
+export function paymentMethodHolderOf(payer: Payer): PaymentMethodHolder {
+  return { userId: payer.user.id, organizationId: payer.organizationId, owner: billingOwnerOf(payer) };
+}
+
+const STRIPE_RETRIEVE_TIMEOUT_MS = 3_000;
+
+function getCustomerId(paymentMethod: Stripe.PaymentMethod): string | undefined {
+  return typeof paymentMethod.customer === "string" ? paymentMethod.customer : paymentMethod.customer?.id;
+}
+
+function isResourceMissing(error: unknown): boolean {
+  return error instanceof Stripe.errors.StripeInvalidRequestError && error.code === "resource_missing";
+}
 
 @singleton()
 export class PaymentMethodService {
@@ -21,19 +44,20 @@ export class PaymentMethodService {
   constructor(
     @inject(STRIPE_CLIENT) private readonly stripe: Stripe,
     private readonly paymentMethodRepository: PaymentMethodRepository,
-    private readonly userRepository: UserRepository,
+    private readonly payerService: PayerService,
+    private readonly autoReloadPauseService: AutoReloadPauseService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.loggerService = createLogger({ context: PaymentMethodService.name });
   }
 
-  async getPaymentMethods(user: PayingUser, ability: AnyAbility): Promise<PaymentMethod[]> {
+  async getPaymentMethods(payer: PayingPayer, ability: AnyAbility): Promise<PaymentMethod[]> {
     const [remotes, locals] = await Promise.all([
-      this.stripe.paymentMethods.list({ customer: user.stripeCustomerId }),
-      this.paymentMethodRepository.accessibleBy(ability, "read").findByUserId(user.id)
+      this.stripe.paymentMethods.list({ customer: payer.stripeCustomerId }),
+      this.paymentMethodRepository.accessibleBy(ability, "read").findByOwner(billingOwnerOf(payer))
     ]);
 
-    const reconciledLocals = await this.#reconcilePaymentMethods({ user, ability, remotes, locals });
+    const reconciledLocals = await this.#reconcilePaymentMethods({ holder: paymentMethodHolderOf(payer), ability, remotes, locals });
     const localById = keyBy(reconciledLocals, "paymentMethodId");
 
     const merged = remotes.data
@@ -49,7 +73,7 @@ export class PaymentMethodService {
     if (unsyncableIds.length) {
       this.loggerService.warn({
         event: "STRIPE_PAYMENT_METHOD_OUT_OF_SYNC",
-        userId: user.id,
+        userId: payer.user.id,
         outOfSyncIds: unsyncableIds
       });
     }
@@ -58,22 +82,22 @@ export class PaymentMethodService {
   }
 
   async #reconcilePaymentMethods(params: {
-    user: PayingUser;
+    holder: PaymentMethodHolder;
     ability: AnyAbility;
     remotes: Stripe.ApiList<Stripe.PaymentMethod>;
     locals: PaymentMethodOutput[];
   }): Promise<PaymentMethodOutput[]> {
-    const { user, ability, remotes, locals } = params;
+    const { holder, ability, remotes, locals } = params;
     const remoteIds = new Set(remotes.data.map(remote => remote.id));
 
-    const staleRemoved = await this.#removeStaleLocalPaymentMethods({ userId: user.id, locals, remoteIds, hasMore: remotes.has_more });
-    const repaired = await this.#repairUnsyncedRemotePaymentMethods({ user, remotes: remotes.data, locals });
+    const staleRemoved = await this.#removeStaleLocalPaymentMethods({ holder, locals, remoteIds, hasMore: remotes.has_more });
+    const repaired = await this.#repairUnsyncedRemotePaymentMethods({ holder, remotes: remotes.data, locals });
 
     if (!staleRemoved && !repaired) {
       return locals;
     }
 
-    return this.paymentMethodRepository.accessibleBy(ability, "read").findByUserId(user.id);
+    return this.paymentMethodRepository.accessibleBy(ability, "read").findByOwner(holder.owner);
   }
 
   /**
@@ -82,8 +106,18 @@ export class PaymentMethodService {
    * detection on the next add. Guarded on !hasMore because Stripe pages the list at 10: against a
    * truncated page a still-attached method would be wrongly deleted.
    */
-  async #removeStaleLocalPaymentMethods(params: { userId: string; locals: PaymentMethodOutput[]; remoteIds: Set<string>; hasMore: boolean }): Promise<boolean> {
-    const { userId, locals, remoteIds, hasMore } = params;
+  async #removeStaleLocalPaymentMethods(params: {
+    holder: PaymentMethodHolder;
+    locals: PaymentMethodOutput[];
+    remoteIds: Set<string>;
+    hasMore: boolean;
+  }): Promise<boolean> {
+    const {
+      holder: { userId, owner },
+      locals,
+      remoteIds,
+      hasMore
+    } = params;
 
     if (hasMore) {
       return false;
@@ -99,7 +133,7 @@ export class PaymentMethodService {
 
     for (const local of stale) {
       try {
-        await this.paymentMethodRepository.deleteByFingerprint(local.fingerprint, local.paymentMethodId, userId);
+        await this.paymentMethodRepository.deleteByFingerprint(local.fingerprint, local.paymentMethodId, owner);
         removedIds.push(local.paymentMethodId);
       } catch (error) {
         this.loggerService.error({
@@ -122,14 +156,13 @@ export class PaymentMethodService {
     return removedIds.length > 0;
   }
 
-  /**
-   * Creates the missing local row for remote methods that never got one, e.g. a missed
-   * payment_method.attached webhook (always the case in local dev). syncAttached is idempotent and
-   * pushes the Stripe default for a first card, so this heals the sync on read. Oldest first so the
-   * genuine first card wins the default. Never lets a single failure fail the whole read.
-   */
-  async #repairUnsyncedRemotePaymentMethods(params: { user: PayingUser; remotes: Stripe.PaymentMethod[]; locals: PaymentMethodOutput[] }): Promise<boolean> {
-    const { user, remotes, locals } = params;
+  /** Heals a missed payment_method.attached webhook on read, oldest first so the genuine first card wins the default. */
+  async #repairUnsyncedRemotePaymentMethods(params: {
+    holder: PaymentMethodHolder;
+    remotes: Stripe.PaymentMethod[];
+    locals: PaymentMethodOutput[];
+  }): Promise<boolean> {
+    const { holder, remotes, locals } = params;
     const localIds = new Set(locals.map(local => local.paymentMethodId));
     const unsynced = remotes.filter(remote => !localIds.has(remote.id) && extractFingerprint(remote)).sort((a, b) => a.created - b.created);
 
@@ -141,12 +174,12 @@ export class PaymentMethodService {
 
     for (const remote of unsynced) {
       try {
-        await this.syncAttached({ user, paymentMethod: remote });
+        await this.syncAttached({ holder, paymentMethod: remote });
         repairedIds.push(remote.id);
       } catch (error) {
         this.loggerService.error({
           event: "PAYMENT_METHOD_READ_REPAIR_FAILED",
-          userId: user.id,
+          userId: holder.userId,
           paymentMethodId: remote.id,
           error
         });
@@ -156,7 +189,7 @@ export class PaymentMethodService {
     if (repairedIds.length) {
       this.loggerService.info({
         event: "PAYMENT_METHOD_READ_REPAIRED",
-        userId: user.id,
+        userId: holder.userId,
         paymentMethodIds: repairedIds
       });
     }
@@ -164,105 +197,49 @@ export class PaymentMethodService {
     return repairedIds.length > 0;
   }
 
-  async getDefaultPaymentMethod(user: PayingUser, ability: AnyAbility): Promise<PaymentMethod | undefined> {
-    const [customer, local] = await Promise.all([
-      this.stripe.customers.retrieve(user.stripeCustomerId, {
-        expand: ["invoice_settings.default_payment_method"]
-      }),
-      this.paymentMethodRepository.accessibleBy(ability, "read").findDefaultByUserId(user.id)
-    ]);
+  async getDefaultPaymentMethod(payer: ChargedPayer & { stripeCustomerId: string }, ability: AnyAbility): Promise<PaymentMethod | undefined> {
+    const local = await this.paymentMethodRepository.accessibleBy(ability, "read").findDefaultByOwner(billingOwnerOf(payer));
 
-    assert(!customer.deleted, 402, "Payment account has been deleted");
-
-    const remote = customer.invoice_settings.default_payment_method;
-
-    if (typeof remote === "object" && remote && local && remote.id === local.paymentMethodId) {
-      return { ...remote, validated: local.isValidated, isDefault: local.isDefault };
+    if (!local) {
+      return;
     }
 
-    if (local) {
-      return this.#healDefaultPaymentMethodDrift(user, local);
-    }
+    const remote = await this.#retrieveAttachedPaymentMethod(local.paymentMethodId, payer.stripeCustomerId, { timeout: STRIPE_RETRIEVE_TIMEOUT_MS });
 
-    this.loggerService.warn({
-      event: "STRIPE_PAYMENT_METHOD_OUT_OF_SYNC",
-      userId: user.id,
-      remoteId: typeof remote === "string" ? remote : remote?.id
-    });
-  }
-
-  /**
-   * The local default is the source of truth. When Stripe's default is missing or points elsewhere,
-   * re-push the local default to Stripe. If the card is gone from Stripe (detached or deleted), the
-   * local row is stale, so drop it. Never throws: this runs inside the reload charging job and the
-   * wallet-settings enable validation, where a Stripe hiccup must not fail the whole operation.
-   */
-  async #healDefaultPaymentMethodDrift(user: PayingUser, local: PaymentMethodOutput): Promise<PaymentMethod | undefined> {
-    try {
-      const remotePaymentMethod = await this.stripe.paymentMethods.retrieve(local.paymentMethodId, undefined, { timeout: 3_000 });
-      const customerId = typeof remotePaymentMethod.customer === "string" ? remotePaymentMethod.customer : remotePaymentMethod.customer?.id;
-
-      if (customerId !== user.stripeCustomerId) {
-        await this.#removeStaleDefaultPaymentMethod(user, local);
-        return;
-      }
-
-      await this.markRemotePaymentMethodAsDefault(local.paymentMethodId, user);
-      this.loggerService.info({
-        event: "DEFAULT_PAYMENT_METHOD_DRIFT_HEALED",
-        userId: user.id,
+    if (!remote) {
+      this.loggerService.warn({
+        event: "DEFAULT_PAYMENT_METHOD_NOT_ATTACHED",
+        userId: payer.user?.id,
         paymentMethodId: local.paymentMethodId
       });
-
-      return { ...remotePaymentMethod, validated: local.isValidated, isDefault: local.isDefault };
-    } catch (error) {
-      if (error instanceof Stripe.errors.StripeInvalidRequestError && error.code === "resource_missing") {
-        await this.#removeStaleDefaultPaymentMethod(user, local);
-        return;
-      }
-
-      this.loggerService.warn({
-        event: "DEFAULT_PAYMENT_METHOD_HEAL_FAILED",
-        userId: user.id,
-        paymentMethodId: local.paymentMethodId,
-        error
-      });
+      return;
     }
+
+    return { ...remote, validated: local.isValidated, isDefault: local.isDefault };
   }
 
-  async #removeStaleDefaultPaymentMethod(user: PayingUser, local: PaymentMethodOutput): Promise<void> {
-    try {
-      await this.paymentMethodRepository.deleteByFingerprint(local.fingerprint, local.paymentMethodId, user.id);
-      this.loggerService.warn({
-        event: "DEFAULT_PAYMENT_METHOD_STALE_REMOVED",
-        userId: user.id,
-        paymentMethodId: local.paymentMethodId
-      });
-    } catch (error) {
-      this.loggerService.warn({
-        event: "DEFAULT_PAYMENT_METHOD_STALE_REMOVE_FAILED",
-        userId: user.id,
-        paymentMethodId: local.paymentMethodId,
-        error
-      });
-    }
-  }
-
-  async isDefaultPaymentMethod(paymentMethodId: string, userId: string): Promise<boolean> {
-    const local = await this.paymentMethodRepository.findOneBy({ userId, paymentMethodId });
+  async isDefaultPaymentMethod(paymentMethodId: string, owner: BillingOwner): Promise<boolean> {
+    const local = await this.paymentMethodRepository.findOneOwnedBy(owner, paymentMethodId);
 
     return !!local?.isDefault;
   }
 
-  async hasPaymentMethod(paymentMethodId: string, user: UserOutput): Promise<boolean> {
-    try {
-      const paymentMethod = await this.stripe.paymentMethods.retrieve(paymentMethodId);
-      const customerId = typeof paymentMethod.customer === "string" ? paymentMethod.customer : paymentMethod.customer?.id;
+  async hasPaymentMethod(paymentMethodId: string, payer: Pick<Payer, "stripeCustomerId">): Promise<boolean> {
+    return !!(await this.#retrieveAttachedPaymentMethod(paymentMethodId, payer.stripeCustomerId));
+  }
 
-      return customerId === user.stripeCustomerId;
+  async #retrieveAttachedPaymentMethod(
+    paymentMethodId: string,
+    stripeCustomerId: Payer["stripeCustomerId"],
+    options?: Stripe.RequestOptions
+  ): Promise<Stripe.PaymentMethod | undefined> {
+    try {
+      const paymentMethod = await this.stripe.paymentMethods.retrieve(paymentMethodId, undefined, options);
+
+      return getCustomerId(paymentMethod) === stripeCustomerId ? paymentMethod : undefined;
     } catch (error: unknown) {
-      if (error instanceof Stripe.errors.StripeInvalidRequestError && error.code === "resource_missing") {
-        return false;
+      if (isResourceMissing(error)) {
+        return undefined;
       }
 
       throw error;
@@ -270,16 +247,15 @@ export class PaymentMethodService {
   }
 
   @WithTransaction()
-  async markPaymentMethodAsDefault(paymentMethodId: string, user: PayingUser, ability: AnyAbility): Promise<PaymentMethod> {
-    const [local, remote] = await Promise.all([
-      this.paymentMethodRepository.accessibleBy(ability, "update").markAsDefault(paymentMethodId),
-      this.stripe.paymentMethods.retrieve(paymentMethodId, undefined, { timeout: 3_000 })
-    ]);
+  async markPaymentMethodAsDefault(paymentMethodId: string, payer: PayingPayer, ability: AnyAbility): Promise<PaymentMethod> {
+    const remote = await this.#retrieveAttachedPaymentMethod(paymentMethodId, payer.stripeCustomerId, { timeout: STRIPE_RETRIEVE_TIMEOUT_MS });
 
     assert(remote, 404, "Payment method not found", { source: "stripe" });
 
+    const owner = billingOwnerOf(payer);
+    const local = await this.paymentMethodRepository.accessibleBy(ability, "update").markAsDefault(paymentMethodId, owner);
+
     if (local) {
-      await this.markRemotePaymentMethodAsDefault(paymentMethodId, user);
       return { ...remote, validated: local.isValidated, isDefault: local.isDefault };
     }
 
@@ -288,24 +264,14 @@ export class PaymentMethodService {
     assert(fingerprint, 403, "Payment method cannot be set as default. No identifiable fingerprint found.");
 
     const newLocal = await this.paymentMethodRepository.accessibleBy(ability, "create").createAsDefault({
-      userId: user.id,
+      owner,
+      userId: payer.user.id,
+      organizationId: payer.organizationId,
       fingerprint,
       paymentMethodId
     });
 
-    await this.markRemotePaymentMethodAsDefault(paymentMethodId, user);
-
     return { ...remote, validated: newLocal.isValidated, isDefault: newLocal.isDefault };
-  }
-
-  async markRemotePaymentMethodAsDefault(paymentMethodId: string, user: PayingUser): Promise<void> {
-    await this.stripe.customers.update(
-      user.stripeCustomerId,
-      {
-        invoice_settings: { default_payment_method: paymentMethodId }
-      },
-      { timeout: 3_000 }
-    );
   }
 
   async syncAttachedFromEvent(event: Stripe.PaymentMethodAttachedEvent): Promise<void> {
@@ -320,8 +286,8 @@ export class PaymentMethodService {
       return;
     }
 
-    const user = await this.userRepository.findOneBy({ stripeCustomerId: customerId });
-    if (!user) {
+    const customerOwner = await this.payerService.findByStripeCustomerId(customerId);
+    if (!customerOwner) {
       this.loggerService.error({
         event: "USER_NOT_FOUND_FOR_PAYMENT_METHOD",
         customerId,
@@ -330,9 +296,13 @@ export class PaymentMethodService {
       return;
     }
 
-    assertIsPayingUser(user);
+    if ("team" in customerOwner) {
+      this.#deferTeamPaymentMethodSync(customerOwner.team.id, paymentMethod.id);
+      return;
+    }
 
-    const result = await this.syncAttached({ user, paymentMethod });
+    const { user, personalOrganizationId } = customerOwner;
+    const result = await this.syncAttached({ holder: { userId: user.id, organizationId: personalOrganizationId, owner: { userId: user.id } }, paymentMethod });
     if (!result) {
       return;
     }
@@ -344,6 +314,11 @@ export class PaymentMethodService {
       isDefault: result.isDefault,
       wasAlreadyProcessed: !result.isNew
     });
+  }
+
+  /** No member acts in a webhook, so the read of a team's payment methods that follows adding one records it under the member reading. */
+  #deferTeamPaymentMethodSync(organizationId: string, paymentMethodId: string) {
+    this.loggerService.info({ event: "TEAM_PAYMENT_METHOD_ATTACHED", organizationId, paymentMethodId });
   }
 
   async removeDetachedFromEvent(event: Stripe.PaymentMethodDetachedEvent): Promise<void> {
@@ -358,8 +333,8 @@ export class PaymentMethodService {
       return;
     }
 
-    const currentUser = await this.userRepository.findOneBy({ stripeCustomerId: customerId as string });
-    if (!currentUser) {
+    const customerOwner = await this.payerService.findByStripeCustomerId(customerId as string);
+    if (!customerOwner) {
       this.loggerService.warn({
         event: "PAYMENT_METHOD_DETACHED_NO_USER",
         paymentMethodId: paymentMethod.id
@@ -367,7 +342,7 @@ export class PaymentMethodService {
       return;
     }
 
-    const deleted = await this.removeDetached({ userId: currentUser.id, paymentMethod });
+    const deleted = await this.removeDetached({ owner: billingOwnerOfCustomer(customerOwner), paymentMethod });
 
     this.loggerService.info({
       event: "PAYMENT_METHOD_DETACHED",
@@ -377,8 +352,11 @@ export class PaymentMethodService {
   }
 
   @WithTransaction()
-  async syncAttached(params: { user: PayingUser; paymentMethod: Stripe.PaymentMethod }): Promise<{ isNew: boolean; isDefault: boolean } | undefined> {
-    const { user, paymentMethod } = params;
+  async syncAttached(params: {
+    holder: PaymentMethodHolder;
+    paymentMethod: Stripe.PaymentMethod;
+  }): Promise<{ isNew: boolean; isDefault: boolean } | undefined> {
+    const { holder, paymentMethod } = params;
 
     const fingerprint = extractFingerprint(paymentMethod);
     if (!fingerprint) {
@@ -390,34 +368,34 @@ export class PaymentMethodService {
       return;
     }
 
-    // Use upsert for idempotency - handles Stripe webhook retries gracefully
     const { paymentMethod: localPaymentMethod, isNew } = await this.paymentMethodRepository.upsert({
-      userId: user.id,
+      ...holder,
       fingerprint,
       paymentMethodId: paymentMethod.id
     });
 
-    // Only set as default on Stripe if newly created AND is the first payment method (default)
     if (isNew && localPaymentMethod.isDefault) {
-      try {
-        await this.markRemotePaymentMethodAsDefault(paymentMethod.id, user);
-      } catch (error) {
-        // Log but don't fail - local record exists, Stripe sync can be retried manually if needed
-        this.loggerService.warn({
-          event: "STRIPE_DEFAULT_PAYMENT_METHOD_SYNC_FAILED",
-          paymentMethodId: paymentMethod.id,
-          userId: user.id,
-          error
-        });
-      }
+      await this.#resumeAutoReloadAfterDefaultChange(holder.owner);
     }
 
     return { isNew, isDefault: localPaymentMethod.isDefault };
   }
 
+  /**
+   * Runs inside the upsert transaction, so a thrown resume would roll back the payment method row
+   * this webhook exists to record and leave Stripe retrying a delivery that already did its job.
+   */
+  async #resumeAutoReloadAfterDefaultChange(owner: BillingOwner): Promise<void> {
+    try {
+      await this.autoReloadPauseService.resume(owner);
+    } catch (error) {
+      this.loggerService.error({ event: "AUTO_RELOAD_RESUME_AFTER_ATTACH_FAILED", ...owner, error });
+    }
+  }
+
   @WithTransaction()
-  async removeDetached(params: { userId: string; paymentMethod: Stripe.PaymentMethod }): Promise<boolean> {
-    const { userId, paymentMethod } = params;
+  async removeDetached(params: { owner: BillingOwner; paymentMethod: Stripe.PaymentMethod }): Promise<boolean> {
+    const { owner, paymentMethod } = params;
 
     const fingerprint = extractFingerprint(paymentMethod);
     if (!fingerprint) {
@@ -429,9 +407,7 @@ export class PaymentMethodService {
       return false;
     }
 
-    const deletedPaymentMethod = await this.paymentMethodRepository.deleteByFingerprint(fingerprint, paymentMethod.id, userId);
-
-    return !!deletedPaymentMethod;
+    return await this.paymentMethodRepository.deleteByFingerprint(fingerprint, paymentMethod.id, owner);
   }
 
   async validatePaymentMethodAfter3DS(customerId: string, paymentMethodId: string, paymentIntentId: string): Promise<{ success: boolean }> {
@@ -481,8 +457,8 @@ export class PaymentMethodService {
 
   private async markPaymentMethodAsValidated(customerId: string, paymentMethodId: string, paymentIntentId: string): Promise<void> {
     try {
-      const user = await this.userRepository.findOneBy({ stripeCustomerId: customerId });
-      if (!user) {
+      const customerOwner = await this.payerService.findByStripeCustomerId(customerId);
+      if (!customerOwner) {
         this.loggerService.error({
           event: "USER_NOT_FOUND_FOR_VALIDATION",
           customerId,
@@ -491,11 +467,12 @@ export class PaymentMethodService {
         return;
       }
 
-      await this.paymentMethodRepository.markAsValidated(paymentMethodId, user.id);
+      const owner = billingOwnerOfCustomer(customerOwner);
+      await this.paymentMethodRepository.markAsValidated(paymentMethodId, owner);
       this.loggerService.info({
         event: "PAYMENT_METHOD_VALIDATED",
         customerId,
-        userId: user.id,
+        ...owner,
         paymentMethodId,
         paymentIntentId
       });

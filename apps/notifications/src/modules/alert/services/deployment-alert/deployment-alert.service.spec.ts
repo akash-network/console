@@ -32,13 +32,17 @@ describe(DeploymentAlertService.name, () => {
         })
         .mockResolvedValueOnce(output);
       const userId = faker.string.uuid();
+      const organizationId = faker.string.uuid();
+      const projectId = faker.string.uuid();
 
-      const result = await service.upsert(input, { ability: {} as MongoAbility, userId });
+      const result = await service.upsert(input, { ability: {} as MongoAbility, userId, organizationId, projectId });
 
       expect(result).toEqual(Ok(output));
       expect(alertRepository.create).toHaveBeenCalledWith({
         name: `Deployment ${input.dseq} balance`,
         userId,
+        organizationId,
+        projectId,
         notificationChannelId: input.alerts.deploymentBalance.notificationChannelId,
         enabled: input.alerts.deploymentBalance.enabled,
         type: "DEPLOYMENT_BALANCE",
@@ -57,6 +61,8 @@ describe(DeploymentAlertService.name, () => {
       expect(alertRepository.create).toHaveBeenCalledWith({
         name: `Deployment ${input.dseq} closed`,
         userId,
+        organizationId,
+        projectId,
         notificationChannelId: input.alerts.deploymentClosed.notificationChannelId,
         enabled: input.alerts.deploymentClosed.enabled,
         type: "CHAIN_EVENT",
@@ -84,8 +90,8 @@ describe(DeploymentAlertService.name, () => {
           ],
           operator: "and"
         },
-        summary: expect.any(String),
-        description: expect.any(String)
+        summary: "Deployment {{{deployment.label}}} is now closed",
+        description: "Please visit {{{deployment.link}}} to manage your deployment and re-deploy if needed."
       });
     });
 
@@ -113,7 +119,7 @@ describe(DeploymentAlertService.name, () => {
       vi.spyOn(service, "get").mockResolvedValueOnce(existing).mockResolvedValueOnce(output);
       const userId = faker.string.uuid();
 
-      const result = await service.upsert(input, { ability: {} as MongoAbility, userId });
+      const result = await service.upsert(input, { ability: {} as MongoAbility, userId, organizationId: null, projectId: null });
 
       expect(result).toEqual(Ok(output));
       expect(alertRepository.updateById).toHaveBeenCalledWith(existing.alerts.deploymentBalance.id, {
@@ -130,12 +136,61 @@ describe(DeploymentAlertService.name, () => {
         enabled: input.alerts.deploymentClosed.enabled
       });
     });
+
+    it("saves the closed alert when a leftover balance alert is suppressed by the system", async () => {
+      const { alertRepository, service } = await setup();
+      const existing = generateDeploymentBalanceAlertOutput({});
+      existing.alerts.deploymentBalance.suppressedBySystem = true;
+      const input = {
+        dseq: existing.dseq,
+        owner: mockAkashAddress(),
+        alerts: {
+          deploymentClosed: {
+            notificationChannelId: faker.string.uuid(),
+            enabled: !existing.alerts.deploymentClosed.enabled
+          }
+        }
+      };
+
+      vi.spyOn(service, "get").mockResolvedValue(existing);
+
+      const result = await service.upsert(input, { ability: {} as MongoAbility, userId: faker.string.uuid(), organizationId: null, projectId: null });
+
+      expect(result.ok).toBe(true);
+      expect(alertRepository.updateById).toHaveBeenCalledWith(existing.alerts.deploymentClosed.id, {
+        notificationChannelId: input.alerts.deploymentClosed.notificationChannelId,
+        enabled: input.alerts.deploymentClosed.enabled
+      });
+    });
+
+    it("rejects upserting an alert the system suppressed", async () => {
+      const { alertRepository, service } = await setup();
+      const existing = generateDeploymentBalanceAlertOutput({});
+      existing.alerts.deploymentClosed.suppressedBySystem = true;
+      const input = {
+        dseq: existing.dseq,
+        owner: mockAkashAddress(),
+        alerts: {
+          deploymentClosed: {
+            notificationChannelId: faker.string.uuid(),
+            enabled: !existing.alerts.deploymentClosed.enabled
+          }
+        }
+      };
+
+      vi.spyOn(service, "get").mockResolvedValue(existing);
+
+      const result = await service.upsert(input, { ability: {} as MongoAbility, userId: faker.string.uuid(), organizationId: null, projectId: null });
+
+      expect(result.ok).toBe(false);
+      expect(alertRepository.updateById).not.toHaveBeenCalled();
+    });
   });
 
   describe("get", () => {
     it("should retrieve and summarise alerts", async () => {
       const { alertRepository, service } = await setup();
-      const dseq = faker.string.numeric();
+      const dseq = faker.string.numeric({ length: 8, allowLeadingZeros: false });
       const owner = mockAkashAddress();
       const deploymentBalanceRawAlert = generateDeploymentBalanceAlert({
         params: {
@@ -197,7 +252,7 @@ describe(DeploymentAlertService.name, () => {
     it("should retrieve and summarise empty result", async () => {
       const { alertRepository, service } = await setup();
       alertRepository.findAllDeploymentAlerts.mockResolvedValueOnce([]);
-      const dseq = faker.string.numeric();
+      const dseq = faker.string.numeric({ length: 8, allowLeadingZeros: false });
 
       expect(await service.get(dseq, {} as MongoAbility)).toEqual({
         dseq,

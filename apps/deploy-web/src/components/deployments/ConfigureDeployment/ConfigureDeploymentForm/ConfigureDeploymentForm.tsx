@@ -1,51 +1,87 @@
 "use client";
 import type { FC } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { Snackbar } from "@akashnetwork/ui/components";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { NextSeo } from "next-seo";
 import { useSnackbar } from "notistack";
 
 import Layout from "@src/components/layout/Layout";
-import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/LogCollectorControl";
+import { ConfigureDeployTargetChip } from "@src/components/projects/ConfigureDeployTargetChip/ConfigureDeployTargetChip";
+import { ProjectBudgetRefusal } from "@src/components/projects/ProjectBudgetRefusal/ProjectBudgetRefusal";
+import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useServices } from "@src/context/ServicesProvider";
+import { useWallet } from "@src/context/WalletProvider";
+import { useAddCredits } from "@src/hooks/useAddCredits";
+import { useWalletBalance } from "@src/hooks/useWalletBalance";
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
+import { useDeploymentFundingConfigQuery } from "@src/queries/useDeploymentFundingConfigQuery";
 import { usePlacementsWithBids } from "@src/queries/usePlacementsWithBids";
-import type { SdlBuilderFormValuesType, ServiceType } from "@src/types";
+import type { SdlBuilderFormValuesType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types";
+import type { TemplateAskedValue, TemplateSource } from "@src/types/marketplace-template";
 import { parseBidId } from "@src/utils/bids/bidId";
-import { defaultServiceWithPlacement, vmServiceOverrides } from "@src/utils/sdl/data";
-import { generateSdl } from "@src/utils/sdl/sdlGenerator";
-import { applyPresetToProfile, DEFAULT_HARDWARE_PRESET } from "../ConfigurationPane/PresetsCard/hardwarePresets";
-import { ConfigureDeploymentBackButton } from "../ConfigureDeploymentBackButton/ConfigureDeploymentBackButton";
-import { ConfigureDeploymentHeader } from "../ConfigureDeploymentHeader/ConfigureDeploymentHeader";
-import { ConfigureDeploymentPanes } from "../ConfigureDeploymentPanes/ConfigureDeploymentPanes";
+import { getPlacementGseq } from "@src/utils/sdl/placementGseq";
+import { severalRegionPicksOf } from "@src/utils/sdl/placementRegions";
+import { resolveSdlSecrets, secretReferenceNamesIn } from "@src/utils/sdl/sdlSecrets";
+import { usePublishConfigureForm } from "../assistantConfigureForm/usePublishConfigureForm";
+import type { InitialState } from "../configureFormState/configureFormState";
+import { draftableSdlOf, getInitialState, regenerateSdl, sdlOfImportedState } from "../configureFormState/configureFormState";
+import { ConfigureWorkspace } from "../ConfigureWorkspace/ConfigureWorkspace";
 import { DeployProgressOverlay } from "../DeployProgressOverlay/DeployProgressOverlay";
+import { TOP_UP_PENDING_MESSAGE } from "../depositShortfall/depositShortfall";
 import type { ImportedDeploymentState } from "../importDeploymentState/importDeploymentState";
-import { importDeploymentState, isKnownSdlParserError, NoVisibleServiceError, seedSelectedServiceId } from "../importDeploymentState/importDeploymentState";
+import type { InheritedSecrets } from "../InheritedSecretsProvider/InheritedSecretsProvider";
+import { InheritedSecretsProvider } from "../InheritedSecretsProvider/InheritedSecretsProvider";
+import { NeedsFundsAlert } from "../NeedsFundsAlert/NeedsFundsAlert";
+import type { NeedsFundsVariant } from "../needsFundsVariant/needsFundsVariant";
+import { canRetryRefusedDeploy, isHeldForTrialCredit, needsFundsVariantOfRefusal, shortfallPropertiesOf } from "../needsFundsVariant/needsFundsVariant";
+import { PlacementManagerProvider } from "../PlacementManagerProvider/PlacementManagerProvider";
 import { ReviewAndDeployModal } from "../ReviewAndDeployModal/ReviewAndDeployModal";
-import { SdlImportExport } from "../SdlImportExport/SdlImportExport";
+import type { FundingImpactState } from "../ReviewAndDeployModal/useFundingImpact";
+import { SdlImportChangesBanner } from "../SdlImportChangesBanner/SdlImportChangesBanner";
+import { firstBidReadyServiceId, nextSelectedServiceId, nextUndoneServiceId, resolveSelectedPlacement } from "../serviceSelection/serviceSelection";
+import { blockedReasonOf, withUnsetYesNoAsNo } from "../templateVariables/askedValueAnswers";
+import { TemplateVariablesCard } from "../templateVariables/TemplateVariablesCard/TemplateVariablesCard";
 import { useConfigureDraft } from "../useConfigureDraft/useConfigureDraft";
 import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
-import type { DeploymentFlow, FlowErrorKind } from "../useDeploymentFlow/useDeploymentFlow";
+import type { DeploymentFlow, FlowError, FlowErrorKind } from "../useDeploymentFlow/useDeploymentFlow";
 import { useDeploymentName } from "../useDeploymentName/useDeploymentName";
+import { useForceSshForVmServices } from "../useForceSshForVmServices/useForceSshForVmServices";
+import { useResumeAfterCredits } from "../useResumeAfterCredits/useResumeAfterCredits";
+import { useSyncLogCollectors } from "../useSyncLogCollectors/useSyncLogCollectors";
 
 export const DEPENDENCIES = {
+  NeedsFundsAlert,
+  ProjectBudgetRefusal,
   Layout,
   NextSeo,
-  ConfigureDeploymentBackButton,
-  ConfigureDeploymentHeader,
-  ConfigureDeploymentPanes,
+  ConfigureDeployTargetChip,
+  ConfigureWorkspace,
   ReviewAndDeployModal,
   DeployProgressOverlay,
-  SdlImportExport,
+  SdlImportChangesBanner,
   useConfigureDraft,
   useDeploymentName,
   usePlacementsWithBids,
   useServices,
   useSnackbar,
+  useActiveOrganization,
+  usePublishConfigureForm,
+  useAddCredits,
+  useWallet,
+  useWalletBalance,
+  useDeploymentFundingConfigQuery,
   Snackbar
 };
+
+/** Long enough to read the reason and act on it; the default duration dismisses before either. */
+const REFUSAL_TOAST_DURATION_MS = 10000;
+
+const NEEDS_FUNDS_CONTEXT = "configure_quotes_needs_funds";
+const HELD_FOR_CREDIT_REASON = "Add credits to deploy";
+
+const NO_ASKED_VALUES: TemplateAskedValue[] = [];
 
 /** Delay between a form edit and updating the debounced SDL preview. */
 const SDL_SYNC_DEBOUNCE_MS = 300;
@@ -54,39 +90,63 @@ type Props = {
   initialSdl?: string;
   initialName?: string;
   intent: DeploymentIntent;
-  /** The shared base flow, created once by the `DeploymentFlowProvider`; this form drives it via the header/panes. */
+  templateSource?: TemplateSource;
+  /** The shared base flow, created once by the `DeploymentFlowProvider`; this form drives it via the workspace. */
   flow: DeploymentFlow;
   dependencies?: typeof DEPENDENCIES;
 };
 
-export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, intent, flow, dependencies: d = DEPENDENCIES }) => {
-  const [initialState] = useState(() => getInitialState(initialSdl, intent.vm));
+export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, intent, templateSource, flow, dependencies: d = DEPENDENCIES }) => {
+  const draft = d.useConfigureDraft(intent);
+  const askedValues = templateSource?.version.askedValues ?? NO_ASKED_VALUES;
+  const [initialState] = useState(() => withUnsetYesNoAnswered(getInitialState(initialSdl, intent, draft.persistedPlacementRegions), askedValues));
   const [liveSdl, setLiveSdl] = useState(initialState.sdl);
   const [previewSdl, setPreviewSdl] = useState(initialState.sdl);
   const [selectedServiceId, setSelectedServiceId] = useState<string>(initialState.selectedServiceId);
+  const [importChanges, setImportChanges] = useState(initialState.changes);
   /**
    * The last service the user actually had selected. A removal briefly blurs the selection to "" (so the
    * ConfigurationPane cards unmount and can't resurrect a deleted service); this lets the reselect below
    * restore that service if it survived, instead of jumping to the first one.
    */
   const lastSelectedServiceId = useRef(selectedServiceId);
-  const { enqueueSnackbar } = d.useSnackbar();
+  /** A draft save still pending when the user discards would otherwise write the cleared draft back. */
+  const isDiscardingRef = useRef(false);
+  const { enqueueSnackbar, closeSnackbar } = d.useSnackbar();
   const { analyticsService } = d.useServices();
-  const draft = d.useConfigureDraft(intent);
-  const { name: deploymentName, setName: setDeploymentName } = d.useDeploymentName({ initialName, dseq: flow.dseq });
+  const { activeOrganization, projectsEnabled } = d.useActiveOrganization();
+  const organizationRole = activeOrganization?.role;
+  /** A restored draft's working SDL already holds the user's edits, so the SDL a reset restores is read back from the draft instead. */
+  const [startingSdl] = useState(() => (draft.persistedSdl === undefined ? initialSdl : draft.persistedStartingSdl));
+  const [inheritedSecrets, setInheritedSecrets] = useState<InheritedSecrets | null>(() => inheritedSecretsOf(draft.persistedInheritSecretsFrom, initialSdl));
+  const { name: deploymentName, typedName: typedDeploymentName, setName: setDeploymentName } = d.useDeploymentName({ initialName, dseq: flow.dseq });
+  const [runtimeLimitHours, setRuntimeLimitHours] = useState<number | undefined>(() => draft.persistedRuntimeLimitHours);
   const form = useForm<SdlBuilderFormValuesType>({
     defaultValues: initialState.values,
     mode: "onTouched",
     reValidateMode: "onChange",
-    resolver: zodResolver(SdlBuilderFormValuesSchema)
+    resolver: zodFormResolver(SdlBuilderFormValuesSchema)
   });
   const services = useWatch({ control: form.control, name: "services" });
   const placements = useWatch({ control: form.control, name: "placements" });
-  const selectedPlacement = resolveSelectedPlacement(services, placements, selectedServiceId);
+  const placementRegionPicks = useMemo(() => severalRegionPicksOf(placements), [placements]);
+  const draftableStartingSdl = useMemo(() => startingSdl && draftableSdlOf(startingSdl, services), [startingSdl, services]);
+  const selectedPlacement = resolveSelectedPlacement(services, placements, selectedServiceId || lastSelectedServiceId.current);
+  const lastSelectedPlacementId = useRef(selectedPlacement.id);
+  const isDeploymentCreated = !!flow.dseq;
+  const variablesBlockedReason = useMemo(
+    () => blockedReasonOf({ services }, askedValues, { isDeploymentCreated }),
+    [services, askedValues, isDeploymentCreated]
+  );
+  const [blockedVariableAttempts, setBlockedVariableAttempts] = useState(0);
+  const revealVariableIssues = useCallback(() => setBlockedVariableAttempts(attempts => attempts + 1), []);
+  useSyncLogCollectors(form);
+  useForceSshForVmServices(form);
+  d.usePublishConfigureForm({ form, phase: flow.phase, sdl: liveSdl });
 
   useEffect(
     function trackConfigurePageViewed() {
-      analyticsService.track("configure_page_viewed", { category: "deployments" });
+      analyticsService.track("configure_page_viewed", { category: "deployments", layout: "two_panel" });
     },
     [analyticsService]
   );
@@ -99,6 +159,17 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
       enqueueSnackbar(<d.Snackbar title="Couldn't load the deployment" subTitle={initialState.importError} iconVariant="error" />, { variant: "error" });
     },
     [initialState, enqueueSnackbar, d]
+  );
+
+  useEffect(
+    function revealCarriedInImagesToFix() {
+      if (!initialSdl) return;
+      const imageFieldsToReveal = initialState.values.services.flatMap((service, index) =>
+        service.image || initialState.importError ? [`services.${index}.image` as const] : []
+      );
+      void form.trigger(imageFieldsToReveal);
+    },
+    [form, initialSdl, initialState]
   );
 
   useEffect(
@@ -115,26 +186,29 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     function debouncePreviewSdl() {
       const timeout = setTimeout(function commitDebouncedSdl() {
         setPreviewSdl(liveSdl);
-        draft.save(liveSdl, deploymentName);
+        if (!isDiscardingRef.current) draft.save(liveSdl, typedDeploymentName, runtimeLimitHours, draftableStartingSdl, placementRegionPicks);
       }, SDL_SYNC_DEBOUNCE_MS);
       return function cancelPreviewDebounce() {
         clearTimeout(timeout);
       };
     },
-    [liveSdl, deploymentName, draft]
+    [liveSdl, typedDeploymentName, runtimeLimitHours, draftableStartingSdl, placementRegionPicks, draft]
   );
 
   useEffect(
     function rememberLastSelection() {
       if (selectedServiceId) lastSelectedServiceId.current = selectedServiceId;
+      lastSelectedPlacementId.current = selectedPlacement.id;
     },
-    [selectedServiceId]
+    [selectedServiceId, selectedPlacement.id]
   );
 
   useEffect(
     function reselectRemovedService() {
       const subscription = form.watch(values => {
-        setSelectedServiceId(previous => nextSelectedServiceId(values as SdlBuilderFormValuesType, previous || lastSelectedServiceId.current));
+        setSelectedServiceId(previous =>
+          nextSelectedServiceId(values as SdlBuilderFormValuesType, previous || lastSelectedServiceId.current, lastSelectedPlacementId.current)
+        );
       });
       return function teardownReselect() {
         subscription.unsubscribe();
@@ -145,10 +219,12 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
 
   const placementsWithBids = d.usePlacementsWithBids({ enabled: flow.phase === "quoting", dseq: flow.dseq, sdl: liveSdl, placements });
   const [isReviewOpen, setReviewOpen] = useState(false);
+  const reviewOpenedAt = useRef<number | null>(null);
   const allPlacementsHaveBids = placements.length > 0 && placements.every(placement => placementsWithBids.has(placement.id));
   const lastToastedDeployError = useRef(flow.deployError);
   const lastToastedFlowError = useRef<typeof flow.error>(undefined);
   const hasAutoFocusedFirstBids = useRef(false);
+  const hasSelectedRecommendedBids = useRef(false);
 
   useEffect(
     function toastDeployFailure() {
@@ -167,15 +243,138 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     [flow.deployError, enqueueSnackbar, d]
   );
 
+  const isRefusedForFunds = flow.phase === "error" && flow.error?.kind === "needs-funds";
+  const requestQuotesAgainAfterCredits = useResumeAfterCredits({
+    isRefusedForFunds,
+    snapshotRequest: () => JSON.stringify([typedDeploymentName, form.getValues()]),
+    resume: () => {
+      analyticsService.track("add_credits_resumed_deploy", { category: "billing", context: NEEDS_FUNDS_CONTEXT });
+      flow.actions.requestQuotesAgain();
+    }
+  });
+  const openAddCredits = d.useAddCredits();
+  const { isTrialing } = d.useWallet();
+  const deployBalanceUsd = d.useWalletBalance().balance?.totalDeploymentGrantsUSD;
+  const minimumDepositUsd = d.useDeploymentFundingConfigQuery().data?.defaultDepositUsd;
+  const [fundsRefusal, setFundsRefusal] = useState<FundsRefusal>();
+  const refusedForFunds = isRefusedForFunds ? flow.error : undefined;
+  const refusal: ShownFundsRefusal | undefined = refusedForFunds && {
+    error: refusedForFunds,
+    variant: needsFundsVariantOfRefusal(refusedForFunds, { isTrialing, deployBalanceUsd, minimumDepositUsd })
+  };
+  const heldForCredit =
+    refusal && isHeldForTrialCredit({ variant: refusal.variant, shortfall: refusal.error.shortfall, balanceUsd: deployBalanceUsd }) ? refusal : undefined;
+  const isRefusalUnedited = fundsRefusal?.error === refusedForFunds && fundsRefusal?.deploymentName === typedDeploymentName;
+  const shownFundsRefusal = heldForCredit ?? (isRefusalUnedited ? refusal : undefined);
+  const blockedReason = variablesBlockedReason ?? (heldForCredit && HELD_FOR_CREDIT_REASON);
+
+  useEffect(
+    function dismissFundsRefusalOnEdit() {
+      if (!fundsRefusal) return;
+      const subscription = form.watch(() => setFundsRefusal(undefined));
+      return function teardownFundsRefusalDismissal() {
+        subscription.unsubscribe();
+      };
+    },
+    [form, fundsRefusal]
+  );
+
   useEffect(
     function toastFlowError() {
       if (flow.error && flow.error !== lastToastedFlowError.current) {
-        const { title, fallback } = flowErrorToastCopy(flow.error.kind);
-        enqueueSnackbar(<d.Snackbar title={title} subTitle={flow.error.message ?? fallback} iconVariant="error" />, { variant: "error" });
+        if (flow.error.kind === "needs-funds") {
+          setFundsRefusal({ error: flow.error, deploymentName: typedDeploymentName });
+          analyticsService.track("configure_needs_funds_shown", {
+            category: "deployments",
+            context: NEEDS_FUNDS_CONTEXT,
+            variant: needsFundsVariantOfRefusal(flow.error, { isTrialing, deployBalanceUsd, minimumDepositUsd }).name,
+            ...shortfallPropertiesOf(flow.error)
+          });
+        } else if (flow.error.kind === "budget-exceeded") {
+          const key = enqueueSnackbar(
+            <d.Snackbar
+              title="Project budget reached"
+              subTitle={
+                <d.ProjectBudgetRefusal
+                  projectId={flow.error.projectId}
+                  organizationRole={organizationRole}
+                  projectsEnabled={projectsEnabled}
+                  onNavigate={() => closeSnackbar(key)}
+                />
+              }
+              iconVariant="warning"
+            />,
+            { variant: "warning", autoHideDuration: REFUSAL_TOAST_DURATION_MS }
+          );
+        } else if (flow.error.kind === "top-up-pending") {
+          enqueueSnackbar(<d.Snackbar title="Your balance is being topped up" subTitle={TOP_UP_PENDING_MESSAGE} iconVariant="warning" />, {
+            variant: "warning",
+            autoHideDuration: REFUSAL_TOAST_DURATION_MS
+          });
+        } else {
+          const { title, fallback } = flowErrorToastCopy(flow.error.kind);
+          enqueueSnackbar(<d.Snackbar title={title} subTitle={flow.error.message ?? fallback} iconVariant="error" />, { variant: "error" });
+        }
       }
       lastToastedFlowError.current = flow.error;
     },
-    [flow.error, enqueueSnackbar, d]
+    [
+      flow.error,
+      enqueueSnackbar,
+      closeSnackbar,
+      analyticsService,
+      typedDeploymentName,
+      organizationRole,
+      projectsEnabled,
+      isTrialing,
+      deployBalanceUsd,
+      minimumDepositUsd,
+      d
+    ]
+  );
+
+  function addCreditsForRefusedDeploy({ error, variant }: ShownFundsRefusal) {
+    analyticsService.track("configure_needs_funds_add_credits_clicked", {
+      category: "billing",
+      context: NEEDS_FUNDS_CONTEXT,
+      variant: variant.name,
+      ...shortfallPropertiesOf(error)
+    });
+    openAddCreditsToDeploy();
+  }
+
+  function openAddCreditsToDeploy() {
+    openAddCredits({
+      initialTab: "purchase",
+      description: "Add credits to your balance to deploy.",
+      context: NEEDS_FUNDS_CONTEXT,
+      nextStepLabel: "Continue to deploy",
+      onCreditsAdded: requestQuotesAgainAfterCredits,
+      suggestFirstDeployment: false
+    });
+  }
+
+  function reportBlockedAttempt() {
+    if (variablesBlockedReason || !heldForCredit) {
+      revealVariableIssues();
+      return;
+    }
+    analyticsService.track("configure_choose_provider_blocked", { category: "deployments", reasons: [heldForCredit.variant.name] });
+    openAddCreditsToDeploy();
+  }
+
+  function retryRefusedDeploy({ variant }: ShownFundsRefusal) {
+    analyticsService.track("configure_needs_funds_retry_clicked", { category: "deployments", variant: variant.name });
+    flow.actions.requestQuotesAgain();
+  }
+
+  useEffect(
+    function dropUnreadableInheritance() {
+      if (flow.error?.kind !== "inherited-unreadable") return;
+      setInheritedSecrets(null);
+      draft.dropInheritance();
+    },
+    [flow.error, draft]
   );
 
   useEffect(
@@ -203,13 +402,28 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     [flow.phase, flow.selections, placementsWithBids, selectedPlacement.id, placements, services]
   );
 
+  useEffect(
+    function selectRecommendedBidsOnce() {
+      if (hasSelectedRecommendedBids.current || flow.recommendedBidIds.length === 0) return;
+      hasSelectedRecommendedBids.current = true;
+      for (const placement of placements) {
+        const gseq = getPlacementGseq(liveSdl, placement.name);
+        const bidId = flow.recommendedBidIds.find(recommendedBidId => parseBidId(recommendedBidId).gseq === gseq);
+        if (bidId) flow.actions.selectProvider(placement.id, bidId);
+      }
+    },
+    [flow.recommendedBidIds, flow.actions, placements, liveSdl]
+  );
+
   /**
    * Records the provider chosen for a placement, then advances: focuses the next placement still missing a
-   * selection, or — when that was the last one — opens the review modal so the user confirms without hunting
-   * for the Deploy button.
+   * selection or, once none is missing, opens the review modal so the user confirms without hunting for the
+   * Deploy button. Picking the selected provider again only advances, which reopens a dismissed review.
    */
   function selectProviderAndAdvance(placementId: string, bidId: string) {
-    flow.actions.selectProvider(placementId, bidId);
+    if (flow.selections[placementId] !== bidId) {
+      flow.actions.selectProvider(placementId, bidId);
+    }
     const selections = { ...flow.selections, [placementId]: bidId };
     const nextServiceId = nextUndoneServiceId(placements, services, selections, placementsWithBids);
     if (nextServiceId) {
@@ -221,18 +435,40 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
 
   /** Takes `selections` explicitly: the auto-open path fires in the same tick as the final `selectProvider`, before that selection lands in `flow.selections`, so the closure value would undercount by one. */
   function openReview(selections: Record<string, string>) {
+    if (variablesBlockedReason) {
+      revealVariableIssues();
+      return;
+    }
     analyticsService.track("review_deploy_opened", {
       category: "deployments",
       dseq: flow.dseq,
       placementCount: placements.length,
       selectionCount: Object.keys(selections).length
     });
+    reviewOpenedAt.current = Date.now();
     setReviewOpen(true);
   }
 
-  function closeReview() {
-    analyticsService.track("review_deploy_dismissed", { category: "deployments", dseq: flow.dseq });
+  function closeReview(fundingState: FundingImpactState | null) {
+    analyticsService.track("review_deploy_dismissed", {
+      category: "deployments",
+      dseq: flow.dseq,
+      isTrialing,
+      fundingState,
+      fitsAvailableCredit: fundingState === null ? null : fundingState !== "not-enough-available",
+      secondsOpen: reviewOpenedAt.current === null ? null : Math.round((Date.now() - reviewOpenedAt.current) / 1000)
+    });
     setReviewOpen(false);
+  }
+
+  function deployFormValues() {
+    const values = form.getValues();
+    if (blockedReasonOf(values, askedValues, { isDeploymentCreated })) {
+      revealVariableIssues();
+      return;
+    }
+    const secrets = resolveSdlSecrets(values, { sealSecrets: true });
+    flow.actions.deploy(regenerateSdl(values, liveSdl), { secrets: secrets.values, unresolvedSecrets: secrets.unresolved });
   }
 
   /**
@@ -243,220 +479,153 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   const applyImportedState = useCallback(
     (state: ImportedDeploymentState) => {
       form.reset(state.values);
-      setLiveSdl(state.sdl);
+      setLiveSdl(sdlOfImportedState(state));
       setSelectedServiceId(state.selectedServiceId);
+      setImportChanges(state.changes);
     },
     [form]
   );
-  /** Import is only meaningful while the deployment is still editable; export stays available in every phase. */
-  const isEditable = flow.phase === "configuring" || flow.phase === "error";
+
+  const discardDeployment = useCallback(() => {
+    isDiscardingRef.current = true;
+    analyticsService.track("configure_leave_discarded", { category: "deployments", dseq: flow.dseq });
+    flow.actions.discard();
+    draft.clear();
+  }, [analyticsService, draft, flow.actions, flow.dseq]);
+
+  const resetConfiguration = useCallback(() => {
+    analyticsService.track("configure_reset_confirmed", { category: "deployments" });
+    applyImportedState(withUnsetYesNoAnswered(getInitialState(startingSdl, intent), askedValues));
+  }, [analyticsService, applyImportedState, startingSdl, intent, askedValues]);
+  /** The review stays up, its deploy pending, until the api has the deploy, and comes back once that takes too long, which also keeps Edit and Leave out of reach. */
+  const isHandingOffDeploy = flow.phase === "deploying" && (!flow.showsDeployProgress || flow.isDeployTakingLong);
+  const variablesCard = templateSource && (
+    <TemplateVariablesCard
+      askedValues={askedValues}
+      template={templateSource.template}
+      version={templateSource.version}
+      disabled={flow.phase === "creating" || flow.phase === "deploying"}
+      isDeploymentCreated={isDeploymentCreated}
+      blockedAttempts={blockedVariableAttempts}
+    />
+  );
 
   return (
-    <d.Layout background="white" disableContainer containerClassName="flex h-[calc(100vh-57px)] flex-col">
+    <d.Layout background="white" disableContainer containerClassName="flex min-h-page-viewport flex-col lg:h-page-viewport">
       <d.NextSeo title="Configure your deployment" />
       <FormProvider {...form}>
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <div className="px-6 pt-6">
-            <d.ConfigureDeploymentBackButton />
-            <div className="mt-2">
-              <d.ConfigureDeploymentHeader
+        <PlacementManagerProvider onSelectService={setSelectedServiceId}>
+          <InheritedSecretsProvider value={inheritedSecrets}>
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              {importChanges.length > 0 && <d.SdlImportChangesBanner changes={importChanges} onDismiss={() => setImportChanges([])} />}
+              <d.ConfigureDeployTargetChip />
+              {shownFundsRefusal && (
+                <div className="px-4 pt-4 sm:px-6">
+                  <d.NeedsFundsAlert
+                    variant={shownFundsRefusal.variant}
+                    message={shownFundsRefusal.error.message}
+                    shortfall={shownFundsRefusal.error.shortfall}
+                    onAddCredits={() => addCreditsForRefusedDeploy(shownFundsRefusal)}
+                    onTryAgain={
+                      canRetryRefusedDeploy({ shortfall: shownFundsRefusal.error.shortfall, balanceUsd: deployBalanceUsd })
+                        ? () => retryRefusedDeploy(shownFundsRefusal)
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+              <d.ConfigureWorkspace
+                intent={intent}
                 flow={flow}
                 sdl={liveSdl}
+                previewSdl={previewSdl}
+                selectedServiceId={selectedServiceId}
+                selectedPlacement={selectedPlacement}
+                onSelectService={setSelectedServiceId}
+                onSelectProvider={selectProviderAndAdvance}
+                deploymentName={deploymentName}
+                typedDeploymentName={typedDeploymentName}
+                onDeploymentNameChange={setDeploymentName}
                 onDeploy={() => openReview(flow.selections)}
                 allPlacementsHaveBids={allPlacementsHaveBids}
+                onImport={applyImportedState}
+                onReset={resetConfiguration}
+                onDiscard={discardDeployment}
+                editorHeader={variablesCard}
+                blockedReason={blockedReason}
+                onBlockedAttempt={reportBlockedAttempt}
               />
+              {flow.phase === "deploying" && !isHandingOffDeploy && (
+                <d.DeployProgressOverlay
+                  providerAddress={firstSelectedProviderAddress(flow.selections)}
+                  activePhase={flow.deploySucceeded ? "success" : "preparing"}
+                  deploymentName={deploymentName}
+                />
+              )}
             </div>
-          </div>
-          <div className="relative mt-6 flex min-h-0 flex-1 overflow-x-auto">
-            <d.ConfigureDeploymentPanes
-              sdl={liveSdl}
-              previewSdl={previewSdl}
-              selectedServiceId={selectedServiceId}
-              selectedPlacementName={selectedPlacement.name}
-              selectedPlacementRegion={selectedPlacement.region}
-              selectedPlacementId={selectedPlacement.id}
-              onSelectService={setSelectedServiceId}
-              phase={flow.phase}
+            <d.ReviewAndDeployModal
+              open={isReviewOpen || isHandingOffDeploy}
+              isDeploying={isHandingOffDeploy}
+              isDeployTakingLong={flow.isDeployTakingLong}
               dseq={flow.dseq}
+              placements={placements}
               selections={flow.selections}
-              onSelectProvider={selectProviderAndAdvance}
-              onCancelAndEdit={flow.actions.cancelAndEdit}
-              deploymentName={deploymentName}
-              onDeploymentNameChange={setDeploymentName}
-              configurationActions={<d.SdlImportExport sdl={liveSdl} deploymentName={deploymentName} canImport={isEditable} onImport={applyImportedState} />}
+              runtimeLimitHours={runtimeLimitHours}
+              onRuntimeLimitHoursChange={setRuntimeLimitHours}
+              onBack={closeReview}
+              onConfirm={() => {
+                analyticsService.track("review_deploy_confirmed", { category: "deployments", dseq: flow.dseq });
+                setReviewOpen(false);
+                deployFormValues();
+              }}
+              onRetryDeploy={deployFormValues}
+              onBackToBids={flow.actions.refreshQuotes}
             />
-          </div>
-          {flow.phase === "deploying" && (
-            <d.DeployProgressOverlay
-              providerAddress={firstSelectedProviderAddress(flow.selections)}
-              activePhase={flow.deploySucceeded ? "success" : "preparing"}
-              deploymentName={deploymentName}
-            />
-          )}
-        </div>
-        <d.ReviewAndDeployModal
-          open={isReviewOpen}
-          dseq={flow.dseq}
-          placements={placements}
-          selections={flow.selections}
-          onBack={closeReview}
-          onConfirm={() => {
-            analyticsService.track("review_deploy_confirmed", { category: "deployments", dseq: flow.dseq });
-            setReviewOpen(false);
-            flow.actions.deploy(liveSdl);
-          }}
-        />
+          </InheritedSecretsProvider>
+        </PlacementManagerProvider>
       </FormProvider>
     </d.Layout>
   );
 };
 
-interface InitialState {
-  values: SdlBuilderFormValuesType;
-  sdl: string;
-  selectedServiceId: string;
-  importError?: string;
-}
+type FundsRefusal = { error: FlowError; deploymentName: string };
 
-/**
- * Derives the form values, preview SDL, and initial selection from one source so they can never diverge.
- * A carried-in SDL is used only when it imports to a usable deployment (at least one visible service);
- * otherwise — invalid YAML, or a service-less SDL the configure screen can't work with — the screen falls
- * back to a default deployment. This guarantees there is always a service (and placement) to select.
- * A Container-VM entry (`isVm`) seeds an SSH-ready VM service instead of the blank default.
- */
-function getInitialState(carriedInSdl: string | undefined, isVm: boolean): InitialState {
-  if (!carriedInSdl) return defaultInitialState(isVm);
-
-  try {
-    return importDeploymentState(carriedInSdl);
-  } catch (error) {
-    if (error instanceof NoVisibleServiceError) return defaultInitialState(isVm);
-    return defaultInitialState(isVm, getImportErrorMessage(error));
-  }
-}
-
-/** A fresh default deployment (or SSH-ready VM deployment), optionally annotated with the error that made an import unusable. */
-function defaultInitialState(isVm: boolean, importError?: string): InitialState {
-  const values = isVm
-    ? { ...withDefaultPreset(defaultServiceWithPlacement(vmServiceOverrides())), hasSSHKey: true }
-    : withDefaultPreset(defaultServiceWithPlacement());
-  return { values, sdl: regenerateSdl(values, ""), selectedServiceId: seedSelectedServiceId(values), importError };
-}
-
-/** Seeds the fresh deployment's service on the default (small) hardware preset so the screen opens deployable. */
-function withDefaultPreset(values: SdlBuilderFormValuesType): SdlBuilderFormValuesType {
-  const [service, ...rest] = values.services;
-  return { ...values, services: [{ ...service, profile: applyPresetToProfile(service.profile, DEFAULT_HARDWARE_PRESET) }, ...rest] };
-}
-
-/**
- * Maps an SDL import failure to a fixed, user-facing message. The raw exception
- * text is intentionally not surfaced: it's parser-internal and untrusted, so
- * keeping it out of the rendered DOM avoids any injection surface.
- */
-function getImportErrorMessage(error: unknown): string {
-  if (isKnownSdlParserError(error)) {
-    return "The deployment couldn't be loaded because its SDL is invalid.";
-  }
-  return "The deployment couldn't be loaded.";
-}
+type ShownFundsRefusal = { error: FlowError; variant: NeedsFundsVariant };
 
 /**
  * Title and subtitle-fallback for the flow-error toast. A failed close gets its own copy that reassures the user the
- * stranded deployment is not lost: requesting quotes again closes it first, so no manual recovery is needed.
+ * stranded deployment is not lost: requesting new bids closes it first, so no manual recovery is needed.
  */
 function flowErrorToastCopy(kind: FlowErrorKind | undefined): { title: string; fallback: string } {
+  if (kind === "inherited-unreadable") {
+    return {
+      title: "The previous deployment's secrets can't be reused",
+      fallback: "Enter a value for each secret, then request new bids."
+    };
+  }
   if (kind === "close") {
     return {
       title: "Couldn't close the deployment",
-      fallback: "Your previous deployment is still closing. It will be closed automatically when you request quotes again."
+      fallback: "Your previous deployment is still closing. It will be closed automatically when you request new bids."
     };
   }
-  return { title: "Couldn't get provider quotes", fallback: "Something went wrong. Please adjust your deployment and try again." };
+  return { title: "Couldn't get bids from providers", fallback: "Something went wrong. Please adjust your deployment and try again." };
 }
 
-/** Regenerates the preview SDL, keeping the last good output while the form is mid-edit. */
-function regenerateSdl(values: SdlBuilderFormValuesType, previous: string): string {
-  try {
-    return generateSdl(values);
-  } catch {
-    return previous;
-  }
+/** The variables card shows an unset yes/no as No, so the form starts from that No and the SDL carries what the deployer saw. */
+function withUnsetYesNoAnswered(state: InitialState, askedValues: TemplateAskedValue[]): InitialState {
+  const values = withUnsetYesNoAsNo(state.values, askedValues);
+  return values === state.values ? state : { ...state, values, sdl: regenerateSdl(values, state.sdl) };
 }
 
-/**
- * Resolves the placement the marketplace is scoped to. There is always a placement and a service, so this
- * returns a placement rather than null: it uses the selected service when present, otherwise the first visible
- * service (which also covers the brief window after a removal, before the reselect effect runs), and falls
- * back to the first placement. The placement carries the region the marketplace filters by — kept independent
- * of the SDL so it still applies before the deployment is valid.
- */
-function resolveSelectedPlacement(
-  services: SdlBuilderFormValuesType["services"],
-  placements: SdlBuilderFormValuesType["placements"],
-  selectedServiceId: string
-): SdlBuilderFormValuesType["placements"][number] {
-  const selected = services.find(candidate => candidate.id === selectedServiceId);
-  const service = selected ?? services.find(candidate => !isLogCollectorService(candidate));
-  return (service && placements.find(candidate => candidate.id === service.placementId)) || placements[0];
-}
-
-/** Keeps the selection on an existing service, falling back to the first visible one after a removal. */
-function nextSelectedServiceId(values: SdlBuilderFormValuesType, previous: string): string {
-  const services = values.services ?? [];
-  if (services.some(candidate => candidate?.id === previous)) {
-    return previous;
-  }
-  const visible = services.find(candidate => candidate && !isLogCollectorService(candidate as ServiceType)) ?? services[0];
-  return visible.id;
+/** A redeploy's draft names the deployment whose stored secrets the create may inherit; the references its SDL carries are the names covered. */
+function inheritedSecretsOf(sourceDseq: string | undefined, sdl: string | undefined): InheritedSecrets | null {
+  if (!sourceDseq || !sdl) return null;
+  return { sourceDseq, names: secretReferenceNamesIn(sdl) };
 }
 
 /** The provider chosen for the first placement, focused on the deploy-progress globe while deploying. */
 function firstSelectedProviderAddress(selections: Record<string, string>): string | null {
   const first = Object.values(selections)[0];
   return first ? parseBidId(first).provider : null;
-}
-
-/** The first unselected placement that already has bids, as its first service id — used to focus where the first bids land. */
-export function firstBidReadyServiceId(
-  placements: SdlBuilderFormValuesType["placements"],
-  services: SdlBuilderFormValuesType["services"],
-  selections: Record<string, string>,
-  placementsWithBids: Set<string>
-): string | null {
-  return serviceIdOfPlacement(
-    services,
-    placements.find(placement => !selections[placement.id] && placementsWithBids.has(placement.id))
-  );
-}
-
-/**
- * After a provider is chosen, the service to focus next: the first unselected placement that already has bids,
- * else the first unselected placement at all (so focus still advances while its bids are pending). Null when
- * every placement is selected — the cue to open the review modal.
- */
-export function nextUndoneServiceId(
-  placements: SdlBuilderFormValuesType["placements"],
-  services: SdlBuilderFormValuesType["services"],
-  selections: Record<string, string>,
-  placementsWithBids: Set<string>
-): string | null {
-  return (
-    firstBidReadyServiceId(placements, services, selections, placementsWithBids) ??
-    serviceIdOfPlacement(
-      services,
-      placements.find(placement => !selections[placement.id])
-    )
-  );
-}
-
-/** The first non-log-collector service of a placement (or null), used to make that placement the active one. */
-function serviceIdOfPlacement(
-  services: SdlBuilderFormValuesType["services"],
-  placement: SdlBuilderFormValuesType["placements"][number] | undefined
-): string | null {
-  if (!placement) return null;
-  const service = services.find(candidate => candidate.placementId === placement.id && !isLogCollectorService(candidate));
-  return service?.id ?? null;
 }

@@ -3,22 +3,24 @@ import { Trace, withSpan } from "@akashnetwork/instrumentation";
 import { EncodeObject } from "@cosmjs/proto-signing";
 import { ConstantBackoff, handleWhenResult, type IPolicy, retry } from "cockatiel";
 import add from "date-fns/add";
-import addDays from "date-fns/addDays";
 import isAfter from "date-fns/isAfter";
 import subDays from "date-fns/subDays";
 import assert from "http-assert";
 import { BadGateway } from "http-errors";
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 
+import { getTrialEndsAt, getTrialStartedAt } from "@src/billing/lib/trial-window/trial-window";
 import { type BillingConfig, InjectBillingConfig } from "@src/billing/providers";
 import type { UserWalletOutput } from "@src/billing/repositories";
+import type { SignAndBroadcastFundingOptions } from "@src/billing/services/external-signer-http-sdk/external-signer-http-sdk.service";
 import { TxManagerService } from "@src/billing/services/tx-manager/tx-manager.service";
-import { LoggerService } from "@src/core/providers/logging.provider";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import type { ManagedSignerService } from "../managed-signer/managed-signer.service";
 import { RpcMessageService, SpendingAuthorizationMsgOptions } from "../rpc-message-service/rpc-message.service";
 
 interface SpendingAuthorizationOptions {
   address: string;
+  derivationIndex: number;
   limits:
     | {
         deployment: number;
@@ -40,23 +42,28 @@ export class ManagedUserWalletService {
     }
   );
 
+  private readonly logger: ReturnType<CreateLogger>;
+
   constructor(
     @InjectBillingConfig() private readonly config: BillingConfig,
     private readonly txManagerService: TxManagerService,
     private readonly rpcMessageService: RpcMessageService,
     private readonly authzHttpService: AuthzHttpService,
-    private readonly logger: LoggerService
-  ) {}
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger
+  ) {
+    this.logger = createLogger({ context: ManagedUserWalletService.name });
+  }
 
-  async createAndAuthorizeTrialSpending(signer: ManagedSignerService, { addressIndex }: { addressIndex: number }) {
+  async createAndAuthorizeTrialSpending(signer: ManagedSignerService, { addressIndex, deploymentLimit }: { addressIndex: number; deploymentLimit?: number }) {
     const address = await this.txManagerService.getDerivedWalletAddress(addressIndex);
 
     const limits = {
-      deployment: this.config.TRIAL_DEPLOYMENT_ALLOWANCE_AMOUNT,
+      deployment: deploymentLimit ?? this.config.TRIAL_DEPLOYMENT_ALLOWANCE_AMOUNT,
       fees: this.config.TRIAL_FEES_ALLOWANCE_AMOUNT
     };
     await this.authorizeSpending(signer, {
       address,
+      derivationIndex: addressIndex,
       limits: limits,
       expiration: add(new Date(), { days: this.config.TRIAL_ALLOWANCE_EXPIRATION_DAYS })
     });
@@ -79,21 +86,45 @@ export class ManagedUserWalletService {
       grantee: options.address,
       expiration: options.expiration
     };
+    const fundingTxOptions = { granteeDerivationIndex: options.derivationIndex };
 
     await Promise.all([
       "deployment" in options.limits &&
-        this.authorizeDeploymentSpending(signer, {
+        this.authorizeDeploymentSpending(
+          signer,
+          {
+            ...msgOptions,
+            denom: this.config.DEPLOYMENT_GRANT_DENOM,
+            limit: options.limits.deployment
+          },
+          fundingTxOptions
+        ),
+      this.authorizeFeeSpending(
+        signer,
+        {
           ...msgOptions,
-          denom: this.config.DEPLOYMENT_GRANT_DENOM,
-          limit: options.limits.deployment
-        }),
-      this.authorizeFeeSpending(signer, {
-        ...msgOptions,
-        limit: options.limits.fees
-      })
+          limit: options.limits.fees
+        },
+        fundingTxOptions
+      )
     ]);
 
     this.logger.debug({ event: "SPENDING_AUTHORIZED", address: options.address });
+  }
+
+  /** Sets only the deployment allowance and returns its funding tx, so the caller can record whether the grant landed. */
+  @Trace()
+  async authorizeDeploymentSpendingOnly(
+    signer: ManagedSignerService,
+    { address, derivationIndex, limit }: { address: string; derivationIndex: number; limit: number }
+  ) {
+    const granter = await this.txManagerService.getFundingWalletAddress();
+
+    return await this.authorizeDeploymentSpending(
+      signer,
+      { granter, grantee: address, denom: this.config.DEPLOYMENT_GRANT_DENOM, limit },
+      { granteeDerivationIndex: derivationIndex }
+    );
   }
 
   /**
@@ -105,17 +136,17 @@ export class ManagedUserWalletService {
    * @param userWallet - The user wallet to refill fees for
    */
   @Trace()
-  async refillWalletFees(signer: ManagedSignerService, wallet: Pick<UserWalletOutput, "address" | "isTrialing" | "createdAt" | "activatedAt">) {
+  async refillWalletFees(signer: ManagedSignerService, wallet: Pick<UserWalletOutput, "id" | "address" | "isTrialing" | "createdAt" | "activatedAt">) {
     assert(wallet.address, 402, "Wallet is not initialized");
 
-    const trialStartedAt = wallet.activatedAt ?? wallet.createdAt;
     const trialWindowStart = subDays(new Date(), this.config.TRIAL_ALLOWANCE_EXPIRATION_DAYS);
-    const isInTrialWindow = wallet.isTrialing && isAfter(trialStartedAt, trialWindowStart);
-    const expiration = isInTrialWindow ? addDays(trialStartedAt, this.config.TRIAL_ALLOWANCE_EXPIRATION_DAYS) : undefined;
+    const isInTrialWindow = wallet.isTrialing && isAfter(getTrialStartedAt(wallet), trialWindowStart);
+    const expiration = isInTrialWindow ? getTrialEndsAt(wallet, this.config.TRIAL_ALLOWANCE_EXPIRATION_DAYS) : undefined;
     const fees = this.config.FEE_ALLOWANCE_REFILL_AMOUNT;
 
     await this.authorizeSpending(signer, {
       address: wallet.address,
+      derivationIndex: wallet.id,
       limits: {
         fees
       },
@@ -123,7 +154,11 @@ export class ManagedUserWalletService {
     });
   }
 
-  private async authorizeFeeSpending(signer: ManagedSignerService, options: Omit<SpendingAuthorizationMsgOptions, "denom">) {
+  private async authorizeFeeSpending(
+    signer: ManagedSignerService,
+    options: Omit<SpendingAuthorizationMsgOptions, "denom">,
+    fundingTxOptions: SignAndBroadcastFundingOptions
+  ) {
     return withSpan("ManagedUserWalletService.authorizeFeeSpending", async () => {
       const messages: EncodeObject[] = [];
       const hasValidFeeAllowance = await this.authzHttpService.hasFeeAllowance(options.granter, options.grantee);
@@ -134,17 +169,21 @@ export class ManagedUserWalletService {
 
       messages.push(this.rpcMessageService.getFeesAllowanceGrantMsg(options));
 
-      const result = await signer.executeFundingTx(messages);
+      const result = await signer.executeFundingTx(messages, fundingTxOptions);
 
       if (hasValidFeeAllowance) {
-        await this.ensureFeeAllowanceLanded(signer, options);
+        await this.ensureFeeAllowanceLanded(signer, options, fundingTxOptions);
       }
 
       return result;
     });
   }
 
-  private async ensureFeeAllowanceLanded(signer: ManagedSignerService, options: Omit<SpendingAuthorizationMsgOptions, "denom">) {
+  private async ensureFeeAllowanceLanded(
+    signer: ManagedSignerService,
+    options: Omit<SpendingAuthorizationMsgOptions, "denom">,
+    fundingTxOptions: SignAndBroadcastFundingOptions
+  ) {
     if (await this.authzHttpService.hasFeeAllowance(options.granter, options.grantee)) {
       return;
     }
@@ -155,7 +194,7 @@ export class ManagedUserWalletService {
         grantee: options.grantee
       });
 
-      await signer.executeFundingTx([this.rpcMessageService.getFeesAllowanceGrantMsg(options)]);
+      await signer.executeFundingTx([this.rpcMessageService.getFeesAllowanceGrantMsg(options)], fundingTxOptions);
 
       return await this.authzHttpService.hasFeeAllowance(options.granter, options.grantee);
     });
@@ -170,10 +209,33 @@ export class ManagedUserWalletService {
     }
   }
 
-  private async authorizeDeploymentSpending(signer: ManagedSignerService, options: SpendingAuthorizationMsgOptions) {
+  private async authorizeDeploymentSpending(
+    signer: ManagedSignerService,
+    options: SpendingAuthorizationMsgOptions,
+    fundingTxOptions: SignAndBroadcastFundingOptions
+  ) {
     return withSpan("ManagedUserWalletService.authorizeDeploymentSpending", async () => {
+      if (options.limit <= 0) {
+        return await this.revokeDeploymentSpending(signer, options);
+      }
+
       const deploymentAllowanceMsg = this.rpcMessageService.getDepositDeploymentGrantMsg(options);
-      return await signer.executeFundingTx([deploymentAllowanceMsg]);
+      return await signer.executeFundingTx([deploymentAllowanceMsg], fundingTxOptions);
     });
+  }
+
+  /** The chain rejects a zero spend limit as an invalid coin, so a drained deployment allowance is expressed by removing the grant. */
+  private async revokeDeploymentSpending(signer: ManagedSignerService, options: SpendingAuthorizationMsgOptions) {
+    const grant = await this.authzHttpService.getValidDepositDeploymentGrantsForGranterAndGrantee(options.granter, options.grantee);
+
+    if (!grant) {
+      this.logger.info({ event: "DEPOSIT_GRANT_ALREADY_ABSENT", grantee: options.grantee });
+      return;
+    }
+
+    const result = await signer.executeFundingTx([this.rpcMessageService.getRevokeDepositDeploymentGrantMsg(options)]);
+    this.logger.info({ event: "DEPOSIT_GRANT_REVOKED_AT_ZERO_LIMIT", grantee: options.grantee });
+
+    return result;
   }
 }

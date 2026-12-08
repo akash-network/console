@@ -1,9 +1,3 @@
-// returns true if the element or one of its parents has the class classname
-export function hasSomeParentTheClass(element: HTMLElement, classname: string): boolean {
-  if (element.className?.split && element.className.split(" ").indexOf(classname) >= 0) return true;
-  return !!element.parentNode && hasSomeParentTheClass(element.parentNode as HTMLElement, classname);
-}
-
 interface ScriptOptions {
   src?: string;
   async?: boolean;
@@ -57,10 +51,14 @@ export function addScriptToBody(options: ScriptOptions): HTMLScriptElement | nul
 }
 
 export function downloadCsv(blob: Blob, filename = "export") {
+  downloadFile(blob, `${filename}.csv`);
+}
+
+export function downloadFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.setAttribute("href", url);
-  link.setAttribute("download", `${filename}.csv`);
+  link.setAttribute("download", filename);
   link.style.visibility = "hidden";
   document.body.appendChild(link);
   link.click();

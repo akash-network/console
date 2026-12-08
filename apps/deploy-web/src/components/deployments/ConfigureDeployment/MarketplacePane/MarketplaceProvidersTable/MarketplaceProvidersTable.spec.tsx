@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { PlacementOffer } from "@src/queries/usePlacementOffers";
+import type { GpuVendor } from "@src/types/gpu";
 import { MarketplaceProvidersTable } from "./MarketplaceProvidersTable";
 
 import { render, screen, within } from "@testing-library/react";
@@ -124,6 +125,19 @@ describe(MarketplaceProvidersTable.name, () => {
     expect(screen.queryByRole("button", { name: /clear search/i })).not.toBeInTheDocument();
   });
 
+  it("shows a caller-supplied empty message in place of the plain one", () => {
+    setup({ providers: [], isSearchActive: false, emptyMessage: "No arm64 providers matched this configuration." });
+
+    expect(screen.getByText("No arm64 providers matched this configuration.")).toBeInTheDocument();
+    expect(screen.queryByText("No providers found.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the search empty state when a search is active, even with an empty message supplied", () => {
+    setup({ providers: [], isSearchActive: true, emptyMessage: "No arm64 providers matched this configuration." });
+
+    expect(screen.getByText("No providers match your search.")).toBeInTheDocument();
+  });
+
   it("omits the clear action in the search empty state when no clear handler is provided", () => {
     setup({ providers: [], isSearchActive: true });
 
@@ -158,6 +172,40 @@ describe(MarketplaceProvidersTable.name, () => {
     expect(screen.queryByText("/hr")).not.toBeInTheDocument();
   });
 
+  it("shows the gpu model each provider bid with by its catalog display name", () => {
+    setup({
+      providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", gpus: [{ vendor: "nvidia", model: "rtx4090" }] })],
+      gpuVendors: [{ name: "nvidia", models: [{ name: "rtx4090", displayName: "RTX 4090", memory: [], interface: [] }] }]
+    });
+    expect(screen.getByRole("button", { name: /GPU/ })).toBeInTheDocument();
+    expect(screen.getByText("RTX 4090")).toBeInTheDocument();
+  });
+
+  it("shows the upper-cased gpu model when the catalog has no display name for it", () => {
+    setup({ providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", gpus: [{ vendor: "nvidia", model: "h100" }] })] });
+    expect(screen.getByText("H100")).toBeInTheDocument();
+  });
+
+  it("hides the GPU column when no bid carries a gpu model", () => {
+    setup({ providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", gpus: [] })] });
+    expect(screen.queryByRole("button", { name: /GPU/ })).not.toBeInTheDocument();
+  });
+
+  it("sorts the bidding rows by gpu model when the GPU header is toggled ascending", async () => {
+    setup({
+      providers: [
+        submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", hostUri: "https://rtx.example:8443", gpus: [{ vendor: "nvidia", model: "rtx4090" }] }),
+        submittedOffer({ owner: "akash1b", bidId: "akash1b/1/1/1", hostUri: "https://a100.example:8443", gpus: [{ vendor: "nvidia", model: "a100" }] })
+      ]
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /GPU/ }));
+
+    const rows = screen.getAllByRole("row");
+    expect(within(rows[1]).getByText("a100.example")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("rtx.example")).toBeInTheDocument();
+  });
+
   it("shows only Provider, Region, and Uptime while every offer is still searching", () => {
     setup({ providers: [searchingOffer({ owner: "akash1a" })] });
     expect(screen.getAllByRole("columnheader")).toHaveLength(3);
@@ -180,9 +228,34 @@ describe(MarketplaceProvidersTable.name, () => {
     expect(screen.getByRole("button", { name: "Select akash1a" })).toBeDisabled();
   });
 
+  it("marks the table busy while its candidates wait for bids", () => {
+    setup({ providers: [searchingOffer({ owner: "akash1a" })], isBusy: true });
+
+    expect(screen.getByRole("table").closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("leaves the table idle by default", () => {
+    setup({ providers: [searchingOffer({ owner: "akash1a" })] });
+
+    expect(screen.getByRole("table").closest("[aria-busy]")).toBeNull();
+  });
+
   it("marks the selected offer's row and makes its button non-clickable", () => {
     setup({ providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1" })], selectedBidId: "akash1a/1/1/1" });
     expect(screen.getByRole("button", { name: /selected/i })).toBeDisabled();
+  });
+
+  it("leaves the selected mark to the Select button while rows don't select", () => {
+    setup({ providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1" })], selectedBidId: "akash1a/1/1/1" });
+
+    expect(screen.queryByRole("img", { name: "Selected provider" })).not.toBeInTheDocument();
+  });
+
+  it("mutes the rows that can't be picked", () => {
+    setup({ providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1" }), closedOffer({ owner: "akash1c", bidId: "akash1c/1/1/1" })] });
+
+    expect(screen.getByRole("row", { name: /akash1c/ })).toHaveClass("text-muted-foreground");
+    expect(screen.getByRole("row", { name: /akash1a/ })).not.toHaveClass("text-muted-foreground");
   });
 
   it("renders a non-bidding screened provider with a No bid indicator and no Select button", () => {
@@ -329,8 +402,141 @@ describe(MarketplaceProvidersTable.name, () => {
     });
   }
 
+  describe("when rows select their offer", () => {
+    it("selects a submitted offer when its row is clicked", async () => {
+      const { onSelect, user } = setup({
+        providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", location: "us-west" })],
+        selectOnRowClick: true
+      });
+
+      await user.click(screen.getByText("us-west"));
+
+      expect(onSelect).toHaveBeenCalledWith("akash1a/1/1/1");
+    });
+
+    it("keeps a select button for keyboard and assistive technology that is visually hidden", async () => {
+      const { onSelect, user } = setup({ providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1" })], selectOnRowClick: true });
+      const button = screen.getByRole("button", { name: "Select akash1a" });
+
+      await user.click(button);
+
+      expect(button.parentElement).toHaveClass("sr-only");
+      expect(button).not.toHaveClass("sr-only");
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the provider link to open the provider instead of selecting", async () => {
+      const { onSelect, user } = setup({
+        providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", hostUri: "https://a.example:8443" })],
+        selectOnRowClick: true
+      });
+
+      await user.click(screen.getByRole("link", { name: "a.example" }));
+
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("ignores clicks on elements that opt out of selecting the row", async () => {
+      const { onSelect, user } = setup({ providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1" })], selectOnRowClick: true });
+      const cost = screen.getByRole("row", { name: /akash1a/ }).querySelector("[data-row-click-ignore]") as HTMLElement;
+      expect(cost).toBeInTheDocument();
+
+      await user.click(cost);
+
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("leaves expired and never-bid rows inert", async () => {
+      const { onSelect, user } = setup({
+        providers: [
+          closedOffer({ owner: "akash1c", bidId: "akash1c/1/1/1", location: "expired-region" }),
+          unavailableOffer({ owner: "akash1b", location: "no-bid-region" })
+        ],
+        selectOnRowClick: true
+      });
+
+      await user.click(screen.getByText("expired-region"));
+      await user.click(screen.getByText("no-bid-region"));
+
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("picks the selected offer again when its row is clicked", async () => {
+      const { onSelect, user } = setup({
+        providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", location: "selected-region" })],
+        selectedBidId: "akash1a/1/1/1",
+        selectOnRowClick: true
+      });
+
+      await user.click(screen.getByText("selected-region"));
+
+      expect(onSelect).toHaveBeenCalledWith("akash1a/1/1/1");
+    });
+
+    it("keeps the selected offer's hidden button pickable for keyboard and assistive technology", async () => {
+      const { onSelect, user } = setup({
+        providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1" })],
+        selectedBidId: "akash1a/1/1/1",
+        selectOnRowClick: true
+      });
+
+      await user.click(screen.getByRole("button", { name: "Selected akash1a" }));
+
+      expect(onSelect).toHaveBeenCalledWith("akash1a/1/1/1");
+    });
+
+    it("leaves rows inert while selection is turned off", async () => {
+      const { onSelect, user } = setup({
+        providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1", location: "us-west" })],
+        isSelectable: false,
+        selectOnRowClick: true
+      });
+
+      await user.click(screen.getByText("us-west"));
+
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("marks only the selected offer with a check before its name", () => {
+      setup({ providers: twoSubmittedOffers(), selectedBidId: "akash1a/1/1/1", selectOnRowClick: true });
+
+      expect(within(screen.getByRole("row", { name: /akash1a/ })).getByRole("img", { name: "Selected provider" })).toBeInTheDocument();
+      expect(within(screen.getByRole("row", { name: /akash1b/ })).queryByRole("img", { name: "Selected provider" })).not.toBeInTheDocument();
+    });
+
+    it("marks no offer before a bid is picked", () => {
+      setup({ providers: [searchingOffer({ owner: "akash1a" })], selectOnRowClick: true });
+
+      expect(screen.queryByRole("img", { name: "Selected provider" })).not.toBeInTheDocument();
+    });
+
+    it("moves the check when another offer gets selected", () => {
+      const { selectBid } = setup({ providers: twoSubmittedOffers(), selectedBidId: "akash1a/1/1/1", selectOnRowClick: true });
+
+      selectBid("akash1b/1/1/1");
+
+      expect(within(screen.getByRole("row", { name: /akash1b/ })).getByRole("img", { name: "Selected provider" })).toBeInTheDocument();
+    });
+
+    it("gives a pointer only to the rows a click would select", () => {
+      setup({
+        providers: [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1" }), closedOffer({ owner: "akash1c", bidId: "akash1c/1/1/1" })],
+        selectedBidId: "akash1a/1/1/1",
+        selectOnRowClick: true
+      });
+
+      expect(screen.getByRole("row", { name: /akash1a/ })).toHaveClass("cursor-pointer");
+      expect(screen.getByRole("row", { name: /akash1c/ })).not.toHaveClass("cursor-pointer");
+    });
+
+    function twoSubmittedOffers() {
+      return [submittedOffer({ owner: "akash1a", bidId: "akash1a/1/1/1" }), submittedOffer({ owner: "akash1b", bidId: "akash1b/1/1/1" })];
+    }
+  });
+
   function setup(input: {
     providers: PlacementOffer[];
+    isBusy?: boolean;
     isLoading?: boolean;
     isSearchActive?: boolean;
     onClearSearch?: () => void;
@@ -338,28 +544,36 @@ describe(MarketplaceProvidersTable.name, () => {
     isSelectable?: boolean;
     gpuCount?: number;
     showProviderLink?: boolean;
+    emptyMessage?: string;
+    gpuVendors?: GpuVendor[];
+    selectOnRowClick?: boolean;
   }) {
     const onSelect = vi.fn();
     const user = userEvent.setup();
-    render(
+    const table = (selectedBidId: string | undefined) => (
       <TestContainerProvider>
         <IntlProvider locale="en">
           <TooltipProvider>
             <MarketplaceProvidersTable
               providers={input.providers}
+              isBusy={input.isBusy}
               isLoading={input.isLoading}
               isSearchActive={input.isSearchActive}
               onClearSearch={input.onClearSearch}
-              selectedBidId={input.selectedBidId}
+              selectedBidId={selectedBidId}
               onSelect={onSelect}
               isSelectable={input.isSelectable}
               gpuCount={input.gpuCount}
               showProviderLink={input.showProviderLink ?? true}
+              emptyMessage={input.emptyMessage}
+              gpuVendors={input.gpuVendors}
+              selectOnRowClick={input.selectOnRowClick}
             />
           </TooltipProvider>
         </IntlProvider>
       </TestContainerProvider>
     );
-    return { onSelect, user };
+    const { rerender } = render(table(input.selectedBidId));
+    return { onSelect, user, selectBid: (bidId: string) => rerender(table(bidId)) };
   }
 });

@@ -18,15 +18,22 @@ import { shutdownServer } from "../shutdown-server/shutdown-server";
 export async function startServer(
   app: Hono<any>,
   logger: LoggerService,
-  processEvents: EventEmitter,
+  processEvents: EventEmitter & Pick<NodeJS.Process, "exitCode">,
   options: {
     port: number;
     beforeStart?: () => Promise<void>;
+    /** The container disposes everything at once, database clients included, so work that still queries must finish here first. */
+    beforeDispose?: () => Promise<void>;
     container?: DependencyContainer;
   }
 ): Promise<ServerType | undefined> {
   const container = options.container ?? rootContainer;
-  const disposeContainerOnce = once(() => {
+  const disposeContainerOnce = once(async () => {
+    try {
+      await options.beforeDispose?.();
+    } catch (error) {
+      logger.error({ event: "BEFORE_DISPOSE_ERROR", error });
+    }
     logger.info({ event: "DISPOSING_CONTAINER" });
     return Promise.resolve(container.dispose()).catch(error => {
       logger.error({ event: "CONTAINER_DISPOSE_ERROR", error });
@@ -66,6 +73,7 @@ export async function startServer(
     return server;
   } catch (error) {
     logger.error({ event: "SERVER_START_ERROR", error });
+    processEvents.exitCode = 1;
     await shutdown("SERVER_START_ERROR");
   }
 }

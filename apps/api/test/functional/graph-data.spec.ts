@@ -3,10 +3,21 @@ import { subDays } from "date-fns";
 import { container } from "tsyringe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
+import { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { AuthorizedGraphDataNames } from "@src/dashboard/services/stats/stats.types";
 import { app, initDb } from "@src/rest-app";
 
-import { createAkashBlock, createDay, createProvider, createProviderSnapshot, createProviderSnapshotNode, createProviderSnapshotNodeGpu } from "@test/seeders";
+import {
+  createAkashBlock,
+  createDay,
+  createProvider,
+  createProviderSnapshot,
+  createProviderSnapshotNode,
+  createProviderSnapshotNodeGpu,
+  createSinkTotalsSnapshot,
+  createSinkTransfer
+} from "@test/seeders";
 import { formatUTCDate } from "@test/utils";
 
 describe("Graph Data", () => {
@@ -166,6 +177,44 @@ describe("Graph Data", () => {
         isProcessed: true
       })
     ]);
+
+    await Promise.all([
+      createSinkTotalsSnapshot({
+        height: 100,
+        mintedAmount: "100",
+        mintedCount: 1,
+        pendingAmount: "10",
+        voidedAmount: "1",
+        refundPendingAmount: "2",
+        refundedAmount: "3"
+      }),
+      createSinkTotalsSnapshot({
+        height: 200,
+        mintedAmount: "300",
+        mintedCount: 3,
+        pendingAmount: "20",
+        voidedAmount: "4",
+        refundPendingAmount: "5",
+        refundedAmount: "6"
+      }),
+      createSinkTotalsSnapshot({
+        height: 300,
+        mintedAmount: "600",
+        mintedCount: 6,
+        pendingAmount: "30",
+        voidedAmount: "7",
+        refundPendingAmount: "8",
+        refundedAmount: "9"
+      })
+    ]);
+
+    await Promise.all([createSinkTransfer({ height: 100 }), createSinkTransfer({ height: 200 }), createSinkTransfer({ height: 300 })]);
+
+    const network = container.resolve(CoreConfigService).get("NETWORK");
+    const trialCreditSpendDayRepository = container.resolve(TrialCreditSpendDayRepository);
+    await Promise.all(
+      [threeDaysAgo, twoDaysAgo, yesterday].map(day => trialCreditSpendDayRepository.upsert({ network, date: formatUTCDate(day), uusdSpent: 1 }))
+    );
   });
 
   afterAll(async () => {

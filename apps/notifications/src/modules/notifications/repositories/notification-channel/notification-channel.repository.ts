@@ -1,14 +1,15 @@
+import { DrizzleAbility } from "@akashnetwork/drizzle-ability";
 import type { AnyAbility } from "@casl/ability";
 import { InjectDrizzle } from "@knaadh/nestjs-drizzle-pg";
 import { Injectable } from "@nestjs/common";
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm/sql/sql";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { DRIZZLE_PROVIDER_TOKEN } from "@src/infrastructure/db/config/db.config";
-import { DrizzleAbility } from "@src/lib/drizzle-ability/drizzle-ability";
 import * as schema from "../../model-schemas";
 
 export type AbilityParams = [AnyAbility, Parameters<AnyAbility["can"]>[0]];
@@ -27,6 +28,27 @@ type InternalNotificationChannelOutput = typeof schema.NotificationChannel.$infe
 export type NotificationChannelOutput = Omit<InternalNotificationChannelOutput, "config" | "deletedAt"> & {
   config: NotificationChannelConfig;
 };
+
+export function inOrganizationOrUnattributed(column: AnyPgColumn, organizationId: string | null): SQL | undefined {
+  return organizationId ? or(eq(column, organizationId), isNull(column)) : isNull(column);
+}
+
+export function userChannelsWithin(userId: string, organizationId: string | null): SQL | undefined {
+  return and(eq(schema.NotificationChannel.userId, userId), inOrganizationOrUnattributed(schema.NotificationChannel.organizationId, organizationId));
+}
+
+function sha256OfAddress(address: string): string {
+  return createHash("sha256").update(address.toLowerCase()).digest("hex");
+}
+
+export interface ReleaseAddressInput {
+  organizationId: string;
+  addressSha256: string;
+  fallbackAddresses: string[];
+}
+
+/** Who a default channel belongs to: the organization when its rules apply, otherwise the user within their personal organization. */
+export type DefaultChannelOwner = { kind: "organization"; organizationId: string } | { kind: "user"; userId: string; organizationId: string | null };
 
 export type PaginateOptions = {
   limit?: number;
@@ -81,25 +103,61 @@ export class NotificationChannelRepository {
     return notificationChannel && this.toOutput(notificationChannel);
   }
 
-  async findDefaultByUserId(userId: NotificationChannelOutput["userId"]): Promise<NotificationChannelOutput | undefined> {
+  /** A channel an alert of the given organization may notify: one the caller can reach, filed in that organization, or in none when the alert may be. */
+  async findAttachableById(
+    id: NotificationChannelOutput["id"],
+    { organizationId, acceptsUnattributed }: { organizationId: string | null; acceptsUnattributed: boolean }
+  ): Promise<NotificationChannelOutput | undefined> {
+    const notificationChannel = await this.findById(id);
+    const isAttachable = notificationChannel?.organizationId === organizationId || (acceptsUnattributed && notificationChannel?.organizationId === null);
+
+    return isAttachable ? notificationChannel : undefined;
+  }
+
+  async findDefault(owner: DefaultChannelOwner): Promise<NotificationChannelOutput | undefined> {
     const notificationChannel = await this.db.query.NotificationChannel.findFirst({
-      where: this.whereAccessibleBy(this.nonDeleted(and(eq(schema.NotificationChannel.userId, userId), eq(schema.NotificationChannel.isDefault, true))))
+      where: this.whereAccessibleBy(this.#liveDefaultOf(owner))
     });
 
     return notificationChannel && this.toOutput(notificationChannel);
   }
 
-  async createDefaultChannel(input: NotificationChannelInput): Promise<void> {
-    await this.db
+  /** Checks for an existing default before inserting because an unattributed default and an organization default sit under different unique indexes; returns the channel only when it inserts one. */
+  async createDefaultChannel(input: NotificationChannelInput, owner: DefaultChannelOwner): Promise<NotificationChannelOutput | undefined> {
+    this.ability?.throwUnlessCanExecute({ ...input, isDefault: true });
+
+    const existingDefault = await this.db.query.NotificationChannel.findFirst({ where: this.#liveDefaultOf(owner) });
+
+    if (existingDefault) {
+      await this.#moveToTimezone(existingDefault, input.timezone);
+      return undefined;
+    }
+
+    const [created] = await this.db
       .insert(schema.NotificationChannel)
       .values({
         ...this.toInput(input),
         isDefault: true
       })
-      .onConflictDoNothing({
-        target: [schema.NotificationChannel.userId, schema.NotificationChannel.isDefault],
-        where: and(eq(schema.NotificationChannel.isDefault, true), isNull(schema.NotificationChannel.deletedAt))
-      });
+      .onConflictDoNothing()
+      .returning();
+
+    return created && this.toOutput(created);
+  }
+
+  async #moveToTimezone(channel: InternalNotificationChannelOutput, timezone: string | null | undefined): Promise<void> {
+    if (!timezone || channel.timezone === timezone) return;
+
+    await this.db.update(schema.NotificationChannel).set({ timezone }).where(eq(schema.NotificationChannel.id, channel.id));
+  }
+
+  #liveDefaultOf(owner: DefaultChannelOwner): SQL | undefined {
+    const ownedBy =
+      owner.kind === "organization"
+        ? eq(schema.NotificationChannel.organizationId, owner.organizationId)
+        : userChannelsWithin(owner.userId, owner.organizationId);
+
+    return this.nonDeleted(and(ownedBy, eq(schema.NotificationChannel.isDefault, true)));
   }
 
   async paginate(options: PaginateNotificationChannelsOptions): Promise<PaginatedResult<NotificationChannelOutput>> {
@@ -146,8 +204,25 @@ export class NotificationChannelRepository {
     return this.toOutput(result);
   }
 
-  async updateById(id: string, input: Partial<NotificationChannelInput>): Promise<NotificationChannelOutput | undefined> {
-    const [notificationChannel] = await this.db
+  /** Runs the change with the channel row locked, the lock every writer of its addresses takes first, so no confirmation lands between the change's reads and its writes. */
+  async updateLocked<T>(id: string, change: (channel: NotificationChannelOutput, tx: NodePgDatabase<typeof schema>) => Promise<T>): Promise<T | undefined> {
+    return await this.db.transaction(async tx => {
+      const [notificationChannel] = await tx
+        .select()
+        .from(schema.NotificationChannel)
+        .where(this.nonDeleted(this.whereAccessibleBy(eq(schema.NotificationChannel.id, id))))
+        .for("update");
+
+      return notificationChannel && (await change(this.toOutput(notificationChannel), tx));
+    });
+  }
+
+  async updateById(
+    id: string,
+    input: Partial<NotificationChannelInput>,
+    tx: NodePgDatabase<typeof schema> = this.db
+  ): Promise<NotificationChannelOutput | undefined> {
+    const [notificationChannel] = await tx
       .update(schema.NotificationChannel)
       .set(this.toInput(input))
       .where(this.nonDeleted(this.whereAccessibleBy(eq(schema.NotificationChannel.id, id))))
@@ -175,10 +250,72 @@ export class NotificationChannelRepository {
     return notificationChannel && this.toOutput(notificationChannel);
   }
 
-  async deleteAllByUserId(userId: string, tx: NodePgDatabase<typeof schema> = this.db): Promise<number> {
+  /** Deletes a channel left with no address rather than keeping one that reaches nobody. */
+  async releaseAddressInOrganization({ organizationId, addressSha256, fallbackAddresses }: ReleaseAddressInput): Promise<number> {
+    return await this.db.transaction(async tx => {
+      const channels = await tx
+        .select({ id: schema.NotificationChannel.id, config: schema.NotificationChannel.config })
+        .from(schema.NotificationChannel)
+        .where(this.nonDeleted(eq(schema.NotificationChannel.organizationId, organizationId)))
+        .orderBy(schema.NotificationChannel.id)
+        .for("update");
+      const isStillHere = (address: string) => sha256OfAddress(address) !== addressSha256;
+      const remainingFallbackAddresses = fallbackAddresses.filter(isStillHere);
+      const releasedChannels = channels.flatMap(channel => {
+        const { addresses } = notificationChannelConfigSchema.parse(channel.config);
+        const keptAddresses = addresses.filter(isStillHere);
+
+        return keptAddresses.length === addresses.length
+          ? []
+          : [{ id: channel.id, addresses: keptAddresses.length ? keptAddresses : remainingFallbackAddresses }];
+      });
+
+      for (const { id, addresses } of releasedChannels) {
+        await tx
+          .update(schema.NotificationChannel)
+          .set({ config: { addresses }, ...(addresses.length === 0 && { deletedAt: sql`NOW()` }) })
+          .where(eq(schema.NotificationChannel.id, id));
+      }
+
+      await this.#releasePendingAddress(tx, channels, isStillHere);
+
+      return releasedChannels.length;
+    });
+  }
+
+  async deleteAllOfOrganization(organizationId: string, tx: NodePgDatabase<typeof schema> = this.db): Promise<number> {
     const deleted = await tx
       .delete(schema.NotificationChannel)
-      .where(eq(schema.NotificationChannel.userId, userId))
+      .where(eq(schema.NotificationChannel.organizationId, organizationId))
+      .returning({ id: schema.NotificationChannel.id });
+
+    return deleted.length;
+  }
+
+  async #releasePendingAddress(tx: NodePgDatabase<typeof schema>, channels: { id: string }[], isStillHere: (address: string) => boolean): Promise<void> {
+    if (!channels.length) return;
+
+    const pendingAddresses = await tx
+      .select({ id: schema.NotificationChannelPendingAddress.id, address: schema.NotificationChannelPendingAddress.address })
+      .from(schema.NotificationChannelPendingAddress)
+      .where(
+        inArray(
+          schema.NotificationChannelPendingAddress.notificationChannelId,
+          channels.map(channel => channel.id)
+        )
+      );
+    const releasedIds = pendingAddresses.filter(pending => !isStillHere(pending.address)).map(pending => pending.id);
+
+    if (releasedIds.length) {
+      await tx.delete(schema.NotificationChannelPendingAddress).where(inArray(schema.NotificationChannelPendingAddress.id, releasedIds));
+    }
+  }
+
+  /** Leaves the channels the user created for team organizations to those organizations. */
+  async deletePersonalByUserId(userId: string, personalOrganizationId: string | null, tx: NodePgDatabase<typeof schema> = this.db): Promise<number> {
+    const deleted = await tx
+      .delete(schema.NotificationChannel)
+      .where(userChannelsWithin(userId, personalOrganizationId))
       .returning({ id: schema.NotificationChannel.id });
 
     return deleted.length;

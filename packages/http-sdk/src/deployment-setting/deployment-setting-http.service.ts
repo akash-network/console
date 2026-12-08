@@ -2,13 +2,19 @@ import type { AxiosRequestConfig } from "axios";
 
 import { ApiHttpService } from "../api-http/api-http.service";
 
+export type ConsoleCloseReason = "runtime_limit_reached" | "trial_ended" | "provider_unreachable" | "no_lease";
+
 export interface DeploymentSettingOutput {
   id: number;
-  userId: string;
+  userId: string | null;
   dseq: string;
   autoTopUpEnabled: boolean;
   estimatedTopUpAmount: number;
   topUpFrequencyMs: number;
+  runtimeLimitHours: number | null;
+  runtimeEndsAt: string | null;
+  /** Absent from an api that predates it, which reads the same as a deployment Console did not close. */
+  consoleCloseReason?: ConsoleCloseReason | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -16,16 +22,18 @@ export interface DeploymentSettingOutput {
 export interface CreateDeploymentSettingInput {
   userId: string;
   dseq: string;
-  autoTopUpEnabled: boolean;
 }
 
 export interface CreateDeploymentSettingV2Input {
   dseq: string;
-  autoTopUpEnabled: boolean;
 }
 
 export interface UpdateDeploymentSettingInput {
-  autoTopUpEnabled: boolean;
+  /**
+   * The new total, not an increment. Runtime limits can only be raised, by at most 48 hours per request;
+   * null removes the limit and puts the deployment back on always-on funding.
+   */
+  runtimeLimitHours?: number | null;
 }
 
 export interface FindDeploymentSettingParams {

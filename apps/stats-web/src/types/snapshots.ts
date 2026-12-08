@@ -11,6 +11,7 @@ export enum Snapshots {
   dailyUAktSpent = "dailyUAktSpent",
   dailyUActSpent = "dailyUActSpent",
   dailyUUsdSpent = "dailyUUsdSpent",
+  dailyUUsdSpentNetOfTrialCredits = "dailyUUsdSpentNetOfTrialCredits",
   dailyLeaseCount = "dailyLeaseCount"
 }
 
@@ -27,6 +28,7 @@ export enum SnapshotsUrlParam {
   dailyAktSpent = "daily-akt-spent",
   dailyActSpent = "daily-act-spent",
   dailyUsdSpent = "daily-usd-spent",
+  dailyNetUsdSpent = "daily-net-usd-spent",
   dailyDeploymentCount = "daily-deployment-count"
 }
 
@@ -60,6 +62,30 @@ export enum BmeSnapshotsUrlParam {
   outstandingAct = "outstanding-act",
   vaultAkt = "vault-akt",
   collateralRatio = "collateral-ratio"
+}
+
+export enum SinkSnapshots {
+  mintedUakt = "sinkMintedUakt",
+  dailyMintedUakt = "dailySinkMintedUakt",
+  mintedTransfers = "sinkMintedTransfers",
+  dailyMintedTransfers = "dailySinkMintedTransfers",
+  pendingUakt = "sinkPendingUakt",
+  voidedUakt = "sinkVoidedUakt",
+  refundPendingUakt = "sinkRefundPendingUakt",
+  refundedUakt = "sinkRefundedUakt",
+  uniqueSenders = "sinkUniqueSenders"
+}
+
+export enum SinkSnapshotsUrlParam {
+  mintedUakt = "akt-migrated",
+  dailyMintedUakt = "daily-akt-migrated",
+  mintedTransfers = "transfers",
+  dailyMintedTransfers = "daily-transfers",
+  pendingUakt = "akt-pending",
+  voidedUakt = "akt-voided",
+  refundPendingUakt = "akt-refund-pending",
+  refundedUakt = "akt-refunded",
+  uniqueSenders = "migrating-addresses"
 }
 
 export enum ProviderSnapshots {
@@ -109,4 +135,90 @@ export type BmePeriodData = {
 export type BmeDashboardData = {
   now: BmePeriodData;
   compare: BmePeriodData;
+};
+
+export type SinkPeriodData = {
+  date: string;
+  mintedUakt: number;
+  dailyMintedUakt: number;
+  mintedTransfers: number;
+  dailyMintedTransfers: number;
+  pendingUakt: number;
+  pendingTransfers: number;
+  voidedUakt: number;
+  voidedTransfers: number;
+  refundPendingUakt: number;
+  refundPendingTransfers: number;
+  refundedUakt: number;
+  refundedTransfers: number;
+  uniqueSenders: number;
+  medianSecondsToMint: number | null;
+};
+
+export type SinkDashboardData = {
+  now: SinkPeriodData;
+  compare: SinkPeriodData;
+};
+
+export type SinkTransferStatus = "pending" | "minted" | "voided" | "refund_pending" | "refunded";
+
+export type SinkTransferSort = "latest" | "largest";
+
+export type SinkTransfer = {
+  owner: string;
+  height: number;
+  sequence: number;
+  recipient: string;
+  amountUakt: number;
+  status: SinkTransferStatus;
+  createdAt: string;
+  statusHeight: number;
+  statusUpdatedAt: string;
+};
+
+export type SinkUnbondingsSummary = {
+  unbondingUakt: number;
+  unbondingDelegators: number;
+  senders: number;
+  sendersWhoUnbonded: number;
+  sentUakt: number;
+  sentBySendersWhoUnbondedUakt: number;
+};
+
+export type SinkUnbondingsDay = {
+  date: string;
+  unbondStartedUakt: number;
+  unbondCompletingUakt: number;
+  cancelledUakt: number;
+  sentToSolanaUakt: number;
+  sentBySendersWhoUnbondedUakt: number;
+};
+
+export type SinkMigrationMilestoneKey = "announcement" | "voteClosed" | "upgrade";
+
+export type SinkUnbondingsMilestone = {
+  key: SinkMigrationMilestoneKey;
+  label: string;
+  height: number;
+  date: string | null;
+  unbondedSinceUakt: number;
+  delegatorsSince: number;
+};
+
+export type SinkUnbondingsCohort = {
+  firstUnbondedAfter: SinkMigrationMilestoneKey | null;
+  delegators: number;
+  unbondedUakt: number;
+  liquidUakt: number;
+  senders: number;
+  sentUakt: number;
+  sentFromLiquidUakt: number;
+};
+
+export type SinkUnbondings = {
+  summary: SinkUnbondingsSummary;
+  daily: SinkUnbondingsDay[];
+  /** Absent until the API that reports migration milestones is deployed. */
+  milestones?: SinkUnbondingsMilestone[];
+  cohorts?: SinkUnbondingsCohort[];
 };

@@ -253,6 +253,909 @@
       "when": 1785917316638,
       "tag": "0035_cheerful_electro",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1787086974003,
+      "tag": "0036_mushy_malcolm_colcord",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1787235760561,
+      "tag": "0037_adorable_quasar",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1787294592392,
+      "tag": "0038_icy_william_stryker",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1787319202427,
+      "tag": "0039_smooth_justice",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1787578784118,
+      "tag": "0040_tan_puma",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1787603676055,
+      "tag": "0041_auto_top_up_default_in_code",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1787641216046,
+      "tag": "0042_warn_before_runtime_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1787670520752,
+      "tag": "0043_store_deployment_sdl",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1787674771013,
+      "tag": "0044_wallet_settings_last_auto_charge_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1787764821094,
+      "tag": "0045_mark_provider_unreachable_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1788075327869,
+      "tag": "0046_credits_low_recovery_latch",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1788162567618,
+      "tag": "0047_credits_low_confirm_window",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1788342600963,
+      "tag": "0048_deployment_sealed_secrets",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1788379408171,
+      "tag": "0049_auto_top_up_decline_pause",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1788714893741,
+      "tag": "0050_fair_use_policy_accepted_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1788721188493,
+      "tag": "0051_workload_abuse_detections",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1788721409589,
+      "tag": "0052_user_wallet_abuse_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1789051951342,
+      "tag": "0053_deployment_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1789221053185,
+      "tag": "0054_blocked_email_domains",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1789463605034,
+      "tag": "0055_data_key_retirement",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1789463753168,
+      "tag": "0056_drop_data_key_user_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1789465677452,
+      "tag": "0057_deployment_settings_user_sealed_secrets_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1789839246549,
+      "tag": "0058_workload_probe_evidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1789901600865,
+      "tag": "0059_workload_abuse_behavioural_verdict",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1789991064764,
+      "tag": "0060_lease_gpus",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1790289627630,
+      "tag": "0061_deployment_settings_detected_gpus",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1790290514841,
+      "tag": "0062_deployment_settings_offered_gpus",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1790292331058,
+      "tag": "0063_drop_lease_gpus",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1790539996675,
+      "tag": "0064_deployment_settings_detected_gpus_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1790707582006,
+      "tag": "0065_hardware_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1790780132489,
+      "tag": "0066_deployment_settings_close_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1791148824729,
+      "tag": "0067_user_wallets_credits_exhausted_notified_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1791223186216,
+      "tag": "0068_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1791238104578,
+      "tag": "0069_account_deletion_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1791245565434,
+      "tag": "0070_user_product_updates_unsubscribed_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1791310556216,
+      "tag": "0071_favorite_providers",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1791330082616,
+      "tag": "0072_configure_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1791407237041,
+      "tag": "0073_deployment_settings_user_id_named_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1791562399189,
+      "tag": "0074_organizations",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1791598428327,
+      "tag": "0075_organization_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1791913435110,
+      "tag": "0076_organization_invitation_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1791923056776,
+      "tag": "0077_wallet_belongs_to_organization",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1791924394799,
+      "tag": "0078_project_member_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1791927489927,
+      "tag": "0079_billing_belongs_to_organization",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1791929756165,
+      "tag": "0080_keep_team_records_without_member",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1791929951978,
+      "tag": "0081_deployment_deposits",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1791930464766,
+      "tag": "0082_project_budgets",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1792007483067,
+      "tag": "0083_activities_initiator_dedupe_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1792071416845,
+      "tag": "0084_keep_team_templates_without_author",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1792111444428,
+      "tag": "0085_member_project_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1792112683161,
+      "tag": "0086_member_updated_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1792170229483,
+      "tag": "0087_one_first_purchase_bonus_per_user",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1792171926888,
+      "tag": "0088_organization_renamed_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1792182036355,
+      "tag": "0089_activities_created_at_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1792185670097,
+      "tag": "0090_activities_pending_type_created_at_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1792188808570,
+      "tag": "0091_activity_type_deployment_create",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1792190629453,
+      "tag": "0092_activity_type_deployment_update",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1792192336432,
+      "tag": "0093_activity_type_lease_create",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1792194149433,
+      "tag": "0094_activities_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1792272501351,
+      "tag": "0095_organization_data_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1792390525537,
+      "tag": "0096_deployment_settings_console_close_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1792399872040,
+      "tag": "0097_gpu_bid_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1792475791528,
+      "tag": "0098_user_timezone",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1792514374725,
+      "tag": "0099_default_project_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1792553663304,
+      "tag": "0100_first_purchase_bonus_win_backs",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1793046232737,
+      "tag": "0101_deployment_change_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1793056550592,
+      "tag": "0102_activities_organization_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1793128123975,
+      "tag": "0103_deployment_settings_template_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1793300786070,
+      "tag": "0104_organization_invitation_declined",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1793411018835,
+      "tag": "0105_payment_credits",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1793752892896,
+      "tag": "0106_get_started_progress",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1793772012114,
+      "tag": "0107_github_star_prompt",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1793775782237,
+      "tag": "0108_hardware_requests_structured",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1793777905851,
+      "tag": "0109_hardware_requests_lane",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1793779168942,
+      "tag": "0110_hardware_requests_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1793779698857,
+      "tag": "0111_hardware_request_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1793780374636,
+      "tag": "0112_activity_type_gpu_request_update",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1793781814683,
+      "tag": "0113_hardware_requests_nullable_user",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1793782659553,
+      "tag": "0114_hardware_request_offers",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1793787761339,
+      "tag": "0115_hardware_request_response_due_dates",
+      "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1793839783385,
+      "tag": "0116_user_feedback_loop",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1793843186284,
+      "tag": "0117_feedback_classification_attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1793911830660,
+      "tag": "0118_deleted_account_abuse_locks",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1793913450765,
+      "tag": "0119_affiliates",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1793924940798,
+      "tag": "0120_assistant_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1794066597154,
+      "tag": "0121_refund_debits",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1794115725411,
+      "tag": "0122_user_setting_last_fingerprint_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1794184169280,
+      "tag": "0123_account_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1794239117168,
+      "tag": "0124_gpu_market_prices",
+      "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1794241150086,
+      "tag": "0125_assistant_turn_traces",
+      "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1794287008029,
+      "tag": "0126_unmet_demand_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1794288727529,
+      "tag": "0127_referrals",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1794288741230,
+      "tag": "0128_affiliate_commission",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1794288771654,
+      "tag": "0129_dispute_lost_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1794370425383,
+      "tag": "0130_template_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1794413936710,
+      "tag": "0131_deleted_trial_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1794503781699,
+      "tag": "0132_template_versions_catch_up",
+      "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1794514603638,
+      "tag": "0133_assistant_user_day_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1794517324314,
+      "tag": "0134_template_version_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1794519858474,
+      "tag": "0135_template_usage_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1794519859376,
+      "tag": "0136_deployment_template_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1794539911599,
+      "tag": "0137_stripe_transaction_dispute_window",
+      "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1794673427879,
+      "tag": "0138_organization_required_on_owned_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1794692173082,
+      "tag": "0139_affiliate_commission_dispute_funds_withdrawn",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1794692710675,
+      "tag": "0140_affiliate_commission_source_charge",
+      "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1794782267906,
+      "tag": "0141_assistant_problem_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1794801424006,
+      "tag": "0142_assistant_turn_blocked_outcome",
+      "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1794801478533,
+      "tag": "0143_assistant_flags_and_user_blocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1794850309686,
+      "tag": "0144_deleted_trial_account_fingerprint_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1794863382366,
+      "tag": "0145_volatile_proemial_gods",
+      "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1795116134423,
+      "tag": "0146_email_domain_mail_hosts",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1795201409927,
+      "tag": "0147_gpu_setup_check_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1795207752327,
+      "tag": "0148_gpu_waitlist",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1795207765994,
+      "tag": "0149_gpu_waitlist_rounds",
+      "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1795240309439,
+      "tag": "0150_template_publishing",
+      "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1795240313632,
+      "tag": "0151_template_reports_removal_moderation",
+      "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1795240316117,
+      "tag": "0152_template_image_digests_held_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1795240340761,
+      "tag": "0153_template_scores",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1795302203415,
+      "tag": "0154_user_organization_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1795488039096,
+      "tag": "0155_affiliate_bonus_lane",
+      "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1795493352951,
+      "tag": "0156_affiliate_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1795752971559,
+      "tag": "0157_refused_signups",
+      "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1795814772596,
+      "tag": "0158_template_view_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1795832820934,
+      "tag": "0159_organization_activities_dseq_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1796077750250,
+      "tag": "0160_user_whats_new_seen_release_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1796243141198,
+      "tag": "0161_template_legacy_id_defaults",
+      "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1796411932507,
+      "tag": "0162_user_wallets_trial_ended_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1796412952044,
+      "tag": "0163_trial_credit_spend_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1796527789349,
+      "tag": "0164_git_deployments",
+      "breakpoints": true
     }
   ]
 }

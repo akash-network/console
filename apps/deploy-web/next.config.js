@@ -3,24 +3,7 @@ const withBundleAnalyzer = require("@next/bundle-analyzer")({
   enabled: process.env.ANALYZE === "true"
 });
 const { version, repository } = require("./package.json");
-const isDev = process.env.NODE_ENV === "development";
-const defaultCache = require("next-pwa/cache");
-const withPWA = require("next-pwa")({
-  dest: "public",
-  disable: isDev,
-  runtimeCaching: [
-    {
-      urlPattern: ({ url }) => {
-        const isSameOrigin = self.origin === url.origin; // eslint-disable-line no-undef
-        return !isSameOrigin;
-      },
-      handler: "NetworkOnly",
-      options: { cacheName: "third-party-network-only" }
-    },
-    ...defaultCache
-  ]
-});
-const { withSentryConfig } = require("@sentry/nextjs");
+const { withSentryConfig } = require("@sentry/nextjs/config");
 const path = require("path");
 const CopyPlugin = require("copy-webpack-plugin");
 const { sdlSchemaSourcePath } = require("./scripts/copy-sdl-schema");
@@ -40,19 +23,22 @@ const nextConfig = {
   reactStrictMode: false,
   productionBrowserSourceMaps: true,
   env: {
-    NEXT_PUBLIC_APP_VERSION: version
+    NEXT_PUBLIC_APP_VERSION: version,
+    NEXT_PUBLIC_SENTRY_ENVIRONMENT: process.env.SENTRY_ENVIRONMENT || process.env.DEPLOYMENT_ENV
   },
   compiler: {
     // Enables the styled-components SWC transform
     styledComponents: true
   },
   images: {
-    remotePatterns: [
-      { protocol: "https", hostname: "raw.githubusercontent.com" },
-      { protocol: "https", hostname: "avatars.githubusercontent.com" }
-    ]
+    localPatterns: [{ pathname: "/images/**", search: "" }],
+    qualities: [75]
   },
   output: "standalone",
+  /** The preview image renderer loads its layout engine, rasterizer and fonts from disk at run time, which import tracing alone can miss. */
+  outputFileTracingIncludes: {
+    "/api/og/**": ["../../node_modules/next/dist/compiled/@vercel/og/**", "./public/fonts/og/**"]
+  },
   typescript: {
     tsconfigPath: "./tsconfig.build.json"
   },
@@ -128,12 +114,46 @@ const nextConfig = {
 
     return config;
   },
+  /** READMEs outside Console embed this badge, and its file name carries no hash, so it is cached long but never `immutable`. */
+  headers: async () => [
+    {
+      source: "/images/deploy-with-akash-btn.svg",
+      locale: false,
+      headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000" }]
+    }
+  ],
   redirects: async () => {
     return [
+      {
+        source: "/sdl-builder",
+        has: [{ type: "query", key: "id", value: "(?<userTemplateId>.+)" }],
+        destination: "/new-deployment/configure?userTemplateId=:userTemplateId",
+        permanent: true
+      },
+      {
+        source: "/sdl-builder",
+        destination: "/new-deployment/configure",
+        permanent: true
+      },
+      {
+        source: "/deploy-linux",
+        destination: "/new-deployment/configure?vm=true",
+        permanent: true
+      },
       {
         source: "/deploy",
         destination: "/cloud-deploy",
         permanent: true
+      },
+      {
+        source: "/alerts/:path+",
+        destination: "/alerts",
+        permanent: false
+      },
+      {
+        source: "/providers/:owner/:tab(leases|raw)",
+        destination: "/providers/:owner",
+        permanent: false
       },
       {
         source: "/price-compare",
@@ -240,14 +260,14 @@ const sentryWebpackPluginOptions = {
   },
   widenClientFileUpload: true,
   debug: !process.env.CI,
-  reactComponentAnnotation: {
-    enabled: true
-  },
-  unstable_sentryWebpackPluginOptions: {
-    applicationKey: process.env.NEXT_PUBLIC_SENTRY_APPLICATION_KEY
+  applicationKey: process.env.NEXT_PUBLIC_SENTRY_APPLICATION_KEY,
+  webpack: {
+    reactComponentAnnotation: {
+      enabled: true
+    }
   }
 };
 
 // Make sure adding Sentry options is the last code to run before exporting, to
 // ensure that your source maps include changes from all other Webpack plugins
-module.exports = withBundleAnalyzer(withPWA(sentryWebpackPluginOptions.authToken ? withSentryConfig(nextConfig, sentryWebpackPluginOptions) : nextConfig));
+module.exports = withBundleAnalyzer(sentryWebpackPluginOptions.authToken ? withSentryConfig(nextConfig, sentryWebpackPluginOptions) : nextConfig);

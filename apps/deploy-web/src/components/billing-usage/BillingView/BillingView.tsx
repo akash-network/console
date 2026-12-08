@@ -5,71 +5,73 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
+  Card,
+  CustomPagination,
   DateRangePicker,
-  Label,
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-  PaginationSizeSelector,
-  Spinner,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Skeleton
 } from "@akashnetwork/ui/components";
-import { cn } from "@akashnetwork/ui/utils";
 import type { PaginationState } from "@tanstack/react-table";
-import { createColumnHelper, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { endOfToday, startOfDay, subYears } from "date-fns";
-import { Download, Page } from "iconoir-react";
-import Link from "next/link";
+import { Calendar, Download, FileText } from "lucide-react";
 
-import { Title } from "@src/components/shared/Title";
+import { HISTORY_DATE_PRESETS, type HistoryDatePreset, type HistoryDateRange } from "@src/components/billing-usage/BillingContainer/historyDatePresets";
+import { TransactionInvoiceButton } from "@src/components/billing-usage/TransactionInvoiceButton/TransactionInvoiceButton";
+import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
+import { getMemberDisplayName } from "@src/components/organizations/organizationRoles";
+import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import type { BillingTransaction } from "@src/queries";
+import { DELETED_ACCOUNT_LABEL } from "@src/utils/deletedAccount";
 import { capitalizeFirstLetter } from "@src/utils/stringUtils";
 
-export const COMPONENTS = {
+export const DEPENDENCIES = {
   FormattedNumber,
   DateRangePicker,
-  PaginationSizeSelector
+  CustomPagination,
+  TransactionInvoiceButton,
+  useActiveOrganization
 };
 
 const TRANSACTION_TYPE_LABELS: Record<BillingTransaction["type"], string> = {
-  payment_intent: "Card Payment",
+  payment_intent: "Card payment",
   coupon_claim: "Coupon",
-  manual_credit: "Manual Credit"
+  manual_credit: "Manual credit",
+  affiliate_commission: "Affiliate commission"
 };
 
-const TRANSACTION_TYPE_BADGE_CLASSES: Record<BillingTransaction["type"], string> = {
-  coupon_claim: "bg-blue-100 text-blue-800",
-  manual_credit: "bg-gray-100 text-gray-800",
-  payment_intent: "bg-gray-100 text-gray-800"
+const STATUS_LABELS: Record<string, string> = {
+  succeeded: "Successful",
+  pending: "Pending",
+  failed: "Failed",
+  refunded: "Refunded"
 };
 
-const DEFAULT_TRANSACTION_TYPE_BADGE_CLASS = "bg-gray-100 text-gray-800";
+const COLUMN_HEADERS = ["Date", "Amount", "Account source", "Status"];
 
-const STATUS_BADGE_CLASSES: Record<string, string> = {
-  succeeded: "bg-green-100 text-green-800",
-  pending: "bg-yellow-100 text-yellow-800",
-  failed: "bg-red-100 text-red-800",
-  refunded: "bg-blue-100 text-blue-800"
+const TEAM_COLUMN_HEADERS = ["Date", "Amount", "Account source", "Initiated by", "Status"];
+
+/** A commission is held before it is credited, and a fully taken-back one is reversed, not refunded: no money goes back to the affiliate. */
+const getStatusLabel = ({ type, status }: BillingTransaction) => {
+  if (type === "affiliate_commission" && status === "pending") return "On hold";
+  if (type === "affiliate_commission" && status === "refunded") return "Reversed";
+
+  return STATUS_LABELS[status] ?? capitalizeFirstLetter(status);
 };
 
-const DEFAULT_STATUS_BADGE_CLASS = "bg-gray-100 text-gray-800";
+/** Phones lay a row out as date and amount over source, status and documents, with who made it last in a team; wider screens give each its own column. */
+const ROW_GRID =
+  "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1.5 px-5 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)_72px] sm:gap-y-0 sm:group-data-[team]/history:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,1fr)_72px]";
 
-/** Coupon claims and manual credits top up the wallet, so their amount reads as money in (green +). */
-const isCreditTransaction = (type: BillingTransaction["type"]) => type === "coupon_claim" || type === "manual_credit";
+/** Coupon claims, manual credits and affiliate commissions top up the wallet, so their amount reads as money in (green +). */
+const isCreditTransaction = (type: BillingTransaction["type"]) => type === "coupon_claim" || type === "manual_credit" || type === "affiliate_commission";
 
 export type BillingViewProps = {
   data: BillingTransaction[];
-  hasMore: boolean;
-  hasPrevious: boolean;
+  isLoading: boolean;
   isFetching: boolean;
   isError: boolean;
   errorMessage: string | null;
@@ -77,302 +79,233 @@ export type BillingViewProps = {
   onPaginationChange: (state: PaginationState) => void;
   pagination: PaginationState;
   totalCount: number;
-  dateRange: { from: Date; to: Date };
-  onDateRangeChange: (range: { from: Date; to: Date }) => void;
-  components?: typeof COMPONENTS;
+  dateRange: HistoryDateRange;
+  onDateRangeChange: (range: HistoryDateRange) => void;
+  datePreset: HistoryDatePreset;
+  onDatePresetChange: (preset: HistoryDatePreset) => void;
+  dependencies?: typeof DEPENDENCIES;
 };
 
 export const BillingView: React.FC<BillingViewProps> = ({
   data,
-  hasMore,
-  hasPrevious,
+  isLoading,
   isFetching,
   errorMessage,
   isError,
   onExport,
   onPaginationChange,
   pagination,
+  totalCount,
   dateRange,
   onDateRangeChange,
-  components: { FormattedNumber, DateRangePicker, PaginationSizeSelector } = COMPONENTS
+  datePreset,
+  onDatePresetChange,
+  dependencies: d = DEPENDENCIES
 }) => {
-  const oneYearAgo = startOfDay(subYears(new Date(), 1));
-  const columnHelper = createColumnHelper<BillingTransaction>();
-
-  const columns = [
-    columnHelper.accessor("created", {
-      header: "Date",
-      cell: info => new Date(info.getValue() * 1000).toLocaleDateString()
-    }),
-    columnHelper.accessor("type", {
-      header: "Type",
-      cell: info => {
-        const { cardBrand, cardLast4 } = info.row.original;
-        const type = info.getValue();
-        return (
-          <div>
-            <span
-              className={cn(
-                "inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-semibold",
-                TRANSACTION_TYPE_BADGE_CLASSES[type] ?? DEFAULT_TRANSACTION_TYPE_BADGE_CLASS
-              )}
-            >
-              {TRANSACTION_TYPE_LABELS[type] ?? capitalizeFirstLetter(type)}
-            </span>
-            {cardLast4 && (
-              <div className="mt-1 text-xs text-muted-foreground">
-                {cardBrand ? `${capitalizeFirstLetter(cardBrand)} ` : ""}**** {cardLast4}
-              </div>
-            )}
-          </div>
-        );
-      }
-    }),
-    columnHelper.accessor("amount", {
-      header: "Amount",
-      cell: info => {
-        const { currency, bonusAmount = 0, amountRefunded = 0, type } = info.row.original;
-        const isCredit = isCreditTransaction(type);
-        return (
-          <div>
-            <span className={cn(isCredit && "font-medium text-green-600 dark:text-green-500")}>
-              {isCredit && "+"}
-              <FormattedNumber value={info.getValue() / 100} style="currency" currency={currency} currencyDisplay="narrowSymbol" />
-            </span>
-            {bonusAmount > 0 && (
-              <div className="text-xs font-medium text-primary">
-                +<FormattedNumber value={bonusAmount / 100} style="currency" currency={currency} currencyDisplay="narrowSymbol" /> bonus
-              </div>
-            )}
-            {amountRefunded > 0 && (
-              <div className="text-xs font-medium text-muted-foreground">
-                -<FormattedNumber value={amountRefunded / 100} style="currency" currency={currency} currencyDisplay="narrowSymbol" /> refunded
-              </div>
-            )}
-          </div>
-        );
-      }
-    }),
-    columnHelper.accessor("description", {
-      header: "Description",
-      cell: info => info.getValue() || "N/A"
-    }),
-    columnHelper.accessor("status", {
-      header: "Status",
-      cell: info => (
-        <div
-          className={cn(
-            "inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-semibold",
-            STATUS_BADGE_CLASSES[info.getValue()] ?? DEFAULT_STATUS_BADGE_CLASS
-          )}
-        >
-          {capitalizeFirstLetter(info.getValue())}
-        </div>
-      )
-    }),
-    columnHelper.display({
-      id: "receipt",
-      header: "Receipt",
-      cell: info => {
-        const { receiptUrl } = info.row.original;
-        if (!receiptUrl) return null;
-        return (
-          <Link href={receiptUrl} target="_blank" rel="noopener noreferrer" aria-label="View receipt on Stripe">
-            <Button size="icon" variant="ghost" className="text-black hover:bg-primary hover:text-white dark:text-white">
-              <Page width={16} />
-            </Button>
-          </Link>
-        );
-      }
-    })
-  ];
-
-  const table = useReactTable({
-    data,
-    columns,
-    getCoreRowModel: getCoreRowModel(),
-    manualPagination: true,
-    state: {
-      pagination
-    },
-    onPaginationChange: updaterOrValue => {
-      const { pageIndex, pageSize } = typeof updaterOrValue === "function" ? updaterOrValue(table.getState().pagination) : updaterOrValue;
-      onPaginationChange({
-        pageIndex,
-        pageSize
-      });
-    }
-  });
-
-  if (isFetching) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Spinner size="large" />
-      </div>
-    );
-  }
+  const { activeOrganization } = d.useActiveOrganization();
+  const isTeam = activeOrganization?.type === "team";
 
   if (isError) {
     return (
-      <Alert variant="destructive">
-        <AlertTitle>Error fetching billing data</AlertTitle>
-        <AlertDescription>{errorMessage || "An unexpected error occurred."}</AlertDescription>
-      </Alert>
+      <SettingsSection title="History">
+        <Alert variant="destructive">
+          <AlertTitle>Error fetching billing data</AlertTitle>
+          <AlertDescription>{errorMessage || "An unexpected error occurred."}</AlertDescription>
+        </Alert>
+      </SettingsSection>
     );
   }
 
-  const columnClasses = ["w-28 px-4 py-2", "w-40 px-4 py-2", "w-32 px-4 py-2", "w-48 px-4 py-2", "w-28 px-4 py-2", "w-16 px-4 py-2"];
+  const usd = (cents: number, currency: string) => (
+    <d.FormattedNumber value={cents / 100} style="currency" currency={currency} currencyDisplay="narrowSymbol" />
+  );
 
   return (
-    <div className="space-y-2">
-      <Title subTitle>History</Title>
-
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <Label>Filter by Date:</Label>
-          <DateRangePicker date={dateRange} onChange={onDateRangeChange} className="w-full" minDate={oneYearAgo} maxDate={endOfToday()} maxRangeInDays={366} />
-        </div>
-
-        <Button variant="outline" onClick={onExport} size="sm" className="gap-2" disabled={!data.length || !dateRange.from || !dateRange.to}>
-          <Download width={16} />
-          Export as CSV
-        </Button>
-      </div>
-
-      {!data.length && (
-        <div className="py-8 text-center text-muted-foreground">
-          <p>No billing history found for the selected date range.</p>
-        </div>
-      )}
-
-      {!!data.length && (
-        <div>
-          <Table className="table-fixed">
-            <TableHeader className="[&_tr]:border-b-0">
-              {table.getHeaderGroups().map(headerGroup => (
-                <TableRow key={headerGroup.id} className="hover:bg-transparent">
-                  {headerGroup.headers.map((header, index) => (
-                    <TableHead key={header.id} className={columnClasses[index]}>
-                      {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              ))}
-            </TableHeader>
-          </Table>
-
-          <div className="rounded border border-muted-foreground/20">
-            <Table className="table-fixed">
-              <TableBody>
-                {table.getRowModel().rows.map(row => (
-                  <TableRow key={row.id}>
-                    {row.getVisibleCells().map((cell, index) => (
-                      <TableCell key={cell.id} className={columnClasses[index]}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+    <SettingsSection title="History">
+      <Card className="overflow-hidden rounded-xl shadow-none">
+        {isLoading ? (
+          <BillingTableSkeleton />
+        ) : data.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+            <FileText className="h-[22px] w-[22px] text-muted-foreground" aria-hidden />
+            <p className="text-sm font-semibold">No payments in this period</p>
+            <p className="text-xs text-muted-foreground">Payments, coupons and credits added to your balance show up here.</p>
           </div>
-
-          <Pagination className="flex flex-col justify-start gap-2 pt-2 sm:flex-row sm:items-center sm:gap-0 sm:pt-6">
-            <PaginationSizeSelector
-              pageSize={pagination.pageSize}
-              setPageSize={pageSize => {
-                onPaginationChange({
-                  pageIndex: 0,
-                  pageSize
-                });
-              }}
-            />
-
-            <PaginationContent className="flex items-center space-x-1">
-              <PaginationItem className="hidden sm:list-item">
-                <PaginationPrevious
-                  onClick={() =>
-                    onPaginationChange({
-                      pageIndex: Math.max(0, pagination.pageIndex - 1),
-                      pageSize: pagination.pageSize
-                    })
-                  }
-                  disabled={!hasPrevious || isFetching}
-                  className="h-8 px-2 text-sm text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-300 [&_span]:hidden sm:[&_span]:inline-block"
-                />
-              </PaginationItem>
-
-              {hasPrevious && (
-                <PaginationItem>
-                  <PaginationLink
-                    className="text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-300"
-                    disabled={isFetching}
-                    onClick={() =>
-                      onPaginationChange({
-                        pageIndex: pagination.pageIndex - 1,
-                        pageSize: pagination.pageSize
-                      })
-                    }
-                  >
-                    {pagination.pageIndex}
-                  </PaginationLink>
-                </PaginationItem>
-              )}
-
-              <PaginationItem>
-                <PaginationLink disabled className="text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-300">
-                  {pagination.pageIndex + 1}
-                </PaginationLink>
-              </PaginationItem>
-
-              {hasMore && (
-                <PaginationItem>
-                  <PaginationLink
-                    className="text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-300"
-                    disabled={isFetching}
-                    onClick={() =>
-                      onPaginationChange({
-                        pageIndex: pagination.pageIndex + 1,
-                        pageSize: pagination.pageSize
-                      })
-                    }
-                  >
-                    {pagination.pageIndex + 2}
-                  </PaginationLink>
-                </PaginationItem>
-              )}
-
-              {pagination.pageIndex === 0 && hasMore && (
-                <>
-                  <PaginationItem>
-                    <PaginationLink
-                      className="text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-300"
-                      disabled={isFetching}
-                      onClick={() =>
-                        onPaginationChange({
-                          pageIndex: 2,
-                          pageSize: pagination.pageSize
-                        })
-                      }
+        ) : (
+          <div
+            role="table"
+            aria-label="Payment history"
+            aria-busy={isFetching}
+            data-team={isTeam || undefined}
+            className="group/history transition-opacity duration-150 aria-busy:opacity-60"
+          >
+            <div role="rowgroup" className="hidden sm:block">
+              <div role="row" className={`${ROW_GRID} py-3.5`}>
+                {[...(isTeam ? TEAM_COLUMN_HEADERS : COLUMN_HEADERS), "Documents"].map(header => (
+                  <span key={header} role="columnheader" className="text-[13px] font-medium">
+                    {header}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div role="rowgroup">
+              {data.map(transaction => (
+                <div key={transaction.id} role="row" className={`${ROW_GRID} border-t py-3.5 first:border-t-0 sm:py-4 sm:first:border-t`}>
+                  <span role="cell" className="text-sm">
+                    {new Date(transaction.created * 1000).toLocaleDateString()}
+                  </span>
+                  <span role="cell" className="col-span-2 text-right text-sm sm:col-span-1 sm:text-left">
+                    <TransactionAmount transaction={transaction} usd={usd} />
+                  </span>
+                  <span role="cell" className="min-w-0 text-sm">
+                    <TransactionSource transaction={transaction} />
+                  </span>
+                  {isTeam && (
+                    <span
+                      role="cell"
+                      className="order-last col-span-3 min-w-0 text-xs text-muted-foreground sm:order-none sm:col-span-1 sm:text-sm sm:text-foreground"
                     >
-                      3
-                    </PaginationLink>
-                  </PaginationItem>
-                  <PaginationEllipsis className="text-neutral-500 dark:text-neutral-400" />
-                </>
-              )}
+                      <TransactionInitiator transaction={transaction} />
+                    </span>
+                  )}
+                  <span role="cell" className="justify-self-end sm:justify-self-start">
+                    <span
+                      data-status={transaction.status}
+                      className="inline-flex rounded-full bg-muted px-3 py-[3px] text-xs font-medium text-muted-foreground data-[status=failed]:bg-destructive/15 data-[status=pending]:bg-warning/15 data-[status=refunded]:bg-blue-50 data-[status=succeeded]:bg-success/15 data-[status=failed]:text-destructive data-[status=pending]:text-warning data-[status=refunded]:text-blue-600 data-[status=succeeded]:text-success dark:data-[status=refunded]:bg-blue-400/10 dark:data-[status=refunded]:text-blue-400"
+                    >
+                      {getStatusLabel(transaction)}
+                    </span>
+                  </span>
+                  <span role="cell" className="flex gap-1 justify-self-end sm:justify-self-start">
+                    {transaction.receiptUrl && (
+                      <a
+                        href={transaction.receiptUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="View receipt"
+                        className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg text-foreground transition-colors hover:bg-muted"
+                      >
+                        <FileText className="h-[17px] w-[17px]" />
+                      </a>
+                    )}
+                    <d.TransactionInvoiceButton transaction={transaction} />
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
-              <PaginationItem className="hidden sm:list-item">
-                <PaginationNext
-                  onClick={() => onPaginationChange({ pageIndex: pagination.pageIndex + 1, pageSize: pagination.pageSize })}
-                  disabled={!hasMore || isFetching}
-                  className="h-8 px-2 text-sm text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-300 [&_span]:hidden sm:[&_span]:inline-block"
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
+        <div className="space-y-3 border-t px-5 py-3.5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            {totalCount > 0 && (
+              <d.CustomPagination
+                totalPageCount={Math.max(1, Math.ceil(totalCount / pagination.pageSize))}
+                pageIndex={pagination.pageIndex}
+                pageSize={pagination.pageSize}
+                setPageIndex={pageIndex => onPaginationChange({ pageIndex, pageSize: pagination.pageSize })}
+                setPageSize={pageSize => onPaginationChange({ pageIndex: 0, pageSize })}
+              />
+            )}
+            <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+              <Select value={datePreset} onValueChange={value => onDatePresetChange(value as HistoryDatePreset)}>
+                <SelectTrigger aria-label="Date range" className="h-9 w-auto gap-2 text-[13px]">
+                  <Calendar className="h-[15px] w-[15px] text-muted-foreground" aria-hidden />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {HISTORY_DATE_PRESETS.map(preset => (
+                    <SelectItem key={preset.value} value={preset.value}>
+                      {preset.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button variant="outline" onClick={onExport} size="sm" className="h-9 gap-1.5" disabled={!data.length}>
+                <Download className="h-[15px] w-[15px]" />
+                Export as CSV
+              </Button>
+            </div>
+          </div>
+          {datePreset === "custom" && (
+            <div className="flex lg:justify-end">
+              <d.DateRangePicker
+                date={dateRange}
+                onChange={onDateRangeChange}
+                minDate={startOfDay(subYears(new Date(), 1))}
+                maxDate={endOfToday()}
+                maxRangeInDays={366}
+              />
+            </div>
+          )}
         </div>
-      )}
-    </div>
+      </Card>
+    </SettingsSection>
   );
 };
+
+const TransactionAmount: React.FC<{ transaction: BillingTransaction; usd: (cents: number, currency: string) => React.ReactNode }> = ({ transaction, usd }) => {
+  const { amount, currency, bonusAmount = 0, amountRefunded = 0, type, status } = transaction;
+  const isCredit = isCreditTransaction(type);
+  const isCanceledBeforeCredit = type === "affiliate_commission" && status === "canceled";
+  const isHeldCommission = type === "affiliate_commission" && status === "pending";
+
+  return (
+    <>
+      <span
+        data-credit={(isCredit && !isCanceledBeforeCredit) || undefined}
+        data-canceled={isCanceledBeforeCredit || undefined}
+        className="data-[credit]:font-medium data-[canceled]:text-muted-foreground data-[credit]:text-success data-[canceled]:line-through"
+      >
+        {isCredit && !isCanceledBeforeCredit && "+"}
+        {usd(isHeldCommission ? amount - amountRefunded : amount, currency)}
+      </span>
+      {bonusAmount > 0 && <span className="block text-xs font-medium text-muted-foreground">+{usd(bonusAmount, currency)} bonus</span>}
+      {amountRefunded > 0 && !isCanceledBeforeCredit && !isHeldCommission && (
+        <span className="block text-xs font-medium text-muted-foreground">
+          -{usd(amountRefunded, currency)} {type === "affiliate_commission" ? "taken back" : "refunded"}
+        </span>
+      )}
+    </>
+  );
+};
+
+const TransactionSource: React.FC<{ transaction: BillingTransaction }> = ({ transaction }) => {
+  const { type, cardBrand, cardLast4, description } = transaction;
+
+  if (cardLast4) {
+    return <span className="block truncate">{`${cardBrand ? `${capitalizeFirstLetter(cardBrand)} ` : ""}**** ${cardLast4}`}</span>;
+  }
+
+  return (
+    <>
+      <span className="block truncate">{TRANSACTION_TYPE_LABELS[type] ?? capitalizeFirstLetter(type)}</span>
+      {description && (
+        <span className="block truncate text-xs text-muted-foreground" title={description}>
+          {description}
+        </span>
+      )}
+    </>
+  );
+};
+
+const TransactionInitiator: React.FC<{ transaction: BillingTransaction }> = ({ transaction: { initiatedBy } }) => (
+  <span className="block truncate">
+    <span className="sm:hidden">Initiated by </span>
+    {initiatedBy ? getMemberDisplayName(initiatedBy) : DELETED_ACCOUNT_LABEL}
+  </span>
+);
+
+const BillingTableSkeleton: React.FC = () => (
+  <div data-testid="billing-history-skeleton">
+    {Array.from({ length: 5 }).map((_, index) => (
+      <div key={index} className={`${ROW_GRID} border-t py-4 first:border-t-0`}>
+        <Skeleton className="h-4 w-20" />
+        <Skeleton className="col-span-2 ml-auto h-4 w-16 sm:col-span-1 sm:ml-0" />
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-5 w-20 rounded-full" />
+        <Skeleton className="h-4 w-6" />
+      </div>
+    ))}
+  </div>
+);

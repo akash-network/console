@@ -1,11 +1,11 @@
 "use client";
 
 import React from "react";
-import { FormattedNumber } from "react-intl";
+import { FormattedDate, FormattedNumber } from "react-intl";
 import { Alert, Progress } from "@akashnetwork/ui/components";
 import { GiftIcon } from "lucide-react";
 
-import { usePaymentTransactionsQuery } from "@src/queries";
+import { useFirstPurchaseBonusQuery } from "@src/queries";
 
 /** Keep in sync with FirstPurchaseBonusService (apps/api). Amounts in dollars. */
 const MIN_QUALIFYING_AMOUNT = 100;
@@ -15,7 +15,7 @@ export const MAX_BONUS = 100;
 const AMOUNT_FOR_MAX_BONUS = (MAX_BONUS * 100) / BONUS_PERCENT;
 
 export const DEPENDENCIES = {
-  usePaymentTransactionsQuery
+  useFirstPurchaseBonusQuery
 };
 
 interface FirstPurchaseBonusAlertProps {
@@ -23,21 +23,15 @@ interface FirstPurchaseBonusAlertProps {
   dependencies?: typeof DEPENDENCIES;
 }
 
-/**
- * Promotes the one-time first-purchase bonus and previews it against the entered
- * amount. Hidden for users who already completed a paid purchase (any succeeded
- * Stripe charge — refunded charges keep the "succeeded" status and correctly count
- * as consumed). Coupon claims create no charge, so coupon users still see the offer.
- */
 export function FirstPurchaseBonusAlert({ amount, dependencies: d = DEPENDENCIES }: FirstPurchaseBonusAlertProps) {
-  const { data, isSuccess } = d.usePaymentTransactionsQuery();
+  const { data, isSuccess } = d.useFirstPurchaseBonusQuery();
 
-  const hasPaidBefore = !!data?.transactions?.some(transaction => transaction.status === "succeeded");
+  if (!isSuccess || !data.eligible) return null;
 
-  // Gate on isSuccess (not isFetched): a failed transactions fetch also sets isFetched, leaving `data`
-  // empty and hasPaidBefore false, which would wrongly show the offer to users with unknown history.
-  if (!isSuccess || hasPaidBefore) return null;
+  return <FirstPurchaseBonusOffer amount={amount} endsAt={data.endsAt ?? null} />;
+}
 
+function FirstPurchaseBonusOffer({ amount, endsAt }: { amount: number; endsAt: string | null }) {
   const bonus = Math.min(Math.floor(amount * BONUS_PERCENT) / 100, MAX_BONUS);
   const qualifies = amount >= MIN_QUALIFYING_AMOUNT;
   const missingAmount = MIN_QUALIFYING_AMOUNT - amount;
@@ -88,13 +82,16 @@ export function FirstPurchaseBonusAlert({ amount, dependencies: d = DEPENDENCIES
               )}
             </p>
           </div>
+
+          <OfferEndsNotice endsAt={endsAt} />
         </div>
       ) : (
         <div className="space-y-3">
           <div>
             <p className="text-sm font-medium">First-purchase bonus</p>
             <p className="text-xs text-muted-foreground">
-              Get {BONUS_PERCENT}% in bonus credits on your first purchase, up to <FormattedNumber value={MAX_BONUS} style="currency" currency="USD" />.
+              Get {BONUS_PERCENT}% in bonus credits on your {endsAt ? "next" : "first"} purchase, up to{" "}
+              <FormattedNumber value={MAX_BONUS} style="currency" currency="USD" />.
             </p>
           </div>
 
@@ -112,8 +109,20 @@ export function FirstPurchaseBonusAlert({ amount, dependencies: d = DEPENDENCIES
               )}
             </p>
           </div>
+
+          <OfferEndsNotice endsAt={endsAt} />
         </div>
       )}
     </Alert>
+  );
+}
+
+function OfferEndsNotice({ endsAt }: { endsAt: string | null }) {
+  if (!endsAt) return null;
+
+  return (
+    <p className="text-xs text-muted-foreground">
+      Offer ends <FormattedDate value={endsAt} month="long" day="numeric" year="numeric" hour="numeric" minute="2-digit" timeZoneName="short" />.
+    </p>
   );
 }

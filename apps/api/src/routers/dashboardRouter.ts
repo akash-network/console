@@ -1,13 +1,13 @@
 import { Hono } from "hono";
 import { container } from "tsyringe";
 
-import { privateMiddleware } from "@src/middlewares/privateMiddleware";
+import { requirePrivateToken } from "@src/middlewares/privateMiddleware";
 import { UserRepository } from "@src/user/repositories/user/user.repository";
 import { UserTemplateRepository } from "@src/user/repositories/user-template/user-template.repository";
 
 export const dashboardRouter = new Hono();
 
-dashboardRouter.use("*", privateMiddleware);
+dashboardRouter.use("*", requirePrivateToken);
 
 dashboardRouter.get("/stats", async c => {
   const userRepository = container.resolve(UserRepository);
@@ -15,8 +15,8 @@ dashboardRouter.get("/stats", async c => {
 
   const [userCount, publicTemplateCount, privateTemplateCount] = await Promise.all([
     userRepository.count(),
-    templateRepository.count({ isPublic: true }),
-    templateRepository.count({ isPublic: false })
+    templateRepository.unscoped("platform-statistics").count({ isPublic: true }),
+    templateRepository.unscoped("platform-statistics").count({ isPublic: false })
   ]);
 
   return c.json({

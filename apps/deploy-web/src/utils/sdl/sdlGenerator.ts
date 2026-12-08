@@ -1,8 +1,18 @@
 import yaml from "js-yaml";
 
 import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/LogCollectorControl";
-import type { ExposeType, PlacementType, ProfileGpuModelType, SdlBuilderFormValuesType } from "@src/types";
+import type { ExposeType, PlacementType, ProfileGpuModelType, SdlBuilderFormValuesType, ServiceExposeHTTPProxyType, ServiceType } from "@src/types";
 import { defaultHttpOptions } from "./data";
+import { sdlRegionOf } from "./placementRegions";
+import { parseSvcCommand } from "./sdlImport";
+import { credentialSecretSlotKey, envSecretSlotKey, isSdlReference, resolveSdlSecrets } from "./sdlSecrets";
+
+const LOG_COLLECTOR_PERMISSIONS = { read: ["deployment", "logs", "events"] };
+
+export interface GenerateSdlOptions {
+  /** Emits every secret, env and registry credential alike, as a reference for the create to seal values under, instead of as typed. */
+  sealSecrets?: boolean;
+}
 
 /**
  * Converts the Command and Arguments form fields (one array token per line) into
@@ -29,7 +39,14 @@ const buildGpuAttributes = (interconnect: { group?: string } | undefined): Recor
   return attributes;
 };
 
-export const generateSdl = (formValues: SdlBuilderFormValuesType) => {
+/** A typed secret with no reference minted for it is blanked rather than written out, because an unsealed document is kept in the draft and offered for export. */
+function plainEnvValueOf(variable: { value?: string; isSecret?: boolean }): string {
+  const value = variable.value?.trim() ?? "";
+  if (!variable.isSecret) return value;
+  return isSdlReference(value) ? value : "";
+}
+
+export const generateSdl = (formValues: SdlBuilderFormValuesType, options: GenerateSdlOptions = {}) => {
   const sdl: Record<string, any> = { version: "2.0", services: {}, profiles: { compute: {}, placement: {} }, deployment: {} };
 
   // Optional deployment-level reclamation requirement. Omitted entirely when unset ("Any"), which
@@ -39,6 +56,7 @@ export const generateSdl = (formValues: SdlBuilderFormValuesType) => {
   }
 
   const placementById = new Map<string, PlacementType>(formValues.placements.map(p => [p.id, p]));
+  const secrets = resolveSdlSecrets(formValues, { sealSecrets: options.sealSecrets });
 
   formValues.placements.forEach(placement => {
     sdl.profiles.placement[placement.name] = { pricing: {} };
@@ -61,15 +79,16 @@ export const generateSdl = (formValues: SdlBuilderFormValuesType) => {
       );
     }
 
-    if (!!placement.region && placement.region !== "any") {
+    const sdlRegion = sdlRegionOf(placement.regions);
+    if (sdlRegion) {
       sdl.profiles.placement[placement.name].attributes = {
         ...(sdl.profiles.placement[placement.name].attributes || {}),
-        "location-region": placement.region.toLowerCase()
+        "location-region": sdlRegion.toLowerCase()
       };
     }
   });
 
-  formValues.services.forEach(service => {
+  formValues.services.forEach((service, serviceIndex) => {
     const placement = placementById.get(service.placementId);
     if (!placement) {
       throw new Error(`Service "${service.title}" references unknown placementId "${service.placementId}"`);
@@ -78,7 +97,7 @@ export const generateSdl = (formValues: SdlBuilderFormValuesType) => {
     sdl.services[service.title] = {
       image: service.image,
 
-      credentials: service.hasCredentials ? service.credentials : undefined,
+      credentials: service.hasCredentials ? credentialsWithReferences(service, serviceIndex, secrets.references) : undefined,
 
       expose: service.expose.map(e => {
         const _expose: Record<string, any> = { port: e.port };
@@ -106,7 +125,7 @@ export const generateSdl = (formValues: SdlBuilderFormValuesType) => {
         ].concat(to as any);
 
         if (e.hasCustomHttpOptions) {
-          _expose["http_options"] = {
+          const httpOptions: Record<string, any> = {
             max_body_size: e.httpOptions?.maxBodySize ?? defaultHttpOptions.maxBodySize,
             read_timeout: e.httpOptions?.readTimeout ?? defaultHttpOptions.readTimeout,
             send_timeout: e.httpOptions?.sendTimeout ?? defaultHttpOptions.sendTimeout,
@@ -114,30 +133,37 @@ export const generateSdl = (formValues: SdlBuilderFormValuesType) => {
             next_tries: e.httpOptions?.nextTries ?? defaultHttpOptions.nextTries,
             next_timeout: e.httpOptions?.nextTimeout ?? defaultHttpOptions.nextTimeout
           };
+          _expose["http_options"] = httpOptions;
+
+          const proxy = buildHttpProxyYaml(e.httpOptions?.proxy);
+          if (proxy) httpOptions.proxy = proxy;
         }
 
         return _expose;
       })
     };
 
-    const trimmedCommand = service.command?.command?.trim();
-    if (trimmedCommand) {
-      sdl.services[service.title].command = buildCommand(trimmedCommand);
+    const command = sdlTokensOf(service.command?.command, service.command?.importedCommand);
+    if (command.length > 0) {
+      sdl.services[service.title].command = command;
     }
 
-    const trimmedArg = service.command?.arg?.trim();
-    if (trimmedArg) {
-      sdl.services[service.title].args = buildCommand(trimmedArg);
+    const args = sdlTokensOf(service.command?.arg, service.command?.importedArg);
+    if (args.length > 0) {
+      sdl.services[service.title].args = args;
     }
 
     if ((service.env?.length || 0) > 0) {
-      sdl.services[service.title].env = service.env?.map(e => `${e.key.trim()}=${e.isSecret ? "" : e.value?.trim()}`);
+      sdl.services[service.title].env = service.env?.map(
+        (e, envIndex) => `${e.key.trim()}=${secrets.references.get(envSecretSlotKey(serviceIndex, envIndex)) ?? plainEnvValueOf(e)}`
+      );
     }
 
     sdl.profiles.compute[service.title] = {
       resources: {
         cpu: {
-          units: service.profile.cpu
+          units: service.profile.cpu,
+          ...(service.profile.arch ? { attributes: { arch: service.profile.arch } } : {})
         },
         memory: {
           size: `${service.profile.ram}${service.profile.ramUnit}`
@@ -165,27 +191,7 @@ export const generateSdl = (formValues: SdlBuilderFormValuesType) => {
         }, {}) || {};
 
       for (const [vendor, models] of Object.entries(vendors)) {
-        const mappedModels = models
-          .map(x => {
-            let model: { model?: string; ram?: string; interface?: string } | null = null;
-
-            if (x.name) {
-              model = {
-                model: x.name
-              };
-            }
-
-            if (model && x.memory) {
-              model.ram = x.memory;
-            }
-
-            if (model && x.interface) {
-              model.interface = x.interface;
-            }
-
-            return model;
-          })
-          .filter(x => x);
+        const mappedModels = uniqueGpuModelsOf(models);
 
         sdl.profiles.compute[service.title].resources.gpu.attributes.vendor[vendor] = mappedModels.length > 0 ? mappedModels : null;
       }
@@ -207,20 +213,23 @@ export const generateSdl = (formValues: SdlBuilderFormValuesType) => {
         sdl.profiles.compute[service.title].resources.storage.push({
           name: storage.name,
           size: `${storage.size}${storage.unit}`,
-          attributes: {
-            persistent: storage.isPersistent,
-            class: storage.type
-          }
+          ...(storage.isPersistent || storage.type
+            ? {
+                attributes: {
+                  persistent: storage.isPersistent,
+                  class: storage.type
+                }
+              }
+            : {})
         });
       });
     }
 
-    if (isLogCollectorService(service)) {
+    const permissions = isLogCollectorService(service) ? LOG_COLLECTOR_PERMISSIONS : service.params?.permissions;
+    if (permissions) {
       sdl.services[service.title].params = {
         ...sdl.services[service.title].params,
-        permissions: {
-          read: ["deployment", "logs", "events"]
-        }
+        permissions
       };
     }
 
@@ -269,6 +278,38 @@ export const generateSdl = (formValues: SdlBuilderFormValuesType) => {
 ${result}`;
 };
 
+/** Tokens an SDL wrote in a way the form's one-per-line text cannot hold stand for as long as that text still reads as they imported. */
+function sdlTokensOf(text: string | undefined, importedTokens: string[] | undefined): string[] {
+  return importedTokens && text === parseSvcCommand(importedTokens) ? importedTokens : buildCommand(text ?? "");
+}
+
+/** Swaps each sealed credential for its reference, so a typed registry secret never reaches the SDL; the rest is emitted as typed. */
+function credentialsWithReferences(service: ServiceType, serviceIndex: number, references: ReadonlyMap<string, string>): ServiceType["credentials"] {
+  const credentials = service.credentials;
+  if (!credentials) return undefined;
+
+  return {
+    ...credentials,
+    username: references.get(credentialSecretSlotKey(serviceIndex, "username")) ?? credentials.username,
+    password: references.get(credentialSecretSlotKey(serviceIndex, "password")) ?? credentials.password
+  };
+}
+
+/** Builds the SDL `http_options.proxy` map: `buffering_disable` is emitted only when true (false is the default), and every other field is emitted whenever explicitly defined so a defined 0 survives rather than being dropped. */
+function buildHttpProxyYaml(proxy?: ServiceExposeHTTPProxyType): Record<string, number | boolean> | undefined {
+  if (!proxy) return undefined;
+
+  const result: Record<string, number | boolean> = {};
+  if (proxy.bufferingDisable) result.buffering_disable = true;
+  if (proxy.bufferSize !== undefined) result.buffer_size = proxy.bufferSize;
+  if (proxy.buffersNumber !== undefined) result.buffers_number = proxy.buffersNumber;
+  if (proxy.buffersSize !== undefined) result.buffers_size = proxy.buffersSize;
+  if (proxy.busyBuffersSize !== undefined) result.busy_buffers_size = proxy.busyBuffersSize;
+  if (proxy.connectTimeout !== undefined) result.connect_timeout = proxy.connectTimeout;
+
+  return Object.keys(result).length ? result : undefined;
+}
+
 /**
  * Returns the SDL proto value for an expose entry. SDL omits the proto field
  * for HTTP exposes (it is the default), so http maps to null.
@@ -280,3 +321,19 @@ const getProto = (expose: ExposeType) => {
     return expose.proto;
   }
 };
+
+type SdlGpuModel = { model: string; ram?: string; interface?: string };
+
+/** The chain refuses a deployment whose GPU lists one model twice, so two rows picking the same GPU are written once. */
+function uniqueGpuModelsOf(models: ProfileGpuModelType[]): SdlGpuModel[] {
+  const unique = new Map<string, SdlGpuModel>();
+
+  for (const { name, memory, interface: gpuInterface } of models) {
+    if (!name) continue;
+
+    const model: SdlGpuModel = { model: name, ...(memory && { ram: memory }), ...(gpuInterface && { interface: gpuInterface }) };
+    unique.set(JSON.stringify(model), model);
+  }
+
+  return [...unique.values()];
+}

@@ -1,22 +1,42 @@
 import type { HttpClient } from "@akashnetwork/http-sdk";
+import { CustomSnackbarProvider } from "@akashnetwork/ui/context";
 import type { UserProviderProps } from "@auth0/nextjs-auth0/client";
 import { UserProvider } from "@auth0/nextjs-auth0/client";
+import { QueryClient } from "@tanstack/react-query";
 import type { AxiosInstance } from "axios";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { Props as ServicesProviderProps } from "@src/context/ServicesProvider";
-import type { FallbackableHttpClient } from "@src/services/createFallbackableHttpClient/createFallbackableHttpClient";
 import type { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";
-import { CustomSnackbarProvider } from "../../../../packages/ui/context/CustomSnackbarProvider";
 import { setupQuery } from "../../tests/unit/query-client";
-import { useDepositParams, useSaveSettings } from "./useSaveSettings";
+import { ORGANIZATIONS_QUERY_KEY } from "./useOrganizationQueries";
+import { useSaveSettings } from "./useSaveSettings";
 
 import { act, screen } from "@testing-library/react";
 
 describe("Settings management", () => {
   describe(useSaveSettings.name, () => {
-    it("saves settings successfully, call checkSession and show success snackbar", async () => {
+    it("stays pending until the session refresh after saving finishes", async () => {
+      const consoleApiHttpClient = mock<HttpClient>();
+      consoleApiHttpClient.put.mockResolvedValue({ status: 200 });
+      let finishRefresh: (user: { email: string }) => void = () => {};
+      const fetchUser = vi
+        .fn()
+        .mockResolvedValueOnce({ email: "test@akash.network" })
+        .mockReturnValueOnce(new Promise(resolve => (finishRefresh = resolve)));
+      const { result } = setup({ services: { consoleApiHttpClient: () => consoleApiHttpClient }, fetchUser });
+
+      act(() => result.current.mutate({ username: "testuser" }));
+      await vi.waitFor(() => expect(fetchUser).toHaveBeenCalledTimes(2));
+
+      expect(result.current.isPending).toBe(true);
+
+      act(() => finishRefresh({ email: "test@akash.network" }));
+      await vi.waitFor(() => expect(result.current.isSuccess).toBe(true));
+    });
+
+    it("saves settings and refreshes the session", async () => {
       const newSettings = {
         username: "testuser",
         subscribedToNewsletter: true
@@ -38,7 +58,34 @@ describe("Settings management", () => {
       expect(consoleApiHttpClient.put).toHaveBeenCalledWith(expect.stringContaining("/v1/user/updateSettings"), newSettings);
       expect(fetchUser).toHaveBeenCalledTimes(2);
       expect(result.current.isSuccess).toBe(true);
-      expect(await screen.findByText(/Settings saved/i)).toBeInTheDocument();
+    });
+
+    it("reloads only the organizations after a username change so the personal organization shows the new name", async () => {
+      const consoleApiHttpClient = mock<HttpClient>();
+      consoleApiHttpClient.put.mockResolvedValue({ status: 200 });
+      const queryClient = new QueryClient();
+      queryClient.setQueryData(ORGANIZATIONS_QUERY_KEY, { data: [] });
+      queryClient.setQueryData(["v1", "listProjects"], { data: [] });
+      const { result } = setup({ services: { consoleApiHttpClient: () => consoleApiHttpClient, queryClient: () => queryClient } });
+
+      act(() => result.current.mutate({ username: "testuser" }));
+      await vi.waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      expect(queryClient.getQueryState(ORGANIZATIONS_QUERY_KEY)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(["v1", "listProjects"])?.isInvalidated).toBe(false);
+    });
+
+    it("keeps the cached organizations when the username is not part of the change", async () => {
+      const consoleApiHttpClient = mock<HttpClient>();
+      consoleApiHttpClient.put.mockResolvedValue({ status: 200 });
+      const queryClient = new QueryClient();
+      queryClient.setQueryData(ORGANIZATIONS_QUERY_KEY, { data: [] });
+      const { result } = setup({ services: { consoleApiHttpClient: () => consoleApiHttpClient, queryClient: () => queryClient } });
+
+      act(() => result.current.mutate({ subscribedToProductUpdates: false }));
+      await vi.waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      expect(queryClient.getQueryState(ORGANIZATIONS_QUERY_KEY)?.isInvalidated).toBe(false);
     });
 
     it("handles error when saving settings and show error snackbar", async () => {
@@ -76,53 +123,5 @@ describe("Settings management", () => {
         )
       });
     }
-  });
-
-  describe(useDepositParams.name, () => {
-    it("should fetch deposit params from module endpoint", async () => {
-      const chainApiHttpClient = mock<FallbackableHttpClient>({
-        isFallbackEnabled: false
-      } as FallbackableHttpClient);
-      const minDeposits = [
-        { denom: "uakt", amount: "500000" },
-        { denom: "uact", amount: "500000" }
-      ];
-      chainApiHttpClient.get.mockResolvedValue({
-        data: {
-          params: {
-            min_deposits: minDeposits
-          }
-        }
-      });
-
-      const { result } = setupQuery(() => useDepositParams(), {
-        services: {
-          chainApiHttpClient: () => chainApiHttpClient
-        }
-      });
-
-      await vi.waitFor(() => {
-        expect(chainApiHttpClient.get).toHaveBeenCalledWith(expect.stringContaining("akash/deployment"));
-        expect(result.current.isSuccess).toBe(true);
-        expect(result.current.data).toEqual(minDeposits);
-      });
-    });
-
-    it("handles error when fetching deposit params", async () => {
-      const chainApiHttpClient = mock<FallbackableHttpClient>({
-        isFallbackEnabled: false
-      } as FallbackableHttpClient);
-      chainApiHttpClient.get.mockRejectedValue(new Error("Failed to fetch deposit params"));
-
-      const { result } = setupQuery(() => useDepositParams(), {
-        services: {
-          chainApiHttpClient: () => chainApiHttpClient
-        }
-      });
-
-      await vi.waitFor(() => {
-        expect(result.current.isError).toBe(true);
-      });
-    });
   });
 });

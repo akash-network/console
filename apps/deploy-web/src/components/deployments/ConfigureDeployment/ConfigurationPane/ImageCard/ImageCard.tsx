@@ -1,11 +1,12 @@
 import type { FC } from "react";
 import { useCallback, useEffect, useState } from "react";
-import { useController, useFormContext, useWatch } from "react-hook-form";
+import { useController, useFormContext, useFormState, useWatch } from "react-hook-form";
 import {
   Checkbox,
   CollapsibleCard,
   Field,
   FieldContent,
+  FieldDescription,
   FieldError,
   FieldLabel,
   Input,
@@ -18,14 +19,19 @@ import {
 } from "@akashnetwork/ui/components";
 import { BoxIcon, EyeClosedIcon, EyeIcon, MonitorIcon } from "lucide-react";
 
-import type { SdlBuilderFormValuesType } from "@src/types";
+import type { ExposeType, SdlBuilderFormValuesType } from "@src/types";
 import { CUSTOM_HOST_ID } from "@src/types";
+import { DEFAULT_HTTP_PORT } from "@src/utils/sdl/data";
 import { normalizeDockerImage } from "@src/utils/sdl/normalizeDockerImage";
+import { isSdlReference } from "@src/utils/sdl/sdlSecrets";
+import { takesSshKey } from "@src/utils/sdl/sshKey";
 import { isVmImage, SSH_VM_IMAGES } from "@src/utils/sdl/vmImages";
+import { HELLO_WORLD_IMAGE, HELLO_WORLD_PORT } from "@src/utils/templates";
 import { dockerImageTooltip, operatingSystemTooltip } from "../cardTooltips";
 import { SELECT_TRUNCATE_VALUE } from "../selectStyles";
+import { SshPublicKeyField } from "../SshPublicKeyField/SshPublicKeyField";
 
-export const DEPENDENCIES = { CollapsibleCard };
+export const DEPENDENCIES = { CollapsibleCard, SshPublicKeyField };
 
 type Props = {
   serviceIndex: number;
@@ -35,7 +41,7 @@ type Props = {
 };
 
 /** Registry hosts offered for private image credentials. */
-const supportedHosts = [
+export const supportedHosts = [
   { id: "docker.io", label: "Docker Hub" },
   { id: "ghcr.io", label: "GitHub Container Registry" },
   { id: "pkg.dev", label: "Google Artifact Registry" },
@@ -47,6 +53,9 @@ const supportedHosts = [
 
 const defaultCredentials = { host: "docker.io", username: "", password: "" };
 
+/** Shown in place of a credential the deployment holds as a secret reference, which has no value to show and is replaced by typing. */
+const KEPT_CREDENTIAL_PLACEHOLDER = "Kept from your deployment. Type to replace.";
+
 /**
  * "Docker" card. The container image the deployment runs, pulled to the top of the Configuration
  * column so the one required runtime field is immediately accessible. Edits the Docker image and,
@@ -55,14 +64,21 @@ const defaultCredentials = { host: "docker.io", username: "", password: "" };
  * seeds defaults; unchecking clears them.
  *
  * A service running a managed SSH-VM image presents as an "Operating System" card instead: the image
- * becomes a distro Select over the managed catalog (the form always stores the real image ref), and
- * the private-registry controls are hidden (the VM images are public) with any credentials cleared.
+ * becomes a distro Select over the managed catalog (the form always stores the real image ref), the
+ * required SSH public key sits under it, and the private-registry controls are hidden (the VM images
+ * are public) with any credentials cleared. A Docker card shows its own service's SSH public key when
+ * that service was loaded with one and no VM service holds the key, since `SSH_PUBKEY` is kept out of the variables card.
  */
 export const ImageCard: FC<Props> = ({ serviceIndex, locked = false, dependencies: d = DEPENDENCIES }) => {
-  const { control, setValue } = useFormContext<SdlBuilderFormValuesType>();
+  const { control, setValue, formState } = useFormContext<SdlBuilderFormValuesType>();
   const hasCredentials = useController({ control, name: `services.${serviceIndex}.hasCredentials` });
   const image = useWatch({ control, name: `services.${serviceIndex}.image` });
   const isVm = isVmImage(image ?? "");
+  const services = useWatch({ control, name: "services" });
+  const { defaultValues } = useFormState({ control });
+  const seededService = defaultValues?.services?.find(seeded => seeded?.id === services?.[serviceIndex]?.id);
+  const showsSshKeyOnDockerCard = !!seededService && takesSshKey(seededService) && !services?.some(service => isVmImage(service.image ?? ""));
+  const hasSshKeyError = formState.isSubmitted && !!formState.errors.services?.[serviceIndex]?.sshPubKey;
 
   useEffect(
     function clearCredentialsOnVmImage() {
@@ -80,15 +96,22 @@ export const ImageCard: FC<Props> = ({ serviceIndex, locked = false, dependencie
       title={isVm ? "Operating System" : "Docker"}
       icon={isVm ? <MonitorIcon className="h-4 w-4" /> : <BoxIcon className="h-4 w-4" />}
       infoTooltip={isVm ? operatingSystemTooltip : dockerImageTooltip}
+      className={hasSshKeyError ? "border-destructive dark:border-destructive" : undefined}
     >
       <fieldset disabled={locked} className="flex min-w-0 flex-col gap-4 border-0 p-0">
         {isVm ? (
-          <DistributionField serviceIndex={serviceIndex} />
+          <>
+            <DistributionField serviceIndex={serviceIndex} />
+
+            <d.SshPublicKeyField serviceIndex={serviceIndex} />
+          </>
         ) : (
           <>
             <ImageField serviceIndex={serviceIndex} hasCredentials={!!hasCredentials.field.value} onToggleCredentials={hasCredentials.field.onChange} />
 
             {hasCredentials.field.value && <CredentialsFields serviceIndex={serviceIndex} />}
+
+            {showsSshKeyOnDockerCard && <d.SshPublicKeyField serviceIndex={serviceIndex} scope="service" />}
           </>
         )}
       </fieldset>
@@ -131,8 +154,28 @@ type ImageFieldProps = {
 };
 
 const ImageField: FC<ImageFieldProps> = ({ serviceIndex, hasCredentials, onToggleCredentials }) => {
-  const { control, setValue } = useFormContext<SdlBuilderFormValuesType>();
+  const { control, getValues, setValue } = useFormContext<SdlBuilderFormValuesType>();
   const image = useController({ control, name: `services.${serviceIndex}.image` });
+  const exposes = useWatch({ control, name: `services.${serviceIndex}.expose` });
+  const isExampleImage = image.field.value === HELLO_WORLD_IMAGE;
+  const deploysExampleAsIs = isExampleImage && !!exposes?.some(isExamplePortMapping);
+  const exampleImageHintId = `image-${serviceIndex}-example-hint`;
+
+  /** The example's port only fits the example, so replacing it hands the image the port a blank start would have exposed. */
+  function changeImage(nextImage: string) {
+    if (isExampleImage && nextImage !== HELLO_WORLD_IMAGE) {
+      restoreDefaultPortOfExampleMapping();
+    }
+    image.field.onChange(nextImage);
+  }
+
+  function restoreDefaultPortOfExampleMapping() {
+    getValues(`services.${serviceIndex}.expose`).forEach((expose, exposeIndex) => {
+      if (isExamplePortMapping(expose)) {
+        setValue(`services.${serviceIndex}.expose.${exposeIndex}.port`, DEFAULT_HTTP_PORT);
+      }
+    });
+  }
 
   /**
    * Seeds blank default credentials when enabling a private registry and clears
@@ -159,11 +202,17 @@ const ImageField: FC<ImageFieldProps> = ({ serviceIndex, hasCredentials, onToggl
           aria-label="Docker image"
           placeholder="e.g. ghcr.io/your-org/app:latest"
           value={image.field.value ?? ""}
-          onChange={event => image.field.onChange(normalizeDockerImage(event.target.value || ""))}
+          onChange={event => changeImage(normalizeDockerImage(event.target.value || ""))}
           onBlur={image.field.onBlur}
           error={!!image.fieldState.error}
+          aria-describedby={deploysExampleAsIs ? exampleImageHintId : undefined}
           inputClassName="h-9"
         />
+        {deploysExampleAsIs && (
+          <FieldDescription id={exampleImageHintId} className="text-xs">
+            You can deploy this example as is or replace it with your own image.
+          </FieldDescription>
+        )}
         <FieldError className="text-muted-foreground">{image.fieldState.error?.message}</FieldError>
       </FieldContent>
       <div className="flex items-center gap-2">
@@ -174,8 +223,24 @@ const ImageField: FC<ImageFieldProps> = ({ serviceIndex, hasCredentials, onToggl
   );
 };
 
+function isExamplePortMapping(expose: ExposeType): boolean {
+  return expose.port === HELLO_WORLD_PORT && expose.as === DEFAULT_HTTP_PORT;
+}
+
+/**
+ * A kept credential shows as an empty box, so clearing it has to restore the reference rather than submit a blank one,
+ * and the reference is read from the form's defaults because an import resets those and must not leave the old one behind.
+ */
+function keptCredentialOf(defaultValue: string | undefined): string {
+  const reference = defaultValue ?? "";
+  return isSdlReference(reference) ? reference : "";
+}
+
 const CredentialsFields: FC<{ serviceIndex: number }> = ({ serviceIndex }) => {
   const { control } = useFormContext<SdlBuilderFormValuesType>();
+  const { defaultValues } = useFormState({ control });
+  /** Matched by id, not position: removing a service shifts every later index while the seeded values keep their own order. */
+  const serviceId = useWatch({ control, name: `services.${serviceIndex}.id` });
   const basePath = `services.${serviceIndex}.credentials` as const;
 
   const host = useController({ control, name: `${basePath}.host` });
@@ -184,6 +249,11 @@ const CredentialsFields: FC<{ serviceIndex: number }> = ({ serviceIndex }) => {
 
   const [showPassword, setShowPassword] = useState(false);
   const isCustomHost = host.field.value === CUSTOM_HOST_ID || supportedHosts.every(option => option.id !== host.field.value);
+  const seededCredentials = defaultValues?.services?.find(seeded => seeded?.id === serviceId)?.credentials;
+  const keptUsername = keptCredentialOf(seededCredentials?.username);
+  const keptPassword = keptCredentialOf(seededCredentials?.password);
+  const isUsernameKept = isSdlReference(username.field.value ?? "");
+  const isPasswordKept = isSdlReference(password.field.value ?? "");
 
   /**
    * `CUSTOM_HOST_ID` is a UI-only sentinel for the "Custom Registry" option; it
@@ -195,7 +265,9 @@ const CredentialsFields: FC<{ serviceIndex: number }> = ({ serviceIndex }) => {
   return (
     <div role="group" aria-label="Private registry credentials" className="flex flex-col gap-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-800">
       <Field className="gap-2">
-        <FieldLabel>Host</FieldLabel>
+        <FieldLabel>
+          Host <span className="text-destructive">*</span>
+        </FieldLabel>
         <FieldContent>
           <Select value={isCustomHost ? CUSTOM_HOST_ID : host.field.value} onValueChange={selectHost}>
             <SelectTrigger aria-label="Registry host" className={`h-9 ${SELECT_TRUNCATE_VALUE}`}>
@@ -213,6 +285,7 @@ const CredentialsFields: FC<{ serviceIndex: number }> = ({ serviceIndex }) => {
           {isCustomHost && (
             <Input
               aria-label="Custom registry URL"
+              aria-required
               placeholder="e.g. myregistry.example.com"
               value={host.field.value === CUSTOM_HOST_ID ? "" : host.field.value ?? ""}
               onChange={host.field.onChange}
@@ -226,13 +299,17 @@ const CredentialsFields: FC<{ serviceIndex: number }> = ({ serviceIndex }) => {
       </Field>
 
       <Field className="gap-2">
-        <FieldLabel htmlFor={`credentials-username-${serviceIndex}`}>Username</FieldLabel>
+        <FieldLabel htmlFor={`credentials-username-${serviceIndex}`}>
+          Username <span className="text-destructive">*</span>
+        </FieldLabel>
         <FieldContent>
           <Input
             id={`credentials-username-${serviceIndex}`}
             aria-label="Registry username"
-            value={username.field.value ?? ""}
-            onChange={event => username.field.onChange(event.target.value || "")}
+            aria-required
+            value={isUsernameKept ? "" : username.field.value ?? ""}
+            placeholder={isUsernameKept ? KEPT_CREDENTIAL_PLACEHOLDER : undefined}
+            onChange={event => username.field.onChange(event.target.value || keptUsername)}
             onBlur={username.field.onBlur}
             error={!!username.fieldState.error}
             inputClassName="h-9"
@@ -242,14 +319,18 @@ const CredentialsFields: FC<{ serviceIndex: number }> = ({ serviceIndex }) => {
       </Field>
 
       <Field className="gap-2">
-        <FieldLabel htmlFor={`credentials-password-${serviceIndex}`}>Password</FieldLabel>
+        <FieldLabel htmlFor={`credentials-password-${serviceIndex}`}>
+          Password <span className="text-destructive">*</span>
+        </FieldLabel>
         <FieldContent>
           <Input
             id={`credentials-password-${serviceIndex}`}
             aria-label="Registry password"
+            aria-required
             type={showPassword ? "text" : "password"}
-            value={password.field.value ?? ""}
-            onChange={event => password.field.onChange(event.target.value || "")}
+            value={isPasswordKept ? "" : password.field.value ?? ""}
+            placeholder={isPasswordKept ? KEPT_CREDENTIAL_PLACEHOLDER : undefined}
+            onChange={event => password.field.onChange(event.target.value || keptPassword)}
             onBlur={password.field.onBlur}
             error={!!password.fieldState.error}
             inputClassName="h-9"

@@ -1,27 +1,19 @@
 "use client";
 import React, { useEffect } from "react";
-import type { EncodeObject } from "@cosmjs/proto-signing";
 import { useAtom } from "jotai";
 
-import { TransactionModal } from "@src/components/layout/TransactionModal";
 import { useManagedWallet } from "@src/hooks/useManagedWallet";
 import { useUser } from "@src/hooks/useUser";
 import { useWhen } from "@src/hooks/useWhen";
-import { useBalances } from "@src/queries/useBalancesQuery";
-import { getStorageManagedWallet, updateStorageManagedWallet } from "@src/utils/walletUtils";
+import { settingsIdAtom } from "@src/store/settingsStore";
 import { BootLoading } from "../BootLoadingProvider/BootLoadingProvider";
 import { useServices } from "../ServicesProvider";
-import { settingsIdAtom } from "../SettingsProvider/settingsStore";
 import { deriveWalletIsLoading } from "./deriveWalletIsLoading";
-import { useSignAndBroadcast } from "./useSignAndBroadcast";
 
 export const DEPENDENCIES = {
   useUser,
   useManagedWallet,
-  useBalances,
-  useSignAndBroadcast,
   useServices,
-  TransactionModal,
   BootLoading
 };
 
@@ -29,7 +21,8 @@ export type ContextType = {
   address: string;
   /** True once the server-side wallet record exists. The address may still be empty while provisioning. */
   hasWallet: boolean;
-  signAndBroadcastTx: (msgs: EncodeObject[]) => Promise<boolean>;
+  /** True once the wallet lookup has failed for good, which `hasWallet` alone cannot tell apart from a wallet still being provisioned. */
+  isWalletLookupFailed: boolean;
   denom: string;
   isTrialing: boolean;
   creditAmount?: number;
@@ -48,21 +41,17 @@ export const WalletProviderContext = React.createContext<ContextType>({} as Cont
  * it would blank the app mid-onboarding.
  */
 export const WalletProvider: React.FC<{ children: React.ReactNode; dependencies?: typeof DEPENDENCIES }> = ({ children, dependencies: d = DEPENDENCIES }) => {
-  const { analyticsService, publicConfig: appConfig } = d.useServices();
+  const { analyticsService } = d.useServices();
 
   const [, setSettingsId] = useAtom(settingsIdAtom);
   const { user } = d.useUser();
-  const { wallet: managedWallet, isInitializing: isManagedWalletInitializing } = d.useManagedWallet();
+  const { wallet: managedWallet, isInitializing: isManagedWalletInitializing, isLookupFailed: isManagedWalletLookupFailed } = d.useManagedWallet();
   const walletAddress = managedWallet?.address;
   const hasWallet = !!managedWallet;
-  const { refetch: refetchBalances } = d.useBalances(walletAddress);
   const isInitializing = deriveWalletIsLoading({
     hasAuthenticatedUserId: !!user?.userId,
     isManagedWalletLoading: isManagedWalletInitializing
   });
-  const { signAndBroadcastTx, loadingState } = d.useSignAndBroadcast({ refetchBalances });
-
-  useWhen(walletAddress, syncStorageWallet);
 
   useWhen(hasWallet, () => {
     analyticsService.identify({ managedWallet: true });
@@ -73,46 +62,19 @@ export const WalletProvider: React.FC<{ children: React.ReactNode; dependencies?
     setSettingsId(walletAddress || null);
   }, [walletAddress, setSettingsId]);
 
-  function syncStorageWallet(): void {
-    if (!managedWallet?.userId || !walletAddress) {
-      return;
-    }
-
-    const networkId = appConfig.NEXT_PUBLIC_MANAGED_WALLET_NETWORK_ID;
-    const stored = getStorageManagedWallet(managedWallet.userId, networkId);
-
-    if (!stored || stored.address !== walletAddress || !stored.selected) {
-      updateStorageManagedWallet({
-        address: walletAddress,
-        userId: managedWallet.userId,
-        creditAmount: managedWallet.creditAmount,
-        isTrialing: managedWallet.isTrialing,
-        selected: true
-      });
-    }
-  }
-
   return (
     <WalletProviderContext.Provider
       value={{
         address: walletAddress as string,
         hasWallet,
-        signAndBroadcastTx,
+        isWalletLookupFailed: isManagedWalletLookupFailed,
         denom: managedWallet?.denom ?? "",
         isTrialing: !!managedWallet?.isTrialing,
         creditAmount: managedWallet?.creditAmount,
         topUpMinAmountUsd: managedWallet?.topUpMinAmountUsd ?? 20
       }}
     >
-      {isInitializing ? (
-        <d.BootLoading />
-      ) : (
-        <>
-          {children}
-
-          <d.TransactionModal state={loadingState} />
-        </>
-      )}
+      {isInitializing ? <d.BootLoading /> : children}
     </WalletProviderContext.Provider>
   );
 };

@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { StripeWebhookService } from "@src/billing/services/stripe-webhook/stripe-webhook.service";
 import { createRoute } from "@src/core/lib/create-route/create-route";

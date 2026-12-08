@@ -1,8 +1,6 @@
-import type { DeploymentReclamation } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import type { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import type { Bid, DeploymentResource } from "@akashnetwork/http-sdk";
+import type { paths } from "@akashnetwork/console-api-types";
+import type { DeploymentResource } from "@akashnetwork/http-sdk";
 
-export type RpcBid = Bid;
 export type { DeploymentResource };
 export type { RpcLease } from "@akashnetwork/http-sdk";
 
@@ -265,9 +263,33 @@ export interface DeploymentDto {
   groups: Array<DeploymentGroup>;
 }
 
-export interface NamedDeploymentDto extends DeploymentDto {
-  name: string;
+export type ListDeploymentsItem = paths["/v1/deployments"]["get"]["responses"][200]["content"]["application/json"]["data"]["deployments"][number];
+
+/** What the console observed running inside a lease's containers, as distinct from the model its group requested on chain. */
+export type DetectedLeaseGpus = NonNullable<ListDeploymentsItem["leases"][number]["detectedGpus"]>;
+
+/** What the provider offered for a lease in the bid it was created from, which is what an `Any model` request resolves to. */
+export type OfferedLeaseGpus = NonNullable<ListDeploymentsItem["leases"][number]["offeredGpus"]>;
+
+export type LeaseGpus = Pick<LeaseDto, "detectedGpus" | "offeredGpus">;
+
+/** Keyed `gseq/oseq/provider`, the only identity a chain lease and a console lease share. */
+export type LeaseGpusByLease = Partial<Record<string, LeaseGpus>>;
+
+/** What the console records about a deployment, as a list shows it. Absent for one the console holds no record of. */
+export type ListedDeploymentSettings = ListDeploymentsItem["settings"];
+
+/** The name is null for a deployment created before the console recorded names, which rows render as the dseq. */
+export interface ListedDeploymentDto extends DeploymentDto {
+  name: string | null;
+  /** Inline where the list came from the console API. The chain-backed list leaves each row to fetch its own. */
+  leases?: LeaseDto[];
+  settings?: ListedDeploymentSettings;
+  /** The project the deployment is filed under, absent until the api files deployments into projects. */
+  projectId?: string;
 }
+
+export type DeploymentStatus = "active" | "closed";
 
 export interface LeaseDto {
   id: string;
@@ -287,6 +309,10 @@ export interface LeaseDto {
   storageAmount: number;
   // Optional: leaseToDto leaves it undefined when no group matches the lease's gseq.
   group?: DeploymentGroup;
+  /** Present only where the console has looked inside and found a gpu; absent is "not looked", never "no gpu". */
+  detectedGpus?: DetectedLeaseGpus;
+  /** Present only where the console recorded the lease's bid; absent is "not recorded", never "no gpu". */
+  offeredGpus?: OfferedLeaseGpus;
   reason?: string;
   closedOn?: string;
   reclamation?: {
@@ -295,60 +321,4 @@ export interface LeaseDto {
     startedAt?: string;
     window?: string;
   };
-}
-
-export interface BidDto {
-  id: string;
-  owner: string;
-  provider: string;
-  dseq: string;
-  gseq: number;
-  oseq: number;
-  price: {
-    denom: string;
-    amount: string;
-  };
-  state: string;
-  resourcesOffer: Array<{
-    resources: DeploymentResource_V3;
-    count: number;
-  }>;
-  // Reclamation window the provider offers for this bid (AEP-82), as a REST Duration string e.g. "86400s".
-  // Undefined on pre-v2.1 bids or when the provider offers no reclamation.
-  reclamationWindow?: string;
-}
-
-export interface RpcDepositParams {
-  param: {
-    subspace: string;
-    key: string;
-    // Array of { denom: string, amount: string }
-    value: string;
-  };
-}
-
-export interface RpcDeploymentParams {
-  params: {
-    min_deposits: DepositParams[];
-  };
-}
-
-export interface DepositParams {
-  denom: string;
-  amount: string;
-}
-
-export interface NewDeploymentData {
-  sdl: unknown;
-  manifest: unknown;
-  groups: GroupSpec[];
-  deploymentId: {
-    owner: string;
-    dseq: string;
-  };
-  orderId: unknown[];
-  leaseId: unknown[];
-  deposit: DepositParams;
-  hash: Uint8Array;
-  reclamation?: DeploymentReclamation;
 }

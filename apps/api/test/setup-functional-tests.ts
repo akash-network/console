@@ -4,7 +4,9 @@ import { container } from "tsyringe";
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from "vitest";
 
 import { cacheEngine } from "@src/caching/helpers";
+import MemoryCacheEngine from "@src/caching/memoryCacheEngine";
 import { RAW_APP_CONFIG } from "@src/core/providers/raw-app-config.provider";
+import { cacheKeyPatternToRegExp } from "./services/cache-key-pattern";
 import { TestDatabaseService } from "./services/test-database.service";
 
 const testPath = expect.getState().testPath;
@@ -16,11 +18,13 @@ const dbService = new TestDatabaseService(testPath!);
  */
 export function clearCache(keyOrPrefix?: string) {
   if (!keyOrPrefix) {
-    cacheEngine.clearAllKeyInCache();
+    MemoryCacheEngine.clearAllCaches();
   } else if (keyOrPrefix.includes("*")) {
-    // Handle wildcard patterns if needed in the future
-    const prefix = keyOrPrefix.replace("*", "");
-    cacheEngine.clearByPrefix(prefix);
+    const matcher = cacheKeyPatternToRegExp(keyOrPrefix);
+    cacheEngine
+      .getKeys()
+      .filter(key => matcher.test(key))
+      .forEach(key => cacheEngine.clearByKey(key));
   } else {
     // Check if it's a prefix by looking for keys that start with it
     const keys = cacheEngine.getKeys();
@@ -37,7 +41,7 @@ export function clearCache(keyOrPrefix?: string) {
 container.register(RAW_APP_CONFIG, { useValue: process.env });
 
 beforeAll(async () => {
-  cacheEngine.clearAllKeyInCache();
+  MemoryCacheEngine.clearAllCaches();
   await dbService.setup();
 }, 20000);
 
@@ -48,15 +52,15 @@ afterAll(async () => {
     // could be disposed in tests
   }
   await dbService.teardown();
-  cacheEngine.clearAllKeyInCache();
+  MemoryCacheEngine.clearAllCaches();
 }, 20000);
 
 beforeEach(() => {
-  cacheEngine.clearAllKeyInCache();
+  MemoryCacheEngine.clearAllCaches();
 });
 
 afterEach(() => {
-  cacheEngine.clearAllKeyInCache();
+  MemoryCacheEngine.clearAllCaches();
 });
 
 expect.extend({

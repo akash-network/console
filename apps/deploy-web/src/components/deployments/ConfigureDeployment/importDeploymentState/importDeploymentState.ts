@@ -1,6 +1,8 @@
 import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/LogCollectorControl";
 import type { SdlBuilderFormValuesType } from "@src/types";
+import { generateSdl } from "@src/utils/sdl/sdlGenerator";
 import { importSimpleSdl } from "@src/utils/sdl/sdlImport";
+import { listSdlImportChanges } from "@src/utils/sdl/sdlImportChanges";
 import { applyImportedSshState } from "@src/utils/sdl/sshKey";
 import { isVmImage } from "@src/utils/sdl/vmImages";
 
@@ -9,6 +11,8 @@ export interface ImportedDeploymentState {
   /** The imported SDL verbatim, mirroring how a carried-in SDL is used at mount. */
   sdl: string;
   selectedServiceId: string;
+  /** What deploying from the form changes compared with the imported SDL; empty when it deploys as written. */
+  changes: string[];
 }
 
 /**
@@ -34,11 +38,20 @@ export function isKnownSdlParserError(err: unknown): err is Error {
  * for a service-less SDL and rethrows parser errors (`YAMLException`, `CustomValidationError`, …) verbatim.
  */
 export function importDeploymentState(sdl: string): ImportedDeploymentState {
-  const values = withVmSshBackfill(applyImportedSshState(importSimpleSdl(sdl)));
+  const values = withGpuUnitsCounted(withVmSshBackfill(applyImportedSshState(importSimpleSdl(sdl))));
   if (!hasVisibleService(values)) {
     throw new NoVisibleServiceError("This SDL doesn't define any services to configure.");
   }
-  return { values, sdl, selectedServiceId: seedSelectedServiceId(values) };
+  return { values, sdl, selectedServiceId: seedSelectedServiceId(values), changes: changesOnTheWayToTheForm(sdl, values) };
+}
+
+/** Values the generator cannot write leave nothing to compare with, and the form keeps the imported SDL for them. */
+function changesOnTheWayToTheForm(sdl: string, values: SdlBuilderFormValuesType): string[] {
+  try {
+    return listSdlImportChanges(sdl, generateSdl(values));
+  } catch {
+    return [];
+  }
 }
 
 /** Picks the first user-visible service to focus. Callers guarantee at least one service exists. */
@@ -48,7 +61,7 @@ export function seedSelectedServiceId(values: SdlBuilderFormValuesType): string 
 }
 
 /**
- * Restores the deployment-wide "Expose SSH" flag for a carried-in deployment holding a VM service, covering
+ * Restores the deployment-wide `hasSSHKey` flag for a carried-in deployment holding a VM service, covering
  * a VM draft saved before a key was entered (`applyImportedSshState` only flips it once a key exists). The
  * SDL itself is taken literally: no expose or key is backfilled.
  */
@@ -57,6 +70,17 @@ function withVmSshBackfill(values: SdlBuilderFormValuesType): SdlBuilderFormValu
     return values;
   }
   return { ...values, hasSSHKey: true };
+}
+
+/** An SDL can quote its GPU units or ask for none, and the form counts zero units as no GPU. */
+function withGpuUnitsCounted(values: SdlBuilderFormValuesType): SdlBuilderFormValuesType {
+  return {
+    ...values,
+    services: values.services.map(service => {
+      const gpu = Number(service.profile.gpu) || 0;
+      return { ...service, profile: { ...service.profile, gpu, hasGpu: !!service.profile.hasGpu && gpu > 0 } };
+    })
+  };
 }
 
 /** A usable deployment has at least one service the user can configure (log collectors don't count). */

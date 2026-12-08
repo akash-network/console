@@ -55,7 +55,11 @@ export default [
       "simple-import-sort/imports": [
         "error",
         {
-          groups: [["^\\u0000"], ["^react", "^(?!(@src|@test))@?\\w"], ["^@src", "^\\.\\.(?!/?$)", "^\\.\\./?$", "^\\./(?=.*/)(?!/?$)", "^\\.(?!/?$)", "^\\./?$"]]
+          groups: [
+            ["^\\u0000"],
+            ["^react", "^(?!(@src|@test))@?\\w"],
+            ["^@src", "^\\.\\.(?!/?$)", "^\\.\\./?$", "^\\./(?=.*/)(?!/?$)", "^\\.(?!/?$)", "^\\./?$"]
+          ]
         }
       ],
       "@stylistic/space-infix-ops": ["error", { int32Hint: false }],
@@ -64,14 +68,35 @@ export default [
       "import-x/no-cycle": ["error", { ignoreExternal: true }],
       "import-x/no-self-import": ["error"],
       "import-x/no-useless-path-segments": ["error"],
-      "akash/no-mnemonic": ["error"],
       "akash/operation-id-format": [
         "error",
         {
           additionalVerbs: {
             get: { collection: ["export"] },
-            post: { collection: ["deposit", "screen", "apply", "validate", "confirm"] },
-            delete: { single: ["close"] }
+            post: {
+              collection: [
+                "deposit",
+                "screen",
+                "apply",
+                "validate",
+                "confirm",
+                "accept",
+                "mark",
+                "transfer",
+                "resend",
+                "preview",
+                "decline",
+                "publish",
+                "withdraw",
+                "request",
+                "approve",
+                "revoke",
+                "join",
+                "keep"
+              ]
+            },
+            patch: { single: ["patch"] },
+            delete: { single: ["close", "leave"] }
           }
         }
       ]

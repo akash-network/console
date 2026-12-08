@@ -4,13 +4,20 @@ import { isAxiosError } from "axios";
 import { once } from "lodash";
 import type { NextApiRequest, NextApiResponse } from "next";
 
+import { expireActiveOrganizationCookie } from "@src/lib/active-organization/active-organization-cookie";
 import { setAccountCreatedCookie } from "@src/lib/analytics/account-created-cookie";
 import type { Session } from "@src/lib/auth0";
-import { CallbackHandlerError, IdentityProviderError, MissingStateCookieError } from "@src/lib/auth0";
+import { CallbackHandlerError, MissingStateCookieError, MissingStateParamError } from "@src/lib/auth0";
 import { handleAuth, handleCallback, handleLogin, handleLogout } from "@src/lib/auth0";
 import { clearSessionCookies } from "@src/lib/auth0/clearSessionCookies/clearSessionCookies";
+import { getIdentityProviderError } from "@src/lib/auth0/getIdentityProviderError/getIdentityProviderError";
+import { getStateMismatchReturnTo } from "@src/lib/auth0/getStateMismatchReturnTo/getStateMismatchReturnTo";
+import { isAccessTokenExpired } from "@src/lib/auth0/isAccessTokenExpired/isAccessTokenExpired";
 import { isInvalidSessionError } from "@src/lib/auth0/isInvalidSessionError/isInvalidSessionError";
+import { loadSessionProfile } from "@src/lib/auth0/loadSessionProfile/loadSessionProfile";
+import { readBrowserTimezone } from "@src/lib/browser-timezone/browser-timezone-cookie";
 import { defineApiHandler } from "@src/lib/nextjs/defineApiHandler/defineApiHandler";
+import { readReferralCode } from "@src/lib/referral/referral-cookie";
 import type { AppServices } from "@src/services/app-di-container/server-di-container.service";
 import { rewriteLocalRedirect } from "@src/services/auth/auth/rewrite-local-redirect";
 import type { SeverityLevel } from "@src/services/error-handler/error-handler.service";
@@ -43,7 +50,7 @@ const authHandler = once((services: AppServices) =>
         await handleCallback(req, res, {
           afterCallback: async (req: NextApiRequest, res: NextApiResponse, session: Session) => {
             try {
-              const { userSettings, isNewUser } = await services.sessionService.createLocalUser(session);
+              const { userSettings, isNewUser } = await services.sessionService.createLocalUser(session, { timezone: readBrowserTimezone(req), referralCode: readReferralCode(req.cookies) });
               session.user = { ...session.user, ...userSettings };
               if (isNewUser) setAccountCreatedCookie(res);
             } catch (error) {
@@ -54,16 +61,37 @@ const authHandler = once((services: AppServices) =>
           }
         });
       } catch (error) {
-        if (isMissingStateCookieError(error)) {
-          services.logger.warn({ event: "AUTH_CALLBACK_MISSING_STATE_COOKIE", error });
+        const missingStateEvent = getMissingStateEvent(error);
+        if (missingStateEvent) {
+          services.logger.warn({ event: missingStateEvent, error });
           res.writeHead(302, { Location: "/login" });
           res.end();
           return;
         }
 
-        if (isAccessDeniedError(error)) {
+        const stateMismatchReturnTo = getStateMismatchReturnTo(error);
+        if (stateMismatchReturnTo) {
+          services.logger.warn({ event: "AUTH_CALLBACK_STATE_MISMATCH", returnToPath: getPathWithoutQuery(stateMismatchReturnTo) });
+          res.writeHead(302, { Location: services.urlReturnToStack.createReturnable(stateMismatchReturnTo, "/login?error=provider_login_failed") });
+          res.end();
+          return;
+        }
+
+        const identityProviderError = getIdentityProviderError(error);
+        if (identityProviderError?.error === "access_denied") {
           services.logger.info({ event: "AUTH_CALLBACK_ACCESS_DENIED" });
           res.writeHead(302, { Location: "/login" });
+          res.end();
+          return;
+        }
+
+        if (identityProviderError) {
+          services.logger.warn({
+            event: "AUTH_CALLBACK_IDENTITY_PROVIDER_ERROR",
+            error: identityProviderError.error,
+            errorDescription: identityProviderError.errorDescription
+          });
+          res.writeHead(302, { Location: "/login?error=provider_login_failed" });
           res.end();
           return;
         }
@@ -72,13 +100,18 @@ const authHandler = once((services: AppServices) =>
         res.status(500).send({ message: "An unexpected error occurred during authentication. Please try again later." });
       }
     },
-    logout: services.privateConfig.AUTH0_LOCAL_ENABLED
-      ? async function (req: NextApiRequest, res: NextApiResponse) {
-          clearSessionCookies(req, res);
-          res.writeHead(302, { Location: "/" });
-          res.end();
-        }
-      : handleLogout,
+    async logout(req: NextApiRequest, res: NextApiResponse) {
+      expireActiveOrganizationCookie(res, new URL(services.privateConfig.AUTH0_BASE_URL));
+
+      if (!services.privateConfig.AUTH0_LOCAL_ENABLED) {
+        await handleLogout(req, res);
+        return;
+      }
+
+      clearSessionCookies(req, res);
+      res.writeHead(302, { Location: "/" });
+      res.end();
+    },
     async profile(req: NextApiRequest, res: NextApiResponse) {
       services.logger.info({ event: "AUTH_PROFILE_REQUEST", url: req.url });
       try {
@@ -89,19 +122,19 @@ const authHandler = once((services: AppServices) =>
           return;
         }
 
-        const accessTokenExpiry = new Date((session.accessTokenExpiresAt || 0) * 1_000);
-        if (accessTokenExpiry <= new Date()) {
+        if (isAccessTokenExpired(session)) {
           services.logger.info({ event: "AUTH_PROFILE_REQUEST_ACCESS_TOKEN_EXPIRED", url: req.url });
           res.status(401).json({ error: "Not authenticated" });
           return;
         }
 
-        const userSettings = await services.sessionService.getLocalUserDetails(session).catch(error => {
-          services.errorHandler.reportError({ error, tags: { category: "auth0", event: "AUTH_GET_LOCAL_PROFILE_ERROR" } });
-          return undefined;
-        });
+        const profile = await loadSessionProfile(session, services);
+        if (profile.err) {
+          res.status(401).json({ error: "Not authenticated" });
+          return;
+        }
 
-        res.json({ ...session.user, ...userSettings });
+        res.json(profile.val);
       } catch (error: unknown) {
         if (isInvalidSessionError(error)) {
           services.logger.warn({ event: "AUTH_SESSION_INVALID", url: req.url });
@@ -125,12 +158,15 @@ function isGeneralAxiosError(error: unknown): error is AxiosError {
   return isAxiosError(error) && !!error?.status && error.status >= 400 && error.status < 500;
 }
 
-function isMissingStateCookieError(error: unknown): boolean {
-  return error instanceof CallbackHandlerError && error.cause instanceof MissingStateCookieError;
+function getPathWithoutQuery(url: string): string {
+  return url.split("?")[0];
 }
 
-function isAccessDeniedError(error: unknown): boolean {
-  return error instanceof CallbackHandlerError && error.cause instanceof IdentityProviderError && error.cause.error === "access_denied";
+function getMissingStateEvent(error: unknown) {
+  if (!(error instanceof CallbackHandlerError)) return undefined;
+  if (error.cause instanceof MissingStateCookieError) return "AUTH_CALLBACK_MISSING_STATE_COOKIE";
+  if (error.cause instanceof MissingStateParamError) return "AUTH_CALLBACK_MISSING_STATE_PARAM";
+  return undefined;
 }
 
 function clearSessionAndRedirectToLogin(req: NextApiRequest, res: NextApiResponse): void {

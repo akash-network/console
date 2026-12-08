@@ -1,6 +1,5 @@
 import React from "react";
 import { IntlProvider } from "react-intl";
-import type { BillingTransaction } from "@akashnetwork/http-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -10,14 +9,14 @@ import { FirstPurchaseBonusAlert } from "./FirstPurchaseBonusAlert";
 import { render, screen } from "@testing-library/react";
 
 describe(FirstPurchaseBonusAlert.name, () => {
-  it("renders nothing until the transactions query succeeds", () => {
+  it("renders nothing until eligibility is known, including when the request is refused", () => {
     const { container } = setup({ isSuccess: false });
 
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders nothing when the user already has a succeeded charge", () => {
-    const { container } = setup({ transactions: [mock<BillingTransaction>({ status: "succeeded" })] });
+  it("renders nothing when the next purchase would not earn the bonus", () => {
+    const { container } = setup({ amount: 100, eligible: false });
 
     expect(container).toBeEmptyDOMElement();
   });
@@ -28,12 +27,6 @@ describe(FirstPurchaseBonusAlert.name, () => {
     expect(screen.getByText("First-purchase bonus")).toBeInTheDocument();
     expect(container).toHaveTextContent("Get 10% in bonus credits on your first purchase, up to $100.");
     expect(container).toHaveTextContent("Add $100.00 or more to unlock your bonus.");
-  });
-
-  it("shows the offer to users whose only charges failed", () => {
-    setup({ amount: 0, transactions: [mock<BillingTransaction>({ status: "failed" })] });
-
-    expect(screen.getByText("First-purchase bonus")).toBeInTheDocument();
   });
 
   it("nudges to add the shortfall when the amount is below the qualifying minimum", () => {
@@ -66,19 +59,39 @@ describe(FirstPurchaseBonusAlert.name, () => {
     expect(container).not.toHaveTextContent("more to unlock");
   });
 
-  function setup(input?: { amount?: number; isSuccess?: boolean; transactions?: BillingTransaction[] }) {
-    // UseQueryResult is a discriminated union that neither mock<T>() nor a partial literal can satisfy
-    const usePaymentTransactionsQuery = vi.fn(() => ({
-      data: { transactions: input?.transactions ?? [] },
-      isSuccess: input?.isSuccess ?? true
-    })) as unknown as typeof DEPENDENCIES.usePaymentTransactionsQuery;
+  it("shows when the offer ends and pitches the next purchase while a bonus window is open", () => {
+    const { container } = setup({ amount: 0, endsAt: "2026-10-26T18:00:00.000Z" });
 
-    const result = render(
-      <IntlProvider locale="en-US" defaultLocale="en-US">
-        <FirstPurchaseBonusAlert amount={input?.amount ?? 0} dependencies={{ usePaymentTransactionsQuery }} />
-      </IntlProvider>
+    expect(container).toHaveTextContent("Get 10% in bonus credits on your next purchase, up to $100.");
+    expect(container).toHaveTextContent(/Offer ends October 26, 2026.*6:00\sPM UTC\./);
+  });
+
+  it("shows when the offer ends next to the bonus preview at a qualifying amount", () => {
+    const { container } = setup({ amount: 100, endsAt: "2026-10-26T18:00:00.000Z" });
+
+    expect(screen.getByText("$110.00 in credits")).toBeInTheDocument();
+    expect(container).toHaveTextContent(/Offer ends October 26, 2026/);
+  });
+
+  it("shows no end date when the offer lasts until the first purchase", () => {
+    const { container } = setup({ amount: 100, endsAt: null });
+
+    expect(container).not.toHaveTextContent("Offer ends");
+  });
+
+  function setup(input?: { amount?: number; isSuccess?: boolean; eligible?: boolean; endsAt?: string | null }) {
+    const isSuccess = input?.isSuccess ?? true;
+    const useFirstPurchaseBonusQuery = vi.fn(() =>
+      mock<ReturnType<typeof DEPENDENCIES.useFirstPurchaseBonusQuery>>({
+        data: isSuccess ? { eligible: input?.eligible ?? true, endsAt: input?.endsAt } : undefined,
+        isSuccess
+      })
     );
 
-    return { ...result, usePaymentTransactionsQuery };
+    return render(
+      <IntlProvider locale="en-US" defaultLocale="en-US" timeZone="UTC">
+        <FirstPurchaseBonusAlert amount={input?.amount ?? 0} dependencies={{ useFirstPurchaseBonusQuery }} />
+      </IntlProvider>
+    );
   }
 });

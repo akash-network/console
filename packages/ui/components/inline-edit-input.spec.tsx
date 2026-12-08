@@ -92,7 +92,7 @@ describe("InlineEditInput", () => {
   });
 
   it("signals the field blur so onTouched validation runs when the field is left", async () => {
-    const resolver: Resolver<FormValues> = async values => ({ values, errors: { title: { type: "manual", message: "Invalid name." } } });
+    const resolver: Resolver<FormValues> = async () => ({ values: {}, errors: { title: { type: "manual", message: "Invalid name." } } });
     const { getInput } = setup({ initialValue: "service-1", mode: "onTouched", resolver });
 
     expect(getInput()).not.toHaveClass("text-destructive");

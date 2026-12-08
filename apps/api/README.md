@@ -16,11 +16,11 @@ You can make sure the api is working by accessing the status endpoint: `http://l
 
 ## Testing
 
-Project is configured to use [Jest](https://jestjs.io/) for testing. It is intended to be covered with unit and functional tests where applicable.
+The API uses [Vitest](https://vitest.dev/) for unit, integration, and functional tests.
 
 ### Running tests
 
-To execute both **unit and functional** tests, run:
+To execute unit, integration, and functional tests, run:
 
 ```shell
 npm test
@@ -31,6 +31,27 @@ To run **unit** tests exclusively, use:
 ```shell
 npm run test:unit
 ```
+
+This runs both `unit` and `unit-isolated`. When invoking Vitest directly, use
+`--project='unit*'` to include both projects.
+
+Ordinary unit tests share workers and their module cache. Tests that mock modules
+or register on the root `tsyringe` container belong in
+`test/isolated-unit-tests.json`; ESLint checks this boundary. A shared test may
+still use `container.createChildContainer()`, since the child is discarded with
+the test. Prefer constructing the subject with mocked dependencies. Restore any
+shared application state changed by a test. The shared setup restores Vitest
+spies, environment stubs, global stubs, and real timers after each file.
+
+To check for dependencies on test order, run:
+
+```shell
+npm run test:unit -- --maxWorkers=1 --sequence.shuffle --sequence.seed=42
+```
+
+Database tests clone migration-specific templates. Old templates remain available
+for concurrent runs on other branches and are removed when the local test cluster
+is reset. Use PostgreSQL's UTC timezone to match CI.
 
 To run only **functional** tests, use:
 
@@ -77,6 +98,19 @@ src/
 #### Functional Tests Wallet
 
 Functional tests use the Akash sandbox environment and require wallet credentials. By default, `TestWalletService` generates a unique wallet for each test file, which increases startup time. To improve performance, you can configure a single shared wallet by setting `MASTER_WALLET_MNEMONIC` in `env/.env.functional.test.local`. Simply create a wallet, add its mnemonic to this file, and fund it via the Akash sandbox faucet (https://faucet.sandbox-2.aksh.pw).
+
+## Assistant knowledge
+
+The in-app assistant's `search_docs` tool answers from two sources: the Console notes in `src/feedback/lib/assistant-knowledge/assistant-knowledge-pack.ts`, and a curated part of the [Akash skill](https://github.com/akash-network/akash-skill) (MIT) in `akash-skill-knowledge.gen.ts` next to it. Don't edit the generated file by hand.
+
+`src/feedback/lib/akash-skill-curation/akash-skill-curation-manifest.ts` pins the skill version and commit, and lists the sections to keep, the corrections to apply for Console, and the guards that reject outdated or non-Console guidance (`uakt` pricing, escrow deposits, CLI and self-custody flows, the old bid screening shape).
+
+To move to a newer skill version:
+
+1. Set `version` and `commit` in the manifest to the new release tag and its commit (`gh api repos/akash-network/akash-skill/git/ref/tags/<tag>`).
+2. Run `npm run knowledge:refresh`. It fetches the selected files at that commit and rewrites the generated file. To try an unpublished version first, pass a local checkout: `npm run knowledge:refresh -- /path/to/akash-skill`.
+3. If it fails, it lists every section that is missing, too long, or trips a guard. Update the section headings, add a correction, or drop the section, then run it again.
+4. Review the diff of the generated file, bump `ASSISTANT_KNOWLEDGE_PACK_VERSION`, and run the unit tests and `npm run eval:assistant` (needs `AKASHML_API_KEY`).
 
 ## Changes from **beta** to **v1** (February 2024)
 

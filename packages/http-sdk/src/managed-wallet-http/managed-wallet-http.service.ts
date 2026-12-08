@@ -9,6 +9,9 @@ export interface ApiWalletOutput {
   denom: string;
   creditAmount: number;
   isTrialing: boolean;
+  isTrialRefused: boolean;
+  trialEndsAt: string | null;
+  trialDurationDays: number | null;
   topUpMinAmountUsd: number;
   createdAt: Date;
 }
@@ -48,5 +51,3 @@ export class ManagedWalletHttpService {
 }
 
 export type ApiManagedWalletOutput = ApiWalletOutput & { username: "Managed Wallet"; isWalletConnected: true };
-
-export type ApiManagedWalletOutputBase = ApiWalletOutput;

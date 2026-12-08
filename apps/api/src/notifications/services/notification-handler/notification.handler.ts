@@ -1,8 +1,8 @@
 import { guard, MongoQuery } from "@ucast/mongo2js";
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 
-import { LoggerService } from "@src/core/providers/logging.provider";
-import { Job, JOB_NAME, JobHandler, JobPayload } from "@src/core/services/job-queue/job-queue.service";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
+import { Job, JOB_NAME, JobHandler, JobPayload, type JobPermissions } from "@src/core/services/job-queue/job-queue.service";
 import {
   IsResolved,
   NotificationDataResolverService,
@@ -14,6 +14,7 @@ import { afterTrialEndsNotification } from "../notification-templates/after-tria
 import { beforeCloseTrialDeploymentNotification } from "../notification-templates/before-close-trial-deployment";
 import { beforeTrialEndsNotification } from "../notification-templates/before-trial-ends-notification";
 import { firstPurchaseBonusGrantedNotification } from "../notification-templates/first-purchase-bonus-granted-notification";
+import { providerUnreachableClosedNotification } from "../notification-templates/provider-unreachable-closed";
 import { startTrialNotification } from "../notification-templates/start-trial-notification";
 import { trialDeploymentClosedNotification } from "../notification-templates/trial-deployment-closed";
 import { trialEndedNotification } from "../notification-templates/trial-ended-notification";
@@ -27,7 +28,8 @@ const notificationTemplates = {
   beforeCloseTrialDeployment: beforeCloseTrialDeploymentNotification,
   trialDeploymentClosed: trialDeploymentClosedNotification,
   trialFirstDeploymentLeaseCreated: trialFirstDeploymentLeaseCreatedNotification,
-  firstPurchaseBonusGranted: firstPurchaseBonusGrantedNotification
+  firstPurchaseBonusGranted: firstPurchaseBonusGrantedNotification,
+  providerUnreachableClosed: providerUnreachableClosedNotification
 };
 
 type NotificationTemplates = typeof notificationTemplates;
@@ -51,12 +53,20 @@ export class NotificationJob<T extends keyof NotificationTemplates = keyof Notif
 export class NotificationHandler implements JobHandler<NotificationJob> {
   public readonly accepts = NotificationJob;
 
+  private readonly logger: ReturnType<CreateLogger>;
+
   constructor(
     private readonly notificationService: NotificationService,
-    private readonly logger: LoggerService,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger,
     private readonly userRepository: UserRepository,
     private readonly notificationDataResolver: NotificationDataResolverService
-  ) {}
+  ) {
+    this.logger = createLogger({ context: NotificationHandler.name });
+  }
+
+  requiresPermission(): JobPermissions {
+    return [];
+  }
 
   async handle<T extends keyof NotificationTemplates>(payload: JobPayload<NotificationJob<T>>): Promise<void> {
     const notificationTemplate = notificationTemplates[payload.template] as GenericNotificationTemplate;

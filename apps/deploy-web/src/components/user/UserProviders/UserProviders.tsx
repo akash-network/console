@@ -1,6 +1,9 @@
 import { useCallback, useEffect } from "react";
 import { UserProvider } from "@auth0/nextjs-auth0/client";
 
+import { AccountStatusSync } from "@src/components/user/AccountStatusSync/AccountStatusSync";
+import { AccountSwitchSync } from "@src/components/user/AccountSwitchSync/AccountSwitchSync";
+import { SessionExpirySync } from "@src/components/user/SessionExpirySync/SessionExpirySync";
 import { UserInitLoader } from "@src/components/user/UserInitLoader";
 import { useServices } from "@src/context/ServicesProvider";
 import { useUser } from "@src/hooks/useUser";
@@ -10,7 +13,7 @@ import type { FCWithChildren } from "@src/types/component";
  * UserProviders is a client only component because it uses the UserProvider
  * which is a client only component.
  */
-export const UserProviders: FCWithChildren = ({ children }) => {
+export const UserProviders: FCWithChildren<{ isRenderedForVisitor?: boolean }> = ({ children, isRenderedForVisitor }) => {
   const { internalApiHttpClient } = useServices();
   const getProfile = useCallback(
     async (url: string) => {
@@ -22,7 +25,10 @@ export const UserProviders: FCWithChildren = ({ children }) => {
   );
   return (
     <UserProvider fetcher={getProfile}>
-      <UserInitLoader>
+      <SessionExpirySync />
+      <AccountStatusSync />
+      <AccountSwitchSync />
+      <UserInitLoader isRenderedForVisitor={isRenderedForVisitor}>
         <UserTracker>{children}</UserTracker>
       </UserInitLoader>
     </UserProvider>

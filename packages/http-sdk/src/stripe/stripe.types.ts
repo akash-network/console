@@ -4,27 +4,13 @@ export interface StripePrice {
   currency: string;
 }
 
-export interface Coupon {
-  id: string;
-  percent_off?: number | null;
-  amount_off?: number | null;
-  valid: boolean;
-  name?: string;
-  description?: string;
-}
-
 export interface CouponResponse {
-  coupon: Coupon | null;
   amountAdded?: number;
   error?: {
     message: string;
     code?: string;
     type?: string;
   };
-}
-
-export interface CustomerDiscountsResponse {
-  discounts: Array<Discount>;
 }
 
 export interface PaymentMethod {
@@ -45,7 +31,7 @@ export interface PaymentMethod {
   } | null;
 }
 
-export type BillingTransactionType = "payment_intent" | "coupon_claim" | "manual_credit";
+export type BillingTransactionType = "payment_intent" | "coupon_claim" | "manual_credit" | "affiliate_commission";
 
 export interface BillingTransaction {
   id: string;
@@ -63,17 +49,6 @@ export interface BillingTransaction {
   stripeInvoiceId?: string | null;
   receiptUrl?: string | null;
   description?: string | null;
-}
-
-export interface Discount {
-  id: string;
-  type: "coupon" | "promotion_code";
-  valid: boolean;
-  percent_off?: number;
-  amount_off?: number;
-  currency?: string;
-  code?: string;
-  name?: string;
 }
 
 export interface SetupIntentResponse {

@@ -15,7 +15,9 @@ import createError from "http-errors";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { TRIAL_BLOCKED_DOMAIN_MESSAGE } from "@src/billing/services/trial-eligibility/trial-eligibility.service";
 import type { MetricsService } from "@src/core";
+import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { TrialActivationInstrumentationService } from "./trial-activation-instrumentation.service";
 
 describe(TrialActivationInstrumentationService.name, () => {
@@ -48,6 +50,7 @@ describe(TrialActivationInstrumentationService.name, () => {
       { error: createError(404, "wallet not found"), reason: "user_or_wallet_not_found" },
       { error: createError(400, "Email not verified"), reason: "email_not_verified" },
       { error: createError(400, "Unable to start trial for this user"), reason: "fingerprint_block" },
+      { error: createError(400, TRIAL_BLOCKED_DOMAIN_MESSAGE), reason: "blocked_domain" },
       { error: createError(400, "some other bad request"), reason: "grant_failed" },
       { error: new Error("chain grant reverted"), reason: "grant_failed" }
     ])("classifies a $reason failure", ({ error, reason }) => {
@@ -60,14 +63,32 @@ describe(TrialActivationInstrumentationService.name, () => {
   });
 
   describe("recordActivated", () => {
-    it("records the activation latency and logs the event", () => {
-      const { service, activationLatency } = setup();
+    it("records the activation latency, logs the event and reports the trial start", () => {
+      const { service, activationLatency, analyticsService } = setup();
       const userId = faker.string.uuid();
 
-      service.recordActivated(userId, 9000);
+      service.recordActivated(userId, 9000, { isReferral: false, trialCreditsUsd: 1 });
 
       expect(activationLatency.record).toHaveBeenCalledWith(9000);
       expect(mockLogger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "TRIAL_ACTIVATED", userId, latencyMs: 9000 }));
+      expect(analyticsService.track).toHaveBeenCalledWith(userId, "trial_started", {
+        activation_latency_ms: 9000,
+        is_referral: false,
+        trial_credits_usd: 1
+      });
+    });
+
+    it("reports a referral trial start with its own credit amount", () => {
+      const { service, analyticsService } = setup();
+      const userId = faker.string.uuid();
+
+      service.recordActivated(userId, 9000, { isReferral: true, trialCreditsUsd: 5 });
+
+      expect(analyticsService.track).toHaveBeenCalledWith(userId, "trial_started", {
+        activation_latency_ms: 9000,
+        is_referral: true,
+        trial_credits_usd: 5
+      });
     });
   });
 
@@ -81,8 +102,10 @@ describe(TrialActivationInstrumentationService.name, () => {
     metricsService.createCounter.mockReturnValue(jobCompletions);
     metricsService.createHistogram.mockReturnValueOnce(jobDuration).mockReturnValueOnce(activationLatency);
 
-    const service = new TrialActivationInstrumentationService(metricsService);
+    const analyticsService = mock<AnalyticsService>();
 
-    return { service, jobCompletions, jobDuration, activationLatency };
+    const service = new TrialActivationInstrumentationService(metricsService, analyticsService);
+
+    return { service, jobCompletions, jobDuration, activationLatency, analyticsService };
   }
 });

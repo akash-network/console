@@ -1,26 +1,29 @@
 import type { Page } from "@playwright/test";
 
-import { closeActiveDeployment } from "./actions/deploy";
+import { allowAccountOnSandboxProvider } from "./actions/sandbox-provider-access";
 import { expect, test } from "./fixture/base-test";
 import { testEnvConfig } from "./fixture/test-env.config";
 import { ConfigureDeploymentPage } from "./pages/ConfigureDeploymentPage";
-import { DeployPage } from "./pages/DeployPage";
+import { DeploymentDetailPage } from "./pages/DeploymentDetailPage";
 import { OnboardingPickerPage } from "./pages/OnboardingPickerPage";
 
 /**
  * The real new-user onboarding journeys, driven the way a user drives them: the fixture registers a fresh user
- * through the live /login UI (email OTP via Mailsac); from there the test only clicks — it never deep-links to a
+ * through the live /login UI (email OTP read from the e2e inbox worker); from there the test only clicks — it never deep-links to a
  * functional page. Two entry points off the onboarding picker: a one-click template auto-deploy, and the "bring
  * your own Docker image" path that lands in the configure screen for a manual deploy. Both end with the user
- * onboarded (and no longer sent to onboarding), closing the deployment so the run leaves no live state behind.
+ * onboarded and no longer sent to onboarding. The template journey also closes its deployment through the UI,
+ * which is this suite's coverage of that flow; the fixture reclaims whatever a run leaves behind either way.
  */
 test.describe("Onboarding journey — new user's first deployment", () => {
   test.use({ userType: "new" });
   test.setTimeout(10 * 60 * 1000);
 
-  test("picks a template and the app auto-deploys it", async ({ context, page }) => {
+  test("picks a template and the app auto-deploys it", async ({ page }) => {
     const picker = new OnboardingPickerPage(page);
-    const deployPage = new DeployPage(context, page);
+    const configure = new ConfigureDeploymentPage(page);
+    const deploymentDetail = new DeploymentDetailPage(page);
+    let dseq: string | undefined;
 
     await test.step("a brand-new user opening the app is guided to onboarding", async () => {
       await visit(page, "/");
@@ -28,22 +31,27 @@ test.describe("Onboarding journey — new user's first deployment", () => {
       await expect(picker.getHeading()).toBeVisible({ timeout: 30_000 });
     });
 
+    await test.step("the new account is allowed to deploy on the sandbox provider", async () => {
+      await allowAccountOnSandboxProvider(page.request);
+    });
+
     await test.step("picking the Hello world template starts an automatic deployment", async () => {
       await picker.deploy("Hello world");
       await expect(page.getByRole("heading", { name: /Deploying Hello world/i })).toBeVisible({ timeout: 30_000 });
+      await page.waitForURL(/\/new-deployment\/configure\/\d+/, { timeout: 180_000 });
+      dseq = new URL(page.url()).pathname.match(/\/new-deployment\/configure\/(\d+)/)?.[1];
+      expect(dseq).toBeTruthy();
     });
 
-    await test.step("the deployment goes live on its own and lands on the details page", async () => {
-      await page.waitForURL(new RegExp(`${testEnvConfig.BASE_URL}/deployments/\\d+`), { timeout: 6 * 60 * 1000 });
-      await deployPage.openTab("Leases");
-      await expect(page.getByLabel("Lease 0 state")).toHaveText("active", { timeout: 60_000 });
+    await test.step("the deployment goes live on its own and opens on the details page", async () => {
+      await configure.openDeploymentOnceDeployed(dseq!, { timeout: 6 * 60 * 1000 });
+      await page.waitForURL(new RegExp(`/deployments/${dseq}(?:[/?]|$)`), { timeout: 30_000 });
+      await deploymentDetail.expectRunning();
     });
 
     await test.step("close the deployment this run created", async () => {
-      await deployPage.closeDeployment();
-      await expect(page.getByText(/are you sure you want to close/i)).toBeVisible({ timeout: 5_000 });
-      await page.getByRole("button", { name: /confirm/i }).click();
-      await expect(page.getByLabel("Lease 0 state")).toHaveText("closed", { timeout: 30_000 });
+      await deploymentDetail.closeDeployment();
+      await deploymentDetail.expectClosed();
     });
 
     await test.step("having deployed once, revisiting onboarding sends the user into the console", async () => {
@@ -63,6 +71,10 @@ test.describe("Onboarding journey — new user's first deployment", () => {
       await expect(picker.getHeading()).toBeVisible({ timeout: 30_000 });
     });
 
+    await test.step("the new account is allowed to deploy on the sandbox provider", async () => {
+      await allowAccountOnSandboxProvider(page.request);
+    });
+
     await test.step("choosing 'Deploy image' opens the configure screen", async () => {
       await picker.deployImage();
       await expect(configure.dockerImageInput()).toBeVisible({ timeout: 30_000 });
@@ -80,12 +92,8 @@ test.describe("Onboarding journey — new user's first deployment", () => {
     await test.step("selecting a provider creates the lease and lands on the deployment", async () => {
       await configure.selectFirstAvailableProvider();
       await expect(configure.reviewDialog()).toBeVisible({ timeout: 30_000 });
-      await configure.confirmAndDeploy();
-      await page.waitForURL(new RegExp(`/deployments/${dseq}(?:[/?]|$)`), { timeout: 180_000 });
-    });
-
-    await test.step("close the deployment this run created", async () => {
-      await closeActiveDeployment(page);
+      await configure.confirmAndOpenDeployment(dseq!);
+      await page.waitForURL(new RegExp(`/deployments/${dseq}(?:[/?]|$)`), { timeout: 30_000 });
     });
 
     await test.step("having deployed once, revisiting onboarding sends the user into the console", async () => {

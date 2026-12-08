@@ -115,15 +115,6 @@ describe(StripeErrorService.name, () => {
         expect(result).toHaveProperty("message", "Payment not successful");
       });
 
-      it("should handle 'Payment account configuration error", () => {
-        const { service } = setup();
-        const error = new Error("Payment account not properly configured. Please contact support.");
-        const result = service.toAppError(error, "payment");
-
-        expect(result).toHaveProperty("status", 500);
-        expect(result).toHaveProperty("message", "Payment account not properly configured. Please contact support.");
-      });
-
       it("should handle 'Coupon ID is required'", () => {
         const { service } = setup();
         const error = new Error("Coupon ID is required");
@@ -447,7 +438,6 @@ describe(StripeErrorService.name, () => {
       const result = service.toCouponResponseError(error);
 
       expect(result).toEqual({
-        coupon: null,
         error: {
           message: "No valid promotion code or coupon found with the provided code",
           code: "invalid_coupon_code",
@@ -463,7 +453,6 @@ describe(StripeErrorService.name, () => {
       const result = service.toCouponResponseError(error);
 
       expect(result).toEqual({
-        coupon: null,
         error: {
           message: "Failed to apply coupon. Please check the code and try again.",
           code: "unknown_coupon_error",
@@ -479,7 +468,6 @@ describe(StripeErrorService.name, () => {
       const result = service.toCouponResponseError(error);
 
       expect(result).toEqual({
-        coupon: null,
         error: {
           message: "Failed to apply coupon. Please check the code and try again.",
           code: "unknown_coupon_error",

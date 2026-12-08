@@ -1,4 +1,15 @@
-import { describe, expect, it } from "vitest";
+const mockLogger = vi.hoisted(() => ({
+  info: vi.fn(),
+  error: vi.fn(),
+  warn: vi.fn(),
+  debug: vi.fn()
+}));
+
+vi.mock("@akashnetwork/logging/otel", () => ({
+  createOtelLogger: () => mockLogger
+}));
+
+import { describe, expect, it, vi } from "vitest";
 
 import MemoryCacheEngine from "./memoryCacheEngine";
 
@@ -168,7 +179,115 @@ describe(MemoryCacheEngine.name, () => {
     });
   });
 
+  describe("when constructed with maxEntries", () => {
+    it("does not share entries with the shared cache", () => {
+      const { engine } = setup();
+      const privateEngine = new MemoryCacheEngine({ maxEntries: 2 });
+
+      engine.storeInCache("shared", 1);
+      privateEngine.storeInCache("private", 2);
+
+      expect(privateEngine.getFromCache("shared")).toBeUndefined();
+      expect(engine.getFromCache("private")).toBeUndefined();
+    });
+
+    it("evicts the least recently used entry once maxEntries is exceeded", () => {
+      const privateEngine = new MemoryCacheEngine({ maxEntries: 2 });
+
+      privateEngine.storeInCache("a", 1);
+      privateEngine.storeInCache("b", 2);
+      privateEngine.storeInCache("c", 3);
+
+      expect(privateEngine.getFromCache("a")).toBeUndefined();
+      expect(privateEngine.getKeys()).toHaveLength(2);
+      expect(privateEngine.getKeys()).toContain("b");
+      expect(privateEngine.getKeys()).toContain("c");
+    });
+
+    it("is not emptied by clearAllKeyInCache on the shared engine", () => {
+      const { engine } = setup();
+      const privateEngine = new MemoryCacheEngine({ maxEntries: 2 });
+      privateEngine.storeInCache("private", 1);
+
+      engine.clearAllKeyInCache();
+
+      expect(privateEngine.getFromCache("private")).toBe(1);
+    });
+  });
+
+  describe("clearAllCaches", () => {
+    it("empties private caches alongside the shared one", () => {
+      const { engine } = setup();
+      const privateEngine = new MemoryCacheEngine({ maxEntries: 2 });
+      engine.storeInCache("shared", 1);
+      privateEngine.storeInCache("private", 2);
+
+      MemoryCacheEngine.clearAllCaches();
+
+      expect(engine.getFromCache("shared")).toBeUndefined();
+      expect(privateEngine.getFromCache("private")).toBeUndefined();
+    });
+  });
+
+  describe("size bounding", () => {
+    it("evicts least-recently-used entries when explicitly sized entries exceed maxTotalBytes", () => {
+      setup();
+      const engine = new MemoryCacheEngine({ maxTotalBytes: 250, maxEntryBytes: 250 });
+
+      engine.storeInCache("first", "x".repeat(100), undefined, 100);
+      engine.storeInCache("second", "y".repeat(100), undefined, 100);
+      engine.storeInCache("third", "z".repeat(100), undefined, 100);
+
+      expect(engine.getFromCache("first")).toBeUndefined();
+      expect(engine.getFromCache("second")).toBe("y".repeat(100));
+      expect(engine.getFromCache("third")).toBe("z".repeat(100));
+    });
+
+    it("refuses an entry whose explicit size exceeds maxEntryBytes without evicting others", () => {
+      setup();
+      const engine = new MemoryCacheEngine({ maxTotalBytes: 1000, maxEntryBytes: 100 });
+
+      engine.storeInCache("small", "kept", undefined, 50);
+      engine.storeInCache("huge", "dropped", undefined, 500);
+
+      expect(engine.getFromCache("huge")).toBeUndefined();
+      expect(engine.getFromCache("small")).toBe("kept");
+      expect(mockLogger.warn).toHaveBeenCalledWith({ event: "CACHE_ENTRY_TOO_LARGE", key: "huge", sizeBytes: 500, maxEntryBytes: 100 });
+    });
+
+    it("warns about an oversized key only once", () => {
+      setup();
+      const engine = new MemoryCacheEngine({ maxEntryBytes: 100 });
+
+      engine.storeInCache("huge", "dropped", undefined, 500);
+      engine.storeInCache("huge", "dropped again", undefined, 600);
+
+      expect(mockLogger.warn).toHaveBeenCalledTimes(1);
+    });
+
+    it("stores values that JSON cannot serialize", () => {
+      setup();
+      const engine = new MemoryCacheEngine({ maxEntries: 10 });
+      const circular: { self?: unknown } = {};
+      circular.self = circular;
+
+      engine.storeInCache("circular", circular);
+
+      expect(engine.getFromCache("circular")).toBe(circular);
+    });
+
+    it("stores entries within both budgets", () => {
+      setup();
+      const engine = new MemoryCacheEngine({ maxTotalBytes: 2000, maxEntryBytes: 1500 });
+
+      engine.storeInCache("binary", { payload: Buffer.alloc(1024) }, undefined, 1024);
+
+      expect(engine.getFromCache("binary")).toEqual({ payload: Buffer.alloc(1024) });
+    });
+  });
+
   function setup() {
+    vi.clearAllMocks();
     const engine = new MemoryCacheEngine();
     engine.clearAllKeyInCache();
     return { engine };

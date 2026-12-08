@@ -22,7 +22,9 @@ describe("NotificationChannelsListContainer", () => {
 
   it("calls delete endpoint and shows success notification when removing a notification channel succeeds", async () => {
     const { mockData, mockFetch, child } = await setup();
-    await act(() => child.onRemove(mockData.data[0].id));
+    const result = await act(() => child.onRemove(mockData.data[0].id));
+
+    expect(result).toBe("removed");
 
     await vi.waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
@@ -36,7 +38,9 @@ describe("NotificationChannelsListContainer", () => {
   it("calls delete endpoint and shows error notification when removing a notification channel fails", async () => {
     const { mockData, mockFetch, child } = await setup();
     mockFetch.mockRejectedValue(new Error());
-    await act(() => child.onRemove(mockData.data[0].id));
+    const result = await act(() => child.onRemove(mockData.data[0].id));
+
+    expect(result).toBe("failed");
 
     await vi.waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
@@ -45,6 +49,41 @@ describe("NotificationChannelsListContainer", () => {
       );
       expect(screen.getByTestId("notification-channel-remove-error-notification")).toBeInTheDocument();
     });
+  });
+
+  it("reports a channel that alerts still use without showing an error notification", async () => {
+    const { mockData, mockFetch, child } = await setup();
+    mockFetch.mockResolvedValue(jsonResponse({ statusCode: 400, message: "Cannot delete notification channel with alerts" }, 400));
+
+    const result = await act(() => child.onRemove(mockData.data[0].id));
+
+    expect(result).toBe("in-use");
+    expect(screen.queryByTestId("notification-channel-remove-error-notification")).not.toBeInTheDocument();
+  });
+
+  it("emails a new confirmation link to an address waiting on a channel and says so", async () => {
+    const { mockData, mockFetch, child } = await setup();
+    mockFetch.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await act(() => child.onResendConfirmation(mockData.data[0].id, "oncall@acme.dev"));
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining(`/v1/notification-channels/${mockData.data[0].id}/confirmation-emails`),
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ data: { address: "oncall@acme.dev" } }) })
+    );
+    expect(await screen.findByText("Confirmation email sent to oncall@acme.dev")).toBeInTheDocument();
+  });
+
+  it.each([
+    { status: 429, message: "Too many confirmation emails were sent today. Try again tomorrow." },
+    { status: 500, message: "Failed to send the confirmation email" }
+  ])("explains a refused resend answered with $status", async ({ status, message }) => {
+    const { mockData, mockFetch, child } = await setup();
+    mockFetch.mockResolvedValue(jsonResponse({ statusCode: status, message: "refused" }, status));
+
+    await act(() => child.onResendConfirmation(mockData.data[0].id, "oncall@acme.dev"));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
   it("handles pagination correctly", async () => {
@@ -66,7 +105,7 @@ describe("NotificationChannelsListContainer", () => {
         totalPages: 2
       }
     };
-    const mockFetch = vi.fn(() => Promise.resolve(jsonResponse(mockData)));
+    const mockFetch = vi.fn((_url: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(jsonResponse(mockData)));
     const services = {
       queryClient: () => queryClient,
       api: () => createProxy(createApiSdk({ baseUrl: "", fetch: mockFetch }))

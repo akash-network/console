@@ -64,12 +64,24 @@ describe(DeploymentTemplatePickerCard.name, () => {
   it("renders the noise overlay only when heroNoiseOverlaySrc is provided", () => {
     const { container, rerender } = setup({ heroNoiseOverlaySrc: "/noise.png" });
 
-    const overlay = container.querySelector("[aria-hidden]");
+    const overlay = container.querySelector("div[aria-hidden]");
     expect(overlay).not.toBeNull();
     expect(overlay).toHaveStyle({ backgroundImage: "url('/noise.png')" });
 
     rerender(<DeploymentTemplatePickerCard {...baseProps()} />);
-    expect(container.querySelector("[aria-hidden]")).toBeNull();
+    expect(container.querySelector("div[aria-hidden]")).toBeNull();
+  });
+
+  it("marks the spec line with a live dot when showLiveDot is true", () => {
+    const { container } = setup({ showLiveDot: true });
+
+    expect(container.querySelector("p span[aria-hidden]")).not.toBeNull();
+  });
+
+  it("leaves the live dot off by default", () => {
+    const { container } = setup();
+
+    expect(container.querySelector("p span[aria-hidden]")).toBeNull();
   });
 
   function baseProps(input?: Partial<Parameters<typeof DeploymentTemplatePickerCard>[0]>) {

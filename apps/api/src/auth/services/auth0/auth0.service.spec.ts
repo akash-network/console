@@ -29,17 +29,6 @@ describe(Auth0Service.name, () => {
     });
   });
 
-  describe("sendVerificationEmail", () => {
-    it("calls managementClient.jobs.verifyEmail with user ID", async () => {
-      const verifyEmail = vi.fn().mockResolvedValue(undefined);
-      const { auth0Service } = setup({ jobs: { verifyEmail } });
-
-      await auth0Service.sendVerificationEmail("auth0|abc123");
-
-      expect(verifyEmail).toHaveBeenCalledWith({ user_id: "auth0|abc123" });
-    });
-  });
-
   describe("markEmailVerified", () => {
     it("calls managementClient.users.update with email_verified true", async () => {
       const update = vi.fn().mockResolvedValue(undefined);
@@ -48,6 +37,56 @@ describe(Auth0Service.name, () => {
       await auth0Service.markEmailVerified("auth0|xyz789");
 
       expect(update).toHaveBeenCalledWith({ id: "auth0|xyz789" }, { email_verified: true });
+    });
+  });
+
+  describe("deleteUser", () => {
+    it("deletes the user by id", async () => {
+      const deleteUser = vi.fn().mockResolvedValue(undefined);
+      const { auth0Service } = setup({ users: { delete: deleteUser } });
+
+      await auth0Service.deleteUser("auth0|xyz789");
+
+      expect(deleteUser).toHaveBeenCalledWith({ id: "auth0|xyz789" });
+    });
+
+    it("treats a user Auth0 no longer has as deleted", async () => {
+      const notFound = Object.assign(new Error("The user does not exist."), { statusCode: 404, body: "{}" });
+      const { auth0Service } = setup({ users: { delete: vi.fn().mockRejectedValue(notFound) } });
+
+      await expect(auth0Service.deleteUser("auth0|xyz789")).resolves.toBeUndefined();
+    });
+
+    it("rethrows any other failure", async () => {
+      const rateLimited = Object.assign(new Error("Too Many Requests"), { statusCode: 429, body: "{}" });
+      const { auth0Service } = setup({ users: { delete: vi.fn().mockRejectedValue(rateLimited) } });
+
+      await expect(auth0Service.deleteUser("auth0|xyz789")).rejects.toBe(rateLimited);
+    });
+  });
+
+  describe("getUser", () => {
+    it("reads the user by id", async () => {
+      const user = createAuth0User({ email: "jane@example.com", email_verified: true });
+      const get = vi.fn().mockResolvedValue({ data: user });
+      const { auth0Service } = setup({ users: { get } });
+
+      await expect(auth0Service.getUser("auth0|xyz789")).resolves.toEqual(user);
+      expect(get).toHaveBeenCalledWith({ id: "auth0|xyz789" });
+    });
+
+    it("answers null for a user Auth0 does not have", async () => {
+      const notFound = Object.assign(new Error("The user does not exist."), { statusCode: 404, body: "{}" });
+      const { auth0Service } = setup({ users: { get: vi.fn().mockRejectedValue(notFound) } });
+
+      await expect(auth0Service.getUser("auth0|xyz789")).resolves.toBeNull();
+    });
+
+    it("rethrows any other failure", async () => {
+      const rateLimited = Object.assign(new Error("Too Many Requests"), { statusCode: 429, body: "{}" });
+      const { auth0Service } = setup({ users: { get: vi.fn().mockRejectedValue(rateLimited) } });
+
+      await expect(auth0Service.getUser("auth0|xyz789")).rejects.toBe(rateLimited);
     });
   });
 
@@ -163,8 +202,7 @@ describe(Auth0Service.name, () => {
 
   function setup(
     input: {
-      jobs?: { verifyEmail: Mock };
-      users?: { update?: Mock; create?: Mock; link?: Mock };
+      users?: { update?: Mock; create?: Mock; link?: Mock; delete?: Mock; get?: Mock };
       usersByEmail?: { getByEmail: Mock };
     } = {}
   ) {

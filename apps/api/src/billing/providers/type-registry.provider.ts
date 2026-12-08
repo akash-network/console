@@ -17,6 +17,10 @@ import { omit } from "lodash";
 import type { InjectionToken } from "tsyringe";
 import { container, inject } from "tsyringe";
 
+import { installExactLegacyDecCoinCodec } from "@src/core/lib/legacy-dec-coin/legacy-dec-coin";
+
+installExactLegacyDecCoinCodec();
+
 type DefaultRegistryType = [string, GeneratedType];
 const ibcTypes: DefaultRegistryType[] = stargateDefaultRegistryTypes.filter(([type]) => type.startsWith("/ibc"));
 const defaultRegistryTypes: DefaultRegistryType[] = [

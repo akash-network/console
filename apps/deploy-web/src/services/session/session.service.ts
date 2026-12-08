@@ -3,6 +3,7 @@ import type { AxiosResponse } from "axios";
 import type { Result } from "ts-results";
 import { Err, Ok } from "ts-results";
 
+import { SUPPORT_EMAIL } from "@src/config/ui.config";
 import { Session } from "@src/lib/auth0";
 import type { UserSettings } from "@src/types/user";
 import { fromBase64Url } from "../../utils/encoding";
@@ -81,20 +82,49 @@ export class SessionService {
   async signUp(input: {
     email: string;
     password: string;
-  }): Promise<Result<Session, { code: "user_exists"; message: string; cause: unknown } | { code: "signup_failed"; message: string; cause: unknown }>> {
+    captchaToken?: string;
+    testingClientToken?: string;
+    timezone?: string;
+    referralCode?: string;
+  }): Promise<
+    Result<
+      Session,
+      | { code: "account_unavailable"; message: string; cause: unknown }
+      | { code: "signup_failed"; message: string; cause: unknown }
+      | { code: "captcha_verification_failed"; message: string; cause: unknown }
+    >
+  > {
     const signupResponse = await this.#consoleApiHttpClient.post(
       "/v1/auth/signup",
       {
         email: input.email,
-        password: input.password
+        password: input.password,
+        captchaToken: input.captchaToken
       },
       {
-        validateStatus: notServerError
+        headers: input.testingClientToken ? { "x-testing-client-token": input.testingClientToken } : undefined,
+        validateStatus: acceptAnyStatus
       }
     );
 
-    const isUserExists = signupResponse.status === 422;
-    if (signupResponse.status >= 400 && !isUserExists) {
+    if (signupResponse.status >= 500) {
+      return Err({
+        message: "Signup is temporarily unavailable. Please try again in a moment.",
+        code: "signup_failed",
+        cause: extractResponseDetails(signupResponse)
+      });
+    }
+
+    if (signupResponse.data?.code === "captcha_verification_failed") {
+      return Err({
+        message: signupResponse.data.message,
+        code: "captcha_verification_failed",
+        cause: extractResponseDetails(signupResponse)
+      });
+    }
+
+    const isAccountUnavailable = signupResponse.status === 422;
+    if (signupResponse.status >= 400 && !isAccountUnavailable) {
       return Err({
         message: signupResponse.data?.message || "Signup failed",
         code: "signup_failed",
@@ -109,15 +139,15 @@ export class SessionService {
 
     if (result.ok) {
       const session = result.val;
-      const { userSettings } = await this.createLocalUser(result.val);
+      const { userSettings } = await this.createLocalUser(result.val, { timezone: input.timezone, referralCode: input.referralCode });
       session.user = { ...session.user, nickname: userSettings.username };
       return Ok(session);
     }
 
-    if (isUserExists) {
+    if (isAccountUnavailable) {
       return Err({
-        message: "Such user already exists but credentials are invalid",
-        code: "user_exists",
+        message: ACCOUNT_UNAVAILABLE_FOR_PASSWORD_SIGNUP_MESSAGE,
+        code: "account_unavailable",
         cause: extractResponseDetails(signupResponse)
       });
     }
@@ -129,10 +159,80 @@ export class SessionService {
     });
   }
 
+  async refreshAccessToken(
+    refreshToken: string
+  ): Promise<
+    Result<
+      RefreshedTokens,
+      | { code: "invalid_grant"; message: string; cause: unknown }
+      | { code: "rate_limited"; message: string; retryAfter: number; cause: unknown }
+      | { code: "unknown"; message: string; cause: unknown }
+    >
+  > {
+    const oauthIssuerUrl = new URL(this.#config.ISSUER_BASE_URL);
+
+    const tokenResponse = await this.#externalHttpClient.post(
+      `${oauthIssuerUrl.origin}/oauth/token`,
+      {
+        grant_type: "refresh_token",
+        client_id: this.#config.CLIENT_ID,
+        client_secret: this.#config.CLIENT_SECRET,
+        refresh_token: refreshToken
+      },
+      {
+        validateStatus: notServerError
+      }
+    );
+
+    if (tokenResponse.status === 429) {
+      return Err({
+        code: "rate_limited",
+        message: "Too many attempts. Please try again later.",
+        retryAfter: retryAfterFromHeaders(tokenResponse.headers),
+        cause: extractResponseDetails(tokenResponse)
+      });
+    }
+
+    if (tokenResponse.status >= 400) {
+      if (tokenResponse.data?.error === "invalid_grant") {
+        return Err({
+          code: "invalid_grant",
+          message: tokenResponse.data.error_description || "Refresh token is no longer valid.",
+          cause: extractResponseDetails(tokenResponse)
+        });
+      }
+      return Err({
+        code: "unknown",
+        message: tokenResponse.data?.error_description || "Token refresh failed.",
+        cause: extractResponseDetails(tokenResponse)
+      });
+    }
+
+    const { access_token, id_token, scope, expires_in, refresh_token } = tokenResponse.data;
+    if (!access_token || !Number.isFinite(Number(expires_in))) {
+      return Err({
+        code: "unknown",
+        message: "Token refresh returned an incomplete response.",
+        cause: extractResponseDetails(tokenResponse)
+      });
+    }
+
+    return Ok({
+      accessToken: access_token,
+      accessTokenScope: scope,
+      accessTokenExpiresAt: Math.floor(Date.now() / 1000) + Number(expires_in),
+      refreshToken: refresh_token ?? refreshToken,
+      idToken: id_token
+    });
+  }
+
   /**
    * This method calls idempotent API call to create a local user in the database.
    */
-  async createLocalUser(session: Session): Promise<{ userSettings: UserSettings; isNewUser: boolean }> {
+  async createLocalUser(
+    session: Session,
+    browser: { timezone?: string; referralCode?: string } = {}
+  ): Promise<{ userSettings: UserSettings; isNewUser: boolean }> {
     const user_metadata = session.user["https://console.akash.network/user_metadata"];
     const headers: Record<string, string> = {
       Authorization: `Bearer ${session.accessToken}`
@@ -142,9 +242,9 @@ export class SessionService {
       "/v1/register-user",
       {
         wantedUsername: session.user.nickname,
-        email: session.user.email,
-        emailVerified: session.user.email_verified,
-        subscribedToNewsletter: user_metadata?.subscribedToNewsletter === "true"
+        subscribedToNewsletter: user_metadata?.subscribedToNewsletter === "true",
+        timezone: browser.timezone,
+        ...(browser.referralCode ? { referralCode: browser.referralCode } : {})
       },
       {
         headers
@@ -169,6 +269,7 @@ export class SessionService {
       void,
       | { code: "invalid_email"; message: string; cause: unknown }
       | { code: "rate_limited"; message: string; retryAfter: number; cause: unknown }
+      | { code: "action_refused"; message: string; cause: unknown }
       | { code: "unknown"; message: string; cause: unknown }
     >
   > {
@@ -207,6 +308,10 @@ export class SessionService {
       });
     }
 
+    if (isAuth0ActionRefusal(response)) {
+      return Err({ code: "action_refused", message: ACTION_REFUSED_MESSAGE, cause: extractResponseDetails(response) });
+    }
+
     return Err({
       code: "unknown",
       message: response.data?.error_description || "Unable to send code.",
@@ -220,8 +325,9 @@ export class SessionService {
   }): Promise<
     Result<
       Session,
-      | { code: "invalid_code"; message: string; cause: unknown }
+      | { code: "invalid_code" | "expired_code"; message: string; cause: unknown }
       | { code: "rate_limited"; message: string; retryAfter: number; cause: unknown }
+      | { code: "action_refused"; message: string; cause: unknown }
       | { code: "unknown"; message: string; cause: unknown }
     >
   > {
@@ -254,10 +360,13 @@ export class SessionService {
     if (tokenResponse.status >= 400) {
       if (tokenResponse.data?.error === "invalid_grant") {
         return Err({
-          code: "invalid_code",
+          code: isExpiredCodeRefusal(tokenResponse) ? "expired_code" : "invalid_code",
           message: tokenResponse.data.error_description,
           cause: extractResponseDetails(tokenResponse)
         });
+      }
+      if (isAuth0ActionRefusal(tokenResponse)) {
+        return Err({ code: "action_refused", message: ACTION_REFUSED_MESSAGE, cause: extractResponseDetails(tokenResponse) });
       }
       return Err({
         code: "unknown",
@@ -316,6 +425,15 @@ export class SessionService {
   }
 }
 
+export interface RefreshedTokens {
+  accessToken: string;
+  accessTokenScope?: string;
+  accessTokenExpiresAt: number;
+  /** The rotated refresh token, or the input one when Auth0 rotation is disabled and none is returned. */
+  refreshToken: string;
+  idToken?: string;
+}
+
 export interface OauthConfig {
   ISSUER_BASE_URL: string;
   CLIENT_ID: string;
@@ -323,8 +441,28 @@ export interface OauthConfig {
   AUDIENCE: string;
 }
 
+const ACTION_REFUSED_MESSAGE = `You can't create an account with this email. Use a different email, or contact ${SUPPORT_EMAIL} for help.`;
+
+/** Must read the same whether the email is refused or already has an account. */
+const ACCOUNT_UNAVAILABLE_FOR_PASSWORD_SIGNUP_MESSAGE = `You can't create an account with this email. If you already have an account, log in instead. Otherwise, use a different email or contact ${SUPPORT_EMAIL} for help.`;
+
+/** Auth0 reports an Action refusal with the Action's admin-facing reason code as `error_description`, e.g. `action.domain_blacklist.domain_blocked_by_console`. */
+function isAuth0ActionRefusal(response: AxiosResponse) {
+  return response.data?.error === "extensibility_error";
+}
+
+/** Auth0 reports a wrong and an expired code under the same `invalid_grant` error, so only the description tells them apart. */
+function isExpiredCodeRefusal(response: AxiosResponse) {
+  return /expired/i.test(response.data?.error_description);
+}
+
 function notServerError(status: number) {
   return status >= 200 && status < 500;
+}
+
+/** Signup reports a failing API as a readable error, so a 5xx has to resolve like any other status instead of throwing. */
+function acceptAnyStatus() {
+  return true;
 }
 
 /** Auth0's `x-ratelimit-reset` is a Unix epoch timestamp; consumers want "seconds until retry". */

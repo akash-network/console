@@ -13,14 +13,28 @@ import {
   SheetTrigger
 } from "@akashnetwork/ui/components";
 import { cn, REMOVE_SCROLL_CLASS_NAMES } from "@akashnetwork/ui/utils";
-import { Cloud, CreditCard, Key, Menu, MessageAlert, MultiplePages, NavArrowDown, Server, StatsUpSquare } from "iconoir-react";
+import { ChevronDown, Cloud, Files, LayoutGrid, Menu, Server } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { ActivityBell } from "@src/components/activity/ActivityBell/ActivityBell";
+import { AssistantLauncherButton } from "@src/components/assistant/AssistantLauncherButton/AssistantLauncherButton";
+import { useAssistantPanel } from "@src/components/assistant/useAssistantPanel/useAssistantPanel";
+import { CommandMenu } from "@src/components/command-menu/CommandMenu/CommandMenu";
+import { SendFeedbackDialog } from "@src/components/feedback/SendFeedbackDialog/SendFeedbackDialog";
 import { SkipOnboardingButton } from "@src/components/onboarding-picker/SkipOnboardingButton/SkipOnboardingButton";
+import { CreateOrganizationDialog } from "@src/components/organizations/CreateOrganizationDialog/CreateOrganizationDialog";
+import { OrganizationSwitcher } from "@src/components/organizations/OrganizationSwitcher/OrganizationSwitcher";
+import { useOpenWhatsNew } from "@src/components/whats-new/useOpenWhatsNew";
+import { WhatsNewAutoOpen } from "@src/components/whats-new/WhatsNewAutoOpen/WhatsNewAutoOpen";
+import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useFlag } from "@src/hooks/useFlag";
+import { useSettingsNavLinks } from "@src/hooks/useSettingsNavLinks";
 import useCookieTheme from "@src/hooks/useTheme";
 import { useUser } from "@src/hooks/useUser";
+import { useAffiliateEligibilityQuery } from "@src/queries/useAffiliateEligibilityQuery";
+import { useAffiliateProfileQuery } from "@src/queries/useAffiliateProfileQuery";
+import { isRouteActive } from "@src/utils/isRouteActive";
 import { UrlService } from "@src/utils/urlUtils";
 import { AkashLogo } from "../AkashLogo";
 import { HackathonCouponNavEntry } from "../HackathonCouponNavEntry/HackathonCouponNavEntry";
@@ -28,7 +42,27 @@ import { TopBanner } from "../TopBanner";
 import { usePublishHeaderHeight } from "../usePublishHeaderHeight";
 import { TopNavAccountMenu } from "./TopNavAccountMenu";
 
-export const DEPENDENCIES = { useUser, useFlag, usePathname, useCookieTheme, TopBanner, HackathonCouponNavEntry, TopNavAccountMenu, SkipOnboardingButton };
+export const DEPENDENCIES = {
+  useUser,
+  usePathname,
+  useCookieTheme,
+  useFlag,
+  useActiveOrganization,
+  useOpenWhatsNew,
+  useAssistantPanel,
+  useAffiliateProfileQuery,
+  useAffiliateEligibilityQuery,
+  TopBanner,
+  HackathonCouponNavEntry,
+  CommandMenu,
+  ActivityBell,
+  TopNavAccountMenu,
+  SkipOnboardingButton,
+  OrganizationSwitcher,
+  CreateOrganizationDialog,
+  SendFeedbackDialog,
+  WhatsNewAutoOpen
+};
 
 interface Props {
   dependencies?: typeof DEPENDENCIES;
@@ -50,26 +84,38 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
   const { user } = d.useUser();
   const isAuthenticated = !!user?.userId;
   const pathname = d.usePathname();
-  const isBillingUsageEnabled = d.useFlag("billing_usage");
-  const isAlertsEnabled = d.useFlag("alerts");
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  const [isCreateOrganizationOpen, setIsCreateOrganizationOpen] = useState(false);
+  const openCreateOrganization = () => setIsCreateOrganizationOpen(true);
+  const openWhatsNew = d.useOpenWhatsNew();
+  const replayWhatsNew = () => openWhatsNew("account_menu");
+  const { projectsEnabled } = d.useActiveOrganization();
+  const [isSendFeedbackOpen, setIsSendFeedbackOpen] = useState(false);
+  const openSendFeedback = isAuthenticated ? () => setIsSendFeedbackOpen(true) : undefined;
 
-  const isRouteActive = (...routePrefixes: string[]) => !!pathname && routePrefixes.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`));
-
+  const projectsLink: TopNavLink[] = projectsEnabled
+    ? [{ title: "Projects", url: UrlService.projects(), isActive: isRouteActive(pathname, "/projects"), icon: LayoutGrid }]
+    : [];
   const navLinks: TopNavLink[] = [
-    { title: "Deployments", url: UrlService.deploymentList(), isActive: isRouteActive("/deployments", "/new-deployment"), icon: Cloud },
-    { title: "Providers", url: UrlService.providers(), isActive: isRouteActive("/providers"), icon: Server },
-    { title: "Templates", url: UrlService.templates(), isActive: isRouteActive("/templates"), icon: MultiplePages }
+    ...projectsLink,
+    { title: "Deployments", url: UrlService.deploymentList(), isActive: isRouteActive(pathname, "/deployments", "/new-deployment", "/apps"), icon: Cloud },
+    { title: "Providers", url: UrlService.providers(), isActive: isRouteActive(pathname, "/providers"), icon: Server },
+    { title: "Templates", url: UrlService.templates(), isActive: isRouteActive(pathname, "/templates"), icon: Files }
   ];
 
-  const settingsLinks: TopNavLink[] = [
-    ...(isBillingUsageEnabled ? [{ title: "Billing", url: UrlService.billing(), isActive: isRouteActive("/billing"), icon: CreditCard }] : []),
-    { title: "API Keys", url: UrlService.userApiKeys(), isActive: isRouteActive("/user/api-keys"), icon: Key },
-    ...(isBillingUsageEnabled ? [{ title: "Usage", url: UrlService.usage(), isActive: isRouteActive("/usage"), icon: StatsUpSquare }] : []),
-    ...(isAlertsEnabled ? [{ title: "Alerts", url: UrlService.alerts(), isActive: isRouteActive("/alerts"), icon: MessageAlert }] : [])
-  ];
+  const settingsLinks = useSettingsNavLinks({
+    dependencies: {
+      usePathname: d.usePathname,
+      useFlag: d.useFlag,
+      useActiveOrganization: d.useActiveOrganization,
+      useAffiliateProfileQuery: d.useAffiliateProfileQuery,
+      useAffiliateEligibilityQuery: d.useAffiliateEligibilityQuery
+    }
+  });
   const isSettingsActive = settingsLinks.some(link => link.isActive);
   const showNavLinks = isAuthenticated && !minimal;
+  const createOrganizationFromSwitcher = minimal ? undefined : openCreateOrganization;
+  const { open: openAssistant } = d.useAssistantPanel();
 
   return (
     <header ref={headerRef} className={cn("fixed left-0 right-0 top-0 z-50 border-b border-border bg-header", REMOVE_SCROLL_CLASS_NAMES.zeroRight)}>
@@ -78,7 +124,7 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
       <div className="flex h-14 items-center justify-between px-4 md:px-8">
         <div className="flex items-center gap-8">
           {!!theme && (
-            <Link className="flex items-center" href="/">
+            <Link className="flex items-center" href={UrlService.home()} aria-label="Akash Console home">
               <AkashLogo />
             </Link>
           )}
@@ -94,7 +140,7 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger className={cn(desktopNavLinkClasses(isSettingsActive), "flex items-center gap-1")}>
                   Settings
-                  <NavArrowDown className="h-4 w-4" />
+                  <ChevronDown className="h-4 w-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-[160px]">
                   {settingsLinks.map(link => (
@@ -108,7 +154,7 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
           )}
         </div>
 
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-2.5">
           {!minimal && (
             <div className="hidden md:block">
               <d.HackathonCouponNavEntry />
@@ -117,25 +163,43 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
 
           {minimal && <d.SkipOnboardingButton source="auto_deploy" />}
 
+          {showNavLinks && <d.CommandMenu onOpenAssistant={() => openAssistant()} />}
+
+          {showNavLinks && <AssistantLauncherButton onClick={() => openAssistant()} />}
+
+          {showNavLinks && <d.ActivityBell />}
+
+          {isAuthenticated && <d.OrganizationSwitcher onCreateOrganization={createOrganizationFromSwitcher} />}
+
           <div className={cn({ "hidden md:block": showNavLinks })}>
-            <d.TopNavAccountMenu minimal={minimal} />
+            <d.TopNavAccountMenu
+              minimal={minimal}
+              onCreateOrganization={openCreateOrganization}
+              onOpenWhatsNew={replayWhatsNew}
+              onSendFeedback={openSendFeedback}
+            />
           </div>
 
           {showNavLinks && (
             <Sheet open={isMobileNavOpen} onOpenChange={setIsMobileNavOpen}>
               <SheetTrigger asChild>
                 <Button size="icon" variant="ghost" className="rounded-full md:hidden" aria-label="Open navigation menu">
-                  <Menu />
+                  <Menu className="h-5 w-5" />
                 </Button>
               </SheetTrigger>
               <SheetContent side="left" className="w-[280px] p-0">
                 <div className="flex h-14 items-center border-b border-border px-4">
                   <SheetTitle asChild>
-                    <Link href="/" className="flex items-center" onClick={() => setIsMobileNavOpen(false)}>
+                    <Link href={UrlService.home()} aria-label="Akash Console home" className="flex items-center" onClick={() => setIsMobileNavOpen(false)}>
                       <AkashLogo />
                     </Link>
                   </SheetTitle>
                 </div>
+                {isAuthenticated && (
+                  <div className="border-b border-border p-3 empty:hidden">
+                    <d.OrganizationSwitcher layout="sheet" onCreateOrganization={openCreateOrganization} onNavigate={() => setIsMobileNavOpen(false)} />
+                  </div>
+                )}
                 <nav aria-label="Primary mobile" className="flex flex-col gap-1 p-3">
                   {navLinks.map(link => (
                     <Link
@@ -168,13 +232,25 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
 
                   <Separator className="my-2" />
 
-                  <d.TopNavAccountMenu variant="inline" onNavigate={() => setIsMobileNavOpen(false)} />
+                  <d.TopNavAccountMenu
+                    variant="inline"
+                    onNavigate={() => setIsMobileNavOpen(false)}
+                    onCreateOrganization={openCreateOrganization}
+                    onOpenWhatsNew={replayWhatsNew}
+                    onSendFeedback={openSendFeedback}
+                  />
                 </nav>
               </SheetContent>
             </Sheet>
           )}
         </div>
       </div>
+
+      {isCreateOrganizationOpen && <d.CreateOrganizationDialog onClose={() => setIsCreateOrganizationOpen(false)} />}
+
+      {isSendFeedbackOpen && <d.SendFeedbackDialog onClose={() => setIsSendFeedbackOpen(false)} />}
+
+      {isAuthenticated && !minimal && <d.WhatsNewAutoOpen />}
     </header>
   );
 }

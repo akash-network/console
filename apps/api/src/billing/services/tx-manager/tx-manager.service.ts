@@ -4,8 +4,11 @@ import { container, inject, type InjectionToken, instancePerContainerCachingFact
 import type { SignAndBroadcastOptions } from "@src/billing/lib/batch-signing-client/batch-signing-client.service";
 import { Wallet } from "@src/billing/lib/wallet/wallet";
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
-import { ExternalSignerHttpSdkService } from "@src/billing/services/external-signer-http-sdk/external-signer-http-sdk.service";
-import { LoggerService } from "@src/core";
+import {
+  ExternalSignerHttpSdkService,
+  type SignAndBroadcastFundingOptions
+} from "@src/billing/services/external-signer-http-sdk/external-signer-http-sdk.service";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 
 export type WalletFactory = (walletIndex?: number) => Wallet;
 type WalletVersionConfig = {
@@ -54,12 +57,14 @@ type WalletOptions = {
 export class TxManagerService {
   readonly #DEFAULT_WALLET_VERSION: WalletVersion = "v2";
 
+  private readonly logger: ReturnType<CreateLogger>;
+
   constructor(
     @inject(WALLET_RESOURCES) private readonly walletResources: WalletResources,
-    private readonly logger: LoggerService,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger,
     private readonly externalSignerHttpSdkService: ExternalSignerHttpSdkService
   ) {
-    this.logger.setContext(TxManagerService.name);
+    this.logger = createLogger({ context: TxManagerService.name });
   }
 
   #getWalletResources(options?: WalletOptions): WalletVersionConfig {
@@ -68,8 +73,8 @@ export class TxManagerService {
     return resources;
   }
 
-  async signAndBroadcastWithFundingWallet(messages: readonly EncodeObject[]) {
-    return await this.externalSignerHttpSdkService.signAndBroadcastWithFundingWallet(messages);
+  async signAndBroadcastWithFundingWallet(messages: readonly EncodeObject[], options?: SignAndBroadcastFundingOptions) {
+    return await this.externalSignerHttpSdkService.signAndBroadcastWithFundingWallet(messages, options);
   }
 
   async getFundingWalletAddress() {

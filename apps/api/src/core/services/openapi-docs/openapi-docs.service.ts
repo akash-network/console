@@ -1,17 +1,36 @@
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { readFile } from "node:fs/promises";
-import type { ComponentsObject, OpenAPIObject, PathItemObject, PathsObject, ReferenceObject } from "openapi3-ts/oas30";
+import type { ComponentsObject, OpenAPIObject, OperationObject, PathsObject, ReferenceObject } from "openapi3-ts/oas30";
 import { inject, singleton } from "tsyringe";
 
 import { memoizeAsync } from "@src/caching/helpers";
-import { HIDDEN_ROUTES } from "@src/core/lib/create-route/create-route";
+import { ORGANIZATION_AWARE_OPEN_ROUTES, stripHiddenOperations, UNDOCUMENTED_REQUEST_FIELDS } from "@src/core/lib/create-route/create-route";
 import type { CoreConfig } from "@src/core/providers/config.provider";
 import { CORE_CONFIG } from "@src/core/providers/config.provider";
 import type { NotificationsConfig } from "@src/notifications/config/env.config";
 import { NOTIFICATIONS_CONFIG } from "@src/notifications/providers/notifications-config.provider";
 import type { OpenApiHonoHandler } from "../open-api-hono-handler/open-api-hono-handler";
+import { ORGANIZATION_CONTEXT_PARAMETERS } from "./openapi-parameters";
 
 const logger = createOtelLogger({ context: "OpenApiDocsService" });
+
+const ORGANIZATION_CONTEXT_PARAMETER_REFS: ReferenceObject[] = Object.keys(ORGANIZATION_CONTEXT_PARAMETERS).map(name => ({
+  $ref: `#/components/parameters/${name}`
+}));
+
+function readsOrganizationContext(operation: OperationObject, operationKey: string): boolean {
+  return !!operation.security?.length || ORGANIZATION_AWARE_OPEN_ROUTES.has(operationKey);
+}
+
+/** The notifications routes are proxied for signed-in callers only, though their own spec declares no per-operation security. */
+function proxiedForSignedInCaller(): boolean {
+  return true;
+}
+
+interface PropertyHolder {
+  properties?: Record<string, PropertyHolder | undefined>;
+  required?: string[];
+}
 
 @singleton()
 export class OpenApiDocsService {
@@ -39,6 +58,7 @@ export class OpenApiDocsService {
         paths: {},
         components: {
           schemas: {},
+          parameters: { ...ORGANIZATION_CONTEXT_PARAMETERS },
           securitySchemes: {
             BearerAuth: {
               type: "http",
@@ -68,8 +88,10 @@ export class OpenApiDocsService {
 
           // The committed openapi.json (SDK input) is generated with includeHidden:true so internal
           // routes (e.g. Stripe) are typed and addressable via api.v1.*; the served /v1/doc keeps
-          // stripping them so the public Swagger surface stays clean.
-          Object.assign(docs.paths, options.includeHidden ? handlerDocs.paths : this.#stripHiddenOperations(handlerDocs.paths));
+          // stripping them, and undocumented request fields, so the public Swagger surface stays clean.
+          const paths = options.includeHidden ? handlerDocs.paths : this.#stripUndocumentedRequestFields(stripHiddenOperations(handlerDocs.paths));
+          this.#mergePaths(docs.paths, this.#documentOrganizationContextHeaders(paths, readsOrganizationContext));
+          docs.components.schemas = { ...docs.components.schemas, ...this.#filterSchemasByReferences(handlerDocs.components?.schemas, paths) };
         } catch (error) {
           logger.error({
             name: `Error generating OpenAPI docs for handler, example path: ${handler.routes[0]?.path || "unknown"}`,
@@ -81,7 +103,7 @@ export class OpenApiDocsService {
       if (options.scope === "full") {
         const externalDocs = await this.#loadExternalNotificationsSpec(source);
         if (externalDocs?.paths) {
-          const filteredPaths = this.#filterPrivateRoutes(externalDocs.paths);
+          const filteredPaths = this.#documentOrganizationContextHeaders(this.#filterPrivateRoutes(externalDocs.paths), proxiedForSignedInCaller);
           Object.assign(docs.paths, filteredPaths);
 
           if (externalDocs?.components?.schemas) {
@@ -109,7 +131,8 @@ export class OpenApiDocsService {
     {
       ttl: 60 * 60 * 1000, // 1 hour
       cacheItemLimit: 10,
-      getCacheKey: (_, options) => `${options.scope}-${options.source ?? "http"}-${options.includeHidden ? "all" : "public"}`
+      getCacheKey: (_, options) => `${options.scope}-${options.source ?? "http"}-${options.includeHidden ? "all" : "public"}`,
+      name: "OpenApiDocsService#generateDocs"
     }
   );
 
@@ -143,34 +166,55 @@ export class OpenApiDocsService {
     }
   }
 
-  /**
-   * Removes operations marked with the `OPENAPI_HIDDEN_EXTENSION` vendor extension from a paths
-   * object. Routes opt in via `createRoute({ hiddenInOpenApiDocs: true, ... })` — e.g. webhook
-   * endpoints whose path is a shared secret and must not appear in public docs.
-   */
-  #stripHiddenOperations(paths: PathsObject | undefined): PathsObject {
-    if (!paths) return {};
-    const result: PathsObject = {};
-
+  /** Two handlers may declare different methods on one path, so a later handler must not replace the methods of an earlier one. */
+  #mergePaths(target: PathsObject, paths: PathsObject): void {
     for (const [path, pathItem] of Object.entries(paths)) {
-      if (!pathItem || typeof pathItem !== "object") continue;
+      target[path] = { ...target[path], ...pathItem };
+    }
+  }
 
-      let filteredItem: PathItemObject | null = null;
-      Object.keys(pathItem).forEach(key => {
-        const route = pathItem[key as keyof PathItemObject];
-        if (typeof route !== "object" || route === null) return;
-
-        const operationId = route.operationId ?? `${key.toUpperCase()} ${path}`;
-        if (!HIDDEN_ROUTES.has(operationId)) {
-          filteredItem ??= {};
-          filteredItem[key as keyof PathItemObject] = pathItem[key as keyof PathItemObject];
+  /** The auth interceptor resolves the organization and project of every signed-in request from these headers, whichever route it reaches. */
+  #documentOrganizationContextHeaders(paths: PathsObject, appliesTo: (operation: OperationObject, operationKey: string) => boolean): PathsObject {
+    for (const [path, pathItem] of Object.entries(paths)) {
+      for (const [method, operation] of Object.entries(pathItem ?? {}) as [string, OperationObject][]) {
+        if (appliesTo(operation, operation.operationId ?? `${method.toUpperCase()} ${path}`)) {
+          operation.parameters = [...(operation.parameters ?? []), ...ORGANIZATION_CONTEXT_PARAMETER_REFS];
         }
-      });
-      if (filteredItem) {
-        result[path] = filteredItem;
       }
     }
-    return result;
+
+    return paths;
+  }
+
+  /** Strips withheld properties from the document rather than the schema, because `@hono/zod-openapi` hands that same schema to `zValidator`. */
+  #stripUndocumentedRequestFields(paths: PathsObject | undefined): PathsObject {
+    if (!paths || UNDOCUMENTED_REQUEST_FIELDS.size === 0) return paths ?? {};
+
+    for (const [path, pathItem] of Object.entries(paths)) {
+      for (const [method, operation] of Object.entries(pathItem ?? {})) {
+        const fields = UNDOCUMENTED_REQUEST_FIELDS.get(operation?.operationId ?? `${method.toUpperCase()} ${path}`);
+
+        if (fields) this.#deleteWithheldProperties(operation as { requestBody?: unknown }, fields);
+      }
+    }
+
+    return paths;
+  }
+
+  /** Every media type, and both the body itself and this API's `data` envelope, so a route cannot declare a field withheld and have it published anyway. */
+  #deleteWithheldProperties(operation: { requestBody?: unknown }, fields: readonly string[]): void {
+    const content = (operation.requestBody as { content?: Record<string, { schema?: PropertyHolder }> } | undefined)?.content ?? {};
+
+    for (const mediaType of Object.values(content)) {
+      for (const holder of [mediaType.schema, mediaType.schema?.properties?.data]) {
+        if (!holder?.properties) continue;
+
+        for (const field of fields) {
+          delete holder.properties[field];
+          holder.required = holder.required?.filter(name => name !== field);
+        }
+      }
+    }
   }
 
   /**
@@ -197,7 +241,7 @@ export class OpenApiDocsService {
    * referenced schema's body to pull in nested refs (if SchemaA references SchemaB, includes
    * SchemaB).
    *
-   * @param schemas - All available schemas from external OpenAPI spec
+   * @param schemas - All available schemas, from a handler or the external OpenAPI spec
    * @param seed - Object to scan for the initial set of `$ref`s (typically the filtered paths)
    * @returns Filtered schemas object containing only referenced schemas
    */

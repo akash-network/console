@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
@@ -14,8 +14,23 @@ import {
   FindDeploymentSettingV2QuerySchema,
   UpdateDeploymentSettingRequestSchema
 } from "@src/deployment/http-schemas/deployment-setting.schema";
+import { RECORD_UNFILED_DESCRIPTION } from "@src/deployment/routes/team-deployment-error-descriptions";
 
 export const deploymentSettingRouter = new OpenApiHonoHandler();
+
+const MessageErrorSchema = z.object({
+  message: z.string()
+});
+
+const RECORD_UNFILED_RESPONSE = {
+  description: RECORD_UNFILED_DESCRIPTION,
+  content: { "application/json": { schema: MessageErrorSchema } }
+};
+
+const UPDATE_CONFLICT_RESPONSE = {
+  description: `Runtime limit changed concurrently. ${RECORD_UNFILED_DESCRIPTION}`,
+  content: { "application/json": { schema: MessageErrorSchema } }
+};
 
 const getRoute = createRoute({
   method: "get",
@@ -49,7 +64,7 @@ const getRoute = createRoute({
 });
 deploymentSettingRouter.openapi(getRoute, async function routeGetDeploymentSettings(c) {
   const params = c.req.valid("param");
-  const result = await container.resolve(DeploymentSettingController).findOrCreateByUserIdAndDseq(params);
+  const result = await container.resolve(DeploymentSettingController).findByUserIdAndDseq(params);
 
   return c.json(result, 200);
 });
@@ -77,7 +92,8 @@ const postRoute = createRoute({
           schema: DeploymentSettingResponseSchema
         }
       }
-    }
+    },
+    409: RECORD_UNFILED_RESPONSE
   }
 });
 deploymentSettingRouter.openapi(postRoute, async function routeCreateDeploymentSettings(c) {
@@ -111,6 +127,16 @@ const patchRoute = createRoute({
         }
       }
     },
+    400: {
+      description: "Invalid runtime limit change",
+      content: {
+        "application/json": {
+          schema: z.object({
+            message: z.string()
+          })
+        }
+      }
+    },
     404: {
       description: "Deployment settings not found",
       content: {
@@ -120,7 +146,8 @@ const patchRoute = createRoute({
           })
         }
       }
-    }
+    },
+    409: UPDATE_CONFLICT_RESPONSE
   }
 });
 deploymentSettingRouter.openapi(patchRoute, async function routeUpdateDeploymentSettings(c) {
@@ -135,6 +162,7 @@ const getRouteV2 = createRoute({
   path: "/v2/deployment-settings/{dseq}",
   summary: "Get deployment settings by dseq",
   tags: ["Deployment Settings"],
+  operationId: "getDeploymentSetting",
   security: SECURITY_BEARER_OR_API_KEY,
   request: {
     params: FindDeploymentSettingV2ParamsSchema,
@@ -162,7 +190,7 @@ const getRouteV2 = createRoute({
   }
 });
 deploymentSettingRouter.openapi(getRouteV2, async function routeGetDeploymentSettingsV2(c) {
-  const result = await container.resolve(DeploymentSettingController).findOrCreateV2({ ...c.req.valid("param"), ...c.req.valid("query") });
+  const result = await container.resolve(DeploymentSettingController).findV2({ ...c.req.valid("param"), ...c.req.valid("query") });
   return c.json(result, 200);
 });
 
@@ -189,7 +217,8 @@ const postRouteV2 = createRoute({
           schema: DeploymentSettingResponseSchema
         }
       }
-    }
+    },
+    409: RECORD_UNFILED_RESPONSE
   }
 });
 deploymentSettingRouter.openapi(postRouteV2, async function routeCreateDeploymentSettingsV2(c) {
@@ -203,6 +232,7 @@ const patchRouteV2 = createRoute({
   path: "/v2/deployment-settings/{dseq}",
   summary: "Update deployment settings",
   tags: ["Deployment Settings"],
+  operationId: "updateDeploymentSetting",
   security: SECURITY_BEARER_OR_API_KEY,
   request: {
     params: FindDeploymentSettingV2ParamsSchema,
@@ -224,6 +254,16 @@ const patchRouteV2 = createRoute({
         }
       }
     },
+    400: {
+      description: "Invalid runtime limit change",
+      content: {
+        "application/json": {
+          schema: z.object({
+            message: z.string()
+          })
+        }
+      }
+    },
     404: {
       description: "Deployment settings not found",
       content: {
@@ -233,7 +273,8 @@ const patchRouteV2 = createRoute({
           })
         }
       }
-    }
+    },
+    409: UPDATE_CONFLICT_RESPONSE
   }
 });
 deploymentSettingRouter.openapi(patchRouteV2, async function routeUpdateDeploymentSettingsV2(c) {

@@ -105,7 +105,7 @@
             "name": "type",
             "required": false,
             "in": "query",
-            "description": "Chain message type, used in conjunction with dseq to filter alerts liked to a specific deployment",
+            "description": "Matches the alert's `params.type` (not its top-level `type`), such as `DEPLOYMENT_CLOSED`. Used with `dseq` to filter the alerts linked to a specific deployment.",
             "schema": {
               "type": "string"
             }
@@ -594,7 +594,16 @@
     "/v1/notification-channels/default": {
       "post": {
         "operationId": "createDefaultNotificationChannel",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -607,7 +616,47 @@
         },
         "responses": {
           "204": {
-            "description": "Creates the default notification channel only if it doesn't exist."
+            "description": "Creates the default notification channel only if it doesn't exist, and otherwise updates its timezone when one is given. Either way, confirms the requester's verified email wherever it waits on their channels."
+          },
+          "400": {
+            "description": "Validation error responded when some request parameters are invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized error responded when the user is not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden error responded when the user is not authorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error, should probably be reported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponse"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -885,6 +934,107 @@
         ]
       }
     },
+    "/v1/notification-channels/{id}/confirmation-emails": {
+      "post": {
+        "operationId": "createNotificationChannelConfirmationEmail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationChannelConfirmationEmailInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Emails a new confirmation link to an address that waits for confirmation on the channel"
+          },
+          "400": {
+            "description": "Validation error responded when some request parameters are invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized error responded when the user is not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden error responded when the user is not authorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Returns 404 if the channel is not found or the address doesn't wait for confirmation on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Returns 429 once the daily limit of confirmation emails is reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyRequestsErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error, should probably be reported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "NotificationChannel"
+        ]
+      }
+    },
     "/v1/deployment-alerts/{dseq}": {
       "post": {
         "operationId": "upsertDeploymentAlert",
@@ -1134,6 +1284,9 @@
                       },
                       "suppressedBySystem": {
                         "type": "boolean"
+                      },
+                      "reclaimNotifiedAt": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -1414,6 +1567,9 @@
                       },
                       "suppressedBySystem": {
                         "type": "boolean"
+                      },
+                      "reclaimNotifiedAt": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -2240,6 +2396,9 @@
                       },
                       "suppressedBySystem": {
                         "type": "boolean"
+                      },
+                      "reclaimNotifiedAt": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -2541,6 +2700,9 @@
                       },
                       "suppressedBySystem": {
                         "type": "boolean"
+                      },
+                      "reclaimNotifiedAt": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -3501,6 +3663,9 @@
                         },
                         "suppressedBySystem": {
                           "type": "boolean"
+                        },
+                        "reclaimNotifiedAt": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -3802,6 +3967,9 @@
                         },
                         "suppressedBySystem": {
                           "type": "boolean"
+                        },
+                        "reclaimNotifiedAt": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -5143,7 +5311,9 @@
                 "type": "object",
                 "properties": {
                   "addresses": {
+                    "description": "Addresses other than the requester's verified email wait for confirmation before they receive alerts",
                     "type": "array",
+                    "maxItems": 10,
                     "items": {
                       "type": "string",
                       "format": "email"
@@ -5185,6 +5355,7 @@
                 ]
               },
               "config": {
+                "description": "The confirmed addresses, which receive the channel's alerts",
                 "type": "object",
                 "properties": {
                   "addresses": {
@@ -5202,6 +5373,13 @@
               "isDefault": {
                 "type": "boolean"
               },
+              "pendingAddresses": {
+                "description": "Addresses on the channel that receive no alerts until they are confirmed through the link emailed to them",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "id": {
                 "type": "string",
                 "format": "uuid"
@@ -5209,6 +5387,11 @@
               "userId": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "timezone": {
+                "description": "IANA timezone the dates in the channel's emails are shown in, UTC when there is none",
+                "type": "string",
+                "nullable": true
               },
               "createdAt": {},
               "updatedAt": {}
@@ -5218,8 +5401,10 @@
               "type",
               "config",
               "isDefault",
+              "pendingAddresses",
               "id",
               "userId",
+              "timezone",
               "createdAt",
               "updatedAt"
             ]
@@ -5248,7 +5433,9 @@
                 "type": "object",
                 "properties": {
                   "addresses": {
+                    "description": "Addresses other than the requester's verified email wait for confirmation before they receive alerts",
                     "type": "array",
+                    "maxItems": 10,
                     "items": {
                       "type": "string",
                       "format": "email"
@@ -5258,6 +5445,10 @@
                 "required": [
                   "addresses"
                 ]
+              },
+              "timezone": {
+                "description": "IANA timezone the dates in the channel's emails are shown in, also set on an existing default channel. A value that names no zone is ignored.",
+                "type": "string"
               }
             },
             "required": [
@@ -5306,6 +5497,7 @@
                   ]
                 },
                 "config": {
+                  "description": "The confirmed addresses, which receive the channel's alerts",
                   "type": "object",
                   "properties": {
                     "addresses": {
@@ -5323,6 +5515,13 @@
                 "isDefault": {
                   "type": "boolean"
                 },
+                "pendingAddresses": {
+                  "description": "Addresses on the channel that receive no alerts until they are confirmed through the link emailed to them",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "id": {
                   "type": "string",
                   "format": "uuid"
@@ -5330,6 +5529,11 @@
                 "userId": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "timezone": {
+                  "description": "IANA timezone the dates in the channel's emails are shown in, UTC when there is none",
+                  "type": "string",
+                  "nullable": true
                 },
                 "createdAt": {},
                 "updatedAt": {}
@@ -5339,8 +5543,10 @@
                 "type",
                 "config",
                 "isDefault",
+                "pendingAddresses",
                 "id",
                 "userId",
+                "timezone",
                 "createdAt",
                 "updatedAt"
               ]
@@ -5409,6 +5615,7 @@
                 ]
               },
               "config": {
+                "description": "Replaces both the confirmed and the pending addresses; addresses new to the channel wait for confirmation",
                 "type": "object",
                 "properties": {
                   "addresses": {
@@ -5428,6 +5635,44 @@
         },
         "required": [
           "data"
+        ]
+      },
+      "NotificationChannelConfirmationEmailInput": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "description": "An address on the channel that waits for confirmation",
+                "type": "string",
+                "format": "email"
+              }
+            },
+            "required": [
+              "address"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "TooManyRequestsErrorResponse": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "minimum": 429,
+            "maximum": 429
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "message"
         ]
       },
       "DeploymentAlertCreateInput": {

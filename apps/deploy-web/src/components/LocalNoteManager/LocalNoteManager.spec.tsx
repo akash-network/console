@@ -48,78 +48,54 @@ describe(LocalNoteManager.name, () => {
     expect(selectDeployment).toHaveBeenCalledWith(null);
   });
 
-  it("sets dseq to null when modal onSaved is called", () => {
+  it("deselects only the deployment whose rename was saved, so a save finishing late cannot close another", () => {
     const DeploymentNameModalMock = vi.fn(ComponentMock as unknown as typeof DeploymentNameModal);
     const selectDeployment = vi.fn();
+    const deselectDeployment = vi.fn();
     setup({
       dseq: 789,
       selectDeployment,
+      deselectDeployment,
       dependencies: {
         DeploymentNameModal: DeploymentNameModalMock
       }
     });
 
     act(() => {
-      DeploymentNameModalMock.mock.calls[0][0].onSaved();
+      DeploymentNameModalMock.mock.calls[0][0].onSaved("123");
     });
 
-    expect(selectDeployment).toHaveBeenCalledWith(null);
-  });
-
-  it("passes getDeploymentName from useLocalNotes to modal", () => {
-    const DeploymentNameModalMock = vi.fn(ComponentMock as unknown as typeof DeploymentNameModal);
-    const getDeploymentName = vi.fn().mockReturnValue("my-deployment");
-    setup({
-      getDeploymentName,
-      dependencies: {
-        DeploymentNameModal: DeploymentNameModalMock
-      }
-    });
-
-    expect(DeploymentNameModalMock).toHaveBeenCalledWith(expect.objectContaining({ getDeploymentName }), expect.anything());
-  });
-
-  it("initializes favorite providers on mount", () => {
-    const initFavoriteProviders = vi.fn();
-    setup({ initFavoriteProviders });
-
-    expect(initFavoriteProviders).toHaveBeenCalledTimes(1);
+    expect(deselectDeployment).toHaveBeenCalledWith("123");
+    expect(selectDeployment).not.toHaveBeenCalled();
   });
 
   function setup(input?: {
     dseq?: string | number | null;
     selectDeployment?: (dseq: string | number | null) => void;
-    getDeploymentName?: (dseq: string | number | null) => string | null;
-    initFavoriteProviders?: () => void;
+    deselectDeployment?: (dseq: string | number) => void;
     dependencies?: Partial<typeof DEPENDENCIES>;
   }) {
     const dseq = input?.dseq ?? null;
     const selectDeployment = input?.selectDeployment ?? vi.fn();
-    const getDeploymentName = input?.getDeploymentName ?? vi.fn().mockReturnValue(null);
-    const initFavoriteProviders = input?.initFavoriteProviders ?? vi.fn();
+    const deselectDeployment = input?.deselectDeployment ?? vi.fn();
 
     const useLocalNotes: typeof DEPENDENCIES.useLocalNotes = () => ({
-      getDeploymentName,
       changeDeploymentName: vi.fn(),
-      getDeploymentData: vi.fn().mockReturnValue(null),
-      favoriteProviders: [],
-      updateFavoriteProviders: vi.fn(),
       selectedDeploymentDseq: dseq,
-      selectDeployment
+      selectDeployment,
+      deselectDeployment
     });
-    const useInitFavoriteProviders: typeof DEPENDENCIES.useInitFavoriteProviders = () => initFavoriteProviders;
 
     render(
       <LocalNoteManager
         dependencies={{
           ...MockComponents(DEPENDENCIES, input?.dependencies),
           useLocalNotes,
-          useInitFavoriteProviders,
           ...input?.dependencies
         }}
       />
     );
 
-    return { selectDeployment, getDeploymentName, initFavoriteProviders };
+    return { selectDeployment, deselectDeployment };
   }
 });

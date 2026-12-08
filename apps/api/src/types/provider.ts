@@ -1,3 +1,7 @@
+import type { ProviderGpuDriver } from "@src/provider/services/provider-gpu-driver/provider-gpu-driver.service";
+import type { CpuArchAgreement } from "@src/utils/cpu-arch/cpu-arch";
+import type { CpuProfile, ProviderCpuModel } from "@src/utils/cpu-model/cpu-model";
+
 export interface ProviderList {
   owner: string;
   name: string | null;
@@ -29,6 +33,9 @@ export interface ProviderList {
     ram: string;
     interface: string;
   }>;
+  cpuModels: ProviderCpuModel[];
+  cpuProfile: CpuProfile;
+  cpuUnreportedNodeCount: number;
   stats: ProviderCapacityStats;
   attributes: Array<{
     key: string;
@@ -76,6 +83,10 @@ export interface ProviderCapacityStats {
 }
 
 export interface ProviderDetail extends ProviderList {
+  reportedCpuArchs: string[];
+  cpuArchAgreement: CpuArchAgreement;
+  gpuDrivers: ProviderGpuDriver[];
+  reclamationWindow?: number | null;
   uptime: {
     id: string;
     isOnline: boolean;

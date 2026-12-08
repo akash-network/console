@@ -1,16 +1,19 @@
+import { redactQueryError } from "@akashnetwork/logging";
 import { DiscoveryService } from "@golevelup/nestjs-discovery";
 import { Injectable } from "@nestjs/common";
 import { validate, ZodDto } from "nestjs-zod";
 import type { Job } from "pg-boss";
 import { Err, Result } from "ts-results";
+import type { z } from "zod";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { PG_BOSS_HANDLER } from "../../decorators/handler.decorator";
-import { BrokerService } from "../broker/broker.service";
+import { BrokerService, type QueueRetryOptions } from "../broker/broker.service";
 
 export interface HandlerConfig<T> {
   key: string;
-  dto: ZodDto<T>;
+  dto: ZodDto<z.ZodType<T>>;
+  retry?: QueueRetryOptions;
   handler: (message: Job<T>["data"]) => Promise<void | Result<unknown, unknown>>;
 }
 
@@ -45,7 +48,7 @@ export class PgBossHandlerService {
   }
 
   private async handle<T>(config: HandlerConfig<T>) {
-    await this.broker.subscribe(config.key, { prefetchCount: 10 }, async job => {
+    await this.broker.subscribe(config.key, { prefetchCount: 10, ...(config.retry && { retry: config.retry }) }, async job => {
       try {
         const msg = validate(job.data, config.dto);
         const result = await config.handler(msg);
@@ -59,13 +62,14 @@ export class PgBossHandlerService {
           key: config.key
         });
       } catch (error) {
+        const redactedError = redactQueryError(error);
         this.loggerService.error({
           event: "MESSAGE_WORKER_FAILURE",
           key: config.key,
-          job,
-          error
+          jobId: job.id,
+          error: redactedError
         });
-        throw error;
+        throw redactedError;
       }
     });
   }

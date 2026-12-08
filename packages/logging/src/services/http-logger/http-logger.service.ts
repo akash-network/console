@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 
+import { redactUrlCredentials } from "../../utils/redact-url-credentials/redact-url-credentials";
 import type { LoggerService } from "../logger/logger.service";
 
 type HttpRequestLog = {
@@ -16,6 +17,7 @@ type HttpRequestLog = {
   };
   fingerprint?: string;
   userId?: string;
+  authMethod?: string;
 };
 
 export class HttpLoggerInterceptor {
@@ -30,11 +32,12 @@ export class HttpLoggerInterceptor {
       } finally {
         const clientInfo = c.get("clientInfo");
         const currentUser = c.get("user");
+        const authMethod = c.get("authMethod");
 
         const log: HttpRequestLog = {
           httpRequest: {
             requestMethod: c.req.method,
-            requestUrl: c.req.url,
+            requestUrl: redactUrlCredentials(c.req.url),
             status: c.res.status,
             referrer: c.req.raw.referrer,
             protocol: c.req.header("x-forwarded-proto"),
@@ -51,6 +54,10 @@ export class HttpLoggerInterceptor {
 
         if (currentUser) {
           log.userId = currentUser.id;
+        }
+
+        if (authMethod) {
+          log.authMethod = authMethod;
         }
 
         const status = c.res.status;

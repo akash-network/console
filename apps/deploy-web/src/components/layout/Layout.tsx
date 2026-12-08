@@ -3,16 +3,15 @@ import type { ReactNode } from "react";
 import React, { Suspense, useEffect, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { IntlProvider } from "react-intl";
-import { ErrorFallback } from "@akashnetwork/ui/components";
+import { ErrorFallback, Spinner } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 
 import { ACCOUNT_BAR_HEIGHT } from "@src/config/ui.config";
-import { useSettings } from "@src/context/SettingsProvider";
 import { useOnboardingChrome } from "@src/hooks/useOnboardingChrome";
 import { useTopBanner } from "@src/hooks/useTopBanner";
+import { getBrowserLocale } from "@src/lib/browser-locale/browser-locale";
 import { LinearLoadingSkeleton } from "../shared/LinearLoadingSkeleton";
 import { TopNav } from "./TopNav/TopNav";
-import { AkashLoadingMark } from "./AkashLoadingMark";
 import { TrackingScripts } from "./TrackingScripts";
 
 export const DEPENDENCIES = {
@@ -20,34 +19,29 @@ export const DEPENDENCIES = {
   TopNav,
   TrackingScripts,
   useOnboardingChrome,
-  useSettings,
   useTopBanner
 };
 
 type Props = {
   isLoading?: boolean;
-  isUsingSettings?: boolean;
   disableContainer?: boolean;
   containerClassName?: string;
-  background?: "default" | "white";
+  background?: "default" | "white" | "dots";
   children?: ReactNode;
   dependencies?: typeof DEPENDENCIES;
 };
 
-const Layout: React.FunctionComponent<Props> = ({ children, isLoading, isUsingSettings, disableContainer, containerClassName, background, dependencies }) => {
+const Layout: React.FunctionComponent<Props> = ({ children, isLoading, disableContainer, containerClassName, background, dependencies }) => {
   const [locale, setLocale] = useState("en-US");
 
-  useEffect(() => {
-    if (navigator?.language) {
-      setLocale(navigator?.language);
-    }
+  useEffect(function adoptBrowserLocale() {
+    setLocale(getBrowserLocale());
   }, []);
 
   return (
     <IntlProvider locale={locale} defaultLocale="en-US">
       <LayoutApp
         isLoading={isLoading}
-        isUsingSettings={isUsingSettings}
         disableContainer={disableContainer}
         containerClassName={containerClassName}
         background={background}
@@ -62,37 +56,28 @@ const Layout: React.FunctionComponent<Props> = ({ children, isLoading, isUsingSe
 const LayoutApp: React.FunctionComponent<Props> = ({
   children,
   isLoading = false,
-  isUsingSettings,
   disableContainer,
   containerClassName = "",
   background = "default",
   dependencies: d = DEPENDENCIES
 }) => {
-  const { LinearLoadingSkeleton, TopNav, TrackingScripts, useOnboardingChrome, useSettings, useTopBanner } = d;
-  const { isSettingsInit } = useSettings();
+  const { LinearLoadingSkeleton, TopNav, TrackingScripts, useOnboardingChrome, useTopBanner } = d;
   const { hasBanner } = useTopBanner();
   const { isStripped } = useOnboardingChrome();
 
   return (
-    <div className={cn("flex h-full flex-col", { "min-h-screen bg-white text-foreground dark:bg-background": background === "white" })}>
+    <div
+      data-background={background}
+      className="relative flex min-h-dvh flex-col overflow-x-clip data-[background=white]:bg-white data-[background=white]:text-foreground data-[background=dots]:bg-dots lg:pr-[var(--assistant-panel-width,0px)] dark:data-[background=white]:bg-background"
+    >
       <div className="w-full flex-1" style={{ marginTop: `var(--app-header-height, ${ACCOUNT_BAR_HEIGHT + (hasBanner ? 40 : 0)}px)` }}>
-        <div className="h-full overflow-x-auto">
-          <TopNav minimal={isStripped} />
+        <TopNav minimal={isStripped} />
 
-          <div className="block h-full w-full flex-grow rounded-none md:flex">
-            <div className="h-full flex-grow overflow-x-auto">
-              <LinearLoadingSkeleton isLoading={isLoading} />
+        <LinearLoadingSkeleton isLoading={isLoading} />
 
-              <ErrorBoundary FallbackComponent={ErrorFallback}>
-                {!isUsingSettings || isSettingsInit ? (
-                  <div className={cn({ ["container p-6 pb-8"]: !disableContainer }, containerClassName)}>{children}</div>
-                ) : (
-                  <Loading text="Loading settings..." />
-                )}
-              </ErrorBoundary>
-            </div>
-          </div>
-        </div>
+        <ErrorBoundary FallbackComponent={ErrorFallback}>
+          <div className={cn({ ["container p-6 pb-8"]: !disableContainer }, containerClassName)}>{children}</div>
+        </ErrorBoundary>
       </div>
 
       <Suspense fallback={null}>
@@ -105,7 +90,7 @@ const LayoutApp: React.FunctionComponent<Props> = ({
 export const Loading: React.FunctionComponent<{ text?: string; testId?: string }> = ({ text, testId }) => {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center pb-12 pt-12" data-testid={testId}>
-      <AkashLoadingMark />
+      <Spinner size="large" />
       {text && <h5 className="pt-4">{text}</h5>}
     </div>
   );

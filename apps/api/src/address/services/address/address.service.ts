@@ -13,6 +13,8 @@ import { ValidatorRepository } from "@src/validator/repositories/validator/valid
 
 const logger = createOtelLogger({ context: "AddressService" });
 
+const AKT_LOGO_URL = "https://console-cdn.akash.network/akash%20network%20logos/akash-sign-red.svg";
+
 @singleton()
 export class AddressService {
   constructor(
@@ -21,14 +23,14 @@ export class AddressService {
     private readonly validatorRepository: ValidatorRepository
   ) {}
 
-  @Memoize({ ttlInSeconds: averageBlockTime })
+  @Memoize({ ttlInSeconds: averageBlockTime, maxEntries: 500 })
   async getAddressDetails(address: string): Promise<GetAddressResponse> {
     const [balancesResponse, delegationsResponse, rewardsResponse, redelegationsResponse, latestTransactions] = await Promise.all([
       this.cosmosHttpService.getBankBalancesByAddress(address),
       this.cosmosHttpService.getStakingDelegationsByAddress(address),
       this.cosmosHttpService.getDistributionDelegatorsRewardsByAddress(address),
       this.cosmosHttpService.getStakingDelegatorsRedelegationsByAddress(address),
-      this.transactionService.getTransactionsByAddress(address, 0, 5)
+      this.transactionService.getLatestTransactionsByAddress(address, 5)
     ]);
 
     const allValidatorsFromDb = await this.validatorRepository.findAll();
@@ -131,7 +133,7 @@ export class AddressService {
       assets,
       redelegations,
       commission,
-      latestTransactions: latestTransactions.results
+      latestTransactions
     };
   }
 
@@ -139,13 +141,13 @@ export class AddressService {
     if (coin.denom === "uakt") {
       return {
         symbol: "AKT",
-        logoUrl: "https://console.akash.network/images/akash-logo.svg",
+        logoUrl: AKT_LOGO_URL,
         amount: parseInt(coin.amount) / 1_000_000
       };
     } else if (coin.denom === "akt") {
       return {
         symbol: "AKT",
-        logoUrl: "https://console.akash.network/images/akash-logo.svg",
+        logoUrl: AKT_LOGO_URL,
         amount: parseFloat(coin.amount)
       };
     } else {

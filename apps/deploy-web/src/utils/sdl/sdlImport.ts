@@ -1,28 +1,41 @@
 import yaml from "js-yaml";
 import { nanoid } from "nanoid";
 
-import type { EndpointType, ExposeType, PlacementAttributeType, PlacementType, ProfileGpuModelType, SdlBuilderFormValuesType, ServiceType } from "@src/types";
-import { ReclamationMinWindowSchema, RESERVED_ENV_KEYS } from "@src/types/sdlBuilder/sdlBuilder";
+import type {
+  CpuArchType,
+  EndpointType,
+  ExposeType,
+  PlacementAttributeType,
+  PlacementType,
+  ProfileGpuModelType,
+  SdlBuilderFormValuesType,
+  ServiceExposeHTTPProxyType,
+  ServiceType
+} from "@src/types";
+import { CPU_ARCHITECTURES, ReclamationMinWindowSchema, RESERVED_ENV_KEYS } from "@src/types/sdlBuilder/sdlBuilder";
 import { CustomValidationError } from "../deploymentData";
 import { capitalizeFirstLetter } from "../stringUtils";
-import { defaultHttpOptions } from "./data";
+import { defaultHttpOptions, SDL_DEFAULT_NEXT_TIMEOUT } from "./data";
+import { secretNameOf } from "./sdlSecrets";
 
-/** YAML parses unquoted scalars like `0` or `false` into native types, so tokens are stringified instead of filtered as falsy. */
-export const parseSvcCommand = (command?: string | (string | number | boolean)[]): string => {
-  if (!command) {
-    return "";
-  }
-
-  if (typeof command === "string") {
-    return parseSvcCommand([command]);
-  }
-
-  return command
-    .filter(token => token !== null && token !== undefined)
-    .map(String)
+export const parseSvcCommand = (command?: string | (string | number | boolean)[]): string =>
+  svcTokensOf(command)
     .filter(token => token.length > 0)
     .join("\n");
-};
+
+/** YAML parses unquoted scalars like `0` or `false` into native types, so tokens are stringified instead of filtered as falsy. */
+function svcTokensOf(command?: string | (string | number | boolean)[]): string[] {
+  if (!command) {
+    return [];
+  }
+
+  return (typeof command === "string" ? [command] : command).filter(token => token !== null && token !== undefined).map(String);
+}
+
+/** The form holds one trimmed, non-empty token per line, so tokens an SDL wrote empty, padded or across lines are kept as written. */
+function tokensUnlessOnePerLine(tokens: string[]): string[] | undefined {
+  return tokens.some(token => !token || token.includes("\n") || token !== token.trim()) ? tokens : undefined;
+}
 
 /**
  * Imports an SDL YAML into builder form values. By default placements are
@@ -47,8 +60,6 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
         ? Object.keys(yamlJson.endpoints).map(name => ({ id: nanoid(), name }))
         : [];
 
-    // Only round-trip a reclamation window the builder can represent in its dropdown; any other
-    // value falls back to "Any" (omitted) rather than producing an invalid form state.
     const reclamationParse = ReclamationMinWindowSchema.safeParse(yamlJson.reclamation?.min_window);
     const reclamationMinWindow = reclamationParse.success ? reclamationParse.data : undefined;
 
@@ -65,20 +76,31 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
         credentials: svc.credentials
       };
 
-      const compute = yamlJson.profiles.compute[svcName];
+      const depl = yamlJson.deployment[svcName];
+      const sortedPlacementNames = Object.keys(depl).sort();
+      const placementName = sortedPlacementNames[0];
+      const deployment = depl[placementName];
+      const profileName = deployment.profile;
+      const compute = yamlJson.profiles.compute[profileName];
+
+      if (!compute) {
+        throw new CustomValidationError(`Unable to find compute profile "${profileName}" for service "${svcName}"`);
+      }
+
       const storages = compute.resources.storage.map ? compute.resources.storage : [compute.resources.storage];
 
       service.profile = {
         cpu: compute.resources.cpu.units,
+        arch: getCpuArch(compute.resources.cpu.attributes),
         gpu: compute.resources.gpu ? compute.resources.gpu.units : 0,
-        gpuModels: compute.resources.gpu ? getGpuModels(compute.resources.gpu.attributes.vendor) : [],
+        gpuModels: compute.resources.gpu ? getGpuModels(compute.resources.gpu.attributes?.vendor ?? {}) : [],
         interconnect: compute.resources.gpu ? getGpuInterconnect(compute.resources.gpu.attributes) : undefined,
         hasGpu: !!compute.resources.gpu,
         ram: getResourceDigit(compute.resources.memory.size),
         ramUnit: getResourceUnit(compute.resources.memory.size),
         storage: storages.map((storage: any) => {
-          const type = storage.attributes?.class || "beta3";
           const isPersistent = storage.attributes?.persistent || false;
+          const type = storage.attributes?.class || (isPersistent ? "beta3" : undefined);
           const isReadOnly = svc.params?.storage?.[storage.name]?.readOnly || false;
 
           if (type === "ram") {
@@ -102,10 +124,13 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
           };
         })
       };
+      service.profile.storage = withRootStorageFirst(service.profile.storage);
 
       service.command = {
         command: parseSvcCommand(svc.command),
-        arg: parseSvcCommand(svc.args)
+        arg: parseSvcCommand(svc.args),
+        importedCommand: tokensUnlessOnePerLine(svcTokensOf(svc.command)),
+        importedArg: tokensUnlessOnePerLine(svcTokensOf(svc.args))
       };
 
       service.env =
@@ -114,20 +139,22 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
           const key = separatorIndex === -1 ? e : e.slice(0, separatorIndex);
           const value = separatorIndex === -1 ? undefined : e.slice(separatorIndex + 1);
           const id = (RESERVED_ENV_KEYS as readonly string[]).includes(key) ? key : nanoid();
-          return { id, key, value };
+          const isSecret = value !== undefined && secretNameOf(value) !== null;
+          return isSecret ? { id, key, value, isSecret } : { id, key, value };
         }) || [];
 
       service.expose = [];
       svc.expose?.forEach((expose: any) => {
-        const isGlobal = expose.to.find((t: any) => t.global);
+        const targets = expose.to ?? [];
+        const isGlobal = targets.find((t: any) => t.global);
 
         const _expose: ExposeType = {
           id: nanoid(),
           port: expose.port,
-          as: expose.as || 80,
-          proto: expose.proto === "tcp" ? expose.proto : "http",
+          as: expose.as || expose.port,
+          proto: protoOf(expose.proto),
           global: !!isGlobal,
-          to: expose.to.filter((t: any) => t.global === undefined).map((t: any) => ({ id: nanoid(), value: t.service })),
+          to: targets.filter((t: any) => t.service && !t.global).map((t: any) => ({ id: nanoid(), value: t.service })),
           accept: expose.accept?.map((a: string) => ({ id: nanoid(), value: a })) || [],
           ipName: isGlobal?.ip ? isGlobal.ip : "",
           hasCustomHttpOptions: !!expose.http_options,
@@ -137,16 +164,14 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
             sendTimeout: expose.http_options?.send_timeout ?? defaultHttpOptions.sendTimeout,
             nextCases: expose.http_options?.next_cases ?? defaultHttpOptions.nextCases,
             nextTries: expose.http_options?.next_tries ?? defaultHttpOptions.nextTries,
-            nextTimeout: expose.http_options?.next_timeout ?? defaultHttpOptions.nextTimeout
+            nextTimeout: expose.http_options?.next_timeout ?? SDL_DEFAULT_NEXT_TIMEOUT,
+            proxy: importHttpProxy(expose.http_options?.proxy)
           }
         };
 
         service.expose?.push(_expose);
       });
 
-      const depl = yamlJson.deployment[svcName];
-      const sortedPlacementNames = Object.keys(depl).sort();
-      const placementName = sortedPlacementNames[0];
       const placementProfile = yamlJson.profiles.placement[placementName];
 
       if (!placementProfile) {
@@ -168,11 +193,12 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
         }
       }
 
-      const placementPricing = placementProfile.pricing?.[svcName];
+      const placementPricing = placementProfile.pricing?.[profileName];
       if (!placementPricing) {
-        throw new CustomValidationError(`Unable to find pricing for service "${svcName}" in placement "${placementName}"`);
+        throw new CustomValidationError(
+          `Unable to find pricing for compute profile "${profileName}" (used by service "${svcName}") in placement "${placementName}"`
+        );
       }
-      const deployment = depl[placementName];
 
       service.placementId = placementId;
       service.pricing = {
@@ -182,10 +208,7 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
 
       service.count = deployment.count;
 
-      // Preserve the TEE param through the round-trip even though the builder UI cannot edit it yet.
-      if (svc.params?.tee) {
-        service.params = { ...service.params, tee: svc.params.tee };
-      }
+      service.params = preservedParamsOf(svc.params);
 
       services.push(service as ServiceType);
     });
@@ -197,14 +220,50 @@ export const importSimpleSdl = (yamlStr: string, { placementPerService = false }
   }
 };
 
+/** The form holds the container's root storage first, while an SDL may list its volumes in any order. */
+function withRootStorageFirst<T extends { mount?: string }>(storages: T[]): T[] {
+  return [...storages.filter(storage => !storage.mount), ...storages.filter(storage => !!storage.mount)];
+}
+
+/** The SDL spells a protocol in either case and leaves HTTP implicit. */
+function protoOf(proto: unknown): ExposeType["proto"] {
+  const lowercased = typeof proto === "string" ? proto.toLowerCase() : undefined;
+  return lowercased === "tcp" || lowercased === "udp" ? lowercased : "http";
+}
+
+/** Service params the form carries without editing them, so a round trip writes them back unchanged. */
+function preservedParamsOf(params: any): ServiceType["params"] {
+  const preserved: ServiceType["params"] = {
+    ...(params?.permissions ? { permissions: params.permissions } : {}),
+    ...(params?.tee ? { tee: params.tee } : {})
+  };
+  return Object.keys(preserved).length > 0 ? preserved : undefined;
+}
+
 const getResourceDigit = (size: string): number => {
-  const match = size.match(/\d+/g);
+  const match = size.match(/\d+(\.\d+)?/);
   return match ? parseFloat(match[0]) : 0;
 };
 
 const getResourceUnit = (size: string): string => {
   const match = size.match(/[a-zA-Z]+/g);
   return match ? capitalizeFirstLetter(match[0]) : "";
+};
+
+/**
+ * Reads the requested CPU architecture from `cpu.attributes.arch`, leaving it off when the SDL sets none
+ * so a round trip through the builder keeps writing no CPU attributes at all.
+ */
+const getCpuArch = (attributes: { arch?: unknown } | undefined): CpuArchType | undefined => {
+  const arch = attributes?.arch;
+  if (arch === undefined || arch === null) return undefined;
+
+  const supported = CPU_ARCHITECTURES.find(candidate => candidate === arch);
+  if (!supported) {
+    throw new CustomValidationError(`Unsupported CPU architecture "${arch}". Expected ${CPU_ARCHITECTURES.join(" or ")}.`);
+  }
+
+  return supported;
 };
 
 /**
@@ -245,6 +304,23 @@ const getGpuModels = (vendor: { [key: string]: { model: string; ram: string; int
   return models;
 };
 
+/** Maps a raw SDL `http_options.proxy` block to the builder's proxy fields, retaining it when any field is explicitly defined so a defined 0 or false survives the round-trip. */
+function importHttpProxy(proxy: any): ServiceExposeHTTPProxyType | undefined {
+  if (!proxy || typeof proxy !== "object") return undefined;
+
+  const mapped = {
+    bufferingDisable: proxy.buffering_disable,
+    bufferSize: proxy.buffer_size,
+    buffersNumber: proxy.buffers_number,
+    buffersSize: proxy.buffers_size,
+    busyBuffersSize: proxy.busy_buffers_size,
+    connectTimeout: proxy.connect_timeout
+  };
+
+  const hasAny = Object.values(mapped).some(value => value !== undefined);
+  return hasAny ? mapped : undefined;
+}
+
 /**
  * Builds a fresh PlacementType from a raw SDL placement profile, lifting the
  * location-region attribute into a first-class field and dropping it from the
@@ -266,7 +342,7 @@ function hydratePlacement(id: string, name: string, profile: any): PlacementType
   return {
     id,
     name,
-    region,
+    regions: region ? [region] : [],
     attributes,
     signedBy: {
       anyOf: profile.signedBy?.anyOf ? profile.signedBy.anyOf.map((x: string) => ({ id: nanoid(), value: x })) : [],

@@ -27,23 +27,48 @@ export class FeatureFlagsService implements Disposable, AppInitializer {
     this.createClient = createClient;
   }
 
-  isEnabled(featureFlag: FeatureFlagValue): boolean {
+  isEnabled(featureFlag: FeatureFlagValue, context: { userId?: string } = {}): boolean {
     if (this.configService.get("FEATURE_FLAGS_ENABLE_ALL")) return true;
+
+    return this.#evaluate(featureFlag, {
+      userId: context.userId ?? this.executionContext.get("CURRENT_USER")?.id,
+      sessionId: this.extractSessionId()
+    });
+  }
+
+  /** Leaves out the caller's session and the ambient user, so a policy flag reads the same for its subject on every path, background jobs included. */
+  isEnabledForSubject(featureFlag: FeatureFlagValue, subjectId: string): boolean {
+    if (this.configService.get("FEATURE_FLAGS_ENABLE_ALL")) return true;
+
+    return this.#evaluate(featureFlag, { userId: subjectId, sessionId: undefined });
+  }
+
+  /** Pins stickiness to the flag name instead of the caller, so a settings payload reads the same on every path, background jobs included. */
+  getVariantPayload(featureFlag: FeatureFlagValue): string | undefined {
+    if (this.configService.get("FEATURE_FLAGS_ENABLE_ALL")) return undefined;
 
     assert(this.client, "Feature flags service was not initialized. Call initialize() method first.");
 
-    const currentUser = this.executionContext.get("CURRENT_USER");
-    const sessionId = this.extractSessionId();
+    const variant = this.client.getVariant(featureFlag, this.#context({ userId: undefined, sessionId: featureFlag }));
 
-    return this.client.isEnabled(featureFlag, {
+    return variant.enabled ? variant.payload?.value : undefined;
+  }
+
+  #evaluate(featureFlag: FeatureFlagValue, stickiness: { userId: string | undefined; sessionId: string | undefined }): boolean {
+    assert(this.client, "Feature flags service was not initialized. Call initialize() method first.");
+
+    return this.client.isEnabled(featureFlag, this.#context(stickiness));
+  }
+
+  #context(stickiness: { userId: string | undefined; sessionId: string | undefined }) {
+    return {
       currentTime: new Date(),
-      userId: currentUser?.id,
-      sessionId,
+      ...stickiness,
       environment: this.configService.get("DEPLOYMENT_ENV"),
       properties: {
         chainNetwork: this.configService.get("NETWORK")
       }
-    });
+    };
   }
 
   private extractSessionId(): string | undefined {
@@ -56,10 +81,6 @@ export class FeatureFlagsService implements Disposable, AppInitializer {
     const cookies = cookieHeader.split(";").map(c => c.trim());
     const unleashCookie = cookies.find(c => c.startsWith(this.UNLEASH_COOKIE_KEY));
     return unleashCookie?.replace(this.UNLEASH_COOKIE_KEY, "");
-  }
-
-  onChanged(callback: () => void) {
-    this.client?.on("changed", callback);
   }
 
   async initialize(): Promise<void> {

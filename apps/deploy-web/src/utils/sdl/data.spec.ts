@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { UACT_DENOM } from "@src/config/denom.config";
-import { defaultPlacement, defaultPricing, defaultService, healSdlBuilderDraft } from "./data";
+import { SdlBuilderFormValuesSchema } from "@src/types";
+import { HELLO_WORLD_IMAGE } from "@src/utils/templates";
+import { defaultHttpExpose, defaultPlacement, defaultService, defaultServiceWithPlacement, exampleImageServiceOverrides } from "./data";
+import { generateSdl } from "./sdlGenerator";
+import { validateGeneratedSdl } from "./validateGeneratedSdl";
 
 describe("default factories", () => {
   it("defaultPlacement returns an object with a stable id and a default name", () => {
@@ -18,64 +21,58 @@ describe("default factories", () => {
     expect(service.pricing.denom).toEqual(expect.any(String));
   });
 
+  it("defaultService exposes a single http port published globally on port 80", () => {
+    const service = defaultService(defaultPlacement().id);
+
+    expect(service.expose).toEqual([
+      {
+        id: expect.any(String),
+        port: 80,
+        as: 80,
+        proto: "http",
+        global: true,
+        to: [],
+        accept: [],
+        ipName: "",
+        httpOptions: { maxBodySize: 1048576, readTimeout: 60000, sendTimeout: 60000, nextCases: ["error", "timeout"], nextTries: 3, nextTimeout: 60000 }
+      }
+    ]);
+  });
+
+  it("defaultHttpExpose applies overrides on top of the defaults", () => {
+    const expose = defaultHttpExpose({ port: 3000 });
+
+    expect(expose).toMatchObject({ port: 3000, as: 80, proto: "http", global: true });
+  });
+
+  it("defaultHttpExpose gives each port its own id and retry cases", () => {
+    const first = defaultHttpExpose();
+    const second = defaultHttpExpose();
+    first.httpOptions?.nextCases.push("404");
+
+    expect(first.id).not.toBe(second.id);
+    expect(second.httpOptions?.nextCases).toEqual(["error", "timeout"]);
+  });
+
+  it("exampleImageServiceOverrides runs the hello world image on its own port behind port 80", () => {
+    const overrides = exampleImageServiceOverrides();
+
+    expect(overrides.image).toBe(HELLO_WORLD_IMAGE);
+    expect(overrides.expose).toEqual([expect.objectContaining({ port: 3000, as: 80, proto: "http", global: true })]);
+  });
+
+  it("exampleImageServiceOverrides seeds a deployment that passes the form and SDL checks without edits", () => {
+    const values = defaultServiceWithPlacement(exampleImageServiceOverrides());
+
+    expect(SdlBuilderFormValuesSchema.safeParse(values).success).toBe(true);
+    expect(validateGeneratedSdl(generateSdl(values, { sealSecrets: true }))).toEqual([]);
+  });
+
   it("defaultService returns independent copies", () => {
     const placement = defaultPlacement();
     const a = defaultService(placement.id);
     const b = defaultService(placement.id);
     a.title = "modified";
     expect(b.title).not.toBe("modified");
-  });
-});
-
-describe(healSdlBuilderDraft.name, () => {
-  it("fills default pricing for services missing it and preserves the other fields", () => {
-    const draft = {
-      placements: [{ id: "p1", name: "dcloud" }],
-      services: [{ id: "s1", title: "web", image: "nginx", placementId: "p1" }],
-      endpoints: []
-    };
-
-    const healed = healSdlBuilderDraft(draft);
-
-    expect(healed.services[0]).toEqual({
-      id: "s1",
-      title: "web",
-      image: "nginx",
-      placementId: "p1",
-      pricing: defaultPricing()
-    });
-    expect(healed.placements).toEqual(draft.placements);
-  });
-
-  it("leaves services with valid pricing untouched", () => {
-    const valid = { id: "s1", title: "web", pricing: { amount: 42, denom: UACT_DENOM } };
-    const stale = { id: "s2", title: "api" };
-
-    const healed = healSdlBuilderDraft({ services: [valid, stale] });
-
-    expect(healed.services[0]).toBe(valid);
-    expect(healed.services[1].pricing).toEqual(defaultPricing());
-  });
-
-  it("replaces malformed pricing", () => {
-    const healed = healSdlBuilderDraft({ services: [{ id: "s1", pricing: { amount: "1" } }] });
-
-    expect(healed.services[0].pricing).toEqual(defaultPricing());
-  });
-
-  it("returns values unchanged when services is absent or not an array", () => {
-    const withoutServices = { placements: [] };
-    const corrupted = { services: "corrupt" };
-
-    expect(healSdlBuilderDraft(withoutServices)).toBe(withoutServices);
-    expect(healSdlBuilderDraft(corrupted)).toBe(corrupted);
-  });
-
-  it("gives healed services independent pricing objects", () => {
-    const healed = healSdlBuilderDraft({ services: [{ id: "s1" }, { id: "s2" }] });
-
-    healed.services[0].pricing.amount = 1;
-
-    expect(healed.services[1].pricing.amount).toBe(defaultPricing().amount);
   });
 });

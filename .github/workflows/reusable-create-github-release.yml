@@ -31,6 +31,7 @@ jobs:
       - name: Full history checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Setup Nodejs
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
@@ -85,8 +86,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_CHANGELOG: ${{ steps.bumps.outputs.changelog }}
           RELEASE_VERSION: ${{ steps.bumps.outputs.git_tag }}
+          RELEASE_FROM_SHA: ${{ inputs.sha || github.sha }}
         run: |
           gh release create "$RELEASE_VERSION" \
             --repo "$GITHUB_REPOSITORY" \
+            --target "$(git rev-parse "$RELEASE_FROM_SHA^{commit}")" \
             --title "$RELEASE_VERSION" \
             --notes "$RELEASE_CHANGELOG"

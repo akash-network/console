@@ -7,6 +7,9 @@ import { CORE_CONFIG } from "@src/core/providers/config.provider";
 import { type FallbackLeaseListResponse } from "@src/deployment/http-schemas/lease-rpc.schema";
 import { DatabaseLeaseListParams, LeaseRepository } from "@src/deployment/repositories/lease/lease.repository";
 
+/** The index only records whether a lease closed, so it cannot tell which lease is reclaiming or ran out of funds. */
+const INDEXED_LEASE_STATES = ["active", "closed"];
+
 @singleton()
 export class FallbackLeaseReaderService {
   readonly #coreConfig: CoreConfig;
@@ -19,24 +22,34 @@ export class FallbackLeaseReaderService {
   }
 
   public async list(params: DatabaseLeaseListParams): Promise<FallbackLeaseListResponse> {
-    const { skip = 0, limit = 100, key, countTotal = true } = params;
+    const { skip = 0, limit = 100, key } = params;
 
-    const { count: total, rows: leases } = await this.leaseRepository.findLeasesWithPagination(params);
+    if (params.state && !INDEXED_LEASE_STATES.includes(params.state)) {
+      return { leases: [], pagination: { next_key: null, total: "0" } };
+    }
 
-    const transformedLeases = (leases || []).map(lease => this.transformLease(lease));
+    const page = await this.leaseRepository.findLeasesWithPagination(params);
+
+    const transformedLeases = page.rows.map(lease => this.transformLease(lease));
 
     // Calculate next_key similar to HTTP service
     const offset = key ? parseInt(key, 10) || 0 : skip;
-    const hasMore = offset + limit < total;
+    const hasMore = "total" in page ? offset + limit < page.total : page.hasNextPage;
     const nextKey = hasMore ? (offset + limit).toString() : null;
 
     return {
       leases: transformedLeases,
       pagination: {
         next_key: nextKey,
-        total: countTotal ? total.toString() : "0"
+        total: "total" in page ? page.total.toString() : "0"
       }
     };
+  }
+
+  async findByDeployments({ owner, dseqs }: { owner: string; dseqs: string[] }): Promise<FallbackLeaseListResponse["leases"]> {
+    const leases = await this.leaseRepository.findByDeployments({ owner, dseqs });
+
+    return leases.map(lease => this.transformLease(lease));
   }
 
   private transformLease(lease: Lease): FallbackLeaseListResponse["leases"][number] {
@@ -52,7 +65,7 @@ export class FallbackLeaseReaderService {
           gseq: lease.gseq,
           oseq: lease.oseq,
           provider: lease.providerAddress,
-          bseq: 0 // Default value since bseq is not available in the database lease
+          bseq: lease.bseq
         },
         state,
         price: {

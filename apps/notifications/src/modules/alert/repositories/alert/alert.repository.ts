@@ -1,15 +1,16 @@
+import { DrizzleAbility } from "@akashnetwork/drizzle-ability";
 import { AnyAbility } from "@casl/ability";
 import { permittedFieldsOf } from "@casl/ability/extra";
 import { InjectDrizzle } from "@knaadh/nestjs-drizzle-pg";
 import { ForbiddenException, Injectable } from "@nestjs/common";
-import { and, count, eq, gt, lte, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { SQL } from "drizzle-orm/sql/sql";
 import difference from "lodash/difference";
 
 import { DRIZZLE_PROVIDER_TOKEN } from "@src/infrastructure/db/config/db.config";
-import { DrizzleAbility } from "@src/lib/drizzle-ability/drizzle-ability";
 import { NotificationChannel } from "@src/modules/notifications/model-schemas";
+import { inOrganizationOrUnattributed, userChannelsWithin } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";
 import * as schema from "../../model-schemas";
 import type { DeploymentBalanceJsonFields, GeneralJsonFields, WalletBalanceJsonFields } from "./alert-json-fields.schema";
 import * as jsonFieldsSchemas from "./alert-json-fields.schema";
@@ -32,6 +33,10 @@ export type AlertInput = GeneralAlertInput | DeploymentBalanceAlertInput | Walle
 export type AlertOutput = GeneralAlertOutput | DeploymentBalanceAlertOutput | WalletBalanceAlertOutput;
 
 export type AlertType = AlertOutput["type"];
+
+const NOTIFICATION_STAMPS = ["reclaimNotifiedAt", "leaseClosedNotifiedAt"] as const;
+
+export type NotificationStamp = (typeof NOTIFICATION_STAMPS)[number];
 
 export type AlertInputTypeMap = {
   DEPLOYMENT_BALANCE: DeploymentBalanceAlertInput;
@@ -76,10 +81,24 @@ export interface UpdateInput extends Omit<Partial<AlertInput>, "params"> {
   params?: Partial<AlertInput["params"]>;
 }
 
+export interface MoveDeploymentAlertsInput {
+  organizationId: string;
+  deployment: { owner: string; dseq: string };
+  projectId: string;
+}
+
 export interface FindAllDeploymentAlertsConditions {
   dseq: string;
   includeSuppressed?: boolean;
 }
+
+/**
+ * The per-deployment escrow-balance alert is retired: the block worker no longer evaluates it.
+ * Rows created before the retirement still exist, so they must stay out of anything a user can
+ * still act on — otherwise they pad the alerts list and hold their notification channel hostage
+ * while being invisible in the UI.
+ */
+const RETIRED_ALERT_TYPE: AlertType = "DEPLOYMENT_BALANCE";
 
 @Injectable()
 export class AlertRepository {
@@ -169,15 +188,16 @@ export class AlertRepository {
   }
 
   /**
-   * Finds the deployment-closed CHAIN_EVENT alert for a specific owner AND dseq.
+   * Finds every deployment-closed CHAIN_EVENT alert for a specific owner AND dseq.
    *
    * dseq is per-owner (not globally unique) and the owner is stored in the alert's
-   * `conditions.value[]` (not `params`), so both must be matched. This runs in a
-   * background/system context with no CASL ability scope, so it is intentionally
+   * `conditions.value[]` (not `params`), so both must be matched. Any user may hold an
+   * alert naming another owner's deployment, so each match decides only for itself. This
+   * runs in a background/system context with no CASL ability scope, so it is intentionally
    * not filtered by `whereAccessibleBy`.
    */
-  async findDeploymentClosedAlertByOwnerAndDseq(owner: string, dseq: string): Promise<AlertOutput | undefined> {
-    const alert = await this.db.query.Alert.findFirst({
+  async findDeploymentClosedAlertsByOwnerAndDseq(owner: string, dseq: string): Promise<GeneralAlertOutput[]> {
+    const alerts = await this.db.query.Alert.findMany({
       where: and(
         eq(schema.Alert.type, "CHAIN_EVENT"),
         // Containment (`@>`) rather than `->>` extraction so the GIN `jsonb_path_ops`
@@ -187,29 +207,45 @@ export class AlertRepository {
       )
     });
 
-    return alert && this.toOutput(alert);
+    return alerts.map(alert => this.toOutput(alert as InternalAlertOutput & { type: "CHAIN_EVENT" }));
   }
 
-  /**
-   * Atomically claims the reclaim notification for an alert by stamping
-   * `params.reclaimNotifiedAt`, but only if it has not been claimed before.
-   * Returns the updated alert when this call won the claim, or `undefined` when
-   * it was already claimed (replay / pg-boss redelivery) — making the reclaim
-   * email exactly-once.
-   */
-  async claimReclaimNotification(id: string): Promise<AlertOutput | undefined> {
-    return this.db.transaction(async transaction => {
-      const [alert] = await transaction
-        .update(schema.Alert)
-        .set({
-          params: sql`COALESCE(${schema.Alert.params}, '{}'::jsonb) || jsonb_build_object('reclaimNotifiedAt', to_jsonb(NOW()))`,
-          updatedAt: sql`NOW()`
-        })
-        .where(and(eq(schema.Alert.id, id), sql`NOT jsonb_exists(COALESCE(${schema.Alert.params}, '{}'::jsonb), 'reclaimNotifiedAt')`))
-        .returning();
+  /** Matches the owner as well as the dseq, because a dseq names a deployment only within the wallet that created it; an alert naming no owner stays put. */
+  async moveDeploymentAlertsToProject({ organizationId, deployment, projectId }: MoveDeploymentAlertsInput): Promise<number> {
+    const { Alert } = schema;
+    const ownerCondition = JSON.stringify({ field: "owner", value: deployment.owner });
+    const moved = await this.db
+      .update(Alert)
+      .set({ projectId, updatedAt: sql`NOW()` })
+      .where(
+        and(
+          eq(Alert.organizationId, organizationId),
+          sql`${Alert.params} @> ${JSON.stringify({ dseq: deployment.dseq })}::jsonb`,
+          or(
+            sql`${Alert.params} @> ${JSON.stringify({ owner: deployment.owner })}::jsonb`,
+            sql`${Alert.conditions} @> ${ownerCondition}::jsonb`,
+            sql`${Alert.conditions}->'value' @> ${`[${ownerCondition}]`}::jsonb`
+          ),
+          sql`${Alert.projectId} IS DISTINCT FROM ${projectId}`
+        )
+      )
+      .returning({ id: Alert.id });
 
-      return alert && this.toOutput(alert);
-    });
+    return moved.length;
+  }
+
+  /** Stamps `params[stamp]` only while the alert carries no notification stamp, so the reclaim and lease-closed emails go out at most once and never both. */
+  async claimNotification(id: string, stamp: NotificationStamp, tx: NodePgDatabase<typeof schema> = this.db): Promise<AlertOutput | undefined> {
+    const [alert] = await tx
+      .update(schema.Alert)
+      .set({
+        params: sql`COALESCE(${schema.Alert.params}, '{}'::jsonb) || jsonb_build_object(${stamp}::text, to_jsonb(NOW()))`,
+        updatedAt: sql`NOW()`
+      })
+      .where(and(eq(schema.Alert.id, id), sql`NOT jsonb_exists_any(COALESCE(${schema.Alert.params}, '{}'::jsonb), ${sql.param(NOTIFICATION_STAMPS)}::text[])`))
+      .returning();
+
+    return alert && this.toOutput(alert);
   }
 
   async deleteOneById(id: string): Promise<AlertOutput | undefined> {
@@ -223,10 +259,45 @@ export class AlertRepository {
     });
   }
 
-  async deleteAllByUserId(userId: string, tx: NodePgDatabase<typeof schema> = this.db): Promise<number> {
-    const deleted = await tx.delete(schema.Alert).where(eq(schema.Alert.userId, userId)).returning({ id: schema.Alert.id });
+  /** Leaves the user's team alerts to their organizations, and takes every alert that notifies a channel the purge removes. */
+  async deletePersonalByUserId(userId: string, personalOrganizationId: string | null, tx: NodePgDatabase<typeof schema> = this.db): Promise<number> {
+    const { Alert } = schema;
+    const removedChannels = tx.select({ id: NotificationChannel.id }).from(NotificationChannel).where(userChannelsWithin(userId, personalOrganizationId));
+    const deleted = await tx
+      .delete(Alert)
+      .where(
+        or(
+          and(eq(Alert.userId, userId), inOrganizationOrUnattributed(Alert.organizationId, personalOrganizationId)),
+          inArray(Alert.notificationChannelId, removedChannels)
+        )
+      )
+      .returning({ id: Alert.id });
 
     return deleted.length;
+  }
+
+  /** Also takes every alert that notifies one of the organization's channels, since those channels go with it. */
+  async deleteAllOfOrganization(organizationId: string, tx: NodePgDatabase<typeof schema> = this.db): Promise<number> {
+    const { Alert } = schema;
+    const organizationChannels = tx
+      .select({ id: NotificationChannel.id })
+      .from(NotificationChannel)
+      .where(eq(NotificationChannel.organizationId, organizationId));
+    const deleted = await tx
+      .delete(Alert)
+      .where(or(eq(Alert.organizationId, organizationId), inArray(Alert.notificationChannelId, organizationChannels)))
+      .returning({ id: Alert.id });
+
+    return deleted.length;
+  }
+
+  async findNotificationChannelTimezone(notificationChannelId: string): Promise<string | null> {
+    const [channel] = await this.db
+      .select({ timezone: NotificationChannel.timezone })
+      .from(NotificationChannel)
+      .where(eq(NotificationChannel.id, notificationChannelId));
+
+    return channel?.timezone ?? null;
   }
 
   async countActiveByNotificationChannelId(notificationChannelId: string): Promise<number> {
@@ -235,7 +306,11 @@ export class AlertRepository {
       .from(schema.Alert)
       .where(
         this.whereAccessibleBy(
-          and(eq(schema.Alert.notificationChannelId, notificationChannelId), sql`NOT(${schema.Alert.params} @> '{"suppressedBySystem": true}')`)
+          and(
+            eq(schema.Alert.notificationChannelId, notificationChannelId),
+            ne(schema.Alert.type, RETIRED_ALERT_TYPE),
+            sql`NOT(${schema.Alert.params} @> '{"suppressedBySystem": true}')`
+          )
         )
       );
     return Number(result[0].count);
@@ -245,7 +320,7 @@ export class AlertRepository {
     const page = options.page || 1;
     const limit = options.limit || 10;
     const offset = (page - 1) * limit;
-    let where = and(this.whereAccessibleBy(), sql`NOT(${schema.Alert.params} @> '{"suppressedBySystem": true}')`);
+    let where = and(this.whereAccessibleBy(), ne(schema.Alert.type, RETIRED_ALERT_TYPE), sql`NOT(${schema.Alert.params} @> '{"suppressedBySystem": true}')`);
 
     if (options.query?.dseq) {
       where = and(where, sql`${schema.Alert.params}->>'dseq' = ${options.query.dseq}`);

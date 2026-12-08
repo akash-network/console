@@ -6,12 +6,21 @@ export type DrainingDeployment = AutoTopUpDeployment & {
   blockRate: number;
 };
 
+export type ActiveLeaseRate = {
+  dseq: string;
+  blockRate: number;
+};
+
 export type RpcDeploymentInfo = {
   dseq: string;
+  owner: string;
+  denom: string;
   escrowBalance: number;
   createdHeight: number;
+  isEscrowOpen: boolean;
 };
 
 export interface DrainingDeploymentLeaseSource {
   findManyByDseqAndOwner(closureHeight: number, owner: string, dseqs: string[]): Promise<DrainingDeploymentOutput[]>;
+  findActiveLeaseRates(owner: string, dseqs: string[]): Promise<ActiveLeaseRate[]>;
 }

@@ -1,110 +1,127 @@
 "use client";
 
-import type { FC } from "react";
-import { useCallback, useState } from "react";
-import { Button, buttonVariants, Tabs, TabsList, TabsTrigger } from "@akashnetwork/ui/components";
+import type { FC, MouseEvent } from "react";
+import { useId, useMemo } from "react";
+import { Avatar, AvatarFallback, AvatarImage, buttonVariants } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
-import GitHubIcon from "@mui/icons-material/GitHub";
-import { NavArrowLeft, Rocket } from "iconoir-react";
+import { ArrowLeft, ArrowRight, LayoutTemplate } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import Markdown from "@src/components/shared/Markdown";
-import { ViewPanel } from "@src/components/shared/ViewPanel";
-import { usePreviousRoute } from "@src/hooks/usePreviousRoute";
+import { BlockedGpuAlternatives } from "@src/components/deployments/BlockedGpuAlternatives/BlockedGpuAlternatives";
+import { useServices } from "@src/context/ServicesProvider";
+import { useWallet } from "@src/context/WalletProvider";
+import { useFlag } from "@src/hooks/useFlag";
+import { useHasInAppHistory } from "@src/hooks/useHasInAppHistory";
+import { useUser } from "@src/hooks/useUser";
 import type { ApiTemplate } from "@src/types";
-import { RouteStep } from "@src/types/route-steps.type";
 import { UrlService } from "@src/utils/urlUtils";
 import Layout from "../layout/Layout";
-import { SDLEditor } from "../sdl/SDLEditor/SDLEditor";
+import { needsTrialBlockedGpu } from "./TemplateDeploysAs/templateDeploymentSummary";
+import { TemplateDeploysAs } from "./TemplateDeploysAs/TemplateDeploysAs";
+import { TemplateDocuments } from "./TemplateDocuments/TemplateDocuments";
+import { describeAwesomeAkashTemplate } from "./templateEvents/templateEvents";
+import { useTrackTemplateEvent } from "./templateEvents/useTrackTemplateEvent";
+
+const OVERLINE_CLASSES = "font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
+
+export const DEPENDENCIES = {
+  useRouter,
+  useHasInAppHistory,
+  useUser,
+  useWallet,
+  useFlag,
+  useServices,
+  useTrackTemplateEvent,
+  Layout,
+  TemplateDocuments,
+  TemplateDeploysAs,
+  BlockedGpuAlternatives
+};
 
 export interface TemplateDetailProps {
   template: ApiTemplate;
+  dependencies?: typeof DEPENDENCIES;
 }
 
-export const TemplateDetail: FC<TemplateDetailProps> = ({ template }) => {
-  const [activeTab, setActiveTab] = useState("README");
-  const router = useRouter();
-  const previousRoute = usePreviousRoute();
+export const TemplateDetail: FC<TemplateDetailProps> = ({ template, dependencies: d = DEPENDENCIES }) => {
+  const router = d.useRouter();
+  const hasInAppHistory = d.useHasInAppHistory();
+  const beforeYouDeployId = useId();
+  const { isTrialing } = d.useWallet();
+  const isMarketplaceEnabled = d.useFlag("template_marketplace");
+  d.useTrackTemplateEvent("template_page_viewed", isMarketplaceEnabled ? describeAwesomeAkashTemplate(template.id) : undefined);
+  const { publicConfig } = d.useServices();
+  const blockedGpuModels = publicConfig.NEXT_PUBLIC_MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS;
+  const isGpuBlockedForTrial = useMemo(() => needsTrialBlockedGpu(template.deploy, blockedGpuModels), [template.deploy, blockedGpuModels]);
+  const offersTrialGpuAlternatives = isTrialing && isGpuBlockedForTrial;
+  const { user } = d.useUser();
+  const deployUrl = UrlService.configureDeployment({ templateId: template.id });
 
-  const goBack = useCallback(() => {
-    if (previousRoute) {
-      router.back();
-    } else {
-      router.push(UrlService.templates());
-    }
-  }, [previousRoute, router]);
-
-  const openGithub = useCallback(() => {
-    window.open(template.githubUrl, "_blank");
-  }, [template]);
+  const returnToPreviousPage = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!hasInAppHistory || isOpeningElsewhere(event)) return;
+    event.preventDefault();
+    router.back();
+  };
 
   return (
-    <Layout disableContainer>
-      <div className="[&>img]:max-w-full">
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="w-full justify-center rounded-none">
-            <TabsTrigger value="README" className={cn({ ["font-bold"]: activeTab === "README" })}>
-              README
-            </TabsTrigger>
-            <TabsTrigger value="SDL" className={cn({ ["font-bold"]: activeTab === "SDL" })}>
-              View SDL
-            </TabsTrigger>
-            {template.guide && (
-              <TabsTrigger value="GUIDE" className={cn({ ["font-bold"]: activeTab === "GUIDE" })}>
-                Guide
-              </TabsTrigger>
-            )}
-          </TabsList>
+    <d.Layout background="dots" disableContainer>
+      <div className="container px-4 pb-16 pt-6 sm:px-6">
+        <Link
+          href={UrlService.templates()}
+          onClick={returnToPreviousPage}
+          className="mb-[18px] inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="h-[13px] w-[13px]" aria-hidden="true" />
+          Back to templates
+        </Link>
 
-          <div className="container flex h-full p-6">
-            <div className="flex items-center truncate">
-              <Button aria-label="back" onClick={goBack} size="icon" variant="ghost">
-                <NavArrowLeft />
-              </Button>
-              <div className="text-truncate">
-                <h3 className="ml-4 text-xl sm:text-2xl md:text-3xl">{template.name}</h3>
-              </div>
-
-              <div className="ml-4">
-                <Button aria-label="View on github" title="View on Github" onClick={openGithub} size="icon" variant="ghost">
-                  <GitHubIcon fontSize="medium" />
-                </Button>
-              </div>
-
-              <Link
-                className={cn(buttonVariants({ variant: "default" }), "ml-4 md:ml-8")}
-                href={UrlService.newDeployment({ step: RouteStep.editDeployment, templateId: template.id })}
-              >
-                Deploy&nbsp;
-                <Rocket className="rotate-45" />
-              </Link>
+        <header className="flex flex-wrap items-start gap-x-6 gap-y-4 border-b border-border pb-[22px]">
+          <div className="min-w-[min(280px,100%)] flex-1">
+            <div className="flex items-center gap-2.5">
+              <Avatar className="h-[34px] w-[34px] shrink-0 rounded-[9px] border border-border bg-muted">
+                <AvatarImage src={template.logoUrl} alt="" className="object-contain p-1" />
+                <AvatarFallback className="rounded-[9px] bg-muted">
+                  <LayoutTemplate className="h-[17px] w-[17px]" aria-hidden="true" />
+                </AvatarFallback>
+              </Avatar>
+              <h1 className="min-w-0 break-words text-[26px] font-bold leading-tight tracking-tight">{template.name}</h1>
             </div>
           </div>
 
-          {activeTab === "README" && (
-            <ViewPanel stickToBottom className="overflow-auto pb-12">
-              <div className="container p-6 pt-0">
-                <Markdown hasHtml={template.id?.startsWith("akash-network-awesome-akash")}>{template.readme}</Markdown>
-              </div>
-            </ViewPanel>
-          )}
-          {activeTab === "SDL" && (
-            <ViewPanel stickToBottom className="overflow-hidden">
-              <div className="container h-full p-6 pt-0">
-                <SDLEditor height="100%" value={template.deploy || ""} readonly={true} />
-              </div>
-            </ViewPanel>
-          )}
-          {activeTab === "GUIDE" && (
-            <ViewPanel stickToBottom className="overflow-auto p-6 pb-12">
-              <div className="container h-full p-6 pt-0">
-                <Markdown>{template.guide}</Markdown>
-              </div>
-            </ViewPanel>
-          )}
-        </Tabs>
+          <Link
+            href={user?.userId ? deployUrl : UrlService.newLogin({ returnTo: deployUrl })}
+            className={cn(buttonVariants(), "shrink-0 gap-2 rounded-[10px] font-semibold")}
+          >
+            Deploy template
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </header>
+
+        <div className="mt-[22px] grid items-start gap-5 min-[1080px]:grid-cols-[minmax(0,1fr)_300px]">
+          <d.TemplateDocuments template={template} showsSdl className="-mx-4 sm:mx-0" />
+
+          <aside className="flex min-w-0 flex-col gap-3.5">
+            {offersTrialGpuAlternatives && <d.BlockedGpuAlternatives templateId={template.id} placement="template_detail" />}
+            <d.TemplateDeploysAs sdl={template.deploy} />
+
+            <section aria-labelledby={beforeYouDeployId} className="rounded-[14px] border border-border bg-card px-4 py-3.5 shadow-sm">
+              <h2 id={beforeYouDeployId} className={cn(OVERLINE_CLASSES, "pb-2")}>
+                Before you deploy
+              </h2>
+              <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+                Deploy template opens Configure with this template&apos;s image, ports and hardware filled in. You can change them there, and nothing runs until
+                you pick a provider and deploy.
+              </p>
+            </section>
+          </aside>
+        </div>
       </div>
-    </Layout>
+    </d.Layout>
   );
 };
+
+/** Modifier clicks ask the browser to open the gallery in a new tab or window, which going back in this one would override. */
+function isOpeningElsewhere(event: MouseEvent<HTMLAnchorElement>): boolean {
+  return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+}

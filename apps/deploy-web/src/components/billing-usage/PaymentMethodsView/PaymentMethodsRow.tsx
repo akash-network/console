@@ -1,27 +1,29 @@
 import React, { useCallback, useMemo, useState } from "react";
 import type { PaymentMethod } from "@akashnetwork/http-sdk";
-import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, TableCell, TableRow } from "@akashnetwork/ui/components";
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@akashnetwork/ui/components";
 import { ClickAwayListener } from "@mui/material";
-import { BadgeCheck, CheckCircle, MoreHoriz, Trash } from "iconoir-react";
+import { BadgeCheck, CircleCheck, Ellipsis, Trash2 } from "lucide-react";
 
+import { CardBrandMark } from "@src/components/billing-usage/CardBrandMark/CardBrandMark";
 import { CustomDropdownLinkItem } from "@src/components/shared/CustomDropdownLinkItem";
 import { capitalizeFirstLetter } from "@src/utils/stringUtils";
 
 export const DEPENDENCIES = {
-  TableRow,
-  TableCell,
   DropdownMenu,
   DropdownMenuTrigger,
   Button,
   DropdownMenuContent,
   ClickAwayListener,
-  CustomDropdownLinkItem
+  CustomDropdownLinkItem,
+  CardBrandMark
 };
 
 export type PaymentMethodsRowProps = {
   paymentMethod: PaymentMethod;
   onSetPaymentMethodAsDefault: (id: string) => void;
   onRemovePaymentMethod: (id: string) => void;
+  isDisabled?: boolean;
+  isReadOnly?: boolean;
   dependencies?: typeof DEPENDENCIES;
 };
 
@@ -29,6 +31,8 @@ export const PaymentMethodsRow: React.FC<PaymentMethodsRowProps> = ({
   paymentMethod,
   onSetPaymentMethodAsDefault,
   onRemovePaymentMethod,
+  isDisabled = false,
+  isReadOnly = false,
   dependencies: d = DEPENDENCIES
 }) => {
   const [open, setOpen] = useState(false);
@@ -77,10 +81,10 @@ export const PaymentMethodsRow: React.FC<PaymentMethodsRowProps> = ({
     }
 
     return (
-      <Badge variant="info" className="ml-2 h-4 px-1 py-0 text-xs">
-        <BadgeCheck width="10px" className="mr-1" />
-        <small>Default</small>
-      </Badge>
+      <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-600 dark:border-blue-400/30 dark:bg-blue-400/10 dark:text-blue-400">
+        <BadgeCheck className="h-3 w-3" aria-hidden />
+        Default
+      </span>
     );
   }, [paymentMethod]);
 
@@ -97,40 +101,53 @@ export const PaymentMethodsRow: React.FC<PaymentMethodsRowProps> = ({
   const canSetAsDefault = !paymentMethod.isDefault;
 
   return (
-    <d.TableRow className="flex border-0 py-2 hover:bg-transparent">
-      <d.TableCell className="flex items-center">
-        {paymentMethodLabel} {defaultBadge}
-      </d.TableCell>
-      {validUntilContent && <d.TableCell className="flex flex-grow items-center justify-end">Valid until {validUntilContent}</d.TableCell>}
-      <d.TableCell className="min-h-[72px] min-w-[72px]">
-        <d.DropdownMenu modal={false} open={open}>
-          <d.DropdownMenuTrigger asChild>
-            <d.Button onClick={openMenu} size="icon" variant="ghost" className="rounded-full">
-              <MoreHoriz />
-            </d.Button>
-          </d.DropdownMenuTrigger>
-          <d.DropdownMenuContent
-            align="end"
-            onMouseLeave={() => setOpen(false)}
-            onClick={e => {
-              e.stopPropagation();
-            }}
-          >
-            <d.ClickAwayListener onClickAway={() => setOpen(false)}>
-              <div>
-                {canSetAsDefault && (
-                  <d.CustomDropdownLinkItem onClick={setPaymentAsDefault} icon={<CheckCircle fontSize="small" />}>
-                    Set as default
+    <div className="flex items-center gap-3.5">
+      <d.CardBrandMark brand={paymentMethod.card?.brand ?? paymentMethod.type} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="truncate text-[14.5px] font-medium">{paymentMethodLabel}</span>
+          {defaultBadge}
+        </div>
+        {validUntilContent && <span className="whitespace-nowrap text-xs text-muted-foreground sm:ml-auto sm:text-sm">Valid until {validUntilContent}</span>}
+      </div>
+      {!isReadOnly && (
+        <div className="flex shrink-0 items-center">
+          <d.DropdownMenu modal={false} open={open}>
+            <d.DropdownMenuTrigger asChild>
+              <d.Button
+                onClick={openMenu}
+                disabled={isDisabled}
+                size="icon"
+                variant="ghost"
+                className="h-[30px] w-[30px] rounded-md text-muted-foreground"
+                aria-label="Payment method actions"
+              >
+                <Ellipsis className="h-[17px] w-[17px]" />
+              </d.Button>
+            </d.DropdownMenuTrigger>
+            <d.DropdownMenuContent
+              align="end"
+              onMouseLeave={() => setOpen(false)}
+              onClick={e => {
+                e.stopPropagation();
+              }}
+            >
+              <d.ClickAwayListener onClickAway={() => setOpen(false)}>
+                <div>
+                  {canSetAsDefault && (
+                    <d.CustomDropdownLinkItem onClick={setPaymentAsDefault} icon={<CircleCheck className="h-4 w-4" />}>
+                      Set as default
+                    </d.CustomDropdownLinkItem>
+                  )}
+                  <d.CustomDropdownLinkItem onClick={removePaymentMethod} icon={<Trash2 className="h-4 w-4" />}>
+                    Remove
                   </d.CustomDropdownLinkItem>
-                )}
-                <d.CustomDropdownLinkItem onClick={removePaymentMethod} icon={<Trash fontSize="small" />}>
-                  Remove
-                </d.CustomDropdownLinkItem>
-              </div>
-            </d.ClickAwayListener>
-          </d.DropdownMenuContent>
-        </d.DropdownMenu>
-      </d.TableCell>
-    </d.TableRow>
+                </div>
+              </d.ClickAwayListener>
+            </d.DropdownMenuContent>
+          </d.DropdownMenu>
+        </div>
+      )}
+    </div>
   );
 };

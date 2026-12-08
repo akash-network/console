@@ -1,4 +1,4 @@
-import type { Unleash, UnleashConfig } from "unleash-client";
+import { PayloadType, type Unleash, type UnleashConfig, type Variant } from "unleash-client";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -47,19 +47,6 @@ describe(FeatureFlagsService.name, () => {
   it("throws an error if service was not initialized but trying to check feature flag", async () => {
     const service = await setup({ skipInitialization: true });
     expect(() => service.isEnabled(FeatureFlags.NOTIFICATIONS_ALERT_CREATE)).toThrow(/was not initialized/);
-  });
-
-  it("calls onChanged callback when feature flag is changed", async () => {
-    const client = createUnleashMockClient({
-      isEnabledFeatureFlag: vi.fn(() => false)
-    });
-    const service = await setup({ createClient: () => client });
-
-    const callback = () => {};
-    service.onChanged(callback);
-
-    expect(client.on).toHaveBeenCalledTimes(1);
-    expect(client.on).toHaveBeenCalledWith("changed", callback);
   });
 
   it("clears event listeners and destroys client when dispose is called", async () => {
@@ -134,6 +121,17 @@ describe(FeatureFlagsService.name, () => {
       });
     });
 
+    it("evaluates the flag for the user it is given instead of the current user", async () => {
+      const client = createUnleashMockClient({
+        isEnabledFeatureFlag: vi.fn(() => false)
+      });
+      const service = await setup({ createClient: () => client, currentUser: { id: "current-user" } });
+
+      service.isEnabled(FeatureFlags.TEMPLATE_MARKETPLACE, { userId: "token-owner" });
+
+      expect(client.isEnabled).toHaveBeenCalledWith(FeatureFlags.TEMPLATE_MARKETPLACE, expect.objectContaining({ userId: "token-owner" }));
+    });
+
     it("returns false when feature flag is disabled", async () => {
       const createClient = vi.fn(() =>
         createUnleashMockClient({
@@ -161,6 +159,87 @@ describe(FeatureFlagsService.name, () => {
     it("returns true for all feature flags if FEATURE_FLAGS_ENABLE_ALL is true", async () => {
       const service = await setup({ config: { FEATURE_FLAGS_ENABLE_ALL: true } });
       expect(service.isEnabled(`unknown-flag-${Date.now()}` as FeatureFlagValue)).toBe(true);
+    });
+  });
+
+  describe("isEnabledForSubject", () => {
+    it("evaluates the flag for the subject alone, leaving out the current user and the session cookie", async () => {
+      const client = createUnleashMockClient({ isEnabledFeatureFlag: vi.fn(() => false) });
+      const config = { DEPLOYMENT_ENV: "production", NETWORK: "mainnet" } as const;
+      const service = await setup({ config, createClient: () => client, currentUser: { id: "job-user" }, unleashSessionId: "caller-session" });
+
+      service.isEnabledForSubject(FeatureFlags.GPU_AVAILABILITY_ALERTS, "example.com");
+
+      expect(client.isEnabled).toHaveBeenCalledWith(FeatureFlags.GPU_AVAILABILITY_ALERTS, {
+        currentTime: expect.any(Date),
+        userId: "example.com",
+        sessionId: undefined,
+        environment: config.DEPLOYMENT_ENV,
+        properties: {
+          chainNetwork: config.NETWORK
+        }
+      });
+    });
+
+    it.each([true, false])("answers what Unleash decides for the subject (%s)", async isEnabled => {
+      const service = await setup({ createClient: () => createUnleashMockClient({ isEnabledFeatureFlag: () => isEnabled }) });
+
+      expect(service.isEnabledForSubject(FeatureFlags.TRIAL_FINGERPRINT_CHECK, "user-id")).toBe(isEnabled);
+    });
+
+    it("returns true without a client when FEATURE_FLAGS_ENABLE_ALL is true", async () => {
+      const service = await setup({ config: { FEATURE_FLAGS_ENABLE_ALL: true }, skipInitialization: true });
+
+      expect(service.isEnabledForSubject(FeatureFlags.TRIAL_FINGERPRINT_CHECK, "user-id")).toBe(true);
+    });
+
+    it("throws when the service was not initialized", async () => {
+      const service = await setup({ skipInitialization: true });
+
+      expect(() => service.isEnabledForSubject(FeatureFlags.TRIAL_FINGERPRINT_CHECK, "user-id")).toThrow(/was not initialized/);
+    });
+  });
+
+  describe("getVariantPayload", () => {
+    it("returns the payload of the enabled variant, sticky to the flag rather than the caller", async () => {
+      const client = createUnleashMockClient({ variant: { name: "rules", enabled: true, payload: { type: PayloadType.JSON, value: '{"minUsd":1}' } } });
+      const config = { DEPLOYMENT_ENV: "production", NETWORK: "mainnet" } as const;
+      const service = await setup({ config, createClient: () => client, currentUser: { id: "caller" }, unleashSessionId: "caller-session" });
+
+      expect(service.getVariantPayload(FeatureFlags.GPU_REQUEST_ROUTING)).toBe('{"minUsd":1}');
+      expect(client.getVariant).toHaveBeenCalledWith(FeatureFlags.GPU_REQUEST_ROUTING, {
+        currentTime: expect.any(Date),
+        userId: undefined,
+        sessionId: FeatureFlags.GPU_REQUEST_ROUTING,
+        environment: config.DEPLOYMENT_ENV,
+        properties: { chainNetwork: config.NETWORK }
+      });
+    });
+
+    it("returns nothing when the variant is disabled", async () => {
+      const client = createUnleashMockClient({ variant: { name: "disabled", enabled: false, payload: { type: PayloadType.JSON, value: "{}" } } });
+      const service = await setup({ createClient: () => client });
+
+      expect(service.getVariantPayload(FeatureFlags.GPU_REQUEST_ROUTING)).toBeUndefined();
+    });
+
+    it("returns nothing when the variant carries no payload", async () => {
+      const client = createUnleashMockClient({ variant: { name: "rules", enabled: true } });
+      const service = await setup({ createClient: () => client });
+
+      expect(service.getVariantPayload(FeatureFlags.GPU_REQUEST_ROUTING)).toBeUndefined();
+    });
+
+    it("returns nothing without a client when FEATURE_FLAGS_ENABLE_ALL is true", async () => {
+      const service = await setup({ config: { FEATURE_FLAGS_ENABLE_ALL: true }, skipInitialization: true });
+
+      expect(service.getVariantPayload(FeatureFlags.GPU_REQUEST_ROUTING)).toBeUndefined();
+    });
+
+    it("throws when the service was not initialized", async () => {
+      const service = await setup({ skipInitialization: true });
+
+      expect(() => service.getVariantPayload(FeatureFlags.GPU_REQUEST_ROUTING)).toThrow(/was not initialized/);
     });
   });
 
@@ -221,7 +300,7 @@ describe(FeatureFlagsService.name, () => {
     return service;
   }
 
-  function createUnleashMockClient(input?: { isEnabledFeatureFlag?: (featureFlag: FeatureFlagValue) => boolean }) {
+  function createUnleashMockClient(input?: { isEnabledFeatureFlag?: (featureFlag: FeatureFlagValue) => boolean; variant?: Variant }) {
     return mock<Unleash>({
       once(event, callback) {
         if (event === "synchronized") {
@@ -229,7 +308,8 @@ describe(FeatureFlagsService.name, () => {
         }
         return this as Unleash;
       },
-      isEnabled: input?.isEnabledFeatureFlag ? input.isEnabledFeatureFlag : () => false
+      isEnabled: input?.isEnabledFeatureFlag ? input.isEnabledFeatureFlag : () => false,
+      getVariant: vi.fn(() => ({ featureEnabled: true, ...(input?.variant ?? { name: "disabled", enabled: false }) }))
     });
   }
 });

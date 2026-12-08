@@ -18,7 +18,12 @@ export interface paths {
           /** @description The ID of the user to get the wallets for */
           userId: string;
         };
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -32,15 +37,21 @@ export interface paths {
           content: {
             "application/json": {
               data: {
-                id: number | null;
-                userId: string | null;
+                id: number;
+                userId: string;
                 creditAmount: number;
-                address: string | null;
+                address: string;
                 denom: string;
                 isTrialing: boolean;
+                /** @description Whether this account was refused a free trial. */
+                isTrialRefused: boolean;
+                /** @description When the free trial expires, or null when the wallet is no longer trialing. */
+                trialEndsAt: string | null;
+                /** @description Total length of the free trial in days, or null when the wallet is no longer trialing. */
+                trialDurationDays: number | null;
                 /** @description Minimum USD amount accepted by the next paid top-up for this wallet. */
                 topUpMinAmountUsd: number;
-                createdAt: string | null;
+                createdAt: string;
               }[];
             };
           };
@@ -82,67 +93,6 @@ export interface paths {
      * @description Deletes wallet settings for a user wallet
      */
     delete: operations["deleteWalletSettings"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/tx": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Signs a transaction via a user managed wallet */
-    post: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody?: {
-        content: {
-          "application/json": {
-            data: {
-              userId: string;
-              messages: {
-                /** @enum {string} */
-                typeUrl:
-                  | "/akash.deployment.v1beta4.MsgCreateDeployment"
-                  | "/akash.cert.v1.MsgCreateCertificate"
-                  | "/akash.market.v1beta5.MsgCreateLease"
-                  | "/akash.deployment.v1beta4.MsgUpdateDeployment"
-                  | "/akash.deployment.v1beta4.MsgCloseDeployment"
-                  | "/akash.escrow.v1.MsgAccountDeposit";
-                value: string;
-              }[];
-            };
-          };
-        };
-      };
-      responses: {
-        /** @description Returns a signed transaction */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              data: {
-                code: number;
-                transactionHash: string;
-                rawLog: string;
-              };
-            };
-          };
-        };
-      };
-    };
-    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -234,26 +184,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/stripe/customers/organization": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    /**
-     * Update customer organization
-     * @description Updates the organization/business name for the current user's Stripe customer account
-     */
-    put: operations["updateStripeCustomerOrganization"];
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/v1/stripe/payment-methods/setup": {
     parameters: {
       query?: never;
@@ -307,6 +237,26 @@ export interface paths {
      * @description Retrieves all saved payment methods associated with the current user's account, including card details, validation status, and billing information.
      */
     get: operations["listPaymentMethods"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/stripe/payment-methods/refusals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the recent payment refusals for the current payer
+     * @description Lists the saved payment methods that recent payments were refused on, and when payments may resume if they are paused.
+     */
+    get: operations["listPaymentMethodRefusals"];
     put?: never;
     post?: never;
     delete?: never;
@@ -409,6 +359,64 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/stripe/transactions/{id}/invoice": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Download the invoice PDF of a card payment, issuing the invoice first when it has none */
+    post: operations["createStripeTransactionInvoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/billing-details": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get billing details
+     * @description Returns the legal name, billing address and tax ID printed on the invoices of the active account or organization
+     */
+    get: operations["getBillingDetails"];
+    /**
+     * Set billing details
+     * @description Replaces the legal name, billing address and tax ID printed on the invoices of the active account or organization
+     */
+    put: operations["updateBillingDetails"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/stripe/first-purchase-bonus": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Whether the caller's next qualifying purchase for the active organization earns the first-purchase bonus */
+    get: operations["getFirstPurchaseBonus"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/usage/history": {
     parameters: {
       query?: never;
@@ -490,7 +498,7 @@ export interface paths {
             }[];
           };
         };
-        /** @description Invalid address format */
+        /** @description Invalid address format or invalid date range: dates must be YYYY-MM-DD, startDate must not be after endDate and the range cannot exceed 366 days */
         400: {
           headers: {
             [name: string]: unknown;
@@ -555,10 +563,22 @@ export interface paths {
                * @example 1.5
                */
               averageDeploymentsPerDay: number;
+              /**
+               * @description Each lease's hours over the range times its GPU count, summed
+               * @example 6
+               */
+              gpuHours: number;
+              /**
+               * @description The GPU models those leases asked for, leaving out a request that accepts any model or several
+               * @example [
+               *       "H100"
+               *     ]
+               */
+              gpuModels: string[];
             };
           };
         };
-        /** @description Invalid address format */
+        /** @description Invalid address format or invalid date range: dates must be YYYY-MM-DD, startDate must not be after endDate and the range cannot exceed 366 days */
         400: {
           headers: {
             [name: string]: unknown;
@@ -596,9 +616,13 @@ export interface paths {
         content: {
           "application/json": {
             wantedUsername: string;
-            email: string;
-            emailVerified: boolean;
             subscribedToNewsletter?: boolean;
+            /**
+             * @description The browser's IANA timezone, kept on the account until the user picks one in their profile. A value that names no zone is ignored.
+             * @example Europe/Paris
+             */
+            timezone?: string;
+            referralCode?: string;
           };
         };
       };
@@ -622,7 +646,22 @@ export interface paths {
                 youtubeUsername?: string | null;
                 twitterUsername?: string | null;
                 githubUsername?: string | null;
+                /** Format: date-time */
+                onboardingSkippedAt?: string | null;
+                /** Format: date-time */
+                fairUsePolicyAcceptedAt?: string | null;
+                /** Format: date-time */
+                productUpdatesUnsubscribedAt?: string | null;
+                /** Format: date-time */
+                getStartedDismissedAt?: string | null;
+                /** Format: date-time */
+                agentSetupCopiedAt?: string | null;
+                /** Format: date-time */
+                githubStarPromptedAt?: string | null;
+                /** @description IANA timezone the dates in the user's emails are shown in, UTC when unknown */
+                timezone?: string | null;
               };
+              isNewUser: boolean;
             };
           };
         };
@@ -645,7 +684,12 @@ export interface paths {
     get: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -670,6 +714,28 @@ export interface paths {
                 youtubeUsername?: string | null;
                 twitterUsername?: string | null;
                 githubUsername?: string | null;
+                /** Format: date-time */
+                onboardingSkippedAt?: string | null;
+                /** Format: date-time */
+                fairUsePolicyAcceptedAt?: string | null;
+                /** Format: date-time */
+                productUpdatesUnsubscribedAt?: string | null;
+                /** Format: date-time */
+                getStartedDismissedAt?: string | null;
+                /** Format: date-time */
+                agentSetupCopiedAt?: string | null;
+                /** Format: date-time */
+                githubStarPromptedAt?: string | null;
+                /** @description IANA timezone the dates in the user's emails are shown in, UTC when unknown */
+                timezone?: string | null;
+                /** Format: date-time */
+                createdAt: string | null;
+                /** @enum {string} */
+                accountStatus: "active" | "suspended" | "terminated";
+                /** @description Ids of the What's New releases the user has seen, on any browser */
+                whatsNewSeenReleaseIds: string[];
+                /** @description Why the account is suspended or terminated, as written for the user; null while active */
+                accountStatusReason: string | null;
               };
             };
           };
@@ -744,7 +810,12 @@ export interface paths {
     put: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -757,6 +828,12 @@ export interface paths {
             youtubeUsername?: string | null;
             twitterUsername?: string | null;
             githubUsername?: string | null;
+            subscribedToProductUpdates?: boolean;
+            /**
+             * @description IANA timezone the user picked for the dates in their emails
+             * @example Europe/Paris
+             */
+            timezone?: string;
           };
         };
       };
@@ -844,7 +921,12 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -866,6 +948,137 @@ export interface paths {
         };
       };
     };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user/skipOnboarding": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Skip onboarding */
+    post: {
+      parameters: {
+        query?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Onboarding skipped */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user/acceptFairUsePolicy": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Accept the Fair Use Policy */
+    post: operations["acceptFairUsePolicy"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user/markGetStartedDismissed": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Dismiss the Get started checklist */
+    post: operations["markGetStartedDismissed"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user/markAgentSetupCopied": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record that the user copied the agent setup */
+    post: operations["markAgentSetupCopied"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user/markGithubStarPrompted": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record that the user answered the prompt to star the Console repository */
+    post: operations["markGithubStarPrompted"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user/markWhatsNewReleasesSeen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record the What's New releases the user has seen */
+    post: operations["markWhatsNewReleasesSeen"];
     delete?: never;
     options?: never;
     head?: never;
@@ -935,7 +1148,12 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -951,6 +1169,11 @@ export interface paths {
             storage: number;
             isPublic: boolean;
             description?: string;
+            /**
+             * Format: uuid
+             * @description Project to file a new template in. A template that already exists stays in its project.
+             */
+            projectId?: string;
           };
         };
       };
@@ -962,7 +1185,7 @@ export interface paths {
           };
           content?: never;
         };
-        /** @description Invalid input */
+        /** @description Invalid input, a new template needs a project (`project_required`), or with the template marketplace on a save to a public template fails its publish checks (`template_publish_checks_failed`) */
         400: {
           headers: {
             [name: string]: unknown;
@@ -971,6 +1194,34 @@ export interface paths {
         };
         /** @description Unauthorized */
         401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Not allowed to change templates in this project */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Project not found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description With the template marketplace on, a save that would make a template public; publish it from its Share dialog instead (`template_publish_gate_required`) */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description With the template marketplace on, the caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`) */
+        429: {
           headers: {
             [name: string]: unknown;
           };
@@ -997,7 +1248,12 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -1018,8 +1274,22 @@ export interface paths {
           };
           content?: never;
         };
+        /** @description Invalid input, or with the template marketplace on the description is shown as a public template's README and holds a credential (`template_publish_checks_failed`) */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
         /** @description Unauthorized */
         401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Not allowed to change templates in this project */
+        403: {
           headers: {
             [name: string]: unknown;
           };
@@ -1090,7 +1360,12 @@ export interface paths {
     delete: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path: {
           id: string;
         };
@@ -1119,6 +1394,13 @@ export interface paths {
           };
           content?: never;
         };
+        /** @description Not allowed to change templates in this project */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
       };
     };
     options?: never;
@@ -1137,7 +1419,12 @@ export interface paths {
     get: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -1180,7 +1467,12 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path: {
           templateId: string;
         };
@@ -1231,7 +1523,12 @@ export interface paths {
     delete: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path: {
           templateId: string;
         };
@@ -1267,7 +1564,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/send-verification-email": {
+  "/v1/user/me/initiate-deletion": {
     parameters: {
       query?: never;
       header?: never;
@@ -1276,33 +1573,59 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Resends a verification email */
-    post: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody: {
-        content: {
-          "application/json": {
-            data: {
-              userId: string;
-            };
-          };
-        };
-      };
-      responses: {
-        /** @description Returns a created wallet */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content?: never;
-        };
-      };
+    /** Emails the signed-in user a link that permanently deletes their account */
+    post: operations["createAccountDeletionRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user/me/deletion-eligibility": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
+    /** What deleting the signed-in user's account would forfeit and take along, and what blocks it */
+    get: operations["getAccountDeletionEligibility"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user/me/confirm-deletion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Permanently deletes the account a deletion link was sent for */
+    post: operations["confirmAccountDeletion"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/product-update-unsubscriptions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Stop product update emails for the user an unsubscribe link was sent to, without signing in (RFC 8058 one-click) */
+    post: operations["createProductUpdateUnsubscription"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1322,7 +1645,12 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -1379,12 +1707,41 @@ export interface paths {
             /** Format: email */
             email: string;
             password: string;
+            captchaToken?: string;
           };
         };
       };
       responses: {
         /** @description User created successfully */
         204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description The captcha, email or password was rejected */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Account could not be created */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Too many attempts */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Account creation is temporarily unavailable */
+        502: {
           headers: {
             [name: string]: unknown;
           };
@@ -1411,7 +1768,12 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -1454,63 +1816,17 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/verify-email": {
+  "/v1/deployment-funding-config": {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** Get deployment funding config */
+    get: operations["getDeploymentFundingConfig"];
     put?: never;
-    /** Checks if the email is verified */
-    post: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody: {
-        content: {
-          "application/json": {
-            data: {
-              /** Format: email */
-              email: string;
-            };
-          };
-        };
-      };
-      responses: {
-        /** @description Returns email verification status */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              data: {
-                emailVerified: boolean;
-              };
-            };
-          };
-        };
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content?: never;
-        };
-        /** @description User not found */
-        404: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content?: never;
-        };
-      };
-    };
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1528,7 +1844,12 @@ export interface paths {
     get: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path: {
           userId: string;
           dseq: string;
@@ -1547,11 +1868,25 @@ export interface paths {
               data: {
                 /** Format: uuid */
                 id: string;
-                userId: string;
+                /** @description The member who filed the deployment, or null once a team organization's member who filed it has deleted their account */
+                userId: string | null;
                 dseq: string;
+                sdl: string | null;
                 autoTopUpEnabled: boolean;
                 estimatedTopUpAmount: number;
                 topUpFrequencyMs: number;
+                /** @description Runtime limit in hours chosen at deployment creation, or null for always-on funding */
+                runtimeLimitHours: number | null;
+                /**
+                 * Format: date-time
+                 * @description When the runtime limit is reached, anchored at lease start; null until the lease starts or when no limit is set
+                 */
+                runtimeEndsAt: string | null;
+                /**
+                 * @description Why Console closed the deployment on the owner's behalf: `runtime_limit_reached` (its runtime limit ran out), `trial_ended` (the trial it ran on ended), `provider_unreachable` (its provider stopped responding) or `no_lease` (it had no lease, and closing it returned its deposit). Null when Console did not close it.
+                 * @enum {string|null}
+                 */
+                consoleCloseReason: "runtime_limit_reached" | "trial_ended" | "provider_unreachable" | "no_lease" | null;
                 /** Format: date-time */
                 createdAt: string;
                 /** Format: date-time */
@@ -1582,7 +1917,12 @@ export interface paths {
     patch: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path: {
           userId: string;
           dseq: string;
@@ -1593,8 +1933,21 @@ export interface paths {
         content: {
           "application/json": {
             data: {
-              /** @description Whether auto top-up is enabled for this deployment */
-              autoTopUpEnabled: boolean;
+              /** @description Runtime limit in hours, counted from lease start. On a deployment with no limit yet it may be at most 48. Extending an existing limit must raise it by at most 48 hours per request; send the new total rather than the increment. Lowering a limit is not supported. Send null to remove the limit and return the deployment to always-on funding. */
+              runtimeLimitHours?: number | null;
+              /**
+               * @description Why the deployment was closed. Cannot be sent in the same request as runtimeLimitHours.
+               * @enum {string}
+               */
+              closeReason?:
+                | "no_longer_needed"
+                | "cost_or_budget"
+                | "migrating_elsewhere"
+                | "performance_or_reliability"
+                | "testing_or_project_complete"
+                | "other";
+              /** @description Free-text details about why the deployment was closed. Cannot be sent in the same request as runtimeLimitHours. */
+              closeReasonDetails?: string;
             };
           };
         };
@@ -1610,11 +1963,25 @@ export interface paths {
               data: {
                 /** Format: uuid */
                 id: string;
-                userId: string;
+                /** @description The member who filed the deployment, or null once a team organization's member who filed it has deleted their account */
+                userId: string | null;
                 dseq: string;
+                sdl: string | null;
                 autoTopUpEnabled: boolean;
                 estimatedTopUpAmount: number;
                 topUpFrequencyMs: number;
+                /** @description Runtime limit in hours chosen at deployment creation, or null for always-on funding */
+                runtimeLimitHours: number | null;
+                /**
+                 * Format: date-time
+                 * @description When the runtime limit is reached, anchored at lease start; null until the lease starts or when no limit is set
+                 */
+                runtimeEndsAt: string | null;
+                /**
+                 * @description Why Console closed the deployment on the owner's behalf: `runtime_limit_reached` (its runtime limit ran out), `trial_ended` (the trial it ran on ended), `provider_unreachable` (its provider stopped responding) or `no_lease` (it had no lease, and closing it returned its deposit). Null when Console did not close it.
+                 * @enum {string|null}
+                 */
+                consoleCloseReason: "runtime_limit_reached" | "trial_ended" | "provider_unreachable" | "no_lease" | null;
                 /** Format: date-time */
                 createdAt: string;
                 /** Format: date-time */
@@ -1623,8 +1990,30 @@ export interface paths {
             };
           };
         };
+        /** @description Invalid runtime limit change */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
         /** @description Deployment settings not found */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Runtime limit changed concurrently. With `code` `deployment_record_unfiled`, the member who filed this team deployment deleted their account and the caller holds a record of the same deployment id in another organization */
+        409: {
           headers: {
             [name: string]: unknown;
           };
@@ -1651,7 +2040,12 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -1659,15 +2053,13 @@ export interface paths {
         content: {
           "application/json": {
             data: {
-              /** @description User ID */
+              /**
+               * Format: uuid
+               * @description User ID
+               */
               userId: string;
               /** @description Deployment sequence number */
               dseq: string;
-              /**
-               * @description Whether auto top-up is enabled for this deployment
-               * @default false
-               */
-              autoTopUpEnabled?: boolean;
             };
           };
         };
@@ -1683,16 +2075,41 @@ export interface paths {
               data: {
                 /** Format: uuid */
                 id: string;
-                userId: string;
+                /** @description The member who filed the deployment, or null once a team organization's member who filed it has deleted their account */
+                userId: string | null;
                 dseq: string;
+                sdl: string | null;
                 autoTopUpEnabled: boolean;
                 estimatedTopUpAmount: number;
                 topUpFrequencyMs: number;
+                /** @description Runtime limit in hours chosen at deployment creation, or null for always-on funding */
+                runtimeLimitHours: number | null;
+                /**
+                 * Format: date-time
+                 * @description When the runtime limit is reached, anchored at lease start; null until the lease starts or when no limit is set
+                 */
+                runtimeEndsAt: string | null;
+                /**
+                 * @description Why Console closed the deployment on the owner's behalf: `runtime_limit_reached` (its runtime limit ran out), `trial_ended` (the trial it ran on ended), `provider_unreachable` (its provider stopped responding) or `no_lease` (it had no lease, and closing it returned its deposit). Null when Console did not close it.
+                 * @enum {string|null}
+                 */
+                consoleCloseReason: "runtime_limit_reached" | "trial_ended" | "provider_unreachable" | "no_lease" | null;
                 /** Format: date-time */
                 createdAt: string;
                 /** Format: date-time */
                 updatedAt: string;
               };
+            };
+          };
+        };
+        /** @description With `code` `deployment_record_unfiled`, the member who filed this team deployment deleted their account and the caller holds a record of the same deployment id in another organization */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
             };
           };
         };
@@ -1712,119 +2129,14 @@ export interface paths {
       cookie?: never;
     };
     /** Get deployment settings by dseq */
-    get: {
-      parameters: {
-        query?: {
-          userId?: string;
-        };
-        header?: never;
-        path: {
-          dseq: string;
-        };
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description Returns deployment settings */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              data: {
-                /** Format: uuid */
-                id: string;
-                userId: string;
-                dseq: string;
-                autoTopUpEnabled: boolean;
-                estimatedTopUpAmount: number;
-                topUpFrequencyMs: number;
-                /** Format: date-time */
-                createdAt: string;
-                /** Format: date-time */
-                updatedAt: string;
-              };
-            };
-          };
-        };
-        /** @description Deployment settings not found */
-        404: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              message: string;
-            };
-          };
-        };
-      };
-    };
+    get: operations["getDeploymentSetting"];
     put?: never;
     post?: never;
     delete?: never;
     options?: never;
     head?: never;
     /** Update deployment settings */
-    patch: {
-      parameters: {
-        query?: {
-          userId?: string;
-        };
-        header?: never;
-        path: {
-          dseq: string;
-        };
-        cookie?: never;
-      };
-      requestBody?: {
-        content: {
-          "application/json": {
-            data: {
-              /** @description Whether auto top-up is enabled for this deployment */
-              autoTopUpEnabled: boolean;
-            };
-          };
-        };
-      };
-      responses: {
-        /** @description Deployment settings updated successfully */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              data: {
-                /** Format: uuid */
-                id: string;
-                userId: string;
-                dseq: string;
-                autoTopUpEnabled: boolean;
-                estimatedTopUpAmount: number;
-                topUpFrequencyMs: number;
-                /** Format: date-time */
-                createdAt: string;
-                /** Format: date-time */
-                updatedAt: string;
-              };
-            };
-          };
-        };
-        /** @description Deployment settings not found */
-        404: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              message: string;
-            };
-          };
-        };
-      };
-    };
+    patch: operations["updateDeploymentSetting"];
     trace?: never;
   };
   "/v2/deployment-settings": {
@@ -1840,7 +2152,12 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -1850,11 +2167,6 @@ export interface paths {
             data: {
               /** @description Deployment sequence number */
               dseq: string;
-              /**
-               * @description Whether auto top-up is enabled for this deployment
-               * @default false
-               */
-              autoTopUpEnabled?: boolean;
               /**
                * Format: uuid
                * @description User ID. Defaults to the current authenticated user if not provided
@@ -1875,16 +2187,41 @@ export interface paths {
               data: {
                 /** Format: uuid */
                 id: string;
-                userId: string;
+                /** @description The member who filed the deployment, or null once a team organization's member who filed it has deleted their account */
+                userId: string | null;
                 dseq: string;
+                sdl: string | null;
                 autoTopUpEnabled: boolean;
                 estimatedTopUpAmount: number;
                 topUpFrequencyMs: number;
+                /** @description Runtime limit in hours chosen at deployment creation, or null for always-on funding */
+                runtimeLimitHours: number | null;
+                /**
+                 * Format: date-time
+                 * @description When the runtime limit is reached, anchored at lease start; null until the lease starts or when no limit is set
+                 */
+                runtimeEndsAt: string | null;
+                /**
+                 * @description Why Console closed the deployment on the owner's behalf: `runtime_limit_reached` (its runtime limit ran out), `trial_ended` (the trial it ran on ended), `provider_unreachable` (its provider stopped responding) or `no_lease` (it had no lease, and closing it returned its deposit). Null when Console did not close it.
+                 * @enum {string|null}
+                 */
+                consoleCloseReason: "runtime_limit_reached" | "trial_ended" | "provider_unreachable" | "no_lease" | null;
                 /** Format: date-time */
                 createdAt: string;
                 /** Format: date-time */
                 updatedAt: string;
               };
+            };
+          };
+        };
+        /** @description With `code` `deployment_record_unfiled`, the member who filed this team deployment deleted their account and the caller holds a record of the same deployment id in another organization */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
             };
           };
         };
@@ -1905,11 +2242,76 @@ export interface paths {
     };
     /** Get a deployment */
     get: operations["getDeployment"];
-    /** Update a deployment */
+    /**
+     * Update a deployment (deprecated)
+     * @deprecated
+     * @description Deprecated. Resubmits the whole SDL, so rotating one secret means re-supplying every other value the document carries, and the console cannot return a stored value for you to resupply. Use PUT /v1/deployments/{dseq}/definition to resubmit a whole SDL while keeping stored secrets, or PATCH /v1/deployments/{dseq} to change part of one. This endpoint will be removed in a future release.
+     */
     put: operations["updateDeployment"];
     post?: never;
     /** Close a deployment */
     delete: operations["closeDeployment"];
+    options?: never;
+    head?: never;
+    /**
+     * Patch a deployment
+     * @description Patches the SDL the console stored for this deployment, or renames the deployment, or both; the SDL is never accepted from the request. Only the services named are touched. A `name` on its own touches no definition, so it renames a deployment the console holds no SDL for and sends neither a deployment update nor a manifest. Such a rename also reports every lease `status` as null, because it asks no provider for one. A patched environment variable is re-appended to its service's env list, so the order shown by GET may differ afterwards. A replaced secret takes effect through the deployment update this patch sends, not in the workload already running. The definition is recorded before the deployment update is sent, so an update that fails leaves the console describing a manifest version the deployment was never updated to. Re-sending the identical request repairs that: it recomputes the same manifest version, is accepted rather than refused, and goes on to send the update and push the manifest. A seal bound to the SDL is the exception: the first attempt replaced the SDL it was sealed against, so the same `sealedSecrets` answer 403 until the same values are sealed against the SDL GET now returns.
+     */
+    patch: operations["patchDeployment"];
+    trace?: never;
+  };
+  "/v1/deployments/{dseq}/secrets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List a deployment's secrets
+     * @description Lists each secret the SDL the console stored for this deployment references, by name, with every service environment variable or private registry credential it fills. Names and places are read from the stored SDL alone: no value is ever returned, and none is decrypted to answer.
+     */
+    get: operations["listDeploymentSecrets"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/deployments/{dseq}/info": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a deployment as the Akash Network holds it
+     * @description Reads the deployment with its groups and escrow account from the Akash Network, or from the console's index while the network cannot be reached. Unlike `GET /v1/deployments/{dseq}`, it asks no provider for lease statuses and returns no leases; list those with `GET /v1/leases?dseq=`.
+     */
+    get: operations["getDeploymentInfo"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/deployment-names": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the names of several deployments at once */
+    get: operations["listDeploymentNames"];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1933,7 +2335,31 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/deposit-deployment": {
+  "/v1/deployments/{dseq}/definition": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Replace a deployment's whole definition
+     * @description Replaces the SDL the console stored for this deployment with the one submitted, then updates the deployment and pushes the manifest to its providers, as a patch does. Secrets carry over: write `NAME=ac-secret://NAME` wherever a secret stands, and a reference the request supplies no value for keeps the value the deployment stores, so the SDL GET /v1/deployments/{dseq} returns can be edited and sent back without re-entering any secret. A stored value no reference names any longer is dropped. A value the deployment stores in the clear and the request leaves unchanged stays readable; added and changed values are sealed as `secretEnv` says. The network cannot change a running deployment's groups, compute resources, replica counts or globally exposed ports, so such a change is refused before anything is recorded.
+     */
+    put: operations["updateDeploymentDefinition"];
+    /**
+     * Record the definition of a deployment the console holds none for
+     * @description Records the SDL of a deployment the console holds no definition for, such as one created before the console recorded definitions or created outside it. The SDL and its sealed secrets are taken as on create, and the secrets are stored the same way. The SDL is recorded only if it resolves to the manifest version the deployment already runs, so recording sends no deployment update and no manifest, and a closed deployment can be given its definition too. Afterwards the deployment reads back and takes patches like any other. To apply an SDL that differs from what the deployment runs, update the deployment with it instead.
+     */
+    post: operations["createDeploymentDefinition"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/deployments/validate": {
     parameters: {
       query?: never;
       header?: never;
@@ -1942,8 +2368,31 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Deposit into a deployment */
-    post: operations["depositDeployment"];
+    /**
+     * Check a definition before creating a deployment from it
+     * @description Runs the checks POST /v1/deployments would run on the document and its secrets, and reports every error at once, each at its path in the document. Creates, records, seals and sends nothing. Every error in the document and its secrets answers 200 with `valid` false and the errors listed; an error status means the check itself could not run.
+     */
+    post: operations["validateDeployment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/deployments/{dseq}/definition/validate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Check a definition before replacing a deployment's with it
+     * @description Runs the checks PUT /v1/deployments/{dseq}/definition would run against this deployment, including changes only a new deployment can take, and reports every error at once. `keptSecrets` lists the references that would keep the value the deployment stores. Records, seals and sends nothing. Every error in the document and its secrets answers 200 with `valid` false and the errors listed; an error status means the check itself could not run.
+     */
+    post: operations["validateDeploymentDefinition"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2559,13 +3008,18 @@ export interface paths {
     get: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
       requestBody?: never;
       responses: {
-        /** @description Returns weekly cost for all deployments with auto top-up enabled */
+        /** @description Returns the weekly cost of the deployments with auto top-up enabled, limited to the caller's projects unless the caller may read the organization's whole spend */
         200: {
           headers: {
             [name: string]: unknown;
@@ -2573,7 +3027,7 @@ export interface paths {
           content: {
             "application/json": {
               data: {
-                /** @description Total weekly cost in USD for all deployments with auto top-up enabled */
+                /** @description Total weekly cost in USD of the deployments with auto top-up enabled whose spend the caller may read */
                 weeklyCost: number;
               };
             };
@@ -2589,7 +3043,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/leases": {
+  "/v1/spend-rate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get what each running deployment costs per block */
+    get: operations["getSpendRate"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/deployments/{dseq}/project": {
     parameters: {
       query?: never;
       header?: never;
@@ -2598,7 +3069,65 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Create leases and send manifest */
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Move a deployment to another project of the active organization */
+    patch: operations["updateDeploymentProject"];
+    trace?: never;
+  };
+  "/v1/deployment-locations/{dseq}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Find the organization and project a deployment is filed into, among the caller's organizations */
+    get: operations["getDeploymentLocation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/sdl-secrets-context": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get SDL secrets encryption context */
+    get: operations["getSDLSecretsContext"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/leases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the current wallet's leases
+     * @description Reads the current wallet's leases from the Akash Network, or from the console's index while the network cannot be reached. Filtering by deployment answers 404 for a deployment the caller cannot read.
+     */
+    get: operations["listLeases"];
+    put?: never;
+    /**
+     * Create leases and send manifest
+     * @description Creates the leases, then sends each provider its manifest. If a provider refuses the manifest once its lease exists, the error carries code `manifest_not_delivered` and the status the provider path produced. Send the same request again to retry the manifest, or close the deployment to stop paying for it. If the provider found the manifest itself invalid, the error carries code `provider_manifest_invalid` with status 422 instead, and sending it again cannot help.
+     */
     post: operations["createLease"];
     delete?: never;
     options?: never;
@@ -2718,11 +3247,19 @@ export interface paths {
     /** List all API keys */
     get: operations["listApiKeys"];
     put?: never;
-    /** Create new API key */
+    /**
+     * Create new API key
+     * @description Requires a signed-in Console session and a confirmed email address. A request authenticated with an API key is refused.
+     */
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -2731,8 +3268,16 @@ export interface paths {
           "application/json": {
             data: {
               name: string;
-              /** Format: date-time */
+              /**
+               * Format: date-time
+               * @description When the key stops working, at most 365 days from now. Defaults to 365 days from creation.
+               */
               expiresAt?: string;
+              /**
+               * Format: uuid
+               * @description Limits the key to one project of the organization it is created in.
+               */
+              projectId?: string;
             };
           };
         };
@@ -2758,10 +3303,34 @@ export interface paths {
                 /** Format: date-time */
                 lastUsedAt: string | null;
                 keyFormat: string;
+                /**
+                 * Format: uuid
+                 * @description The organization the key acts in. Null for a key created before organizations, which acts in its owner's personal organization.
+                 */
+                organizationId: string | null;
+                /**
+                 * Format: uuid
+                 * @description The only project the key reaches, or null when it reaches every project its owner can.
+                 */
+                projectId: string | null;
                 apiKey: string;
               };
             };
           };
+        };
+        /** @description The request was not made from a signed-in session (`session_required`), or the caller has not confirmed their email address (`email_verification_required`) */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description No project with this `projectId` in the caller's reach */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
         };
       };
     };
@@ -2782,7 +3351,12 @@ export interface paths {
     get: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path: {
           id: string;
         };
@@ -2810,6 +3384,16 @@ export interface paths {
                 /** Format: date-time */
                 lastUsedAt: string | null;
                 keyFormat: string;
+                /**
+                 * Format: uuid
+                 * @description The organization the key acts in. Null for a key created before organizations, which acts in its owner's personal organization.
+                 */
+                organizationId: string | null;
+                /**
+                 * Format: uuid
+                 * @description The only project the key reaches, or null when it reaches every project its owner can.
+                 */
+                projectId: string | null;
               };
             };
           };
@@ -2833,7 +3417,12 @@ export interface paths {
     delete: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path: {
           id: string;
         };
@@ -2867,7 +3456,12 @@ export interface paths {
     patch: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path: {
           id: string;
         };
@@ -2903,6 +3497,16 @@ export interface paths {
                 /** Format: date-time */
                 lastUsedAt: string | null;
                 keyFormat: string;
+                /**
+                 * Format: uuid
+                 * @description The organization the key acts in. Null for a key created before organizations, which acts in its owner's personal organization.
+                 */
+                organizationId: string | null;
+                /**
+                 * Format: uuid
+                 * @description The only project the key reaches, or null when it reaches every project its owner can.
+                 */
+                projectId: string | null;
               };
             };
           };
@@ -2950,7 +3554,12 @@ export interface paths {
     get: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path: {
           dseq: string;
         };
@@ -3154,6 +3763,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/wallet-balances": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the current wallet's balances
+     * @description Reads from the Akash Network what the current wallet holds, what its deposit grants let it spend, and what the escrow of each of its active deployments holds.
+     */
+    get: operations["getWalletBalances"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/fee-allowances": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the current wallet's fee allowances
+     * @description Reads from the Akash Network the unexpired fee allowances granted to the current wallet.
+     */
+    get: operations["listFeeAllowances"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/providers": {
     parameters: {
       query?: never;
@@ -3162,11 +3811,43 @@ export interface paths {
       cookie?: never;
     };
     /** Get a list of providers. */
+    get: operations["listProviders"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/provider-search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Search providers, one page at a time.
+     * @description Filters and sorts every provider on the network, then answers the requested page along with how many providers matched.
+     */
     get: {
       parameters: {
         query?: {
-          scope?: "all" | "trial";
+          search?: string;
+          online?: "true" | "false";
+          audited?: "true" | "false";
           addresses?: string;
+          regions?: string;
+          gpu?: "true" | "false";
+          gpuModels?: string;
+          cpuVendors?: string;
+          cpuModels?: string;
+          cpuGenerations?: string;
+          sort?: "active-leases-desc" | "active-leases-asc" | "wallet-leases-desc" | "wallet-active-leases-desc" | "gpus-desc";
+          walletAddress?: string;
+          skip?: number | null;
+          limit?: number;
         };
         header?: never;
         path?: never;
@@ -3174,74 +3855,255 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description Returns a list of providers */
+        /** @description Returns a page of the providers matching the search */
         200: {
           headers: {
             [name: string]: unknown;
           };
           content: {
             "application/json": {
-              owner: string;
-              name: string | null;
-              hostUri: string;
-              createdHeight: number;
-              email?: string | null;
-              website?: string | null;
-              lastCheckDate?: string | null;
-              deploymentCount?: number | null;
-              leaseCount?: number | null;
-              cosmosSdkVersion: string;
-              akashVersion: string;
-              ipRegion: string | null;
-              ipRegionCode: string | null;
-              ipCountry: string | null;
-              ipCountryCode: string | null;
-              ipLat: string | null;
-              ipLon: string | null;
-              uptime1d: number | null;
-              uptime7d: number | null;
-              uptime30d: number | null;
-              isValidVersion: boolean;
-              isOnline: boolean;
-              lastOnlineDate: string | null;
-              isAudited: boolean;
-              gpuModels: {
-                vendor: string;
-                model: string;
-                ram: string;
-                interface: string;
+              data: {
+                providers: {
+                  owner: string;
+                  name: string | null;
+                  hostUri: string;
+                  createdHeight: number;
+                  email?: string | null;
+                  website?: string | null;
+                  lastCheckDate?: string | null;
+                  deploymentCount?: number | null;
+                  leaseCount?: number | null;
+                  cosmosSdkVersion: string;
+                  akashVersion: string;
+                  ipRegion: string | null;
+                  ipRegionCode: string | null;
+                  ipCountry: string | null;
+                  ipCountryCode: string | null;
+                  ipLat: string | null;
+                  ipLon: string | null;
+                  uptime1d: number | null;
+                  uptime7d: number | null;
+                  uptime30d: number | null;
+                  isValidVersion: boolean;
+                  isOnline: boolean;
+                  lastOnlineDate: string | null;
+                  isAudited: boolean;
+                  stats: {
+                    cpu: {
+                      active: number;
+                      available: number;
+                      pending: number;
+                    };
+                    gpu: {
+                      active: number;
+                      available: number;
+                      pending: number;
+                    };
+                    memory: {
+                      active: number;
+                      available: number;
+                      pending: number;
+                    };
+                    storage: {
+                      ephemeral: {
+                        active: number;
+                        available: number;
+                        pending: number;
+                      };
+                      persistent: {
+                        active: number;
+                        available: number;
+                        pending: number;
+                      };
+                    };
+                  };
+                  gpuModels: {
+                    vendor: string;
+                    model: string;
+                    ram: string;
+                    interface: string;
+                  }[];
+                  /** @description Each CPU model the provider's nodes reported in its last successful snapshot, largest first. Empty when no node reports a model. */
+                  cpuModels: {
+                    /**
+                     * @description Null when the node reports a vendor other than AMD or Intel, or a virtual CPU whose name names none.
+                     * @enum {string|null}
+                     */
+                    vendor: "AMD" | "Intel" | null;
+                    /**
+                     * @description The CPU name the node reports, without trademark marks, core count and frequency.
+                     * @example EPYC 7763
+                     */
+                    model: string;
+                    /**
+                     * @description The generation the model number belongs to. Null when the model is not one Console recognises; it is never inferred.
+                     * @example Milan
+                     */
+                    generation: string | null;
+                    /** @description The base frequency written in the CPU name. Null when the name carries none. */
+                    baseFrequencyMhz: number | null;
+                    /** @description True when the name is one a hypervisor reports instead of the physical CPU, such as QEMU Virtual CPU. */
+                    isVirtual: boolean;
+                    /** @description Hardware threads of this model across the provider's nodes, as the nodes report them. */
+                    threads: number;
+                    /** @description Nodes that run this model. */
+                    nodeCount: number;
+                  }[];
+                  /**
+                   * @description Uniform when every node runs one model, mixed when they run several or some nodes report none, virtual when every reported name is a hypervisor's, unknown when no node reports a model.
+                   * @enum {string}
+                   */
+                  cpuProfile: "uniform" | "mixed" | "virtual" | "unknown";
+                  /** @description Nodes that report no CPU model while others do. A deployment can land on them. Zero when no node reports a model. */
+                  cpuUnreportedNodeCount: number;
+                  attributes: {
+                    key: string;
+                    value: string;
+                    auditedBy: string[];
+                  }[];
+                  host: string | null;
+                  organization: string | null;
+                  statusPage: string | null;
+                  locationRegion: string | null;
+                  country: string | null;
+                  city: string | null;
+                  timezone: string | null;
+                  locationType: string | null;
+                  hostingProvider: string | null;
+                  hardwareCpu: string | null;
+                  hardwareCpuArch: string | null;
+                  hardwareGpuVendor: string | null;
+                  hardwareGpuModels: string[] | null;
+                  hardwareDisk: string[] | null;
+                  featPersistentStorage: boolean;
+                  featPersistentStorageType: string[] | null;
+                  hardwareMemory: string | null;
+                  networkProvider: string | null;
+                  networkSpeedDown: number;
+                  networkSpeedUp: number;
+                  tier: string | null;
+                  featEndpointCustomDomain: boolean;
+                  workloadSupportChia: boolean;
+                  workloadSupportChiaCapabilities: string[] | null;
+                  featEndpointIp: boolean;
+                }[];
+                pagination: {
+                  /** @description Providers matching the filters. */
+                  total: number;
+                  skip: number;
+                  limit: number;
+                  /** @description Whether a further page exists. */
+                  hasMore: boolean;
+                };
+              };
+            };
+          };
+        };
+        /** @description Invalid search parameters */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/provider-locations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get where each online provider is.
+     * @description Locates every online provider by its IP address, for drawing providers on a map without loading the full provider list.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Returns the location of every online provider */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              data: {
+                owner: string;
+                name: string | null;
+                hostUri: string;
+                ipRegion: string | null;
+                ipCountryCode: string | null;
+                ipLat: string | null;
+                ipLon: string | null;
+                isAudited: boolean;
+                /**
+                 * @description The provider's location-region attribute.
+                 * @example eu-central
+                 */
+                locationRegion: string | null;
+                uptime30d: number | null;
+                /**
+                 * @description Distinct GPU model names across the provider's nodes.
+                 * @example [
+                 *       "h100",
+                 *       "a100"
+                 *     ]
+                 */
+                gpuModels: string[];
+                /** @description The vendor, model and recognised generation of each CPU model the provider's nodes run. */
+                cpus: {
+                  /** @enum {string|null} */
+                  vendor: "AMD" | "Intel" | null;
+                  model: string;
+                  generation: string | null;
+                }[];
+                stats: {
+                  cpu: {
+                    active: number;
+                    available: number;
+                    pending: number;
+                  };
+                  gpu: {
+                    active: number;
+                    available: number;
+                    pending: number;
+                  };
+                  memory: {
+                    active: number;
+                    available: number;
+                    pending: number;
+                  };
+                  storage: {
+                    ephemeral: {
+                      active: number;
+                      available: number;
+                      pending: number;
+                    };
+                    persistent: {
+                      active: number;
+                      available: number;
+                      pending: number;
+                    };
+                  };
+                };
               }[];
-              attributes: {
-                key: string;
-                value: string;
-                auditedBy: string[];
-              }[];
-              host: string | null;
-              organization: string | null;
-              statusPage: string | null;
-              locationRegion: string | null;
-              country: string | null;
-              city: string | null;
-              timezone: string | null;
-              locationType: string | null;
-              hostingProvider: string | null;
-              hardwareCpu: string | null;
-              hardwareCpuArch: string | null;
-              hardwareGpuVendor: string | null;
-              hardwareGpuModels: string[] | null;
-              hardwareDisk: string[] | null;
-              featPersistentStorage: boolean;
-              featPersistentStorageType: string[] | null;
-              hardwareMemory: string | null;
-              networkProvider: string | null;
-              networkSpeedDown: number;
-              networkSpeedUp: number;
-              tier: string | null;
-              featEndpointCustomDomain: boolean;
-              workloadSupportChia: boolean;
-              workloadSupportChiaCapabilities: string[] | null;
-              featEndpointIp: boolean;
-            }[];
+            };
           };
         };
       };
@@ -3355,6 +4217,71 @@ export interface paths {
               hostingProvider: string | null;
               hardwareCpu: string | null;
               hardwareCpuArch: string | null;
+              /**
+               * @description Distinct CPU architectures the provider's nodes reported in its last successful snapshot. Known spellings such as x86_64 or aarch64 are folded onto amd64 or arm64; any other reported value is kept as reported. Empty when no node reports one.
+               * @example [
+               *       "arm64"
+               *     ]
+               */
+              reportedCpuArchs: string[];
+              /**
+               * @description Whether the self-declared capabilities/cpu/arch attribute agrees with the architecture the nodes report. Unknown when either side is missing or the declared value is not a recognised architecture.
+               * @enum {string}
+               */
+              cpuArchAgreement: "match" | "mismatch" | "unknown";
+              /** @description Each CPU model the provider's nodes reported in its last successful snapshot, largest first. Empty when no node reports a model. */
+              cpuModels: {
+                /**
+                 * @description Null when the node reports a vendor other than AMD or Intel, or a virtual CPU whose name names none.
+                 * @enum {string|null}
+                 */
+                vendor: "AMD" | "Intel" | null;
+                /**
+                 * @description The CPU name the node reports, without trademark marks, core count and frequency.
+                 * @example EPYC 7763
+                 */
+                model: string;
+                /**
+                 * @description The generation the model number belongs to. Null when the model is not one Console recognises; it is never inferred.
+                 * @example Milan
+                 */
+                generation: string | null;
+                /** @description The base frequency written in the CPU name. Null when the name carries none. */
+                baseFrequencyMhz: number | null;
+                /** @description True when the name is one a hypervisor reports instead of the physical CPU, such as QEMU Virtual CPU. */
+                isVirtual: boolean;
+                /** @description Hardware threads of this model across the provider's nodes, as the nodes report them. */
+                threads: number;
+                /** @description Nodes that run this model. */
+                nodeCount: number;
+              }[];
+              /**
+               * @description Uniform when every node runs one model, mixed when they run several or some nodes report none, virtual when every reported name is a hypervisor's, unknown when no node reports a model.
+               * @enum {string}
+               */
+              cpuProfile: "uniform" | "mixed" | "virtual" | "unknown";
+              /** @description Nodes that report no CPU model while others do. A deployment can land on them. Zero when no node reports a model. */
+              cpuUnreportedNodeCount: number;
+              /**
+               * @description Up to 5 NVIDIA driver versions reported by workloads running on this provider over the last 30 days, most widely reported first. Console does not verify them. Empty when there is none to list.
+               * @example [
+               *       {
+               *         "driverVersion": "550.54.15",
+               *         "cudaVersion": "12.4",
+               *         "lastSeenDate": "2026-09-21"
+               *       }
+               *     ]
+               */
+              gpuDrivers: {
+                driverVersion: string;
+                /** @description The newest CUDA version whose minimum Linux driver this driver meets, per NVIDIA's published driver requirements. Null when it meets none of them. */
+                cudaVersion: string | null;
+                /**
+                 * @description The UTC day a workload last reported this driver.
+                 * @example 2026-09-21
+                 */
+                lastSeenDate: string;
+              }[];
               hardwareGpuVendor: string | null;
               hardwareGpuModels: string[];
               hardwareDisk: string[];
@@ -3369,6 +4296,11 @@ export interface paths {
               workloadSupportChia: boolean;
               workloadSupportChiaCapabilities: string[];
               featEndpointIp: boolean;
+              /**
+               * @description Seconds of notice the provider gives before it reclaims leased capacity. Null when it advertises none; absent when the provider inventory could not be read.
+               * @example 86400
+               */
+              reclamationWindow?: number | null;
               uptime: {
                 id: string;
                 isOnline: boolean;
@@ -3447,6 +4379,13 @@ export interface paths {
         };
         /** @description Invalid address */
         400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Chain data query timed out */
+        503: {
           headers: {
             [name: string]: unknown;
           };
@@ -4037,6 +4976,13 @@ export interface paths {
           };
           content?: never;
         };
+        /** @description Chain data query timed out */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
       };
     };
     put?: never;
@@ -4087,6 +5033,13 @@ export interface paths {
         };
         /** @description Provider not found */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Chain data query timed out */
+        503: {
           headers: {
             [name: string]: unknown;
           };
@@ -4322,7 +5275,12 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header?: {
+          /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+          "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+          /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+          "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+        };
         path?: never;
         cookie?: never;
       };
@@ -4352,6 +5310,20 @@ export interface paths {
             };
           };
         };
+        /** @description The `ttl` is over 3600 seconds while the request runs in a team organization or is limited to some projects, the `leases` claim is not valid, or the caller has no wallet */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description With `code` `project_forbidden`, the caller is limited to some projects and the token does not name its deployments one by one, or names one filed in a project the caller cannot view, or cannot change when the token does more than read */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
       };
     };
     delete?: never;
@@ -4377,6 +5349,7 @@ export interface paths {
             | "dailyUActSpent"
             | "dailyUUsdcSpent"
             | "dailyUUsdSpent"
+            | "dailyUUsdSpentNetOfTrialCredits"
             | "dailyLeaseCount"
             | "totalUAktSpent"
             | "totalUActSpent"
@@ -4401,7 +5374,16 @@ export interface paths {
             | "dailyNetAktBurned"
             | "outstandingAct"
             | "vaultAkt"
-            | "collateralRatio";
+            | "collateralRatio"
+            | "sinkMintedUakt"
+            | "dailySinkMintedUakt"
+            | "sinkMintedTransfers"
+            | "dailySinkMintedTransfers"
+            | "sinkPendingUakt"
+            | "sinkVoidedUakt"
+            | "sinkRefundPendingUakt"
+            | "sinkRefundedUakt"
+            | "sinkUniqueSenders";
         };
         cookie?: never;
       };
@@ -4544,6 +5526,235 @@ export interface paths {
               /** @example 1.5 */
               collateralRatio: number;
             }[];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/sink/dashboard-data": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the totals of AKT transferred to Solana through the sink module */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Returns the current sink totals and the totals of 24 hours earlier */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              now: {
+                date: string;
+                mintedUakt: number;
+                dailyMintedUakt: number;
+                mintedTransfers: number;
+                dailyMintedTransfers: number;
+                pendingUakt: number;
+                pendingTransfers: number;
+                voidedUakt: number;
+                voidedTransfers: number;
+                refundPendingUakt: number;
+                refundPendingTransfers: number;
+                refundedUakt: number;
+                refundedTransfers: number;
+                uniqueSenders: number;
+                medianSecondsToMint: number | null;
+              };
+              compare: {
+                date: string;
+                mintedUakt: number;
+                dailyMintedUakt: number;
+                mintedTransfers: number;
+                dailyMintedTransfers: number;
+                pendingUakt: number;
+                pendingTransfers: number;
+                voidedUakt: number;
+                voidedTransfers: number;
+                refundPendingUakt: number;
+                refundPendingTransfers: number;
+                refundedUakt: number;
+                refundedTransfers: number;
+                uniqueSenders: number;
+                medianSecondsToMint: number | null;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/sink/transfers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the AKT transfers sent to Solana through the sink module */
+    get: {
+      parameters: {
+        query?: {
+          skip?: number;
+          limit?: number;
+          sort?: "latest" | "largest";
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Returns a page of sink transfers and the total number of transfers */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              /** @description Total number of transfers */
+              count: number;
+              results: {
+                /** @description Akash address that sent the AKT */
+                owner: string;
+                /** @description Height of the block that created the transfer */
+                height: number;
+                /** @description Position of the transfer among the transfers of its block */
+                sequence: number;
+                /** @description Solana address that receives the AKT */
+                recipient: string;
+                amountUakt: number;
+                /** @enum {string} */
+                status: "pending" | "minted" | "voided" | "refund_pending" | "refunded";
+                createdAt: string;
+                /** @description Height of the block that last changed the status */
+                statusHeight: number;
+                statusUpdatedAt: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/sink/unbondings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the staking unbondings alongside the AKT sent to Solana through the sink module */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Returns the daily unbonding and sink amounts and how many sink senders also unbonded */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              summary: {
+                /** @description AKT still unbonding, net of cancellations */
+                unbondingUakt: number;
+                /** @description Delegators with AKT still unbonding */
+                unbondingDelegators: number;
+                /** @description Addresses that sent AKT to Solana */
+                senders: number;
+                /** @description Addresses that sent AKT to Solana and also unbonded */
+                sendersWhoUnbonded: number;
+                /** @description AKT sent to Solana, excluding voided, refund-pending and refunded transfers */
+                sentUakt: number;
+                /** @description AKT sent to Solana by addresses that also unbonded */
+                sentBySendersWhoUnbondedUakt: number;
+              };
+              daily: {
+                /** @description UTC day, YYYY-MM-DD */
+                date: string;
+                /** @description AKT that started unbonding on this day */
+                unbondStartedUakt: number;
+                /** @description AKT whose unbonding completes on this day, net of cancellations */
+                unbondCompletingUakt: number;
+                /** @description AKT whose unbonding was cancelled on this day */
+                cancelledUakt: number;
+                /** @description AKT sent to Solana on this day, excluding voided, refund-pending and refunded transfers */
+                sentToSolanaUakt: number;
+                /** @description Part of the AKT sent to Solana on this day by addresses that also unbonded */
+                sentBySendersWhoUnbondedUakt: number;
+              }[];
+              milestones: {
+                /** @enum {string} */
+                key: "announcement" | "voteClosed" | "upgrade";
+                /** @description Human readable name of the milestone */
+                label: string;
+                /** @description Block height of the milestone */
+                height: number;
+                /** @description Time of the milestone block, null until that block is indexed */
+                date: string | null;
+                /** @description AKT that started unbonding at or after the milestone block, net of cancellations */
+                unbondedSinceUakt: number;
+                /** @description Delegators with AKT that started unbonding at or after the milestone block, net of cancellations */
+                delegatorsSince: number;
+              }[];
+              cohorts: {
+                /**
+                 * @description Last milestone reached before the delegators of this cohort first unbonded, ignoring fully cancelled unbondings, null for those who first unbonded before every milestone
+                 * @enum {string|null}
+                 */
+                firstUnbondedAfter: "announcement" | "voteClosed" | "upgrade" | null;
+                /** @description Delegators of the cohort */
+                delegators: number;
+                /** @description AKT the cohort unbonded, net of cancellations */
+                unbondedUakt: number;
+                /** @description Part of the unbonded AKT whose unbonding period is over */
+                liquidUakt: number;
+                /** @description Delegators of the cohort that sent AKT to Solana after they first unbonded */
+                senders: number;
+                /** @description AKT the cohort sent to Solana after first unbonding, excluding voided, refund-pending and refunded transfers */
+                sentUakt: number;
+                /** @description AKT sent to Solana, capped per delegator at its liquid unbonded AKT */
+                sentFromLiquidUakt: number;
+              }[];
+            };
           };
         };
       };
@@ -4850,66 +6061,7 @@ export interface paths {
       cookie?: never;
     };
     /** Get a block by height. */
-    get: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path: {
-          height: number | null;
-        };
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description Returns predicted block date */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              height: number;
-              datetime: string;
-              proposer: {
-                operatorAddress: string;
-                moniker: string;
-                avatarUrl?: string;
-                address: string;
-              };
-              hash: string;
-              gasUsed: number;
-              gasWanted: number;
-              transactions: {
-                hash: string;
-                isSuccess: boolean;
-                error?: string | null;
-                fee: number;
-                datetime: string;
-                messages: {
-                  id: string;
-                  type: string;
-                  amount: number;
-                }[];
-              }[];
-            };
-          };
-        };
-        /** @description Invalid height */
-        400: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content?: never;
-        };
-        /** @description Block not found */
-        404: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content?: never;
-        };
-      };
-    };
+    get: operations["getBlock"];
     put?: never;
     post?: never;
     delete?: never;
@@ -5550,12 +6702,14 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Gets gpu analytics breakdown by vendor and model. If no vendor or model is provided, all GPUs are returned. */
+    /** Gets the daily gpu analytics breakdown by vendor and model over a date range (default: last 30 days, max 366 days). If no vendor or model is provided, all GPUs are returned. */
     get: {
       parameters: {
         query?: {
           vendor?: string;
           model?: string;
+          startDate?: string;
+          endDate?: string;
         };
         header?: never;
         path?: never;
@@ -5563,7 +6717,7 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description Gets gpu analytics breakdown by vendor and model. If no vendor or model is provided, all GPUs are returned. */
+        /** @description Daily gpu breakdown rows for the requested date range, one per date, vendor and model. */
         200: {
           headers: {
             [name: string]: unknown;
@@ -5580,6 +6734,13 @@ export interface paths {
               gpuUtilization: number;
             }[];
           };
+        };
+        /** @description Invalid date range: dates must be YYYY-MM-DD, startDate must not be after endDate and the range cannot exceed 366 days */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
         };
       };
     };
@@ -5600,6 +6761,23 @@ export interface paths {
     };
     /** Get a list of gpu models with their availability and pricing. */
     get: operations["listGpuPrices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/trial-gpu-availability": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the gpu models a free trial deployment may request and how many units of each are free right now on the providers it can lease from. */
+    get: operations["listTrialGpuAvailability"];
     put?: never;
     post?: never;
     delete?: never;
@@ -5663,7 +6841,7 @@ export interface paths {
         query?: never;
         header?: never;
         path: {
-          id: number | null;
+          id: number;
         };
         cookie?: never;
       };
@@ -5754,6 +6932,19 @@ export interface paths {
                   logoUrl: string | null;
                   summary: string;
                   tags?: string[];
+                  /** @description Absent when the template's SDL cannot be read */
+                  hardware?: {
+                    /** @description vCPUs across every service and replica */
+                    cpu: number;
+                    memoryBytes: number;
+                    /** @description Ephemeral and persistent storage combined */
+                    storageBytes: number;
+                    gpu?: {
+                      units: number;
+                      /** @description Model names, or a vendor name when any of its models will do; empty when any GPU will do */
+                      models: string[];
+                    };
+                  };
                 }[];
               }[];
             };
@@ -5885,7 +7076,7 @@ export interface paths {
             };
           };
         };
-        /** @description Invalid start date, must be in the following format: YYYY-MM-DD */
+        /** @description Invalid query or too many matches: dates must be YYYY-MM-DD, endDate must not be before startDate and at most 2000 closed leases may match (narrow the date range or filter by dseq) */
         400: {
           headers: {
             [name: string]: unknown;
@@ -6033,7 +7224,6 @@ export interface paths {
           };
           content: {
             "application/json": {
-              count: number;
               results: {
                 height: number;
                 datetime: string;
@@ -6052,6 +7242,8 @@ export interface paths {
                   isReceiver: boolean;
                 }[];
               }[];
+              /** @description Whether a further page exists. */
+              hasMore: boolean;
             };
           };
         };
@@ -6079,7 +7271,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get blockchain reachability status */
+    /** Get Akash Network reachability status */
     get: {
       parameters: {
         query?: never;
@@ -6089,14 +7281,17 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description Returns blockchain reachability status */
+        /** @description Returns whether the Akash Network is reachable */
         200: {
           headers: {
             [name: string]: unknown;
           };
           content: {
             "application/json": {
+              /** @description Whether the console can reach the Akash Network right now. */
               isBlockchainReachable: boolean;
+              /** @description Height of the latest block, up to one block behind the Akash Network. Null while the network is unreachable. */
+              latestBlockHeight: number | null;
             };
           };
         };
@@ -6127,6 +7322,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/placement-options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the regions and GPUs online providers can currently serve */
+    get: operations["listPlacementOptions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/confidential-compute/attestation/validate": {
     parameters: {
       query?: never;
@@ -6138,6 +7350,1089 @@ export interface paths {
     put?: never;
     /** Validate confidential compute attestation evidence against the hardware vendors (AMD SEV-SNP, Intel TDX, NVIDIA) */
     post: operations["validateConfidentialComputeAttestation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/hardware-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the GPU requests of the active organization, newest first */
+    get: operations["listHardwareRequests"];
+    put?: never;
+    /** Ask the Akash team for a GPU model, more capacity or a region that is not available yet */
+    post: operations["createHardwareRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/hardware-requests/{id}/offers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the offers the Akash team published for a GPU request, oldest first */
+    get: operations["listHardwareRequestOffers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/hardware-requests/{id}/withdraw": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Withdraw a GPU request before an offer is accepted
+     * @description Open to the requester and to the organization's owners and admins. Withdrawing twice changes nothing.
+     */
+    post: operations["withdrawHardwareRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/hardware-requests/{id}/offers/{offerId}/accept": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Accept an offer for a GPU request
+     * @description Open to the organization's owners and admins. Closes the request's other offers and tells the Akash team, who set up the capacity.
+     */
+    post: operations["acceptHardwareRequestOffer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/hardware-requests/{id}/offers/{offerId}/decline": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Decline an offer for a GPU request
+     * @description Open to the requester and to the organization's owners and admins. Declining twice changes nothing.
+     */
+    post: operations["declineHardwareRequestOffer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/hardware-requests/{id}/offers/{offerId}/request-approval": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ask the organization's owners and admins to accept an offer
+     * @description Open to members who can't accept offers themselves. Emails every owner and admin; asking twice for the same offer sends nothing more.
+     */
+    post: operations["requestHardwareRequestOfferApproval"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/gpu-waitlist": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the GPU setups the caller is waiting for, newest first */
+    get: operations["listGpuWaitlist"];
+    put?: never;
+    /**
+     * Wait for a GPU setup that has no bids right now
+     * @description Joining the same setup again updates the GPU count and keeps the place in line. Waiting does not hold capacity: the first to deploy gets it.
+     */
+    post: operations["joinGpuWaitlist"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/gpu-waitlist/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Stop waiting for a GPU setup */
+    delete: operations["leaveGpuWaitlist"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/gpu-waitlist/{id}/keep": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Keep waiting for a GPU setup after being asked if it is still wanted */
+    post: operations["keepGpuWaitlistEntry"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/notification-address-confirmations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm an address added to a notification channel through the link emailed to it, without signing in */
+    post: operations["createNotificationAddressConfirmation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/activities": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the user's recent actions and their outcomes, newest first, with how many are still unseen */
+    get: operations["listActivities"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/activities/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get one of the user's activities, for example to follow a close running in the background */
+    get: operations["getActivity"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/activities/seen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mark activities seen, either by id or every one created up to a time */
+    post: operations["markActivitiesSeen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/favorite-providers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the providers the user marked as favorites */
+    get: operations["listFavoriteProviders"];
+    put?: never;
+    /** Add providers to the user's favorites */
+    post: operations["createFavoriteProviders"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/favorite-providers/{providerAddress}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove a provider from the user's favorites */
+    delete: operations["deleteFavoriteProvider"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/configure-drafts/{draftId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read an unfinished deployment configuration the user saved */
+    get: operations["getConfigureDraft"];
+    /**
+     * Save an unfinished deployment configuration, creating the draft or replacing it
+     * @description A user keeps at most 20 drafts: saving a new one drops the least recently saved. A draft expires 30 days after it was last saved. Secret values never belong in a draft, only the references the SDL carries.
+     */
+    put: operations["updateConfigureDraft"];
+    post?: never;
+    /** Discard a saved deployment configuration */
+    delete: operations["deleteConfigureDraft"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/affiliates/me": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the caller's affiliate profile */
+    get: operations["getAffiliateProfile"];
+    put?: never;
+    /** Join the referral program */
+    post: operations["joinAffiliateProgram"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/affiliates/me/eligibility": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Check whether the caller can join the referral program */
+    get: operations["getAffiliateEnrollmentEligibility"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/affiliates/me/referrals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the people the caller referred */
+    get: operations["listAffiliateReferrals"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/referral": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the caller's referral trial credits */
+    get: operations["getReferral"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/referral-codes/{code}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Check whether a referral code grants the referral trial credits */
+    get: operations["getReferralCode"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/organizations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the organizations the caller belongs to, marking the one this request ran in; an API key lists only the organization it acts in */
+    get: operations["listOrganizations"];
+    put?: never;
+    /** Create a team organization owned by the caller, with its default project and a wallet ready to fund */
+    post: operations["createOrganization"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/organizations/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete the active team organization, forfeiting its remaining credits, once none of its deployments is running */
+    delete: operations["deleteOrganization"];
+    options?: never;
+    head?: never;
+    /** Rename the active organization */
+    patch: operations["updateOrganization"];
+    trace?: never;
+  };
+  "/v1/organizations/{id}/membership": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Leave the active team organization, which ends the caller's membership the way removing a member does */
+    delete: operations["deleteOrganizationMembership"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/organizations/{id}/admin-access-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Ask the owners of the active team organization to make the caller an admin, which emails each owner at most once a day */
+    post: operations["createOrganizationAdminAccessRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/projects": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the projects of the active organization the caller can reach */
+    get: operations["listProjects"];
+    put?: never;
+    /** Create a project in the active organization */
+    post: operations["createProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/projects/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a project of the active organization */
+    get: operations["getProject"];
+    put?: never;
+    post?: never;
+    /** Delete a project that holds no open deployment */
+    delete: operations["deleteProject"];
+    options?: never;
+    head?: never;
+    /** Rename a project or change its description */
+    patch: operations["updateProject"];
+    trace?: never;
+  };
+  "/v1/organization-activities": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List what happened in the active organization, newest first, within the caller's projects */
+    get: operations["listOrganizationActivities"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/organization-members": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the members of the active organization */
+    get: operations["listOrganizationMembers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/organization-members/{id}/project-grants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the project grants of a member of the active organization, for an owner or admin editing them */
+    get: operations["listOrganizationMemberProjectGrants"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/organization-members/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove a member from the active organization */
+    delete: operations["deleteOrganizationMember"];
+    options?: never;
+    head?: never;
+    /**
+     * Change the role, project access and project grants of a member of the active organization, all together or not at all
+     * @description Making someone an owner requires a signed-in Console session.
+     */
+    patch: operations["updateOrganizationMember"];
+    trace?: never;
+  };
+  "/v1/organization-members/{id}/ownership-transfer": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make a member an owner of the active organization and step the calling owner down to admin
+     * @description Requires a signed-in Console session. A request authenticated with an API key is refused.
+     */
+    post: operations["transferOrganizationOwnership"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/organization-invitations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the pending invitations of the active organization */
+    get: operations["listOrganizationInvitations"];
+    put?: never;
+    /**
+     * Invite people to the active organization by email
+     * @description Inviting someone as an owner, or renewing an expired owner invitation, requires a signed-in Console session.
+     */
+    post: operations["createOrganizationInvitations"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/organization-invitations/{id}/resend": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Email a pending invitation again with a new link and a new expiry
+     * @description An invitation to become an owner can only be resent from a signed-in Console session.
+     */
+    post: operations["resendOrganizationInvitation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/organization-invitations/{id}/link": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Issue a new link for a pending invitation, which stops every earlier link from working
+     * @description A link to an invitation to become an owner can only be issued from a signed-in Console session.
+     */
+    post: operations["createOrganizationInvitationLink"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/organization-invitations/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Revoke a pending invitation of the active organization */
+    delete: operations["deleteOrganizationInvitation"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/invitations/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview an organization invitation from the token of its link */
+    post: operations["previewInvitation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/invitations/accept": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Join the organization of an invitation with the role and project access it grants */
+    post: operations["acceptInvitation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/received-invitations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the pending invitations sent to the caller's verified email
+     * @description An account whose email is not verified receives none, since anyone can sign up with an address they do not own.
+     */
+    get: operations["listReceivedInvitations"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/received-invitations/{id}/accept": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Join the organization of an invitation sent to the caller's verified email, without the token of its link */
+    post: operations["acceptReceivedInvitation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/received-invitations/{id}/decline": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Decline an invitation sent to the caller's verified email
+     * @description Declining an invitation twice changes nothing. The team's activity shows the invited address, not the account that declined.
+     */
+    post: operations["declineReceivedInvitation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/projects/{id}/members": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List who was granted access to a project */
+    get: operations["listProjectMembers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/project-members": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Grant a member or viewer of the active organization a role on a project */
+    post: operations["createProjectMember"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/project-members/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Revoke a grant, effective from the member's next request */
+    delete: operations["deleteProjectMember"];
+    options?: never;
+    head?: never;
+    /** Change the project role a grant gives */
+    patch: operations["updateProjectMember"];
+    trace?: never;
+  };
+  "/v1/project-spend": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Report the active organization's spend per project over a date range */
+    get: operations["listProjectSpend"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/deployment-spend": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Report what the active organization's deployments consumed over a date range, per deployment and per project and day */
+    get: operations["listDeploymentSpend"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/project-budgets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the project budgets of the active organization the caller can read */
+    get: operations["listProjectBudgets"];
+    put?: never;
+    /** Set a monthly budget for a project of the active organization */
+    post: operations["createProjectBudget"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/project-budgets/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove a project's monthly budget */
+    delete: operations["deleteProjectBudget"];
+    options?: never;
+    head?: never;
+    /** Change a project's monthly budget */
+    patch: operations["updateProjectBudget"];
+    trace?: never;
+  };
+  "/v1/user-templates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the active organization's templates the caller may read, most recently updated first */
+    get: operations["listUserTemplates"];
+    put?: never;
+    /** Create a private template with its first version */
+    post: operations["createUserTemplate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user-templates/{id}/publish-readiness": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tell what still stands between a template the caller may change and making it public */
+    get: operations["getUserTemplatePublishReadiness"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user-templates/{id}/publish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Make a template public and list it in the gallery, once its requirements are met and its checks pass */
+    post: operations["publishUserTemplate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user-templates/{id}/reports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Report the current version of a public template to Akash staff, without the publisher learning who did */
+    post: operations["createUserTemplateReport"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user-templates/{id}/views": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Count a signed-in user's view of a template's page, or their open of Configure from it, once a day
+     * @description Members of the organization that publishes a public template are not counted.
+     */
+    post: operations["createUserTemplateView"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user-templates/{id}/insights": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tell how a template the caller may change is used: views, deployments and how they fared, by day and by version, with hints */
+    get: operations["getUserTemplateInsights"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/community-templates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the public templates of the gallery, newest first, with how much each is used */
+    get: operations["listCommunityTemplates"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/template-publishers/current": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the publisher profile of the active organization */
+    get: operations["getCurrentTemplatePublisher"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Change the bio and the links on the publisher page of the active organization */
+    patch: operations["updateCurrentTemplatePublisher"];
+    trace?: never;
+  };
+  "/v1/template-publishers/{handle}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a publisher's public page: who it is and the templates it lists in the gallery */
+    get: operations["getTemplatePublisher"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user-templates/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a template the caller may read, with its current version */
+    get: operations["getUserTemplate"];
+    put?: never;
+    post?: never;
+    /** Delete a template the caller may delete; one that was ever public keeps its link as a removed page */
+    delete: operations["deleteUserTemplate"];
+    options?: never;
+    head?: never;
+    /** Change the title, summary, icon, categories or visibility of a template the caller may change */
+    patch: operations["updateUserTemplate"];
+    trace?: never;
+  };
+  "/v1/user-templates/{id}/versions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the versions of a template the caller may read, newest first */
+    get: operations["listUserTemplateVersions"];
+    put?: never;
+    /** Save a new version of a template the caller may change, held to the publish checks when the template is public */
+    post: operations["createUserTemplateVersion"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/user-templates/{id}/versions/{version}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get one version of a template the caller may read */
+    get: operations["getUserTemplateVersion"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6224,6 +8519,22 @@ export interface paths {
     patch: operations["updateNotificationChannel"];
     trace?: never;
   };
+  "/v1/notification-channels/{id}/confirmation-emails": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["createNotificationChannelConfirmationEmail"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/deployment-alerts/{dseq}": {
     parameters: {
       query?: never;
@@ -6240,10 +8551,545 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/feedback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Send a deployment outcome rating or general feedback to the Akash team */
+    post: operations["createFeedback"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/feedback/outcome-prompts/{dseq}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tell whether to ask the user how a deployment went */
+    get: operations["getFeedbackOutcomePrompt"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/assistant/consent": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the user's consent to the assistant and how many of their conversations are stored */
+    get: operations["getAssistantConsent"];
+    /** Record the user's agreement to the assistant and whether the Akash team may review their conversations */
+    put: operations["updateAssistantConsent"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/assistant/conversations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start an assistant conversation */
+    post: operations["createAssistantConversation"];
+    /** Delete every assistant conversation stored for the user, along with their quotes in feedback themes */
+    delete: operations["deleteAssistantConversations"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/assistant/conversations/{id}/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Send a message to the assistant and stream its answer */
+    post: operations["sendAssistantMessage"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/assistant/conversations/{id}/client-tool-results": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Return what the browser read for the assistant and stream the rest of the turn */
+    post: operations["submitAssistantClientToolResults"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/assistant/conversations/{id}/end": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** End an assistant conversation and say whether it helped */
+    post: operations["endAssistantConversation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/assistant/conversations/{id}/action-results": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record whether the user confirmed a proposed action, and how it ended */
+    post: operations["createAssistantActionResult"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/assistant/conversations/{id}/turns/{turnId}/rating": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Rate one assistant answer up or down, or clear its rating */
+    put: operations["updateAssistantTurnRating"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/assistant/conversations/{id}/problem-reports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Report a problem with the assistant's answers in this conversation */
+    post: operations["createAssistantProblemReport"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/app-repositories/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Read what Console needs to import a GitHub repository
+     * @description Answers with the repository's branches and the framework Console recognises, without creating anything.
+     */
+    post: operations["previewAppRepository"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/apps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the organization's Apps, newest first */
+    get: operations["listApps"];
+    put?: never;
+    /**
+     * Import a GitHub repository as an App and deploy it
+     * @description Console builds the newest commit of the production branch into an image and deploys it. The answer carries the first build, which reports progress.
+     */
+    post: operations["createApp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/apps/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read an App */
+    get: operations["getApp"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete an App and close what it runs
+     * @description Stops any build in progress and starts closing the production deployment, then removes the App.
+     */
+    delete: operations["deleteApp"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/apps/{id}/builds": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List an App's deployment history, newest first */
+    get: operations["listAppBuilds"];
+    put?: never;
+    /**
+     * Build and deploy the newest commit of the production branch
+     * @description Replaces any build of this App that has not finished.
+     */
+    post: operations["createAppBuild"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/apps/{id}/builds/{buildId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a build with its log */
+    get: operations["getAppBuild"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/apps/{id}/builds/{buildId}/rollback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Point production back at an earlier build
+     * @description Deploys the image that build produced, so nothing is built again.
+     */
+    post: operations["createAppBuildRollback"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/installations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the GitHub accounts connected to the organization */
+    get: operations["listGithubInstallations"];
+    put?: never;
+    /**
+     * Finish connecting a GitHub account
+     * @description Takes what GitHub sent the user back with, and connects the installation once GitHub lists it among the installations the user can reach.
+     */
+    post: operations["createGithubInstallation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/install-urls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start connecting a GitHub account
+     * @description Answers with the address of GitHub's own screen, where the user installs the app and picks the repositories Console may read.
+     */
+    post: operations["createGithubInstallUrl"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/installations/{id}/repositories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the repositories a connected GitHub account lets Console read */
+    get: operations["listGithubInstallationRepositories"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/app-builds/{buildId}/logs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Receive a part of a build's log from its build lease */
+    post: {
+      parameters: {
+        query?: {
+          offset?: number | null;
+        };
+        header?: never;
+        path: {
+          buildId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          "text/plain": string;
+        };
+      };
+      responses: {
+        /** @description The part is stored, was stored before, or came after the build stopped taking logs */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Unknown build or token */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description An earlier part of the log is missing, or another part was stored at the same time */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/app-builds/{buildId}/result": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Receive the outcome of a build from its build lease */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          buildId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            status: "succeeded" | "failed";
+          };
+        };
+      };
+      responses: {
+        /** @description The outcome is recorded, or the build had already ended */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Unknown build or token */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/webhooks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Receive events from the Console GitHub App */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          "text/plain": string;
+        };
+      };
+      responses: {
+        /** @description The event is handled, or was handled before */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description The delivery carries no id or event name */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Invalid signature */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    TemplatePublisherCounts: {
+      /** @description The templates the publisher page lists */
+      templates: number;
+      /** @description Deploys made from Console on mainnet */
+      deploys: number;
+    };
+    TemplatePublishCheck: {
+      /** @enum {string} */
+      key: "sdl_valid" | "no_secrets" | "images_allowed" | "fixed_tags" | "name_not_reserved" | "text_within_limits";
+      /** @enum {string} */
+      status: "passed" | "failed";
+      issues: {
+        /** @description What is wrong and how to fix it, as plain text */
+        message: string;
+        /** @description The SDL service the issue is in */
+        service?: string;
+        /** @description The env variable or asked value the issue is in */
+        variable?: string;
+        /** @description The container image the issue is about */
+        image?: string;
+        /**
+         * @description The name a reserved word was found in, the text a line holding a credential was found in, or the text that is over its length limit
+         * @enum {string}
+         */
+        field?: "title" | "publisher_name" | "sdl" | "summary" | "readme";
+      }[];
+    };
     AlertCreateInput: {
       data:
         | {
@@ -6258,6 +9104,7 @@ export interface components {
               dseq: string;
               type: string;
               suppressedBySystem?: boolean;
+              reclaimNotifiedAt?: string;
             };
             conditions:
               | {
@@ -6298,6 +9145,7 @@ export interface components {
               dseq: string;
               type: string;
               suppressedBySystem?: boolean;
+              reclaimNotifiedAt?: string;
             };
             conditions:
               | {
@@ -6434,6 +9282,7 @@ export interface components {
               dseq: string;
               type: string;
               suppressedBySystem?: boolean;
+              reclaimNotifiedAt?: string;
             };
             conditions:
               | {
@@ -6481,6 +9330,7 @@ export interface components {
               dseq: string;
               type: string;
               suppressedBySystem?: boolean;
+              reclaimNotifiedAt?: string;
             };
             conditions:
               | {
@@ -6650,6 +9500,7 @@ export interface components {
               dseq: string;
               type: string;
               suppressedBySystem?: boolean;
+              reclaimNotifiedAt?: string;
             };
             conditions:
               | {
@@ -6697,6 +9548,7 @@ export interface components {
               dseq: string;
               type: string;
               suppressedBySystem?: boolean;
+              reclaimNotifiedAt?: string;
             };
             conditions:
               | {
@@ -6906,6 +9758,7 @@ export interface components {
         /** @enum {string} */
         type: "email";
         config: {
+          /** @description Addresses other than the requester's verified email wait for confirmation before they receive alerts */
           addresses: string[];
         };
         isDefault?: boolean;
@@ -6916,14 +9769,19 @@ export interface components {
         name: string;
         /** @enum {string} */
         type: "email";
+        /** @description The confirmed addresses, which receive the channel's alerts */
         config: {
           addresses: string[];
         };
         isDefault: boolean;
+        /** @description Addresses on the channel that receive no alerts until they are confirmed through the link emailed to them */
+        pendingAddresses: string[];
         /** Format: uuid */
         id: string;
         /** Format: uuid */
         userId: string;
+        /** @description IANA timezone the dates in the channel's emails are shown in, UTC when there is none */
+        timezone: string | null;
         createdAt: unknown;
         updatedAt: unknown;
       };
@@ -6934,8 +9792,11 @@ export interface components {
         /** @enum {string} */
         type: "email";
         config: {
+          /** @description Addresses other than the requester's verified email wait for confirmation before they receive alerts */
           addresses: string[];
         };
+        /** @description IANA timezone the dates in the channel's emails are shown in, also set on an existing default channel. A value that names no zone is ignored. */
+        timezone?: string;
       };
     };
     NotFoundErrorResponse: {
@@ -6947,14 +9808,19 @@ export interface components {
         name: string;
         /** @enum {string} */
         type: "email";
+        /** @description The confirmed addresses, which receive the channel's alerts */
         config: {
           addresses: string[];
         };
         isDefault: boolean;
+        /** @description Addresses on the channel that receive no alerts until they are confirmed through the link emailed to them */
+        pendingAddresses: string[];
         /** Format: uuid */
         id: string;
         /** Format: uuid */
         userId: string;
+        /** @description IANA timezone the dates in the channel's emails are shown in, UTC when there is none */
+        timezone: string | null;
         createdAt: unknown;
         updatedAt: unknown;
       }[];
@@ -6972,10 +9838,24 @@ export interface components {
         name?: string;
         /** @enum {string} */
         type?: "email";
+        /** @description Replaces both the confirmed and the pending addresses; addresses new to the channel wait for confirmation */
         config?: {
           addresses: string[];
         };
       };
+    };
+    NotificationChannelConfirmationEmailInput: {
+      data: {
+        /**
+         * Format: email
+         * @description An address on the channel that waits for confirmation
+         */
+        address: string;
+      };
+    };
+    TooManyRequestsErrorResponse: {
+      statusCode: number;
+      message: string;
     };
     DeploymentAlertCreateInput: {
       data: {
@@ -7025,9 +9905,840 @@ export interface components {
         };
       };
     };
+    TemplateAskedValue:
+      | {
+          key: string;
+          label: string;
+          help?: string;
+          required: boolean;
+          bindings: {
+            service: string;
+            env: string;
+          }[];
+          /** @enum {string} */
+          type: "text";
+          default?: string;
+          minLength?: number;
+          maxLength?: number;
+        }
+      | {
+          key: string;
+          label: string;
+          help?: string;
+          required: boolean;
+          bindings: {
+            service: string;
+            env: string;
+          }[];
+          /** @enum {string} */
+          type: "number";
+          default?: string;
+          min?: number;
+          max?: number;
+          integer?: boolean;
+        }
+      | {
+          key: string;
+          label: string;
+          help?: string;
+          required: boolean;
+          bindings: {
+            service: string;
+            env: string;
+          }[];
+          /** @enum {string} */
+          type: "boolean";
+          /** @enum {string} */
+          default?: "true" | "false";
+        }
+      | {
+          key: string;
+          label: string;
+          help?: string;
+          required: boolean;
+          bindings: {
+            service: string;
+            env: string;
+          }[];
+          /** @enum {string} */
+          type: "choice";
+          choices: string[];
+          default?: string;
+        }
+      | {
+          key: string;
+          label: string;
+          help?: string;
+          required: boolean;
+          bindings: {
+            service: string;
+            env: string;
+          }[];
+          /** @enum {string} */
+          type: "secret";
+        };
+    TemplateVersionSummary: components["schemas"]["TemplateVersionFields"] & {
+      /** @description Deploys made from Console on mainnet */
+      deploys: number;
+    };
+    TemplateVersion: components["schemas"]["TemplateVersionFields"] & {
+      sdl: string;
+      readme: string | null;
+      askedValues: components["schemas"]["TemplateAskedValue"][];
+      /** @description The digest each image resolved to after the version was saved, by image as the SDL writes it; an image is missing until it resolves or when its registry does not answer anonymously */
+      imageDigests: {
+        [key: string]: string;
+      };
+    };
+    MarketplaceTemplate: {
+      /** Format: uuid */
+      id: string;
+      title: string;
+      summary: string | null;
+      icon: string | null;
+      categories: string[];
+      /** @enum {string} */
+      visibility: "private" | "organization" | "public";
+      isListed: boolean;
+      isOfficial: boolean;
+      /** @enum {string} */
+      moderationStatus: "active" | "hidden" | "removed";
+      /**
+       * Format: uuid
+       * @description The project the template is filed in, null for one filed in none or outside the active organization
+       */
+      projectId: string | null;
+      /**
+       * Format: uuid
+       * @description The template this one was copied from, null unless the caller may read it
+       */
+      copiedFromId: string | null;
+      /** @description The template this one was copied from, null once the caller may no longer read it */
+      copiedFrom: {
+        /** Format: uuid */
+        id: string;
+        title: string;
+      } | null;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      updatedAt: string;
+      /**
+       * Format: date-time
+       * @description When the template first went public through the publish checks, kept after it is made private again; null before
+       */
+      publishedAt: string | null;
+      /** @description Null when the author deleted their account */
+      author: {
+        username: string;
+      } | null;
+      /** @description The organization the template belongs to, null for a template filed in none */
+      publisher: {
+        name: string;
+        /** @description Null for a personal organization */
+        slug: string | null;
+        /** @enum {string} */
+        type: "personal" | "team";
+        /** @description The name of the publisher page, null until the organization first publishes a template */
+        handle: string | null;
+        /** @description Whether Akash staff verified who the publisher is */
+        verified: boolean;
+        /**
+         * Format: date-time
+         * @description When the person or the team joined Console, null until the organization first publishes a template
+         */
+        memberSince: string | null;
+        counts: components["schemas"]["TemplatePublisherCounts"];
+      } | null;
+      /** @description Its readme falls back to the template's description and its resources to the SDL's, for versions saved before they were recorded */
+      currentVersion: {
+        /** Format: uuid */
+        id: string;
+        /** Format: uuid */
+        templateId: string;
+        version: number;
+        /** @description Null when the version recorded none */
+        resources: {
+          /** @description vCPUs across every service and replica */
+          cpu: number;
+          memoryBytes: number;
+          /** @description Ephemeral and persistent storage combined */
+          storageBytes: number;
+          gpu?: {
+            units: number;
+            /** @description Model names, or a vendor name when any of its models will do; empty when any GPU will do */
+            models: string[];
+          };
+        } | null;
+        /**
+         * @description A `failed_checks` version failed the publish checks of a public template, a `held` one waits for staff review and a `rejected` one was turned down; none of them became the current version and they are shown to editors only
+         * @enum {string}
+         */
+        status: "live" | "held" | "failed_checks" | "rejected";
+        /** @description What the publish checks found, for callers who may change the template; null for everyone else and for a version they never ran on */
+        checkResults: {
+          /** Format: date-time */
+          ranAt: string;
+          checks: components["schemas"]["TemplatePublishCheck"][];
+        } | null;
+        /** @description What this version changed from the one before it, null for a version saved before changes were recorded */
+        changes:
+          | (
+              | "first_version"
+              | "service_added"
+              | "service_removed"
+              | "image_changed"
+              | "image_tag_changed"
+              | "env_changed"
+              | "ports_changed"
+              | "resources_changed"
+              | "asked_value_added"
+              | "asked_value_removed"
+              | "asked_value_changed"
+              | "readme_changed"
+            )[]
+          | null;
+        /** @description Why the version was held for staff review, for callers who may change the template; null for everyone else and for a version that never waited */
+        holdReasons: components["schemas"]["TemplateVersionHoldReason"][] | null;
+        /**
+         * Format: date-time
+         * @description When staff approved or rejected the version, for callers who may change the template; null for everyone else
+         */
+        reviewedAt: string | null;
+        /** @description What staff wrote when they reviewed the version, for callers who may change the template; null for everyone else */
+        reviewNote: string | null;
+        /** @description Null when the creator deleted their account or has no username */
+        createdBy: {
+          username: string;
+        } | null;
+        /** Format: date-time */
+        createdAt: string;
+        sdl: string;
+        readme: string | null;
+        askedValues: components["schemas"]["TemplateAskedValue"][];
+        /** @description The digest each image resolved to after the version was saved, by image as the SDL writes it; an image is missing until it resolves or when its registry does not answer anonymously */
+        imageDigests: {
+          [key: string]: string;
+        };
+      } | null;
+      /** @description Whether the caller may change the template */
+      canEdit: boolean;
+      /** @description Whether the caller made the template a favorite, false without a session */
+      isFavorite: boolean;
+      usage: {
+        /** @description Deploys made from Console on mainnet */
+        deploys: number;
+        /**
+         * Format: date-time
+         * @description The latest mainnet deploy made from Console, null before the first
+         */
+        lastDeployedAt: string | null;
+        /** @description The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases */
+        stillUpAfter24h: number | null;
+        /** @description Copies made on mainnet from outside the publishing organization, one per person a day */
+        forks: number;
+        /** @description The people who keep the template among their favorites */
+        favorites: number;
+      };
+    };
+    GetUserTemplateResponse: {
+      data: components["schemas"]["MarketplaceTemplate"];
+    };
+    ListUserTemplateVersionsResponse: {
+      data: components["schemas"]["TemplateVersionSummary"][];
+    };
+    GetUserTemplateVersionResponse: {
+      data: components["schemas"]["TemplateVersion"];
+    };
+    CreateUserTemplateRequest: {
+      data: {
+        title: string;
+        summary?: string;
+        /** @enum {string} */
+        icon?:
+          | "box"
+          | "bot"
+          | "brain"
+          | "message-square"
+          | "image"
+          | "video"
+          | "music"
+          | "database"
+          | "server"
+          | "globe"
+          | "code"
+          | "terminal"
+          | "gamepad"
+          | "chart"
+          | "shield"
+          | "workflow"
+          | "cpu"
+          | "layers"
+          | "file-text"
+          | "search"
+          | "mail"
+          | "cloud"
+          | "wallet"
+          | "rocket";
+        categories?: (
+          | "AI - CPU"
+          | "AI - GPU"
+          | "Benchmarking"
+          | "Blockchain"
+          | "Blogging"
+          | "Built with Cosmos-SDK"
+          | "Business"
+          | "CI/CD, DevOps"
+          | "Chat"
+          | "Data Visualization"
+          | "Databases and Administration"
+          | "DeFi"
+          | "Decentralized Storage"
+          | "Game Servers"
+          | "Games"
+          | "Hosting"
+          | "Machine Learning"
+          | "Mining - CPU"
+          | "Mining - GPU"
+          | "Mining Pools"
+          | "Network"
+          | "Official"
+          | "Peer-to-peer File Sharing"
+          | "Project Management"
+          | "Search Engines"
+          | "Social"
+          | "Tools"
+          | "Video Conferencing"
+          | "Wallet"
+          | "Web Frameworks"
+        )[];
+        /** @description Required unless `copiedFromId` is sent without content, which copies the current version of that template */
+        sdl?: string;
+        readme?: string;
+        /** @description The values the deployer fills in, bound to the SDL's env vars; none when left out */
+        askedValues?: components["schemas"]["TemplateAskedValue"][];
+        /**
+         * Format: uuid
+         * @description The project to file the template in, required when the caller may write to several
+         */
+        projectId?: string;
+        /**
+         * Format: uuid
+         * @description The template this one was copied from, which the caller must be able to read; it counts as a fork of that template
+         */
+        copiedFromId?: string;
+      };
+    };
+    CreateUserTemplateResponse: {
+      data: components["schemas"]["MarketplaceTemplate"];
+    };
+    CreateUserTemplateVersionRequest: {
+      data: {
+        sdl: string;
+        /** @description Omitted keeps the current version's readme, null clears it */
+        readme?: string | null;
+        askedValues: components["schemas"]["TemplateAskedValue"][];
+        /** @description The version this one was edited from, refused with 409 once another version has been saved after it; required once the template has a version */
+        baseVersion?: number;
+      };
+    };
+    UserTemplateListItem: {
+      /** Format: uuid */
+      id: string;
+      title: string;
+      summary: string | null;
+      icon: string | null;
+      categories: string[];
+      /** @enum {string} */
+      visibility: "private" | "organization" | "public";
+      isListed: boolean;
+      /** @enum {string} */
+      moderationStatus: "active" | "hidden" | "removed";
+      /** Format: uuid */
+      projectId: string | null;
+      /** Format: uuid */
+      copiedFromId: string | null;
+      /**
+       * Format: date-time
+       * @description When the template first went public through the publish checks, kept after it is made private again; null before
+       */
+      publishedAt: string | null;
+      /** Format: date-time */
+      updatedAt: string;
+      /** @description Null on a template an older API pod saved without a version */
+      currentVersion: {
+        version: number;
+        /** @enum {string} */
+        status: "live" | "held" | "failed_checks" | "rejected";
+        /** Format: date-time */
+        createdAt: string;
+      } | null;
+      /** @description The newest version saved, whatever its status; null for callers who may not change the template */
+      latestVersion: {
+        version: number;
+        /** @enum {string} */
+        status: "live" | "held" | "failed_checks" | "rejected";
+      } | null;
+      /** @description Who saved the current version, null when unknown or gone */
+      lastEditedBy: {
+        username: string;
+      } | null;
+      /** @description Whether the caller may change the template */
+      canEdit: boolean;
+      usage: {
+        /** @description Deploys made from Console on mainnet */
+        deploys: number;
+        /**
+         * Format: date-time
+         * @description The latest mainnet deploy made from Console, null before the first
+         */
+        lastDeployedAt: string | null;
+      };
+    };
+    ListUserTemplatesResponse: {
+      data: components["schemas"]["UserTemplateListItem"][];
+    };
+    UpdateUserTemplateResponse: {
+      data: components["schemas"]["MarketplaceTemplate"];
+    };
+    UpdateUserTemplateRequest: {
+      data: {
+        title?: string;
+        /** @description Null or blank clears it */
+        summary?: string | null;
+        /**
+         * @description Null shows the default icon
+         * @enum {string|null}
+         */
+        icon?:
+          | "box"
+          | "bot"
+          | "brain"
+          | "message-square"
+          | "image"
+          | "video"
+          | "music"
+          | "database"
+          | "server"
+          | "globe"
+          | "code"
+          | "terminal"
+          | "gamepad"
+          | "chart"
+          | "shield"
+          | "workflow"
+          | "cpu"
+          | "layers"
+          | "file-text"
+          | "search"
+          | "mail"
+          | "cloud"
+          | "wallet"
+          | "rocket"
+          | null;
+        categories?: (
+          | "AI - CPU"
+          | "AI - GPU"
+          | "Benchmarking"
+          | "Blockchain"
+          | "Blogging"
+          | "Built with Cosmos-SDK"
+          | "Business"
+          | "CI/CD, DevOps"
+          | "Chat"
+          | "Data Visualization"
+          | "Databases and Administration"
+          | "DeFi"
+          | "Decentralized Storage"
+          | "Game Servers"
+          | "Games"
+          | "Hosting"
+          | "Machine Learning"
+          | "Mining - CPU"
+          | "Mining - GPU"
+          | "Mining Pools"
+          | "Network"
+          | "Official"
+          | "Peer-to-peer File Sharing"
+          | "Project Management"
+          | "Search Engines"
+          | "Social"
+          | "Tools"
+          | "Video Conferencing"
+          | "Wallet"
+          | "Web Frameworks"
+        )[];
+        /**
+         * @description Moving a public template to either clears its public flag
+         * @enum {string}
+         */
+        visibility?: "private" | "organization";
+      };
+    };
+    TemplatePublishReadiness: {
+      /** @description The community template terms to accept, sent back as `acceptedTermsVersion` when publishing */
+      termsVersion: string;
+      requirements: {
+        /** @enum {string} */
+        key: "email_verified" | "organization_payment" | "publisher_role" | "publisher_in_good_standing";
+        met: boolean;
+      }[];
+      /** @description The publish checks run on the current version just now */
+      checks: components["schemas"]["TemplatePublishCheck"][];
+      /** Format: date-time */
+      ranAt: string;
+      /** @description Whether every requirement is met and every check passed */
+      canPublish: boolean;
+    };
+    GetTemplatePublishReadinessResponse: {
+      data: components["schemas"]["TemplatePublishReadiness"];
+    };
+    PublishUserTemplateResponse: {
+      data: components["schemas"]["MarketplaceTemplate"];
+    };
+    PublishUserTemplateRequest: {
+      data: {
+        /** @description The `termsVersion` of the community template terms the user accepted, refused with 409 once the terms have changed */
+        acceptedTermsVersion: string;
+      };
+    };
+    CreateTemplateReportResponse: {
+      data: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        reason: "malware_or_miner" | "leaks_secrets" | "impersonation" | "spam" | "broken" | "other";
+        /** Format: date-time */
+        createdAt: string;
+      };
+    };
+    CreateTemplateReportRequest: {
+      data: {
+        /** @enum {string} */
+        reason: "malware_or_miner" | "leaks_secrets" | "impersonation" | "spam" | "broken" | "other";
+        /** @description What the reporter saw, as plain text; staff read it and the publisher never does */
+        details?: string;
+      };
+    };
+    CreateTemplateViewRequest: {
+      data: {
+        /**
+         * @description Whether the template's page was viewed or Configure was opened from it
+         * @enum {string}
+         */
+        kind: "page_view" | "configure_open";
+      };
+    };
+    TemplateInsightTotals: {
+      /** @description People who viewed the template's page, each counted once a day */
+      views: number;
+      /** @description People who opened Configure from it, each counted once a day */
+      configureOpens: number;
+      /** @description Deployments made from it */
+      deploys: number;
+      /** @description Of those deployments, the ones that got a provider */
+      leases: number;
+      /** @description Of those deployments, the ones still running a day after they got a provider */
+      stillRunning: number;
+      /** @description Deployments that got a provider at least a day ago, so whether they kept running is known */
+      decidedLeases: number;
+      forks: number;
+      /** @description Share of deployments that got a provider, null while too few are behind it */
+      leaseRate: number | null;
+      /** @description Share of the decided deployments still running a day later, null while too few are behind it */
+      stillRunningRate: number | null;
+      /** @description Deployments per view, null while too few are behind it */
+      viewToDeployRate: number | null;
+    };
+    GetTemplateInsightsResponse: {
+      data: {
+        days: number;
+        /**
+         * Format: date
+         * @description First UTC day covered
+         */
+        from: string;
+        /**
+         * Format: date
+         * @description Last UTC day covered, today
+         */
+        to: string;
+        current: components["schemas"]["TemplateInsightTotals"];
+        previous: components["schemas"]["TemplateInsightTotals"] & unknown;
+        /** @description One entry per day, deployments counted on the day they were made */
+        daily: {
+          /** Format: date */
+          day: string;
+          /** @description People who viewed the template's page, each counted once a day */
+          views: number;
+          /** @description People who opened Configure from it, each counted once a day */
+          configureOpens: number;
+          /** @description Deployments made from it */
+          deploys: number;
+          /** @description Of those deployments, the ones that got a provider */
+          leases: number;
+          /** @description Of those deployments, the ones still running a day after they got a provider */
+          stillRunning: number;
+        }[];
+        /** @description Every version ever deployed, over all time */
+        versions: {
+          version: number;
+          deploys: number;
+          leases: number;
+          decidedLeases: number;
+          stillRunning: number;
+          /** @description Share of the version's deployments that got a provider, null while too few are behind it */
+          leaseRate: number | null;
+          /** @description Share of the version's decided deployments still running a day later, null while too few are behind it */
+          stillRunningRate: number | null;
+        }[];
+        /** @description What the numbers suggest, warnings first */
+        hints: {
+          /** @enum {string} */
+          kind:
+            | "few_get_a_provider"
+            | "few_still_running"
+            | "latest_version_gets_fewer_providers"
+            | "latest_version_stops_more"
+            | "few_viewers_deploy"
+            | "deploys_growing"
+            | "running_well";
+          /** @enum {string} */
+          tone: "warning" | "info" | "positive";
+          /** @description The rate or count the hint is about */
+          value: number;
+          /** @description What the value is compared to, for a hint that compares */
+          previousValue: number | null;
+          /** @description The version the hint is about, for a hint about one */
+          version: number | null;
+        }[];
+      };
+    };
+    CommunityTemplateUsage: {
+      /** @description Deploys made from Console on mainnet */
+      deploys: number;
+      /** @description The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases */
+      stillUpAfter24h: number | null;
+      /** @description Copies made on mainnet from outside the publishing organization, one per person a day */
+      forks: number;
+    };
+    TemplateScores: {
+      /** @description People whose deployment was still running after a day, weighted toward recent ones; null while nobody counted, which sorts as zero */
+      popular: number | null;
+      /** @description Growth of that count over the last window against the one before, negative when it fell; null while nobody counted */
+      trending: number | null;
+      /** @description Whether it grew and reached the minimum volume, which is what the trending row lists */
+      isTrending: boolean;
+    };
+    CommunityTemplateCard: {
+      /** Format: uuid */
+      id: string;
+      title: string;
+      summary: string | null;
+      icon: string | null;
+      categories: string[];
+      /** @description Whether Akash staff promoted the template; every other one is not reviewed by Akash */
+      isOfficial: boolean;
+      isFeatured: boolean;
+      publisher: {
+        name: string;
+        /** @description The name of the publisher page */
+        handle: string;
+        /** @description Whether Akash staff verified who the publisher is */
+        verified: boolean;
+      };
+      /** @description What the current version asks for, null when its SDL cannot be read */
+      resources: {
+        /** @description vCPUs across every service and replica */
+        cpu: number;
+        memoryBytes: number;
+        /** @description Ephemeral and persistent storage combined */
+        storageBytes: number;
+        gpu?: {
+          units: number;
+          /** @description Model names, or a vendor name when any of its models will do; empty when any GPU will do */
+          models: string[];
+        };
+      } | null;
+      /** @description The versions that went live, the current one included */
+      versionCount: number;
+      /**
+       * Format: date-time
+       * @description When the template first went public
+       */
+      publishedAt: string;
+      /** Format: date-time */
+      updatedAt: string;
+      usage: components["schemas"]["CommunityTemplateUsage"];
+      scores: components["schemas"]["TemplateScores"];
+    };
+    ListCommunityTemplatesResponse: {
+      data: {
+        templates: components["schemas"]["CommunityTemplateCard"][];
+        /** @description The same numbers for the awesome-akash templates, by template id; a template nobody deployed is missing */
+        officialUsage: {
+          [key: string]: components["schemas"]["OfficialTemplateUsage"];
+        };
+        /** @description The fewest trending templates worth a row of their own */
+        trendingRowMinTemplates: number;
+      };
+    };
+    CurrentTemplatePublisher: {
+      name: string;
+      handle: string;
+      /** @enum {string} */
+      type: "personal" | "team";
+      /** @description Plain text written by the publisher, shown as stored */
+      bio: string | null;
+      links: {
+        /** @description An https link to a public website */
+        url: string;
+        /** @description What the publisher calls the link, null to show its host */
+        label: string | null;
+      }[];
+      /** @description Whether Akash staff verified who the publisher is */
+      verified: boolean;
+      /**
+       * Format: date-time
+       * @description When the person or the team joined Console
+       */
+      memberSince: string;
+      /** @description Whether the caller may change the bio and the links */
+      canEdit: boolean;
+    };
+    GetCurrentTemplatePublisherResponse: {
+      data: components["schemas"]["CurrentTemplatePublisher"];
+    };
+    TemplatePublisherPage: {
+      name: string;
+      handle: string;
+      /** @enum {string} */
+      type: "personal" | "team";
+      /** @description Plain text written by the publisher, shown as stored */
+      bio: string | null;
+      links: {
+        /** @description An https link to a public website */
+        url: string;
+        /** @description What the publisher calls the link, null to show its host */
+        label: string | null;
+      }[];
+      /** @description Whether Akash staff verified who the publisher is */
+      verified: boolean;
+      /**
+       * Format: date-time
+       * @description When the person or the team joined Console
+       */
+      memberSince: string;
+      counts: components["schemas"]["TemplatePublisherCounts"];
+      templates: components["schemas"]["CommunityTemplateCard"][];
+    };
+    GetTemplatePublisherResponse: {
+      data: components["schemas"]["TemplatePublisherPage"];
+    };
+    UpdateCurrentTemplatePublisherRequest: {
+      data: {
+        /** @description Null or blank clears it */
+        bio?: string | null;
+        /** @description Replaces every link */
+        links?: {
+          /** @description An https link to a public website, without a port, a username or an address for a host */
+          url: string;
+          label?: string | null;
+        }[];
+      };
+    };
+    CreateUserTemplateVersionResponse: {
+      data: components["schemas"]["TemplateVersion"];
+    };
+    TemplateVersionHoldReason: {
+      /** @enum {string} */
+      kind: "official_template" | "image_repository_changed" | "global_port_added";
+      /** @description Why the version waits for review, as plain text */
+      message: string;
+      /** @description The SDL service the reason is about */
+      service?: string;
+      /** @description The image the version runs from a repository the current version does not */
+      image?: string;
+      /** @description The image the same service runs in the current version */
+      previousImage?: string;
+      /** @description The container port the version newly opens to the internet */
+      port?: number;
+      protocol?: string;
+    };
+    TemplateVersionFields: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      templateId: string;
+      version: number;
+      /** @description Null when the version recorded none */
+      resources: {
+        /** @description vCPUs across every service and replica */
+        cpu: number;
+        memoryBytes: number;
+        /** @description Ephemeral and persistent storage combined */
+        storageBytes: number;
+        gpu?: {
+          units: number;
+          /** @description Model names, or a vendor name when any of its models will do; empty when any GPU will do */
+          models: string[];
+        };
+      } | null;
+      /**
+       * @description A `failed_checks` version failed the publish checks of a public template, a `held` one waits for staff review and a `rejected` one was turned down; none of them became the current version and they are shown to editors only
+       * @enum {string}
+       */
+      status: "live" | "held" | "failed_checks" | "rejected";
+      /** @description What the publish checks found, for callers who may change the template; null for everyone else and for a version they never ran on */
+      checkResults: {
+        /** Format: date-time */
+        ranAt: string;
+        checks: components["schemas"]["TemplatePublishCheck"][];
+      } | null;
+      /** @description What this version changed from the one before it, null for a version saved before changes were recorded */
+      changes:
+        | (
+            | "first_version"
+            | "service_added"
+            | "service_removed"
+            | "image_changed"
+            | "image_tag_changed"
+            | "env_changed"
+            | "ports_changed"
+            | "resources_changed"
+            | "asked_value_added"
+            | "asked_value_removed"
+            | "asked_value_changed"
+            | "readme_changed"
+          )[]
+        | null;
+      /** @description Why the version was held for staff review, for callers who may change the template; null for everyone else and for a version that never waited */
+      holdReasons: components["schemas"]["TemplateVersionHoldReason"][] | null;
+      /**
+       * Format: date-time
+       * @description When staff approved or rejected the version, for callers who may change the template; null for everyone else
+       */
+      reviewedAt: string | null;
+      /** @description What staff wrote when they reviewed the version, for callers who may change the template; null for everyone else */
+      reviewNote: string | null;
+      /** @description Null when the creator deleted their account or has no username */
+      createdBy: {
+        username: string;
+      } | null;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    OfficialTemplateUsage: components["schemas"]["CommunityTemplateUsage"] & {
+      scores: components["schemas"]["TemplateScores"];
+    };
   };
   responses: never;
-  parameters: never;
+  parameters: {
+    /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+    OrganizationIdHeader: string;
+    /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+    ProjectIdHeader: string;
+  };
   requestBodies: never;
   headers: never;
   pathItems: never;
@@ -7037,7 +10748,12 @@ export interface operations {
   getWalletSettings: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7052,10 +10768,17 @@ export interface operations {
           "application/json": {
             data: {
               autoReloadEnabled: boolean;
+              /**
+               * @description Rule used to decide when and how much to top up.
+               * @enum {string}
+               */
+              autoReloadMode: "threshold" | "prediction";
               /** @description USD credit balance at or below which an automatic top-up is triggered. */
               autoReloadThreshold: number;
               /** @description USD amount charged to the default payment method on each automatic top-up. */
               autoReloadAmount: number;
+              /** @description When automatic top-ups were paused because the default payment method kept being declined, or null when they are running. Changing the default payment method resumes them. */
+              autoReloadPausedAt: string | null;
             };
           };
         };
@@ -7072,7 +10795,12 @@ export interface operations {
   updateWalletSettings: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7081,9 +10809,14 @@ export interface operations {
         "application/json": {
           data: {
             autoReloadEnabled: boolean;
-            /** @description USD credit balance at or below which an automatic top-up is triggered (minimum 5, maximum 10000). Defaults are applied on create when omitted. */
+            /**
+             * @description Rule used to decide when and how much to top up: `threshold` charges the fixed amount as soon as the balance reaches the threshold, `prediction` covers the next 7 days of projected spend. Defaults to `prediction` on create when omitted; left unchanged on update.
+             * @enum {string}
+             */
+            autoReloadMode?: "threshold" | "prediction";
+            /** @description USD credit balance at or below which an automatic top-up is triggered (minimum 10, maximum 10000). Defaults are applied on create when omitted. */
             autoReloadThreshold?: number;
-            /** @description USD amount charged on each automatic top-up (minimum 20, maximum 10000). Defaults are applied on create when omitted. */
+            /** @description USD amount charged on each automatic top-up (minimum 25, maximum 10000). Defaults are applied on create when omitted. */
             autoReloadAmount?: number;
           };
         };
@@ -7099,10 +10832,17 @@ export interface operations {
           "application/json": {
             data: {
               autoReloadEnabled: boolean;
+              /**
+               * @description Rule used to decide when and how much to top up.
+               * @enum {string}
+               */
+              autoReloadMode: "threshold" | "prediction";
               /** @description USD credit balance at or below which an automatic top-up is triggered. */
               autoReloadThreshold: number;
               /** @description USD amount charged to the default payment method on each automatic top-up. */
               autoReloadAmount: number;
+              /** @description When automatic top-ups were paused because the default payment method kept being declined, or null when they are running. Changing the default payment method resumes them. */
+              autoReloadPausedAt: string | null;
             };
           };
         };
@@ -7119,7 +10859,12 @@ export interface operations {
   createWalletSettings: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7128,9 +10873,14 @@ export interface operations {
         "application/json": {
           data: {
             autoReloadEnabled: boolean;
-            /** @description USD credit balance at or below which an automatic top-up is triggered (minimum 5, maximum 10000). Defaults are applied on create when omitted. */
+            /**
+             * @description Rule used to decide when and how much to top up: `threshold` charges the fixed amount as soon as the balance reaches the threshold, `prediction` covers the next 7 days of projected spend. Defaults to `prediction` on create when omitted; left unchanged on update.
+             * @enum {string}
+             */
+            autoReloadMode?: "threshold" | "prediction";
+            /** @description USD credit balance at or below which an automatic top-up is triggered (minimum 10, maximum 10000). Defaults are applied on create when omitted. */
             autoReloadThreshold?: number;
-            /** @description USD amount charged on each automatic top-up (minimum 20, maximum 10000). Defaults are applied on create when omitted. */
+            /** @description USD amount charged on each automatic top-up (minimum 25, maximum 10000). Defaults are applied on create when omitted. */
             autoReloadAmount?: number;
           };
         };
@@ -7146,10 +10896,17 @@ export interface operations {
           "application/json": {
             data: {
               autoReloadEnabled: boolean;
+              /**
+               * @description Rule used to decide when and how much to top up.
+               * @enum {string}
+               */
+              autoReloadMode: "threshold" | "prediction";
               /** @description USD credit balance at or below which an automatic top-up is triggered. */
               autoReloadThreshold: number;
               /** @description USD amount charged to the default payment method on each automatic top-up. */
               autoReloadAmount: number;
+              /** @description When automatic top-ups were paused because the default payment method kept being declined, or null when they are running. Changing the default payment method resumes them. */
+              autoReloadPausedAt: string | null;
             };
           };
         };
@@ -7166,7 +10923,12 @@ export interface operations {
   deleteWalletSettings: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7191,7 +10953,12 @@ export interface operations {
   listStripePrices: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7217,7 +10984,12 @@ export interface operations {
   applyStripeCoupon: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7241,14 +11013,6 @@ export interface operations {
         content: {
           "application/json": {
             data: {
-              coupon?: {
-                id: string;
-                percent_off?: number | null;
-                amount_off?: number | null;
-                valid?: boolean | null;
-                name?: string | null;
-                description?: string | null;
-              } | null;
               amountAdded?: number;
               transactionId?: string;
               /** @enum {string} */
@@ -7262,25 +11026,8 @@ export interface operations {
           };
         };
       };
-    };
-  };
-  updateStripeCustomerOrganization: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: {
-      content: {
-        "application/json": {
-          organization: string;
-        };
-      };
-    };
-    responses: {
-      /** @description Organization updated successfully */
-      204: {
+      /** @description Another request is still setting up the team's payments (`organization_payments_setup_in_progress`). Worth retrying */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -7290,8 +11037,15 @@ export interface operations {
   };
   createSetupIntent: {
     parameters: {
-      query?: never;
-      header?: never;
+      query?: {
+        cardOnly?: "true" | "false";
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7310,12 +11064,24 @@ export interface operations {
           };
         };
       };
+      /** @description Another request is still setting up the team's payments (`organization_payments_setup_in_progress`). Worth retrying */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   getDefaultPaymentMethod: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7377,7 +11143,12 @@ export interface operations {
   setDefaultPaymentMethod: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7403,7 +11174,12 @@ export interface operations {
   listPaymentMethods: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7455,10 +11231,46 @@ export interface operations {
       };
     };
   };
+  listPaymentMethodRefusals: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recent payment refusals retrieved successfully */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              refusedPaymentMethodIds: string[];
+              /** Format: date-time */
+              pausedUntil: string | null;
+            };
+          };
+        };
+      };
+    };
+  };
   deletePaymentMethod: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path: {
         paymentMethodId: string;
       };
@@ -7478,7 +11290,12 @@ export interface operations {
   validatePaymentMethod: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7509,7 +11326,12 @@ export interface operations {
   confirmStripeTransaction: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7521,6 +11343,8 @@ export interface operations {
             paymentMethodId: string;
             amount: number;
             awaitResolved?: boolean;
+            /** Format: uuid */
+            idempotencyKey?: string;
           };
         };
       };
@@ -7574,7 +11398,12 @@ export interface operations {
         startDate?: string;
         endDate?: string;
       };
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7591,7 +11420,7 @@ export interface operations {
               transactions: {
                 id: string;
                 /** @enum {string} */
-                type: "payment_intent" | "coupon_claim" | "manual_credit";
+                type: "payment_intent" | "coupon_claim" | "manual_credit" | "affiliate_commission";
                 amount: number;
                 amountRefunded: number;
                 bonusAmount?: number;
@@ -7603,6 +11432,11 @@ export interface operations {
                 stripeInvoiceId?: string | null;
                 receiptUrl?: string | null;
                 description?: string | null;
+                initiatedBy?: {
+                  id: string;
+                  username: string | null;
+                  email: string | null;
+                } | null;
               }[];
               totalCount: number;
               hasMore: boolean;
@@ -7619,7 +11453,12 @@ export interface operations {
         startDate: string;
         endDate: string;
       };
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7636,10 +11475,857 @@ export interface operations {
       };
     };
   };
-  getDeployment: {
+  createStripeTransactionInvoice: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description PDF of the card payment's paid invoice */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": string;
+        };
+      };
+      /** @description The transaction is not a successful card payment */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot read this billing, or cannot have a missing invoice issued */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No such transaction for the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getBillingDetails: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The billing details, empty until they are first set */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              legalName: string | null;
+              companyName: string | null;
+              address: {
+                line1: string | null;
+                line2: string | null;
+                city: string | null;
+                state: string | null;
+                postalCode: string | null;
+                country: string | null;
+              } | null;
+              taxId: {
+                type: string;
+                value: string;
+                /**
+                 * @description Whether the tax authority confirmed the number, or null for a type Stripe does not verify
+                 * @enum {string|null}
+                 */
+                verificationStatus: "pending" | "verified" | "unverified" | "unavailable" | null;
+              } | null;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot read the billing of this organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateBillingDetails: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description The payer's full legal name, printed on invoices */
+            legalName: string;
+            /** @description The company invoices are billed to, with the legal name as its billing contact. Null or omitted bills the legal name */
+            companyName?: string | null;
+            address: {
+              line1: string;
+              line2: string | null;
+              city: string | null;
+              state: string | null;
+              postalCode: string | null;
+              /** @description Two-letter ISO 3166-1 country code */
+              country: string;
+            };
+            /** @description Replaces every tax ID on file, removes them all when null, and leaves them untouched when omitted */
+            taxId?: {
+              /**
+               * @description Stripe tax ID type, such as eu_vat for an EU VAT number
+               * @enum {string}
+               */
+              type:
+                | "eu_vat"
+                | "gb_vat"
+                | "ch_vat"
+                | "no_vat"
+                | "us_ein"
+                | "ca_bn"
+                | "au_abn"
+                | "nz_gst"
+                | "in_gst"
+                | "sg_gst"
+                | "jp_cn"
+                | "kr_brn"
+                | "br_cnpj"
+                | "mx_rfc"
+                | "ae_trn"
+                | "za_vat";
+              value: string;
+            } | null;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The saved billing details */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              legalName: string | null;
+              companyName: string | null;
+              address: {
+                line1: string | null;
+                line2: string | null;
+                city: string | null;
+                state: string | null;
+                postalCode: string | null;
+                country: string | null;
+              } | null;
+              taxId: {
+                type: string;
+                value: string;
+                /**
+                 * @description Whether the tax authority confirmed the number, or null for a type Stripe does not verify
+                 * @enum {string|null}
+                 */
+                verificationStatus: "pending" | "verified" | "unverified" | "unavailable" | null;
+              } | null;
+            };
+          };
+        };
+      };
+      /** @description A field is missing or malformed, or the tax ID is not valid for its type */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot manage the billing of this organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another request is still setting up the team's payments (`organization_payments_setup_in_progress`). Worth retrying */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getFirstPurchaseBonus: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description First-purchase bonus eligibility */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              eligible: boolean;
+              /**
+               * Format: date-time
+               * @description When the offer ends, null when it lasts until the first purchase.
+               */
+              endsAt?: string | null;
+            };
+          };
+        };
+      };
+    };
+  };
+  acceptFairUsePolicy: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fair Use Policy accepted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  markGetStartedDismissed: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Get started checklist dismissed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  markAgentSetupCopied: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Agent setup copy recorded */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  markGithubStarPrompted: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Prompt answer recorded */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  markWhatsNewReleasesSeen: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /**
+           * @description What's New release ids to add to the ones the user has seen
+           * @example [
+           *       "sidekick"
+           *     ]
+           */
+          releaseIds: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description Releases recorded as seen, or the whole batch ignored when it would take the stored ids past 200 */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid input */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createAccountDeletionRequest: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            forfeitAcknowledged: boolean;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description Confirmation link sent */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The account or a team deleted with it has credits and the forfeit was not acknowledged (`forfeit_acknowledgement_required`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Requested with an API key instead of a signed-in session (`session_required`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The account or a team deleted with it has active deployments (`active_deployments`), the account is the last owner of a team others belong to (`last_owner`), or it created Git deployments in a team that stays (`team_git_deployments`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description A link was sent less than a minute ago (`account_deletion_cooldown`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getAccountDeletionEligibility: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The account's deletion eligibility */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Running deployments of the account and of the teams going with it, which must be closed first. */
+              activeDeploymentCount: number;
+              /** @description The credits, in USD, deleting forfeits: the account's and those of every team going with it. */
+              forfeitableBalanceUsd: number;
+              isTrialing: boolean;
+              /** @description Teams the account is the only member of, deleted along with it. */
+              teamsDeletedWithAccount: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                activeDeploymentCount: number;
+                forfeitableBalanceUsd: number;
+              }[];
+              /** @description Teams the account is the last owner of while others are members, whose ownership must be transferred first. */
+              teamsToTransfer: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Requested with an API key instead of a signed-in session (`session_required`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  confirmAccountDeletion: {
     parameters: {
       query?: never;
       header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            token: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description Account deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The link is invalid (`invalid_deletion_token`) or expired (`expired_deletion_token`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The account or a team deleted with it has active deployments (`active_deployments`) or credits nobody agreed to forfeit (`forfeit_acknowledgement_required`), the account is the last owner of a team others belong to (`last_owner`), or it created Git deployments in a team that stays (`team_git_deployments`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createProductUpdateUnsubscription: {
+    parameters: {
+      query: {
+        token: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The user no longer receives product update emails */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The unsubscribe link is invalid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unsubscribe links are not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getDeploymentFundingConfig: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns the platform constants automatic deployment funding runs on */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Hours of runtime automatic funding reserves for a deployment once its lease starts */
+              targetRunwayHours: number;
+              /** @description USD amount automatic funding leaves untouched in the available balance so new deployments can still be created */
+              balanceHeadroomUsd: number;
+              /** @description USD amount every deployment is bootstrapped with at creation, before funding tops it up toward the target runway */
+              defaultDepositUsd: number;
+            };
+          };
+        };
+      };
+    };
+  };
+  getDeploymentSetting: {
+    parameters: {
+      query?: {
+        userId?: string;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns deployment settings */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @description The member who filed the deployment, or null once a team organization's member who filed it has deleted their account */
+              userId: string | null;
+              dseq: string;
+              sdl: string | null;
+              autoTopUpEnabled: boolean;
+              estimatedTopUpAmount: number;
+              topUpFrequencyMs: number;
+              /** @description Runtime limit in hours chosen at deployment creation, or null for always-on funding */
+              runtimeLimitHours: number | null;
+              /**
+               * Format: date-time
+               * @description When the runtime limit is reached, anchored at lease start; null until the lease starts or when no limit is set
+               */
+              runtimeEndsAt: string | null;
+              /**
+               * @description Why Console closed the deployment on the owner's behalf: `runtime_limit_reached` (its runtime limit ran out), `trial_ended` (the trial it ran on ended), `provider_unreachable` (its provider stopped responding) or `no_lease` (it had no lease, and closing it returned its deposit). Null when Console did not close it.
+               * @enum {string|null}
+               */
+              consoleCloseReason: "runtime_limit_reached" | "trial_ended" | "provider_unreachable" | "no_lease" | null;
+              /** Format: date-time */
+              createdAt: string;
+              /** Format: date-time */
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description Deployment settings not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            message: string;
+          };
+        };
+      };
+    };
+  };
+  updateDeploymentSetting: {
+    parameters: {
+      query?: {
+        userId?: string;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description Runtime limit in hours, counted from lease start. On a deployment with no limit yet it may be at most 48. Extending an existing limit must raise it by at most 48 hours per request; send the new total rather than the increment. Lowering a limit is not supported. Send null to remove the limit and return the deployment to always-on funding. */
+            runtimeLimitHours?: number | null;
+            /**
+             * @description Why the deployment was closed. Cannot be sent in the same request as runtimeLimitHours.
+             * @enum {string}
+             */
+            closeReason?:
+              | "no_longer_needed"
+              | "cost_or_budget"
+              | "migrating_elsewhere"
+              | "performance_or_reliability"
+              | "testing_or_project_complete"
+              | "other";
+            /** @description Free-text details about why the deployment was closed. Cannot be sent in the same request as runtimeLimitHours. */
+            closeReasonDetails?: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description Deployment settings updated successfully */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @description The member who filed the deployment, or null once a team organization's member who filed it has deleted their account */
+              userId: string | null;
+              dseq: string;
+              sdl: string | null;
+              autoTopUpEnabled: boolean;
+              estimatedTopUpAmount: number;
+              topUpFrequencyMs: number;
+              /** @description Runtime limit in hours chosen at deployment creation, or null for always-on funding */
+              runtimeLimitHours: number | null;
+              /**
+               * Format: date-time
+               * @description When the runtime limit is reached, anchored at lease start; null until the lease starts or when no limit is set
+               */
+              runtimeEndsAt: string | null;
+              /**
+               * @description Why Console closed the deployment on the owner's behalf: `runtime_limit_reached` (its runtime limit ran out), `trial_ended` (the trial it ran on ended), `provider_unreachable` (its provider stopped responding) or `no_lease` (it had no lease, and closing it returned its deposit). Null when Console did not close it.
+               * @enum {string|null}
+               */
+              consoleCloseReason: "runtime_limit_reached" | "trial_ended" | "provider_unreachable" | "no_lease" | null;
+              /** Format: date-time */
+              createdAt: string;
+              /** Format: date-time */
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description Invalid runtime limit change */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            message: string;
+          };
+        };
+      };
+      /** @description Deployment settings not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            message: string;
+          };
+        };
+      };
+      /** @description Runtime limit changed concurrently. With `code` `deployment_record_unfiled`, the member who filed this team deployment deleted their account and the caller holds a record of the same deployment id in another organization */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            message: string;
+          };
+        };
+      };
+    };
+  };
+  getDeployment: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path: {
         /** @description Deployment sequence number */
         dseq: string;
@@ -7682,6 +12368,55 @@ export interface operations {
                 created_at: string;
                 closed_on: string;
                 reason?: string;
+                /** @description Present only on a lease its provider has flagged for reclamation. `deadline` is unix seconds; `reason` is a `lease_closed_reason_*` enum name. */
+                reclamation?: {
+                  window?: string;
+                  started_at?: string;
+                  deadline?: string;
+                  reason?: string;
+                };
+                /** @description GPUs the console observed running inside this lease's containers, as distinct from the models its group requested. Absent until the console has looked, and for a lease it cannot look inside. */
+                detectedGpus?: {
+                  services: {
+                    service: string;
+                    gpus: {
+                      /** @description Canonical vendor key, e.g. `nvidia`. Null for a card the console's model catalog does not list. */
+                      vendor: string | null;
+                      /** @description Canonical SDL model key, e.g. `h100`. Null for a card the console's model catalog does not list. */
+                      model: string | null;
+                      /** @description Marketing-correct label, e.g. `H100`, falling back to what the driver reported for an unlisted card. */
+                      displayName: string;
+                      /** @description Per-card memory as the driver reports it, in MiB. */
+                      memoryMb: number;
+                      /** @description `sxm` or `pcie` when the catalog names one, else null. */
+                      interface: string | null;
+                      /** @description Identical cards folded into one entry. */
+                      count: number;
+                    }[];
+                  }[];
+                  driverVersion: string | null;
+                  /** Format: date-time */
+                  detectedAt: string;
+                };
+                /** @description GPUs the provider offered for this lease in the bid it was created from, which is what an `Any model` request resolves to. Absent until the console has recorded the bid, and for a lease whose deployment the console does not manage. */
+                offeredGpus?: {
+                  gpus: {
+                    /** @description Vendor key the provider offered, e.g. `nvidia`. */
+                    vendor: string;
+                    /** @description SDL model key the provider offered, e.g. `a100`. */
+                    model: string;
+                    /** @description Marketing-correct label for the model, e.g. `A100`. */
+                    displayName: string;
+                    /** @description Per-card memory, e.g. `80Gi`, when the offer names it. Providers name it only when the SDL asked for it. */
+                    ram: string | null;
+                    /** @description `sxm` or `pcie` when the offer names it. Providers name it only when the SDL asked for it. */
+                    interface: string | null;
+                    /** @description Cards of this model offered across every replica, identical ones folded into one entry. */
+                    count: number;
+                  }[];
+                  /** Format: date-time */
+                  recordedAt: string;
+                };
                 status: {
                   forwarded_ports: {
                     [key: string]: {
@@ -7742,6 +12477,21 @@ export interface operations {
                   }[];
                 };
               };
+              /** @description The name this deployment carries, or null for one created before the console recorded names. */
+              name: string | null;
+              /** @description What the console recorded for this deployment, or null when it recorded nothing. */
+              consoleSettings: {
+                /** @description The SDL the console stored for this deployment. Re-serialized YAML, so not byte-identical to the submitted document. */
+                sdl: string;
+                /** @description Base64 of the manifest version the console recorded for this deployment. Deliberately not a hash of the `sdl` above. */
+                manifestVersion: string;
+                /** @description The same stored SDL as a JSON object, in the shape `definition` takes on PUT /v1/deployments/{dseq}/definition, so it can be edited and sent back as it is. Secrets appear only as their `ac-secret://NAME` references. Null only if the stored SDL cannot be read as a document. */
+                definition: {
+                  [key: string]: unknown;
+                } | null;
+                /** @description ID of the gallery template the deployment was created from, or null when it was not created from one. */
+                templateId: string | null;
+              } | null;
             };
           };
         };
@@ -7751,7 +12501,12 @@ export interface operations {
   updateDeployment: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path: {
         /** @description Deployment sequence number */
         dseq: string;
@@ -7763,6 +12518,10 @@ export interface operations {
         "application/json": {
           data: {
             sdl: string;
+            /** @description Renames the deployment. Omitting it keeps the name the deployment already carries, unlike the rest of the definition this endpoint replaces wholesale. */
+            name?: string;
+            /** @description Compact JWE sealing a flat name-to-value map of the secrets this SDL references, as on create. It replaces every value the deployment stored. Its presence also says which values are secret, as on create: an update carrying a seal stores its env values as submitted, while one carrying none seals every one of them. */
+            sealedSecrets?: string;
           };
         };
       };
@@ -7802,6 +12561,55 @@ export interface operations {
                 created_at: string;
                 closed_on: string;
                 reason?: string;
+                /** @description Present only on a lease its provider has flagged for reclamation. `deadline` is unix seconds; `reason` is a `lease_closed_reason_*` enum name. */
+                reclamation?: {
+                  window?: string;
+                  started_at?: string;
+                  deadline?: string;
+                  reason?: string;
+                };
+                /** @description GPUs the console observed running inside this lease's containers, as distinct from the models its group requested. Absent until the console has looked, and for a lease it cannot look inside. */
+                detectedGpus?: {
+                  services: {
+                    service: string;
+                    gpus: {
+                      /** @description Canonical vendor key, e.g. `nvidia`. Null for a card the console's model catalog does not list. */
+                      vendor: string | null;
+                      /** @description Canonical SDL model key, e.g. `h100`. Null for a card the console's model catalog does not list. */
+                      model: string | null;
+                      /** @description Marketing-correct label, e.g. `H100`, falling back to what the driver reported for an unlisted card. */
+                      displayName: string;
+                      /** @description Per-card memory as the driver reports it, in MiB. */
+                      memoryMb: number;
+                      /** @description `sxm` or `pcie` when the catalog names one, else null. */
+                      interface: string | null;
+                      /** @description Identical cards folded into one entry. */
+                      count: number;
+                    }[];
+                  }[];
+                  driverVersion: string | null;
+                  /** Format: date-time */
+                  detectedAt: string;
+                };
+                /** @description GPUs the provider offered for this lease in the bid it was created from, which is what an `Any model` request resolves to. Absent until the console has recorded the bid, and for a lease whose deployment the console does not manage. */
+                offeredGpus?: {
+                  gpus: {
+                    /** @description Vendor key the provider offered, e.g. `nvidia`. */
+                    vendor: string;
+                    /** @description SDL model key the provider offered, e.g. `a100`. */
+                    model: string;
+                    /** @description Marketing-correct label for the model, e.g. `A100`. */
+                    displayName: string;
+                    /** @description Per-card memory, e.g. `80Gi`, when the offer names it. Providers name it only when the SDL asked for it. */
+                    ram: string | null;
+                    /** @description `sxm` or `pcie` when the offer names it. Providers name it only when the SDL asked for it. */
+                    interface: string | null;
+                    /** @description Cards of this model offered across every replica, identical ones folded into one entry. */
+                    count: number;
+                  }[];
+                  /** Format: date-time */
+                  recordedAt: string;
+                };
                 status: {
                   forwarded_ports: {
                     [key: string]: {
@@ -7866,12 +12674,90 @@ export interface operations {
           };
         };
       };
+      /** @description The SDL is not valid or leaves a secret reference with no value from `sealedSecrets`, or the `sealedSecrets` value supplies a name no service references or is malformed, tampered with, expired or not a flat object of string values */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The `sealedSecrets` value was sealed for a different user, or bound to a different SDL than the one submitted. With `code` `project_forbidden`, the deployment is filed in a project the caller cannot change */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The `sealedSecrets` value was sealed to a key the console no longer holds. Refetch `GET /v1/sdl-secrets-context` and seal again. With `code` `deployment_record_unfiled`, the member who filed this team deployment deleted their account and the caller holds a record of the same deployment id in another organization */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The SDL changes the groups, compute resources, replica counts or globally exposed ports the deployment was created with, which only a new deployment can take: `code` is `deployment_resources_changed`, and nothing is recorded, no deployment update is sent and no provider is contacted */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The key management service is temporarily unreachable. Transient and worth retrying */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
     };
   };
   closeDeployment: {
     parameters: {
-      query?: never;
-      header?: never;
+      query?: {
+        async?: "true" | "false";
+        batchId?: string;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path: {
         /** @description Deployment sequence number */
         dseq: string;
@@ -7893,15 +12779,686 @@ export interface operations {
           };
         };
       };
+      /** @description The close passed every check and will finish in the background */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uuid
+               * @description The activity that reports how the close ends.
+               */
+              activityId: string;
+            };
+          };
+        };
+      };
+      /** @description With `code` `project_forbidden`, the deployment is filed in a project the caller cannot change */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+    };
+  };
+  patchDeployment: {
+    parameters: {
+      query?: {
+        async?: "true" | "false";
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description Keyed by service name. Only the named services are touched; omitted services keep their current definition. Omit it entirely to patch nothing about the definition, which is how a deployment is renamed on its own. */
+            services?: {
+              [key: string]: {
+                image?: string;
+                command?: string[] | null;
+                args?: string[] | null;
+                /** @description Merged into the service's env, keyed by environment variable name. A null value removes the variable. A patched variable is re-appended, so the order of the stored env list may change. Every written value is sealed unless the request says which are secret with `secretEnv`, or carries `sealedSecrets`. */
+                env?: {
+                  [key: string]: string | null;
+                };
+                /** @description Private registry pull credentials. Null clears them. */
+                credentials?: {
+                  host: string;
+                  username: string;
+                  password: string;
+                } | null;
+                /** @description Keyed by the container port the stored SDL declares. Port numbers, hosts and http options are patchable; protocol, routing, endpoint kind and count are fixed at create. A random-port endpoint whose numbers change gets a new public port from the provider, and so can the service's other random-port endpoints when a container port move reorders them. */
+                expose?: {
+                  [key: string]: {
+                    /** @description Moves the container port the workload listens on. The entry is still addressed by the port it declares today. Refused onto a port the service already exposes, and on an endpoint reached through a leased IP. */
+                    port?: number;
+                    /** @description Moves the port the endpoint is reached on. Refused when it would change the endpoint's kind (a public TCP endpoint moving onto or off port 80), onto a port another endpoint of the service uses, and on an endpoint reached through a leased IP. */
+                    as?: number;
+                    /** @description Custom domains. Replaces the existing list. Emptying it is rejected by providers that do not generate a hostname of their own, which leaves the patch recorded but undeployed. */
+                    accept?: string[];
+                    httpOptions?: {
+                      maxBodySize?: number;
+                      readTimeout?: number;
+                      sendTimeout?: number;
+                      nextTries?: number;
+                      nextTimeout?: number;
+                      /** @description Conditions the proxy retries on. Replaces the existing list; "off" disables retrying and stands alone. */
+                      nextCases?: ("error" | "timeout" | "500" | "502" | "503" | "504" | "403" | "404" | "429" | "off")[];
+                    };
+                  };
+                };
+                /** @description Keyed by volume name. Mount point and read-only flag only — sizes are fixed at create. */
+                storage?: {
+                  [key: string]: {
+                    mount?: string;
+                    readOnly?: boolean;
+                  };
+                };
+              };
+            };
+            /** @description Renames the deployment. Supplied on its own it is the only patch that touches no definition, so it works on a deployment the console holds no SDL for and sends neither a deployment update nor a manifest. */
+            name?: string;
+            /** @description Compact JWE sealing a flat name-to-value map, as on create, but holding only the names this patch replaces. Omitted names keep the values the deployment already stores. Its presence also says which values are secret, as on create: a patch carrying a seal stores the env values it writes as submitted, while one carrying none seals them, unless `secretEnv` says which are secret. */
+            sealedSecrets?: string;
+            /**
+             * @description Names of the environment variables this patch writes whose values are secret, in every service it patches. The console seals each named value, which no endpoint returns afterwards, and stores every other value the patch writes as submitted, so it stays readable. An empty list keeps every written value readable. Omit it and the console seals every value the patch writes, unless the patch carries `sealedSecrets`. Variables the patch does not write keep what they hold. Needs no client-side encryption.
+             * @example [
+             *       "API_KEY"
+             *     ]
+             */
+            secretEnv?: string[];
+            /** @description Base64 manifest version this patch expects to be current. Rejected with 409 if the deployment has moved on, unless it moved on to the version this very patch produces, which makes a retry of it succeed. Omitting this does not turn the guard off: the patch is then guarded on the version it read for itself, so a concurrent patch still answers 409 rather than overwriting it. */
+            ifManifestVersion?: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description Deployment patched successfully */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              deployment: {
+                id: {
+                  owner: string;
+                  dseq: string;
+                };
+                state: string;
+                hash: string;
+                created_at: string;
+              };
+              leases: {
+                id: {
+                  owner: string;
+                  dseq: string;
+                  gseq: number;
+                  oseq: number;
+                  provider: string;
+                  bseq: number;
+                };
+                state: string;
+                price: {
+                  denom: string;
+                  amount: string;
+                };
+                created_at: string;
+                closed_on: string;
+                reason?: string;
+                /** @description Present only on a lease its provider has flagged for reclamation. `deadline` is unix seconds; `reason` is a `lease_closed_reason_*` enum name. */
+                reclamation?: {
+                  window?: string;
+                  started_at?: string;
+                  deadline?: string;
+                  reason?: string;
+                };
+                /** @description GPUs the console observed running inside this lease's containers, as distinct from the models its group requested. Absent until the console has looked, and for a lease it cannot look inside. */
+                detectedGpus?: {
+                  services: {
+                    service: string;
+                    gpus: {
+                      /** @description Canonical vendor key, e.g. `nvidia`. Null for a card the console's model catalog does not list. */
+                      vendor: string | null;
+                      /** @description Canonical SDL model key, e.g. `h100`. Null for a card the console's model catalog does not list. */
+                      model: string | null;
+                      /** @description Marketing-correct label, e.g. `H100`, falling back to what the driver reported for an unlisted card. */
+                      displayName: string;
+                      /** @description Per-card memory as the driver reports it, in MiB. */
+                      memoryMb: number;
+                      /** @description `sxm` or `pcie` when the catalog names one, else null. */
+                      interface: string | null;
+                      /** @description Identical cards folded into one entry. */
+                      count: number;
+                    }[];
+                  }[];
+                  driverVersion: string | null;
+                  /** Format: date-time */
+                  detectedAt: string;
+                };
+                /** @description GPUs the provider offered for this lease in the bid it was created from, which is what an `Any model` request resolves to. Absent until the console has recorded the bid, and for a lease whose deployment the console does not manage. */
+                offeredGpus?: {
+                  gpus: {
+                    /** @description Vendor key the provider offered, e.g. `nvidia`. */
+                    vendor: string;
+                    /** @description SDL model key the provider offered, e.g. `a100`. */
+                    model: string;
+                    /** @description Marketing-correct label for the model, e.g. `A100`. */
+                    displayName: string;
+                    /** @description Per-card memory, e.g. `80Gi`, when the offer names it. Providers name it only when the SDL asked for it. */
+                    ram: string | null;
+                    /** @description `sxm` or `pcie` when the offer names it. Providers name it only when the SDL asked for it. */
+                    interface: string | null;
+                    /** @description Cards of this model offered across every replica, identical ones folded into one entry. */
+                    count: number;
+                  }[];
+                  /** Format: date-time */
+                  recordedAt: string;
+                };
+                status: {
+                  forwarded_ports: {
+                    [key: string]: {
+                      port: number;
+                      externalPort: number;
+                      host?: string;
+                      available?: number;
+                    }[];
+                  };
+                  ips: {
+                    [key: string]: {
+                      IP: string;
+                      Port: number;
+                      ExternalPort: number;
+                      Protocol: string;
+                    }[];
+                  };
+                  services: {
+                    [key: string]: {
+                      name: string;
+                      available: number;
+                      total: number;
+                      uris: string[];
+                      observed_generation: number;
+                      replicas: number;
+                      updated_replicas: number;
+                      ready_replicas: number;
+                      available_replicas: number;
+                    };
+                  };
+                } | null;
+              }[];
+              escrow_account: {
+                id: {
+                  scope: string;
+                  xid: string;
+                };
+                state: {
+                  owner: string;
+                  state: string;
+                  transferred: {
+                    denom: string;
+                    amount: string;
+                  }[];
+                  settled_at: string;
+                  funds: {
+                    denom: string;
+                    amount: string;
+                  }[];
+                  deposits: {
+                    owner: string;
+                    height: string;
+                    source: string;
+                    balance: {
+                      denom: string;
+                      amount: string;
+                    };
+                  }[];
+                };
+              };
+              /** @description The name this deployment carries, or null for one created before the console recorded names. */
+              name: string | null;
+              /** @description Base64 manifest version this patch recorded, which the deployment is now on. Absent for a rename, which records none. */
+              manifestVersion?: string;
+            };
+          };
+        };
+      };
+      /** @description The patch passed every check and was saved, and will be applied in the background */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uuid
+               * @description The activity that reports how applying the patch ends.
+               */
+              activityId: string;
+              /** @description Base64 manifest version this patch saved. Pass it as `ifManifestVersion` to patch again while this one is still being applied. The patches of one deployment are applied one at a time, so the newest one saved lands last. */
+              manifestVersion: string;
+            };
+          };
+        };
+      };
+      /** @description The patch names a service, port or volume the stored SDL does not declare, supplies a secret name it does not reference, leaves a reference with no value, names a variable in `secretEnv` it does not write, moves a container port onto one the service already exposes, or moves a port in a way that would change its endpoint kind */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The `sealedSecrets` value was sealed for a different user, or bound to a different SDL than the one the console stores for this deployment, as a seal made before an earlier patch of it was recorded is. With `code` `project_forbidden`, the deployment is filed in a project the caller cannot change */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description No SDL is recorded for this deployment, so there is nothing to patch. A rename answers this only when the caller has no such deployment, since it needs no recorded SDL */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The deployment definition changed between this patch reading it and writing it. A patch naming no `ifManifestVersion` is guarded on the version it read, so a concurrent patch produces this too. Re-sending the identical patch is not a conflict, because the version it recomputes is the one the row already holds. `code` is `deployment_definition_changed` for this case, which a reload of the definition cures; a 409 without it answers a seal made against a retired key, which a fresh seal cures. With `code` `deployment_record_unfiled`, the member who filed this team deployment deleted their account and the caller holds a record of the same deployment id in another organization. With `code` `stored_secrets_unavailable`, the stored secrets were sealed for a member who deleted their account, so replace its definition through PUT /v1/deployments/{dseq}/definition, supplying every secret value its SDL references */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The SDL recorded for this deployment no longer declares the groups, compute resources, replica counts or globally exposed ports the deployment holds, as a full-SDL update can leave it: `code` is `deployment_resources_changed`, and nothing is recorded, no deployment update is sent and no provider is contacted */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The deployment's stored state could not be read: `code` is `stored_secrets_unreadable` when the sealed secrets would not open and `stored_sdl_unreadable` when the recorded SDL would not parse. Both are permanent rather than transient, so a retry cannot help, and both leave the stored token untouched. A 500 carrying any other `code` is an unexpected failure and promises neither of those things */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The key management service is temporarily unreachable. Transient and worth retrying, unlike the 500 above */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+    };
+  };
+  listDeploymentSecrets: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns the deployment's secrets without their values */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Each secret the deployment's SDL references, listed once and sorted by name. Values are never returned. */
+              secrets: {
+                /** @description Name the secret is stored under, as an `ac-secret://NAME` reference in the deployment's SDL spells it. Includes names the console chose itself when it sealed a value for you, such as `s0_e1`. */
+                name: string;
+                /** @description Every place the SDL uses the secret, in the order the SDL lists its services, environment variables before registry credentials within a service. An entry carries `env` for an environment variable and `credential` for a registry credential. */
+                usedBy: (
+                  | {
+                      /** @description Name of the service, as the deployment's SDL declares it. */
+                      service: string;
+                      /** @description Environment variable of the service whose value is the secret. */
+                      env: string;
+                    }
+                  | {
+                      /** @description Name of the service, as the deployment's SDL declares it. */
+                      service: string;
+                      /**
+                       * @description Half of the service's private registry credentials the secret fills.
+                       * @enum {string}
+                       */
+                      credential: "username" | "password";
+                    }
+                )[];
+              }[];
+            };
+          };
+        };
+      };
+      /** @description No deployment of yours matches `dseq`, or the console holds no definition for it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The SDL recorded for this deployment could not be read: `code` is `stored_sdl_unreadable`, which is permanent, so a retry cannot help */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+    };
+  };
+  getDeploymentInfo: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns the deployment as the Akash Network holds it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The deployment with its groups and escrow account, as the Akash Network holds them. */
+            data: {
+              deployment: {
+                id: {
+                  owner: string;
+                  dseq: string;
+                };
+                state: string;
+                hash: string;
+                created_at: string;
+              };
+              groups: {
+                id: {
+                  owner: string;
+                  dseq: string;
+                  gseq: number;
+                };
+                state: string;
+                group_spec: {
+                  name: string;
+                  requirements: {
+                    signed_by: {
+                      all_of: string[];
+                      any_of: string[];
+                    };
+                    attributes: {
+                      key: string;
+                      value: string;
+                    }[];
+                  };
+                  resources: {
+                    resource: {
+                      id: number;
+                      cpu: {
+                        units: {
+                          val: string;
+                        };
+                        attributes: {
+                          key: string;
+                          value: string;
+                        }[];
+                      };
+                      memory: {
+                        quantity: {
+                          val: string;
+                        };
+                        attributes: {
+                          key: string;
+                          value: string;
+                        }[];
+                      };
+                      storage: {
+                        name: string;
+                        quantity: {
+                          val: string;
+                        };
+                        attributes: {
+                          key: string;
+                          value: string;
+                        }[];
+                      }[];
+                      gpu: {
+                        units: {
+                          val: string;
+                        };
+                        attributes: {
+                          key: string;
+                          value: string;
+                        }[];
+                      };
+                      endpoints: {
+                        kind: string;
+                        sequence_number: number;
+                      }[];
+                    };
+                    count: number;
+                    price: {
+                      denom: string;
+                      amount: string;
+                    };
+                  }[];
+                };
+                created_at: string;
+              }[];
+              escrow_account: {
+                id: {
+                  scope: string;
+                  xid: string;
+                };
+                state: {
+                  owner: string;
+                  state: string;
+                  transferred: {
+                    denom: string;
+                    amount: string;
+                  }[];
+                  settled_at: string;
+                  funds: {
+                    denom: string;
+                    amount: string;
+                  }[];
+                  deposits: {
+                    owner: string;
+                    height: string;
+                    source: string;
+                    balance: {
+                      denom: string;
+                      amount: string;
+                    };
+                  }[];
+                };
+              };
+            };
+          };
+        };
+      };
+      /** @description Deployment not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listDeploymentNames: {
+    parameters: {
+      query: {
+        dseq: string[];
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns the name the console holds for each deployment asked about, or null where it holds none */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Keyed by the dseqs asked about. Null for a deployment the console holds no name for, whether it recorded nothing or recorded it unnamed. */
+            data: {
+              [key: string]: string | null;
+            };
+          };
+        };
+      };
+      /** @description No `dseq` was given, more than the request limit were, or one is not a deployment sequence number */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
     };
   };
   listDeployments: {
     parameters: {
       query?: {
+        state?: "active" | "closed";
+        reverse?: "true" | "false";
+        search?: string;
         skip?: number | null;
         limit?: number;
+        projectId?: string;
       };
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7942,6 +13499,55 @@ export interface operations {
                   created_at: string;
                   closed_on: string;
                   reason?: string;
+                  /** @description Present only on a lease its provider has flagged for reclamation. `deadline` is unix seconds; `reason` is a `lease_closed_reason_*` enum name. */
+                  reclamation?: {
+                    window?: string;
+                    started_at?: string;
+                    deadline?: string;
+                    reason?: string;
+                  };
+                  /** @description GPUs the console observed running inside this lease's containers, as distinct from the models its group requested. Absent until the console has looked, and for a lease it cannot look inside. */
+                  detectedGpus?: {
+                    services: {
+                      service: string;
+                      gpus: {
+                        /** @description Canonical vendor key, e.g. `nvidia`. Null for a card the console's model catalog does not list. */
+                        vendor: string | null;
+                        /** @description Canonical SDL model key, e.g. `h100`. Null for a card the console's model catalog does not list. */
+                        model: string | null;
+                        /** @description Marketing-correct label, e.g. `H100`, falling back to what the driver reported for an unlisted card. */
+                        displayName: string;
+                        /** @description Per-card memory as the driver reports it, in MiB. */
+                        memoryMb: number;
+                        /** @description `sxm` or `pcie` when the catalog names one, else null. */
+                        interface: string | null;
+                        /** @description Identical cards folded into one entry. */
+                        count: number;
+                      }[];
+                    }[];
+                    driverVersion: string | null;
+                    /** Format: date-time */
+                    detectedAt: string;
+                  };
+                  /** @description GPUs the provider offered for this lease in the bid it was created from, which is what an `Any model` request resolves to. Absent until the console has recorded the bid, and for a lease whose deployment the console does not manage. */
+                  offeredGpus?: {
+                    gpus: {
+                      /** @description Vendor key the provider offered, e.g. `nvidia`. */
+                      vendor: string;
+                      /** @description SDL model key the provider offered, e.g. `a100`. */
+                      model: string;
+                      /** @description Marketing-correct label for the model, e.g. `A100`. */
+                      displayName: string;
+                      /** @description Per-card memory, e.g. `80Gi`, when the offer names it. Providers name it only when the SDL asked for it. */
+                      ram: string | null;
+                      /** @description `sxm` or `pcie` when the offer names it. Providers name it only when the SDL asked for it. */
+                      interface: string | null;
+                      /** @description Cards of this model offered across every replica, identical ones folded into one entry. */
+                      count: number;
+                    }[];
+                    /** Format: date-time */
+                    recordedAt: string;
+                  };
                 }[];
                 escrow_account: {
                   id: {
@@ -7971,14 +13577,139 @@ export interface operations {
                     }[];
                   };
                 };
+                /** @description The name this deployment carries, or null for one created before the console recorded names. */
+                name: string | null;
+                /** @description The resource groups the deployment declares, as recorded for it rather than as its SDL spells them. */
+                groups: {
+                  id: {
+                    owner: string;
+                    dseq: string;
+                    gseq: number;
+                  };
+                  state: string;
+                  group_spec: {
+                    name: string;
+                    requirements: {
+                      signed_by: {
+                        all_of: string[];
+                        any_of: string[];
+                      };
+                      attributes: {
+                        key: string;
+                        value: string;
+                      }[];
+                    };
+                    resources: {
+                      resource: {
+                        id: number;
+                        cpu: {
+                          units: {
+                            val: string;
+                          };
+                          attributes: {
+                            key: string;
+                            value: string;
+                          }[];
+                        };
+                        memory: {
+                          quantity: {
+                            val: string;
+                          };
+                          attributes: {
+                            key: string;
+                            value: string;
+                          }[];
+                        };
+                        storage: {
+                          name: string;
+                          quantity: {
+                            val: string;
+                          };
+                          attributes: {
+                            key: string;
+                            value: string;
+                          }[];
+                        }[];
+                        gpu: {
+                          units: {
+                            val: string;
+                          };
+                          attributes: {
+                            key: string;
+                            value: string;
+                          }[];
+                        };
+                        endpoints: {
+                          kind: string;
+                          sequence_number: number;
+                        }[];
+                      };
+                      count: number;
+                      price: {
+                        denom: string;
+                        amount: string;
+                      };
+                    }[];
+                  };
+                  created_at: string;
+                }[];
+                /** @description What the console holds about this deployment, or null when it holds nothing. */
+                settings: {
+                  /** @description The name this deployment carries, or null for one created before the console recorded names. */
+                  name: string | null;
+                  /** @description Runtime limit in hours chosen at deployment creation, or null for always-on funding. */
+                  runtimeLimitHours: number | null;
+                  /**
+                   * Format: date-time
+                   * @description When the runtime limit expires, or null for a limit no lease has anchored yet.
+                   */
+                  runtimeEndsAt: string | null;
+                  /** @description The console's own bookkeeping, which can trail `deployment.state`. Trust `deployment.state` when the two disagree. */
+                  closed: boolean;
+                } | null;
+                /**
+                 * Format: uuid
+                 * @description Project the deployment is filed in, or null for one the console has not filed. Present only for requests in organization mode.
+                 */
+                projectId?: string | null;
               }[];
               pagination: {
-                total: number;
+                /** @description Deployments the owner holds in this state, counted from the console's own index. The archive (`closed`) is listed from that same index, so its count always agrees with its pages; `active` deployments are listed live, so their count can briefly lag behind the list. Null when the index cannot answer, which leaves the count unknown rather than understated; page on `hasMore` regardless. */
+                total: number | null;
                 skip: number;
                 limit: number;
+                /** @description Whether a further page exists. */
                 hasMore: boolean;
               };
             };
+          };
+        };
+      };
+      /** @description `state` names neither `active` nor `closed`, `reverse` names neither `true` nor `false`, `skip` is below zero, `limit` is not a whole number between 1 and the page cap, or `search` is longer than a deployment name may be */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The owner holds more `active` deployments than a search spans. Page through them without a `search` instead. A search of the archive (`state=closed`) is refused this way only while the console's index is unreachable. In organization mode, a list that would have to check more open deployments than that cap is refused the same way; narrow it with `projectId` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
           };
         };
       };
@@ -7986,8 +13717,16 @@ export interface operations {
   };
   createDeployment: {
     parameters: {
-      query?: never;
-      header?: never;
+      query?: {
+        async?: "true" | "false";
+        autoLease?: "true" | "false";
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -7995,9 +13734,189 @@ export interface operations {
       content: {
         "application/json": {
           data: {
-            sdl: string;
-            /** @description Amount to deposit in dollars (e.g. 5.5) */
-            deposit: number;
+            /** @description SDL to deploy. Send exactly one of `sdl`, `definition` or `service`, or send none of them and a `templateId` to deploy that template. A `templateId` sent beside `sdl` or `definition` only names the template the document came from. */
+            sdl?: string;
+            /** @description Name for this deployment, shown wherever it is listed. Omit it and the console names the deployment after the services the SDL declares, joined with `+`. */
+            name?: string;
+            /** @description Compact JWE sealing a flat name-to-value map of the secrets this SDL references, encrypted to the console's public sealing key. Fetch that key and the claims to sign from GET /v1/sdl-secrets-context. Values are never returned by any endpoint once sealed. */
+            sealedSecrets?: string;
+            /**
+             * @description Names of the environment variables whose values are secret, in every service the SDL declares. The console seals each named value, which no endpoint returns afterwards, and stores every other env value as submitted, so it stays readable. An empty list keeps every env value readable. Omit it and the console seals every env value, unless the request carries `sealedSecrets`. Registry credentials are sealed either way. Needs no client-side encryption.
+             * @example [
+             *       "API_KEY",
+             *       "DATABASE_URL"
+             *     ]
+             */
+            secretEnv?: string[];
+            /** @description Dseq of a deployment you can change, under the same owner as this one, whose stored secrets this deployment starts from, for redeploying an SDL without re-entering its values. The source may be closed. A name also present in `sealedSecrets` takes precedence over the inherited one. */
+            inheritSecretsFrom?: string;
+            /** @description Optional runtime limit in hours (1 to 48), counted from lease start. Automatic funding keeps the deployment running until the limit, then the deployment is closed automatically and unused funds are returned. Extend a limit with PATCH /v2/deployment-settings/{dseq}. Omit for always-on funding. */
+            runtimeLimitHours?: number;
+            /**
+             * Format: uuid
+             * @description Project to file the deployment in.
+             */
+            projectId?: string;
+            /** @description ID of a gallery template, as listed by GET /v1/templates-list. Sent with `sdl` or `definition`, it names the template the document came from: the console links the deployment to that template's guide and does not check the ID against the gallery. Sent without either, the console deploys the template's own SDL, with `overrides` applied, and answers 404 for an ID the gallery does not list. */
+            templateId?: string;
+            /**
+             * Format: uuid
+             * @description ID of the template version the SDL came from. Readers of the template may name its current version and its editors any version. Cannot be combined with `templateId`.
+             */
+            templateVersionId?: string;
+            /**
+             * @description The SDL as a JSON object, with the same fields an SDL document has (`version`, `services`, `profiles`, `deployment` and, where used, `endpoints`), as an alternative to the SDL text. Validated like the text, with each problem reported at its path. Reference a secret as `NAME=ac-secret://NAME` in an env entry. A `sealedSecrets` sent beside it is bound to the definition's compact JSON, `JSON.stringify(definition)` with its keys in the order sent.
+             * @example {
+             *       "version": "2.0",
+             *       "services": {
+             *         "web": {
+             *           "image": "nginx:1.27.2",
+             *           "env": [
+             *             "MODE=production",
+             *             "API_KEY=ac-secret://API_KEY"
+             *           ],
+             *           "expose": [
+             *             {
+             *               "port": 80,
+             *               "as": 80,
+             *               "to": [
+             *                 {
+             *                   "global": true
+             *                 }
+             *               ]
+             *             }
+             *           ]
+             *         }
+             *       },
+             *       "profiles": {
+             *         "compute": {
+             *           "web": {
+             *             "resources": {
+             *               "cpu": {
+             *                 "units": 0.5
+             *               },
+             *               "memory": {
+             *                 "size": "512Mi"
+             *               },
+             *               "storage": [
+             *                 {
+             *                   "size": "1Gi"
+             *                 }
+             *               ]
+             *             }
+             *           }
+             *         },
+             *         "placement": {
+             *           "dcloud": {
+             *             "pricing": {
+             *               "web": {
+             *                 "denom": "uact",
+             *                 "amount": 1000
+             *               }
+             *             }
+             *           }
+             *         }
+             *       },
+             *       "deployment": {
+             *         "web": {
+             *           "dcloud": {
+             *             "profile": "web",
+             *             "count": 1
+             *           }
+             *         }
+             *       }
+             *     }
+             */
+            definition?: {
+              [key: string]: unknown;
+            };
+            /** @description Creates a deployment without an SDL: the console writes the SDL of one service named `app` from these inputs and stores it, so the deployment reads, patches and redeploys like any other. Address the service as `app` in PATCH /v1/deployments/{dseq}. */
+            service?: {
+              /**
+               * @description Container image, with its tag.
+               * @example nginx:1.27.2
+               */
+              image: string;
+              resources: {
+                /**
+                 * @description CPU units, from 0.01 to 384. 0.5 is half a core.
+                 * @example 0.5
+                 */
+                cpu: number;
+                /**
+                 * @description Memory, as a number and a unit, from 1Mi to 2Ti.
+                 * @example 512Mi
+                 */
+                memory: string;
+                /**
+                 * @description Ephemeral disk, as a number and a unit, from 5Mi to 32Ti.
+                 * @example 1Gi
+                 */
+                storage: string;
+                gpu?: {
+                  /** @description Number of GPUs. */
+                  units: number;
+                  /** @description NVIDIA model key, such as `rtx4090` or `h100`. Omit it to take any NVIDIA GPU. */
+                  model?: string;
+                };
+              };
+              /** @description Ports to publish. Every one is reachable from the internet, and a deployment needs at least one. */
+              ports: {
+                /** @description Container port the workload listens on. */
+                port: number;
+                /** @description Port the endpoint is reached on. Defaults to `port`. A port reached on 80 gets a hostname from the provider; any other port is reached on the provider's host through a port the provider picks. */
+                as?: number;
+              }[];
+              /** @description Environment variables, keyed by name. `secretEnv` says which values are secret, as it does for an SDL. */
+              env?: {
+                [key: string]: string;
+              };
+            };
+            /** @description Changes to the SDL of the template named by `templateId`, keyed by service name, in the shape of `services` in PATCH /v1/deployments/{dseq}. Only for a deployment created from `templateId` without `sdl` or `definition`. */
+            overrides?: {
+              [key: string]: {
+                image?: string;
+                command?: string[] | null;
+                args?: string[] | null;
+                /** @description Merged into the service's env, keyed by environment variable name. A null value removes the variable. A patched variable is re-appended, so the order of the stored env list may change. Every written value is sealed unless the request says which are secret with `secretEnv`, or carries `sealedSecrets`. */
+                env?: {
+                  [key: string]: string | null;
+                };
+                /** @description Private registry pull credentials. Null clears them. */
+                credentials?: {
+                  host: string;
+                  username: string;
+                  password: string;
+                } | null;
+                /** @description Keyed by the container port the stored SDL declares. Port numbers, hosts and http options are patchable; protocol, routing, endpoint kind and count are fixed at create. A random-port endpoint whose numbers change gets a new public port from the provider, and so can the service's other random-port endpoints when a container port move reorders them. */
+                expose?: {
+                  [key: string]: {
+                    /** @description Moves the container port the workload listens on. The entry is still addressed by the port it declares today. Refused onto a port the service already exposes, and on an endpoint reached through a leased IP. */
+                    port?: number;
+                    /** @description Moves the port the endpoint is reached on. Refused when it would change the endpoint's kind (a public TCP endpoint moving onto or off port 80), onto a port another endpoint of the service uses, and on an endpoint reached through a leased IP. */
+                    as?: number;
+                    /** @description Custom domains. Replaces the existing list. Emptying it is rejected by providers that do not generate a hostname of their own, which leaves the patch recorded but undeployed. */
+                    accept?: string[];
+                    httpOptions?: {
+                      maxBodySize?: number;
+                      readTimeout?: number;
+                      sendTimeout?: number;
+                      nextTries?: number;
+                      nextTimeout?: number;
+                      /** @description Conditions the proxy retries on. Replaces the existing list; "off" disables retrying and stands alone. */
+                      nextCases?: ("error" | "timeout" | "500" | "502" | "503" | "504" | "403" | "404" | "429" | "off")[];
+                    };
+                  };
+                };
+                /** @description Keyed by volume name. Mount point and read-only flag only — sizes are fixed at create. */
+                storage?: {
+                  [key: string]: {
+                    mount?: string;
+                    readOnly?: boolean;
+                  };
+                };
+              };
+            };
           };
         };
       };
@@ -8022,29 +13941,220 @@ export interface operations {
           };
         };
       };
+      /** @description The create passed every check and will finish in the background */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              dseq: string;
+              manifest: string;
+              /**
+               * Format: uuid
+               * @description The activity that reports how the create ends.
+               */
+              activityId: string;
+              /** @description True when Console also picks the provider and leases the deployment in the background. */
+              autoLease?: boolean;
+            };
+          };
+        };
+      };
+      /** @description The SDL leaves a secret reference with no value from either `sealedSecrets` or the deployment named by `inheritSecretsFrom`, supplies a name no service references, would carry more secrets than one deployment may hold, names a variable in `secretEnv` that no service sets, or carries a `sealedSecrets` value that is malformed, tampered with, expired or not a flat object of string values. Also returned when the request names no source or more than one of `sdl`, `definition`, `service` and `templateId` without `sdl` or `definition`, or when `overrides` name a service or a port the template does not declare. With `code` `project_required`, a project is needed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The `sealedSecrets` value was sealed for a different user, or bound to a different SDL than the one submitted. With `code` `project_budget_exceeded`, the deposit would take the project past its monthly budget */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description No deployment you can change matches `inheritSecretsFrom`. Deliberately says nothing about whether that deployment exists. Also returned for an unknown `projectId`, and for a `templateId` sent without `sdl` or `definition` that the gallery does not list */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description Either the `sealedSecrets` value was sealed to a key the console no longer holds, so refetch `GET /v1/sdl-secrets-context` and seal again, or, with `code` `inherited_secrets_unreadable`, the secrets recorded for the deployment named by `inheritSecretsFrom` can no longer be decrypted. The second is permanent rather than transient, so a retry cannot help; supply the values in `sealedSecrets` instead */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The key management service is temporarily unreachable, or, with `code` `deposit_price_unavailable`, the deposit could not be priced against its project's budget. Both are transient and worth retrying, unlike the 409 above */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
     };
   };
-  depositDeployment: {
+  updateDeploymentDefinition: {
     parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
+      query?: {
+        async?: "true" | "false";
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
       cookie?: never;
     };
     requestBody?: {
       content: {
         "application/json": {
           data: {
-            /** @description Deployment sequence number */
-            dseq: string;
-            /** @description Amount to deposit in dollars (e.g. 5.5) */
-            deposit: number;
+            /**
+             * @description The whole SDL the deployment should run from now on, as GET /v1/deployments/{dseq} returns it in `consoleSettings.sdl` or edited. Send it or `definition`, not both. Reference a secret as `NAME=ac-secret://NAME` in an env entry, or as `ac-secret://NAME` in a registry credential: a reference the request supplies no value for keeps the value the deployment stores, and a stored value no reference names any longer is dropped.
+             * @example version: "2.0"
+             *     services:
+             *       web:
+             *         image: nginx:1.27.2
+             *         env:
+             *           - MODE=production
+             *           - API_KEY=ac-secret://API_KEY
+             *         expose:
+             *           - port: 80
+             *             to:
+             *               - global: true
+             */
+            sdl?: string;
+            /** @description Renames the deployment. Omitting it keeps the name the deployment already carries. */
+            name?: string;
+            /** @description Compact JWE sealing a flat name-to-value map, bound to the SDL in this request, holding only the secrets this request sets. Omitted names keep the values the deployment stores. Its presence also says no env value it does not name is secret, as on create. */
+            sealedSecrets?: string;
+            /**
+             * @description Names of the environment variables whose values are secret, in every service the SDL declares. The console seals each named value, which no endpoint returns afterwards, and stores every other value the request adds or changes as submitted. An empty list keeps every added or changed value readable. Omit it and the console seals every value the request adds or changes, unless the request carries `sealedSecrets`. A value left as the deployment stores it keeps what it holds either way. Needs no client-side encryption.
+             * @example [
+             *       "API_KEY"
+             *     ]
+             */
+            secretEnv?: string[];
+            /** @description Base64 manifest version this request expects to be current, as GET /v1/deployments/{dseq} returns it in `consoleSettings.manifestVersion`. Rejected with 409 if the deployment has moved on, unless it moved on to the version this very request produces, which makes a retry of it succeed. Omitting it still guards on the version the request read, as for a patch. */
+            ifManifestVersion?: string;
+            /**
+             * @description The SDL as a JSON object, with the same fields an SDL document has (`version`, `services`, `profiles`, `deployment` and, where used, `endpoints`), as an alternative to the SDL text. Validated like the text, with each problem reported at its path. Reference a secret as `NAME=ac-secret://NAME` in an env entry. A `sealedSecrets` sent beside it is bound to the definition's compact JSON, `JSON.stringify(definition)` with its keys in the order sent.
+             * @example {
+             *       "version": "2.0",
+             *       "services": {
+             *         "web": {
+             *           "image": "nginx:1.27.2",
+             *           "env": [
+             *             "MODE=production",
+             *             "API_KEY=ac-secret://API_KEY"
+             *           ],
+             *           "expose": [
+             *             {
+             *               "port": 80,
+             *               "as": 80,
+             *               "to": [
+             *                 {
+             *                   "global": true
+             *                 }
+             *               ]
+             *             }
+             *           ]
+             *         }
+             *       },
+             *       "profiles": {
+             *         "compute": {
+             *           "web": {
+             *             "resources": {
+             *               "cpu": {
+             *                 "units": 0.5
+             *               },
+             *               "memory": {
+             *                 "size": "512Mi"
+             *               },
+             *               "storage": [
+             *                 {
+             *                   "size": "1Gi"
+             *                 }
+             *               ]
+             *             }
+             *           }
+             *         },
+             *         "placement": {
+             *           "dcloud": {
+             *             "pricing": {
+             *               "web": {
+             *                 "denom": "uact",
+             *                 "amount": 1000
+             *               }
+             *             }
+             *           }
+             *         }
+             *       },
+             *       "deployment": {
+             *         "web": {
+             *           "dcloud": {
+             *             "profile": "web",
+             *             "count": 1
+             *           }
+             *         }
+             *       }
+             *     }
+             */
+            definition?: {
+              [key: string]: unknown;
+            };
           };
         };
       };
     };
     responses: {
-      /** @description Deposit successful */
+      /** @description The definition was replaced and the deployment updated */
       200: {
         headers: {
           [name: string]: unknown;
@@ -8078,6 +14188,55 @@ export interface operations {
                 created_at: string;
                 closed_on: string;
                 reason?: string;
+                /** @description Present only on a lease its provider has flagged for reclamation. `deadline` is unix seconds; `reason` is a `lease_closed_reason_*` enum name. */
+                reclamation?: {
+                  window?: string;
+                  started_at?: string;
+                  deadline?: string;
+                  reason?: string;
+                };
+                /** @description GPUs the console observed running inside this lease's containers, as distinct from the models its group requested. Absent until the console has looked, and for a lease it cannot look inside. */
+                detectedGpus?: {
+                  services: {
+                    service: string;
+                    gpus: {
+                      /** @description Canonical vendor key, e.g. `nvidia`. Null for a card the console's model catalog does not list. */
+                      vendor: string | null;
+                      /** @description Canonical SDL model key, e.g. `h100`. Null for a card the console's model catalog does not list. */
+                      model: string | null;
+                      /** @description Marketing-correct label, e.g. `H100`, falling back to what the driver reported for an unlisted card. */
+                      displayName: string;
+                      /** @description Per-card memory as the driver reports it, in MiB. */
+                      memoryMb: number;
+                      /** @description `sxm` or `pcie` when the catalog names one, else null. */
+                      interface: string | null;
+                      /** @description Identical cards folded into one entry. */
+                      count: number;
+                    }[];
+                  }[];
+                  driverVersion: string | null;
+                  /** Format: date-time */
+                  detectedAt: string;
+                };
+                /** @description GPUs the provider offered for this lease in the bid it was created from, which is what an `Any model` request resolves to. Absent until the console has recorded the bid, and for a lease whose deployment the console does not manage. */
+                offeredGpus?: {
+                  gpus: {
+                    /** @description Vendor key the provider offered, e.g. `nvidia`. */
+                    vendor: string;
+                    /** @description SDL model key the provider offered, e.g. `a100`. */
+                    model: string;
+                    /** @description Marketing-correct label for the model, e.g. `A100`. */
+                    displayName: string;
+                    /** @description Per-card memory, e.g. `80Gi`, when the offer names it. Providers name it only when the SDL asked for it. */
+                    ram: string | null;
+                    /** @description `sxm` or `pcie` when the offer names it. Providers name it only when the SDL asked for it. */
+                    interface: string | null;
+                    /** @description Cards of this model offered across every replica, identical ones folded into one entry. */
+                    count: number;
+                  }[];
+                  /** Format: date-time */
+                  recordedAt: string;
+                };
                 status: {
                   forwarded_ports: {
                     [key: string]: {
@@ -8138,23 +14297,1057 @@ export interface operations {
                   }[];
                 };
               };
+              /** @description The name this deployment carries, or null for one created before the console recorded names. */
+              name: string | null;
+              /** @description Base64 manifest version this request recorded, which the deployment is now on. */
+              manifestVersion: string;
             };
+          };
+        };
+      };
+      /** @description The definition passed every check and was saved, and will be applied in the background */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uuid
+               * @description The activity that reports how applying the definition ends.
+               */
+              activityId: string;
+              /** @description Base64 manifest version this request saved. Pass it as `ifManifestVersion` to change the deployment again while this one is still being applied. */
+              manifestVersion: string;
+            };
+          };
+        };
+      };
+      /** @description The SDL is not valid, leaves a secret reference with neither a value in `sealedSecrets` nor one the deployment stores, supplies a name no service references, names a variable in `secretEnv` that no service sets, or carries a `sealedSecrets` value that is malformed, tampered with, expired or not a flat object of string values */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The `sealedSecrets` value was sealed for a different user, or bound to a different SDL than the one submitted. With `code` `project_forbidden`, the deployment is filed in a project the caller cannot change */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description No SDL is recorded for this deployment, so there is nothing to replace. Record the definition it runs with POST /v1/deployments/{dseq}/definition first */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The deployment definition changed between this request reading it and writing it, or since the `ifManifestVersion` it names: `code` is `deployment_definition_changed`, and reloading the definition cures it. A 409 without that code answers a seal made against a retired key, which a fresh seal cures. With `code` `deployment_record_unfiled`, the member who filed this team deployment deleted their account and the caller holds a record of the same deployment id in another organization. With `code` `stored_secrets_unavailable`, the stored secrets were sealed for a member who deleted their account, so replace its definition through PUT /v1/deployments/{dseq}/definition, supplying every secret value its SDL references */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The SDL changes the groups, compute resources, replica counts or globally exposed ports the deployment was created with, which only a new deployment can take: `code` is `deployment_resources_changed`, and nothing is recorded, no deployment update is sent and no provider is contacted */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The deployment's stored state could not be read: `code` is `stored_secrets_unreadable` when the sealed secrets would not open and `stored_sdl_unreadable` when the recorded SDL would not parse. Both are permanent rather than transient, so a retry cannot help */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The key management service is temporarily unreachable. Transient and worth retrying, unlike the 500 above */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
           };
         };
       };
     };
   };
-  createLease: {
+  createDeploymentDefinition: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description Compact JWE sealing a flat name-to-value map of the secrets this SDL references, encrypted to the console's public sealing key. Fetch that key and the claims to sign from GET /v1/sdl-secrets-context. Values are never returned by any endpoint once sealed. */
+            sealedSecrets?: string;
+            /** @description SDL the deployment runs. Send it or `definition`, not both. */
+            sdl?: string;
+            /**
+             * @description The SDL as a JSON object, with the same fields an SDL document has (`version`, `services`, `profiles`, `deployment` and, where used, `endpoints`), as an alternative to the SDL text. Validated like the text, with each problem reported at its path. Reference a secret as `NAME=ac-secret://NAME` in an env entry. A `sealedSecrets` sent beside it is bound to the definition's compact JSON, `JSON.stringify(definition)` with its keys in the order sent.
+             * @example {
+             *       "version": "2.0",
+             *       "services": {
+             *         "web": {
+             *           "image": "nginx:1.27.2",
+             *           "env": [
+             *             "MODE=production",
+             *             "API_KEY=ac-secret://API_KEY"
+             *           ],
+             *           "expose": [
+             *             {
+             *               "port": 80,
+             *               "as": 80,
+             *               "to": [
+             *                 {
+             *                   "global": true
+             *                 }
+             *               ]
+             *             }
+             *           ]
+             *         }
+             *       },
+             *       "profiles": {
+             *         "compute": {
+             *           "web": {
+             *             "resources": {
+             *               "cpu": {
+             *                 "units": 0.5
+             *               },
+             *               "memory": {
+             *                 "size": "512Mi"
+             *               },
+             *               "storage": [
+             *                 {
+             *                   "size": "1Gi"
+             *                 }
+             *               ]
+             *             }
+             *           }
+             *         },
+             *         "placement": {
+             *           "dcloud": {
+             *             "pricing": {
+             *               "web": {
+             *                 "denom": "uact",
+             *                 "amount": 1000
+             *               }
+             *             }
+             *           }
+             *         }
+             *       },
+             *       "deployment": {
+             *         "web": {
+             *           "dcloud": {
+             *             "profile": "web",
+             *             "count": 1
+             *           }
+             *         }
+             *       }
+             *     }
+             */
+            definition?: {
+              [key: string]: unknown;
+            };
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The definition was recorded, as GET /v1/deployments/{dseq} now returns it */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The SDL the console stored for this deployment. Re-serialized YAML, so not byte-identical to the submitted document. */
+              sdl: string;
+              /** @description Base64 of the manifest version the console recorded for this deployment. Deliberately not a hash of the `sdl` above. */
+              manifestVersion: string;
+            };
+          };
+        };
+      };
+      /** @description The SDL is not valid, leaves a secret reference with no value from `sealedSecrets`, supplies a name no service references, or carries a `sealedSecrets` value that is malformed, tampered with, expired or not a flat object of string values */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The `sealedSecrets` value was sealed for a different user, or bound to a different SDL than the one submitted. With `code` `project_forbidden`, the deployment is filed in a project the caller cannot change */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description No deployment of yours matches `dseq` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description With `code` `deployment_definition_exists`, the console already holds a definition for this deployment, which this route never replaces: patch it instead. With `code` `deployment_record_unfiled`, the member who filed this team deployment deleted their account and the caller holds a record of the same deployment id in another organization. Without a code, the `sealedSecrets` value was sealed to a key the console no longer holds, so refetch `GET /v1/sdl-secrets-context` and seal again */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The SDL does not resolve to the manifest version the deployment runs: `code` is `deployment_definition_mismatch`, and nothing is recorded. Update the deployment to apply it instead */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The key management service, or the version the deployment runs, could not be read. Transient and worth retrying */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+    };
+  };
+  validateDeployment: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
     requestBody?: {
       content: {
         "application/json": {
-          manifest: string;
+          data: {
+            /** @description The SDL to check. Send it or `definition`, not both. */
+            sdl?: string;
+            /**
+             * @description The SDL as a JSON object, with the same fields an SDL document has (`version`, `services`, `profiles`, `deployment` and, where used, `endpoints`), as an alternative to the SDL text. Validated like the text, with each problem reported at its path. Reference a secret as `NAME=ac-secret://NAME` in an env entry. A `sealedSecrets` sent beside it is bound to the definition's compact JSON, `JSON.stringify(definition)` with its keys in the order sent.
+             * @example {
+             *       "version": "2.0",
+             *       "services": {
+             *         "web": {
+             *           "image": "nginx:1.27.2",
+             *           "env": [
+             *             "MODE=production",
+             *             "API_KEY=ac-secret://API_KEY"
+             *           ],
+             *           "expose": [
+             *             {
+             *               "port": 80,
+             *               "as": 80,
+             *               "to": [
+             *                 {
+             *                   "global": true
+             *                 }
+             *               ]
+             *             }
+             *           ]
+             *         }
+             *       },
+             *       "profiles": {
+             *         "compute": {
+             *           "web": {
+             *             "resources": {
+             *               "cpu": {
+             *                 "units": 0.5
+             *               },
+             *               "memory": {
+             *                 "size": "512Mi"
+             *               },
+             *               "storage": [
+             *                 {
+             *                   "size": "1Gi"
+             *                 }
+             *               ]
+             *             }
+             *           }
+             *         },
+             *         "placement": {
+             *           "dcloud": {
+             *             "pricing": {
+             *               "web": {
+             *                 "denom": "uact",
+             *                 "amount": 1000
+             *               }
+             *             }
+             *           }
+             *         }
+             *       },
+             *       "deployment": {
+             *         "web": {
+             *           "dcloud": {
+             *             "profile": "web",
+             *             "count": 1
+             *           }
+             *         }
+             *       }
+             *     }
+             */
+            definition?: {
+              [key: string]: unknown;
+            };
+            /** @description A seal the deploying request would carry, checked as that request would check it. Opened to see which names it supplies, and never stored. */
+            sealedSecrets?: string;
+            /** @description The `secretEnv` the deploying request would carry. */
+            secretEnv?: string[];
+            /** @description The `inheritSecretsFrom` the create would carry, whose stored values answer the references they name. */
+            inheritSecretsFrom?: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The check ran */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description True when the check found no error, so the same request would not be refused for its document or its secrets. */
+              valid: boolean;
+              /** @description Every error found, not only the first. Each one would make the same request fail. */
+              errors: {
+                /** @description JSON pointer into the document, such as `/services/web/env/1`. Empty when the error concerns the document as a whole. */
+                path: string;
+                /** @description What kind of check failed, such as `required`, `sdl-reference` or `deployment_resources_changed`. */
+                keyword: string;
+                message: string;
+              }[];
+              /** @description Names of the secret references whose value would come from what the console already stores (the deployment's own secrets, or those of `inheritSecretsFrom`) rather than from this request. */
+              keptSecrets: string[];
+            };
+          };
+        };
+      };
+      /** @description Neither or both of `sdl` and `definition` were sent, or the `sealedSecrets` value is malformed, tampered with or expired */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The `sealedSecrets` value was sealed for a different user, or bound to a different SDL than the one submitted */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description No deployment you can change matches `inheritSecretsFrom` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description Either the `sealedSecrets` value was sealed to a key the console no longer holds, so refetch `GET /v1/sdl-secrets-context` and seal again, or, with `code` `inherited_secrets_unreadable`, the secrets recorded for the deployment named by `inheritSecretsFrom` can no longer be decrypted. The second is permanent rather than transient, so a retry cannot help; supply the values in `sealedSecrets` instead */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The key management service is temporarily unreachable. Transient and worth retrying */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+    };
+  };
+  validateDeploymentDefinition: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description The SDL to check. Send it or `definition`, not both. */
+            sdl?: string;
+            /**
+             * @description The SDL as a JSON object, with the same fields an SDL document has (`version`, `services`, `profiles`, `deployment` and, where used, `endpoints`), as an alternative to the SDL text. Validated like the text, with each problem reported at its path. Reference a secret as `NAME=ac-secret://NAME` in an env entry. A `sealedSecrets` sent beside it is bound to the definition's compact JSON, `JSON.stringify(definition)` with its keys in the order sent.
+             * @example {
+             *       "version": "2.0",
+             *       "services": {
+             *         "web": {
+             *           "image": "nginx:1.27.2",
+             *           "env": [
+             *             "MODE=production",
+             *             "API_KEY=ac-secret://API_KEY"
+             *           ],
+             *           "expose": [
+             *             {
+             *               "port": 80,
+             *               "as": 80,
+             *               "to": [
+             *                 {
+             *                   "global": true
+             *                 }
+             *               ]
+             *             }
+             *           ]
+             *         }
+             *       },
+             *       "profiles": {
+             *         "compute": {
+             *           "web": {
+             *             "resources": {
+             *               "cpu": {
+             *                 "units": 0.5
+             *               },
+             *               "memory": {
+             *                 "size": "512Mi"
+             *               },
+             *               "storage": [
+             *                 {
+             *                   "size": "1Gi"
+             *                 }
+             *               ]
+             *             }
+             *           }
+             *         },
+             *         "placement": {
+             *           "dcloud": {
+             *             "pricing": {
+             *               "web": {
+             *                 "denom": "uact",
+             *                 "amount": 1000
+             *               }
+             *             }
+             *           }
+             *         }
+             *       },
+             *       "deployment": {
+             *         "web": {
+             *           "dcloud": {
+             *             "profile": "web",
+             *             "count": 1
+             *           }
+             *         }
+             *       }
+             *     }
+             */
+            definition?: {
+              [key: string]: unknown;
+            };
+            /** @description A seal the deploying request would carry, checked as that request would check it. Opened to see which names it supplies, and never stored. */
+            sealedSecrets?: string;
+            /** @description The `secretEnv` the deploying request would carry. */
+            secretEnv?: string[];
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The check ran */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description True when the check found no error, so the same request would not be refused for its document or its secrets. */
+              valid: boolean;
+              /** @description Every error found, not only the first. Each one would make the same request fail. */
+              errors: {
+                /** @description JSON pointer into the document, such as `/services/web/env/1`. Empty when the error concerns the document as a whole. */
+                path: string;
+                /** @description What kind of check failed, such as `required`, `sdl-reference` or `deployment_resources_changed`. */
+                keyword: string;
+                message: string;
+              }[];
+              /** @description Names of the secret references whose value would come from what the console already stores (the deployment's own secrets, or those of `inheritSecretsFrom`) rather than from this request. */
+              keptSecrets: string[];
+            };
+          };
+        };
+      };
+      /** @description Neither or both of `sdl` and `definition` were sent, or the `sealedSecrets` value is malformed, tampered with or expired */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The `sealedSecrets` value was sealed for a different user, or bound to a different SDL than the one submitted. With `code` `project_forbidden`, the deployment is filed in a project the caller cannot change */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description No SDL is recorded for this deployment, so there is nothing to check a replacement against */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The `sealedSecrets` value was sealed to a key the console no longer holds, which a fresh seal cures. With `code` `deployment_record_unfiled`, the member who filed this team deployment deleted their account and the caller holds a record of the same deployment id in another organization. With `code` `stored_secrets_unavailable`, the stored secrets were sealed for a member who deleted their account, so replace its definition through PUT /v1/deployments/{dseq}/definition, supplying every secret value its SDL references */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The deployment's stored SDL or secrets could not be read. Permanent rather than transient */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The key management service is temporarily unreachable. Transient and worth retrying */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+    };
+  };
+  getSpendRate: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns the summed price per block of the live leases of each deployment of the wallet the request acts through, limited to the caller's projects unless the caller may read the organization's whole spend */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description One entry per denom for each deployment holding at least one live lease. A deployment with no live lease is absent. */
+              deployments: {
+                dseq: string;
+                /** @description Summed price per block of the deployment's live leases in that denom, written as a lease writes its own price. */
+                price: {
+                  denom: string;
+                  amount: string;
+                };
+              }[];
+            };
+          };
+        };
+      };
+      /** @description The wallet is not initialized yet */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+      /** @description The request has no wallet to act through */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+          };
+        };
+      };
+    };
+  };
+  updateDeploymentProject: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** Format: uuid */
+            projectId: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The project the deployment is now filed into */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              dseq: string;
+              /** Format: uuid */
+              projectId: string;
+            };
+          };
+        };
+      };
+      /** @description The dseq is malformed, or the body names no project or one that is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller's role in the active organization does not allow it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No deployment or project with this id in the caller's reach */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getDeploymentLocation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        /** @description Deployment sequence number */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Where the deployment is filed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              organizationId: string;
+              organizationSlug: string;
+              /** Format: uuid */
+              projectId: string | null;
+            };
+          };
+        };
+      };
+      /** @description The dseq is malformed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No deployment with this dseq in the caller's reach */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getSDLSecretsContext: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns SDL secrets context */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The subject of the SDL secrets context */
+              sub: string;
+              /** @description The key ID of the SDL secrets context */
+              kid: string;
+              /** @description The JSON Web Key used to encrypt the SDL secrets */
+              jwk: {
+                kty: string;
+                n: string;
+                e: string;
+                use: string;
+                alg: string;
+              };
+              /** @description The required claims for the SDL secrets context */
+              requiredClaims: ("kid" | "sub" | "exp")[];
+            };
+          };
+        };
+      };
+      /** @description SDL secrets encryption is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            message: string;
+          };
+        };
+      };
+    };
+  };
+  listLeases: {
+    parameters: {
+      query?: {
+        dseq?: string;
+        provider?: string;
+        state?: ("active" | "insufficient_funds" | "closed" | "reclaiming")[];
+        limit?: number;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns the wallet's leases */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The current wallet's leases as the Akash Network holds them. */
+            data: {
+              id: {
+                owner: string;
+                dseq: string;
+                gseq: number;
+                oseq: number;
+                provider: string;
+                bseq: number;
+              };
+              state: string;
+              price: {
+                denom: string;
+                amount: string;
+              };
+              created_at: string;
+              closed_on: string;
+              reason?: string;
+              reclamation?: {
+                window?: string;
+                started_at?: string;
+                deadline?: string;
+                reason?: string;
+              };
+            }[];
+          };
+        };
+      };
+      /** @description The wallet or the deployment filtered by was not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createLease: {
+    parameters: {
+      query?: {
+        async?: "true" | "false";
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          /**
+           * @deprecated
+           * @description The manifest to send to the provider, in YAML format (deprecated)
+           */
+          manifest?: string;
           leases: {
             dseq: string;
             gseq: number;
@@ -8199,6 +15392,55 @@ export interface operations {
                 created_at: string;
                 closed_on: string;
                 reason?: string;
+                /** @description Present only on a lease its provider has flagged for reclamation. `deadline` is unix seconds; `reason` is a `lease_closed_reason_*` enum name. */
+                reclamation?: {
+                  window?: string;
+                  started_at?: string;
+                  deadline?: string;
+                  reason?: string;
+                };
+                /** @description GPUs the console observed running inside this lease's containers, as distinct from the models its group requested. Absent until the console has looked, and for a lease it cannot look inside. */
+                detectedGpus?: {
+                  services: {
+                    service: string;
+                    gpus: {
+                      /** @description Canonical vendor key, e.g. `nvidia`. Null for a card the console's model catalog does not list. */
+                      vendor: string | null;
+                      /** @description Canonical SDL model key, e.g. `h100`. Null for a card the console's model catalog does not list. */
+                      model: string | null;
+                      /** @description Marketing-correct label, e.g. `H100`, falling back to what the driver reported for an unlisted card. */
+                      displayName: string;
+                      /** @description Per-card memory as the driver reports it, in MiB. */
+                      memoryMb: number;
+                      /** @description `sxm` or `pcie` when the catalog names one, else null. */
+                      interface: string | null;
+                      /** @description Identical cards folded into one entry. */
+                      count: number;
+                    }[];
+                  }[];
+                  driverVersion: string | null;
+                  /** Format: date-time */
+                  detectedAt: string;
+                };
+                /** @description GPUs the provider offered for this lease in the bid it was created from, which is what an `Any model` request resolves to. Absent until the console has recorded the bid, and for a lease whose deployment the console does not manage. */
+                offeredGpus?: {
+                  gpus: {
+                    /** @description Vendor key the provider offered, e.g. `nvidia`. */
+                    vendor: string;
+                    /** @description SDL model key the provider offered, e.g. `a100`. */
+                    model: string;
+                    /** @description Marketing-correct label for the model, e.g. `A100`. */
+                    displayName: string;
+                    /** @description Per-card memory, e.g. `80Gi`, when the offer names it. Providers name it only when the SDL asked for it. */
+                    ram: string | null;
+                    /** @description `sxm` or `pcie` when the offer names it. Providers name it only when the SDL asked for it. */
+                    interface: string | null;
+                    /** @description Cards of this model offered across every replica, identical ones folded into one entry. */
+                    count: number;
+                  }[];
+                  /** Format: date-time */
+                  recordedAt: string;
+                };
                 status: {
                   forwarded_ports: {
                     [key: string]: {
@@ -8263,12 +15505,102 @@ export interface operations {
           };
         };
       };
+      /** @description The leases passed every check and will be created, and the manifest sent, in the background */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uuid
+               * @description The activity that reports how creating the leases ends.
+               */
+              activityId: string;
+            };
+          };
+        };
+      };
+      /** @description With `code` `project_forbidden`, the deployment is filed in a project the caller cannot change */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+            data?: {
+              [key: string]: unknown;
+            };
+          };
+        };
+      };
+      /** @description With `code` `deployment_record_unfiled`, the member who filed this team deployment deleted their account and the caller holds a record of the same deployment id in another organization. With `code` `stored_secrets_unavailable`, the stored secrets were sealed for a member who deleted their account, so replace its definition through PUT /v1/deployments/{dseq}/definition, supplying every secret value its SDL references. With `async=true`, also when a lease is already being created for the deployment by another request. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+            data?: {
+              [key: string]: unknown;
+            };
+          };
+        };
+      };
+      /** @description With `code` `stored_secrets_unreadable`, the secrets stored for the deployment can no longer be decrypted, so a retry cannot help */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+            data?: {
+              [key: string]: unknown;
+            };
+          };
+        };
+      };
+      /** @description A provider could not be reached. With code `provider_unreachable` no lease was created, so choose another bid. With code `manifest_not_delivered` the lease exists, as described above. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+            message: string;
+            code: string;
+            type: string;
+            data?: {
+              [key: string]: unknown;
+            };
+          };
+        };
+      };
     };
   };
   listApiKeys: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -8294,6 +15626,16 @@ export interface operations {
               /** Format: date-time */
               lastUsedAt: string | null;
               keyFormat: string;
+              /**
+               * Format: uuid
+               * @description The organization the key acts in. Null for a key created before organizations, which acts in its owner's personal organization.
+               */
+              organizationId: string | null;
+              /**
+               * Format: uuid
+               * @description The only project the key reaches, or null when it reaches every project its owner can.
+               */
+              projectId: string | null;
             }[];
           };
         };
@@ -8305,7 +15647,12 @@ export interface operations {
       query: {
         dseq: string;
       };
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -8416,6 +15763,311 @@ export interface operations {
       };
     };
   };
+  getWalletBalances: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns the wallet's balances */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description What the wallet holds, per denom. */
+              balances: {
+                denom: string;
+                amount: string;
+              }[];
+              /** @description What the wallet's unexpired deposit grants let it spend on deployments, summed per denom. */
+              deploymentGrants: {
+                denom: string;
+                amount: string;
+              }[];
+              /** @description The wallet's active deployments and what their escrow holds. */
+              activeDeployments: {
+                dseq: string;
+                escrow: {
+                  funds: {
+                    denom: string;
+                    amount: string;
+                  }[];
+                  /** @description Height the escrow last settled at. The funds exclude what the deployment spent since. */
+                  settledAt: number;
+                };
+              }[];
+            };
+          };
+        };
+      };
+      /** @description UserWallet Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listFeeAllowances: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns the wallet's fee allowances */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The unexpired fee allowances granted to the wallet. */
+            data: {
+              granter: string;
+              spendLimit: {
+                denom: string;
+                amount: string;
+              }[];
+              expiration: string | null;
+            }[];
+          };
+        };
+      };
+      /** @description UserWallet Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listProviders: {
+    parameters: {
+      query?: {
+        scope?: "all" | "trial";
+        addresses?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns a list of providers */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            owner: string;
+            name: string | null;
+            hostUri: string;
+            createdHeight: number;
+            email?: string | null;
+            website?: string | null;
+            lastCheckDate?: string | null;
+            deploymentCount?: number | null;
+            leaseCount?: number | null;
+            cosmosSdkVersion: string;
+            akashVersion: string;
+            ipRegion: string | null;
+            ipRegionCode: string | null;
+            ipCountry: string | null;
+            ipCountryCode: string | null;
+            ipLat: string | null;
+            ipLon: string | null;
+            uptime1d: number | null;
+            uptime7d: number | null;
+            uptime30d: number | null;
+            isValidVersion: boolean;
+            isOnline: boolean;
+            lastOnlineDate: string | null;
+            isAudited: boolean;
+            stats: {
+              cpu: {
+                active: number;
+                available: number;
+                pending: number;
+              };
+              gpu: {
+                active: number;
+                available: number;
+                pending: number;
+              };
+              memory: {
+                active: number;
+                available: number;
+                pending: number;
+              };
+              storage: {
+                ephemeral: {
+                  active: number;
+                  available: number;
+                  pending: number;
+                };
+                persistent: {
+                  active: number;
+                  available: number;
+                  pending: number;
+                };
+              };
+            };
+            gpuModels: {
+              vendor: string;
+              model: string;
+              ram: string;
+              interface: string;
+            }[];
+            /** @description Each CPU model the provider's nodes reported in its last successful snapshot, largest first. Empty when no node reports a model. */
+            cpuModels: {
+              /**
+               * @description Null when the node reports a vendor other than AMD or Intel, or a virtual CPU whose name names none.
+               * @enum {string|null}
+               */
+              vendor: "AMD" | "Intel" | null;
+              /**
+               * @description The CPU name the node reports, without trademark marks, core count and frequency.
+               * @example EPYC 7763
+               */
+              model: string;
+              /**
+               * @description The generation the model number belongs to. Null when the model is not one Console recognises; it is never inferred.
+               * @example Milan
+               */
+              generation: string | null;
+              /** @description The base frequency written in the CPU name. Null when the name carries none. */
+              baseFrequencyMhz: number | null;
+              /** @description True when the name is one a hypervisor reports instead of the physical CPU, such as QEMU Virtual CPU. */
+              isVirtual: boolean;
+              /** @description Hardware threads of this model across the provider's nodes, as the nodes report them. */
+              threads: number;
+              /** @description Nodes that run this model. */
+              nodeCount: number;
+            }[];
+            /**
+             * @description Uniform when every node runs one model, mixed when they run several or some nodes report none, virtual when every reported name is a hypervisor's, unknown when no node reports a model.
+             * @enum {string}
+             */
+            cpuProfile: "uniform" | "mixed" | "virtual" | "unknown";
+            /** @description Nodes that report no CPU model while others do. A deployment can land on them. Zero when no node reports a model. */
+            cpuUnreportedNodeCount: number;
+            attributes: {
+              key: string;
+              value: string;
+              auditedBy: string[];
+            }[];
+            host: string | null;
+            organization: string | null;
+            statusPage: string | null;
+            locationRegion: string | null;
+            country: string | null;
+            city: string | null;
+            timezone: string | null;
+            locationType: string | null;
+            hostingProvider: string | null;
+            hardwareCpu: string | null;
+            hardwareCpuArch: string | null;
+            hardwareGpuVendor: string | null;
+            hardwareGpuModels: string[] | null;
+            hardwareDisk: string[] | null;
+            featPersistentStorage: boolean;
+            featPersistentStorageType: string[] | null;
+            hardwareMemory: string | null;
+            networkProvider: string | null;
+            networkSpeedDown: number;
+            networkSpeedUp: number;
+            tier: string | null;
+            featEndpointCustomDomain: boolean;
+            workloadSupportChia: boolean;
+            workloadSupportChiaCapabilities: string[] | null;
+            featEndpointIp: boolean;
+          }[];
+        };
+      };
+    };
+  };
+  getBlock: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        height: number | null;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns predicted block date */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            height: number;
+            datetime: string;
+            proposer: {
+              operatorAddress: string;
+              moniker: string;
+              avatarUrl?: string;
+              address: string;
+            };
+            hash: string;
+            gasUsed: number;
+            gasWanted: number;
+            transactions: {
+              hash: string;
+              isSuccess: boolean;
+              error?: string | null;
+              fee: number;
+              datetime: string;
+              messages: {
+                id: string;
+                type: string;
+                amount: number;
+              }[];
+            }[];
+          };
+        };
+      };
+      /** @description Invalid height */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Block not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listGpuPrices: {
     parameters: {
       query?: never;
@@ -8458,6 +16110,35 @@ export interface operations {
                 weightedAverage: number;
                 med: number;
               } | null;
+            }[];
+          };
+        };
+      };
+    };
+  };
+  listTrialGpuAvailability: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Gpu models allowed on the free trial that have at least one free unit, most free first. An empty list means none are free. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @example nvidia */
+              vendor: string;
+              /** @example v100 */
+              model: string;
+              /** @example 8 */
+              freeUnits: number;
             }[];
           };
         };
@@ -8640,6 +16321,11 @@ export interface operations {
                * @example Akash
                */
               organization: string | null;
+              /**
+               * @description Free GPUs matching the request on nodes that can also fit one replica of it; 0 when the request asks for no GPU
+               * @example 4
+               */
+              availableGpus: number;
               /** @description Per-day downtime over a rolling 7-day window */
               incidents: {
                 /**
@@ -8654,6 +16340,14 @@ export interface operations {
                 /** @description Downtime clipped to that day, in seconds (max 86400) */
                 downtimeSeconds: number;
               }[];
+              /** @description Present when the request asks for a GPU model: true when Console's GPU checks of the requested models listed the provider on every check of the last 48 hours, at least 3 of them, and it bid on none */
+              isNotBidding?: boolean;
+              /**
+               * Format: date-time
+               * @description Present when the request asks for a GPU model: when the provider last bid on a Console GPU check of the requested models; null if not in 30 days
+               * @example 2026-10-18T06:01:30.000Z
+               */
+              lastCheckBidAt?: string | null;
             }[];
           };
         };
@@ -8665,12 +16359,135 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description Provider screening is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listPlacementOptions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Returns the regions and GPUs available across online providers */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /**
+             * @description Regions declared by at least one online provider and signed by the Console auditor
+             * @example [
+             *       "eu-west",
+             *       "na-us-west"
+             *     ]
+             */
+            regions: string[];
+            /**
+             * @description Audited online providers in each region, keyed by region
+             * @example {
+             *       "eu-west": 2,
+             *       "na-us-west": 5
+             *     }
+             */
+            regionProviderCounts: {
+              [key: string]: number;
+            };
+            /** @description GPUs that audited online providers have free capacity for and would bid on, grouped by vendor */
+            gpus: {
+              /**
+               * @description Vendor as it appears in an SDL GPU attribute
+               * @example nvidia
+               */
+              vendor: string;
+              models: {
+                /**
+                 * @description Model as it appears in an SDL GPU attribute
+                 * @example a100
+                 */
+                name: string;
+                /**
+                 * @description Memory sizes a provider would bid on with the interface left unpinned
+                 * @example [
+                 *       "40Gi"
+                 *     ]
+                 */
+                memory: string[];
+                /**
+                 * @description Interfaces a provider would bid on with the memory left unpinned
+                 * @example [
+                 *       "pcie"
+                 *     ]
+                 */
+                interface: string[];
+                /**
+                 * @description Audited providers with free capacity that would bid on this model with memory and interface unpinned
+                 * @example 3
+                 */
+                providerCount: number;
+                /**
+                 * @description Free GPUs across those providers' nodes, counting on each node no more than it would bid on
+                 * @example 40
+                 */
+                availableUnits: number;
+                /**
+                 * @description Most GPUs a single node would bid on, which bounds the GPUs one replica can ask for
+                 * @example 8
+                 */
+                maxNodeFreeUnits: number;
+                /** @description Every memory and interface combination at least one provider would bid on, the model alone included */
+                variants: {
+                  /**
+                   * @description Memory size the SDL pins, or null to leave it unpinned
+                   * @example 80Gi
+                   */
+                  memory: string | null;
+                  /**
+                   * @description Interface the SDL pins, or null to leave it unpinned
+                   * @example sxm
+                   */
+                  interface: string | null;
+                  /**
+                   * @description Audited providers with free capacity that advertise this exact GPU key
+                   * @example 2
+                   */
+                  providerCount: number;
+                  /**
+                   * @description Free GPUs across those providers' nodes, counting on each node no more than it would bid on
+                   * @example 40
+                   */
+                  availableUnits: number;
+                  /**
+                   * @description Most GPUs a single node would bid on, which bounds the GPUs one replica can ask for
+                   * @example 8
+                   */
+                  maxNodeFreeUnits: number;
+                }[];
+              }[];
+            }[];
+          };
+        };
+      };
     };
   };
   validateConfidentialComputeAttestation: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -8702,7 +16519,7 @@ export interface operations {
            */
           auxblob?: string;
           /**
-           * @description Per-GPU attestation reports; empty for CPU-only platforms
+           * @description Per-GPU attestation reports, at most 16, one per device_index; empty for CPU-only platforms
            * @default []
            */
           gpu_reports?: {
@@ -8798,6 +16615,5913 @@ export interface operations {
       };
     };
   };
+  listHardwareRequests: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The organization's requests with their status */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              userId: string | null;
+              /** Format: uuid */
+              organizationId: string | null;
+              /** @enum {string} */
+              category: "gpu_model" | "capacity" | "region" | "other" | "quote";
+              /** @enum {string} */
+              status: "submitted" | "in_review" | "sourcing" | "offers" | "accepted" | "fulfilled" | "withdrawn" | "closed";
+              /** @enum {string|null} */
+              source: "reserve_capacity" | "configure_reserve" | "no_fit" | "no_bids" | "gpu_menu" | "requests_page" | null;
+              gpuModel: string | null;
+              quantity: number | null;
+              region: string | null;
+              details: string | null;
+              contactEmail: string;
+              spec: {
+                gpu: {
+                  model: string;
+                  count: number;
+                  /** @enum {string} */
+                  interconnect: "none" | "server" | "cluster";
+                  /** @enum {string} */
+                  fabric?: "any" | "infiniband" | "roce";
+                  fabricGbps?: 200 | 400 | 800;
+                };
+                region: {
+                  /** @enum {string} */
+                  mode: "any" | "only" | "except";
+                  areas: ("us" | "ca" | "eu" | "uk" | "apac" | "me" | "latam")[];
+                };
+                uplinkGbps: 1 | 10 | 25 | unknown;
+                storage: {
+                  tbPerNode: number;
+                  nvme: boolean;
+                };
+                /** @enum {string|null} */
+                sla: "99" | "99.5" | "99.9" | null;
+                targetPrice: {
+                  minUsdPerGpuHour?: number;
+                  maxUsdPerGpuHour?: number;
+                } | null;
+                /** @enum {string} */
+                term: "month_to_month" | "3_months" | "6_months" | "12_months" | "24_months";
+                start:
+                  | {
+                      /** @enum {string} */
+                      kind: "asap";
+                    }
+                  | {
+                      /** @enum {string} */
+                      kind: "flexible";
+                    }
+                  | {
+                      /** @enum {string} */
+                      kind: "date";
+                      /** Format: date */
+                      date: string;
+                    };
+                couldGrow: boolean;
+                wantsToTalk: boolean;
+                company?: string;
+                phone?: string;
+              } | null;
+              /** Format: date-time */
+              createdAt: string;
+              /** Format: date-time */
+              updatedAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createHardwareRequest: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data:
+            | {
+                /** @enum {string} */
+                category: "gpu_model";
+                gpuModel: string;
+                quantity: number;
+                details?: string;
+                /** Format: email */
+                email: string;
+                configuration?: {
+                  summary: string;
+                  cpu: number;
+                  memoryBytes: number;
+                  storageBytes: number;
+                  region: string | null;
+                  gpu?: {
+                    count: number;
+                    models: string[];
+                  };
+                };
+                /** @enum {string} */
+                source?: "reserve_capacity" | "configure_reserve" | "no_fit" | "no_bids" | "gpu_menu" | "requests_page";
+              }
+            | {
+                /** @enum {string} */
+                category: "capacity";
+                gpuModel?: string;
+                quantity: number;
+                details?: string;
+                /** Format: email */
+                email: string;
+                configuration?: {
+                  summary: string;
+                  cpu: number;
+                  memoryBytes: number;
+                  storageBytes: number;
+                  region: string | null;
+                  gpu?: {
+                    count: number;
+                    models: string[];
+                  };
+                };
+                /** @enum {string} */
+                source?: "reserve_capacity" | "configure_reserve" | "no_fit" | "no_bids" | "gpu_menu" | "requests_page";
+              }
+            | {
+                /** @enum {string} */
+                category: "region";
+                region: string;
+                details?: string;
+                /** Format: email */
+                email: string;
+                configuration?: {
+                  summary: string;
+                  cpu: number;
+                  memoryBytes: number;
+                  storageBytes: number;
+                  region: string | null;
+                  gpu?: {
+                    count: number;
+                    models: string[];
+                  };
+                };
+                /** @enum {string} */
+                source?: "reserve_capacity" | "configure_reserve" | "no_fit" | "no_bids" | "gpu_menu" | "requests_page";
+              }
+            | {
+                /** @enum {string} */
+                category: "other";
+                details: string;
+                /** Format: email */
+                email: string;
+                configuration?: {
+                  summary: string;
+                  cpu: number;
+                  memoryBytes: number;
+                  storageBytes: number;
+                  region: string | null;
+                  gpu?: {
+                    count: number;
+                    models: string[];
+                  };
+                };
+                /** @enum {string} */
+                source?: "reserve_capacity" | "configure_reserve" | "no_fit" | "no_bids" | "gpu_menu" | "requests_page";
+              }
+            | {
+                /** @enum {string} */
+                category: "quote";
+                spec: {
+                  gpu: {
+                    model: string;
+                    count: number;
+                    /** @enum {string} */
+                    interconnect: "none" | "server" | "cluster";
+                    /** @enum {string} */
+                    fabric?: "any" | "infiniband" | "roce";
+                    fabricGbps?: 200 | 400 | 800;
+                  };
+                  region: {
+                    /** @enum {string} */
+                    mode: "any" | "only" | "except";
+                    areas: ("us" | "ca" | "eu" | "uk" | "apac" | "me" | "latam")[];
+                  };
+                  uplinkGbps: 1 | 10 | 25 | unknown;
+                  storage: {
+                    tbPerNode: number;
+                    nvme: boolean;
+                  };
+                  /** @enum {string|null} */
+                  sla: "99" | "99.5" | "99.9" | null;
+                  targetPrice: {
+                    minUsdPerGpuHour?: number;
+                    maxUsdPerGpuHour?: number;
+                  } | null;
+                  /** @enum {string} */
+                  term: "month_to_month" | "3_months" | "6_months" | "12_months" | "24_months";
+                  start:
+                    | {
+                        /** @enum {string} */
+                        kind: "asap";
+                      }
+                    | {
+                        /** @enum {string} */
+                        kind: "flexible";
+                      }
+                    | {
+                        /** @enum {string} */
+                        kind: "date";
+                        /** Format: date */
+                        date: string;
+                      };
+                  couldGrow: boolean;
+                  wantsToTalk: boolean;
+                  company?: string;
+                  phone?: string;
+                };
+                details?: string;
+                /** Format: email */
+                email: string;
+                configuration?: {
+                  summary: string;
+                  cpu: number;
+                  memoryBytes: number;
+                  storageBytes: number;
+                  region: string | null;
+                  gpu?: {
+                    count: number;
+                    models: string[];
+                  };
+                };
+                /** @enum {string} */
+                source?: "reserve_capacity" | "configure_reserve" | "no_fit" | "no_bids" | "gpu_menu" | "requests_page";
+              };
+        };
+      };
+    };
+    responses: {
+      /** @description The request was recorded and the Akash team will follow up by email */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: date-time */
+              createdAt: string;
+              /** @enum {string} */
+              lane: "sales" | "automated";
+              /**
+               * Format: date-time
+               * @description When the team promises its first reply, counted in business hours for the request's lane
+               */
+              firstReplyDueAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many requests sent recently */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listHardwareRequestOffers: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request's offers, without the provider behind each */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              status: "published" | "accepted" | "declined" | "closed";
+              /** @description A published offer past its expiry, which can no longer be accepted */
+              expired: boolean;
+              providerAudited: boolean;
+              /** @description The provider's uptime over the 7 days before the offer was written, from 0 to 1 */
+              providerUptime7d: number | null;
+              usdPerGpuHour: number;
+              /** @description The price per GPU-hour for every GPU in the offer, over 730 hours */
+              estimatedMonthlyUsd: number;
+              terms: {
+                gpu: {
+                  model: string;
+                  count: number;
+                  /** @enum {string} */
+                  interconnect: "none" | "server" | "cluster";
+                };
+                location: string;
+                /** Format: date */
+                availableFrom: string;
+                /** @enum {string} */
+                term: "month_to_month" | "3_months" | "6_months" | "12_months" | "24_months";
+                /** @enum {string|null} */
+                sla: "99" | "99.5" | "99.9" | null;
+                storage: {
+                  tbPerNode: number;
+                  nvme: boolean;
+                };
+                uplinkGbps: 1 | 10 | 25 | unknown;
+              };
+              /** Format: date-time */
+              expiresAt: string;
+              /** Format: date-time */
+              publishedAt: string | null;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No request the caller can read has this id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  withdrawHardwareRequest: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The withdrawn request */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              userId: string | null;
+              /** Format: uuid */
+              organizationId: string | null;
+              /** @enum {string} */
+              category: "gpu_model" | "capacity" | "region" | "other" | "quote";
+              /** @enum {string} */
+              status: "submitted" | "in_review" | "sourcing" | "offers" | "accepted" | "fulfilled" | "withdrawn" | "closed";
+              /** @enum {string|null} */
+              source: "reserve_capacity" | "configure_reserve" | "no_fit" | "no_bids" | "gpu_menu" | "requests_page" | null;
+              gpuModel: string | null;
+              quantity: number | null;
+              region: string | null;
+              details: string | null;
+              contactEmail: string;
+              spec: {
+                gpu: {
+                  model: string;
+                  count: number;
+                  /** @enum {string} */
+                  interconnect: "none" | "server" | "cluster";
+                  /** @enum {string} */
+                  fabric?: "any" | "infiniband" | "roce";
+                  fabricGbps?: 200 | 400 | 800;
+                };
+                region: {
+                  /** @enum {string} */
+                  mode: "any" | "only" | "except";
+                  areas: ("us" | "ca" | "eu" | "uk" | "apac" | "me" | "latam")[];
+                };
+                uplinkGbps: 1 | 10 | 25 | unknown;
+                storage: {
+                  tbPerNode: number;
+                  nvme: boolean;
+                };
+                /** @enum {string|null} */
+                sla: "99" | "99.5" | "99.9" | null;
+                targetPrice: {
+                  minUsdPerGpuHour?: number;
+                  maxUsdPerGpuHour?: number;
+                } | null;
+                /** @enum {string} */
+                term: "month_to_month" | "3_months" | "6_months" | "12_months" | "24_months";
+                start:
+                  | {
+                      /** @enum {string} */
+                      kind: "asap";
+                    }
+                  | {
+                      /** @enum {string} */
+                      kind: "flexible";
+                    }
+                  | {
+                      /** @enum {string} */
+                      kind: "date";
+                      /** Format: date */
+                      date: string;
+                    };
+                couldGrow: boolean;
+                wantsToTalk: boolean;
+                company?: string;
+                phone?: string;
+              } | null;
+              /** Format: date-time */
+              createdAt: string;
+              /** Format: date-time */
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is neither the requester nor an owner or admin of the organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No request the caller can read has this id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The request was already accepted, fulfilled or closed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  acceptHardwareRequestOffer: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+        offerId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The offer after the decision */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              status: "published" | "accepted" | "declined" | "closed";
+              /** @description A published offer past its expiry, which can no longer be accepted */
+              expired: boolean;
+              providerAudited: boolean;
+              /** @description The provider's uptime over the 7 days before the offer was written, from 0 to 1 */
+              providerUptime7d: number | null;
+              usdPerGpuHour: number;
+              /** @description The price per GPU-hour for every GPU in the offer, over 730 hours */
+              estimatedMonthlyUsd: number;
+              terms: {
+                gpu: {
+                  model: string;
+                  count: number;
+                  /** @enum {string} */
+                  interconnect: "none" | "server" | "cluster";
+                };
+                location: string;
+                /** Format: date */
+                availableFrom: string;
+                /** @enum {string} */
+                term: "month_to_month" | "3_months" | "6_months" | "12_months" | "24_months";
+                /** @enum {string|null} */
+                sla: "99" | "99.5" | "99.9" | null;
+                storage: {
+                  tbPerNode: number;
+                  nvme: boolean;
+                };
+                uplinkGbps: 1 | 10 | 25 | unknown;
+              };
+              /** Format: date-time */
+              expiresAt: string;
+              /** Format: date-time */
+              publishedAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not an owner or admin of the organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No request the caller can read, or no offer on it, has this id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The offer is not open, has expired, or the request is already settled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  declineHardwareRequestOffer: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+        offerId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The offer after the decision */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              status: "published" | "accepted" | "declined" | "closed";
+              /** @description A published offer past its expiry, which can no longer be accepted */
+              expired: boolean;
+              providerAudited: boolean;
+              /** @description The provider's uptime over the 7 days before the offer was written, from 0 to 1 */
+              providerUptime7d: number | null;
+              usdPerGpuHour: number;
+              /** @description The price per GPU-hour for every GPU in the offer, over 730 hours */
+              estimatedMonthlyUsd: number;
+              terms: {
+                gpu: {
+                  model: string;
+                  count: number;
+                  /** @enum {string} */
+                  interconnect: "none" | "server" | "cluster";
+                };
+                location: string;
+                /** Format: date */
+                availableFrom: string;
+                /** @enum {string} */
+                term: "month_to_month" | "3_months" | "6_months" | "12_months" | "24_months";
+                /** @enum {string|null} */
+                sla: "99" | "99.5" | "99.9" | null;
+                storage: {
+                  tbPerNode: number;
+                  nvme: boolean;
+                };
+                uplinkGbps: 1 | 10 | 25 | unknown;
+              };
+              /** Format: date-time */
+              expiresAt: string;
+              /** Format: date-time */
+              publishedAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is neither the requester nor an owner or admin of the organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No request the caller can read, or no offer on it, has this id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The offer was already accepted or closed, or the request is already settled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  requestHardwareRequestOfferApproval: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+        offerId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The offer the approval was asked for */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              status: "published" | "accepted" | "declined" | "closed";
+              /** @description A published offer past its expiry, which can no longer be accepted */
+              expired: boolean;
+              providerAudited: boolean;
+              /** @description The provider's uptime over the 7 days before the offer was written, from 0 to 1 */
+              providerUptime7d: number | null;
+              usdPerGpuHour: number;
+              /** @description The price per GPU-hour for every GPU in the offer, over 730 hours */
+              estimatedMonthlyUsd: number;
+              terms: {
+                gpu: {
+                  model: string;
+                  count: number;
+                  /** @enum {string} */
+                  interconnect: "none" | "server" | "cluster";
+                };
+                location: string;
+                /** Format: date */
+                availableFrom: string;
+                /** @enum {string} */
+                term: "month_to_month" | "3_months" | "6_months" | "12_months" | "24_months";
+                /** @enum {string|null} */
+                sla: "99" | "99.5" | "99.9" | null;
+                storage: {
+                  tbPerNode: number;
+                  nvme: boolean;
+                };
+                uplinkGbps: 1 | 10 | 25 | unknown;
+              };
+              /** Format: date-time */
+              expiresAt: string;
+              /** Format: date-time */
+              publishedAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not acting for the request's organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No request the caller can read, or no offer on it, has this id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller can accept the offer, the offer is not open or has expired, or the request is already settled */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listGpuWaitlist: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's waiting entries */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              vendor: string;
+              model: string;
+              memory: string | null;
+              interface: string | null;
+              gpuCount: number;
+              /** @enum {string} */
+              source: "gpu_menu" | "no_fit" | "no_bids";
+              /** @enum {string} */
+              status: "waiting" | "fulfilled" | "left" | "expired";
+              placeInLine: number;
+              /** Format: date-time */
+              joinedAt: string;
+              /** Format: date-time */
+              lastNotifiedAt: string | null;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  joinGpuWaitlist: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @enum {string} */
+            vendor: "nvidia";
+            model: string;
+            memory?: string;
+            interface?: string;
+            gpuCount: number;
+            /** @enum {string} */
+            source: "gpu_menu" | "no_fit" | "no_bids";
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The waitlist entry with its place in line */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              vendor: string;
+              model: string;
+              memory: string | null;
+              interface: string | null;
+              gpuCount: number;
+              /** @enum {string} */
+              source: "gpu_menu" | "no_fit" | "no_bids";
+              /** @enum {string} */
+              status: "waiting" | "fulfilled" | "left" | "expired";
+              placeInLine: number;
+              /** Format: date-time */
+              joinedAt: string;
+              /** Format: date-time */
+              lastNotifiedAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The user is already waiting for the maximum number of GPU setups */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many waitlists joined recently */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  leaveGpuWaitlist: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller left the waitlist */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not waiting with this id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  keepGpuWaitlistEntry: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The waitlist entry with its place in line */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              vendor: string;
+              model: string;
+              memory: string | null;
+              interface: string | null;
+              gpuCount: number;
+              /** @enum {string} */
+              source: "gpu_menu" | "no_fit" | "no_bids";
+              /** @enum {string} */
+              status: "waiting" | "fulfilled" | "left" | "expired";
+              placeInLine: number;
+              /** Format: date-time */
+              joinedAt: string;
+              /** Format: date-time */
+              lastNotifiedAt: string | null;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not waiting with this id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createNotificationAddressConfirmation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description The token of the confirmation link emailed to an address added to a notification channel */
+            token: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The address receives the channel's alerts from now on */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The confirmation link is invalid or was already used */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listActivities: {
+    parameters: {
+      query?: {
+        limit?: number;
+        cursor?: string;
+        status?: "pending" | "succeeded" | "failed" | "info";
+        type?:
+          | "deployment_close"
+          | "deployment_create"
+          | "deployment_update"
+          | "lease_create"
+          | "wallet_balance_alert"
+          | "deployment_closed_alert"
+          | "deployment_reclaim_alert"
+          | "deployment_rename"
+          | "gpu_request_update"
+          | "template_update";
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of activities */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Newest first. */
+              activities: {
+                /** Format: uuid */
+                id: string;
+                /**
+                 * @description What the action was, which kind of alert fired (`wallet_balance_alert`, `deployment_closed_alert` or `deployment_reclaim_alert`), `gpu_request_update` when the team moved one of the user's GPU requests along, or `template_update` when staff or the publish checks decided something about a template the user's organization published.
+                 * @enum {string}
+                 */
+                type:
+                  | "deployment_close"
+                  | "deployment_create"
+                  | "deployment_update"
+                  | "lease_create"
+                  | "wallet_balance_alert"
+                  | "deployment_closed_alert"
+                  | "deployment_reclaim_alert"
+                  | "deployment_rename"
+                  | "gpu_request_update"
+                  | "template_update";
+                /**
+                 * @description `pending` while the action is still being confirmed, then `succeeded` or `failed`. `info` for an alert that fired, which has no outcome.
+                 * @enum {string}
+                 */
+                status: "pending" | "succeeded" | "failed" | "info";
+                /**
+                 * @description Who started the action: `user` for the user's own request, `system` for a close Console made on the user's behalf or an alert that fired.
+                 * @enum {string}
+                 */
+                initiator: "user" | "system";
+                meta: {
+                  /** @description The deployment the action or the alert was about. */
+                  dseq?: string;
+                  /** @description The providers a lease was created with, each named once. */
+                  providers?: string[];
+                  /** @description The bulk close the action was part of, as its request named it. */
+                  batchId?: string;
+                  /** @description The base64 manifest version an update saved. */
+                  manifestVersion?: string;
+                  /** @description Reference of a pending action whose outcome is still being confirmed. */
+                  txHash?: string;
+                  /** @description Why a failed action did not go through. */
+                  error?: {
+                    code: string;
+                    message: string;
+                  };
+                  /**
+                   * @description Why Console closed the deployment, on a close it made on the user's behalf: `runtime_limit_reached` (the runtime limit set for it ran out), `trial_ended` (the trial it ran on ended), `provider_unreachable` (its provider stopped responding) or `no_lease` (it had no lease, and closing it returned its deposit).
+                   * @enum {string}
+                   */
+                  reason?: "runtime_limit_reached" | "trial_ended" | "provider_unreachable" | "no_lease";
+                  /**
+                   * Format: uuid
+                   * @description The alert that fired, on an alert.
+                   */
+                  alertId?: string;
+                  /** @description The alert's summary as the user wrote it, filled in for this firing, on an alert. */
+                  summary?: string;
+                  /**
+                   * Format: uuid
+                   * @description The organization the alert is filed in, on an alert set in one.
+                   */
+                  organizationId?: string;
+                  /** @description What an update or a rename changed, on `deployment_update` and `deployment_rename`. Names variables and never their values. Absent on an update that only replaced secret values. */
+                  changes?: {
+                    /** @description The deployment's name before and after. */
+                    name?: {
+                      from: string | null;
+                      to: string;
+                    };
+                    services?: {
+                      /** @description The service the update changed. */
+                      service: string;
+                      /** @description The image the service now runs, when the update changed it. */
+                      image?: string;
+                      /** @description Environment variables the update added, by name. */
+                      addedEnv?: string[];
+                      /** @description Environment variables the update gave a new value, by name. */
+                      changedEnv?: string[];
+                      /** @description Environment variables the update removed, by name. */
+                      removedEnv?: string[];
+                      /** @description The other fields of the service the update changed, named as a patch names them. */
+                      settings?: ("command" | "args" | "credentials" | "expose" | "storage")[];
+                    }[];
+                  };
+                  /**
+                   * Format: uuid
+                   * @description The GPU request a `gpu_request_update` is about.
+                   */
+                  hardwareRequestId?: string;
+                  /** @description The status the GPU request moved to, on a `gpu_request_update`. */
+                  hardwareRequestStatus?: string;
+                  /**
+                   * Format: uuid
+                   * @description The template a `template_update` is about, absent on one about the publisher.
+                   */
+                  templateId?: string;
+                };
+                /**
+                 * Format: date-time
+                 * @description When the user first marked the activity seen.
+                 */
+                seenAt: string | null;
+                /** Format: date-time */
+                createdAt: string;
+                /** Format: date-time */
+                updatedAt: string;
+              }[];
+              /** @description Activities the user has not marked seen, whatever the filters. */
+              unseenCount: number;
+              pagination: {
+                limit: number;
+                /** @description Whether a further page exists. */
+                hasMore: boolean;
+                /** @description Pass it as `cursor` to read the next page. Null on the last page. */
+                nextCursor: string | null;
+              };
+            };
+          };
+        };
+      };
+      /** @description Invalid query or cursor */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getActivity: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The activity */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /**
+               * @description What the action was, which kind of alert fired (`wallet_balance_alert`, `deployment_closed_alert` or `deployment_reclaim_alert`), `gpu_request_update` when the team moved one of the user's GPU requests along, or `template_update` when staff or the publish checks decided something about a template the user's organization published.
+               * @enum {string}
+               */
+              type:
+                | "deployment_close"
+                | "deployment_create"
+                | "deployment_update"
+                | "lease_create"
+                | "wallet_balance_alert"
+                | "deployment_closed_alert"
+                | "deployment_reclaim_alert"
+                | "deployment_rename"
+                | "gpu_request_update"
+                | "template_update";
+              /**
+               * @description `pending` while the action is still being confirmed, then `succeeded` or `failed`. `info` for an alert that fired, which has no outcome.
+               * @enum {string}
+               */
+              status: "pending" | "succeeded" | "failed" | "info";
+              /**
+               * @description Who started the action: `user` for the user's own request, `system` for a close Console made on the user's behalf or an alert that fired.
+               * @enum {string}
+               */
+              initiator: "user" | "system";
+              meta: {
+                /** @description The deployment the action or the alert was about. */
+                dseq?: string;
+                /** @description The providers a lease was created with, each named once. */
+                providers?: string[];
+                /** @description The bulk close the action was part of, as its request named it. */
+                batchId?: string;
+                /** @description The base64 manifest version an update saved. */
+                manifestVersion?: string;
+                /** @description Reference of a pending action whose outcome is still being confirmed. */
+                txHash?: string;
+                /** @description Why a failed action did not go through. */
+                error?: {
+                  code: string;
+                  message: string;
+                };
+                /**
+                 * @description Why Console closed the deployment, on a close it made on the user's behalf: `runtime_limit_reached` (the runtime limit set for it ran out), `trial_ended` (the trial it ran on ended), `provider_unreachable` (its provider stopped responding) or `no_lease` (it had no lease, and closing it returned its deposit).
+                 * @enum {string}
+                 */
+                reason?: "runtime_limit_reached" | "trial_ended" | "provider_unreachable" | "no_lease";
+                /**
+                 * Format: uuid
+                 * @description The alert that fired, on an alert.
+                 */
+                alertId?: string;
+                /** @description The alert's summary as the user wrote it, filled in for this firing, on an alert. */
+                summary?: string;
+                /**
+                 * Format: uuid
+                 * @description The organization the alert is filed in, on an alert set in one.
+                 */
+                organizationId?: string;
+                /** @description What an update or a rename changed, on `deployment_update` and `deployment_rename`. Names variables and never their values. Absent on an update that only replaced secret values. */
+                changes?: {
+                  /** @description The deployment's name before and after. */
+                  name?: {
+                    from: string | null;
+                    to: string;
+                  };
+                  services?: {
+                    /** @description The service the update changed. */
+                    service: string;
+                    /** @description The image the service now runs, when the update changed it. */
+                    image?: string;
+                    /** @description Environment variables the update added, by name. */
+                    addedEnv?: string[];
+                    /** @description Environment variables the update gave a new value, by name. */
+                    changedEnv?: string[];
+                    /** @description Environment variables the update removed, by name. */
+                    removedEnv?: string[];
+                    /** @description The other fields of the service the update changed, named as a patch names them. */
+                    settings?: ("command" | "args" | "credentials" | "expose" | "storage")[];
+                  }[];
+                };
+                /**
+                 * Format: uuid
+                 * @description The GPU request a `gpu_request_update` is about.
+                 */
+                hardwareRequestId?: string;
+                /** @description The status the GPU request moved to, on a `gpu_request_update`. */
+                hardwareRequestStatus?: string;
+                /**
+                 * Format: uuid
+                 * @description The template a `template_update` is about, absent on one about the publisher.
+                 */
+                templateId?: string;
+              };
+              /**
+               * Format: date-time
+               * @description When the user first marked the activity seen.
+               */
+              seenAt: string | null;
+              /** Format: date-time */
+              createdAt: string;
+              /** Format: date-time */
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No activity of the user's has this id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  markActivitiesSeen: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data:
+            | {
+                /** @description The activities to mark seen. */
+                ids: string[];
+              }
+            | {
+                /**
+                 * Format: date-time
+                 * @description Marks every activity created at or before this time.
+                 */
+                upTo: string;
+              };
+        };
+      };
+    };
+    responses: {
+      /** @description How many activities are still unseen */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Activities the user has not marked seen, whatever the filters. */
+              unseenCount: number;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listFavoriteProviders: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The user's favorite providers */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description In the order they were added, oldest first. */
+              providerAddresses: string[];
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createFavoriteProviders: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description Providers to add. One already a favorite keeps its place. A user keeps at most 500. */
+            providerAddresses: string[];
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The user's favorite providers */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description In the order they were added, oldest first. */
+              providerAddresses: string[];
+            };
+          };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The user would have more favorite providers than allowed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteFavoriteProvider: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        providerAddress: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The user's favorite providers */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description In the order they were added, oldest first. */
+              providerAddresses: string[];
+            };
+          };
+        };
+      };
+      /** @description Invalid provider address */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getConfigureDraft: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        draftId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The draft as the account holds it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The SDL being edited, with secret values replaced by their references. */
+              sdl: string;
+              /** @description The SDL the session started from, which a reset goes back to. */
+              startingSdl?: string;
+              name?: string;
+              runtimeLimitHours?: number;
+              /** @description The deployment whose secrets a redeploy carries forward. */
+              inheritSecretsFrom?: string;
+              /** @description Regions picked per placement beyond the one the SDL can carry. */
+              placementRegions?: {
+                [key: string]: string[];
+              };
+              draftId: string;
+              /** Format: date-time */
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description Invalid draft id */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The user has no such draft, or it expired */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateConfigureDraft: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        draftId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description The SDL being edited, with secret values replaced by their references. */
+            sdl: string;
+            /** @description The SDL the session started from, which a reset goes back to. */
+            startingSdl?: string;
+            name?: string;
+            runtimeLimitHours?: number;
+            /** @description The deployment whose secrets a redeploy carries forward. */
+            inheritSecretsFrom?: string;
+            /** @description Regions picked per placement beyond the one the SDL can carry. */
+            placementRegions?: {
+              [key: string]: string[];
+            };
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The draft as the account holds it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The SDL being edited, with secret values replaced by their references. */
+              sdl: string;
+              /** @description The SDL the session started from, which a reset goes back to. */
+              startingSdl?: string;
+              name?: string;
+              runtimeLimitHours?: number;
+              /** @description The deployment whose secrets a redeploy carries forward. */
+              inheritSecretsFrom?: string;
+              /** @description Regions picked per placement beyond the one the SDL can carry. */
+              placementRegions?: {
+                [key: string]: string[];
+              };
+              draftId: string;
+              /** Format: date-time */
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description Invalid draft id or body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteConfigureDraft: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        draftId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The draft is gone, or there was none */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid draft id */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getAffiliateProfile: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's affiliate profile, or null when they are not an approved affiliate */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              code: string;
+              terms: {
+                commissionPercent: number;
+                commissionMonths: number;
+                referralTrialCreditsUsd: number;
+                /** @description How many days each commission stays on hold before it is credited. */
+                commissionHoldDays: number;
+                /** @description The bonus paid on a referred user's first qualifying payment, 0 when the bonus is off. */
+                firstPurchaseBonusUsd: number;
+                /** @description The bonus applies only if the referred user's first payment is at least this amount. */
+                firstPurchaseBonusMinPaymentUsd: number;
+                /** @description How much the referred user must have used on deployments, beyond their trial credit, before the bonus is paid. */
+                firstPurchaseBonusMinUsageUsd: number;
+              };
+              stats: {
+                signups: number;
+                payingUsers: number;
+                totalCommissionUsd: number;
+                monthCommissionUsd: number;
+                /** @description Commission credited to the personal balance, net of what was taken back. */
+                creditedUsd: number;
+                /** @description Commission still on hold, net of refunds during the hold. */
+                onHoldUsd: number;
+                /** @description The next held commission due for release, null when none has a release date ahead. */
+                nextRelease: {
+                  releasesAt: string;
+                  amountUsd: number;
+                } | null;
+              };
+              commissions: {
+                id: string;
+                createdAt: string;
+                amountUsd: number;
+                reversedUsd: number;
+                /** @enum {string} */
+                status: "on_hold" | "credited" | "canceled" | "reversed";
+                /** @enum {string} */
+                kind: "commission" | "first_payment_bonus";
+                /** @description When a held commission is due for release, null once that date has passed or when it is not on hold. */
+                releasesAt: string | null;
+                /** @description When the commission was credited to the personal balance. */
+                creditedAt: string | null;
+                /** @description The card payment the commission was earned on. */
+                paymentUsd: number | null;
+              }[];
+            } | null;
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  joinAffiliateProgram: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's affiliate profile, also returned when they already are an approved affiliate */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              code: string;
+              terms: {
+                commissionPercent: number;
+                commissionMonths: number;
+                referralTrialCreditsUsd: number;
+                /** @description How many days each commission stays on hold before it is credited. */
+                commissionHoldDays: number;
+                /** @description The bonus paid on a referred user's first qualifying payment, 0 when the bonus is off. */
+                firstPurchaseBonusUsd: number;
+                /** @description The bonus applies only if the referred user's first payment is at least this amount. */
+                firstPurchaseBonusMinPaymentUsd: number;
+                /** @description How much the referred user must have used on deployments, beyond their trial credit, before the bonus is paid. */
+                firstPurchaseBonusMinUsageUsd: number;
+              };
+              stats: {
+                signups: number;
+                payingUsers: number;
+                totalCommissionUsd: number;
+                monthCommissionUsd: number;
+                /** @description Commission credited to the personal balance, net of what was taken back. */
+                creditedUsd: number;
+                /** @description Commission still on hold, net of refunds during the hold. */
+                onHoldUsd: number;
+                /** @description The next held commission due for release, null when none has a release date ahead. */
+                nextRelease: {
+                  releasesAt: string;
+                  amountUsd: number;
+                } | null;
+              };
+              commissions: {
+                id: string;
+                createdAt: string;
+                amountUsd: number;
+                reversedUsd: number;
+                /** @enum {string} */
+                status: "on_hold" | "credited" | "canceled" | "reversed";
+                /** @enum {string} */
+                kind: "commission" | "first_payment_bonus";
+                /** @description When a held commission is due for release, null once that date has passed or when it is not on hold. */
+                releasesAt: string | null;
+                /** @description When the commission was credited to the personal balance. */
+                creditedAt: string | null;
+                /** @description The card payment the commission was earned on. */
+                paymentUsd: number | null;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not eligible to join the referral program */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getAffiliateEnrollmentEligibility: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Whether the caller can join the referral program, with the terms they would join on */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Whether the caller can join the referral program on their own. */
+              eligible: boolean;
+              terms: {
+                commissionPercent: number;
+                commissionMonths: number;
+                referralTrialCreditsUsd: number;
+                /** @description How many days each commission stays on hold before it is credited. */
+                commissionHoldDays: number;
+                /** @description The bonus paid on a referred user's first qualifying payment, 0 when the bonus is off. */
+                firstPurchaseBonusUsd: number;
+                /** @description The bonus applies only if the referred user's first payment is at least this amount. */
+                firstPurchaseBonusMinPaymentUsd: number;
+                /** @description How much the referred user must have used on deployments, beyond their trial credit, before the bonus is paid. */
+                firstPurchaseBonusMinUsageUsd: number;
+              };
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listAffiliateReferrals: {
+    parameters: {
+      query?: {
+        limit?: number;
+        offset?: number | null;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's referrals, newest first, shown by a short code only */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Newest first. */
+              referrals: {
+                /** @description A short code that tells the affiliate's referrals apart without identifying anyone. */
+                code: string;
+                joinedAt: string;
+                /**
+                 * @description `paying` once a card payment settled, `on_trial` while the free trial runs, `inactive` otherwise.
+                 * @enum {string}
+                 */
+                status: "on_trial" | "paying" | "inactive";
+                /** @description When payments by this referral stop earning commission. */
+                commissionEndsAt: string;
+                /** @description Months left before commissionEndsAt, a partial month counted as one, 0 once it has passed. */
+                commissionMonthsLeft: number;
+                /** @description What the referral paid by card, net of refunds and lost disputes, teams they created included. */
+                paidUsd: number;
+                /** @description Commission earned on those payments, held or credited, net of what was taken back. */
+                earnedUsd: number;
+              }[];
+              pagination: {
+                total: number;
+                limit: number;
+                offset: number;
+              };
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not an approved affiliate */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getReferral: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's referral trial credits, or null when they were not referred or their trial started without them */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              trialCreditsUsd: number;
+            } | null;
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getReferralCode: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        code: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Whether the code is valid, with the trial credits a new account signing up with it gets */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              valid: boolean;
+              trialCreditsUsd?: number;
+            };
+          };
+        };
+      };
+    };
+  };
+  listOrganizations: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's organizations, or only the API key's organization */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              name: string;
+              slug: string;
+              /** @enum {string} */
+              type: "personal" | "team";
+              /**
+               * @description The caller's role in the organization.
+               * @enum {string}
+               */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /** @description Whether this request ran in this organization. */
+              isActive: boolean;
+              /** @description Whether the organization has a payment method saved, its owner's own cards for a personal organization. Null for an organization this request did not run in. */
+              hasPaymentMethod: boolean | null;
+              /** Format: date-time */
+              createdAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description The organization header names another organization than the API key's (`organization_mismatch`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The organization (`organization_forbidden`) or project (`project_forbidden`) header names one the caller cannot reach */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createOrganization: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description Creating or renaming is refused when the caller already belongs to another organization of this name, ignoring case. Organizations joined by invitation may share a name. */
+            name: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The created organization */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              name: string;
+              slug: string;
+              /** @enum {string} */
+              type: "personal" | "team";
+              /**
+               * @description The caller's role in the organization.
+               * @enum {string}
+               */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /** @description Whether this request ran in this organization. */
+              isActive: boolean;
+              /** @description Whether the organization has a payment method saved, its owner's own cards for a personal organization. Null for an organization this request did not run in. */
+              hasPaymentMethod: boolean | null;
+              /** Format: date-time */
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description The name is empty, too long or holds a control character */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller has reached their organization limit (`organization_limit_reached`), or the request was not made from a signed-in session (`session_required`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller already belongs to an organization with this name (`organization_name_taken`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteOrganization: {
+    parameters: {
+      query?: {
+        acknowledgedForfeitUsd?: number;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The organization was deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The id or the acknowledged amount is not valid, or the organization holds more credits than the owner acknowledged forfeiting (`forfeit_acknowledgement_required`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not an owner, the organization is a personal one (`personal_organization`), or the request was not made from a signed-in session (`session_required`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The organization is not the active one */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Deployments of the organization are still running or being created (`active_deployments`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateOrganization: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description Creating or renaming is refused when the caller already belongs to another organization of this name, ignoring case. Organizations joined by invitation may share a name. */
+            name: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The renamed organization */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              name: string;
+              slug: string;
+              /** @enum {string} */
+              type: "personal" | "team";
+              /**
+               * @description The caller's role in the organization.
+               * @enum {string}
+               */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /** @description Whether this request ran in this organization. */
+              isActive: boolean;
+              /** @description Whether the organization has a payment method saved, its owner's own cards for a personal organization. Null for an organization this request did not run in. */
+              hasPaymentMethod: boolean | null;
+              /** Format: date-time */
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description The id is not a uuid, or the name is empty, too long or holds a control character */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot rename the organization, or it is a personal one (`personal_organization`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The organization is not the active one */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller already belongs to another organization with this name (`organization_name_taken`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteOrganizationMembership: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller left the organization */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The organization is a personal one (`personal_organization`), or the request was not made from a signed-in session (`session_required`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The organization is not the active one */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createOrganizationAdminAccessRequest: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The owners are being emailed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The organization is a personal one (`personal_organization`), or the request was not made from a signed-in session (`session_required`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The organization is not the active one */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is already an owner or admin (`already_admin`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller already asked today; `Retry-After` tells when they can ask again (`admin_access_request_limit_reached`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listProjects: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The projects, most recently active first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              name: string;
+              /** @description Set from the name when the project is created and kept through renames. */
+              slug: string;
+              description: string | null;
+              isDefault: boolean;
+              /** Format: date-time */
+              createdAt: string;
+              createdBy: {
+                /** Format: uuid */
+                id: string;
+                username: string | null;
+              } | null;
+              /**
+               * Format: date-time
+               * @description The later of the project's creation and its newest activity the caller may read, such as a deployment created, closed or moved in.
+               */
+              lastActivityAt: string;
+              /** @description Null when the caller may not read the project's deployments, or when too many are open to count. */
+              deployments: {
+                activeCount: number;
+                /** @description The newest few active deployments, newest first. */
+                preview: {
+                  dseq: string;
+                  name: string | null;
+                  /**
+                   * @description `running` holds an open lease, `pending` holds no lease yet, `degraded` lost every lease it had while staying open.
+                   * @enum {string}
+                   */
+                  status: "pending" | "running" | "degraded";
+                }[];
+              } | null;
+              access: {
+                /** @description Whether the caller may deploy into the project and change its deployments. */
+                canDeploy: boolean;
+                /** @description Whether the caller may rename the project and decide who else reaches it. */
+                canManage: boolean;
+              };
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createProject: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /**
+             * @description Unique within the organization, whatever its case.
+             * @example checkout-api
+             */
+            name: string;
+            description?: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The created project */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              name: string;
+              /** @description Set from the name when the project is created and kept through renames. */
+              slug: string;
+              description: string | null;
+              isDefault: boolean;
+              /** Format: date-time */
+              createdAt: string;
+              createdBy: {
+                /** Format: uuid */
+                id: string;
+                username: string | null;
+              } | null;
+            };
+          };
+        };
+      };
+      /** @description The name or description is not valid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller's role does not allow it, or the organization has reached its project limit (`project_limit_reached`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another project of the organization has this name (`project_name_taken`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getProject: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The project */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              name: string;
+              /** @description Set from the name when the project is created and kept through renames. */
+              slug: string;
+              description: string | null;
+              isDefault: boolean;
+              /** Format: date-time */
+              createdAt: string;
+              createdBy: {
+                /** Format: uuid */
+                id: string;
+                username: string | null;
+              } | null;
+            };
+          };
+        };
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No project with this id in the caller's reach */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteProject: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The project is deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller's role in the active organization does not allow it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No project with this id in the caller's reach */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The project is the organization's default (`project_is_default`) or still holds open deployments (`project_not_empty`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateProject: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /**
+             * @description Unique within the organization, whatever its case.
+             * @example checkout-api
+             */
+            name?: string;
+            description?: string | null;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The updated project */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              name: string;
+              /** @description Set from the name when the project is created and kept through renames. */
+              slug: string;
+              description: string | null;
+              isDefault: boolean;
+              /** Format: date-time */
+              createdAt: string;
+              createdBy: {
+                /** Format: uuid */
+                id: string;
+                username: string | null;
+              } | null;
+            };
+          };
+        };
+      };
+      /** @description The id is not a uuid, or the name or description is not valid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller's role in the active organization does not allow it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No project with this id in the caller's reach */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another project of the organization has this name (`project_name_taken`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listOrganizationActivities: {
+    parameters: {
+      query?: {
+        projectId?: string;
+        dseq?: string;
+        type?:
+          | "organization_created"
+          | "project_created"
+          | "member_invited"
+          | "member_joined"
+          | "deployment_created"
+          | "deployment_closed"
+          | "deployment_moved"
+          | "member_granted"
+          | "member_revoked"
+          | "member_updated"
+          | "organization_renamed"
+          | "deployment_updated"
+          | "deployment_renamed"
+          | "invitation_declined";
+        limit?: number;
+        cursor?: string;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of activities */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Newest first. */
+            data: {
+              /** Format: uuid */
+              id: string;
+              /**
+               * Format: uuid
+               * @description The project the activity happened in, null for one about the whole organization.
+               */
+              projectId: string | null;
+              /** @description Who did it, null for the system or a since deleted user. */
+              actor: {
+                /** Format: uuid */
+                id: string;
+                username: string | null;
+              } | null;
+              /** @enum {string} */
+              type:
+                | "organization_created"
+                | "project_created"
+                | "member_invited"
+                | "member_joined"
+                | "deployment_created"
+                | "deployment_closed"
+                | "deployment_moved"
+                | "member_granted"
+                | "member_revoked"
+                | "member_updated"
+                | "organization_renamed"
+                | "deployment_updated"
+                | "deployment_renamed"
+                | "invitation_declined";
+              /** @description The names and values the client renders the activity text with, per type. */
+              payload: {
+                [key: string]: unknown;
+              };
+              /** Format: date-time */
+              createdAt: string;
+            }[];
+            /** @description Pass it as `cursor` to read the next page. Null on the last page. */
+            nextCursor: string | null;
+          };
+        };
+      };
+      /** @description The query or cursor is not valid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listOrganizationMembers: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The organization's members */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              userId: string;
+              username: string | null;
+              email: string | null;
+              /** @enum {string} */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /**
+               * @description `all` for owners and admins, the stored access for members and viewers, null for billing members, who reach no project.
+               * @enum {string|null}
+               */
+              projectAccess: "all" | "selected" | null;
+              /** @description The live projects a member or viewer on `selected` is granted, null for everyone else. */
+              projectCount: number | null;
+              /** Format: date-time */
+              createdAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description The organization header names another organization than the API key's (`organization_mismatch`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot see the organization's members */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listOrganizationMemberProjectGrants: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The member's project grants */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The member's grants on live projects, oldest first. */
+            data: {
+              /** Format: uuid */
+              projectId: string;
+              /** @enum {string} */
+              role: "admin" | "member" | "viewer";
+            }[];
+          };
+        };
+      };
+      /** @description The id is not a uuid, or the organization header names another organization than the API key's (`organization_mismatch`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is neither an owner nor an admin, or uses an API key limited to a project */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No such member in the active organization */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteOrganizationMember: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The member was removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The request is invalid, the member is the caller, who ends their own membership by leaving the organization, or the organization header names another organization than the API key's (`organization_mismatch`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot change this member, the change touches the owner role and the caller is not an owner (`owner_role_restricted`), or the active organization is a personal one (`personal_organization`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No such member in the active organization */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The organization would be left without an owner (`last_owner`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateOrganizationMember: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @enum {string} */
+            role?: "owner" | "admin" | "member" | "billing" | "viewer";
+            /**
+             * @description Required when someone becomes a member or viewer from another role, refused with `project_access_required` otherwise. A member or viewer on `selected` needs at least one project grant. Ignored for owners, admins and billing members.
+             * @enum {string}
+             */
+            projectAccess?: "all" | "selected";
+            /** @description Replaces every grant of a member or viewer on `selected`, in the body or already stored: grants not listed are removed. Refused for anyone else. Switching to `all` removes the member and viewer grants and keeps the admin ones. */
+            projectGrants?: {
+              /** Format: uuid */
+              projectId: string;
+              /** @enum {string} */
+              role: "admin" | "member" | "viewer";
+            }[];
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The updated member */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              userId: string;
+              username: string | null;
+              email: string | null;
+              /** @enum {string} */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /**
+               * @description `all` for owners and admins, the stored access for members and viewers, null for billing members, who reach no project.
+               * @enum {string|null}
+               */
+              projectAccess: "all" | "selected" | null;
+              /** @description The live projects a member or viewer on `selected` is granted, null for everyone else. */
+              projectCount: number | null;
+              /** Format: date-time */
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description The request is invalid, someone becoming a member or viewer has no project access stated (`project_access_required`), a member or viewer on specific projects would hold no grant, the grants name a project that is not live or someone they do not apply to, or the organization header names another organization than the API key's (`organization_mismatch`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot change this member, the change touches the owner role and the caller is not an owner (`owner_role_restricted`), it makes someone an owner from a request that was not made from a signed-in session (`session_required`), or the active organization is a personal one (`personal_organization`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No such member in the active organization */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The organization would be left without an owner (`last_owner`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  transferOrganizationOwnership: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The member who received ownership */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              userId: string;
+              username: string | null;
+              email: string | null;
+              /** @enum {string} */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /**
+               * @description `all` for owners and admins, the stored access for members and viewers, null for billing members, who reach no project.
+               * @enum {string|null}
+               */
+              projectAccess: "all" | "selected" | null;
+              /** @description The live projects a member or viewer on `selected` is granted, null for everyone else. */
+              projectCount: number | null;
+              /** Format: date-time */
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description The request is invalid, the member is the caller, or the organization header names another organization than the API key's (`organization_mismatch`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not an owner (`owner_role_restricted` when they are an admin), the request was not made from a signed-in session (`session_required`), or the active organization is a personal one (`personal_organization`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No such member in the active organization */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listOrganizationInvitations: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The pending invitations */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              email: string;
+              /** @enum {string} */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /**
+               * @description `all` reaches every project of the organization, including ones created later. `selected` reaches only the granted ones.
+               * @enum {string}
+               */
+              projectAccess: "all" | "selected";
+              projectGrants: {
+                /** Format: uuid */
+                projectId: string;
+                /** @enum {string} */
+                role: "admin" | "member" | "viewer";
+              }[];
+              invitedBy: {
+                /** Format: uuid */
+                id: string;
+                username: string | null;
+              } | null;
+              /** Format: date-time */
+              createdAt: string;
+              /** Format: date-time */
+              expiresAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot see the organization's invitations */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createOrganizationInvitations: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            emails: string[];
+            /** @enum {string} */
+            role: "owner" | "admin" | "member" | "billing" | "viewer";
+            /**
+             * @description Required for a member or viewer invited without project grants, refused with `project_access_required` otherwise, and `selected` when grants are given. Ignored for owners, admins and billing members, who are stored as `all`.
+             * @enum {string}
+             */
+            projectAccess?: "all" | "selected";
+            projectGrants?: {
+              /** Format: uuid */
+              projectId: string;
+              /** @enum {string} */
+              role: "admin" | "member" | "viewer";
+            }[];
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description One pending invitation per address, an address that was already invited keeping its existing one */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              email: string;
+              /** @enum {string} */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /**
+               * @description `all` reaches every project of the organization, including ones created later. `selected` reaches only the granted ones.
+               * @enum {string}
+               */
+              projectAccess: "all" | "selected";
+              projectGrants: {
+                /** Format: uuid */
+                projectId: string;
+                /** @enum {string} */
+                role: "admin" | "member" | "viewer";
+              }[];
+              invitedBy: {
+                /** Format: uuid */
+                id: string;
+                username: string | null;
+              } | null;
+              /** Format: date-time */
+              createdAt: string;
+              /** Format: date-time */
+              expiresAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description A project grant names a project outside the active organization, or a member or viewer invitation states neither its project access nor a grant (`project_access_required`), combines grants with access to every project, or has specific access without any grant, or an owner, admin or billing invitation names project grants */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot invite members, invites an owner or renews an expired owner invitation without being an owner (`owner_role_restricted`) or from a request that was not made from a signed-in session (`session_required`), the active organization is a personal one (`personal_organization`), or it has too many pending invitations (`invitation_limit_reached`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description An address belongs to a member of the organization (`already_member`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many invitation emails were sent recently (`invitation_email_limit_reached`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  resendOrganizationInvitation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The renewed invitation */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              email: string;
+              /** @enum {string} */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /**
+               * @description `all` reaches every project of the organization, including ones created later. `selected` reaches only the granted ones.
+               * @enum {string}
+               */
+              projectAccess: "all" | "selected";
+              projectGrants: {
+                /** Format: uuid */
+                projectId: string;
+                /** @enum {string} */
+                role: "admin" | "member" | "viewer";
+              }[];
+              invitedBy: {
+                /** Format: uuid */
+                id: string;
+                username: string | null;
+              } | null;
+              /** Format: date-time */
+              createdAt: string;
+              /** Format: date-time */
+              expiresAt: string;
+            };
+          };
+        };
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot manage this invitation, it invites an owner and the caller is not one (`owner_role_restricted`) or the request was not made from a signed-in session (`session_required`), or the active organization is a personal one (`personal_organization`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No such pending invitation in the active organization */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many invitation emails were sent recently (`invitation_email_limit_reached`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createOrganizationInvitationLink: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The invitation link */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uri */
+              url: string;
+            };
+          };
+        };
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot manage this invitation, it invites an owner and the caller is not one (`owner_role_restricted`) or the request was not made from a signed-in session (`session_required`), or the active organization is a personal one (`personal_organization`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No such pending invitation in the active organization */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteOrganizationInvitation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The invitation was revoked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot manage this invitation, it invites an owner and the caller is not one (`owner_role_restricted`), or the active organization is a personal one (`personal_organization`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No such pending invitation in the active organization */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  previewInvitation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description The token from the invitation link. */
+            token: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description Who sent the invitation, to which organization and in which state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uuid
+               * @description The organization the invitation joins, the same id it has once the invitee is a member.
+               */
+              organizationId: string;
+              organizationName: string;
+              inviterName: string | null;
+              /** @enum {string} */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /** @description The address the invitation was sent to. */
+              email: string;
+              /** @enum {string} */
+              status: "pending" | "accepted" | "revoked" | "declined" | "expired";
+              /** Format: date-time */
+              expiresAt: string;
+            };
+          };
+        };
+      };
+      /** @description The token is not an invitation token */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No invitation has this token, or its organization was deleted */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  acceptInvitation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description The token from the invitation link. */
+            token: string;
+            /** @description Join even though the invitation was sent to an address that is not the caller's verified email. */
+            confirmEmailMismatch?: boolean;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The organization the caller now belongs to */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              name: string;
+              slug: string;
+              /** @enum {string} */
+              type: "personal" | "team";
+              /**
+               * @description The caller's role in the organization.
+               * @enum {string}
+               */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /** @description Whether this request ran in this organization. */
+              isActive: boolean;
+              /** @description Whether the organization has a payment method saved, its owner's own cards for a personal organization. Null for an organization this request did not run in. */
+              hasPaymentMethod: boolean | null;
+              /** Format: date-time */
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description The token is not an invitation token */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Requested with an API key instead of a signed-in session (`session_required`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No invitation has this token, or its organization was deleted */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The invitation was sent to an address the caller has not verified and they did not confirm (`invitation_email_mismatch`), someone else accepted it or the caller accepted it and has since left (`invitation_already_accepted`), or the caller already belongs to the organization and was not the verified invitee (`already_member`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The invitation expired (`invitation_expired`) or was revoked (`invitation_revoked`) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listReceivedInvitations: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The invitations the caller can still accept */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Newest first. */
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              organizationId: string;
+              organizationName: string;
+              inviterName: string | null;
+              /** @enum {string} */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /** Format: date-time */
+              createdAt: string;
+              /** Format: date-time */
+              expiresAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Requested with an API key instead of a signed-in session (`session_required`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  acceptReceivedInvitation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The organization the caller now belongs to */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              name: string;
+              slug: string;
+              /** @enum {string} */
+              type: "personal" | "team";
+              /**
+               * @description The caller's role in the organization.
+               * @enum {string}
+               */
+              role: "owner" | "admin" | "member" | "billing" | "viewer";
+              /** @description Whether this request ran in this organization. */
+              isActive: boolean;
+              /** @description Whether the organization has a payment method saved, its owner's own cards for a personal organization. Null for an organization this request did not run in. */
+              hasPaymentMethod: boolean | null;
+              /** Format: date-time */
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Requested with an API key instead of a signed-in session (`session_required`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No invitation with this id was sent to the caller's verified email, or its organization was deleted */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Someone else accepted the invitation, or the caller accepted it and has since left (`invitation_already_accepted`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The invitation expired (`invitation_expired`), was revoked (`invitation_revoked`) or was declined (`invitation_declined`) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  declineReceivedInvitation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The invitation was declined */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Requested with an API key instead of a signed-in session (`session_required`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No invitation with this id was sent to the caller's verified email, or its organization was deleted */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The invitation was already accepted (`invitation_already_accepted`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The invitation expired (`invitation_expired`) or was revoked (`invitation_revoked`) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listProjectMembers: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The project's grants */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Explicit grants only, oldest first. Owners and admins reach every project without one. */
+            data: {
+              /**
+               * Format: uuid
+               * @description The grant id, used to change or revoke it.
+               */
+              id: string;
+              /** Format: uuid */
+              projectId: string;
+              /** Format: uuid */
+              userId: string;
+              username: string | null;
+              email: string | null;
+              /**
+               * @description `viewer` reads the project; `member` also deploys into it and changes its deployments, templates and alerts; `admin` also renames it and manages the other grants on it. An organization viewer only reads, whatever the project role.
+               * @enum {string}
+               */
+              role: "admin" | "member" | "viewer";
+              /** Format: date-time */
+              createdAt: string;
+            }[];
+            /** @description Members and viewers of the organization who reach every project and hold no grant on this one, oldest first. Their access is changed on the organization's members, not on the project. */
+            membersWithAllProjects: {
+              /** Format: uuid */
+              userId: string;
+              username: string | null;
+              email: string | null;
+              /**
+               * @description `viewer` reads the project; `member` also deploys into it and changes its deployments, templates and alerts; `admin` also renames it and manages the other grants on it. An organization viewer only reads, whatever the project role.
+               * @enum {string}
+               */
+              role: "admin" | "member" | "viewer";
+              /**
+               * Format: date-time
+               * @description When they joined the organization.
+               */
+              createdAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller's role in the active organization does not allow it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No project with this id in the caller's reach */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createProjectMember: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** Format: uuid */
+            projectId: string;
+            /**
+             * Format: uuid
+             * @description A member or viewer of the active organization other than the caller.
+             */
+            userId: string;
+            /**
+             * @description `viewer` reads the project; `member` also deploys into it and changes its deployments, templates and alerts; `admin` also renames it and manages the other grants on it. An organization viewer only reads, whatever the project role.
+             * @enum {string}
+             */
+            role: "admin" | "member" | "viewer";
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The created grant */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uuid
+               * @description The grant id, used to change or revoke it.
+               */
+              id: string;
+              /** Format: uuid */
+              projectId: string;
+              /** Format: uuid */
+              userId: string;
+              username: string | null;
+              email: string | null;
+              /**
+               * @description `viewer` reads the project; `member` also deploys into it and changes its deployments, templates and alerts; `admin` also renames it and manages the other grants on it. An organization viewer only reads, whatever the project role.
+               * @enum {string}
+               */
+              role: "admin" | "member" | "viewer";
+              /** Format: date-time */
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description The body is not valid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot manage access to projects of the active organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No such project within the caller's reach, or no such member in the active organization */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The user already has access to the project (`already_granted`), reaches every project as an owner or admin (`implicit_project_access`) or is a billing member (`billing_role_not_grantable`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteProjectMember: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The grant is revoked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot manage access to projects of the active organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No grant with this id the caller can manage */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateProjectMember: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /**
+             * @description `viewer` reads the project; `member` also deploys into it and changes its deployments, templates and alerts; `admin` also renames it and manages the other grants on it. An organization viewer only reads, whatever the project role.
+             * @enum {string}
+             */
+            role: "admin" | "member" | "viewer";
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The updated grant */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uuid
+               * @description The grant id, used to change or revoke it.
+               */
+              id: string;
+              /** Format: uuid */
+              projectId: string;
+              /** Format: uuid */
+              userId: string;
+              username: string | null;
+              email: string | null;
+              /**
+               * @description `viewer` reads the project; `member` also deploys into it and changes its deployments, templates and alerts; `admin` also renames it and manages the other grants on it. An organization viewer only reads, whatever the project role.
+               * @enum {string}
+               */
+              role: "admin" | "member" | "viewer";
+              /** Format: date-time */
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description The id is not a uuid, or the body is not valid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot manage access to projects of the active organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No grant with this id the caller can manage */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listProjectSpend: {
+    parameters: {
+      query?: {
+        startDate?: string;
+        endDate?: string;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Spend of the projects the caller can see, with the organization's total and unassigned remainder when the caller can see the whole organization */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              startDate: string;
+              endDate: string;
+              /** @description Whether any figure includes an estimate */
+              isEstimated: boolean;
+              projects: {
+                /** @description Deposits signed for the deployments in the range, including ones not yet final */
+                committedUsd: number;
+                /** @description What the deployments' leases cost over the range, including `estimatedConsumedUsd` */
+                consumedUsd: number;
+                /** @description Part of `consumedUsd` accrued since the deployment was last settled, an estimate until it is */
+                estimatedConsumedUsd: number;
+                /** Format: uuid */
+                projectId: string;
+                name: string;
+                isDefault: boolean;
+                isDeleted: boolean;
+              }[];
+              /** @description Spend of the organization's deployments filed in no project. Null for a caller limited to some projects */
+              unassigned: {
+                /** @description Deposits signed for the deployments in the range, including ones not yet final */
+                committedUsd: number;
+                /** @description What the deployments' leases cost over the range, including `estimatedConsumedUsd` */
+                consumedUsd: number;
+                /** @description Part of `consumedUsd` accrued since the deployment was last settled, an estimate until it is */
+                estimatedConsumedUsd: number;
+              } | null;
+              /** @description The organization's whole spend, the projects plus `unassigned`. Null for a caller limited to some projects */
+              total: {
+                /** @description Deposits signed for the deployments in the range, including ones not yet final */
+                committedUsd: number;
+                /** @description What the deployments' leases cost over the range, including `estimatedConsumedUsd` */
+                consumedUsd: number;
+                /** @description Part of `consumedUsd` accrued since the deployment was last settled, an estimate until it is */
+                estimatedConsumedUsd: number;
+              } | null;
+            };
+          };
+        };
+      };
+      /** @description Dates must be YYYY-MM-DD, startDate must not be after endDate and the range cannot exceed 366 days */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listDeploymentSpend: {
+    parameters: {
+      query?: {
+        startDate?: string;
+        endDate?: string;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Spend of the deployments in the projects the caller can see, with the deployments filed in no project when the caller can see the whole organization */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              startDate: string;
+              endDate: string;
+              /** @description The projects the caller can see, and deleted ones that have spend in the range */
+              projects: {
+                /** Format: uuid */
+                projectId: string;
+                name: string;
+                isDefault: boolean;
+                isDeleted: boolean;
+              }[];
+              /** @description Each project's spend per day, leaving out days it spent nothing */
+              days: {
+                /**
+                 * @description The UTC day (YYYY-MM-DD)
+                 * @example 2026-10-01
+                 */
+                date: string;
+                /**
+                 * Format: uuid
+                 * @description Null for the deployments filed in no project
+                 */
+                projectId: string | null;
+                /** @description What the project's leases cost that day, including costs not settled yet */
+                consumedUsd: number;
+              }[];
+              /** @description The deployments that held a lease in the range, most spent first */
+              deployments: {
+                dseq: string;
+                name: string | null;
+                /**
+                 * Format: uuid
+                 * @description Null for a deployment filed in no project
+                 */
+                projectId: string | null;
+                /** @description What the deployment's leases cost over the range, including costs not settled yet */
+                consumedUsd: number;
+                /** @description How long the deployment held a lease over the range */
+                hours: number;
+                /**
+                 * @description Each of the deployment's leases' hours over the range times its GPU count, summed
+                 * @example 6
+                 */
+                gpuHours: number;
+                /**
+                 * @description The GPU models the deployment's leases asked for, leaving out a request that accepts any model or several
+                 * @example [
+                 *       "H100"
+                 *     ]
+                 */
+                gpuModels: string[];
+              }[];
+            };
+          };
+        };
+      };
+      /** @description Dates must be YYYY-MM-DD, startDate must not be after endDate and the range cannot exceed 366 days */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listProjectBudgets: {
+    parameters: {
+      query?: {
+        projectId?: string;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The budgets with this month's committed spend */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              projectId: string;
+              monthlyAmountUsd: number;
+              alertThresholdPercent: number;
+              stopTopUps: boolean;
+              currentPeriod: {
+                /** @description First day of the current calendar month (UTC) */
+                startDate: string;
+                /** @description Last day of the current calendar month (UTC) */
+                endDate: string;
+                /** @description Deposits recorded for the project this month, the figure new deposits are judged against */
+                committedUsd: number;
+              };
+              createdAt: string;
+              updatedAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description The projectId is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createProjectBudget: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** Format: uuid */
+            projectId: string;
+            /** @description Committed spend allowed per calendar month (UTC), in USD (1 to 10000000, cents at most) */
+            monthlyAmountUsd: number;
+            /** @description Share of the monthly amount at which owners and admins are notified, once per month. Defaults to 80 */
+            alertThresholdPercent?: number;
+            /** @description Whether top-ups of the project's running deployments, manual or automatic, also stop at the budget. Defaults to false */
+            stopTopUps?: boolean;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The created budget */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              projectId: string;
+              monthlyAmountUsd: number;
+              alertThresholdPercent: number;
+              stopTopUps: boolean;
+              currentPeriod: {
+                /** @description First day of the current calendar month (UTC) */
+                startDate: string;
+                /** @description Last day of the current calendar month (UTC) */
+                endDate: string;
+                /** @description Deposits recorded for the project this month, the figure new deposits are judged against */
+                committedUsd: number;
+              };
+              createdAt: string;
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description The budget settings are not valid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Only owners and admins can change project budgets */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No project with this id in the caller's reach */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The project already has a budget (`project_budget_exists`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteProjectBudget: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The budget is removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Only owners and admins can change project budgets */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No budget with this id in the caller's reach */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateProjectBudget: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description Committed spend allowed per calendar month (UTC), in USD (1 to 10000000, cents at most) */
+            monthlyAmountUsd?: number;
+            /** @description Share of the monthly amount at which owners and admins are notified, once per month. Defaults to 80 */
+            alertThresholdPercent?: number;
+            /** @description Whether top-ups of the project's running deployments, manual or automatic, also stop at the budget. Defaults to false */
+            stopTopUps?: boolean;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The updated budget */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              projectId: string;
+              monthlyAmountUsd: number;
+              alertThresholdPercent: number;
+              stopTopUps: boolean;
+              currentPeriod: {
+                /** @description First day of the current calendar month (UTC) */
+                startDate: string;
+                /** @description Last day of the current calendar month (UTC) */
+                endDate: string;
+                /** @description Deposits recorded for the project this month, the figure new deposits are judged against */
+                committedUsd: number;
+              };
+              createdAt: string;
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description The id is not a uuid, or the budget settings are not valid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Only owners and admins can change project budgets */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No budget with this id in the caller's reach */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listUserTemplates: {
+    parameters: {
+      query?: {
+        visibility?: "private" | "organization" | "public";
+        projectId?: string;
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description At most 200 templates */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ListUserTemplatesResponse"];
+        };
+      };
+      /** @description The visibility or the project id is invalid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createUserTemplate: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateUserTemplateRequest"];
+      };
+    };
+    responses: {
+      /** @description The template created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreateUserTemplateResponse"];
+        };
+      };
+      /** @description The body is invalid, or the SDL or its asked values are refused (`template_invalid`, with the `issues` found), or a project must be named (`project_required`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller may not create templates */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The project does not exist, or the template copied from does not exist or the caller may not read it (`template_copy_source_not_found`) */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template copied from was public once and has since been removed (`template_removed`, with the `title` it had) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getUserTemplatePublishReadiness: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The requirements on the caller and the organization, and the publish checks run on the current version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GetTemplatePublishReadinessResponse"];
+        };
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template belongs to another organization than the active one (`organization_forbidden`), or the caller may not change it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template does not exist or the caller may not read it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  publishUserTemplate: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PublishUserTemplateRequest"];
+      };
+    };
+    responses: {
+      /** @description The template, now public */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PublishUserTemplateResponse"];
+        };
+      };
+      /** @description The body is invalid, or the current version fails the publish checks (`template_publish_checks_failed`, with the `checks`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description A requirement is unmet (`template_publish_requirements_unmet`, with the `unmet` keys). The template belongs to another organization than the active one (`organization_forbidden`), or the caller may not change it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template does not exist or the caller may not read it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The terms accepted are not the current ones (`template_terms_version_mismatch`, with the current `termsVersion`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createUserTemplateReport: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateTemplateReportRequest"];
+      };
+    };
+    responses: {
+      /** @description The report filed */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreateTemplateReportResponse"];
+        };
+      };
+      /** @description The id is not a uuid, the reason is unknown, or the details are too long or not readable text */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller belongs to the organization that published the template (`template_report_own_organization`) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template does not exist or the caller may not read it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller already reported this version (`template_already_reported`), or the template is not public, is hidden or has no version (`template_not_reportable`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template was public once and has since been removed (`template_removed`, with the `title` it had) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createUserTemplateView: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateTemplateViewRequest"];
+      };
+    };
+    responses: {
+      /** @description The view counted, already counted today, or not counted for this viewer */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The id is not a uuid, or the kind is unknown */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template does not exist or the caller may not read it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template was public once and has since been removed (`template_removed`, with the `title` it had) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getUserTemplateInsights: {
+    parameters: {
+      query?: {
+        days?: "7" | "30" | "90";
+      };
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The insights, counted on mainnet and without a public template's own organization */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GetTemplateInsightsResponse"];
+        };
+      };
+      /** @description The id is not a uuid, or the number of days is not 7, 30 or 90 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template belongs to another organization than the active one (`organization_forbidden`), or the caller may not change it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template does not exist or the caller may not read it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template was public once and has since been removed (`template_removed`, with the `title` it had) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listCommunityTemplates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description At most 1000 templates, the same for every caller */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ListCommunityTemplatesResponse"];
+        };
+      };
+    };
+  };
+  getCurrentTemplatePublisher: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The profile, and whether the caller may change it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GetCurrentTemplatePublisherResponse"];
+        };
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The active organization has not published a template yet */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateCurrentTemplatePublisher: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateCurrentTemplatePublisherRequest"];
+      };
+    };
+    responses: {
+      /** @description The profile changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GetCurrentTemplatePublisherResponse"];
+        };
+      };
+      /** @description The body changes nothing, the bio is too long or not readable text, or a link is not an https link to a public website */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not an owner or an admin of the active organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The active organization has not published a template yet */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getTemplatePublisher: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        handle: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The publisher page, the same for every caller */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GetTemplatePublisherResponse"];
+        };
+      };
+      /** @description The handle is not one a publisher can have */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No publisher has this handle, or its publishing is suspended */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getUserTemplate: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GetUserTemplateResponse"];
+        };
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template does not exist or the caller may not read it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template was public once and has since been removed (`template_removed`, with the `title` it had) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteUserTemplate: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template belongs to another organization than the active one (`organization_forbidden`), or the caller may not change it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template does not exist or the caller may not read it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template was public once and has since been removed (`template_removed`, with the `title` it had) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateUserTemplate: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateUserTemplateRequest"];
+      };
+    };
+    responses: {
+      /** @description The template changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UpdateUserTemplateResponse"];
+        };
+      };
+      /** @description The body changes no setting, a setting is outside the catalog or its limits, or the new title of a public template uses a reserved word (`template_publish_checks_failed`) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template belongs to another organization than the active one (`organization_forbidden`), or the caller may not change it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template does not exist or the caller may not read it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listUserTemplateVersions: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template's versions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ListUserTemplateVersionsResponse"];
+        };
+      };
+      /** @description The id is not a uuid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template does not exist or the caller may not read it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template was public once and has since been removed (`template_removed`, with the `title` it had) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createUserTemplateVersion: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateUserTemplateVersionRequest"];
+      };
+    };
+    responses: {
+      /** @description The version saved; with status `failed_checks` it did not become the current version, and `checkResults` says why */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreateUserTemplateVersionResponse"];
+        };
+      };
+      /** @description The body is invalid, or the SDL or its asked values are refused (`template_invalid`, with the `issues` found) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller is not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller may read the template but not change it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template does not exist or the caller may not read it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another version was saved after the base version (`template_version_conflict`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getUserTemplateVersion: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+        version: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GetUserTemplateVersionResponse"];
+        };
+      };
+      /** @description The id is not a uuid or the version is not a positive integer */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template or the version does not exist, or the caller may not read the template */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The template was public once and has since been removed (`template_removed`, with the `title` it had) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listAlerts: {
     parameters: {
       query?: {
@@ -8805,13 +22529,17 @@ export interface operations {
         limit?: number;
         /** @description Page number */
         page?: number;
-        /** @description Chain message type, used in conjunction with dseq to filter alerts liked to a specific deployment */
+        /** @description Matches the alert's `params.type` (not its top-level `type`), such as `DEPLOYMENT_CLOSED`. Used with `dseq` to filter the alerts linked to a specific deployment. */
         type?: string;
         /** @description Linked deployment's dseq */
         dseq?: string;
       };
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path?: never;
       cookie?: never;
@@ -8870,6 +22598,10 @@ export interface operations {
       query?: never;
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path?: never;
       cookie?: never;
@@ -8932,6 +22664,10 @@ export interface operations {
       query?: never;
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path: {
         id: string;
@@ -8992,6 +22728,10 @@ export interface operations {
       query?: never;
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path: {
         id: string;
@@ -9052,6 +22792,10 @@ export interface operations {
       query?: never;
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path: {
         id: string;
@@ -9121,6 +22865,10 @@ export interface operations {
       };
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path?: never;
       cookie?: never;
@@ -9179,6 +22927,10 @@ export interface operations {
       query?: never;
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path?: never;
       cookie?: never;
@@ -9239,7 +22991,13 @@ export interface operations {
   createDefaultNotificationChannel: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -9249,12 +23007,48 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Creates the default notification channel only if it doesn't exist. */
+      /** @description Creates the default notification channel only if it doesn't exist, and otherwise updates its timezone when one is given. Either way, confirms the requester's verified email wherever it waits on their channels. */
       204: {
         headers: {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation error responded when some request parameters are invalid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description Unauthorized error responded when the user is not authenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnauthorizedErrorResponse"];
+        };
+      };
+      /** @description Forbidden error responded when the user is not authorized */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ForbiddenErrorResponse"];
+        };
+      };
+      /** @description Internal server error, should probably be reported */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InternalServerErrorResponse"];
+        };
       };
     };
   };
@@ -9263,6 +23057,10 @@ export interface operations {
       query?: never;
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path: {
         id: string;
@@ -9332,6 +23130,10 @@ export interface operations {
       query?: never;
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path: {
         id: string;
@@ -9401,6 +23203,10 @@ export interface operations {
       query?: never;
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path: {
         id: string;
@@ -9469,11 +23275,99 @@ export interface operations {
       };
     };
   };
+  createNotificationChannelConfirmationEmail: {
+    parameters: {
+      query?: never;
+      header?: {
+        Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NotificationChannelConfirmationEmailInput"];
+      };
+    };
+    responses: {
+      /** @description Emails a new confirmation link to an address that waits for confirmation on the channel */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error responded when some request parameters are invalid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description Unauthorized error responded when the user is not authenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnauthorizedErrorResponse"];
+        };
+      };
+      /** @description Forbidden error responded when the user is not authorized */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ForbiddenErrorResponse"];
+        };
+      };
+      /** @description Returns 404 if the channel is not found or the address doesn't wait for confirmation on it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NotFoundErrorResponse"];
+        };
+      };
+      /** @description Returns 429 once the daily limit of confirmation emails is reached */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TooManyRequestsErrorResponse"];
+        };
+      };
+      /** @description Internal server error, should probably be reported */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InternalServerErrorResponse"];
+        };
+      };
+    };
+  };
   listDeploymentAlerts: {
     parameters: {
       query?: never;
       header?: {
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path: {
         dseq: string;
@@ -9536,6 +23430,10 @@ export interface operations {
         /** @description The address of the user who owns the deployment */
         "x-owner-address"?: string;
         Authorization?: string;
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
       };
       path: {
         dseq: string;
@@ -9592,6 +23490,2627 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["InternalServerErrorResponse"];
         };
+      };
+    };
+  };
+  createFeedback: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data:
+            | {
+                /** @enum {string} */
+                kind: "deployment_outcome";
+                /** @example 21434557 */
+                dseq: string;
+                /** @enum {string} */
+                outcome: "live" | "failed";
+                /**
+                 * @description The user closed the prompt without answering; it still counts as an answer
+                 * @default false
+                 */
+                dismissed?: boolean;
+                rating?: number;
+                message?: string;
+                failureReason?: string;
+                /** @description The Console page the feedback was sent from */
+                page?: string;
+              }
+            | {
+                /** @enum {string} */
+                kind: "general";
+                /** @enum {string} */
+                category: "bug" | "feature_request" | "other";
+                message: string;
+                /** @description The Console page the feedback was sent from */
+                page?: string;
+              };
+        };
+      };
+    };
+    responses: {
+      /** @description The feedback was recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: date-time */
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The outcome prompt of this deployment was already answered (`feedback_already_answered`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too much feedback sent recently (`feedback_limit`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getFeedbackOutcomePrompt: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Whether the outcome prompt should be shown for this deployment */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              dseq: string;
+              eligible: boolean;
+              /**
+               * @description Why the prompt should not be shown, or null when it should
+               * @enum {string|null}
+               */
+              reason: "already_answered" | "cooldown" | null;
+            };
+          };
+        };
+      };
+      /** @description Invalid dseq */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getAssistantConsent: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The latest consent and the stored conversation count */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The latest consent, or null when the user never agreed */
+              consent: {
+                copyVersion: string;
+                /**
+                 * Format: date-time
+                 * @description When the user agreed to this copy version
+                 */
+                processingAcceptedAt: string;
+                reviewOptIn: boolean;
+                /** Format: date-time */
+                updatedAt: string;
+              } | null;
+              storedConversationCount: number;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateAssistantConsent: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description The version of the consent copy the user agreed to */
+            copyVersion: string;
+            /** @description Whether the Akash team may review the user's conversations */
+            reviewOptIn: boolean;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The consent as now recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The latest consent, or null when the user never agreed */
+              consent: {
+                copyVersion: string;
+                /**
+                 * Format: date-time
+                 * @description When the user agreed to this copy version
+                 */
+                processingAcceptedAt: string;
+                reviewOptIn: boolean;
+                /** Format: date-time */
+                updatedAt: string;
+              } | null;
+              storedConversationCount: number;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createAssistantConversation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** @description The consent copy version the client showed */
+            copyVersion: string;
+            context?: {
+              /** @description The Console path the assistant was opened on */
+              page?: string;
+              /** @description The deployment the user was looking at */
+              dseq?: string;
+              /** @description True while the configure page's form is open and the browser can read it and apply an edit to it */
+              configureFormOpen?: boolean;
+            };
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The conversation, and whether the API stores it */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @description True when the user allowed review, so the API keeps the history. When false the API keeps nothing, and the client sends `history` with each message. */
+              stored: boolean;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_consent_required` when the user never agreed to the assistant. `assistant_consent_outdated` when the copy version differs from the one agreed to */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteAssistantConversations: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description How many conversations were deleted */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              deletedCount: number;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  sendAssistantMessage: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            content: string;
+            /** @description The earlier messages of a conversation the API does not store, oldest first. An assistant message without a valid signature is left out. Ignored for a stored conversation. */
+            history?: {
+              /** @enum {string} */
+              role: "user" | "assistant";
+              content: string;
+              /** @description The `answerSignature` the API sent with this answer */
+              signature?: string;
+            }[];
+            context?: {
+              /** @description The Console path the assistant was opened on */
+              page?: string;
+              /** @description The deployment the user was looking at */
+              dseq?: string;
+              /** @description True while the configure page's form is open and the browser can read it and apply an edit to it */
+              configureFormOpen?: boolean;
+            };
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description A server-sent event stream of the assistant turn. Each event's `event` field is its `type`, and its `data` is the event as JSON. The stream ends after `done` or `error`. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream":
+            | {
+                /** @enum {string} */
+                type: "text_delta";
+                text: string;
+              }
+            | {
+                /** @enum {string} */
+                type: "tool_started";
+                toolCallId: string;
+                name: string;
+              }
+            | {
+                /** @enum {string} */
+                type: "tool_result_summary";
+                toolCallId: string;
+                name: string;
+                ok: boolean;
+                /** @description What the assistant read, shown under the answer */
+                summary: string;
+              }
+            | {
+                /** @enum {string} */
+                type: "client_tool_request";
+                toolCallId: string;
+                /** @enum {string} */
+                name: "read_logs" | "read_events" | "read_configure_form";
+                arguments: {
+                  /** @description Set for read_logs and read_events */
+                  dseq?: string;
+                  service?: string;
+                  tailLines?: number;
+                };
+                /** @description The longest `content` the API accepts for this result */
+                maxLength: number;
+              }
+            | {
+                /** @enum {string} */
+                type: "action_proposal";
+                /** Format: uuid */
+                proposalId: string;
+                /** @description An action the assistant proposes. The API never executes it: the card shows it and, on Confirm, runs the same request the regular UI makes (`confirm`, `destructive`) or opens the existing page prefilled (`deep_link`). `edit_configure_form` patches the open configure form in the browser and never touches pricing. */
+                action:
+                  | {
+                      /** @enum {string} */
+                      type: "create_deployment";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      templateId: string | null;
+                      /** @description Validated with the same checks a create runs before the card is shown. */
+                      sdl: string;
+                      name: string | null;
+                      runtimeLimitHours: number | null;
+                      services: {
+                        service: string;
+                        image: string | null;
+                        resources: {
+                          cpu: number | null;
+                          memory: string | null;
+                          storage: string[];
+                          gpu: {
+                            units: number;
+                            models: string[];
+                          } | null;
+                          /** @description Replicas */
+                          count: number | null;
+                        };
+                      }[];
+                      /** @description Providers bid screening expects could bid on every group now, or null when screening did not answer. */
+                      providersAbleToBid: number | null;
+                      cost?: {
+                        /** @description Typical provider prices for its CPU, memory and storage, or null when it requests GPUs. */
+                        estimatedUsdPerMonth: number | null;
+                      } | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "choose_bid";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      choices: {
+                        gseq: number;
+                        oseq: number;
+                        provider: string;
+                        /** @description The bid's own price per block, as the bid list returns it. */
+                        price: {
+                          denom: string;
+                          amount: string;
+                        };
+                      }[];
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "update_deployment";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      name: string | null;
+                      /** @description Send as `ifManifestVersion`, so the patch is refused when the deployment changed since the card was shown. */
+                      manifestVersion: string;
+                      services: {
+                        service: string;
+                        before: {
+                          image: string | null;
+                          command: string[] | null;
+                          args: string[] | null;
+                          /** @description Names of the variables the service declares today. Values are never included. */
+                          envKeys: string[];
+                          expose: {
+                            port: number;
+                            as: number | null;
+                            accept: string[];
+                            global: boolean;
+                          }[];
+                          storage: {
+                            volume: string;
+                            mount: string | null;
+                            readOnly: boolean;
+                          }[];
+                        };
+                        patch: {
+                          image?: string;
+                          command?: string[] | null;
+                          args?: string[] | null;
+                          /** @description Merged into the service's env, keyed by environment variable name. A null value removes the variable. A patched variable is re-appended, so the order of the stored env list may change. Every written value is sealed unless the request says which are secret with `secretEnv`, or carries `sealedSecrets`. */
+                          env?: {
+                            [key: string]: string | null;
+                          };
+                          /** @description Keyed by the container port the stored SDL declares. Port numbers, hosts and http options are patchable; protocol, routing, endpoint kind and count are fixed at create. A random-port endpoint whose numbers change gets a new public port from the provider, and so can the service's other random-port endpoints when a container port move reorders them. */
+                          expose?: {
+                            [key: string]: {
+                              /** @description Moves the container port the workload listens on. The entry is still addressed by the port it declares today. Refused onto a port the service already exposes, and on an endpoint reached through a leased IP. */
+                              port?: number;
+                              /** @description Moves the port the endpoint is reached on. Refused when it would change the endpoint's kind (a public TCP endpoint moving onto or off port 80), onto a port another endpoint of the service uses, and on an endpoint reached through a leased IP. */
+                              as?: number;
+                              /** @description Custom domains. Replaces the existing list. Emptying it is rejected by providers that do not generate a hostname of their own, which leaves the patch recorded but undeployed. */
+                              accept?: string[];
+                              httpOptions?: {
+                                maxBodySize?: number;
+                                readTimeout?: number;
+                                sendTimeout?: number;
+                                nextTries?: number;
+                                nextTimeout?: number;
+                                /** @description Conditions the proxy retries on. Replaces the existing list; "off" disables retrying and stands alone. */
+                                nextCases?: ("error" | "timeout" | "500" | "502" | "503" | "504" | "403" | "404" | "429" | "off")[];
+                              };
+                            };
+                          };
+                          /** @description Keyed by volume name. Mount point and read-only flag only — sizes are fixed at create. */
+                          storage?: {
+                            [key: string]: {
+                              mount?: string;
+                              readOnly?: boolean;
+                            };
+                          };
+                        };
+                      }[];
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "set_secret";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      service: string;
+                      /** @description The variable name. The value is typed into the card's secure input and sealed in the browser. */
+                      name: string;
+                      replacesExisting: boolean;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "set_registry_credentials";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      service: string;
+                      image: string | null;
+                      host: string;
+                      /** @description Prefills the username field. The password is typed into the card's secure input. */
+                      usernameHint: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "redeploy_with_resources";
+                      /** @enum {string} */
+                      tier: "deep_link";
+                      dseq: string;
+                      reason: string;
+                      services: {
+                        service: string;
+                        before: {
+                          cpu: number | null;
+                          memory: string | null;
+                          storage: string[];
+                          gpu: {
+                            units: number;
+                            models: string[];
+                          } | null;
+                          /** @description Replicas */
+                          count: number | null;
+                        };
+                        after: {
+                          cpu: number | null;
+                          memory: string | null;
+                          storage: string[];
+                          gpu: {
+                            units: number;
+                            models: string[];
+                          } | null;
+                          /** @description Replicas */
+                          count: number | null;
+                        };
+                      }[];
+                      /** @description Providers bid screening expects could bid on every group with the new resources, or null when screening did not answer. */
+                      providersAbleToBid: number | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "rename_deployment";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      from: string | null;
+                      to: string;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "move_deployment";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      /** Format: uuid */
+                      projectId: string;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "add_runtime_hours";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      hours: number;
+                      currentLimitHours: number;
+                      /** @description Send as `runtimeLimitHours`, which takes the new total. */
+                      newLimitHours: number;
+                      runtimeEndsAt: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "remove_runtime_limit";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      currentLimitHours: number;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "send_manifest_again";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "close_deployment";
+                      /** @enum {string} */
+                      tier: "destructive";
+                      dseq: string;
+                      name: string | null;
+                      /** @enum {string} */
+                      reason:
+                        | "no_longer_needed"
+                        | "cost_or_budget"
+                        | "migrating_elsewhere"
+                        | "performance_or_reliability"
+                        | "testing_or_project_complete"
+                        | "other";
+                      reasonDetails: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "create_alert";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      /** @enum {string} */
+                      alert: "deployment_closed";
+                      dseq: string;
+                      /** @enum {string} */
+                      channel: "email";
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "redeem_coupon";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      code: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "save_as_template";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      title: string;
+                      description: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "favorite_provider";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      provider: string;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "request_hardware";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      gpuModel: string;
+                      gpuCount: number;
+                      /** @enum {string} */
+                      interconnect: "none" | "server" | "cluster";
+                      notes: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "request_feature";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      /** @description Prefills the card, where the user can edit it before sending it as feature request feedback. */
+                      request: string;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "buy_credits";
+                      /** @enum {string} */
+                      tier: "deep_link";
+                      amountUsd: number | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "configure_auto_recharge";
+                      /** @enum {string} */
+                      tier: "deep_link";
+                      thresholdUsd: number | null;
+                      amountUsd: number | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "open_in_editor";
+                      /** @enum {string} */
+                      tier: "deep_link";
+                      dseq: string | null;
+                      templateId: string | null;
+                      sdl: string | null;
+                      /** @description Describes the template the card opens, while the template marketplace is on */
+                      template?: {
+                        /**
+                         * @description console: the id of a template saved in Console; awesome_akash: the id of a gallery template or of one built into Console
+                         * @enum {string}
+                         */
+                        source: "console" | "awesome_akash";
+                        /** @description False for a community template, which is shown as not reviewed by Akash */
+                        reviewedByAkash: boolean;
+                      };
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "edit_configure_form";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      reason: string;
+                      services: {
+                        service: string;
+                        changes: {
+                          image?: string;
+                          /** @description vCPU units */
+                          cpu?: number;
+                          /** @description Such as 512Mi */
+                          memory?: string;
+                          /** @description Such as 1Gi */
+                          ephemeralStorage?: string;
+                          /** @description Replicas */
+                          count?: number;
+                          gpu?: {
+                            /** @description 0 turns the GPU off */
+                            units: number;
+                            /** @description vendor/model pairs such as nvidia/rtx4090 */
+                            models?: string[];
+                          };
+                          persistentStorage?: {
+                            /** @description The volume to change. Defaults to the first one, or adds one when there is none. */
+                            name?: string;
+                            /** @description true removes that volume, or every persistent volume when no name is given */
+                            remove?: boolean;
+                            /**
+                             * @description beta1 HDD, beta2 SSD, beta3 NVMe
+                             * @enum {string}
+                             */
+                            class?: "beta1" | "beta2" | "beta3";
+                            size?: string;
+                            mount?: string;
+                            readOnly?: boolean;
+                          };
+                        };
+                      }[];
+                      placements: {
+                        placement: string;
+                        changes: {
+                          /** @description Replaces the placement's attributes; an empty list drops them all */
+                          attributes?: {
+                            key: string;
+                            value: string;
+                          }[];
+                          /** @description Replaces the picked regions; an empty list means any region */
+                          regions?: string[];
+                        };
+                      }[];
+                    };
+                /** @description Why the assistant proposes this action, when it answers a problem it diagnosed */
+                diagnosis?: {
+                  /** @description What is wrong, in one or two plain sentences */
+                  summary: string;
+                  /** @description The log or event lines the diagnosis rests on, quoted as read and redacted */
+                  evidence: string[];
+                };
+              }
+            | {
+                /** @enum {string} */
+                type: "live_help_suggested";
+                /**
+                 * @description Why the assistant cannot solve this itself; the client offers live help on Discord
+                 * @enum {string}
+                 */
+                reason: "provider_side_issue" | "not_supported_here" | "no_confident_answer" | "user_asked_for_a_person";
+              }
+            | {
+                /** @enum {string} */
+                type: "secret_redacted";
+                /** @description How many secrets were removed from the user's message before it reached the model. Never says which or what kind. */
+                count: number;
+              }
+            | {
+                /** @enum {string} */
+                type: "done";
+                /**
+                 * @description `awaiting_client_tool`: the turn is paused until the browser posts the requested results to `client-tool-results`
+                 * @enum {string}
+                 */
+                reason: "stop" | "length" | "awaiting_client_tool";
+                /** @description Signs the answer's text so far, up to its first 8000 characters, which is all the client sends back with this answer in `history` */
+                answerSignature?: string;
+                /**
+                 * Format: uuid
+                 * @description Identifies this turn, to rate it or report a problem with it
+                 */
+                turnId?: string;
+              }
+            | {
+                /** @enum {string} */
+                type: "error";
+                /** @enum {string} */
+                code: "assistant_unavailable" | "assistant_timeout" | "assistant_error" | "assistant_daily_limit";
+                message: string;
+              };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_blocked`: the assistant is turned off for this account. Point the user to Discord */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_consent_required` when the user never agreed to the assistant. `assistant_consent_outdated` when the copy version differs from the one agreed to. `assistant_conversation_ended` when the conversation already ended */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_rate_limited` (too many messages this minute), `assistant_daily_limit` (too many today) or `assistant_trial_limit` (an account that never bought credits used all its free messages) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_unavailable`: the assistant is off or over its budget. Point the user to Discord */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  submitAssistantClientToolResults: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            results: {
+              toolCallId: string;
+              /** @description The excerpt the browser read, or why it could not read it */
+              content: string;
+              /** @default true */
+              ok?: boolean;
+            }[];
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description A server-sent event stream of the assistant turn. Each event's `event` field is its `type`, and its `data` is the event as JSON. The stream ends after `done` or `error`. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream":
+            | {
+                /** @enum {string} */
+                type: "text_delta";
+                text: string;
+              }
+            | {
+                /** @enum {string} */
+                type: "tool_started";
+                toolCallId: string;
+                name: string;
+              }
+            | {
+                /** @enum {string} */
+                type: "tool_result_summary";
+                toolCallId: string;
+                name: string;
+                ok: boolean;
+                /** @description What the assistant read, shown under the answer */
+                summary: string;
+              }
+            | {
+                /** @enum {string} */
+                type: "client_tool_request";
+                toolCallId: string;
+                /** @enum {string} */
+                name: "read_logs" | "read_events" | "read_configure_form";
+                arguments: {
+                  /** @description Set for read_logs and read_events */
+                  dseq?: string;
+                  service?: string;
+                  tailLines?: number;
+                };
+                /** @description The longest `content` the API accepts for this result */
+                maxLength: number;
+              }
+            | {
+                /** @enum {string} */
+                type: "action_proposal";
+                /** Format: uuid */
+                proposalId: string;
+                /** @description An action the assistant proposes. The API never executes it: the card shows it and, on Confirm, runs the same request the regular UI makes (`confirm`, `destructive`) or opens the existing page prefilled (`deep_link`). `edit_configure_form` patches the open configure form in the browser and never touches pricing. */
+                action:
+                  | {
+                      /** @enum {string} */
+                      type: "create_deployment";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      templateId: string | null;
+                      /** @description Validated with the same checks a create runs before the card is shown. */
+                      sdl: string;
+                      name: string | null;
+                      runtimeLimitHours: number | null;
+                      services: {
+                        service: string;
+                        image: string | null;
+                        resources: {
+                          cpu: number | null;
+                          memory: string | null;
+                          storage: string[];
+                          gpu: {
+                            units: number;
+                            models: string[];
+                          } | null;
+                          /** @description Replicas */
+                          count: number | null;
+                        };
+                      }[];
+                      /** @description Providers bid screening expects could bid on every group now, or null when screening did not answer. */
+                      providersAbleToBid: number | null;
+                      cost?: {
+                        /** @description Typical provider prices for its CPU, memory and storage, or null when it requests GPUs. */
+                        estimatedUsdPerMonth: number | null;
+                      } | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "choose_bid";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      choices: {
+                        gseq: number;
+                        oseq: number;
+                        provider: string;
+                        /** @description The bid's own price per block, as the bid list returns it. */
+                        price: {
+                          denom: string;
+                          amount: string;
+                        };
+                      }[];
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "update_deployment";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      name: string | null;
+                      /** @description Send as `ifManifestVersion`, so the patch is refused when the deployment changed since the card was shown. */
+                      manifestVersion: string;
+                      services: {
+                        service: string;
+                        before: {
+                          image: string | null;
+                          command: string[] | null;
+                          args: string[] | null;
+                          /** @description Names of the variables the service declares today. Values are never included. */
+                          envKeys: string[];
+                          expose: {
+                            port: number;
+                            as: number | null;
+                            accept: string[];
+                            global: boolean;
+                          }[];
+                          storage: {
+                            volume: string;
+                            mount: string | null;
+                            readOnly: boolean;
+                          }[];
+                        };
+                        patch: {
+                          image?: string;
+                          command?: string[] | null;
+                          args?: string[] | null;
+                          /** @description Merged into the service's env, keyed by environment variable name. A null value removes the variable. A patched variable is re-appended, so the order of the stored env list may change. Every written value is sealed unless the request says which are secret with `secretEnv`, or carries `sealedSecrets`. */
+                          env?: {
+                            [key: string]: string | null;
+                          };
+                          /** @description Keyed by the container port the stored SDL declares. Port numbers, hosts and http options are patchable; protocol, routing, endpoint kind and count are fixed at create. A random-port endpoint whose numbers change gets a new public port from the provider, and so can the service's other random-port endpoints when a container port move reorders them. */
+                          expose?: {
+                            [key: string]: {
+                              /** @description Moves the container port the workload listens on. The entry is still addressed by the port it declares today. Refused onto a port the service already exposes, and on an endpoint reached through a leased IP. */
+                              port?: number;
+                              /** @description Moves the port the endpoint is reached on. Refused when it would change the endpoint's kind (a public TCP endpoint moving onto or off port 80), onto a port another endpoint of the service uses, and on an endpoint reached through a leased IP. */
+                              as?: number;
+                              /** @description Custom domains. Replaces the existing list. Emptying it is rejected by providers that do not generate a hostname of their own, which leaves the patch recorded but undeployed. */
+                              accept?: string[];
+                              httpOptions?: {
+                                maxBodySize?: number;
+                                readTimeout?: number;
+                                sendTimeout?: number;
+                                nextTries?: number;
+                                nextTimeout?: number;
+                                /** @description Conditions the proxy retries on. Replaces the existing list; "off" disables retrying and stands alone. */
+                                nextCases?: ("error" | "timeout" | "500" | "502" | "503" | "504" | "403" | "404" | "429" | "off")[];
+                              };
+                            };
+                          };
+                          /** @description Keyed by volume name. Mount point and read-only flag only — sizes are fixed at create. */
+                          storage?: {
+                            [key: string]: {
+                              mount?: string;
+                              readOnly?: boolean;
+                            };
+                          };
+                        };
+                      }[];
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "set_secret";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      service: string;
+                      /** @description The variable name. The value is typed into the card's secure input and sealed in the browser. */
+                      name: string;
+                      replacesExisting: boolean;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "set_registry_credentials";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      service: string;
+                      image: string | null;
+                      host: string;
+                      /** @description Prefills the username field. The password is typed into the card's secure input. */
+                      usernameHint: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "redeploy_with_resources";
+                      /** @enum {string} */
+                      tier: "deep_link";
+                      dseq: string;
+                      reason: string;
+                      services: {
+                        service: string;
+                        before: {
+                          cpu: number | null;
+                          memory: string | null;
+                          storage: string[];
+                          gpu: {
+                            units: number;
+                            models: string[];
+                          } | null;
+                          /** @description Replicas */
+                          count: number | null;
+                        };
+                        after: {
+                          cpu: number | null;
+                          memory: string | null;
+                          storage: string[];
+                          gpu: {
+                            units: number;
+                            models: string[];
+                          } | null;
+                          /** @description Replicas */
+                          count: number | null;
+                        };
+                      }[];
+                      /** @description Providers bid screening expects could bid on every group with the new resources, or null when screening did not answer. */
+                      providersAbleToBid: number | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "rename_deployment";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      from: string | null;
+                      to: string;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "move_deployment";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      /** Format: uuid */
+                      projectId: string;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "add_runtime_hours";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      hours: number;
+                      currentLimitHours: number;
+                      /** @description Send as `runtimeLimitHours`, which takes the new total. */
+                      newLimitHours: number;
+                      runtimeEndsAt: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "remove_runtime_limit";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      currentLimitHours: number;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "send_manifest_again";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "close_deployment";
+                      /** @enum {string} */
+                      tier: "destructive";
+                      dseq: string;
+                      name: string | null;
+                      /** @enum {string} */
+                      reason:
+                        | "no_longer_needed"
+                        | "cost_or_budget"
+                        | "migrating_elsewhere"
+                        | "performance_or_reliability"
+                        | "testing_or_project_complete"
+                        | "other";
+                      reasonDetails: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "create_alert";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      /** @enum {string} */
+                      alert: "deployment_closed";
+                      dseq: string;
+                      /** @enum {string} */
+                      channel: "email";
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "redeem_coupon";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      code: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "save_as_template";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      dseq: string;
+                      title: string;
+                      description: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "favorite_provider";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      provider: string;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "request_hardware";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      gpuModel: string;
+                      gpuCount: number;
+                      /** @enum {string} */
+                      interconnect: "none" | "server" | "cluster";
+                      notes: string | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "request_feature";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      /** @description Prefills the card, where the user can edit it before sending it as feature request feedback. */
+                      request: string;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "buy_credits";
+                      /** @enum {string} */
+                      tier: "deep_link";
+                      amountUsd: number | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "configure_auto_recharge";
+                      /** @enum {string} */
+                      tier: "deep_link";
+                      thresholdUsd: number | null;
+                      amountUsd: number | null;
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "open_in_editor";
+                      /** @enum {string} */
+                      tier: "deep_link";
+                      dseq: string | null;
+                      templateId: string | null;
+                      sdl: string | null;
+                      /** @description Describes the template the card opens, while the template marketplace is on */
+                      template?: {
+                        /**
+                         * @description console: the id of a template saved in Console; awesome_akash: the id of a gallery template or of one built into Console
+                         * @enum {string}
+                         */
+                        source: "console" | "awesome_akash";
+                        /** @description False for a community template, which is shown as not reviewed by Akash */
+                        reviewedByAkash: boolean;
+                      };
+                    }
+                  | {
+                      /** @enum {string} */
+                      type: "edit_configure_form";
+                      /** @enum {string} */
+                      tier: "confirm";
+                      reason: string;
+                      services: {
+                        service: string;
+                        changes: {
+                          image?: string;
+                          /** @description vCPU units */
+                          cpu?: number;
+                          /** @description Such as 512Mi */
+                          memory?: string;
+                          /** @description Such as 1Gi */
+                          ephemeralStorage?: string;
+                          /** @description Replicas */
+                          count?: number;
+                          gpu?: {
+                            /** @description 0 turns the GPU off */
+                            units: number;
+                            /** @description vendor/model pairs such as nvidia/rtx4090 */
+                            models?: string[];
+                          };
+                          persistentStorage?: {
+                            /** @description The volume to change. Defaults to the first one, or adds one when there is none. */
+                            name?: string;
+                            /** @description true removes that volume, or every persistent volume when no name is given */
+                            remove?: boolean;
+                            /**
+                             * @description beta1 HDD, beta2 SSD, beta3 NVMe
+                             * @enum {string}
+                             */
+                            class?: "beta1" | "beta2" | "beta3";
+                            size?: string;
+                            mount?: string;
+                            readOnly?: boolean;
+                          };
+                        };
+                      }[];
+                      placements: {
+                        placement: string;
+                        changes: {
+                          /** @description Replaces the placement's attributes; an empty list drops them all */
+                          attributes?: {
+                            key: string;
+                            value: string;
+                          }[];
+                          /** @description Replaces the picked regions; an empty list means any region */
+                          regions?: string[];
+                        };
+                      }[];
+                    };
+                /** @description Why the assistant proposes this action, when it answers a problem it diagnosed */
+                diagnosis?: {
+                  /** @description What is wrong, in one or two plain sentences */
+                  summary: string;
+                  /** @description The log or event lines the diagnosis rests on, quoted as read and redacted */
+                  evidence: string[];
+                };
+              }
+            | {
+                /** @enum {string} */
+                type: "live_help_suggested";
+                /**
+                 * @description Why the assistant cannot solve this itself; the client offers live help on Discord
+                 * @enum {string}
+                 */
+                reason: "provider_side_issue" | "not_supported_here" | "no_confident_answer" | "user_asked_for_a_person";
+              }
+            | {
+                /** @enum {string} */
+                type: "secret_redacted";
+                /** @description How many secrets were removed from the user's message before it reached the model. Never says which or what kind. */
+                count: number;
+              }
+            | {
+                /** @enum {string} */
+                type: "done";
+                /**
+                 * @description `awaiting_client_tool`: the turn is paused until the browser posts the requested results to `client-tool-results`
+                 * @enum {string}
+                 */
+                reason: "stop" | "length" | "awaiting_client_tool";
+                /** @description Signs the answer's text so far, up to its first 8000 characters, which is all the client sends back with this answer in `history` */
+                answerSignature?: string;
+                /**
+                 * Format: uuid
+                 * @description Identifies this turn, to rate it or report a problem with it
+                 */
+                turnId?: string;
+              }
+            | {
+                /** @enum {string} */
+                type: "error";
+                /** @enum {string} */
+                code: "assistant_unavailable" | "assistant_timeout" | "assistant_error" | "assistant_daily_limit";
+                message: string;
+              };
+        };
+      };
+      /** @description Invalid request body, or `assistant_tool_results_mismatch` when the results do not answer each requested call exactly once */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_blocked`: the assistant is turned off for this account. Point the user to Discord */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_consent_required` when the user never agreed to the assistant. `assistant_consent_outdated` when the copy version differs from the one agreed to. `assistant_no_pending_tool_request` when no turn waits on the browser, or it expired */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_unavailable`: the assistant is off or over its budget. Point the user to Discord */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  endAssistantConversation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            resolvedByUser?: boolean;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description How the conversation ended */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              status: "resolved" | "unresolved";
+            };
+          };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createAssistantActionResult: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /** Format: uuid */
+            proposalId: string;
+            /** @enum {string} */
+            actionType:
+              | "create_deployment"
+              | "choose_bid"
+              | "update_deployment"
+              | "set_secret"
+              | "set_registry_credentials"
+              | "redeploy_with_resources"
+              | "rename_deployment"
+              | "move_deployment"
+              | "add_runtime_hours"
+              | "remove_runtime_limit"
+              | "send_manifest_again"
+              | "close_deployment"
+              | "create_alert"
+              | "redeem_coupon"
+              | "save_as_template"
+              | "favorite_provider"
+              | "request_hardware"
+              | "request_feature"
+              | "buy_credits"
+              | "configure_auto_recharge"
+              | "open_in_editor"
+              | "edit_configure_form";
+            /** @enum {string} */
+            decision: "confirmed" | "cancelled";
+            /**
+             * @description How the confirmed request ended
+             * @enum {string}
+             */
+            outcome?: "succeeded" | "failed";
+            error?: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description Whether the result was stored */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description False for a conversation the API does not store */
+              recorded: boolean;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_proposal_not_found` when the stored conversation holds no such proposal */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateAssistantTurnRating: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+        turnId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /**
+             * @description `null` clears the rating
+             * @enum {string|null}
+             */
+            rating: "up" | "down" | null;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The rating the turn now has */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              turnId: string;
+              /** @enum {string|null} */
+              rating: "up" | "down" | null;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_turn_not_found` when the user has no such turn in this conversation */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createAssistantProblemReport: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /**
+             * Format: uuid
+             * @description The `turnId` of the answer the user reported, from its `done` event
+             */
+            turnId?: string;
+            note?: string;
+            /** @description The version of the report consent line the client showed */
+            copyVersion: string;
+            /** @description The messages of a conversation the API does not store, oldest first. Every assistant message needs its valid signature. Ignored for a stored conversation. */
+            history?: {
+              /** @enum {string} */
+              role: "user" | "assistant";
+              content: string;
+              /** @description The `answerSignature` the API sent with this answer */
+              signature?: string;
+            }[];
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The report */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body, or `assistant_history_unverified` when an assistant message in `history` fails its signature check */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `assistant_report_limit` when the user sent too many reports today */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  previewAppRepository: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            /**
+             * @description A GitHub repository, as `owner/name` or as its `https://github.com/owner/name` address.
+             * @example akash-network/console
+             */
+            repository: string;
+            /**
+             * Format: uuid
+             * @description The connected GitHub installation that can read the repository. Leave out for a public repository, which then gets no automatic deploys.
+             */
+            githubInstallationId?: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description What Console found in the repository */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              repository: string;
+              isPrivate: boolean;
+              defaultBranch: string;
+              branches: string[];
+              preset: {
+                id: string;
+                label: string;
+              };
+              suggestedName: string;
+            };
+          };
+        };
+      };
+      /** @description The repository is not a GitHub repository name or address */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The repository does not exist or cannot be read */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listApps: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The Apps the caller can read */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              projectId: string | null;
+              name: string;
+              repository: string;
+              /**
+               * @description `public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying.
+               * @enum {string}
+               */
+              repositoryAccess: "installation" | "public" | "disconnected";
+              productionBranch: string;
+              preset: string | null;
+              port: number;
+              cpu: number;
+              memory: string;
+              storage: string;
+              autoDeploy: boolean;
+              productionUrl: string | null;
+              /** @description The dseq of the production deployment, once there is one. */
+              productionDeploymentId: string | null;
+              latestBuild: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                trigger: "import" | "push" | "manual" | "rollback";
+                /** @enum {string} */
+                status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+                branch: string;
+                commitSha: string;
+                commitMessage: string | null;
+                commitAuthor: string | null;
+                /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+                hasImage: boolean;
+                /** @description True for the build Console last saw become ready in production. */
+                isProduction: boolean;
+                error: string | null;
+                startedAt: string | null;
+                finishedAt: string | null;
+                createdAt: string;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createApp: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            name: string;
+            /**
+             * @description A GitHub repository, as `owner/name` or as its `https://github.com/owner/name` address.
+             * @example akash-network/console
+             */
+            repository: string;
+            /**
+             * Format: uuid
+             * @description The connected GitHub installation that can read the repository. Leave out for a public repository, which then gets no automatic deploys.
+             */
+            githubInstallationId?: string;
+            /** @description The production branch. Defaults to the repository's default branch. */
+            branch?: string;
+            /** Format: uuid */
+            projectId?: string;
+            /**
+             * @description The port the app listens on. Console passes it to the app as `PORT`, which `env` cannot set.
+             * @default 8080
+             */
+            port?: number;
+            /** @default 0.5 */
+            cpu?: number;
+            /** @default 512Mi */
+            memory?: string;
+            /** @default 1Gi */
+            storage?: string;
+            /** @default {} */
+            env?: {
+              [key: string]: string;
+            };
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The App, with its first build queued */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              projectId: string | null;
+              name: string;
+              repository: string;
+              /**
+               * @description `public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying.
+               * @enum {string}
+               */
+              repositoryAccess: "installation" | "public" | "disconnected";
+              productionBranch: string;
+              preset: string | null;
+              port: number;
+              cpu: number;
+              memory: string;
+              storage: string;
+              autoDeploy: boolean;
+              productionUrl: string | null;
+              /** @description The dseq of the production deployment, once there is one. */
+              productionDeploymentId: string | null;
+              latestBuild: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                trigger: "import" | "push" | "manual" | "rollback";
+                /** @enum {string} */
+                status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+                branch: string;
+                commitSha: string;
+                commitMessage: string | null;
+                commitAuthor: string | null;
+                /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+                hasImage: boolean;
+                /** @description True for the build Console last saw become ready in production. */
+                isProduction: boolean;
+                error: string | null;
+                startedAt: string | null;
+                finishedAt: string | null;
+                createdAt: string;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description Invalid request body, or the branch does not exist */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The repository does not exist or cannot be read */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getApp: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The App with its latest build */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** Format: uuid */
+              projectId: string | null;
+              name: string;
+              repository: string;
+              /**
+               * @description `public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying.
+               * @enum {string}
+               */
+              repositoryAccess: "installation" | "public" | "disconnected";
+              productionBranch: string;
+              preset: string | null;
+              port: number;
+              cpu: number;
+              memory: string;
+              storage: string;
+              autoDeploy: boolean;
+              productionUrl: string | null;
+              /** @description The dseq of the production deployment, once there is one. */
+              productionDeploymentId: string | null;
+              latestBuild: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                trigger: "import" | "push" | "manual" | "rollback";
+                /** @enum {string} */
+                status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+                branch: string;
+                commitSha: string;
+                commitMessage: string | null;
+                commitAuthor: string | null;
+                /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+                hasImage: boolean;
+                /** @description True for the build Console last saw become ready in production. */
+                isProduction: boolean;
+                error: string | null;
+                startedAt: string | null;
+                finishedAt: string | null;
+                createdAt: string;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteApp: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The App is deleted and its production deployment is closing */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listAppBuilds: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The App's most recent builds */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              trigger: "import" | "push" | "manual" | "rollback";
+              /** @enum {string} */
+              status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+              branch: string;
+              commitSha: string;
+              commitMessage: string | null;
+              commitAuthor: string | null;
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+              hasImage: boolean;
+              /** @description True for the build Console last saw become ready in production. */
+              isProduction: boolean;
+              error: string | null;
+              startedAt: string | null;
+              finishedAt: string | null;
+              createdAt: string;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createAppBuild: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The queued build */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              trigger: "import" | "push" | "manual" | "rollback";
+              /** @enum {string} */
+              status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+              branch: string;
+              commitSha: string;
+              commitMessage: string | null;
+              commitAuthor: string | null;
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+              hasImage: boolean;
+              /** @description True for the build Console last saw become ready in production. */
+              isProduction: boolean;
+              error: string | null;
+              startedAt: string | null;
+              finishedAt: string | null;
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getAppBuild: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+        buildId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The build and the log it has written so far */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              trigger: "import" | "push" | "manual" | "rollback";
+              /** @enum {string} */
+              status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+              branch: string;
+              commitSha: string;
+              commitMessage: string | null;
+              commitAuthor: string | null;
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+              hasImage: boolean;
+              /** @description True for the build Console last saw become ready in production. */
+              isProduction: boolean;
+              error: string | null;
+              startedAt: string | null;
+              finishedAt: string | null;
+              createdAt: string;
+              logs: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App or build not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createAppBuildRollback: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+        buildId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The deployment that rolls production back */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              trigger: "import" | "push" | "manual" | "rollback";
+              /** @enum {string} */
+              status: "queued" | "building" | "deploying" | "ready" | "failed" | "cancelled";
+              branch: string;
+              commitSha: string;
+              commitMessage: string | null;
+              commitAuthor: string | null;
+              /** @description True once the build pushed an image. Only a ready build that production is not running can be rolled back to. */
+              hasImage: boolean;
+              /** @description True for the build Console last saw become ready in production. */
+              isProduction: boolean;
+              error: string | null;
+              startedAt: string | null;
+              finishedAt: string | null;
+              createdAt: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description App or build not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The build never became ready, or production already runs it */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listGithubInstallations: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The connected GitHub accounts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description False in an environment with no GitHub App, where only public repositories can be imported. */
+              isConfigured: boolean;
+              installations: {
+                /** Format: uuid */
+                id: string;
+                accountLogin: string;
+                accountType: string;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createGithubInstallation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            installationId: string;
+            code: string;
+            state: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The connected GitHub account */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** Format: uuid */
+              id: string;
+              accountLogin: string;
+              accountType: string;
+            };
+          };
+        };
+      };
+      /** @description The connection was started elsewhere, has expired, or GitHub refused the authorization */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The user's GitHub account cannot reach this installation */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createGithubInstallUrl: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Where to send the user */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uri
+               * @description GitHub's own screen for installing the app and choosing repositories.
+               */
+              url: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description This Console environment has no GitHub App */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listGithubInstallationRepositories: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The repositories chosen on GitHub */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              name: string;
+              isPrivate: boolean;
+              defaultBranch: string;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The GitHub account is not connected to the organization */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

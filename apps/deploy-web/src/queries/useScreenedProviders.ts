@@ -1,14 +1,18 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { generateManifest, type SDLInput, yaml } from "@akashnetwork/chain-sdk/web";
 import type { paths } from "@akashnetwork/console-api-types";
-import { keepPreviousData } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQueryClient } from "@tanstack/react-query";
 
+import type { ConfigureFormPlacementScreening } from "@src/components/assistant/configureFormRegistry/configureFormRegistry";
 import { useServices } from "@src/context/ServicesProvider";
 import { usePacedValue } from "@src/hooks/usePacedValue/usePacedValue";
+import { getBrowserTimezoneOrUtc } from "@src/lib/browser-timezone/browser-timezone";
+import { SKIP_REPORTING_REFUSED_INPUT } from "@src/services/query-error-policy/query-error-policy";
 import { AUDITOR } from "@src/utils/deploymentData/v1beta3";
+import { isInPickedRegions } from "@src/utils/sdl/placementRegions";
 
-type ScreeningRequest = NonNullable<paths["/v1/bid-screening"]["post"]["requestBody"]>["content"]["application/json"];
+export type ScreeningRequest = NonNullable<paths["/v1/bid-screening"]["post"]["requestBody"]>["content"]["application/json"];
 
 /** The screening request minus `timezone`, which the hook attaches from the client's resolved locale. */
 type ScreeningRequestBody = Omit<ScreeningRequest, "timezone">;
@@ -20,18 +24,31 @@ export type ScreenedProvider = ScreenedProvidersResponse["providers"][number];
 interface UseScreenedProvidersInput {
   sdl: string;
   placementName: string;
-  /**
-   * Kept for the call-site contract. A selected region now travels inside the SDL (the placement's
-   * `location-region` attribute), so a valid spec already screens by region and an invalid spec shows no
-   * providers regardless — screening no longer needs the region threaded in separately.
-   */
-  region?: string;
+  /** The placement's picked regions: a single one already screens through the SDL, while several are applied to the result here. */
+  regions?: readonly string[];
   /**
    * Gates the screening query. Defaults to true. Set false once the deployment is locked (quoting/creating/closing):
    * the spec is frozen, so re-running the CPU-heavy screening yields nothing new — the last result is kept (via
-   * `keepPreviousData`) while live bids drive the marketplace.
+   * `keepPreviousData`) while live bids drive the marketplace. `until-screened` still screens a spec that has no result
+   * yet, as on a page opened on a deployment that was created elsewhere.
    */
-  enabled?: boolean;
+  enabled?: boolean | "until-screened";
+}
+
+export interface KeyedScreeningRequest {
+  key: string;
+  request: ScreeningRequest | null;
+  /** Counts only providers in these regions when there are several, as {@link UseScreenedProvidersInput.regions} does. */
+  regions?: readonly string[];
+}
+
+export interface ScreenedProviderCount {
+  count: number | null;
+  /** Free GPUs of the requested kind across those providers, null while unknown. */
+  gpuCount: number | null;
+  /** Absent until screened, and zero against a screening API that predates the flag. */
+  notBiddingCount?: number;
+  isLoading: boolean;
 }
 
 interface UseScreenedProvidersResult {
@@ -44,6 +61,8 @@ interface UseScreenedProvidersResult {
    * does NOT fall back to the full catalog.
    */
   isInvalid: boolean;
+  /** The providers shown are from the previous spec while the current one is being screened. */
+  isRefreshing: boolean;
 }
 
 /** Quiet period after the last spec edit before the current spec is screened. */
@@ -66,28 +85,155 @@ const SKIPPED_SCREENING_REQUEST: ScreeningRequest = { ...buildCatalogScreeningRe
  * the current SDL to group specs and queries the one matching `placementName`. When the SDL can't be turned
  * into a screening request (invalid or incomplete spec) it does NOT fall back to the full catalog — no
  * provider would bid on an unusable spec — instead it reports `isInvalid` so the marketplace shows a message.
- * A selected region travels in the SDL, so a valid spec already screens by region. Audited-only via signedBy.
+ * A single picked region travels in the SDL, so a valid spec already screens by it; several can't, so the result keeps
+ * only the providers located in one of them. Audited-only via signedBy.
  */
-export function useScreenedProviders({ sdl, placementName, enabled = true }: UseScreenedProvidersInput): UseScreenedProvidersResult {
+export function useScreenedProviders({ sdl, placementName, regions, enabled = true }: UseScreenedProvidersInput): UseScreenedProvidersResult {
   const { api } = useServices();
-  const request = useMemo(() => {
-    const placementRequest = buildPlacementScreeningRequest(sdl, placementName);
-    if (!placementRequest) return null;
-    return { ...placementRequest, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
-  }, [sdl, placementName]);
+  const request = useMemo(() => toScreeningRequest(sdl, placementName), [sdl, placementName]);
   const pacedRequest = usePacedValue(request, { wait: SCREENING_DEBOUNCE_MS, maxWait: SCREENING_MAX_WAIT_MS });
-  const isInvalid = pacedRequest === null;
+  const isScreenable = pacedRequest !== null;
+  /** A spec fixed mid-edit waits out the pacing as loading, so the panes stop explaining an invalid spec the moment it becomes valid. */
+  const isInvalid = !isScreenable && request === null;
   const query = api.v1.screenProviders.useQuery(pacedRequest ?? SKIPPED_SCREENING_REQUEST, {
-    enabled: enabled && !isInvalid,
-    placeholderData: keepPreviousData
+    enabled: enabled === "until-screened" ? screening => isScreenable && screening.state.data === undefined : enabled && isScreenable,
+    placeholderData: keepPreviousData,
+    meta: SKIP_REPORTING_REFUSED_INPUT
   });
+  const providers = useMemo(() => inPickedRegions(query.data?.providers ?? [], regions), [query.data, regions]);
 
   return {
-    providers: isInvalid ? [] : query.data?.providers ?? [],
-    isLoading: !isInvalid && query.isLoading,
-    isError: !isInvalid && query.isError,
-    isInvalid
+    providers: isScreenable ? providers : [],
+    isLoading: !isInvalid && (!isScreenable || query.isLoading),
+    isError: isScreenable && query.isError,
+    isInvalid,
+    isRefreshing: isScreenable && query.isFetching && query.isPlaceholderData
   };
+}
+
+/** Keeps each key's last count while it is re-screened, because `useQueries` drops placeholder data when a query key changes. */
+export function useScreenedProviderCounts(requests: KeyedScreeningRequest[]): ScreenedProviderCount[] {
+  const { api } = useServices();
+  const lastCountByKey = useRef(new Map<string, Omit<ScreenedProviderCount, "isLoading">>());
+  const results = useQueries({
+    queries: requests.map(({ request }) =>
+      api.v1.screenProviders.queryOptions(request ?? SKIPPED_SCREENING_REQUEST, { enabled: request !== null, meta: SKIP_REPORTING_REFUSED_INPUT })
+    )
+  });
+
+  return results.map((result, index) => {
+    const { key, request, regions } = requests[index];
+    if (request === null) return { count: null, gpuCount: null, isLoading: false };
+    if (result.data) {
+      const providers = inPickedRegions(result.data.providers, regions);
+      lastCountByKey.current.set(key, { count: providers.length, gpuCount: sumAvailableGpus(providers), notBiddingCount: countNotBiddingProviders(providers) });
+    }
+    return { count: null, gpuCount: null, ...lastCountByKey.current.get(key), isLoading: result.isLoading };
+  });
+}
+
+export function countNotBiddingProviders(providers: ScreenedProvider[]): number {
+  return providers.filter(({ isNotBidding }) => isNotBidding).length;
+}
+
+/** Null while any provider comes from a screening API that predates the count, so a partial sum never reads as the total. */
+export function sumAvailableGpus(providers: ScreenedProvider[]): number | null {
+  let total = 0;
+  for (const provider of providers) {
+    const availableGpus: number | undefined = provider.availableGpus;
+    if (availableGpus === undefined) return null;
+    total += availableGpus;
+  }
+  return total;
+}
+
+/** Reads the screening already cached for each placement, so recording what screening promised never screens again. */
+export function useCachedScreenedProviderCount() {
+  return useCachedScreenedProviderTotal(countAllProviders);
+}
+
+export function useCachedNotBiddingProviderCount() {
+  return useCachedScreenedProviderTotal(countNotBiddingProviders);
+}
+
+function countAllProviders(providers: ScreenedProvider[]): number {
+  return providers.length;
+}
+
+function useCachedScreenedProviderTotal(countProviders: (providers: ScreenedProvider[]) => number) {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+
+  return useCallback(
+    function countScreenedProviders(sdl: string, placements: ReadonlyArray<{ name: string; regions?: readonly string[] }>): number | undefined {
+      let total = 0;
+      for (const placement of placements) {
+        const request = toScreeningRequest(sdl, placement.name);
+        const screened = request && queryClient.getQueryData<ScreenedProvidersResponse>(api.v1.screenProviders.getKey(request));
+        if (!screened) return undefined;
+        total += countProviders(inPickedRegions(screened.providers, placement.regions));
+      }
+      return total;
+    },
+    [api, queryClient, countProviders]
+  );
+}
+
+/** Reads what screening already answered for each placement of the current spec, and why one cannot be screened, without screening again. */
+export function useCachedPlacementScreening() {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+
+  return useCallback(
+    function readPlacementScreening(sdl: string, placements: ReadonlyArray<{ name: string; regions?: readonly string[] }>): ConfigureFormPlacementScreening[] {
+      return placements.map(({ name, regions }) => {
+        const request = toScreeningRequest(sdl, name);
+        if (!request) return { placement: name, status: "not_screenable", reasons: unscreenableReasonsOf(sdl, name) };
+
+        const key = api.v1.screenProviders.getKey(request);
+        const screened = queryClient.getQueryData<ScreenedProvidersResponse>(key);
+        if (!screened) return { placement: name, status: queryClient.getQueryState(key)?.status === "error" ? "failed" : "screening" };
+
+        const providers = inPickedRegions(screened.providers, regions);
+        return { placement: name, status: "screened", providersAbleToBid: providers.length, notBidding: countNotBiddingProviders(providers) };
+      });
+    },
+    [api, queryClient]
+  );
+}
+
+/** Names what keeps a placement from being screened, which the panes only summarize as settings that are not valid yet. */
+export function unscreenableReasonsOf(rawSdl: string, placementName: string): string[] {
+  try {
+    const parsedSdl = yaml.raw(rawSdl) as SDLInput;
+    fillPlaceholderImages(parsedSdl);
+    const manifestResult = generateManifest(parsedSdl);
+    if (!manifestResult.ok) return manifestResult.value.map(({ instancePath, message }) => [instancePath, message].filter(Boolean).join(" "));
+
+    return manifestResult.value.groupSpecs.some(group => group.name === placementName) ? [] : [`The SDL has no placement named ${placementName}.`];
+  } catch {
+    return ["The SDL could not be read."];
+  }
+}
+
+/** Reads only what screening already answered for the current spec, so a placement still being screened, failing, or invalid never counts as unhostable. */
+export function useHasPlacementWithoutProviders(sdl: string, placements: ReadonlyArray<{ name: string; regions?: readonly string[] }>): boolean {
+  const { api } = useServices();
+  const requests = useMemo(() => placements.map(placement => toScreeningRequest(sdl, placement.name)), [sdl, placements]);
+  const results = useQueries({
+    queries: requests.map(request => api.v1.screenProviders.queryOptions(request ?? SKIPPED_SCREENING_REQUEST, { enabled: false }))
+  });
+
+  return results.some(
+    (result, index) => requests[index] !== null && !!result.data && inPickedRegions(result.data.providers, placements[index].regions).length === 0
+  );
+}
+
+/** Every caller builds its request here so equal specs share one query cache entry. */
+export function toScreeningRequest(sdl: string, placementName: string): ScreeningRequest | null {
+  const placementRequest = buildPlacementScreeningRequest(sdl, placementName);
+  if (!placementRequest) return null;
+  return { ...placementRequest, timezone: getBrowserTimezoneOrUtc() };
 }
 
 /**
@@ -162,4 +308,9 @@ function fillPlaceholderImages(parsedSdl: SDLInput): void {
       service.image = SCREENING_PLACEHOLDER_IMAGE;
     }
   }
+}
+
+/** Several picked regions never reach the chain, so the screened list is kept to the providers located in them here. */
+function inPickedRegions(providers: ScreenedProvider[], regions: readonly string[] | undefined): ScreenedProvider[] {
+  return providers.filter(provider => isInPickedRegions(regions, provider.location));
 }

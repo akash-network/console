@@ -5,17 +5,21 @@ import { Hono } from "hono";
 import { container } from "tsyringe";
 
 import { APP_CONFIG } from "@src/providers/app-config.provider";
-import { bidScreeningRouter, healthzRouter } from "@src/routes";
+import { bidScreeningRouter, gpuSupplyRouter, healthzRouter, placementOptionsRouter, providerOutagesRouter, providerRouter } from "@src/routes";
 import { HonoErrorHandlerService } from "@src/services/hono-error-handler/hono-error-handler.service";
 import { startServer } from "@src/services/start-server/start-server";
 import type { AppEnv } from "@src/types/app-context";
 
 export async function bootstrap(): Promise<void> {
   const app = new Hono<AppEnv>();
-  app.use("*", otel({ captureRequestHeaders: ["baggage"] }));
+  app.use("*", otel());
   app.use(container.resolve(HttpLoggerInterceptor).intercept());
   app.route("/", healthzRouter);
   app.route("/", bidScreeningRouter);
+  app.route("/", providerOutagesRouter);
+  app.route("/", gpuSupplyRouter);
+  app.route("/", placementOptionsRouter);
+  app.route("/", providerRouter);
   app.onError(container.resolve(HonoErrorHandlerService).handle);
 
   await startServer(app, createOtelLogger({ context: "REST" }), process, {

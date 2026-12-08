@@ -6,6 +6,7 @@ import WebSocket from "ws";
 
 import { shutdownServer } from "../../src/utils/shutdownServer";
 import type { CertPair } from "../seeders/createX509CertPair";
+import { registerProviderHost } from "./chainApiServer";
 
 let runningServer: https.Server | undefined;
 
@@ -55,11 +56,13 @@ export function startProviderServer(options: ProviderServerOptions): Promise<Pro
 
     server.listen(0, () => {
       runningServer = server;
-      resolve({ providerUrl: `https://localhost:${(server.address() as AddressInfo).port}` });
+      const providerUrl = `https://localhost:${(server.address() as AddressInfo).port}`;
+      registerProviderHost(certPair.cert.toLegacyObject().subject.CN, providerUrl);
+      resolve({ providerUrl });
     });
 
     if (options.websocketServer?.enable) {
-      const wss = new WebSocket.Server({ server });
+      const wss = new WebSocket.Server({ server, perMessageDeflate: options.websocketServer.perMessageDeflate ?? false });
       server.on("close", () => wss.close());
       if (options.websocketServer.onConnection) {
         wss.on("connection", options.websocketServer.onConnection);
@@ -79,6 +82,7 @@ export interface ProviderServerOptions {
   handlers?: RequestHandlers;
   websocketServer?: {
     enable: boolean;
+    perMessageDeflate?: boolean;
     onConnection?(ws: WebSocket, req: IncomingMessage): void;
   };
 }

@@ -2,21 +2,50 @@ import { AkashBlock as Block } from "@akashnetwork/database/dbSchemas/akash";
 import { CosmosHttpService } from "@akashnetwork/http-sdk";
 import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { differenceInSeconds, minutesToSeconds, subHours } from "date-fns";
+import assert from "http-assert";
 import uniqBy from "lodash/uniqBy";
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 
-import { Memoize } from "@src/caching/helpers";
+import { Memoize, memoizeAsync } from "@src/caching/helpers";
 import { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";
+import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type { BmeDashboardDataResponse, BmePeriodData } from "@src/dashboard/http-schemas/bme-dashboard-data/bme-dashboard-data.schema";
 import { BmeStatusHistoryResponse } from "@src/dashboard/http-schemas/bme-status-history/bme-status-history.schema";
 import { GraphDataResponse } from "@src/dashboard/http-schemas/graph-data/graph-data.schema";
-import { LeasesDurationParams, LeasesDurationQuery, LeasesDurationResponse } from "@src/dashboard/http-schemas/leases-duration/leases-duration.schema";
+import {
+  LeasesDurationParams,
+  LeasesDurationQuery,
+  LeasesDurationResponse,
+  MAX_LEASES_DURATION_RESULTS
+} from "@src/dashboard/http-schemas/leases-duration/leases-duration.schema";
 import { MarketDataParams } from "@src/dashboard/http-schemas/market-data/market-data.schema";
+import type { SinkDashboardDataResponse, SinkPeriodData } from "@src/dashboard/http-schemas/sink-dashboard-data/sink-dashboard-data.schema";
+import type { SinkTransfersQuery, SinkTransfersResponse, SinkTransferStatus } from "@src/dashboard/http-schemas/sink-transfers/sink-transfers.schema";
+import type {
+  SinkUnbondingsCohort,
+  SinkUnbondingsDay,
+  SinkUnbondingsMilestone,
+  SinkUnbondingsResponse
+} from "@src/dashboard/http-schemas/sink-unbondings/sink-unbondings.schema";
+import type { SinkMigrationMilestone } from "@src/dashboard/providers/sink-migration-milestones.provider";
+import { SINK_MIGRATION_MILESTONES } from "@src/dashboard/providers/sink-migration-milestones.provider";
 import { StatsRepository } from "@src/dashboard/repositories/stats";
+import type {
+  SinkDashboardTotalsRow,
+  SinkTotalsRow,
+  SinkUnbondingCohortRow,
+  SinkUnbondingDailyAmountRow,
+  SinkUnbondingMilestoneRow
+} from "@src/dashboard/repositories/stats/stats.repository";
+import {
+  type TrialCreditSpendDayOutput,
+  TrialCreditSpendDayRepository
+} from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { ProviderCapacityStats, StatsItem } from "@src/types/provider";
 import { forEachInChunks } from "@src/utils/array/array";
 import { createLoggingExecutor } from "@src/utils/logging";
-import type { AuthorizedGraphDataName, DashboardGraphDataName } from "./stats.types";
+import type { AuthorizedGraphDataName, DashboardGraphDataName, SinkGraphDataName } from "./stats.types";
+import { isSinkGraphDataName } from "./stats.types";
 
 const numberOrZero: (x: number | undefined | null) => number = (x: number | undefined | null) => (typeof x === "number" ? x : 0);
 
@@ -149,12 +178,33 @@ const blockMetrics: Partial<Record<AuthorizedGraphDataName, BlockMetricConfig>> 
   vaultAkt: { attributes: ["vaultUakt"], getter: b => numberOrZero(b.vaultUakt), requireBme: true, bmeDashboardKey: "vaultAkt" }
 };
 
+type SinkMetricConfig = {
+  getter: (totals: SinkTotalsRow) => number;
+  isRelative?: boolean;
+  dashboardKey: Exclude<keyof SinkPeriodData, "date" | "medianSecondsToMint">;
+};
+
+const sinkMetrics: Record<SinkGraphDataName, SinkMetricConfig> = {
+  sinkMintedUakt: { getter: totals => totals.mintedUakt, dashboardKey: "mintedUakt" },
+  dailySinkMintedUakt: { getter: totals => totals.mintedUakt, isRelative: true, dashboardKey: "dailyMintedUakt" },
+  sinkMintedTransfers: { getter: totals => totals.mintedTransfers, dashboardKey: "mintedTransfers" },
+  dailySinkMintedTransfers: { getter: totals => totals.mintedTransfers, isRelative: true, dashboardKey: "dailyMintedTransfers" },
+  sinkPendingUakt: { getter: totals => totals.pendingUakt, dashboardKey: "pendingUakt" },
+  sinkVoidedUakt: { getter: totals => totals.voidedUakt, dashboardKey: "voidedUakt" },
+  sinkRefundPendingUakt: { getter: totals => totals.refundPendingUakt, dashboardKey: "refundPendingUakt" },
+  sinkRefundedUakt: { getter: totals => totals.refundedUakt, dashboardKey: "refundedUakt" },
+  sinkUniqueSenders: { getter: totals => totals.uniqueSenders, dashboardKey: "uniqueSenders" }
+};
+
 @singleton()
 export class StatsService {
   constructor(
     private readonly statsRepository: StatsRepository,
     private readonly cosmosHttpService: CosmosHttpService,
-    private readonly denomExchangeService: DenomExchangeService
+    private readonly denomExchangeService: DenomExchangeService,
+    @inject(SINK_MIGRATION_MILESTONES) private readonly sinkMigrationMilestones: readonly SinkMigrationMilestone[],
+    private readonly trialCreditSpendDayRepository: TrialCreditSpendDayRepository,
+    private readonly coreConfig: CoreConfigService
   ) {}
 
   async getDashboardData() {
@@ -218,17 +268,107 @@ export class StatsService {
   }
 
   async getGraphData(dataName: AuthorizedGraphDataName): Promise<GraphDataResponse> {
+    if (isSinkGraphDataName(dataName)) {
+      return this.getSinkGraphData(dataName);
+    }
+
     switch (dataName) {
       case "gpuUtilization":
         return this.getGpuUtilization();
       case "collateralRatio":
         return this.getCollateralRatio();
+      case "dailyUUsdSpentNetOfTrialCredits":
+        return this.getDailyUsdSpentNetOfTrialCredits();
       default:
         return this.getBlockGraphData(dataName);
     }
   }
 
-  private async getBlockGraphData(dataName: Exclude<AuthorizedGraphDataName, "gpuUtilization" | "collateralRatio">): Promise<GraphDataResponse> {
+  /** A day with no stored trial-credit figure is left out, so the series never shows a day's spend undeducted. */
+  private async getDailyUsdSpentNetOfTrialCredits(): Promise<GraphDataResponse> {
+    const [totalSpend, trialCreditSpendDays] = await Promise.all([
+      this.fetchDailyBlockSnapshots(["totalUUsdSpent"], block => numberOrZero(block.totalUUsdSpent)),
+      this.findTrialCreditSpendDays()
+    ]);
+    const trialCreditSpendByDate = new Map(trialCreditSpendDays.map(day => [day.date, day.uusdSpent]));
+    const netSpend = toRelativeValues(totalSpend).flatMap(({ date, value }) => {
+      const trialCreditSpend = trialCreditSpendByDate.get(date.toISOString().slice(0, 10));
+      return trialCreditSpend === undefined ? [] : [{ date, value: Math.max(0, value - trialCreditSpend) }];
+    });
+
+    return this.buildGraphDataResponse(netSpend);
+  }
+
+  @Memoize({ ttlInSeconds: minutesToSeconds(5) })
+  private async findTrialCreditSpendDays(): Promise<Pick<TrialCreditSpendDayOutput, "date" | "uusdSpent">[]> {
+    return this.trialCreditSpendDayRepository.findAllOf(this.coreConfig.get("NETWORK"));
+  }
+
+  private async getSinkGraphData(dataName: SinkGraphDataName): Promise<GraphDataResponse> {
+    const config = sinkMetrics[dataName];
+    const [dailyTotals, dashboardData] = await Promise.all([this.findSinkDailyTotals(), this.getSinkDashboardData()]);
+    const stats = dailyTotals.map(totals => ({ date: totals.date, value: config.getter(totals) }));
+
+    return {
+      currentValue: dashboardData.now[config.dashboardKey],
+      compareValue: dashboardData.compare[config.dashboardKey],
+      snapshots: config.isRelative ? toRelativeValues(stats) : stats
+    };
+  }
+
+  @Memoize({ ttlInSeconds: minutesToSeconds(1) })
+  private async findSinkDailyTotals(): Promise<SinkTotalsRow[]> {
+    return this.statsRepository.findSinkDailyTotals();
+  }
+
+  @Memoize({ ttlInSeconds: minutesToSeconds(1) })
+  async getSinkDashboardData(): Promise<SinkDashboardDataResponse> {
+    const { now, compare, secondCompare } = await this.statsRepository.findSinkDashboardData();
+
+    return { now: toSinkPeriodData(now, compare), compare: toSinkPeriodData(compare, secondCompare) };
+  }
+
+  async getSinkTransfers(query: SinkTransfersQuery): Promise<SinkTransfersResponse> {
+    const [count, transfers] = await Promise.all([this.statsRepository.countSinkTransfers(), this.statsRepository.findSinkTransfers(query)]);
+
+    return {
+      count,
+      results: transfers.map(transfer => ({
+        owner: transfer.owner,
+        height: transfer.height,
+        sequence: transfer.sequence,
+        recipient: transfer.recipient,
+        amountUakt: transfer.amountUakt,
+        status: transfer.status as SinkTransferStatus,
+        createdAt: transfer.createdAt.toISOString(),
+        statusHeight: transfer.statusHeight,
+        statusUpdatedAt: transfer.statusUpdatedAt.toISOString()
+      }))
+    };
+  }
+
+  @Memoize({ ttlInSeconds: minutesToSeconds(1) })
+  async getSinkUnbondings(): Promise<SinkUnbondingsResponse> {
+    const milestones = this.sinkMigrationMilestones;
+    const heights = milestones.map(milestone => milestone.height);
+    const [summary, dailyAmounts, milestoneRows, cohortRows] = await Promise.all([
+      this.statsRepository.findSinkUnbondingSummary(),
+      this.statsRepository.findSinkUnbondingDailyAmounts(),
+      heights.length ? this.statsRepository.findSinkUnbondingMilestones(heights) : [],
+      heights.length ? this.statsRepository.findSinkUnbondingCohorts(heights) : []
+    ]);
+
+    return {
+      summary,
+      daily: toSinkUnbondingDays(dailyAmounts),
+      milestones: toSinkUnbondingMilestones(milestones, milestoneRows),
+      cohorts: toSinkUnbondingCohorts(milestones, cohortRows)
+    };
+  }
+
+  private async getBlockGraphData(
+    dataName: Exclude<AuthorizedGraphDataName, "gpuUtilization" | "collateralRatio" | "dailyUUsdSpentNetOfTrialCredits" | SinkGraphDataName>
+  ): Promise<GraphDataResponse> {
     const config = blockMetrics[dataName];
     if (!config) {
       throw new Error(`Unknown graph data name: ${dataName}`);
@@ -571,8 +711,23 @@ export class StatsService {
     return amount * marketData.price;
   }
 
-  async getLeasesDuration(owner: LeasesDurationParams["owner"], query: LeasesDurationQuery): Promise<LeasesDurationResponse> {
-    const closedLeases = await this.statsRepository.findClosedLeases(owner, query);
+  readonly getLeasesDuration = memoizeAsync(
+    (owner: LeasesDurationParams["owner"], query: LeasesDurationQuery) => this.getLeasesDurationUncached(owner, query),
+    {
+      cacheItemLimit: 100,
+      ttl: minutesToSeconds(5) * 1000,
+      getCacheKey: (owner, query) => JSON.stringify([owner, query.dseq, query.startDate.toISOString(), query.endDate.toISOString()]),
+      name: "StatsService#getLeasesDuration"
+    }
+  );
+
+  private async getLeasesDurationUncached(owner: LeasesDurationParams["owner"], query: LeasesDurationQuery): Promise<LeasesDurationResponse> {
+    const closedLeases = await this.statsRepository.findClosedLeases(owner, query, { limit: MAX_LEASES_DURATION_RESULTS + 1 });
+    assert(
+      closedLeases.length <= MAX_LEASES_DURATION_RESULTS,
+      400,
+      `More than ${MAX_LEASES_DURATION_RESULTS} closed leases match. Narrow the date range or filter by dseq.`
+    );
 
     const leases = closedLeases.map(x => ({
       dseq: x.dseq,
@@ -609,6 +764,101 @@ function toRelativeValues(stats: DateValue[]): DateValue[] {
     date: dataPoint.date,
     value: dataPoint.value - (index > 0 ? stats[index - 1].value : 0)
   }));
+}
+
+function toSinkPeriodData(totals: SinkDashboardTotalsRow, previousTotals: SinkDashboardTotalsRow): SinkPeriodData {
+  return {
+    date: totals.date.toISOString(),
+    mintedUakt: totals.mintedUakt,
+    dailyMintedUakt: totals.mintedUakt - previousTotals.mintedUakt,
+    mintedTransfers: totals.mintedTransfers,
+    dailyMintedTransfers: totals.mintedTransfers - previousTotals.mintedTransfers,
+    pendingUakt: totals.pendingUakt,
+    pendingTransfers: totals.pendingTransfers,
+    voidedUakt: totals.voidedUakt,
+    voidedTransfers: totals.voidedTransfers,
+    refundPendingUakt: totals.refundPendingUakt,
+    refundPendingTransfers: totals.refundPendingTransfers,
+    refundedUakt: totals.refundedUakt,
+    refundedTransfers: totals.refundedTransfers,
+    uniqueSenders: totals.uniqueSenders,
+    medianSecondsToMint: totals.medianSecondsToMint
+  };
+}
+
+const SINK_UNBONDING_DAY_KEYS: Record<SinkUnbondingDailyAmountRow["series"], Exclude<keyof SinkUnbondingsDay, "date">> = {
+  unbondStarted: "unbondStartedUakt",
+  unbondCompleting: "unbondCompletingUakt",
+  cancelled: "cancelledUakt",
+  sentToSolana: "sentToSolanaUakt",
+  sentBySendersWhoUnbonded: "sentBySendersWhoUnbondedUakt"
+};
+
+function toSinkUnbondingDays(dailyAmounts: SinkUnbondingDailyAmountRow[]): SinkUnbondingsDay[] {
+  if (!dailyAmounts.length) return [];
+
+  const dates = dailyAmounts.map(row => row.date).sort();
+  const days = eachUtcDay(dates[0], dates[dates.length - 1]).map(date => ({
+    date,
+    unbondStartedUakt: 0,
+    unbondCompletingUakt: 0,
+    cancelledUakt: 0,
+    sentToSolanaUakt: 0,
+    sentBySendersWhoUnbondedUakt: 0
+  }));
+  const daysByDate = new Map(days.map(day => [day.date, day]));
+
+  for (const row of dailyAmounts) {
+    const day = daysByDate.get(row.date);
+    if (day) day[SINK_UNBONDING_DAY_KEYS[row.series]] += row.amountUakt;
+  }
+
+  return days;
+}
+
+function toSinkUnbondingMilestones(milestones: readonly SinkMigrationMilestone[], rows: SinkUnbondingMilestoneRow[]): SinkUnbondingsMilestone[] {
+  const rowsByHeight = new Map(rows.map(row => [row.height, row]));
+
+  return milestones.map(({ key, label, height }) => {
+    const row = rowsByHeight.get(height);
+    return {
+      key,
+      label,
+      height,
+      date: row?.datetime ? new Date(row.datetime).toISOString() : null,
+      unbondedSinceUakt: row?.unbondedUakt ?? 0,
+      delegatorsSince: row?.delegators ?? 0
+    };
+  });
+}
+
+function toSinkUnbondingCohorts(milestones: readonly SinkMigrationMilestone[], rows: SinkUnbondingCohortRow[]): SinkUnbondingsCohort[] {
+  if (!milestones.length) return [];
+
+  const rowsByMilestonesReached = new Map(rows.map(row => [row.milestonesReached, row]));
+  const cohortStarts = [null, ...milestones.map(milestone => milestone.key)];
+
+  return cohortStarts.map((firstUnbondedAfter, milestonesReached) => {
+    const row = rowsByMilestonesReached.get(milestonesReached);
+    return {
+      firstUnbondedAfter,
+      delegators: row?.delegators ?? 0,
+      unbondedUakt: row?.unbondedUakt ?? 0,
+      liquidUakt: row?.liquidUakt ?? 0,
+      senders: row?.senders ?? 0,
+      sentUakt: row?.sentUakt ?? 0,
+      sentFromLiquidUakt: row?.sentFromLiquidUakt ?? 0
+    };
+  });
+}
+
+function eachUtcDay(firstDate: string, lastDate: string): string[] {
+  const dates: string[] = [];
+  for (const day = new Date(`${firstDate}T00:00:00Z`); day.toISOString().slice(0, 10) <= lastDate; day.setUTCDate(day.getUTCDate() + 1)) {
+    dates.push(day.toISOString().slice(0, 10));
+  }
+
+  return dates;
 }
 
 function buildStatItem(active: number, pending: number, available: number): StatsItem {

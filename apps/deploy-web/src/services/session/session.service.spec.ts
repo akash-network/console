@@ -1,4 +1,5 @@
 import type { HttpClient } from "@akashnetwork/http-sdk";
+import type { AxiosRequestConfig } from "axios";
 import type { Result } from "ts-results";
 import { describe, expect, it, vi } from "vitest";
 import { mock, type MockProxy } from "vitest-mock-extended";
@@ -138,35 +139,125 @@ describe(SessionService.name, () => {
       expect(externalHttpClient.get).not.toHaveBeenCalled();
     });
 
-    it("returns user_exists when user already exists and sign-in fails", async () => {
+    it("returns signup_failed instead of throwing when the console api is failing", async () => {
       const { service, consoleApiHttpClient, externalHttpClient } = setup();
 
-      consoleApiHttpClient.post.mockResolvedValueOnce({
-        status: 422,
-        data: {
-          message: "Unable to create account. Please try again or use a different email."
-        },
-        headers: {}
-      });
+      consoleApiHttpClient.post.mockImplementationOnce(respectValidateStatus({ status: 500, data: { message: "Internal server error" }, headers: {} }));
 
-      externalHttpClient.post.mockResolvedValueOnce({
-        status: 401,
-        data: { error_description: "Invalid credentials" },
-        headers: {}
-      });
-
-      const result = await service.signUp({ email: "user@example.com", password: "Password123!" });
+      const result = await service.signUp({ email: "user@example.com", password: "StrongPassword123!" });
 
       expect(result.ok).toBe(false);
       const error = expectErr(result);
       expect(error).toEqual(
         expect.objectContaining({
-          message: "Such user already exists but credentials are invalid",
-          code: "user_exists"
+          message: "Signup is temporarily unavailable. Please try again in a moment.",
+          code: "signup_failed"
+        })
+      );
+      expect(externalHttpClient.post).not.toHaveBeenCalled();
+    });
+
+    it("sends the captcha token and the testing client token to the console api", async () => {
+      const { service, consoleApiHttpClient } = setup();
+
+      consoleApiHttpClient.post.mockResolvedValueOnce({ status: 400, data: { message: "Password is too weak" }, headers: {} });
+
+      await service.signUp({ email: "user@example.com", password: "weak", captchaToken: "captcha-token", testingClientToken: "testing-client-token" });
+
+      expect(consoleApiHttpClient.post).toHaveBeenCalledWith(
+        "/v1/auth/signup",
+        { email: "user@example.com", password: "weak", captchaToken: "captcha-token" },
+        expect.objectContaining({ headers: { "x-testing-client-token": "testing-client-token" } })
+      );
+    });
+
+    it("sends no testing client token header when none is given", async () => {
+      const { service, consoleApiHttpClient } = setup();
+
+      consoleApiHttpClient.post.mockResolvedValueOnce({ status: 400, data: { message: "Password is too weak" }, headers: {} });
+
+      await service.signUp({ email: "user@example.com", password: "weak", captchaToken: "captcha-token" });
+
+      expect(consoleApiHttpClient.post).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.objectContaining({ headers: undefined }));
+    });
+
+    it("returns captcha_verification_failed without signing in when the console api refuses the captcha", async () => {
+      const { service, consoleApiHttpClient, externalHttpClient } = setup();
+
+      consoleApiHttpClient.post.mockResolvedValueOnce({
+        status: 400,
+        data: { message: "Captcha verification failed. Please try again.", code: "captcha_verification_failed" },
+        headers: {}
+      });
+
+      const result = await service.signUp({ email: "user@example.com", password: "StrongPassword123!", captchaToken: "captcha-token" });
+
+      expect(expectErr(result)).toEqual(
+        expect.objectContaining({
+          message: "Captcha verification failed. Please try again.",
+          code: "captcha_verification_failed"
+        })
+      );
+      expect(externalHttpClient.post).not.toHaveBeenCalled();
+    });
+
+    it("returns signup_failed with a generic message when the console api rejects the signup without a body", async () => {
+      const { service, consoleApiHttpClient, externalHttpClient } = setup();
+
+      consoleApiHttpClient.post.mockResolvedValueOnce({ status: 400, data: undefined, headers: {} });
+
+      const result = await service.signUp({ email: "user@example.com", password: "StrongPassword123!", captchaToken: "captcha-token" });
+
+      expect(expectErr(result)).toEqual(expect.objectContaining({ message: "Signup failed", code: "signup_failed" }));
+      expect(externalHttpClient.post).not.toHaveBeenCalled();
+    });
+
+    it("returns account_unavailable pointing to log in, another email or support when the email cannot be used and sign-in fails", async () => {
+      const { service, consoleApiHttpClient, externalHttpClient } = setup();
+      consoleApiHttpClient.post.mockResolvedValueOnce(accountUnavailableSignupResponse());
+      externalHttpClient.post.mockResolvedValueOnce({ status: 403, data: { error: "invalid_grant", error_description: "Wrong email or password." }, headers: {} });
+
+      const result = await service.signUp({ email: "user@example.com", password: "Password123!" });
+
+      expect(expectErr(result)).toEqual(
+        expect.objectContaining({
+          message:
+            "You can't create an account with this email. If you already have an account, log in instead. Otherwise, use a different email or contact support@akash.network for help.",
+          code: "account_unavailable"
         })
       );
       expect(consoleApiHttpClient.post).toHaveBeenCalledTimes(1);
       expect(externalHttpClient.post).toHaveBeenCalledTimes(1);
+    });
+
+    it("returns signup_failed with the sign-in message when the account is created but sign-in fails", async () => {
+      const { service, consoleApiHttpClient, externalHttpClient } = setup();
+      consoleApiHttpClient.post.mockResolvedValueOnce({ status: 204, data: undefined, headers: {} });
+      externalHttpClient.post.mockResolvedValueOnce({ status: 403, data: { error: "invalid_grant", error_description: "Wrong email or password." }, headers: {} });
+
+      const result = await service.signUp({ email: "user@example.com", password: "Password123!" });
+
+      expect(expectErr(result).code).toBe("signup_failed");
+    });
+
+    it("returns the same error for a refused email as for an email that already has an account", async () => {
+      const refusedEmail = setup();
+      refusedEmail.consoleApiHttpClient.post.mockResolvedValueOnce(accountUnavailableSignupResponse());
+      refusedEmail.externalHttpClient.post.mockResolvedValueOnce({
+        status: 403,
+        data: { error: "invalid_grant", error_description: "Wrong email or password." },
+        headers: {}
+      });
+      const existingEmail = setup();
+      existingEmail.consoleApiHttpClient.post.mockResolvedValueOnce(accountUnavailableSignupResponse());
+      existingEmail.externalHttpClient.post.mockResolvedValueOnce({ status: 401, data: { error: "unauthorized", error_description: "user is blocked" }, headers: {} });
+
+      const refusedResult = await refusedEmail.service.signUp({ email: "user@refused.example", password: "Password123!" });
+      const existingResult = await existingEmail.service.signUp({ email: "user@example.com", password: "Password123!" });
+
+      expect(expectErr(refusedResult)).toEqual(expectErr(existingResult));
+      expect(refusedEmail.externalHttpClient.post).toHaveBeenCalledTimes(1);
+      expect(existingEmail.externalHttpClient.post).toHaveBeenCalledTimes(1);
     });
 
     it("creates local user after successful signup", async () => {
@@ -246,8 +337,6 @@ describe(SessionService.name, () => {
         "/v1/register-user",
         {
           wantedUsername: tokenPayload.nickname,
-          email,
-          emailVerified: true,
           subscribedToNewsletter: true
         },
         {
@@ -260,6 +349,65 @@ describe(SessionService.name, () => {
       expect(session.user.email).toBe(email);
       expect(session.user.nickname).toBe(createdUser.username);
       expect(session.user[USER_METADATA_KEY]).toEqual(tokenPayload[USER_METADATA_KEY]);
+    });
+
+    it("hands the browser's timezone to the registration that follows a signup", async () => {
+      const email = "user@example.com";
+      const { service, externalHttpClient, consoleApiHttpClient } = setup();
+      consoleApiHttpClient.post.mockResolvedValueOnce({ status: 200, data: {}, headers: {} });
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 200,
+        data: { access_token: "access-token", id_token: createIdToken({ sub: "auth0|user-456", nickname: "TokenUser", email }), expires_in: 3_600 },
+        headers: {}
+      });
+      externalHttpClient.get.mockResolvedValueOnce({ status: 200, data: {}, headers: {} });
+      consoleApiHttpClient.post.mockResolvedValueOnce({ data: { data: { username: "registered-user" } } });
+
+      await service.signUp({ email, password: "StrongPassword123!", timezone: "Asia/Tokyo" });
+
+      expect(consoleApiHttpClient.post).toHaveBeenNthCalledWith(1, "/v1/auth/signup", { email, password: "StrongPassword123!" }, expect.anything());
+      expect(consoleApiHttpClient.post).toHaveBeenNthCalledWith(2, "/v1/register-user", expect.objectContaining({ timezone: "Asia/Tokyo" }), expect.anything());
+    });
+
+    it("forwards the referral code to createLocalUser", async () => {
+      const email = "user@example.com";
+      const password = "StrongPassword123!";
+      const tokenPayload = {
+        sub: "auth0|user-456",
+        nickname: "TokenUser",
+        email,
+        email_verified: true,
+        [USER_METADATA_KEY]: { subscribedToNewsletter: "true" }
+      };
+      const idToken = createIdToken(tokenPayload);
+      const createdUser: UserSettings = { username: "registered-user", subscribedToNewsletter: true };
+
+      const { service, externalHttpClient, consoleApiHttpClient } = setup();
+
+      consoleApiHttpClient.post.mockResolvedValueOnce({ status: 200, data: {}, headers: {} });
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 200,
+        data: {
+          access_token: "access-token",
+          refresh_token: "refresh-token",
+          id_token: idToken,
+          scope: "openid profile email offline_access",
+          expires_in: 3_600,
+          token_type: "Bearer"
+        },
+        headers: {}
+      });
+      externalHttpClient.get.mockResolvedValueOnce({ status: 200, data: {}, headers: {} });
+      consoleApiHttpClient.post.mockResolvedValueOnce({ data: { data: createdUser } });
+
+      await service.signUp({ email, password, referralCode: "creator" });
+
+      expect(consoleApiHttpClient.post).toHaveBeenNthCalledWith(
+        2,
+        "/v1/register-user",
+        expect.objectContaining({ referralCode: "creator" }),
+        expect.anything()
+      );
     });
   });
 
@@ -294,8 +442,6 @@ describe(SessionService.name, () => {
         "/v1/register-user",
         {
           wantedUsername: "PreferredName",
-          email: "local@example.com",
-          emailVerified: true,
           subscribedToNewsletter: true
         },
         {
@@ -303,6 +449,68 @@ describe(SessionService.name, () => {
         }
       );
       expect(result).toEqual({ userSettings: expectedSettings, isNewUser: true });
+    });
+
+    it("sends the browser's timezone with the registration", async () => {
+      const claims = { sub: "auth0|user-789", nickname: "PreferredName", email: "local@example.com", email_verified: true };
+      const session = new Session(claims);
+      Object.assign(session, { accessToken: "local-access-token", user: { ...claims } });
+      const { service, consoleApiHttpClient } = setup();
+      consoleApiHttpClient.post.mockResolvedValueOnce({ data: { data: { username: "PreferredName" }, isNewUser: false } });
+
+      await service.createLocalUser(session, { timezone: "Europe/Paris" });
+
+      expect(consoleApiHttpClient.post).toHaveBeenCalledWith(
+        "/v1/register-user",
+        expect.objectContaining({ wantedUsername: "PreferredName", subscribedToNewsletter: false, timezone: "Europe/Paris" }),
+        expect.anything()
+      );
+    });
+
+    it("adds the referral code to the request body when provided", async () => {
+      const claims = {
+        sub: "auth0|user-789",
+        nickname: "PreferredName",
+        email: "local@example.com",
+        email_verified: true,
+        [USER_METADATA_KEY]: { subscribedToNewsletter: "true" }
+      };
+      const session = new Session(claims);
+      Object.assign(session, { accessToken: "local-access-token", user: { ...claims } });
+
+      const { service, consoleApiHttpClient } = setup();
+      consoleApiHttpClient.post.mockResolvedValueOnce({
+        data: { data: { username: "PreferredName", subscribedToNewsletter: true }, isNewUser: true }
+      });
+
+      await service.createLocalUser(session, { referralCode: "creator" });
+
+      expect(consoleApiHttpClient.post).toHaveBeenCalledWith("/v1/register-user", expect.objectContaining({ referralCode: "creator" }), expect.anything());
+    });
+
+    it("omits the referral code from the request body when absent", async () => {
+      const claims = {
+        sub: "auth0|user-789",
+        nickname: "PreferredName",
+        email: "local@example.com",
+        email_verified: true,
+        [USER_METADATA_KEY]: { subscribedToNewsletter: "true" }
+      };
+      const session = new Session(claims);
+      Object.assign(session, { accessToken: "local-access-token", user: { ...claims } });
+
+      const { service, consoleApiHttpClient } = setup();
+      consoleApiHttpClient.post.mockResolvedValueOnce({
+        data: { data: { username: "PreferredName", subscribedToNewsletter: true }, isNewUser: true }
+      });
+
+      await service.createLocalUser(session);
+
+      expect(consoleApiHttpClient.post).toHaveBeenCalledWith(
+        "/v1/register-user",
+        expect.not.objectContaining({ referralCode: expect.anything() }),
+        expect.anything()
+      );
     });
   });
 
@@ -361,6 +569,23 @@ describe(SessionService.name, () => {
       expect(result.ok).toBe(false);
       const error = expectErr(result);
       expect(error).toMatchObject({ code: "rate_limited", retryAfter: 42 });
+    });
+
+    it("replaces an auth0 action refusal's reason code with a generic message", async () => {
+      const { service, externalHttpClient } = setup();
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 400,
+        data: { error: "extensibility_error", error_description: "action.domain_blacklist.domain_blocked_by_console" },
+        headers: {}
+      });
+
+      const result = await service.startEmailCode({ email: "user@blocked.example" });
+
+      const error = expectErr(result);
+      expect(error).toMatchObject({
+        code: "action_refused",
+        message: "You can't create an account with this email. Use a different email, or contact support@akash.network for help."
+      });
     });
 
     it("maps other 4xx/5xx to unknown", async () => {
@@ -434,6 +659,30 @@ describe(SessionService.name, () => {
       expect(error).toMatchObject({ code: "invalid_code" });
     });
 
+    it("maps invalid_grant for a code that ran out to expired_code", async () => {
+      const { service, externalHttpClient } = setup();
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 403,
+        data: { error: "invalid_grant", error_description: "The verification code has expired. Please try to login again." },
+        headers: {}
+      });
+
+      const result = await service.verifyEmailCode({ email: "user@example.com", code: "123456" });
+
+      const error = expectErr(result);
+      expect(error).toMatchObject({ code: "expired_code", message: "The verification code has expired. Please try to login again." });
+    });
+
+    it("maps invalid_grant without a description to invalid_code", async () => {
+      const { service, externalHttpClient } = setup();
+      externalHttpClient.post.mockResolvedValueOnce({ status: 403, data: { error: "invalid_grant" }, headers: {} });
+
+      const result = await service.verifyEmailCode({ email: "user@example.com", code: "123456" });
+
+      const error = expectErr(result);
+      expect(error).toMatchObject({ code: "invalid_code" });
+    });
+
     it("maps 429 to rate_limited with retryAfter", async () => {
       const { service, externalHttpClient } = setup();
       const nowSec = 1_700_000_000;
@@ -449,6 +698,23 @@ describe(SessionService.name, () => {
       expect(result.ok).toBe(false);
       const error = expectErr(result);
       expect(error).toMatchObject({ code: "rate_limited", retryAfter: 30 });
+    });
+
+    it("replaces an auth0 action refusal's reason code with a generic message", async () => {
+      const { service, externalHttpClient } = setup();
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 400,
+        data: { error: "extensibility_error", error_description: "action.domain_blacklist.domain_blocked_by_console" },
+        headers: {}
+      });
+
+      const result = await service.verifyEmailCode({ email: "user@blocked.example", code: "123456" });
+
+      const error = expectErr(result);
+      expect(error).toMatchObject({
+        code: "action_refused",
+        message: "You can't create an account with this email. Use a different email, or contact support@akash.network for help."
+      });
     });
 
     it("maps other failures to unknown", async () => {
@@ -499,6 +765,115 @@ describe(SessionService.name, () => {
     });
   });
 
+  describe("refreshAccessToken", () => {
+    it("exchanges the refresh token and returns the rotated tokens", async () => {
+      const { service, externalHttpClient, config } = setup();
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 200,
+        data: {
+          access_token: "new-access-token",
+          refresh_token: "rotated-refresh-token",
+          id_token: "new-id-token",
+          scope: "openid profile email offline_access",
+          expires_in: 3_600,
+          token_type: "Bearer"
+        }
+      });
+
+      const result = await service.refreshAccessToken("old-refresh-token");
+
+      expect(externalHttpClient.post).toHaveBeenCalledWith(
+        `${new URL(config.ISSUER_BASE_URL).origin}/oauth/token`,
+        {
+          grant_type: "refresh_token",
+          client_id: config.CLIENT_ID,
+          client_secret: config.CLIENT_SECRET,
+          refresh_token: "old-refresh-token"
+        },
+        { validateStatus: expect.any(Function) }
+      );
+      const tokens = expectOk(result);
+      expect(tokens.accessToken).toBe("new-access-token");
+      expect(tokens.refreshToken).toBe("rotated-refresh-token");
+      expect(tokens.idToken).toBe("new-id-token");
+      expect(tokens.accessTokenExpiresAt).toBeGreaterThan(Math.floor(Date.now() / 1000));
+    });
+
+    it("keeps the input refresh token when Auth0 does not rotate", async () => {
+      const { service, externalHttpClient } = setup();
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 200,
+        data: {
+          access_token: "new-access-token",
+          expires_in: 3_600
+        }
+      });
+
+      const result = await service.refreshAccessToken("stable-refresh-token");
+
+      expect(expectOk(result).refreshToken).toBe("stable-refresh-token");
+    });
+
+    it("returns invalid_grant when the refresh token is revoked or reused", async () => {
+      const { service, externalHttpClient } = setup();
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 403,
+        data: { error: "invalid_grant", error_description: "Unknown or invalid refresh token." },
+        config: {},
+        headers: {}
+      });
+
+      const result = await service.refreshAccessToken("revoked-refresh-token");
+
+      const error = expectErr(result);
+      expect(error.code).toBe("invalid_grant");
+    });
+
+    it("returns rate_limited with a retry delay on 429", async () => {
+      const { service, externalHttpClient } = setup();
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 429,
+        data: {},
+        config: {},
+        headers: { "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 30) }
+      });
+
+      const result = await service.refreshAccessToken("refresh-token");
+
+      const error = expectErr(result) as { code: string; retryAfter: number };
+      expect(error.code).toBe("rate_limited");
+      expect(error.retryAfter).toBeGreaterThan(0);
+    });
+
+    it("returns unknown on other client errors", async () => {
+      const { service, externalHttpClient } = setup();
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 400,
+        data: { error: "invalid_request" },
+        config: {},
+        headers: {}
+      });
+
+      const result = await service.refreshAccessToken("refresh-token");
+
+      expect(expectErr(result).code).toBe("unknown");
+    });
+
+    it("returns unknown when the response is missing token fields", async () => {
+      const { service, externalHttpClient } = setup();
+      externalHttpClient.post.mockResolvedValueOnce({
+        status: 200,
+        data: { token_type: "Bearer" },
+        config: {},
+        headers: {}
+      });
+
+      const result = await service.refreshAccessToken("refresh-token");
+
+      expect(expectErr(result).code).toBe("unknown");
+    });
+  });
+
   function setup(input?: { externalHttpClient?: MockProxy<HttpClient>; consoleApiHttpClient?: MockProxy<HttpClient>; config?: OauthConfig }) {
     const externalHttpClient = input?.externalHttpClient ?? createHttpClientMock();
     const consoleApiHttpClient = input?.consoleApiHttpClient ?? createHttpClientMock();
@@ -524,6 +899,19 @@ function createHttpClientMock(): MockProxy<HttpClient> {
   } as unknown as HttpClient);
 }
 
+/**
+ * Axios rejects rather than resolves when `validateStatus` refuses a status, so a mock that always resolves
+ * cannot tell a tolerated status from a rejected one. This reproduces that branch.
+ */
+function respectValidateStatus(response: { status: number; data: unknown; headers: Record<string, string> }) {
+  return async (_url: string, _data?: unknown, config?: AxiosRequestConfig) => {
+    if (config?.validateStatus && !config.validateStatus(response.status)) {
+      throw Object.assign(new Error(`Request failed with status code ${response.status}`), { response });
+    }
+    return response;
+  };
+}
+
 function createIdToken(payload: Record<string, unknown>) {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -542,4 +930,12 @@ function expectErr<T, E>(result: Result<T, E>): E {
     throw new Error("Expected Err result but received Ok");
   }
   return result.val;
+}
+
+function accountUnavailableSignupResponse() {
+  return {
+    status: 422,
+    data: { message: "You can't create an account with this email. Use a different email, or contact support@akash.network for help." },
+    headers: {}
+  };
 }

@@ -11,14 +11,14 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ComponentMock } from "@tests/unit/mocks";
 
-const IMPORTED_STATE: ImportedDeploymentState = { values: mock<SdlBuilderFormValuesType>(), sdl: "imported-sdl", selectedServiceId: "svc-1" };
+const IMPORTED_STATE: ImportedDeploymentState = { values: mock<SdlBuilderFormValuesType>(), sdl: "imported-sdl", selectedServiceId: "svc-1", changes: [] };
 
 describe(SdlImportExport.name, () => {
   it("opens the import dialog when Import is clicked", async () => {
     setup({});
 
     await openMenu();
-    await userEvent.click(screen.getByRole("menuitem", { name: /Import Config/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /Import SDL/ }));
 
     expect(screen.getByRole("button", { name: "trigger import" })).toBeInTheDocument();
   });
@@ -28,20 +28,31 @@ describe(SdlImportExport.name, () => {
 
     await openMenu();
 
-    expect(screen.getByRole("menuitem", { name: /Import Config/ })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: /Import SDL/ })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("applies the import, shows a snackbar, tracks the method, and closes the dialog", async () => {
     const { onImport, analyticsService, enqueueSnackbar } = setup({});
 
     await openMenu();
-    await userEvent.click(screen.getByRole("menuitem", { name: /Import Config/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /Import SDL/ }));
     await userEvent.click(screen.getByRole("button", { name: "trigger import" }));
 
     expect(onImport).toHaveBeenCalledWith(IMPORTED_STATE);
     expect(analyticsService.track).toHaveBeenCalledWith("configure_sdl_imported", { category: "deployments", method: "file" });
     expect(enqueueSnackbar).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ variant: "success" }));
     expect(screen.queryByRole("button", { name: "trigger import" })).not.toBeInTheDocument();
+  });
+
+  it("closes the import dialog without importing", async () => {
+    const { onImport } = setup({});
+
+    await openMenu();
+    await userEvent.click(screen.getByRole("menuitem", { name: /Import SDL/ }));
+    await userEvent.click(screen.getByRole("button", { name: "close import" }));
+
+    expect(screen.queryByRole("button", { name: "trigger import" })).not.toBeInTheDocument();
+    expect(onImport).not.toHaveBeenCalled();
   });
 
   it("downloads the sdl as a yaml file named after the deployment", async () => {
@@ -104,21 +115,52 @@ describe(SdlImportExport.name, () => {
     expect(screen.getByRole("menuitem", { name: "Copy to clipboard" })).toHaveAttribute("aria-disabled", "true");
   });
 
+  describe("in the toolbar variant", () => {
+    it("opens the import dialog from a labelled Import SDL button", async () => {
+      setup({ variant: "toolbar" });
+
+      await userEvent.click(screen.getByRole("button", { name: "Import SDL" }));
+
+      expect(screen.getByRole("button", { name: "trigger import" })).toBeInTheDocument();
+    });
+
+    it("disables Import SDL while the flow is locked", () => {
+      setup({ variant: "toolbar", canImport: false });
+
+      expect(screen.getByRole("button", { name: "Import SDL" })).toBeDisabled();
+    });
+
+    it("keeps the download and the copy in an export menu", async () => {
+      const { saveAs } = setup({ variant: "toolbar", deploymentName: "My App" });
+
+      await userEvent.click(screen.getByRole("button", { name: "Export SDL" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Download .yaml" }));
+
+      expect(saveAs).toHaveBeenCalledWith(expect.any(Blob), "my-app.yaml");
+      expect(screen.queryByRole("button", { name: "Import or export config" })).not.toBeInTheDocument();
+    });
+  });
+
   function openMenu() {
     return userEvent.click(screen.getByRole("button", { name: "Import or export config" }));
   }
 
-  function setup(input: { sdl?: string; deploymentName?: string; canImport?: boolean; canCopy?: boolean }) {
+  function setup(input: { sdl?: string; deploymentName?: string; canImport?: boolean; canCopy?: boolean; variant?: "menu" | "toolbar" }) {
     const onImport = vi.fn();
     const analyticsService = mock<AnalyticsService>();
     const enqueueSnackbar = vi.fn();
     const saveAs = vi.fn<(data: Blob, filename: string) => void>();
     const copyTextToClipboard = vi.fn<(text: string) => Promise<boolean>>().mockResolvedValue(input.canCopy ?? true);
 
-    const ImportSdlDialog: typeof DEPENDENCIES.ImportSdlDialog = ({ onImport: onDialogImport }) => (
-      <button type="button" onClick={() => onDialogImport(IMPORTED_STATE, { method: "file" })}>
-        trigger import
-      </button>
+    const ImportSdlDialog: typeof DEPENDENCIES.ImportSdlDialog = props => (
+      <>
+        <button type="button" onClick={() => "onImport" in props && props.onImport(IMPORTED_STATE, { method: "file" })}>
+          trigger import
+        </button>
+        <button type="button" onClick={props.onClose}>
+          close import
+        </button>
+      </>
     );
 
     render(
@@ -127,6 +169,7 @@ describe(SdlImportExport.name, () => {
         deploymentName={input.deploymentName ?? "my-app"}
         canImport={input.canImport ?? true}
         onImport={onImport}
+        variant={input.variant}
         dependencies={{
           ImportSdlDialog,
           useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService }),

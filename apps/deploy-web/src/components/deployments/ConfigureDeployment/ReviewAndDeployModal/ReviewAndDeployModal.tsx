@@ -1,5 +1,6 @@
 "use client";
 import type { ComponentProps, FC } from "react";
+import { useState } from "react";
 import {
   Button,
   DialogV2,
@@ -8,26 +9,59 @@ import {
   DialogV2Description,
   DialogV2Footer,
   DialogV2Header,
-  DialogV2Title
+  DialogV2Title,
+  Snackbar,
+  Spinner
 } from "@akashnetwork/ui/components";
-import { ArrowRight, Rocket } from "iconoir-react";
+import { ArrowRight, CircleCheck, LoaderCircle, Rocket } from "lucide-react";
+import { useSnackbar } from "notistack";
 
 import { PricePerTimeUnit } from "@src/components/shared/PricePerTimeUnit";
-import type { PlacementType } from "@src/types";
+import { useRuntimeLimitCeiling } from "@src/hooks/useRuntimeLimitCeiling";
+import { useDeploymentSettingQuery, useUpdateDeploymentSettingMutation } from "@src/queries/deploymentSettingsQuery";
+import type { AppError, PlacementType } from "@src/types";
+import { extractErrorMessage } from "@src/utils/errorUtils";
 import { PRICE_DISPLAY_PRECISION, udenomToDenom } from "@src/utils/mathHelpers";
+import { useTrialGate } from "../ConfigurationPane/HardwareSection/useTrialGate/useTrialGate";
 import { useDeploymentHasGpu } from "../DeploymentResourceSummary/useDeploymentResourceSummary";
+import { FundingImpactReviewSection } from "./FundingImpactReviewSection";
+import { RuntimeLimitReviewSection } from "./RuntimeLimitReviewSection";
+import type { FundingImpactState } from "./useFundingImpact";
+import { useFundingImpact } from "./useFundingImpact";
 import type { ReviewRow } from "./useReviewRows";
 import { useReviewRows } from "./useReviewRows";
 
-export const DEPENDENCIES = { useReviewRows, PricePerTimeUnit, useDeploymentHasGpu };
+export const DEPENDENCIES = {
+  useReviewRows,
+  PricePerTimeUnit,
+  useDeploymentHasGpu,
+  useFundingImpact,
+  FundingImpactReviewSection,
+  RuntimeLimitReviewSection,
+  useTrialGate,
+  useRuntimeLimitCeiling,
+  useDeploymentSettingQuery,
+  useUpdateDeploymentSettingMutation,
+  useSnackbar,
+  Snackbar
+};
 
 interface Props {
   open: boolean;
+  isDeploying: boolean;
+  isDeployTakingLong: boolean;
   dseq: string | null;
   placements: PlacementType[];
   selections: Record<string, string>;
+  /** The requested runtime limit in hours; undefined means no limit. Owned by the form so it survives a draft reload. */
+  runtimeLimitHours: number | undefined;
+  onRuntimeLimitHoursChange: (value: number | undefined) => void;
   onConfirm: () => void;
-  onBack: () => void;
+  /** Receives the funding state the review showed, or null while it was still unknown. */
+  onBack: (fundingState: FundingImpactState | null) => void;
+  /** Re-sends the deploy for the same deployment and never creates another, since the slow request may still lease this one. */
+  onRetryDeploy: () => void;
+  onBackToBids: () => void;
   dependencies?: typeof DEPENDENCIES;
 }
 
@@ -35,16 +69,112 @@ interface Props {
  * Built on DialogV2 (the bordered header/body/footer chrome) so it reads as a sibling of the
  * other configure-flow modals (LogsCard, ExposePortsCard, …) rather than a one-off.
  */
-export const ReviewAndDeployModal: FC<Props> = ({ open, dseq, placements, selections, onConfirm, onBack, dependencies: d = DEPENDENCIES }) => {
+export const ReviewAndDeployModal: FC<Props> = ({
+  open,
+  isDeploying,
+  isDeployTakingLong,
+  dseq,
+  placements,
+  selections,
+  runtimeLimitHours,
+  onRuntimeLimitHoursChange,
+  onConfirm,
+  onBack,
+  onRetryDeploy,
+  onBackToBids,
+  dependencies: d = DEPENDENCIES
+}) => {
   const { rows, pricedCount, totalCount } = d.useReviewRows({ dseq, placements, selections });
   /** Match the marketplace's cost unit: hourly for GPU (meaningful at that scale), monthly for CPU-only (so a cheap deployment reads as e.g. `$30/month` rather than rounding to `$0.00/hr`). */
   const showAsHourly = d.useDeploymentHasGpu();
-  /** Only deployable once every placement is selected and still has a live (priced) bid — a closed/stale bid leaves a row unpriced and would fail at create-lease. */
-  const canConfirm = totalCount > 0 && rows.length === totalCount && pricedCount === totalCount;
+  const { enqueueSnackbar } = d.useSnackbar();
+  const updateSetting = d.useUpdateDeploymentSettingMutation({ dseq: dseq ?? "" });
+  /** Runtime limits need a provisioned wallet to store a setting against, so the submitted value is gated too, not just the control. */
+  const { isWalletReady: isRuntimeLimitOffered } = d.useTrialGate();
+  const { maxInitialHours } = d.useRuntimeLimitCeiling();
+  const effectiveRuntimeLimitHours = isRuntimeLimitOffered && runtimeLimitHours ? Math.min(runtimeLimitHours, maxInitialHours) : undefined;
+  /**
+   * Read only while a limit is on offer. Without a wallet nothing here may touch the stored setting,
+   * so a deployment nobody asked to limit cannot have one removed, and a read that fails cannot block a
+   * deploy that never involved a limit.
+   */
+  const storedSetting = d.useDeploymentSettingQuery({ dseq: isRuntimeLimitOffered && dseq ? dseq : "" });
+  /** The limit already stored for this dseq, which an earlier confirm may have written. */
+  const storedRuntimeLimitHours = storedSetting.data?.runtimeLimitHours ?? undefined;
+  const isStoredRuntimeLimitLoading = storedSetting.isFetching;
+  const isStoredRuntimeLimitUnknown = !!storedSetting.error;
+  /**
+   * The switch's own state, kept here rather than in the section: an emptied hours field reports no limit,
+   * and without knowing the switch is still on there is no way to tell that apart from a user who wants
+   * none. A limit half entered blocks the deploy, since deploying it as always-on funding is the opposite
+   * of what the switch says.
+   */
+  const [isRuntimeLimitOn, setIsRuntimeLimitOn] = useState(runtimeLimitHours !== undefined);
+  const isRuntimeLimitIncomplete = isRuntimeLimitOffered && isRuntimeLimitOn && runtimeLimitHours === undefined;
+  const fundingImpact = d.useFundingImpact({ rows, runtimeLimitHours: effectiveRuntimeLimitHours });
+  const isCoveredByTrial = fundingImpact.kind === "visible" && fundingImpact.state === "trial";
+  const goBack = () => onBack(fundingImpact.kind === "visible" ? fundingImpact.state : null);
+  /**
+   * Only deployable once every placement is selected and still has a live (priced) bid: a closed or stale
+   * bid leaves a row unpriced and would fail at create-lease.
+   */
+  const canConfirm = totalCount > 0 && rows.length === totalCount && pricedCount === totalCount && !isRuntimeLimitIncomplete && !isStoredRuntimeLimitLoading;
   const preventDefault = (e: Event) => e.preventDefault();
 
+  /**
+   * The limit is stored on the deployment before any lease exists, so the countdown can anchor at lease
+   * start. A failed patch blocks the deploy rather than deploying without the limit the user asked for:
+   * the deployment would then run unbounded, which is the opposite of what they chose.
+   *
+   * A failed deploy drops back to the marketplace on the same deployment, so a second confirm reconciles
+   * against what is already stored: the API only ever raises a limit, so turning one off or lowering it is
+   * a removal followed by the new value. The comparison reads the stored row rather than remembering what
+   * this component wrote, because the dseq and the requested limit both outlive the component: the dseq
+   * sits in the URL and the limit in the saved draft, so a reload would otherwise read a stored limit as
+   * none and send a lowering the API rejects.
+   *
+   * A read that failed leaves the stored limit unknown, and a removal first is the one sequence that lands
+   * correctly whatever it holds.
+   *
+   * The pair is not atomic, so a removal that lands before the write fails leaves the deployment with no
+   * limit; confirming again reconciles from there, and the message says so rather than implying nothing
+   * changed. Nothing is funded in the meantime, since the deploy is blocked and no lease exists yet.
+   */
+  const confirmAndDeploy = async () => {
+    if (dseq && isRuntimeLimitOffered && (isStoredRuntimeLimitUnknown || storedRuntimeLimitHours !== effectiveRuntimeLimitHours)) {
+      let hasRemovedStoredLimit = false;
+
+      try {
+        const mustRemoveStoredLimitFirst =
+          isStoredRuntimeLimitUnknown ||
+          (storedRuntimeLimitHours !== undefined && (effectiveRuntimeLimitHours === undefined || effectiveRuntimeLimitHours < storedRuntimeLimitHours));
+
+        if (mustRemoveStoredLimitFirst) {
+          await updateSetting.mutateAsync({ runtimeLimitHours: null });
+          hasRemovedStoredLimit = true;
+        }
+
+        if (effectiveRuntimeLimitHours !== undefined) {
+          await updateSetting.mutateAsync({ runtimeLimitHours: effectiveRuntimeLimitHours });
+        }
+      } catch (error) {
+        enqueueSnackbar(
+          <d.Snackbar
+            title={hasRemovedStoredLimit ? "Runtime limit removed but not replaced" : "Couldn't set the runtime limit"}
+            subTitle={extractErrorMessage(error as AppError)}
+            iconVariant="error"
+          />,
+          { variant: "error" }
+        );
+        return;
+      }
+    }
+
+    onConfirm();
+  };
+
   return (
-    <DialogV2 open={open} onOpenChange={isOpen => (!isOpen ? onBack() : undefined)}>
+    <DialogV2 open={open} onOpenChange={isOpen => (!isOpen ? goBack() : undefined)}>
       <DialogV2Content className="max-w-2xl" onEscapeKeyDown={preventDefault} onInteractOutside={preventDefault} hideCloseButton>
         <DialogV2Header>
           <DialogV2Title>Review and deploy</DialogV2Title>
@@ -52,6 +182,8 @@ export const ReviewAndDeployModal: FC<Props> = ({ open, dseq, placements, select
         </DialogV2Header>
 
         <DialogV2Body className="space-y-4">
+          {isCoveredByTrial && <TrialCoverageNotice trialDurationHours={fundingImpact.trialDurationHours} />}
+
           <ul className="divide-y">
             {rows.map((row, index) => (
               <li key={row.placementId} className="flex items-center gap-4 py-4 first:pt-0">
@@ -91,21 +223,74 @@ export const ReviewAndDeployModal: FC<Props> = ({ open, dseq, placements, select
             </div>
             <TotalPrice rows={rows} showAsHourly={showAsHourly} PricePerTimeUnit={d.PricePerTimeUnit} />
           </div>
+
+          <d.FundingImpactReviewSection impact={fundingImpact} runtimeLimitHours={effectiveRuntimeLimitHours} />
+
+          {isRuntimeLimitOffered && (
+            <d.RuntimeLimitReviewSection
+              isLimited={isRuntimeLimitOn}
+              onLimitedChange={setIsRuntimeLimitOn}
+              value={effectiveRuntimeLimitHours}
+              onChange={onRuntimeLimitHoursChange}
+              rows={rows}
+            />
+          )}
         </DialogV2Body>
 
-        <DialogV2Footer>
-          <Button variant="ghost" onClick={onBack}>
-            Back to marketplace
-          </Button>
-          <Button onClick={onConfirm} className="gap-2" disabled={!canConfirm}>
-            Confirm and deploy
-            <Rocket className="h-4 w-4" />
-          </Button>
-        </DialogV2Footer>
+        {isDeployTakingLong ? (
+          <TakingLongFooter onRetryDeploy={onRetryDeploy} onBackToBids={onBackToBids} />
+        ) : (
+          <DialogV2Footer>
+            <Button variant="ghost" onClick={goBack} disabled={updateSetting.isPending || isDeploying}>
+              Back to marketplace
+            </Button>
+            {isDeploying ? (
+              <Button className="gap-2" disabled>
+                Deploying…
+                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+              </Button>
+            ) : (
+              <Button onClick={confirmAndDeploy} className="gap-2" disabled={!canConfirm || updateSetting.isPending}>
+                Confirm and deploy
+                {updateSetting.isPending || isStoredRuntimeLimitLoading ? <Spinner size="small" /> : <Rocket className="h-4 w-4" />}
+              </Button>
+            )}
+          </DialogV2Footer>
+        )}
       </DialogV2Content>
     </DialogV2>
   );
 };
+
+function TrialCoverageNotice({ trialDurationHours }: { trialDurationHours: number }) {
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-success/40 bg-success/5 p-4">
+      <CircleCheck className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
+      <div className="space-y-1">
+        <p className="text-sm font-medium">Covered by your free trial credit</p>
+        <p className="text-sm text-muted-foreground">
+          Confirming uses trial credit and needs no payment. Trial deployments close automatically after {trialDurationHours} hours.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function TakingLongFooter({ onRetryDeploy, onBackToBids }: { onRetryDeploy: () => void; onBackToBids: () => void }) {
+  return (
+    <DialogV2Footer className="sm:justify-between">
+      <p role="status" className="self-center text-sm text-muted-foreground">
+        Taking longer than usual
+      </p>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row">
+        <Button variant="ghost" onClick={onBackToBids}>
+          Back to bids
+        </Button>
+        <Button onClick={onRetryDeploy}>Retry</Button>
+      </div>
+    </DialogV2Footer>
+  );
+}
 
 /**
  * Sums the selected offers' per-block prices and renders the USD total through the shared price component,

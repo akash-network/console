@@ -19,8 +19,11 @@ jobs:
       - ./dist/instrumentation.js
       - ./dist/console.js
       - refill-wallets
+  # Start minutes are offset off every other sweep's, mint-act's */10 included, so no two jobs start on the same minute.
   - name: cleanup-stale-deployments
-    schedule: "30 10,22 * * *" # 10:30 AM and 10:30 PM every day
+    schedule: "4,14,24,34,44,54 * * * *" # every 10 minutes
+    concurrencyPolicy: Forbid
+    activeDeadlineSeconds: 540
     command:
       - node
       - --require
@@ -28,21 +31,97 @@ jobs:
       - ./dist/console.js
       - cleanup-stale-deployments
   - name: gpu-pricing-bot
-    schedule: "0 12 * * *"
+    schedule: "0 */6 * * *" # every 6 hours
     command:
       - node
       - --require
       - ./dist/instrumentation.js
       - ./dist/console.js
       - gpu-pricing-bot
+  # Offset off the hour so it does not hit deployment_settings on the same minute as top-up-deployments.
+  - name: notify-expiring-deployments
+    schedule: "7,22,37,52 * * * *" # every 15 minutes
+    command:
+      - node
+      - --require
+      - ./dist/instrumentation.js
+      - ./dist/console.js
+      - notify-expiring-deployments
+  # Offset from the two runtime-limit sweeps so no two of them hit deployment_settings on the same minute.
+  - name: notify-unreachable-deployments
+    schedule: "11,41 * * * *" # every 30 minutes
+    command:
+      - node
+      - --require
+      - ./dist/instrumentation.js
+      - ./dist/console.js
+      - notify-unreachable-deployments
+  # Offset from the sweeps above so no two of them hit deployment_settings on the same minute.
+  - name: close-unreachable-deployments
+    schedule: "26 * * * *" # hourly
+    command:
+      - node
+      - --require
+      - ./dist/instrumentation.js
+      - ./dist/console.js
+      - close-unreachable-deployments
+  # Offset from the sweeps above so no two of them hit deployment_settings on the same minute.
+  - name: probe-trial-deployments
+    schedule: "13,43 * * * *" # every 30 minutes
+    command:
+      - node
+      - --require
+      - ./dist/instrumentation.js
+      - ./dist/console.js
+      - probe-trial-deployments
+  - name: refresh-gpu-market-prices
+    schedule: "37 3 * * *" # daily
+    command:
+      - node
+      - --require
+      - ./dist/instrumentation.js
+      - ./dist/console.js
+      - refresh-gpu-market-prices
+  - name: roll-up-trial-credit-spend
+    schedule: "33 * * * *" # hourly
+    concurrencyPolicy: Forbid
+    command:
+      - node
+      - --require
+      - ./dist/instrumentation.js
+      - ./dist/console.js
+      - roll-up-trial-credit-spend
+  - name: detect-lease-gpus
+    schedule: "17,47 * * * *" # every 30 minutes
+    command:
+      - node
+      - --require
+      - ./dist/instrumentation.js
+      - ./dist/console.js
+      - detect-lease-gpus
+  - name: blocked-domain-mail-servers
+    schedule: "29 * * * *" # hourly
+    concurrencyPolicy: Forbid
+    activeDeadlineSeconds: 1500
+    command:
+      - node
+      - --require
+      - ./dist/instrumentation.js
+      - ./dist/console.js
+      - record-blocked-domain-mail-servers
   - name: mint-act
-    schedule: "0 6 * * *" # 6:00 AM every day
+    schedule: "*/10 * * * *" # every 10 minutes
+    concurrencyPolicy: Forbid
+    activeDeadlineSeconds: 540
     command:
       - node
       - --require
       - ./dist/instrumentation.js
       - ./dist/console.js
       - mint-act
+
+# Lifts V8's ~2GB default so the 4Gi container is actually usable. Only plain V8 flags belong here: this lands in NODE_OPTIONS for every node process in the pods (npm, cron commands), and permission-model flags crash any process lacking --permission in its argv.
+extraNodeOptions: "--max-old-space-size=3584"
 
 replicas: 3
 
@@ -55,3 +134,18 @@ resources:
     cpu: 250m
     ephemeral-storage: 1Gi
     memory: 1Gi
+
+backgroundJobs:
+  resources:
+    limits:
+      # Boot is CPU-bound: the chart's 500m default stretches it to 20-30s.
+      cpu: 2
+
+jobDefaults:
+  resources:
+    limits:
+      # Boot is CPU-bound: at the chart's 500m default a busy node slows it enough to time out the first DB connect.
+      cpu: 2
+
+pgbouncer:
+  enabled: true

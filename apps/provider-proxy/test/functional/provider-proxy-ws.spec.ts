@@ -5,8 +5,9 @@ import type { TLSSocket } from "tls";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
+import { MAX_CLIENT_MESSAGE_BYTES, MAX_PROVIDER_MESSAGE_BYTES } from "../../src/services/WebsocketServer";
 import { createX509CertPair } from "../seeders/createX509CertPair";
-import { generateBech32, startChainApiServer, stopChainAPIServer } from "../setup/chainApiServer";
+import { generateBech32, registerProviderHost, startChainApiServer, stopChainAPIServer } from "../setup/chainApiServer";
 import { startProviderServer, stopProviderServer } from "../setup/providerServer";
 import { startServer, stopServer } from "../setup/proxyServer";
 
@@ -195,6 +196,8 @@ describe("Provider proxy ws", () => {
         }
       }
     });
+    const providerAddressWithoutCertificate = generateBech32();
+    registerProviderHost(providerAddressWithoutCertificate, providerUrl);
     const proxyServerUrl = await startServer({ REST_API_NODE_URL: chainServer.url });
     const ws = new WebSocket(`${proxyServerUrl}/ws`);
     await new Promise(resolve => ws.once("open", resolve));
@@ -202,7 +205,7 @@ describe("Provider proxy ws", () => {
     ws.send(
       JSON.stringify(
         ourMessage("test1", providerUrl, {
-          providerAddress: generateBech32()
+          providerAddress: providerAddressWithoutCertificate
         })
       )
     );
@@ -224,6 +227,55 @@ describe("Provider proxy ws", () => {
     );
     expect(await waitForMessage(ws)).toEqual(providerMessage("connected"));
     expect(await waitForMessage(ws)).toEqual(providerMessage("replied: test2"));
+  });
+
+  it("sends no upgrade request to a provider whose certificate is not on chain", async () => {
+    const providerAddress = generateBech32();
+    const certPair = await createX509CertPair({ commonName: providerAddress });
+    const chainServer = await startChainApiServer([]);
+    const onConnection = vi.fn();
+    const { providerUrl } = await startProviderServer({ certPair, websocketServer: { enable: true, onConnection } });
+    const proxyServerUrl = await startServer({ REST_API_NODE_URL: chainServer.url });
+    const ws = new WebSocket(`${proxyServerUrl}/ws`);
+    await new Promise(resolve => ws.once("open", resolve));
+
+    ws.send(JSON.stringify(ourMessage("hello", providerUrl, { providerAddress })));
+
+    expect(await waitForMessage(ws)).toEqual(providerMessage("", { closed: true, code: 1008, reason: "invalidCertificate.unknownCertificate" }));
+    expect(onConnection).not.toHaveBeenCalled();
+  });
+
+  it("does not connect to a provider socket on a host other than the one the provider registered", async () => {
+    const providerAddress = generateBech32();
+    const certPair = await createX509CertPair({ commonName: providerAddress });
+    const chainServer = await startChainApiServer([certPair.cert]);
+    const onConnection = vi.fn();
+    const { providerUrl } = await startProviderServer({ certPair, websocketServer: { enable: true, onConnection } });
+    registerProviderHost(providerAddress, "https://provider.example.com:8443");
+    const proxyServerUrl = await startServer({ REST_API_NODE_URL: chainServer.url });
+    const ws = new WebSocket(`${proxyServerUrl}/ws`);
+    await new Promise(resolve => ws.once("open", resolve));
+
+    ws.send(JSON.stringify(ourMessage("hello", providerUrl, { providerAddress })));
+
+    expect(await waitForMessage(ws)).toEqual(providerMessage("Received error from provider websocket", { error: "Received error from provider websocket" }));
+    expect(onConnection).not.toHaveBeenCalled();
+  });
+
+  it("does not connect to a provider socket whose registered host resolves to a private network address", async () => {
+    const providerAddress = generateBech32();
+    const certPair = await createX509CertPair({ commonName: providerAddress });
+    const chainServer = await startChainApiServer([certPair.cert]);
+    const onConnection = vi.fn();
+    const { providerUrl } = await startProviderServer({ certPair, websocketServer: { enable: true, onConnection } });
+    const proxyServerUrl = await startServer({ REST_API_NODE_URL: chainServer.url, ALLOW_PROXY_TO_LOCAL_NETWORK: "false" });
+    const ws = new WebSocket(`${proxyServerUrl}/ws`);
+    await new Promise(resolve => ws.once("open", resolve));
+
+    ws.send(JSON.stringify(ourMessage("hello", providerUrl, { providerAddress })));
+
+    expect(await waitForMessage(ws)).toEqual(providerMessage("Received error from provider websocket", { error: "Received error from provider websocket" }));
+    expect(onConnection).not.toHaveBeenCalled();
   });
 
   it("supports mtls authentication", async () => {
@@ -399,6 +451,116 @@ describe("Provider proxy ws", () => {
     });
   });
 
+  it("closes the client connection with code 1009 when a client message exceeds the size limit", async () => {
+    const chainServer = await startChainApiServer([]);
+    const proxyServerUrl = await startServer({ REST_API_NODE_URL: chainServer.url });
+    const ws = new WebSocket(`${proxyServerUrl}/ws`);
+    await new Promise(resolve => ws.once("open", resolve));
+    const closed = new Promise<number>(resolve => ws.once("close", resolve));
+
+    ws.send("a".repeat(MAX_CLIENT_MESSAGE_BYTES + 1));
+
+    expect(await closed).toBe(1009);
+  });
+
+  it("closes the provider connection without relaying a provider message that exceeds the size limit", async () => {
+    const providerAddress = generateBech32();
+    const certPair = await createX509CertPair({ commonName: providerAddress });
+    const chainServer = await startChainApiServer([certPair.cert]);
+    const { providerUrl } = await startProviderServer({
+      certPair,
+      websocketServer: {
+        enable: true,
+        onConnection: pws => pws.on("message", () => pws.send(Buffer.alloc(MAX_PROVIDER_MESSAGE_BYTES + 1)))
+      }
+    });
+    const proxyServerUrl = await startServer({ REST_API_NODE_URL: chainServer.url });
+    const ws = new WebSocket(`${proxyServerUrl}/ws`);
+    await new Promise(resolve => ws.once("open", resolve));
+    const received: Array<{ message: unknown; closed?: boolean }> = [];
+    const providerClosed = new Promise<void>(resolve =>
+      ws.on("message", data => {
+        const message = JSON.parse(data.toString());
+        received.push(message);
+        if (message.closed) resolve();
+      })
+    );
+
+    ws.send(JSON.stringify(ourMessage("hello", providerUrl, { providerAddress })));
+    await providerClosed;
+
+    expect(received).toEqual([
+      providerMessage("Received error from provider websocket", { error: "Received error from provider websocket" }),
+      expect.objectContaining({ type: "websocket", closed: true })
+    ]);
+  });
+
+  it("connects to a provider that offers compression without negotiating it", async () => {
+    const providerAddress = generateBech32();
+    const certPair = await createX509CertPair({ commonName: providerAddress });
+    const chainServer = await startChainApiServer([certPair.cert]);
+    let negotiatedExtensions: string | undefined;
+    const { providerUrl } = await startProviderServer({
+      certPair,
+      websocketServer: {
+        enable: true,
+        perMessageDeflate: true,
+        onConnection: pws => {
+          negotiatedExtensions = pws.extensions;
+          pws.send("connected");
+        }
+      }
+    });
+    const proxyServerUrl = await startServer({ REST_API_NODE_URL: chainServer.url });
+    const ws = new WebSocket(`${proxyServerUrl}/ws`);
+    await new Promise(resolve => ws.once("open", resolve));
+
+    ws.send(JSON.stringify(ourMessage("hello", providerUrl, { providerAddress })));
+
+    expect(await waitForMessage(ws)).toEqual(providerMessage("connected"));
+    expect(negotiatedExtensions).toBe("");
+  });
+
+  it("does not answer provider pings on a shell without stdin", async () => {
+    expect(await countPongsAnsweredOn("/lease/1/1/1/shell?stdin=0&tty=0&podIndex=0&cmd0=cat")).toBe(0);
+  });
+
+  it.each([
+    { session: "a shell with stdin", path: "/lease/1/1/1/shell?stdin=1&tty=1&podIndex=0&cmd0=sh" },
+    { session: "a log stream", path: "/lease/1/1/1/logs?follow=true&tail=100" }
+  ])("answers provider pings on $session", async ({ path }) => {
+    expect(await countPongsAnsweredOn(path)).toBe(1);
+  });
+
+  async function countPongsAnsweredOn(path: string): Promise<number> {
+    const providerAddress = generateBech32();
+    const certPair = await createX509CertPair({ commonName: providerAddress });
+    const chainServer = await startChainApiServer([certPair.cert]);
+    const { providerUrl } = await startProviderServer({
+      certPair,
+      websocketServer: {
+        enable: true,
+        onConnection: pws => {
+          let pongs = 0;
+          pws.on("pong", () => pongs++);
+          pws.on("message", () => pws.send(JSON.stringify({ pongs })));
+          pws.ping();
+          pws.send("pinged");
+        }
+      }
+    });
+    const proxyServerUrl = await startServer({ REST_API_NODE_URL: chainServer.url });
+    const ws = new WebSocket(`${proxyServerUrl}/ws`);
+    await new Promise(resolve => ws.once("open", resolve));
+
+    ws.send(JSON.stringify(ourMessage("", providerUrl, { providerAddress }, path)));
+    expect(await waitForMessage(ws)).toEqual(providerMessage("pinged"));
+    ws.send(JSON.stringify(ourMessage("count", providerUrl, { providerAddress }, path)));
+    const { message } = await waitForMessage<{ message: string }>(ws);
+
+    return JSON.parse(message).pongs;
+  }
+
   function withExpiredPayload(token: string, issuer: string): string {
     const [header, , signature] = token.split(".");
     const now = Math.floor(Date.now() / 1000);
@@ -422,7 +584,7 @@ describe("Provider proxy ws", () => {
     };
   }
 
-  function ourMessage(message: string, url: string, extra?: Record<string, any>) {
+  function ourMessage(message: string, url: string, extra?: Record<string, any>, path = "/test") {
     return {
       ...extra,
       type: "websocket",
@@ -430,7 +592,7 @@ describe("Provider proxy ws", () => {
         .split("")
         .map(char => char.charCodeAt(0))
         .join(","),
-      url: `${url}/test`,
+      url: `${url}${path}`,
       providerAddress: extra?.providerAddress || generateBech32()
     };
   }

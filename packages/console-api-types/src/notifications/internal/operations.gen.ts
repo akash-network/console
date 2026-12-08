@@ -3,12 +3,44 @@
 
 export const operations = {
   v1: {
-    purge: { path: "/internal/v1/users/{userId}/purge", method: "post", operationId: "purge", pathParams: ["userId"], queryParams: [], hasBody: false },
     createNotification: {
       path: "/internal/v1/jobs/notification",
       method: "post",
       operationId: "createNotification",
       pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    purge: { path: "/internal/v1/users/{userId}/purge", method: "post", operationId: "purge", pathParams: ["userId"], queryParams: [], hasBody: false },
+    confirmAddress: {
+      path: "/internal/v1/address-confirmations",
+      method: "post",
+      operationId: "confirmAddress",
+      pathParams: [],
+      queryParams: [],
+      hasBody: true
+    },
+    releaseDepartedMember: {
+      path: "/internal/v1/organizations/{organizationId}/departed-members",
+      method: "post",
+      operationId: "releaseDepartedMember",
+      pathParams: ["organizationId"],
+      queryParams: [],
+      hasBody: true
+    },
+    purgeOrganization: {
+      path: "/internal/v1/organizations/{organizationId}/purge",
+      method: "post",
+      operationId: "purgeOrganization",
+      pathParams: ["organizationId"],
+      queryParams: [],
+      hasBody: false
+    },
+    moveDeploymentAlertsToProject: {
+      path: "/internal/v1/organizations/{organizationId}/deployment-alerts/{dseq}/project",
+      method: "put",
+      operationId: "moveDeploymentAlertsToProject",
+      pathParams: ["organizationId", "dseq"],
       queryParams: [],
       hasBody: true
     }

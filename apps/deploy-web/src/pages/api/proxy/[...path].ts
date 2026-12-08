@@ -1,5 +1,16 @@
+import {
+  ACTIVE_ORGANIZATION_HEADER_NAME,
+  expireActiveOrganizationCookie,
+  hasDuplicateActiveOrganizationCookie,
+  readActiveOrganizationCookie,
+  readActiveOrganizationHeader
+} from "@src/lib/active-organization/active-organization-cookie";
 import { defineApiHandler } from "@src/lib/nextjs/defineApiHandler/defineApiHandler";
 import { sentryTraceToW3C } from "@src/services/error-handler/error-handler.service";
+
+/** Assistant turns stream for up to 90 seconds on the API side, past the proxy's default 60 second cut-off. */
+const ASSISTANT_TURN_PATH = /^\/v1\/assistant\/conversations\/[^/]+\/(messages|client-tool-results)(\?|$)/;
+const ASSISTANT_TURN_TIMEOUT_MS = 150_000;
 
 export default defineApiHandler({
   route: "/api/proxy/[...path]",
@@ -34,9 +45,23 @@ export default defineApiHandler({
       headers.authorization = `Bearer ${session.accessToken}`;
     }
 
+    const consoleLocation = new URL(services.privateConfig.AUTH0_BASE_URL);
+    if (hasDuplicateActiveOrganizationCookie(req.headers.cookie, consoleLocation)) {
+      services.logger.warn({ event: "DUPLICATE_ACTIVE_ORGANIZATION_COOKIE_REFUSED" });
+      expireActiveOrganizationCookie(res, consoleLocation);
+    }
+
+    const activeOrganizationId =
+      readActiveOrganizationHeader(req.headers[ACTIVE_ORGANIZATION_HEADER_NAME]) ?? readActiveOrganizationCookie(req.headers.cookie, consoleLocation);
+    if (activeOrganizationId) {
+      headers[ACTIVE_ORGANIZATION_HEADER_NAME] = activeOrganizationId;
+    }
+
     await services.proxyRequest(req, res, {
       target: services.apiUrlService.getBaseApiUrlFor(services.privateConfig.NEXT_PUBLIC_MANAGED_WALLET_NETWORK_ID) + url,
       headers,
+      omitRequestHeaders: [ACTIVE_ORGANIZATION_HEADER_NAME],
+      timeout: ASSISTANT_TURN_PATH.test(url) ? ASSISTANT_TURN_TIMEOUT_MS : undefined,
       onError: error => {
         services.logger.error({ event: "PROXY_API_REQUEST_ERROR", error });
       }

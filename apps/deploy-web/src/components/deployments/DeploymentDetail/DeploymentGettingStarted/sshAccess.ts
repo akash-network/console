@@ -1,0 +1,37 @@
+import type { LeaseStatusDto } from "@src/queries/useLeaseQuery";
+import { takesSshKey } from "@src/utils/sdl/sshKey";
+import { sshConnectCommand } from "@src/utils/sshKeyInstructions";
+import type { ManifestServiceDetail } from "../DeploymentPlacements/placementModel";
+
+const SSH_PORT = 22;
+
+const MAX_PORT = 65535;
+
+const PLAIN_HOST = /^[A-Za-z0-9.:-]+$/;
+
+export interface SshCommand {
+  serviceName: string;
+  command: string;
+}
+
+export function isSshService(service: ManifestServiceDetail): boolean {
+  return takesSshKey(service);
+}
+
+export function buildSshCommands(
+  manifestServices: Record<string, ManifestServiceDetail>,
+  forwardedPortsByService: LeaseStatusDto["forwarded_ports"]
+): SshCommand[] {
+  return Object.entries(forwardedPortsByService).flatMap(([serviceName, forwardedPorts]) => {
+    const service = manifestServices[serviceName];
+    if (!service || !isSshService(service)) return [];
+
+    return forwardedPorts
+      .filter(forwardedPort => forwardedPort.port === SSH_PORT && PLAIN_HOST.test(forwardedPort.host) && isValidPort(forwardedPort.externalPort))
+      .map(forwardedPort => ({ serviceName, command: sshConnectCommand(forwardedPort.host, forwardedPort.externalPort) }));
+  });
+}
+
+function isValidPort(port: number): boolean {
+  return Number.isInteger(port) && port > 0 && port <= MAX_PORT;
+}

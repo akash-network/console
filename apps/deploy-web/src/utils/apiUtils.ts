@@ -1,57 +1,19 @@
-import type { AxiosInstance } from "axios";
-
 import { services } from "@src/services/app-di-container/browser-di-container";
 import networkStore from "@src/store/networkStore";
 import { appendSearchParams } from "./urlUtils";
 
 export class ApiUrlService {
-  static depositParams(apiEndpoint: string) {
-    return `${apiEndpoint}/akash/deployment/${networkStore.deploymentVersion}/params`;
+  static providerSearch() {
+    return `${this.baseApiUrl}/v1/provider-search`;
   }
-  static deploymentList(apiEndpoint: string, address: string, isActive?: boolean) {
-    return `${apiEndpoint}/akash/deployment/${networkStore.deploymentVersion}/deployments/list?filters.owner=${address}${isActive ? "&filters.state=active" : ""}`;
-  }
-  static deploymentDetail(apiEndpoint: string, address: string, dseq: string) {
-    return `${apiEndpoint}/akash/deployment/${networkStore.deploymentVersion}/deployments/info?id.owner=${address}&id.dseq=${dseq}`;
-  }
-  static bidList(apiEndpoint: string, address: string, dseq: string) {
-    return `${apiEndpoint}/akash/market/${networkStore.marketVersion}/bids/list?filters.owner=${address}&filters.dseq=${dseq}`;
-  }
-  static bidInfo(apiEndpoint: string, address: string, dseq: string, gseq: number, oseq: number, provider: string) {
-    return `${apiEndpoint}/akash/market/${networkStore.marketVersion}/bids/info?id.owner=${address}&id.dseq=${dseq}&id.gseq=${gseq}&id.oseq=${oseq}&id.provider=${provider}`;
-  }
-  static leaseList(apiEndpoint: string, address: string, dseq: string) {
-    return `${apiEndpoint}/akash/market/${networkStore.marketVersion}/leases/list?filters.owner=${address}${dseq ? "&filters.dseq=" + dseq : ""}`;
-  }
-  static providers(apiEndpoint: string) {
-    return `${apiEndpoint}/akash/provider/${networkStore.providerVersion}/providers`;
-  }
-  static providerList() {
-    return `${this.baseApiUrl}/v1/providers`;
+  static providerLocations() {
+    return `${this.baseApiUrl}/v1/provider-locations`;
   }
   static providerDetail(owner: string) {
     return `${this.baseApiUrl}/v1/providers/${owner}`;
   }
   static providerRegions() {
     return `${this.baseApiUrl}/v1/provider-regions`;
-  }
-  static block(apiEndpoint: string, id: string) {
-    return `${apiEndpoint}/cosmos/base/tendermint/v1beta1/blocks/${id}`;
-  }
-  static balance(apiEndpoint: string, address: string) {
-    return `${apiEndpoint}/cosmos/bank/v1beta1/balances/${address}`;
-  }
-  static rewards(apiEndpoint: string, address: string) {
-    return `${apiEndpoint}/cosmos/distribution/v1beta1/delegators/${address}/rewards`;
-  }
-  static redelegations(apiEndpoint: string, address: string) {
-    return `${apiEndpoint}/cosmos/staking/v1beta1/delegators/${address}/redelegations`;
-  }
-  static delegations(apiEndpoint: string, address: string) {
-    return `${apiEndpoint}/cosmos/staking/v1beta1/delegations/${address}`;
-  }
-  static unbonding(apiEndpoint: string, address: string) {
-    return `${apiEndpoint}/cosmos/staking/v1beta1/delegators/${address}/unbonding_delegations`;
   }
   static dashboardData() {
     return `${this.baseApiUrl}/v1/dashboard-data`;
@@ -61,9 +23,6 @@ export class ApiUrlService {
   }
   static proposals() {
     return `${this.baseApiUrl}/v1/proposals`;
-  }
-  static apiProviders() {
-    return `${this.baseApiUrl}/v1/providers`;
   }
   static templates() {
     return `${this.baseApiUrl}/v1/templates`;
@@ -92,17 +51,11 @@ export class ApiUrlService {
   static providerGraphData(snapshot: string) {
     return `${this.baseApiUrl}/v1/provider-graph-data/${snapshot}`;
   }
-  static blocks(limit: number) {
-    return `${this.baseApiUrl}/v1/blocks${appendSearchParams({ limit })}`;
-  }
   static providerActiveLeasesGraph(providerAddress: string) {
     return `${this.baseApiUrl}/v1/providers/${providerAddress}/active-leases-graph-data`;
   }
   static providerAttributesSchema() {
     return `${this.baseApiUrl}/v1/provider-attributes-schema`;
-  }
-  static networkCapacity() {
-    return `${this.baseApiUrl}/v1/network-capacity`;
   }
   static blockchainStatus() {
     return `${this.baseApiUrl}/v1/blockchain-status`;
@@ -110,56 +63,17 @@ export class ApiUrlService {
   static gpuModels() {
     return `${this.baseApiUrl}/v1/gpu-models`;
   }
-  static auditors() {
-    return `${this.baseApiUrl}/v1/auditors`;
+  static providerGpus(providerAddress: string) {
+    return `${this.baseApiUrl}/v1/gpu?provider=${providerAddress}`;
+  }
+  static trialGpuAvailability() {
+    return `${this.baseApiUrl}/v1/trial-gpu-availability`;
   }
   static trialProviders() {
     return `${this.baseApiUrl}/v1/trial-providers`;
-  }
-  static bmeParams(apiEndpoint: string) {
-    return `${apiEndpoint}/akash/bme/v1/params`;
   }
 
   static get baseApiUrl() {
     return services.apiUrlService.getBaseApiUrlFor(networkStore.selectedNetworkId);
   }
-}
-
-/**
- * @deprecated use getAllItems utility from @akashnetwork/http-sdk
- * TODO: implement proper pagination on clients
- * Issue: https://github.com/akash-network/console/milestone/7
- */
-export async function loadWithPagination<T>(baseUrl: string, dataKey: string, limit: number, httpClient: AxiosInstance) {
-  let items: T[] = [];
-  let nextKey: string | null = null;
-  // let callCount = 1;
-  // let totalCount = null;
-
-  do {
-    const _hasQueryParam = hasQueryParam(baseUrl);
-    let queryUrl = `${baseUrl}${_hasQueryParam ? "&" : "?"}pagination.limit=${limit}&pagination.count_total=true`;
-    if (nextKey) {
-      queryUrl += "&pagination.key=" + encodeURIComponent(nextKey);
-    }
-    // console.log(`Querying ${dataKey} [${callCount}] from : ${queryUrl}`);
-    const response = await httpClient.get(queryUrl);
-    const data = response.data;
-
-    // if (!nextKey) {
-    //   totalCount = data.pagination.total;
-    // }
-
-    items = items.concat(data[dataKey]);
-    nextKey = data.pagination.next_key;
-    // callCount++;
-
-    // console.log(`Got ${items.length} of ${totalCount}`);
-  } while (nextKey);
-
-  return items.filter(item => item) as T;
-}
-
-function hasQueryParam(url: string) {
-  return /[?&]/gm.test(url);
 }

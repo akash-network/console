@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getPrettyTime, getTodayUTC, toUTC } from "./date";
+import { getPrettyTime, getTodayUTC, isSupportedTimeZone, toIanaTimeZone, toUTC } from "./date";
 
 describe("date helpers", () => {
   describe("getTodayUTC", () => {
@@ -43,6 +43,36 @@ describe("date helpers", () => {
       expect(getPrettyTime(60 * 60 * 1000)).toBe("1h 0m");
       expect(getPrettyTime(60 * 60 * 1000 + 60 * 1000)).toBe("1h 1m");
       expect(getPrettyTime(60 * 60 * 1000 + 60 * 1000 + 500)).toBe("1h 1m");
+    });
+  });
+
+  describe("isSupportedTimeZone", () => {
+    it.each(["America/New_York", "UTC", "Etc/UTC", "Asia/Kolkata", "Europe/Kyiv", "US/Eastern"])("accepts %s", timeZone => {
+      expect(isSupportedTimeZone(timeZone)).toBe(true);
+    });
+
+    it.each(["Invalid/Timezone", ""])("rejects %j", timeZone => {
+      expect(isSupportedTimeZone(timeZone)).toBe(false);
+    });
+  });
+
+  describe("toIanaTimeZone", () => {
+    it.each([
+      ["Europe/Paris", "Europe/Paris"],
+      ["Etc/GMT+5", "Etc/GMT+5"],
+      ["Etc/UTC", "UTC"],
+      ["GMT", "UTC"],
+      ["europe/paris", "Europe/Paris"],
+      ["Asia/Kolkata", "Asia/Kolkata"],
+      ["Asia/Calcutta", "Asia/Calcutta"],
+      ["Europe/Kyiv", "Europe/Kyiv"],
+      ["US/Eastern", "US/Eastern"]
+    ])("names %s as %s", (timeZone, ianaTimeZone) => {
+      expect(toIanaTimeZone(timeZone)).toBe(ianaTimeZone);
+    });
+
+    it.each(["+05:00", "-0300", "Mars/Olympus", ""])("names no zone for %j", timeZone => {
+      expect(toIanaTimeZone(timeZone)).toBeUndefined();
     });
   });
 });

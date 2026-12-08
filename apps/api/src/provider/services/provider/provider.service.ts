@@ -1,39 +1,90 @@
-import { Provider, ProviderSnapshot, ProviderSnapshotNode, ProviderSnapshotNodeGPU } from "@akashnetwork/database/dbSchemas/akash";
+import { Provider, ProviderSnapshot, ProviderSnapshotNode, ProviderSnapshotNodeCPU, ProviderSnapshotNodeGPU } from "@akashnetwork/database/dbSchemas/akash";
 import type { ProviderAttributesSchema } from "@akashnetwork/http-sdk";
 import { AxiosError } from "axios";
 import { add } from "date-fns";
 import assert from "http-assert";
-import createError from "http-errors";
+import createError, { type HttpError, isHttpError } from "http-errors";
 import { Op } from "sequelize";
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 
 import { Memoize } from "@src/caching/helpers";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { LeaseStatusResponse } from "@src/deployment/http-schemas/lease.schema";
 import type { Auditor } from "@src/provider/http-schemas/auditor.schema";
 import { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
 import { ProviderAuth, ProviderIdentity, ProviderProxyService } from "@src/provider/services/provider/provider-proxy.service";
+import { ProviderGpuDriverService } from "@src/provider/services/provider-gpu-driver/provider-gpu-driver.service";
+import { ProviderInventoryHttpService } from "@src/provider/services/provider-inventory-http/provider-inventory-http.service";
 import { ProviderJwtTokenService } from "@src/provider/services/provider-jwt-token/provider-jwt-token.service";
-import { ProviderList } from "@src/types/provider";
+import { ProviderDetail, ProviderList } from "@src/types/provider";
 import { toUTC } from "@src/utils";
 import { forEachInChunks } from "@src/utils/array/array";
+import { getCpuArchAgreement, getReportedCpuArchs } from "@src/utils/cpu-arch/cpu-arch";
 import { mapProviderToList } from "@src/utils/map/provider";
 import { AuditorService } from "../auditors/auditors.service";
 import { ProviderAttributesSchemaService } from "../provider-attributes-schema/provider-attributes-schema.service";
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/** provider-proxy's verdicts on a dial it could not complete or trust, which a manifest sent to the same host would meet too. */
+const UNREACHABLE_DIAL_STATUSES = new Set([400, 495, 502, 503, 504]);
+
+const PROVIDER_LEASE_NOT_FOUND_MARK = "no lease for deployment";
+/** The provider validates a pushed manifest against the last deployment update it saw on chain, so this refusal is the provider lagging the chain rather than a bad manifest. */
+const PROVIDER_MANIFEST_VERSION_STALE_MARK = "manifest version validation failed";
+export const PROVIDER_MANIFEST_VERSION_STALE_ERROR_CODE = "provider_manifest_version_stale";
+export const PROVIDER_MANIFEST_VERSION_STALE_MESSAGE =
+  "Your update was accepted, but the provider has not picked it up yet. Wait a minute and try again. If it keeps failing, change any other value (such as an environment variable) along with your change so the provider receives a fresh update, or contact support.";
+
+function isLeaseNotFoundRefusal(err: unknown): boolean {
+  return err instanceof Error && err.message.includes(PROVIDER_LEASE_NOT_FOUND_MARK);
+}
+
+/** The provider answers this refusal as a plain-text body, not the JSON the proxy uses for its own errors. */
+function isStaleVersionRefusal(err: unknown): boolean {
+  if (!(err instanceof AxiosError) || err.response?.status !== 422) return false;
+
+  const body: unknown = err.response.data;
+
+  return typeof body === "string" && body.includes(PROVIDER_MANIFEST_VERSION_STALE_MARK);
+}
+
+/** The provider prefixes its refusal of what a manifest itself says with this, so the same manifest is refused again however often it is sent. */
+const PROVIDER_MANIFEST_INVALID_MARK = "invalid manifest";
+export const PROVIDER_MANIFEST_INVALID_ERROR_CODE = "provider_manifest_invalid";
+
+function invalidManifestReasonOf(err: unknown): string | undefined {
+  if (!(err instanceof AxiosError) || err.response?.status !== 422) return undefined;
+
+  const body: unknown = err.response.data;
+
+  return typeof body === "string" && body.startsWith(PROVIDER_MANIFEST_INVALID_MARK) ? body.trim() : undefined;
+}
+
+export type InvalidManifestError = HttpError & { data: { reason: string } };
+
+export function isManifestInvalid(error: unknown): error is InvalidManifestError {
+  return isHttpError(error) && error.errorCode === PROVIDER_MANIFEST_INVALID_ERROR_CODE;
+}
+
 @singleton()
 export class ProviderService {
   private readonly MANIFEST_SEND_MAX_RETRIES = 3;
   private readonly MANIFEST_SEND_RETRY_DELAY = 6000;
+  private readonly logger: ReturnType<CreateLogger>;
 
   constructor(
     private readonly providerProxy: ProviderProxyService,
     private readonly providerRepository: ProviderRepository,
     private readonly providerAttributesSchemaService: ProviderAttributesSchemaService,
     private readonly auditorsService: AuditorService,
-    private readonly jwtTokenService: ProviderJwtTokenService
-  ) {}
+    private readonly jwtTokenService: ProviderJwtTokenService,
+    private readonly providerGpuDriverService: ProviderGpuDriverService,
+    private readonly providerInventoryHttpService: ProviderInventoryHttpService,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger
+  ) {
+    this.logger = createLogger({ context: ProviderService.name });
+  }
 
   async sendManifest(options: { provider: string; dseq: string; manifest: string; auth: ProviderAuth }) {
     const provider = await this.providerRepository.findActiveByAddress(options.provider);
@@ -51,10 +102,12 @@ export class ProviderService {
 
   async toProviderAuth(
     auth: { walletId: number; provider: string },
-    scope: Parameters<ProviderJwtTokenService["getGranularLeases"]>[0]["scope"] = ["send-manifest"]
+    scope: Parameters<ProviderJwtTokenService["getGranularLeases"]>[0]["scope"] = ["send-manifest"],
+    options: { ttl?: number } = {}
   ): Promise<ProviderAuth> {
     const result = await this.jwtTokenService.generateJwtToken({
       walletId: auth.walletId,
+      ttl: options.ttl,
       leases: this.jwtTokenService.getGranularLeases({
         provider: auth.provider,
         scope
@@ -68,7 +121,10 @@ export class ProviderService {
   }
 
   private async sendManifestToProvider(options: { dseq: string; manifest: string; auth: ProviderAuth; providerIdentity: ProviderIdentity }) {
-    for (let i = 1; i <= this.MANIFEST_SEND_MAX_RETRIES; i++) {
+    const push = { provider: options.providerIdentity.owner, hostUri: options.providerIdentity.hostUri, dseq: options.dseq };
+    let providerWasBehindTheChain = false;
+
+    for (let attempt = 1; attempt <= this.MANIFEST_SEND_MAX_RETRIES; attempt++) {
       try {
         const result = await this.providerProxy.request(`/deployment/${options.dseq}/manifest`, {
           method: "PUT",
@@ -78,11 +134,35 @@ export class ProviderService {
           timeout: 15_000
         });
 
+        if (providerWasBehindTheChain) {
+          this.logger.info({ event: "PROVIDER_MANIFEST_VERSION_CAUGHT_UP", ...push, attempts: attempt });
+          providerWasBehindTheChain = false;
+        }
+
         if (result) return result;
       } catch (err) {
-        if (err instanceof Error && err.message?.includes("no lease for deployment") && i < this.MANIFEST_SEND_MAX_RETRIES) {
+        const isStaleVersion = isStaleVersionRefusal(err);
+        providerWasBehindTheChain ||= isStaleVersion;
+
+        if ((isStaleVersion || isLeaseNotFoundRefusal(err)) && attempt < this.MANIFEST_SEND_MAX_RETRIES) {
           await delay(this.MANIFEST_SEND_RETRY_DELAY);
           continue;
+        }
+
+        if (isStaleVersion) {
+          this.logger.warn({ event: "PROVIDER_MANIFEST_VERSION_STALE", ...push, attempts: attempt });
+          throw createError(409, PROVIDER_MANIFEST_VERSION_STALE_MESSAGE, { errorCode: PROVIDER_MANIFEST_VERSION_STALE_ERROR_CODE, originalError: err });
+        }
+
+        const invalidManifestReason = invalidManifestReasonOf(err);
+
+        if (invalidManifestReason) {
+          this.logger.warn({ event: "PROVIDER_MANIFEST_INVALID", ...push, reason: invalidManifestReason });
+          throw createError(
+            422,
+            `Provider ${push.provider} refused the manifest (${invalidManifestReason}). Sending it again cannot help: correct the SDL and update the deployment.`,
+            { errorCode: PROVIDER_MANIFEST_INVALID_ERROR_CODE, data: { reason: invalidManifestReason }, originalError: err }
+          );
         }
 
         if (err instanceof AxiosError && err.response) {
@@ -125,6 +205,28 @@ export class ProviderService {
       providerIdentity,
       timeout: 15000
     });
+  }
+
+  /** Dials the same host, port and TLS a manifest send uses, so a provider refused here would also have refused its manifest. */
+  async assertReachable(providerAddress: string): Promise<void> {
+    const provider = await this.providerRepository.findActiveByAddress(providerAddress);
+    assert(provider, 404, `Provider ${providerAddress} not found`);
+
+    try {
+      await this.providerProxy.request("/version", {
+        method: "GET",
+        providerIdentity: { owner: providerAddress, hostUri: provider.hostUri },
+        timeout: 5_000
+      });
+    } catch (error) {
+      if (!(error instanceof AxiosError) || !error.response) throw error;
+
+      if (UNREACHABLE_DIAL_STATUSES.has(error.response.status)) {
+        throw createError(502, `Provider ${provider.hostUri} could not be reached, so no lease was created. Choose another bid or try again later.`, {
+          errorCode: "provider_unreachable"
+        });
+      }
+    }
   }
 
   @Memoize({ ttlInSeconds: 60 })
@@ -217,8 +319,8 @@ export class ProviderService {
     });
   }
 
-  @Memoize({ ttlInSeconds: 30 })
-  async getProvider(address: string) {
+  @Memoize({ ttlInSeconds: 30, maxEntries: 500 })
+  async getProvider(address: string): Promise<ProviderDetail | null> {
     const nowUtc = toUTC(new Date());
     const provider = await this.providerRepository.getProviderByAddressWithAttributes(address);
 
@@ -243,24 +345,45 @@ export class ProviderService {
           include: [
             {
               model: ProviderSnapshotNode,
-              include: [{ model: ProviderSnapshotNodeGPU }]
+              include: [
+                { model: ProviderSnapshotNodeGPU },
+                { model: ProviderSnapshotNodeCPU, attributes: ["id", "snapshotNodeId", "arch", "vendor", "model", "vcores"] }
+              ]
             }
           ]
         })
       : null;
 
-    const [auditors, providerAttributeSchema] = await Promise.all([
+    const [auditors, providerAttributeSchema, gpuDrivers, reclamationWindow] = await Promise.all([
       this.auditorsService.getAuditors(),
-      this.providerAttributesSchemaService.getProviderAttributesSchema()
+      this.providerAttributesSchemaService.getProviderAttributesSchema(),
+      this.providerGpuDriverService.findRecentDrivers(provider.owner),
+      this.#findReclamationWindowIfReadable(provider.owner)
     ]);
 
+    const providerList = mapProviderToList(provider, providerAttributeSchema, auditors, lastSuccessfulSnapshot ?? undefined);
+    const reportedCpuArchs = getReportedCpuArchs(lastSuccessfulSnapshot?.nodes ?? []);
+
     return {
-      ...mapProviderToList(provider, providerAttributeSchema, auditors, lastSuccessfulSnapshot ?? undefined),
+      ...providerList,
+      reportedCpuArchs,
+      cpuArchAgreement: getCpuArchAgreement(providerList.hardwareCpuArch, reportedCpuArchs),
+      gpuDrivers,
+      ...(reclamationWindow !== undefined && { reclamationWindow }),
       uptime: uptimeSnapshots.map(ps => ({
         id: ps.id,
         isOnline: ps.isOnline,
         checkDate: ps.checkDate
       }))
     };
+  }
+
+  async #findReclamationWindowIfReadable(owner: string): Promise<number | null | undefined> {
+    try {
+      return await this.providerInventoryHttpService.findReclamationWindow(owner);
+    } catch (error) {
+      this.logger.warn({ event: "PROVIDER_RECLAMATION_WINDOW_UNREADABLE", provider: owner, error });
+      return undefined;
+    }
   }
 }

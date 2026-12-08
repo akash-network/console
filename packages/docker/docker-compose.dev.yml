@@ -10,6 +10,7 @@ services:
       - /app/packages/database/node_modules
       - /app/packages/dev-config/node_modules
       - /app/packages/docker/node_modules
+      - /app/packages/drizzle-ability/node_modules
       - /app/packages/env-loader/node_modules
       - /app/packages/http-sdk/node_modules
       - /app/packages/instrumentation/node_modules
@@ -32,6 +33,7 @@ services:
       - /app/packages/database/node_modules
       - /app/packages/dev-config/node_modules
       - /app/packages/docker/node_modules
+      - /app/packages/drizzle-ability/node_modules
       - /app/packages/env-loader/node_modules
       - /app/packages/http-sdk/node_modules
       - /app/packages/instrumentation/node_modules
@@ -54,6 +56,7 @@ services:
       - /app/packages/database/node_modules
       - /app/packages/dev-config/node_modules
       - /app/packages/docker/node_modules
+      - /app/packages/drizzle-ability/node_modules
       - /app/packages/env-loader/node_modules
       - /app/packages/http-sdk/node_modules
       - /app/packages/instrumentation/node_modules
@@ -75,6 +78,7 @@ services:
       - /app/packages/database/node_modules
       - /app/packages/dev-config/node_modules
       - /app/packages/docker/node_modules
+      - /app/packages/drizzle-ability/node_modules
       - /app/packages/env-loader/node_modules
       - /app/packages/http-sdk/node_modules
       - /app/packages/instrumentation/node_modules
@@ -98,6 +102,7 @@ services:
       - /app/packages/database/node_modules
       - /app/packages/dev-config/node_modules
       - /app/packages/docker/node_modules
+      - /app/packages/drizzle-ability/node_modules
       - /app/packages/env-loader/node_modules
       - /app/packages/http-sdk/node_modules
       - /app/packages/instrumentation/node_modules
@@ -120,6 +125,7 @@ services:
       - /app/packages/database/node_modules
       - /app/packages/dev-config/node_modules
       - /app/packages/docker/node_modules
+      - /app/packages/drizzle-ability/node_modules
       - /app/packages/env-loader/node_modules
       - /app/packages/http-sdk/node_modules
       - /app/packages/instrumentation/node_modules
@@ -142,6 +148,7 @@ services:
       - /app/packages/database/node_modules
       - /app/packages/dev-config/node_modules
       - /app/packages/docker/node_modules
+      - /app/packages/drizzle-ability/node_modules
       - /app/packages/env-loader/node_modules
       - /app/packages/http-sdk/node_modules
       - /app/packages/instrumentation/node_modules
@@ -164,28 +171,7 @@ services:
       - /app/packages/database/node_modules
       - /app/packages/dev-config/node_modules
       - /app/packages/docker/node_modules
-      - /app/packages/env-loader/node_modules
-      - /app/packages/http-sdk/node_modules
-      - /app/packages/instrumentation/node_modules
-      - /app/packages/logging/node_modules
-      - /app/packages/net/node_modules
-      - /app/packages/network-store/node_modules
-      - /app/packages/react-query-proxy/node_modules
-      - /app/packages/react-query-sdk/node_modules
-      - /app/packages/releaser/node_modules
-      - /app/packages/ui/node_modules
-
-  provider-console:
-    build:
-      target: development
-    volumes:
-      - ../../apps/provider-console:/app/apps/provider-console
-      - /app/node_modules
-      - /app/apps/provider-console/node_modules
-      - /app/apps/provider-console/.next
-      - /app/packages/database/node_modules
-      - /app/packages/dev-config/node_modules
-      - /app/packages/docker/node_modules
+      - /app/packages/drizzle-ability/node_modules
       - /app/packages/env-loader/node_modules
       - /app/packages/http-sdk/node_modules
       - /app/packages/instrumentation/node_modules
@@ -231,8 +217,46 @@ services:
                     "aud": ["my-audience"],
                     "scope": "read write"
                   }
+                },
+                {
+                  "requestParam": "grant_type",
+                  "match": "*",
+                  "claims": {
+                    "aud": ["my-audience"]
+                  }
                 }
               ]
             }
           ]
         }
+
+  mock-gcp-kms:
+    image: ghcr.io/blackwell-systems/gcp-kms-emulator-dual:0.9
+    container_name: mock-gcp-kms
+    ports:
+      - "9090:9090"   # gRPC — what the Node SDK speaks
+    volumes:
+      - ./script/seed-gcp-kms-mock.sh:/script/seed-gcp-kms-mock.sh:ro
+    environment:
+      GCP_KMS_LOG_LEVEL: info
+      # Read by the seeder below, from inside the container.
+      KMS_EMULATOR_REST: http://localhost:8080
+      GCP_KMS_PROJECT_ID: console-dev-mock
+      GCP_KMS_LOCATION: global
+      GCP_KMS_KEY_RING: console-api
+      GCP_KMS_KEY: sdl-secrets
+    post_start:
+      - command: ["sh", "/script/seed-gcp-kms-mock.sh"]
+    # Probes the seeded crypto key rather than the port, because `post_start` runs after the
+    # container is up: without this `--wait` returns while the seeder is still creating it.
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q -O /dev/null $${KMS_EMULATOR_REST}/v1/projects/$${GCP_KMS_PROJECT_ID}/locations/$${GCP_KMS_LOCATION}/keyRings/$${GCP_KMS_KEY_RING}/cryptoKeys/$${GCP_KMS_KEY}"
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped

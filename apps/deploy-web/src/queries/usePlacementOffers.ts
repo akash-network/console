@@ -1,31 +1,38 @@
 import { useMemo } from "react";
 
 import { BID_POLL_INTERVAL, useListBids } from "@src/queries/useListBids";
-import { useProviderList } from "@src/queries/useProvidersQuery";
+import { useProvidersByAddresses } from "@src/queries/useProvidersQuery";
 import type { ScreenedProvider } from "@src/queries/useScreenedProviders";
 import { useScreenedProviders } from "@src/queries/useScreenedProviders";
-import type { ApiProviderList } from "@src/types/provider";
 import { formatBidId } from "@src/utils/bids/bidId";
+import { getGpusFromAttributes } from "@src/utils/deploymentUtils";
 import { getPlacementGseq } from "@src/utils/sdl/placementGseq";
+import { isInPickedRegions } from "@src/utils/sdl/placementRegions";
 
 export type OfferState = "searching" | "submitted" | "closed" | "unavailable";
+
+export type OfferedGpu = ReturnType<typeof getGpusFromAttributes>[number];
 
 /** A screened provider annotated with its on-chain bid status. Extends ScreenedProvider so the marketplace table keeps its existing columns/uptime/sorting. */
 export interface PlacementOffer extends ScreenedProvider {
   offerState: OfferState;
   bidId?: string;
   price?: { amount: string; denom: string };
+  /** The GPU models the provider bid with, which names the concrete model when the spec accepts any. */
+  gpus?: OfferedGpu[];
 }
 
 /** One deployment bid from listBids, derived from the query result so it can't drift from the SDK's bid shape (matches the sibling quote hooks). */
 type BidEntry = NonNullable<ReturnType<typeof useListBids>["data"]>["data"][number];
 
+type BidderProvider = { hostUri: string; isAudited: boolean; organization: string | null; locationRegion: string | null };
+
 interface UsePlacementOffersInput {
-  phase: "configuring" | "creating" | "quoting" | "closing" | "deploying" | "error";
+  phase: "configuring" | "creating" | "quoting" | "deploying" | "error";
   dseq?: string;
   sdl: string;
   placementName: string;
-  region?: string;
+  regions?: readonly string[];
 }
 
 interface UsePlacementOffersResult {
@@ -37,7 +44,7 @@ interface UsePlacementOffersResult {
 }
 
 // eslint-disable-next-line akash/dependencies-component-or-hook
-export const DEPENDENCIES = { useScreenedProviders, useListBids, useProviderList, getPlacementGseq };
+export const DEPENDENCIES = { useScreenedProviders, useListBids, useProvidersByAddresses, getPlacementGseq };
 
 /**
  * The shared offers seam, read by the marketplace pane so screening and bids can never disagree about which
@@ -50,49 +57,63 @@ export const DEPENDENCIES = { useScreenedProviders, useListBids, useProviderList
  *   address: an open bid is `submitted` (priced, selectable), a closed bid is `closed`, and a screened
  *   provider that never bid is `unavailable`. A provider that bid without being screened is still included.
  *   Screened metadata (name, region, audited flag, incident-derived uptime) is reused for any provider that
- *   was screened; the provider list only fills in a bidder that was never screened.
+ *   was screened; only a bidder that was never screened is looked up by address, as its bid arrives.
  *
- * Once the deployment is locked (`creating`/`quoting`/`closing`/`deploying`) screening is paused and the last
- * screened set is kept (`keepPreviousData`) as both the pre-bid fallback and the metadata source. `listBids`
+ * Once the deployment is locked (`creating`/`quoting`/`deploying`) screening is paused and the last
+ * screened set is kept (`keepPreviousData`) as both the pre-bid fallback and the metadata source. A spec this
+ * page never screened, such as a deployment the assistant created, is still screened once. `listBids`
  * returns every bid for the deployment across its groups, so bids are scoped to this placement by its group
- * sequence (`gseq`).
+ * sequence (`gseq`). Several picked regions can't be enforced on chain, so the screened pool already holds only
+ * providers located in them and a bid counts only once its provider is known to be located in one of them.
  */
 export function usePlacementOffers(
-  { phase, dseq, sdl, placementName, region }: UsePlacementOffersInput,
+  { phase, dseq, sdl, placementName, regions }: UsePlacementOffersInput,
   dependencies: typeof DEPENDENCIES = DEPENDENCIES
 ): UsePlacementOffersResult {
-  const isLocked = phase === "creating" || phase === "quoting" || phase === "closing" || phase === "deploying";
+  const isLocked = phase === "creating" || phase === "quoting" || phase === "deploying";
   const isScreening = phase === "configuring" || phase === "creating";
-  const screened = dependencies.useScreenedProviders({ sdl, placementName, region, enabled: !isLocked });
+  const screened = dependencies.useScreenedProviders({ sdl, placementName, regions, enabled: isLocked ? "until-screened" : true });
   const bidsQuery = dependencies.useListBids(dseq, { enabled: phase === "quoting", refetchInterval: BID_POLL_INTERVAL });
-  const providerListQuery = dependencies.useProviderList({ enabled: !isScreening });
   const gseq = useMemo(() => dependencies.getPlacementGseq(sdl, placementName), [dependencies, sdl, placementName]);
-  const providersByOwner = useMemo(() => new Map((providerListQuery.data ?? []).map(provider => [provider.owner, provider])), [providerListQuery.data]);
   const screenedByOwner = useMemo(() => new Map(screened.providers.map(provider => [provider.owner, provider])), [screened.providers]);
+  const groupBids = useMemo(() => (bidsQuery.data?.data ?? []).filter(entry => gseq === undefined || entry.bid.id.gseq === gseq), [bidsQuery.data, gseq]);
+  const unscreenedBidderAddresses = useMemo(
+    () => groupBids.map(entry => entry.bid.id.provider).filter(owner => !screenedByOwner.has(owner)),
+    [groupBids, screenedByOwner]
+  );
+  const unscreenedBidders = dependencies.useProvidersByAddresses(unscreenedBidderAddresses, { enabled: !isScreening });
+  const providersByOwner = useMemo(() => new Map(unscreenedBidders.data.map(provider => [provider.owner, provider])), [unscreenedBidders.data]);
+  const placementBids = useMemo(
+    () =>
+      groupBids.filter(entry => {
+        const owner = entry.bid.id.provider;
+        return screenedByOwner.has(owner) || isInPickedRegions(regions, providersByOwner.get(owner)?.locationRegion);
+      }),
+    [groupBids, screenedByOwner, providersByOwner, regions]
+  );
 
+  const hasBidOffers = !isScreening && placementBids.length > 0;
   const offers = useMemo(
     function buildOffers(): PlacementOffer[] {
-      if (isScreening) return screened.providers.map(toSearchingOffer);
-
-      const placementBids = (bidsQuery.data?.data ?? []).filter(entry => gseq === undefined || entry.bid.id.gseq === gseq);
-      if (placementBids.length === 0) return screened.providers.map(toSearchingOffer);
+      if (!hasBidOffers) return screened.providers.map(toSearchingOffer);
 
       const bidByOwner = pickBestBidPerOwner(placementBids);
       return mergedOwners(screened.providers, bidByOwner).map(function toMergedOffer(owner): PlacementOffer {
         const meta = screenedByOwner.get(owner) ?? providerListToOffer(owner, providersByOwner.get(owner));
         const entry = bidByOwner.get(owner);
-        if (entry?.bid.state === "open") return { ...meta, offerState: "submitted", bidId: formatBidId(entry.bid.id), price: entry.bid.price };
-        if (entry) return { ...meta, offerState: "closed", bidId: undefined, price: entry.bid.price };
-        return { ...meta, offerState: "unavailable", bidId: undefined, price: undefined };
+        if (entry?.bid.state === "open")
+          return { ...meta, offerState: "submitted", bidId: formatBidId(entry.bid.id), price: entry.bid.price, gpus: getOfferedGpus(entry) };
+        if (entry) return { ...meta, offerState: "closed", bidId: undefined, price: entry.bid.price, gpus: getOfferedGpus(entry) };
+        return { ...meta, offerState: "unavailable", bidId: undefined, price: undefined, gpus: undefined };
       });
     },
-    [isScreening, screened.providers, screenedByOwner, bidsQuery.data, gseq, providersByOwner]
+    [hasBidOffers, screened.providers, screenedByOwner, placementBids, providersByOwner]
   );
 
   const isQuoting = phase === "quoting";
   return {
     offers,
-    isLoading: screened.isLoading || (isQuoting && offers.length === 0 && bidsQuery.isLoading),
+    isLoading: (screened.isLoading && !hasBidOffers) || (isQuoting && offers.length === 0 && bidsQuery.isLoading),
     isError: screened.isError || (isQuoting && bidsQuery.isError),
     isInvalid: !isLocked && screened.isInvalid
   };
@@ -100,7 +121,17 @@ export function usePlacementOffers(
 
 /** A screened provider as a not-yet-bid offer — shown while screening and before this placement's first bid. */
 function toSearchingOffer(provider: ScreenedProvider): PlacementOffer {
-  return { ...provider, offerState: "searching", bidId: undefined, price: undefined };
+  return { ...provider, offerState: "searching", bidId: undefined, price: undefined, gpus: undefined };
+}
+
+function getOfferedGpus(entry: BidEntry): OfferedGpu[] {
+  const gpus = entry.bid.resources_offer.flatMap(offer => getGpusFromAttributes(offer.resources.gpu.attributes)).filter(isNamedGpu);
+  return [...new Map(gpus.map(gpu => [`${gpu.vendor}/${gpu.model}`, gpu])).values()];
+}
+
+/** Bid attributes are provider-written, so a key may lack a model segment or carry a wildcard. */
+function isNamedGpu(gpu: OfferedGpu): boolean {
+  return !!gpu.model && gpu.model !== "*";
 }
 
 /** The best bid per provider address: an open bid always wins over a closed one so a re-bidding provider stays selectable. */
@@ -134,10 +165,10 @@ function mergedOwners(screened: ScreenedProvider[], bidByOwner: Map<string, BidE
 
 /**
  * A screened-provider-shaped record for a bidder that was never screened, so the table renders it identically.
- * The provider list (when loaded) supplies the name (organization, else host), region and audited flag; uptime
+ * The provider record (once looked up) supplies the name (organization, else host), region and audited flag; uptime
  * is left to the table's neutral fallback since the provider record carries no per-day incident history.
  */
-function providerListToOffer(owner: string, provider?: ApiProviderList): ScreenedProvider {
+function providerListToOffer(owner: string, provider?: BidderProvider): ScreenedProvider {
   return {
     owner,
     hostUri: provider?.hostUri ?? "",
@@ -145,6 +176,7 @@ function providerListToOffer(owner: string, provider?: ApiProviderList): Screene
     createdAt: "",
     location: provider?.locationRegion || null,
     organization: provider?.organization || null,
+    availableGpus: 0,
     incidents: []
   };
 }

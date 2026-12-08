@@ -33,6 +33,7 @@ reviews:
         Check that request-scoped DI is used correctly (no singleton
         holding request state). Verify async error handling in route
         handlers.
+        Ensure double writes are consistent and state in db represents the state in external systems (e.g. blockchain, provider).
     - path: "apps/notifications/**/*.ts"
       instructions: >
         Focus on security, concurrency, and NestJS DI lifecycle issues.
@@ -41,7 +42,7 @@ reviews:
       instructions: >
         Focus on DB query correctness, missing indexes for new queries,
         transaction safety, and idempotency of blockchain event processing.
-    - path: "apps/{deploy-web,stats-web,provider-console}/**/*.{ts,tsx}"
+    - path: "apps/{deploy-web,stats-web}/**/*.{ts,tsx}"
       instructions: >
         Focus on: XSS via dangerouslySetInnerHTML or unescaped user content,
         missing error boundaries, leaked sensitive data in client bundles

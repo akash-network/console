@@ -1,14 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
+import type { DeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import type { LeaseDto } from "@src/types/deployment";
 import { DEPENDENCIES, ReclamationBanner } from "./ReclamationBanner";
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MockComponents } from "@tests/unit/mocks";
-
-type DeploymentData = NonNullable<ReturnType<ReturnType<typeof DEPENDENCIES.useLocalNotes>["getDeploymentData"]>>;
 
 describe("ReclamationBanner", () => {
   afterEach(() => {
@@ -58,28 +56,95 @@ describe("ReclamationBanner", () => {
     expect(screen.getByRole("button", { name: "Redeploy" })).toBeInTheDocument();
   });
 
-  it("redeploys with the stored sdl and name when Redeploy is clicked", async () => {
+  it("redeploys with the resolved sdl and name when Redeploy is clicked", async () => {
     const { redeploy } = setup({
       leases: [createLease({ state: "reclaiming" })],
-      deploymentData: { manifest: "version: 2.0", name: "my-app" }
+      definition: { sdl: "version: 2.0", name: "my-app", source: "api" }
     });
 
     await userEvent.click(screen.getByRole("button", { name: "Redeploy" }));
 
-    expect(redeploy).toHaveBeenCalledWith({ sdl: "version: 2.0", name: "my-app" });
+    expect(redeploy).toHaveBeenCalledWith({ sdl: "version: 2.0", name: "my-app", sourceDseq: expect.any(String) });
   });
 
-  function setup(input: { leases: LeaseDto[] | null; deploymentData?: { manifest?: string; name?: string } | null }) {
-    const localNotes = mock<ReturnType<typeof DEPENDENCIES.useLocalNotes>>();
-    localNotes.getDeploymentData.mockReturnValue(input.deploymentData ? mock<DeploymentData>(input.deploymentData) : null);
+  it("redeploys from the api definition on a device holding no local copy", async () => {
+    const { redeploy } = setup({
+      leases: [createLease({ state: "reclaiming" })],
+      definition: { sdl: "version: 2.0 # from-the-api", name: undefined, source: "api" }
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Redeploy" }));
+
+    expect(redeploy).toHaveBeenCalledWith({ sdl: "version: 2.0 # from-the-api", name: undefined, sourceDseq: expect.any(String) });
+  });
+
+  it("disables Redeploy while the definition is still resolving", () => {
+    setup({ leases: [createLease({ state: "reclaiming" })], definition: { sdl: undefined, source: "resolving" } });
+
+    expect(screen.getByRole("button", { name: "Redeploy" })).toBeDisabled();
+  });
+
+  it("falls back to a 'new SDL' link when neither source holds a definition", () => {
+    setup({ leases: [createLease({ state: "reclaiming" })], definition: { sdl: undefined, source: "absent" } });
+
+    expect(screen.getByRole("link", { name: "Start a new deployment" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Redeploy" })).not.toBeInTheDocument();
+  });
+
+  it("falls back to a 'new SDL' link when the definition is absent despite an inspection-only api sdl", () => {
+    setup({ leases: [createLease({ state: "reclaiming" })], definition: { sdl: "version: 2.0 # not-self-contained", source: "absent" } });
+
+    expect(screen.getByRole("link", { name: "Start a new deployment" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Redeploy" })).not.toBeInTheDocument();
+  });
+
+  it("offers no redeploy to a caller who only views the deployment's project", () => {
+    const { useCanManageDeployment } = setup({ leases: [createLease({ state: "reclaiming" })], canManage: false });
+
+    expect(screen.getByText("This deployment is being reclaimed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Redeploy" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Start a new deployment" })).not.toBeInTheDocument();
+    expect(useCanManageDeployment).toHaveBeenCalledWith("123");
+    expect(screen.getByText(/Ask someone who can deploy into this project to redeploy it before the deadline to avoid downtime./)).toBeInTheDocument();
+    expect(screen.queryByText(/Redeploy to another provider before the deadline to avoid downtime./)).not.toBeInTheDocument();
+  });
+
+  it("tells a caller who manages the deployment to redeploy it before the deadline", () => {
+    setup({ leases: [createLease({ state: "reclaiming" })] });
+
+    expect(screen.getByText(/Redeploy to another provider before the deadline to avoid downtime./)).toBeInTheDocument();
+    expect(screen.queryByText(/Ask someone who can deploy into this project to redeploy it before the deadline to avoid downtime./)).not.toBeInTheDocument();
+  });
+
+  it("keeps telling the caller to redeploy while their access is still being read", () => {
+    setup({ leases: [createLease({ state: "reclaiming" })], canManage: false, isLoadingManagement: true });
+
+    expect(screen.getByText(/Redeploy to another provider before the deadline to avoid downtime./)).toBeInTheDocument();
+  });
+
+  function setup(input: { leases: LeaseDto[] | null; definition?: Partial<DeploymentDefinition>; canManage?: boolean; isLoadingManagement?: boolean }) {
+    const definition: DeploymentDefinition = { sdl: "version: 2.0", name: "my-app", source: "local", ...input.definition };
     const redeploy = vi.fn();
 
-    const useLocalNotes: typeof DEPENDENCIES.useLocalNotes = () => localNotes;
+    const useDeploymentDefinition: typeof DEPENDENCIES.useDeploymentDefinition = () => definition;
+    const useNewDeploymentUrl: typeof DEPENDENCIES.useNewDeploymentUrl = () => () => "/new-deployment";
     const useRedeploy: typeof DEPENDENCIES.useRedeploy = () => redeploy;
+    const useCanManageDeployment = vi.fn((_dseq: string) => ({
+      canManage: input.canManage ?? true,
+      isLoading: input.isLoadingManagement ?? false,
+      isError: false,
+      retry: vi.fn()
+    }));
 
-    const utils = render(<ReclamationBanner leases={input.leases} dseq="123" dependencies={MockComponents(DEPENDENCIES, { useLocalNotes, useRedeploy })} />);
+    const utils = render(
+      <ReclamationBanner
+        leases={input.leases}
+        dseq="123"
+        dependencies={MockComponents(DEPENDENCIES, { useDeploymentDefinition, useNewDeploymentUrl, useRedeploy, useCanManageDeployment })}
+      />
+    );
 
-    return { ...utils, redeploy };
+    return { ...utils, redeploy, useCanManageDeployment };
   }
 
   function createLease(overrides: { state?: string; reclamation?: LeaseDto["reclamation"] } = {}): LeaseDto {

@@ -1,3 +1,4 @@
+import createError from "http-errors";
 import orderBy from "lodash/orderBy";
 import Stripe from "stripe";
 import { inject, singleton } from "tsyringe";
@@ -26,11 +27,11 @@ export class StripeService {
     @inject(STRIPE_CLIENT) private readonly stripe: Stripe
   ) {}
 
-  async createSetupIntent(customerId: string, { isFreeTrial }: { isFreeTrial: boolean }) {
+  async createSetupIntent(customerId: string, { isFreeTrial, isCardOnly }: { isFreeTrial: boolean; isCardOnly: boolean }) {
     return await this.stripe.setupIntents.create({
       customer: customerId,
       usage: "off_session",
-      payment_method_types: ["card", "link"],
+      payment_method_types: isCardOnly ? ["card"] : ["card", "link"],
       ...(isFreeTrial && { metadata: { is_free_trial: "true" } })
     });
   }
@@ -48,7 +49,29 @@ export class StripeService {
   }
 
   constructWebhookEvent(payload: string | Buffer, signature: string): Stripe.Event {
-    return this.stripe.webhooks.constructEvent(payload, signature, this.billingConfig.get("STRIPE_WEBHOOK_SECRET"));
+    if (this.#hasEmptyExpectedSchemeSignature(signature)) {
+      throw createError(400, "Stripe signature is invalid");
+    }
+
+    try {
+      return this.stripe.webhooks.constructEvent(payload, signature, this.billingConfig.get("STRIPE_WEBHOOK_SECRET"));
+    } catch (error) {
+      if (error instanceof Stripe.errors.StripeSignatureVerificationError) {
+        throw createError(400, "Stripe signature is invalid", { cause: error });
+      }
+
+      throw error;
+    }
+  }
+
+  /** stripe-node throws a plain Error instead of a signature verification error when an expected-scheme entry has no value. */
+  #hasEmptyExpectedSchemeSignature(signature: string) {
+    const { EXPECTED_SCHEME } = this.stripe.webhooks.signature;
+
+    return signature.split(",").some(item => {
+      const [scheme, value] = item.split("=");
+      return scheme === EXPECTED_SCHEME && !value;
+    });
   }
 
   async findPrices(): Promise<StripePrices[]> {
