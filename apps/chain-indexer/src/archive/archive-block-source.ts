@@ -1,5 +1,5 @@
 import type { ChunkRange, RawBlockRecord } from "@src/archive/archive-layout";
-import { CHUNK_SIZE, chunkRangeFor, fetchRawBlock, isRangeContained } from "@src/archive/archive-layout";
+import { CHUNK_SIZE, chunkBlockCount, chunkRangeFor, fetchRawBlock, isRangeContained } from "@src/archive/archive-layout";
 import type { BlockArchiveService } from "@src/archive/block-archive.service";
 import type { LoggerService } from "@src/providers/logging.provider";
 import type { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
@@ -58,7 +58,7 @@ export class ArchiveBlockSource {
       entry.buffer.set(height, record);
     }
 
-    if (entry.chunkEligible && entry.buffer.size === CHUNK_SIZE) {
+    if (entry.chunkEligible && entry.buffer.size === chunkBlockCount(entry.range)) {
       await this.#flush(entry);
     }
 

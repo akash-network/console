@@ -3,12 +3,9 @@ import { describe, expect, it } from "vitest";
 import { chunkKey, chunkRangeFor, isRangeContained, stagedBlockKey } from "@src/archive/archive-layout";
 
 describe(chunkRangeFor.name, () => {
-  it("maps height 1 into the first chunk range", () => {
-    expect(chunkRangeFor(1)).toEqual({ start: 0, end: 999 });
-  });
-
-  it("maps height 999 into the first chunk range", () => {
-    expect(chunkRangeFor(999)).toEqual({ start: 0, end: 999 });
+  it("starts the first chunk range at height 1, since no block has height 0", () => {
+    expect(chunkRangeFor(1)).toEqual({ start: 1, end: 999 });
+    expect(chunkRangeFor(999)).toEqual({ start: 1, end: 999 });
   });
 
   it("maps height 1000 into the second chunk range", () => {

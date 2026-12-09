@@ -66,6 +66,20 @@ describe(ArchiveBlockSource.name, () => {
     expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "ARCHIVE_RANGE_COMPACTED" }));
   });
 
+  it("compacts the chain's first 999 blocks into the first chunk", async () => {
+    const { source, archive } = setup({ startHeight: 1, endHeight: 1_999 });
+
+    for (let height = 1; height <= 999; height++) {
+      await source.getRecord(height);
+    }
+
+    expect(archive.putChunkIfAbsent).toHaveBeenCalledTimes(1);
+    const [range, records] = archive.putChunkIfAbsent.mock.calls[0];
+    expect(range).toEqual({ start: 1, end: 999 });
+    expect(records.map(record => record.height)).toEqual(Array.from({ length: 999 }, (_, index) => index + 1));
+    expect(archive.putStagedBlockIfAbsent).not.toHaveBeenCalled();
+  });
+
   it("re-attempts the chunk put when a retried call follows a failed flush", async () => {
     const { source, archive } = setup({ startHeight: 2_000, endHeight: 2_999 });
     archive.putChunkIfAbsent.mockRejectedValueOnce(new Error("gcs down"));
