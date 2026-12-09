@@ -316,6 +316,7 @@ async function executeCliHandler(name: string, handler: () => Promise<unknown>, 
           accountStatus: "active",
           teamOrganizationLimit: null,
           projectsPerOrganizationLimit: null,
+          trialUnavailableAt: null,
           userId: "system:cli-user",
           username: "___cli_user___",
           trial: false

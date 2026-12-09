@@ -503,6 +503,7 @@ export class JobQueueService implements Disposable {
                 accountStatus: "active",
                 teamOrganizationLimit: null,
                 projectsPerOrganizationLimit: null,
+                trialUnavailableAt: null,
                 userId: "system:bg-job-user",
                 username: "___bg_job_user___",
                 trial: false

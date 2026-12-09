@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { StripeService } from "@src/billing/services/stripe/stripe.service";
+import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import type { TxService } from "@src/core/services/tx/tx.service";
 import type { UserOutput, UserRepository } from "@src/user/repositories";
 import type { BlockedEmailDomainService } from "@src/workload-abuse/services/blocked-email-domain/blocked-email-domain.service";
 import type { TrialSignupHoldService } from "@src/workload-abuse/services/trial-signup-hold/trial-signup-hold.service";
@@ -145,6 +147,70 @@ describe(TrialEligibilityService.name, () => {
     });
   });
 
+  describe("remembering a refusal", () => {
+    const refusals = [{ hasDuplicateFingerprint: true }, { isBlockedEmailDomain: true }, { isHeld: true }];
+
+    it.each(refusals)("marks the trial unavailable for a user whose activation is refused over %o", async refusal => {
+      const { service, user, userRepository } = setup(refusal);
+
+      await expect(service.assertEligible(user.id)).rejects.toMatchObject({ status: 400 });
+
+      expect(userRepository.markTrialUnavailable).toHaveBeenCalledTimes(1);
+      expect(userRepository.markTrialUnavailable).toHaveBeenCalledWith(user.id);
+    });
+
+    it.each(refusals)("marks the trial unavailable for a user whose spend is refused over %o", async refusal => {
+      const { service, user, userRepository } = setup(refusal);
+
+      await service.isRefused(user.id);
+
+      expect(userRepository.markTrialUnavailable).toHaveBeenCalledTimes(1);
+      expect(userRepository.markTrialUnavailable).toHaveBeenCalledWith(user.id);
+    });
+
+    it("marks it outside the transaction the refusal rolls back", async () => {
+      const { service, user, userRepository, txService } = setup({ isHeld: true });
+      txService.outsideTransaction.mockResolvedValue(undefined);
+
+      await expect(service.assertNotHeld(user)).rejects.toMatchObject({ status: 400, message: TRIAL_UNAVAILABLE_MESSAGE });
+
+      expect(txService.outsideTransaction).toHaveBeenCalledTimes(1);
+      expect(userRepository.markTrialUnavailable).not.toHaveBeenCalled();
+    });
+
+    it("marks nothing for a user nothing refuses", async () => {
+      const { service, user, userRepository } = setup();
+
+      await service.assertEligible(user.id);
+      await service.isRefused(user.id);
+
+      expect(userRepository.markTrialUnavailable).not.toHaveBeenCalled();
+    });
+
+    it("marks nothing again for a user already marked, and still refuses them", async () => {
+      const user = createUser({ emailVerified: true, trialUnavailableAt: faker.date.recent() });
+      const { service, userRepository, txService } = setup({ user, isHeld: true });
+
+      await expect(service.assertEligible(user.id)).rejects.toMatchObject({ status: 400, message: TRIAL_UNAVAILABLE_MESSAGE });
+      await expect(service.isRefused(user.id)).resolves.toBe(true);
+
+      expect(txService.outsideTransaction).not.toHaveBeenCalled();
+      expect(userRepository.markTrialUnavailable).not.toHaveBeenCalled();
+    });
+
+    it("still refuses the user when the mark cannot be written, and logs the failure", async () => {
+      const { service, user, userRepository, logger, createLogger } = setup({ isBlockedEmailDomain: true });
+      const error = new Error("connection refused");
+      userRepository.markTrialUnavailable.mockRejectedValue(error);
+
+      await expect(service.assertEligible(user.id)).rejects.toMatchObject({ status: 400, message: TRIAL_BLOCKED_DOMAIN_MESSAGE });
+      await expect(service.isRefused(user.id)).resolves.toBe(true);
+
+      expect(createLogger).toHaveBeenCalledWith({ context: TrialEligibilityService.name });
+      expect(logger.error).toHaveBeenCalledWith({ event: "TRIAL_UNAVAILABLE_MARK_FAILED", userId: user.id, error });
+    });
+  });
+
   function setup(input?: {
     user?: UserOutput;
     isProduction?: boolean;
@@ -162,8 +228,30 @@ describe(TrialEligibilityService.name, () => {
     });
     const blockedEmailDomainService = mock<BlockedEmailDomainService>({ isBlockedEmail: vi.fn().mockResolvedValue(input?.isBlockedEmailDomain ?? false) });
     const trialSignupHoldService = mock<TrialSignupHoldService>({ isHeld: vi.fn().mockResolvedValue(input?.isHeld ?? false) });
-    const service = new TrialEligibilityService(featureFlagsService, stripeService, userRepository, blockedEmailDomainService, trialSignupHoldService);
+    const txService = mock<TxService>({ outsideTransaction: vi.fn(async cb => await cb()) });
+    const logger = mock<ReturnType<CreateLogger>>();
+    const createLogger = vi.fn<CreateLogger>(() => logger);
+    const service = new TrialEligibilityService(
+      featureFlagsService,
+      stripeService,
+      userRepository,
+      blockedEmailDomainService,
+      trialSignupHoldService,
+      txService,
+      createLogger
+    );
 
-    return { service, user, featureFlagsService, stripeService, userRepository, blockedEmailDomainService, trialSignupHoldService };
+    return {
+      service,
+      user,
+      featureFlagsService,
+      stripeService,
+      userRepository,
+      blockedEmailDomainService,
+      trialSignupHoldService,
+      txService,
+      logger,
+      createLogger
+    };
   }
 });

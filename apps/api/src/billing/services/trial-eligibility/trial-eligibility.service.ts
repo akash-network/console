@@ -1,9 +1,11 @@
 import assert from "http-assert";
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 
 import { StripeService } from "@src/billing/services/stripe/stripe.service";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import { TxService } from "@src/core/services/tx/tx.service";
 import { type UserOutput, UserRepository } from "@src/user/repositories";
 import { BlockedEmailDomainService } from "@src/workload-abuse/services/blocked-email-domain/blocked-email-domain.service";
 import { TrialSignupHoldService } from "@src/workload-abuse/services/trial-signup-hold/trial-signup-hold.service";
@@ -20,16 +22,22 @@ export const EMAIL_VERIFICATION_REQUIRED_ERROR_CODE = "email_verification_requir
 /** The refusals that keep a wallet from ever being activated, shared by the activation itself and by the spends that would otherwise wait on it. */
 @singleton()
 export class TrialEligibilityService {
+  private readonly logger: ReturnType<CreateLogger>;
+
   constructor(
     private readonly featureFlagsService: FeatureFlagsService,
     private readonly stripeService: StripeService,
     private readonly userRepository: UserRepository,
     private readonly blockedEmailDomainService: BlockedEmailDomainService,
-    private readonly trialSignupHoldService: TrialSignupHoldService
-  ) {}
+    private readonly trialSignupHoldService: TrialSignupHoldService,
+    private readonly txService: TxService,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger
+  ) {
+    this.logger = createLogger({ context: TrialEligibilityService.name });
+  }
 
   async assertNoDuplicateFingerprint(user: UserOutput): Promise<void> {
-    assert(!(await this.#hasDuplicateFingerprint(user)), 400, TRIAL_UNAVAILABLE_MESSAGE);
+    await this.#assertNotRefused(user, await this.#hasDuplicateFingerprint(user), TRIAL_UNAVAILABLE_MESSAGE);
   }
 
   async #hasDuplicateFingerprint(user: UserOutput): Promise<boolean> {
@@ -43,16 +51,30 @@ export class TrialEligibilityService {
   }
 
   async assertEmailDomainNotBlocked(user: UserOutput): Promise<void> {
-    const blocked = await this.blockedEmailDomainService.isBlockedEmail(user.email);
-    assert(!blocked, 400, TRIAL_BLOCKED_DOMAIN_MESSAGE);
+    await this.#assertNotRefused(user, await this.blockedEmailDomainService.isBlockedEmail(user.email), TRIAL_BLOCKED_DOMAIN_MESSAGE);
   }
 
   async assertNotHeld(user: UserOutput): Promise<void> {
-    const held = await this.trialSignupHoldService.isHeld(user);
-    assert(!held, 400, TRIAL_UNAVAILABLE_MESSAGE);
+    await this.#assertNotRefused(user, await this.trialSignupHoldService.isHeld(user), TRIAL_UNAVAILABLE_MESSAGE);
   }
 
-  /** Re-evaluated on every call rather than remembered, because a hold lifts by itself once the linked accounts leave its window. */
+  async #assertNotRefused(user: UserOutput, isRefused: boolean, message: string): Promise<void> {
+    if (isRefused) await this.#rememberRefusal(user);
+    assert(!isRefused, 400, message);
+  }
+
+  /** Written outside the transaction around it, which the refusal rolls back, and never in the way of the refusal itself. */
+  async #rememberRefusal(user: UserOutput): Promise<void> {
+    if (user.trialUnavailableAt) return;
+
+    try {
+      await this.txService.outsideTransaction(async () => await this.userRepository.markTrialUnavailable(user.id));
+    } catch (error) {
+      this.logger.error({ event: "TRIAL_UNAVAILABLE_MARK_FAILED", userId: user.id, error });
+    }
+  }
+
+  /** Re-evaluated on every call rather than answered from the remembered refusal, because a hold lifts by itself once the linked accounts leave its window. */
   async assertEligible(userId: UserOutput["id"]): Promise<void> {
     const user = await this.userRepository.findById(userId);
     if (!user) return;
@@ -70,11 +92,13 @@ export class TrialEligibilityService {
 
     this.#assertEmailVerified(user);
 
-    return (
+    const isRefused =
       (await this.#hasDuplicateFingerprint(user)) ||
       (await this.blockedEmailDomainService.isBlockedEmail(user.email)) ||
-      (await this.trialSignupHoldService.isHeld(user))
-    );
+      (await this.trialSignupHoldService.isHeld(user));
+    if (isRefused) await this.#rememberRefusal(user);
+
+    return isRefused;
   }
 
   #assertEmailVerified(user: UserOutput): void {

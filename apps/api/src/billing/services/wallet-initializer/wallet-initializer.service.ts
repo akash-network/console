@@ -58,7 +58,12 @@ export class WalletInitializerService {
     await this.accountStatusGuard.assertMaySpend(user);
     await this.trialEligibilityService.assertNotHeld(user);
 
-    const activation = await this.txService.transaction(async () => await this.#grantTrialLimitsOnce(userWallet, user));
+    const activation = await this.txService.transaction(async () => {
+      const granted = await this.#grantTrialLimitsOnce(userWallet, user);
+      await this.userRepository.clearTrialUnavailable(user.id);
+
+      return granted;
+    });
     const activatedWallet = this.#toPublic({ ...activation.wallet, userId, address: userWallet.address });
     if (!activation.isNew) return activatedWallet;
 

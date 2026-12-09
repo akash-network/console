@@ -12,6 +12,8 @@ import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { DOMAIN_EVENT_NAME } from "@src/core/services/domain-events/domain-events.service";
 import { PersonalOrganizationService } from "@src/organization/services/personal-organization/personal-organization.service";
+import { UserRepository } from "@src/user/repositories";
+import { TrialSignupHoldService } from "@src/workload-abuse/services/trial-signup-hold/trial-signup-hold.service";
 import { ActivateTrialHandler } from "./activate-trial.handler";
 
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
@@ -83,12 +85,39 @@ describe(ActivateTrialHandler.name, () => {
     expect(await findTrialStartedEvents()).toHaveLength(0);
   });
 
-  async function setup(input: { emailVerified?: boolean } = {}) {
+  it("remembers that the trial is unavailable for a held user, whose wallet stays unactivated", async () => {
+    const { dispatchActivateTrial, awaitActivationRetrying, findWallet, findTrialUnavailableAt } = await setup({ isHeld: true });
+
+    await dispatchActivateTrial();
+    await awaitActivationRetrying();
+
+    expect(await findTrialUnavailableAt()).toBeInstanceOf(Date);
+    expect(await findWallet()).toMatchObject({ activatedAt: null });
+  });
+
+  it("forgets an earlier refusal once the trial is granted", async () => {
+    const { activateTrial, findWallet, findTrialUnavailableAt } = await setup({ trialUnavailableAt: new Date() });
+
+    await activateTrial();
+
+    expect(await findWallet()).toMatchObject({ activatedAt: expect.any(Date) });
+    expect(await findTrialUnavailableAt()).toBeNull();
+  });
+
+  it("leaves the trial of a user it activates unmarked", async () => {
+    const { activateTrial, findTrialUnavailableAt } = await setup();
+
+    await activateTrial();
+
+    expect(await findTrialUnavailableAt()).toBeNull();
+  });
+
+  async function setup(input: { emailVerified?: boolean; isHeld?: boolean; trialUnavailableAt?: Date } = {}) {
     const { enqueue, startWorkers } = await jobWorkers();
     const db = container.resolve<ApiPgDatabase>(POSTGRES_DB);
     const userWalletsTable = resolveTable("UserWallets");
 
-    const user = await seedUser({ email: "trial@example.com", emailVerified: input.emailVerified ?? true });
+    const user = await seedUser({ email: "trial@example.com", emailVerified: input.emailVerified ?? true, trialUnavailableAt: input.trialUnavailableAt });
     await seedPersonalOrganizationOf(user);
     const address = createAkashAddress();
 
@@ -99,11 +128,13 @@ describe(ActivateTrialHandler.name, () => {
       limits: { deployment: DEPLOYMENT_LIMIT, fees: FEE_LIMIT }
     });
     vi.spyOn(container.resolve(TrialStartedHandler), "handle").mockResolvedValue();
+    vi.spyOn(container.resolve(TrialSignupHoldService), "isHeld").mockResolvedValue(input.isHeld ?? false);
 
     const activationKey = `activateTrial.${user.id}`;
 
     return {
       userId: user.id,
+      findTrialUnavailableAt: async () => (await container.resolve(UserRepository).findById(user.id))?.trialUnavailableAt,
       findWallet: async (walletId?: number) => {
         const [row] = await db
           .select()

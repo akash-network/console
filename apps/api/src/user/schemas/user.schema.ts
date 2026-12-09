@@ -30,7 +30,8 @@ export const CurrentUserSchema = UserSchema.extend({
   createdAt: isoDateTime().nullable(),
   accountStatus: z.enum(accountStatusEnum.enumValues),
   whatsNewSeenReleaseIds: z.array(z.string()).openapi({ description: "Ids of the What's New releases the user has seen, on any browser" }),
-  accountStatusReason: z.string().nullable().openapi({ description: "Why the account is suspended or terminated, as written for the user; null while active" })
+  accountStatusReason: z.string().nullable().openapi({ description: "Why the account is suspended or terminated, as written for the user; null while active" }),
+  isTrialUnavailable: z.boolean().openapi({ description: "Whether a free trial is unavailable to this account, which can still deploy after adding funds" })
 });
 
 export type CurrentUserSchema = z.infer<typeof CurrentUserSchema>;

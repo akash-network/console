@@ -17,6 +17,7 @@ import { WalletInitializerService } from "@src/billing/services/wallet-initializ
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { type OrganizationOutput, OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
+import { UserRepository } from "@src/user/repositories";
 
 export const ORGANIZATION_DELETED_ERROR_CODE = "organization_deleted";
 
@@ -72,6 +73,7 @@ export class RefillService {
     private readonly walletInitializerService: WalletInitializerService,
     private readonly analyticsService: AnalyticsService,
     private readonly organizationRepository: OrganizationRepository,
+    private readonly userRepository: UserRepository,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: RefillService.name });
@@ -268,7 +270,10 @@ export class RefillService {
       ? await this.walletInitializerService.ensureTeamWallet(payer.team, payer.userId)
       : await this.walletInitializerService.ensureWallet(this.#ownWalletUserIdOf(payer));
 
-    return (await this.userWalletRepository.claimActivation(userWallet.id, activation)) ?? userWallet;
+    const claimedWallet = await this.userWalletRepository.claimActivation(userWallet.id, activation);
+    if (claimedWallet?.userId) await this.userRepository.clearTrialUnavailable(claimedWallet.userId);
+
+    return claimedWallet ?? userWallet;
   }
 
   #organizationPropertiesOf(payer: WalletPayer) {

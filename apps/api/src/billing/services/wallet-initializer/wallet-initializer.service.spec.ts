@@ -10,6 +10,7 @@ import { AuthService } from "@src/auth/services/auth.service";
 import { TrialStarted } from "@src/billing/events/trial-started";
 import { TYPE_REGISTRY } from "@src/billing/providers/type-registry.provider";
 import { TRIAL_BLOCKED_DOMAIN_MESSAGE, TRIAL_UNAVAILABLE_MESSAGE } from "@src/billing/services/trial-eligibility/trial-eligibility.service";
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
@@ -113,6 +114,52 @@ describe(WalletInitializerService.name, () => {
       expect(di.resolve(ManagedUserWalletService).createAndAuthorizeTrialSpending).not.toHaveBeenCalled();
       expect(updateWalletById).not.toHaveBeenCalled();
       expect(di.resolve(DomainEventsService).publish).not.toHaveBeenCalled();
+    });
+
+    it.each([{ isTrialHeld: true }, { isBlockedEmailDomain: true }, { hasDuplicateFingerprint: true, isProduction: true }])(
+      "remembers that the trial is unavailable for a user refused over %o, and keeps it remembered",
+      async refusal => {
+        const user = createUser({ emailVerified: true, lastFingerprint: faker.string.alphanumeric(32) });
+        const di = setup({
+          user,
+          ...refusal,
+          getOrCreateWallet: vi.fn().mockResolvedValue({ wallet: createUserWallet({ userId: user.id, activatedAt: null }) })
+        });
+
+        await expect(di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(user.id)).rejects.toMatchObject({ status: 400 });
+
+        expect(di.resolve(UserRepository).markTrialUnavailable).toHaveBeenCalledWith(user.id);
+        expect(di.resolve(UserRepository).clearTrialUnavailable).not.toHaveBeenCalled();
+      }
+    );
+
+    it("forgets a refused trial in the transaction that grants the trial", async () => {
+      const user = createUser({ emailVerified: true, trialUnavailableAt: faker.date.recent() });
+      const wallet = createUserWallet({ userId: user.id, activatedAt: null });
+      const updateWalletById = vi.fn().mockImplementation(async (id, patch) => ({ ...wallet, ...patch }));
+      const di = setup({ user, getOrCreateWallet: vi.fn().mockResolvedValue({ wallet, isNew: false }), updateWalletById });
+      const managedUserWalletService = di.resolve(ManagedUserWalletService) as MockProxy<ManagedUserWalletService>;
+      managedUserWalletService.createAndAuthorizeTrialSpending.mockResolvedValue(createChainWallet());
+      const txService = di.resolve(TxService) as MockProxy<TxService>;
+      const userRepository = di.resolve(UserRepository) as MockProxy<UserRepository>;
+      let isInTransaction = false;
+      txService.transaction.mockImplementation(async cb => {
+        isInTransaction = true;
+        const result = await cb();
+        isInTransaction = false;
+        return result;
+      });
+      const clearedInTransaction: boolean[] = [];
+      userRepository.clearTrialUnavailable.mockImplementation(async () => {
+        clearedInTransaction.push(isInTransaction);
+      });
+
+      await di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(user.id);
+
+      expect(userRepository.clearTrialUnavailable).toHaveBeenCalledWith(user.id);
+      expect(clearedInTransaction).toEqual([true]);
+      expect(updateWalletById.mock.invocationCallOrder[0]).toBeLessThan(userRepository.clearTrialUnavailable.mock.invocationCallOrder[0]);
+      expect(userRepository.markTrialUnavailable).not.toHaveBeenCalled();
     });
 
     it("returns an already-activated wallet without consulting the hold", async () => {
@@ -328,6 +375,7 @@ describe(WalletInitializerService.name, () => {
 
       expect(di.resolve(DeletedAccountAbuseLockService).findLockReasonOf).toHaveBeenCalledWith(user);
       expect(activateLockedForAbuse).toHaveBeenCalledWith(wallet.id, "workload_abuse");
+      expect(di.resolve(UserRepository).clearTrialUnavailable).toHaveBeenCalledWith(user.id);
       expect(result).toMatchObject({ id: wallet.id, address: wallet.address, isTrialing: false });
       expect(di.resolve(ManagedUserWalletService).createAndAuthorizeTrialSpending).not.toHaveBeenCalled();
       expect(updateWalletById).not.toHaveBeenCalled();
@@ -734,7 +782,11 @@ describe(WalletInitializerService.name, () => {
       })
     );
     di.registerInstance(DomainEventsService, mock<DomainEventsService>());
-    di.registerInstance(TxService, mock<TxService>({ transaction: vi.fn(cb => cb()) }));
+    di.registerInstance(
+      LOGGER_FACTORY,
+      vi.fn<CreateLogger>(() => mock<ReturnType<CreateLogger>>())
+    );
+    di.registerInstance(TxService, mock<TxService>({ transaction: vi.fn(cb => cb()), outsideTransaction: vi.fn(async cb => await cb()) }));
     di.registerInstance(
       ProviderJwtTokenService,
       mock<ProviderJwtTokenService>({

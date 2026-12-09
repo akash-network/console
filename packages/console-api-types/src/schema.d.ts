@@ -736,6 +736,8 @@ export interface paths {
                 whatsNewSeenReleaseIds: string[];
                 /** @description Why the account is suspended or terminated, as written for the user; null while active */
                 accountStatusReason: string | null;
+                /** @description Whether a free trial is unavailable to this account, which can still deploy after adding funds */
+                isTrialUnavailable: boolean;
               };
             };
           };

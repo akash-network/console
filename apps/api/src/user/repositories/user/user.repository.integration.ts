@@ -201,6 +201,90 @@ describe(UserRepository.name, () => {
     });
   });
 
+  describe("markTrialUnavailable", () => {
+    it("marks a user's trial unavailable once, keeping the first time", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+
+      await userRepository.markTrialUnavailable(user.id);
+      const firstMarkedAt = (await userRepository.findById(user.id))?.trialUnavailableAt;
+      await userRepository.markTrialUnavailable(user.id);
+      const secondMarkedAt = (await userRepository.findById(user.id))?.trialUnavailableAt;
+
+      expect(firstMarkedAt).toBeInstanceOf(Date);
+      expect(secondMarkedAt).toEqual(firstMarkedAt);
+    });
+
+    it("marks a user whose own wallet is not activated yet", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      await seedOwnWalletOf(user.id);
+
+      await userRepository.markTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeInstanceOf(Date);
+    });
+
+    it("leaves a user whose own wallet is already activated unmarked", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      const wallet = await seedOwnWalletOf(user.id);
+      await container.resolve(UserWalletRepository).claimActivation(wallet.id, { endTrial: false });
+
+      await userRepository.markTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeNull();
+    });
+
+    it("marks a user whatever wallet another user has activated, and leaves that user unmarked", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      const otherUser = await createTestUser();
+      const otherWallet = await seedOwnWalletOf(otherUser.id);
+      await container.resolve(UserWalletRepository).claimActivation(otherWallet.id, { endTrial: false });
+
+      await userRepository.markTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeInstanceOf(Date);
+      expect((await userRepository.findById(otherUser.id))?.trialUnavailableAt).toBeNull();
+    });
+  });
+
+  describe("clearTrialUnavailable", () => {
+    it("clears the mark of that user only", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      const otherUser = await createTestUser();
+      await userRepository.markTrialUnavailable(user.id);
+      await userRepository.markTrialUnavailable(otherUser.id);
+
+      await userRepository.clearTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeNull();
+      expect((await userRepository.findById(otherUser.id))?.trialUnavailableAt).toBeInstanceOf(Date);
+    });
+
+    it("lets the trial be marked unavailable again afterwards", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      await userRepository.markTrialUnavailable(user.id);
+      await userRepository.clearTrialUnavailable(user.id);
+
+      await userRepository.markTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeInstanceOf(Date);
+    });
+
+    it("leaves a user that was never marked as they were", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+
+      await userRepository.clearTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeNull();
+    });
+  });
+
   describe("findTrialUsersByFingerprint", () => {
     it("matches only users whose trial wallet is activated", async () => {
       const { userRepository, createTestUser } = setup();
