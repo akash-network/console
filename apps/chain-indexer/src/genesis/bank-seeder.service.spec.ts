@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { AccountBalances, BalanceChanges } from "@src/db/schema";
 import { BankSeeder } from "@src/genesis/bank-seeder.service";
+import { UNTRACKED_ACCOUNT_ADDRESSES } from "@src/pipeline/balance/module-address-registry";
 
 import { buildTxFake, rowsFor } from "@test/fakes/build-tx-fake";
 import { buildParsedGenesis } from "@test/fakes/genesis-fixtures";
@@ -33,6 +34,23 @@ describe(BankSeeder.name, () => {
     const seededTotal = rowsFor(inserts, AccountBalances).reduce((sum, row) => sum + BigInt(row.amount as string), 0n);
     const supplyTotal = genesis.supply.reduce((sum, coin) => sum + BigInt(coin.amount), 0n);
     expect(seededTotal).toBe(supplyTotal);
+  });
+
+  it("leaves out the untracked system accounts' genesis balances", async () => {
+    const { seeder, tx, inserts } = setup();
+    const [untrackedAddress] = [...UNTRACKED_ACCOUNT_ADDRESSES];
+    const genesis = {
+      ...buildParsedGenesis(),
+      balances: [
+        { address: "akash1base", coins: [{ denom: "uakt", amount: "10" }] },
+        { address: untrackedAddress, coins: [{ denom: "uakt", amount: "7" }] }
+      ]
+    };
+
+    await seeder.seed(tx, genesis, context());
+
+    expect(rowsFor(inserts, AccountBalances)).toEqual([{ accountId: 1, denom: "uakt", amount: "10" }]);
+    expect(rowsFor(inserts, BalanceChanges)).toHaveLength(1);
   });
 
   it("throws when a balance address was not interned", async () => {
