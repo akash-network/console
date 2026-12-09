@@ -602,6 +602,15 @@ describe(BlockCommitterService.name, () => {
       expect(result).toEqual({ modulesSkipped: [] });
     });
 
+    it("reports no skipped modules and opens no transaction for an empty batch", async () => {
+      const { committer, operations } = setup();
+
+      const result = await committer.commitBatch([], { stream: "replay:gov", modules: new Set(["gov"]) });
+
+      expect(result).toEqual({ modulesSkipped: [] });
+      expect(operations).toEqual([]);
+    });
+
     it("commits a replay batch without the handoff lock and leaves its marker in place", async () => {
       const { committer, executed, deletions } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], syncCheckpoint: 10 });
 

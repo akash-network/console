@@ -193,6 +193,16 @@ describe(ModuleReplayRunnerService.name, () => {
     expect(pool.getBlock).not.toHaveBeenCalled();
   });
 
+  it("retries a catch-up batch whose commit fails transiently", async () => {
+    const { runner, committer, commits, logger } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [70], batchSize: 60 });
+    committer.commitBatch.mockRejectedValueOnce(new Error("connection reset"));
+
+    await runner.start();
+
+    expect(commits.map(commit => [commit.heights[0], commit.heights.at(-1)])).toEqual([[11, 70]]);
+    expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_COMMIT_RETRY", height: 70 }));
+  });
+
   it("retries a tail that fails transiently and verifies it from the same block again", async () => {
     const { runner, committer, tails, logger } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [12], previousBlockHash: "hash-10" });
     committer.commitHandoffTail.mockImplementationOnce(async tail => {
