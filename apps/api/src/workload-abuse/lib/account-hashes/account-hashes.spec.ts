@@ -63,6 +63,36 @@ describe(hashBrowser.name, () => {
     expect(hashBrowser(SECRET, { ...browser, userAgent: "curl/8.7" })).not.toBe(hashBrowser(SECRET, browser));
   });
 
+  it.each(["::ffff:203.0.113.7", "::FFFF:203.0.113.7", " 203.0.113.7 ", "\t::ffff:203.0.113.7\n"])(
+    "hashes the address spelled %j like the plain IPv4 address an account stores",
+    ip => {
+      expect(hashBrowser(SECRET, { ...browser, ip })).toBe(hashBrowser(SECRET, browser));
+    }
+  );
+
+  it("hashes an IPv6 address in lower case, whichever case it arrives in", () => {
+    const hash = keyedHash(SECRET, "refused-signup-browser:2001:db8::ff00:42:8329 Mozilla/5.0 Chrome/142.0");
+
+    expect(hashBrowser(SECRET, { ...browser, ip: "2001:db8::ff00:42:8329" })).toBe(hash);
+    expect(hashBrowser(SECRET, { ...browser, ip: " 2001:DB8::FF00:42:8329 " })).toBe(hash);
+  });
+
+  it("keeps an IPv6 address that only ends like an IPv4-mapped one apart from the IPv4 address", () => {
+    const hash = keyedHash(SECRET, "refused-signup-browser:2001:db8::ffff:203.0.113.7 Mozilla/5.0 Chrome/142.0");
+
+    expect(hashBrowser(SECRET, { ...browser, ip: "2001:db8::ffff:203.0.113.7" })).toBe(hash);
+  });
+
+  it.each([
+    { value: "a word", ip: "not-an-address" },
+    { value: "a partial address", ip: "203.0.113" },
+    { value: "a list of addresses", ip: "203.0.113.7, 198.51.100.4" },
+    { value: "a word behind the IPv4-mapped prefix", ip: "::ffff:not-an-address" },
+    { value: "an oversized value", ip: "1".repeat(10_000) }
+  ])("returns null for $value in place of the address", ({ ip }) => {
+    expect(hashBrowser(SECRET, { ...browser, ip })).toBeNull();
+  });
+
   it.each([
     { ip: null, userAgent: "Mozilla/5.0" },
     { ip: undefined, userAgent: "Mozilla/5.0" },

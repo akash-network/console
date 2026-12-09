@@ -9,9 +9,11 @@ import { internalGpuWaitlistRouter } from "@src/gpu-waitlist";
 import { internalHardwareRequestRouter } from "@src/hardware-request/routes/internal-hardware-request.router";
 import emailDomainCheck from "./email-domain-check";
 import financial from "./financial";
+import refusedSignups from "./refused-signups";
 
 export const internalOpenApiHonoHandlers: OpenApiHonoHandler[] = [
   emailDomainCheck,
+  refusedSignups,
   internalActivityRouter,
   internalDeploymentNameRouter,
   internalHardwareRequestRouter,
