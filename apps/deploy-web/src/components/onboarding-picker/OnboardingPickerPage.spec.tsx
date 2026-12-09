@@ -85,6 +85,39 @@ describe(OnboardingPickerPage.name, () => {
     expect(analyticsService.track).toHaveBeenCalledWith("onboarding_deploy_click", { category: "onboarding", option: HELLO_WORLD_ID });
   });
 
+  it("asks an account whose trial is unavailable for credits instead of redirecting, recorded apart from an account out of credit", () => {
+    const { IntentFirstPicker, AddCreditsSheet, push, markAutoDeployStart } = setup({ isTrialUnavailable: true });
+
+    expect(pickerProps(IntentFirstPicker).isOutOfCredit).toBe(true);
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+
+    expect(sheetProps(AddCreditsSheet)).toMatchObject({
+      open: true,
+      context: "trial-unavailable",
+      initialTab: "purchase",
+      nextStepLabel: "Continue to deploy",
+      description: "A free trial isn't available for this account. Add credits, then continue to deploy this template."
+    });
+    expect(push).not.toHaveBeenCalled();
+    expect(markAutoDeployStart).not.toHaveBeenCalled();
+  });
+
+  it("deploys the template once an account whose trial is unavailable has added credits", () => {
+    const { IntentFirstPicker, AddCreditsSheet, push, markAutoDeployStart } = setup({ isTrialUnavailable: true });
+
+    act(() => pickerProps(IntentFirstPicker).onDeployTemplate(HELLO_WORLD_ID));
+    act(() => sheetProps(AddCreditsSheet).onDone(100));
+
+    expect(markAutoDeployStart).toHaveBeenCalledWith(HELLO_WORLD_ID);
+    expect(push).toHaveBeenCalledWith(UrlService.configureDeployment({ templateId: HELLO_WORLD_ID, sdlStrategy: "default", bidStrategy: "auto" }));
+  });
+
+  it("offers an account with a normal trial and credit left a deploy, not a purchase", () => {
+    const { IntentFirstPicker } = setup({});
+
+    expect(pickerProps(IntentFirstPicker).isOutOfCredit).toBe(false);
+  });
+
   it.each([HELLO_WORLD_ID, SPACE_AGENT_ID])("deploys %s once credits are added after it was deployed without credit", templateId => {
     const { IntentFirstPicker, AddCreditsSheet, push, markAutoDeployStart } = setup({ isOutOfCredit: true });
 
@@ -184,7 +217,7 @@ describe(OnboardingPickerPage.name, () => {
     return AddCreditsSheet.mock.calls.at(-1)![0] as SheetProps;
   }
 
-  function setup(input: { searchParams?: string; isTrialing?: boolean; isHackathonsEnabled?: boolean; isOutOfCredit?: boolean }) {
+  function setup(input: { searchParams?: string; isTrialing?: boolean; isHackathonsEnabled?: boolean; isOutOfCredit?: boolean; isTrialUnavailable?: boolean }) {
     const push = vi.fn();
     const replace = vi.fn();
     const markAutoDeployStart = vi.fn();
@@ -207,6 +240,7 @@ describe(OnboardingPickerPage.name, () => {
           useFlag,
           useServices,
           useIsOutOfDeployCredit: () => input.isOutOfCredit ?? false,
+          useIsTrialUnavailable: () => input.isTrialUnavailable ?? false,
           useMarkAutoDeployStart: () => markAutoDeployStart,
           IntentFirstPicker,
           AddCreditsSheet

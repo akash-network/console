@@ -26,11 +26,28 @@ describe(OnboardingHeader.name, () => {
     expect(OrganizationSwitcher.mock.calls.at(-1)![0]).toEqual({});
   });
 
-  function setup(input: { children?: ReactNode }) {
+  it("shows the trial refused banner above the header to an account whose trial was refused", () => {
+    setup({ hasTrialRefusedBanner: true });
+
+    const banner = screen.getByText("TrialRefusedBanner");
+    expect(banner.compareDocumentPosition(screen.getByRole("banner"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows no trial refused banner to an account with a normal trial", () => {
+    setup({});
+
+    expect(screen.queryByText("TrialRefusedBanner")).not.toBeInTheDocument();
+  });
+
+  function setup(input: { children?: ReactNode; hasTrialRefusedBanner?: boolean }) {
     const AccountMenu = vi.fn<typeof DEPENDENCIES.AccountMenu>(() => <div data-testid="account-menu" />);
     const OrganizationSwitcher = vi.fn<typeof DEPENDENCIES.OrganizationSwitcher>(() => <button type="button">Switch organization</button>);
+    const TrialRefusedBanner: typeof DEPENDENCIES.TrialRefusedBanner = () => <div>TrialRefusedBanner</div>;
+    const useHasTrialRefusedBanner: typeof DEPENDENCIES.useHasTrialRefusedBanner = () => !!input.hasTrialRefusedBanner;
 
-    render(<OnboardingHeader dependencies={{ AccountMenu, OrganizationSwitcher }}>{input.children}</OnboardingHeader>);
+    render(
+      <OnboardingHeader dependencies={{ AccountMenu, OrganizationSwitcher, TrialRefusedBanner, useHasTrialRefusedBanner }}>{input.children}</OnboardingHeader>
+    );
 
     return { AccountMenu, OrganizationSwitcher };
   }

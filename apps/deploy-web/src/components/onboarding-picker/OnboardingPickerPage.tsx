@@ -14,11 +14,13 @@ import { useWallet } from "@src/context/WalletProvider";
 import { useMarkAutoDeployStart } from "@src/hooks/useAutoDeployStart/useAutoDeployStart";
 import { useFlag } from "@src/hooks/useFlag";
 import { useIsOutOfDeployCredit } from "@src/hooks/useIsOutOfDeployCredit/useIsOutOfDeployCredit";
+import { useIsTrialUnavailable } from "@src/hooks/useIsTrialUnavailable/useIsTrialUnavailable";
 
-type AddCreditsPrompt = { context: "out-of-credit"; templateId: string } | { context: "hackathon-coupon" };
+type AddCreditsPrompt = { context: "out-of-credit" | "trial-unavailable"; templateId: string } | { context: "hackathon-coupon" };
 
 const ADD_CREDITS_SHEET_DESCRIPTIONS: Partial<Record<AddCreditsPrompt["context"], string>> = {
-  "out-of-credit": "Your balance is too low to start a deployment. Add credits, then continue to deploy this template."
+  "out-of-credit": "Your balance is too low to start a deployment. Add credits, then continue to deploy this template.",
+  "trial-unavailable": "A free trial isn't available for this account. Add credits, then continue to deploy this template."
 };
 
 /** One shared object, so the deep-link effect re-running sets identical state and React skips the re-render instead of looping. */
@@ -29,6 +31,7 @@ export const DEPENDENCIES = {
   useSearchParams,
   useWallet,
   useIsOutOfDeployCredit,
+  useIsTrialUnavailable,
   useMarkAutoDeployStart,
   useServices,
   useFlag,
@@ -48,6 +51,8 @@ export function OnboardingPickerPage({ dependencies: d = DEPENDENCIES }: Onboard
   const [addCreditsPrompt, setAddCreditsPrompt] = useState<AddCreditsPrompt | null>(null);
   const templateIdToDeployAfterCredits = addCreditsPrompt && "templateId" in addCreditsPrompt ? addCreditsPrompt.templateId : undefined;
   const isOutOfCredit = d.useIsOutOfDeployCredit();
+  const isTrialUnavailable = d.useIsTrialUnavailable();
+  const needsCreditsToDeploy = isOutOfCredit || isTrialUnavailable;
   const markAutoDeployStart = d.useMarkAutoDeployStart();
   const isHackathonsEnabled = d.useFlag("hackathons");
   const searchParams = d.useSearchParams();
@@ -76,8 +81,8 @@ export function OnboardingPickerPage({ dependencies: d = DEPENDENCIES }: Onboard
 
   function deployTemplate(templateId: string, via?: DeployClickVia) {
     trackDeployClick(templateId, via);
-    if (isOutOfCredit) {
-      setAddCreditsPrompt({ context: "out-of-credit", templateId });
+    if (needsCreditsToDeploy) {
+      setAddCreditsPrompt({ context: isTrialUnavailable ? "trial-unavailable" : "out-of-credit", templateId });
     } else {
       redirectToConfigure(templateId);
     }
@@ -122,7 +127,7 @@ export function OnboardingPickerPage({ dependencies: d = DEPENDENCIES }: Onboard
       <div className="flex min-h-dvh flex-col bg-background">
         <d.OnboardingHeader />
         <d.IntentFirstPicker
-          isOutOfCredit={isOutOfCredit}
+          isOutOfCredit={needsCreditsToDeploy}
           onDeployTemplate={deployTemplate}
           onDeployImage={trackCustomImageDeploy}
           onRedeemCoupon={showHackathonEntry ? openHackathonCoupon : undefined}

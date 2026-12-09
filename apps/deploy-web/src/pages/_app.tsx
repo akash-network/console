@@ -36,6 +36,7 @@ import { PageHead } from "@src/components/layout/PageHead";
 import { SignedInHosts } from "@src/components/layout/SignedInHosts/SignedInHosts";
 import { RequireOnboarding } from "@src/components/onboarding/RequireOnboarding/RequireOnboarding";
 import { AccountDeletedNotice } from "@src/components/user/AccountDeletedNotice/AccountDeletedNotice";
+import { TrialAvailabilitySync } from "@src/components/user/TrialAvailabilitySync/TrialAvailabilitySync";
 import { UserProviders } from "@src/components/user/UserProviders/UserProviders";
 import { WhatsNewHost } from "@src/components/whats-new/WhatsNewHost/WhatsNewHost";
 import { BlockchainStatusProvider } from "@src/context/BlockchainStatusProvider";
@@ -90,6 +91,7 @@ const App: React.FunctionComponent<Props> = props => {
                   <PaymentPollingProvider>
                     <SignedInHosts isRenderedForVisitor={!!visitorAccess}>
                       <AddCreditsHost />
+                      <TrialAvailabilitySync />
                       <DeploymentCopyCleanup />
                       <CloseDeploymentConfirmHost />
                       <ActivityHost />
