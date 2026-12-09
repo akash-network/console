@@ -141,6 +141,13 @@
       "when": 1796823455611,
       "tag": "0019_network_stats_legacy_accrual",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796858661985,
+      "tag": "0020_network_running_transaction_count",
+      "breakpoints": true
     }
   ]
 }

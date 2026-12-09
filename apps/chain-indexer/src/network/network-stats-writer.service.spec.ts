@@ -55,6 +55,7 @@ describe(NetworkStatsWriter.name, () => {
         lastAggregatedAt: new Date("2026-08-13T10:00:00Z"),
         activeLeaseCount: 4,
         totalLeaseCount: 12,
+        totalTxCount: 40,
         activeProviderCount: 5,
         activeCpuUnits: 12000,
         activeGpuUnits: 3,
@@ -77,6 +78,33 @@ describe(NetworkStatsWriter.name, () => {
     await writer.write(tx, [block(101, "2026-08-13T10:00:00Z"), block(102, "2026-08-13T10:00:06Z"), block(103, "2026-08-13T10:00:12Z")], []);
 
     expect(updates[0]).toMatchObject({ totalUactSpent: decToString(decFromInt(21)), activeUactRate: decToString(decFromInt(7)) });
+  });
+
+  it("adds the transactions of every aggregated block to the running transaction count", async () => {
+    const { writer, tx, updates } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100, totalTxCount: 40 }) });
+
+    await writer.write(tx, [block(101, "2026-08-13T10:00:00Z", 2), block(102, "2026-08-13T10:00:06Z"), block(103, "2026-08-13T10:00:12Z", 3)], []);
+
+    expect(updates).toEqual([expect.objectContaining({ lastAggregatedHeight: 103, totalTxCount: 45 })]);
+  });
+
+  it("leaves out the transactions of a block already aggregated", async () => {
+    const { writer, tx, updates } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100, totalTxCount: 40 }) });
+
+    await writer.write(tx, [block(100, "2026-08-13T09:59:54Z", 5), block(101, "2026-08-13T10:00:00Z", 1)], []);
+
+    expect(updates).toEqual([expect.objectContaining({ lastAggregatedHeight: 101, totalTxCount: 41 })]);
+  });
+
+  it("closes a day with the transaction count as of its last block", async () => {
+    const { writer, tx, inserts, updates } = setup({
+      stateRow: stateRow({ lastAggregatedHeight: 100, lastAggregatedAt: new Date("2026-08-13T23:59:55Z"), totalTxCount: 40 })
+    });
+
+    await writer.write(tx, [block(101, "2026-08-14T00:00:05Z", 7)], []);
+
+    expect(rowsFor(inserts, NetworkRollups)).toEqual([expect.objectContaining({ date: "2026-08-13", closeHeight: 100, totalTxCount: 40 })]);
+    expect(updates).toEqual([expect.objectContaining({ totalTxCount: 47 })]);
   });
 
   it("drops the leases scheduled to expire at a block even when nothing happens on chain there", async () => {
@@ -174,6 +202,7 @@ describe(NetworkStatsWriter.name, () => {
         closeAt: new Date("2026-08-13T23:59:55Z"),
         activeLeaseCount: 4,
         totalLeaseCount: 11,
+        totalTxCount: 40,
         dailyLeaseCount: 11,
         activeProviderCount: 4,
         activeCpuUnits: 10000,
@@ -417,8 +446,8 @@ describe(NetworkStatsWriter.name, () => {
     return { writer, tx: tx as unknown as ChainTransaction, inserts, updates, conditions, dayCloseUsd, expiries, logger };
   }
 
-  function block(height: number, datetime: string) {
-    return { height, datetime: new Date(datetime) };
+  function block(height: number, datetime: string, transactionCount = 0) {
+    return { height, datetime: new Date(datetime), transactions: Array.from({ length: transactionCount }, () => ({})) };
   }
 
   function delta(height: number, overrides: Partial<NetworkBlockDelta>): NetworkBlockDelta {
@@ -472,6 +501,7 @@ describe(NetworkStatsWriter.name, () => {
       lastAggregatedAt: new Date("2026-08-13T09:00:00Z"),
       activeLeaseCount: 3,
       totalLeaseCount: 10,
+      totalTxCount: 40,
       activeProviderCount: 5,
       activeCpuUnits: 10000,
       activeGpuUnits: 2,
@@ -495,6 +525,7 @@ describe(NetworkStatsWriter.name, () => {
       closeAt: new Date("2026-08-12T23:59:00Z"),
       activeLeaseCount: 2,
       totalLeaseCount: 8,
+      totalTxCount: 30,
       dailyLeaseCount: 8,
       activeProviderCount: 4,
       activeCpuUnits: 8000,
@@ -519,6 +550,7 @@ describe(NetworkStatsWriter.name, () => {
     return {
       activeLeaseCount: 0,
       totalLeaseCount: 0,
+      totalTxCount: 0,
       activeProviderCount: 0,
       activeCpuUnits: 0,
       activeGpuUnits: 0,

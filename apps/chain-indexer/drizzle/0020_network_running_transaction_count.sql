@@ -1,0 +1,2 @@
+ALTER TABLE "akash"."network_rollups" ADD COLUMN "total_tx_count" bigint DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "akash"."network_state" ADD COLUMN "total_tx_count" bigint DEFAULT 0 NOT NULL;

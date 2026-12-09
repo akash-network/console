@@ -3,7 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { IndexerState, Leases, NetworkLeaseExpiries, NetworkRollups, NetworkState } from "@src/db/schema";
+import { Blocks, IndexerState, Leases, NetworkLeaseExpiries, NetworkRollups, NetworkState } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
 import { NetworkStatsReconciler } from "@src/reconcile/network-stats-reconciler";
@@ -72,7 +72,9 @@ describe(NetworkStatsReconciler.name, () => {
         uaktRate: priceIn,
         uusdcRate: priceIn,
         uactRate: priceIn
-      }
+      },
+      { closeHeight: "close_height", totalTxCount: "total_tx_count" },
+      { value: 'COALESCE(SUM("cosmos"."blocks"."tx_count"), 0)' }
     ]);
     const expiryQuery = selections[3];
     expect([expiryQuery.uaktRate, expiryQuery.uusdcRate, expiryQuery.uactRate].map(field => renderSql(field).params)).toEqual([["uakt"], ["uusdc"], ["uact"]]);
@@ -165,6 +167,43 @@ describe(NetworkStatsReconciler.name, () => {
     );
   });
 
+  it("accepts a transaction count equal to the last day close plus the blocks since", async () => {
+    const { service, conditions } = setup({
+      stateRow: stateRow({ totalTxCount: 40 }),
+      rollups: [rollupRow({ closeHeight: 90, totalTxCount: 25 })],
+      transactionsSinceClose: 15
+    });
+
+    await expect(service.reconcile()).resolves.toBe(true);
+
+    const [blockFilter] = conditions.filter(condition => condition.table === Blocks).map(condition => renderSql(condition.where));
+    expect(blockFilter.sql).toBe('("cosmos"."blocks"."height" > $1 and "cosmos"."blocks"."height" <= $2)');
+    expect(blockFilter.params).toEqual([90, 100]);
+  });
+
+  it("sums every block up to the watermark before the first day has closed", async () => {
+    const { service, conditions } = setup({ stateRow: stateRow({ totalTxCount: 40 }), transactionsSinceClose: 40 });
+
+    await expect(service.reconcile()).resolves.toBe(true);
+
+    const [blockFilter] = conditions.filter(condition => condition.table === Blocks).map(condition => renderSql(condition.where));
+    expect(blockFilter.params).toEqual([0, 100]);
+  });
+
+  it("reports a transaction count drift", async () => {
+    const { service, logger } = setup({
+      stateRow: stateRow({ totalTxCount: 40 }),
+      rollups: [rollupRow({ closeHeight: 90, totalTxCount: 25 })],
+      transactionsSinceClose: 16
+    });
+
+    await expect(service.reconcile()).resolves.toBe(false);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "NETWORK_RECONCILE_MISMATCH", scope: "network_state", field: "totalTxCount", expected: "41", actual: "40" })
+    );
+  });
+
   it("re-derives sampled rollups' lease totals at their close height", async () => {
     const { service, logger, conditions } = setup({ rollups: [rollupRow({ date: "2026-08-13", closeHeight: 90 })], rollupLeaseCount: 9 });
 
@@ -214,6 +253,7 @@ describe(NetworkStatsReconciler.name, () => {
     checkpoint?: number;
     rollups?: Record<string, unknown>[];
     rollupLeaseCount?: number;
+    transactionsSinceClose?: number;
     underReplay?: string[];
   }) {
     const conditions: { table: unknown; where: unknown }[] = [];
@@ -230,6 +270,9 @@ describe(NetworkStatsReconciler.name, () => {
       }
       if (table === NetworkRollups) {
         return input.rollups ?? [];
+      }
+      if (table === Blocks) {
+        return [{ value: input.transactionsSinceClose ?? 40 }];
       }
       if (table === NetworkLeaseExpiries) {
         return input.expiryRows ?? [expiryRow({})];
@@ -293,6 +336,7 @@ describe(NetworkStatsReconciler.name, () => {
       lastAggregatedAt: new Date("2026-08-13T10:00:00Z"),
       activeLeaseCount: 3,
       totalLeaseCount: 10,
+      totalTxCount: 40,
       activeProviderCount: 5,
       activeCpuUnits: 10000,
       activeGpuUnits: 2,
@@ -360,6 +404,7 @@ describe(NetworkStatsReconciler.name, () => {
       closeAt: new Date("2026-08-13T23:59:00Z"),
       activeLeaseCount: 3,
       totalLeaseCount: 10,
+      totalTxCount: 0,
       dailyLeaseCount: 2,
       activeProviderCount: 5,
       activeCpuUnits: 10000,

@@ -663,6 +663,10 @@
                         "totalLeaseCount": {
                           "type": "number"
                         },
+                        "transactionCount": {
+                          "type": "number",
+                          "description": "Transactions in every block through the aggregation height"
+                        },
                         "activeProviderCount": {
                           "type": "number"
                         },
@@ -732,6 +736,10 @@
                               },
                               "totalLeaseCount": {
                                 "type": "number"
+                              },
+                              "totalTransactionCount": {
+                                "type": "number",
+                                "description": "Transactions in every block through this day's close"
                               },
                               "dailyLeaseCount": {
                                 "type": "number"
@@ -818,6 +826,7 @@
                               "closeHeight",
                               "activeLeaseCount",
                               "totalLeaseCount",
+                              "totalTransactionCount",
                               "dailyLeaseCount",
                               "activeProviderCount",
                               "active",
@@ -834,6 +843,7 @@
                         "datetime",
                         "activeLeaseCount",
                         "totalLeaseCount",
+                        "transactionCount",
                         "activeProviderCount",
                         "active",
                         "totalSpent",

@@ -103,6 +103,7 @@ describe("http normalizers", () => {
       datetime: "d",
       activeLeaseCount: 2,
       totalLeaseCount: 9,
+      transactionCount: 77,
       activeProviderCount: 3,
       active: { cpuUnits: 1000, gpuUnits: 1, memoryBytes: 2048, ephemeralStorageBytes: 4000, persistentStorageBytes: 96 },
       totalSpent: { uakt: "123.400000000000000000", uusdc: "10", uact: "0" },
