@@ -67,7 +67,7 @@ env:
         chains: [mainnet, sandbox]
     chain-indexer:
       staging:
-        chains: [mainnet]
+        chains: [mainnet, sandbox]
     notifications:
       prod:
         auto_approve: true
