@@ -2,15 +2,14 @@ import type { SQL } from "drizzle-orm";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { inject, singleton } from "tsyringe";
-import type { z } from "zod";
 
 import { Accounts, AccountTxs, Blocks, Messages, MessageTypes, Transactions } from "@src/db/schema";
-import type { AccountTxRoleSchema, AddressTransaction, ListAddressTransactionsResponse } from "@src/http-schemas/address-transactions.schema";
+import type { AddressTransaction, ListAddressTransactionsResponse } from "@src/http-schemas/address-transactions.schema";
+import type { AccountTxRole } from "@src/pipeline/balance/account-tx-roles";
+import { decodeRoles } from "@src/pipeline/balance/account-tx-roles";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { groupMessagesByTransaction, toBlockTransaction } from "@src/services/transaction-mapping/transaction-mapping";
-
-type AccountTxRole = z.infer<typeof AccountTxRoleSchema>;
 
 interface Page {
   skip: number;
@@ -18,9 +17,8 @@ interface Page {
 }
 
 /**
- * Address history off the activity log: `account_txs` is keyed `(account_id, height, tx_index, role)`, so
- * one backward scan of that key both orders a page newest-first and folds the roles of each transaction,
- * and the total is a count over the same key prefix. Transactions and messages are then fetched by their
+ * Address history off the activity log: `account_txs` is keyed `(account_id, height, tx_index)`, so one
+ * backward scan of that key orders a page newest-first. Transactions and messages are then fetched by their
  * own primary keys for just the page.
  */
 @singleton()
@@ -39,18 +37,13 @@ export class AddressTransactionsService {
 
     const [[{ total }], hits] = await Promise.all([
       this.#db
-        .select({ total: sql<number>`count(distinct (${AccountTxs.height}, ${AccountTxs.txIndex}))::int` })
+        .select({ total: sql<number>`count(*)::int` })
         .from(AccountTxs)
         .where(eq(AccountTxs.accountId, account.id)),
       this.#db
-        .select({
-          height: AccountTxs.height,
-          txIndex: AccountTxs.txIndex,
-          roles: sql<string[]>`array_agg(distinct ${AccountTxs.role}::text order by ${AccountTxs.role}::text)`
-        })
+        .select({ height: AccountTxs.height, txIndex: AccountTxs.txIndex, roles: AccountTxs.roles })
         .from(AccountTxs)
         .where(eq(AccountTxs.accountId, account.id))
-        .groupBy(AccountTxs.height, AccountTxs.txIndex)
         .orderBy(desc(AccountTxs.height), desc(AccountTxs.txIndex))
         .limit(page.limit)
         .offset(page.skip)
@@ -91,7 +84,7 @@ export class AddressTransactionsService {
         if (!row) {
           throw new Error(`Activity log references transaction ${hit.height}:${hit.txIndex} that is not stored`);
         }
-        return toAddressTransaction(row.transaction, row.datetime, hit.roles as AccountTxRole[], messagesByHeight.get(hit.height)?.get(hit.txIndex) ?? []);
+        return toAddressTransaction(row.transaction, row.datetime, decodeRoles(hit.roles), messagesByHeight.get(hit.height)?.get(hit.txIndex) ?? []);
       })
     };
   }

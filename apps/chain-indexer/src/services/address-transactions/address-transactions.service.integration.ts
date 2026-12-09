@@ -2,6 +2,7 @@ import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
 import { Accounts, AccountTxs, Blocks, Messages, MessageTypes, Transactions } from "@src/db/schema";
+import { roleBit } from "@src/pipeline/balance/account-tx-roles";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { AddressTransactionsService } from "@src/services/address-transactions/address-transactions.service";
@@ -76,11 +77,10 @@ describe(AddressTransactionsService.name, () => {
       { height: 3, txIndex: 0, index: 0, typeId: send.id, body: null }
     ]);
     await db.insert(AccountTxs).values([
-      { accountId: alice.id, height: 2, txIndex: 0, role: "signer" },
-      { accountId: alice.id, height: 2, txIndex: 1, role: "signer" },
-      { accountId: alice.id, height: 2, txIndex: 1, role: "sender" },
-      { accountId: alice.id, height: 3, txIndex: 0, role: "receiver" },
-      { accountId: bob.id, height: 3, txIndex: 0, role: "signer" }
+      { accountId: alice.id, height: 2, txIndex: 0, roles: roleBit("signer") },
+      { accountId: alice.id, height: 2, txIndex: 1, roles: roleBit("signer") | roleBit("sender") },
+      { accountId: alice.id, height: 3, txIndex: 0, roles: roleBit("receiver") },
+      { accountId: bob.id, height: 3, txIndex: 0, roles: roleBit("signer") }
     ]);
 
     const service = container.resolve(AddressTransactionsService);

@@ -436,7 +436,7 @@ export class BlockCommitterService {
   }
 
   #resolveAccountTxs(rows: DerivedAccountTx[], accountIds: Map<string, number>): (typeof AccountTxs.$inferInsert)[] {
-    return rows.map(row => ({ accountId: requireAccountId(accountIds, row.address), height: row.height, txIndex: row.txIndex, role: row.role }));
+    return rows.map(row => ({ accountId: requireAccountId(accountIds, row.address), height: row.height, txIndex: row.txIndex, roles: row.roles }));
   }
 
   async #internMessageTypes(blocks: DecodedBlock[]): Promise<ReadonlyMap<string, number>> {

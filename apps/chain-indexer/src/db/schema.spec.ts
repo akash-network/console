@@ -48,19 +48,17 @@ describe("cosmos genesis schema", () => {
     config.foreignKeys.forEach(foreignKey => expect(foreignKey.reference().foreignColumns[0].name).toBe("id"));
   });
 
-  it("makes the ledger idempotent with a unique (height, event_index) index", () => {
+  it("makes the ledger idempotent by keying it on (height, event_index)", () => {
     const config = getTableConfig(BalanceChanges);
 
-    const uniqueOnHeightEvent = config.indexes.find(index => index.config.name === "balance_changes_height_event_index_idx");
-    expect(uniqueOnHeightEvent?.config.unique).toBe(true);
-    expect(uniqueOnHeightEvent?.config.columns.map(column => (column as { name: string }).name)).toEqual(["height", "event_index"]);
+    expect(config.primaryKeys[0].columns.map(column => column.name)).toEqual(["height", "event_index"]);
   });
 
-  it("keys the address activity log by account, height, tx and role", () => {
+  it("keys the address activity log by account, height and tx", () => {
     const config = getTableConfig(AccountTxs);
 
     expect(config.name).toBe("account_txs");
-    expect(config.primaryKeys[0].columns.map(column => column.name)).toEqual(["account_id", "height", "tx_index", "role"]);
+    expect(config.primaryKeys[0].columns.map(column => column.name)).toEqual(["account_id", "height", "tx_index"]);
     expect(config.foreignKeys).toHaveLength(1);
     expect(config.foreignKeys[0].reference().foreignColumns[0].name).toBe("id");
   });
