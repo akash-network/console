@@ -14,6 +14,7 @@ import type {
   SignupBurst
 } from "@src/workload-abuse/services/email-domain-reputation/email-domain-reputation.service";
 import type { RefusedSignupService } from "@src/workload-abuse/services/refused-signup/refused-signup.service";
+import { ReviewDeviceTrialHold, reviewDeviceTrialHoldKeyFor } from "@src/workload-abuse/services/review-device-trial-hold/review-device-trial-hold.handler";
 import {
   ReviewNewEmailDomainSignups,
   reviewNewEmailDomainSignupsKeyFor
@@ -104,6 +105,114 @@ describe(TrialSignupHoldService.name, () => {
 
     expect(held).toBe(true);
     expect(logger.error).toHaveBeenCalledWith({ event: "TRIAL_SIGNUP_HOLD_REPORT_FAILED", userId: user.id, error });
+  });
+
+  describe("earlier trial on the device", () => {
+    const sevenDaysInSeconds = 604_800;
+
+    it("holds a trial asked for on a device that got one on another account and queues one review per held account, outside the transaction", async () => {
+      const { service, user, fingerprint, deviceTrialAccounts, userRepository, jobQueueService, txService, logger } = setup({
+        mode: "off",
+        deviceTrialMode: "enforce",
+        deviceTrialCount: 2,
+        deviceTrialWindowDays: 14
+      });
+
+      expect(await service.isHeld(user)).toBe(true);
+      expect(userRepository.findGrantedTrialByFingerprint).toHaveBeenCalledWith(fingerprint, user.id, 14);
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "TRIAL_SIGNUP_HELD_FOR_DEVICE_TRIAL",
+        userId: user.id,
+        linkedUserIds: deviceTrialAccounts.map(account => account.id),
+        windowDays: 14
+      });
+      expect(txService.outsideTransaction).toHaveBeenCalledTimes(1);
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new ReviewDeviceTrialHold({ userId: user.id, windowDays: 14 }), {
+        singletonKey: reviewDeviceTrialHoldKeyFor(user.id),
+        singletonSeconds: sevenDaysInSeconds
+      });
+    });
+
+    it("holds on a single earlier trial, whatever the linked accounts threshold", async () => {
+      const { service, user } = setup({ mode: "enforce", linkedCount: 1, minLinkedAccounts: 5, deviceTrialMode: "enforce", deviceTrialCount: 1 });
+
+      expect(await service.isHeld(user)).toBe(true);
+    });
+
+    it("only logs the hold it would have placed, with the linked accounts, in report mode", async () => {
+      const { service, user, deviceTrialAccounts, jobQueueService, logger } = setup({ mode: "off", deviceTrialMode: "report", deviceTrialCount: 2 });
+
+      expect(await service.isHeld(user)).toBe(false);
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "TRIAL_SIGNUP_DEVICE_TRIAL_HOLD_DRY_RUN",
+        userId: user.id,
+        linkedUserIds: deviceTrialAccounts.map(account => account.id),
+        windowDays: 30
+      });
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("does not hold a trial on a device that got no earlier trial inside the window", async () => {
+      const { service, user, jobQueueService, logger } = setup({ mode: "off", tagMode: "off", domainMode: "off", deviceTrialMode: "enforce" });
+
+      expect(await service.isHeld(user)).toBe(false);
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(logger.info).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("looks nothing up when off or without a fingerprint", async () => {
+      const off = setup({ mode: "off", deviceTrialMode: "off", deviceTrialCount: 1 });
+      const noFingerprint = setup({ mode: "off", deviceTrialMode: "enforce", deviceTrialCount: 1, user: createUser({ lastFingerprint: null }) });
+
+      expect(await off.service.isHeld(off.user)).toBe(false);
+      expect(await noFingerprint.service.isHeld(noFingerprint.user)).toBe(false);
+      expect(off.userRepository.findGrantedTrialByFingerprint).not.toHaveBeenCalled();
+      expect(noFingerprint.userRepository.findGrantedTrialByFingerprint).not.toHaveBeenCalled();
+    });
+
+    it("grants the trial and logs the failure when the lookup fails", async () => {
+      const { service, user, userRepository, jobQueueService, logger } = setup({ mode: "off", tagMode: "off", domainMode: "off", deviceTrialMode: "enforce" });
+      const error = new Error("database unavailable");
+      userRepository.findGrantedTrialByFingerprint.mockRejectedValue(error);
+
+      expect(await service.isHeld(user)).toBe(false);
+      expect(logger.error).toHaveBeenCalledWith({ event: "TRIAL_SIGNUP_DEVICE_TRIAL_CHECK_FAILED", userId: user.id, error });
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("still holds the trial and logs the failure when the review cannot be queued", async () => {
+      const { service, user, jobQueueService, logger } = setup({ mode: "off", deviceTrialMode: "enforce", deviceTrialCount: 1 });
+      const error = new Error("queue unavailable");
+      jobQueueService.enqueue.mockRejectedValue(error);
+
+      expect(await service.isHeld(user)).toBe(true);
+      expect(logger.error).toHaveBeenCalledWith({ event: "TRIAL_SIGNUP_HOLD_REPORT_FAILED", userId: user.id, error });
+    });
+
+    it("skips the lookup once the recently active accounts hold the trial", async () => {
+      const { service, user, userRepository, jobQueueService } = setup({ mode: "enforce", linkedCount: 2, deviceTrialMode: "enforce", deviceTrialCount: 1 });
+
+      expect(await service.isHeld(user)).toBe(true);
+      expect(userRepository.findGrantedTrialByFingerprint).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).toHaveBeenCalledTimes(1);
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new ReviewTrialSignup({ userId: user.id, held: true }), expect.anything());
+    });
+
+    it("holds before the generated email tag rule is asked", async () => {
+      const { service, user, logger } = setup({
+        mode: "off",
+        deviceTrialMode: "enforce",
+        deviceTrialCount: 1,
+        tagMode: "enforce",
+        email: "veliarothmann5510+y177lq10ru@hotmail.com"
+      });
+
+      expect(await service.isHeld(user)).toBe(true);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "TRIAL_SIGNUP_HELD_FOR_DEVICE_TRIAL" }));
+    });
   });
 
   describe("generated email tag", () => {
@@ -605,6 +714,9 @@ describe(TrialSignupHoldService.name, () => {
   function setup(
     input: {
       mode?: "off" | "report" | "enforce";
+      deviceTrialMode?: "off" | "report" | "enforce";
+      deviceTrialCount?: number;
+      deviceTrialWindowDays?: number;
       tagMode?: "off" | "report" | "enforce";
       domainMode?: "off" | "report" | "enforce";
       blockMode?: "off" | "report" | "enforce";
@@ -631,12 +743,18 @@ describe(TrialSignupHoldService.name, () => {
     const fingerprint = faker.string.hexadecimal({ length: 64 });
     const user = input.user ?? createUser({ lastFingerprint: fingerprint, ...(input.email && { email: input.email }) });
     const linkedAccounts = Array.from({ length: input.linkedCount ?? 0 }, () => ({ id: faker.string.uuid(), email: faker.internet.email() }));
-    const userRepository = mock<UserRepository>({ findRecentlyActiveByFingerprint: vi.fn().mockResolvedValue(linkedAccounts) });
+    const deviceTrialAccounts = Array.from({ length: input.deviceTrialCount ?? 0 }, () => ({ id: faker.string.uuid(), email: faker.internet.email() }));
+    const userRepository = mock<UserRepository>({
+      findRecentlyActiveByFingerprint: vi.fn().mockResolvedValue(linkedAccounts),
+      findGrantedTrialByFingerprint: vi.fn().mockResolvedValue(deviceTrialAccounts)
+    });
     const jobQueueService = mock<JobQueueService>({ enqueue: vi.fn().mockResolvedValue("job-id") });
     const txService = mock<TxService>({ outsideTransaction: vi.fn(async cb => await cb()) });
     const config = mockConfig<WorkloadAbuseConfigService>({
       WORKLOAD_ABUSE_SIGNUP_HOLD_MODE: input.mode ?? "report",
       WORKLOAD_ABUSE_SIGNUP_HOLD_MIN_LINKED_ACCOUNTS: input.minLinkedAccounts ?? 2,
+      WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_MODE: input.deviceTrialMode ?? "off",
+      WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS: input.deviceTrialWindowDays ?? 30,
       WORKLOAD_ABUSE_GENERATED_EMAIL_TAG_HOLD_MODE: input.tagMode ?? "report",
       WORKLOAD_ABUSE_EMAIL_DOMAIN_HOLD_MODE: input.domainMode ?? "report",
       WORKLOAD_ABUSE_HELD_SIGNUP_DOMAIN_BLOCK_MODE: input.blockMode ?? "report",
@@ -673,6 +791,7 @@ describe(TrialSignupHoldService.name, () => {
       user,
       fingerprint,
       linkedAccounts,
+      deviceTrialAccounts,
       userRepository,
       jobQueueService,
       txService,
