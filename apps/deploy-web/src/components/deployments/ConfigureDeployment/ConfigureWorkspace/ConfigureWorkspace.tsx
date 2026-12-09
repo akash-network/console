@@ -1,5 +1,5 @@
 import type { FC, ReactNode, RefObject } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FieldErrors } from "react-hook-form";
 import { useFormContext, useFormState, useWatch } from "react-hook-form";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
@@ -19,6 +19,8 @@ import { ConfigureEditor } from "../ConfigureEditor/ConfigureEditor";
 import { ResetConfigurationButton } from "../ConfigureEditor/ResetConfigurationButton/ResetConfigurationButton";
 import { deployCtaState } from "../deployCtaState/deployCtaState";
 import { describeQuotePrefill } from "../HardwareRequestDialog/currentConfiguration";
+import type { ImageFieldCue } from "../ImageFieldCueProvider/ImageFieldCueProvider";
+import { ImageFieldCueProvider } from "../ImageFieldCueProvider/ImageFieldCueProvider";
 import type { ImportedDeploymentState } from "../importDeploymentState/importDeploymentState";
 import { MarketplacePane } from "../MarketplacePane/MarketplacePane";
 import { SdlImportExport } from "../SdlImportExport/SdlImportExport";
@@ -155,6 +157,8 @@ export const ConfigureWorkspace: FC<Props> = ({
   const [isProvidersSheetOpen, setIsProvidersSheetOpen] = useState(false);
   const [sshKeyStep, setSshKeyStep] = useState<SshKeyStep | null>(() => (flow.phase === "configuring" ? sshKeyStepFor("setup", getValues("services")) : null));
   const [hasDeclinedSshKeyStep, setHasDeclinedSshKeyStep] = useState(false);
+  const [imageFieldCue, setImageFieldCue] = useState(() => arrivalImageFieldCue(getValues("services"), selectedServiceId));
+  const imageFieldCueContext = useMemo(() => ({ cue: imageFieldCue, onCueFollowed: () => setImageFieldCue(null) }), [imageFieldCue]);
   const isHeldForSshKey = !blockedReason && hasDeclinedSshKeyStep && services.some(lacksRequiredSshKey);
   const chooseProviderBlockedReason = isHeldForSshKey ? SSH_KEY_REQUIRED_REASON : blockedReason;
   const chooseProviderBlockedAction = isHeldForSshKey ? { label: "Add SSH key", onClick: addSshKeyFromBlockedNotice } : undefined;
@@ -174,8 +178,12 @@ export const ConfigureWorkspace: FC<Props> = ({
   });
 
   function revealFirstInvalidService(errors: FieldErrors<SdlBuilderFormValuesType>) {
-    const serviceId = firstInvalidServiceId(getValues(), errors);
-    if (serviceId) onSelectService(serviceId);
+    const values = getValues();
+    const serviceId = firstInvalidServiceId(values, errors);
+    if (!serviceId) return;
+    onSelectService(serviceId);
+    const serviceIndex = values.services.findIndex(service => service.id === serviceId);
+    if (errors.services?.[serviceIndex]?.image) setImageFieldCue({ serviceId, reason: "refused_submit" });
   }
 
   function chooseProvider() {
@@ -308,20 +316,22 @@ export const ConfigureWorkspace: FC<Props> = ({
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -32 }}
                 >
-                  <d.ConfigureEditor
-                    selectedServiceId={selectedServiceId}
-                    activePlacementId={selectedPlacement.id}
-                    onSelectService={onSelectService}
-                    deploymentName={deploymentName}
-                    onDeploymentNameChange={onDeploymentNameChange}
-                    header={editorHeader}
-                    toolbar={
-                      <div className="flex items-center gap-1">
-                        <d.SdlImportExport variant="toolbar" sdl={sdl} deploymentName={deploymentName} canImport={isEditable} onImport={onImport} />
-                        <d.ResetConfigurationButton disabled={!isEditable} onReset={onReset} />
-                      </div>
-                    }
-                  />
+                  <ImageFieldCueProvider value={imageFieldCueContext}>
+                    <d.ConfigureEditor
+                      selectedServiceId={selectedServiceId}
+                      activePlacementId={selectedPlacement.id}
+                      onSelectService={onSelectService}
+                      deploymentName={deploymentName}
+                      onDeploymentNameChange={onDeploymentNameChange}
+                      header={editorHeader}
+                      toolbar={
+                        <div className="flex items-center gap-1">
+                          <d.SdlImportExport variant="toolbar" sdl={sdl} deploymentName={deploymentName} canImport={isEditable} onImport={onImport} />
+                          <d.ResetConfigurationButton disabled={!isEditable} onReset={onReset} />
+                        </div>
+                      }
+                    />
+                  </ImageFieldCueProvider>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -424,6 +434,12 @@ export const ConfigureWorkspace: FC<Props> = ({
     </div>
   );
 };
+
+/** A deployment that opens without an image starts the user on the one field they have to fill in. */
+function arrivalImageFieldCue(services: ServiceType[], selectedServiceId: string): ImageFieldCue | null {
+  const opensWithoutImage = services.some(service => service.id === selectedServiceId && !service.image);
+  return opensWithoutImage ? { serviceId: selectedServiceId, reason: "arrival" } : null;
+}
 
 /** The key the step takes is applied to every service, so it only needs to point at the first one missing it. */
 function sshKeyStepFor(source: SshKeyStepSource, services: ServiceType[]): SshKeyStep | null {

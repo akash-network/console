@@ -142,6 +142,7 @@ export type AnalyticsEvent =
   | "configure_page_viewed"
   | "deployment_copies_checked"
   | "configure_preset_selected"
+  | "configure_example_image_used"
   | "configure_gpu_type_selected"
   | "configure_gpu_count_changed"
   | "configure_cpu_count_changed"

@@ -1,15 +1,20 @@
 import type { PropsWithChildren } from "react";
-import type { FieldError, FieldPath, Resolver } from "react-hook-form";
+import { useMemo, useState } from "react";
+import type { FieldError, FieldPath, Mode, Resolver } from "react-hook-form";
 import { FormProvider, useFieldArray, useForm } from "react-hook-form";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
+import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { SdlBuilderFormValuesType, ServiceType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types";
 import { defaultHttpExpose, defaultService, defaultServiceWithPlacement } from "@src/utils/sdl/data";
 import { withServiceSshKey } from "@src/utils/sdl/sshKey";
 import { HELLO_WORLD_IMAGE } from "@src/utils/templates";
-import { ImageCard } from "./ImageCard";
+import type { ImageFieldCue } from "../../ImageFieldCueProvider/ImageFieldCueProvider";
+import { ImageFieldCueProvider } from "../../ImageFieldCueProvider/ImageFieldCueProvider";
+import { DEPENDENCIES, ImageCard } from "./ImageCard";
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -371,6 +376,167 @@ describe(ImageCard.name, () => {
     await waitFor(() => expect(screen.getByText(/Docker image name is required/i)).toBeInTheDocument());
   });
 
+  it("marks the image as required", () => {
+    setup({});
+
+    expect(screen.getByRole("textbox", { name: "Docker image" })).toBeRequired();
+  });
+
+  it("focuses the image a refused submit found empty and keeps it marked in red", async () => {
+    setupValidatedOnTouch({});
+    const image = screen.getByRole("textbox", { name: "Docker image" });
+    expect(image).toHaveClass("h-9");
+    expect(image).not.toHaveClass("focus-visible:ring-destructive");
+
+    await userEvent.click(screen.getByRole("button", { name: "Request quotes" }));
+
+    await waitFor(() => expect(image).toHaveClass("h-9", "focus-visible:ring-destructive"));
+    await waitFor(() => expect(image).toHaveFocus());
+  });
+
+  describe("when the page points at the image field", () => {
+    it("takes the focus on arrival without scrolling to the field or flagging it", async () => {
+      const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+      const { standingCue } = setupValidatedOnTouch({ cue: { serviceId: "web", reason: "arrival" } });
+
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Docker image" })).toHaveFocus());
+
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Docker image name is required/i)).not.toBeInTheDocument();
+      expect(standingCue()).toBeNull();
+      scrollIntoView.mockRestore();
+    });
+
+    it("does not flag the image the page opened on when the focus leaves it before the user typed", async () => {
+      const { isImageTouched } = setupValidatedOnTouch({ cue: { serviceId: "web", reason: "arrival" } });
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Docker image" })).toHaveFocus());
+
+      await userEvent.tab();
+
+      expect(screen.getByRole("textbox", { name: "Docker image" })).not.toHaveFocus();
+      expect(isImageTouched()).toBe(false);
+      expect(screen.queryByText(/Docker image name is required/i)).not.toBeInTheDocument();
+    });
+
+    it("flags the image the page opened on once the user typed in it and left it empty", async () => {
+      setupValidatedOnTouch({ cue: { serviceId: "web", reason: "arrival" } });
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Docker image" })).toHaveFocus());
+
+      await userEvent.type(screen.getByRole("textbox", { name: "Docker image" }), "n");
+      await userEvent.clear(screen.getByRole("textbox", { name: "Docker image" }));
+      await userEvent.tab();
+
+      await waitFor(() => expect(screen.getByText(/Docker image name is required/i)).toBeInTheDocument());
+    });
+
+    it("scrolls to the image field and focuses it after a refused submit", async () => {
+      const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+      const { standingCue } = setupValidatedOnTouch({ cue: { serviceId: "web", reason: "refused_submit" } });
+
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Docker image" })).toHaveFocus());
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+      expect(scrollIntoView.mock.contexts).toEqual([screen.getByRole("textbox", { name: "Docker image" })]);
+      expect(standingCue()).toBeNull();
+      scrollIntoView.mockRestore();
+    });
+
+    it("follows a cue raised while the field is already on screen", async () => {
+      const { raiseCue } = setupValidatedOnTouch({});
+      expect(screen.getByRole("textbox", { name: "Docker image" })).not.toHaveFocus();
+
+      raiseCue({ serviceId: "web", reason: "refused_submit" });
+
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Docker image" })).toHaveFocus());
+    });
+
+    it("flags the image left empty after a refused submit pointed at it", async () => {
+      setupValidatedOnTouch({ cue: { serviceId: "web", reason: "refused_submit" } });
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Docker image" })).toHaveFocus());
+
+      await userEvent.tab();
+
+      await waitFor(() => expect(screen.getByText(/Docker image name is required/i)).toBeInTheDocument());
+    });
+
+    it("leaves a cue for another service standing", () => {
+      const cue: ImageFieldCue = { serviceId: "another-service", reason: "refused_submit" };
+      const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+      const { standingCue } = setupValidatedOnTouch({ cue });
+
+      expect(standingCue()).toBe(cue);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      scrollIntoView.mockRestore();
+    });
+  });
+
+  describe("when the image is empty", () => {
+    it("offers the example image", () => {
+      setup({});
+
+      expect(screen.getByRole("button", { name: "Use the example image" })).toBeInTheDocument();
+    });
+
+    it("offers no example once the service has an image", () => {
+      setup({ image: "nginx" });
+
+      expect(screen.queryByRole("button", { name: "Use the example image" })).not.toBeInTheDocument();
+    });
+
+    it("fills in the example image on its own port in one click", async () => {
+      const { getValues } = setup({ ports: [{ port: 8080, as: 8080 }] });
+
+      await userEvent.click(screen.getByRole("button", { name: "Use the example image" }));
+
+      const [service] = getValues().services;
+      expect(service.image).toBe(HELLO_WORLD_IMAGE);
+      expect(service.expose.map(({ port, as, global }) => ({ port, as, global }))).toEqual([{ port: 3000, as: 80, global: true }]);
+      expect(screen.getByLabelText("Docker image")).toHaveAccessibleDescription("You can deploy this example as is or replace it with your own image.");
+      expect(screen.queryByRole("button", { name: "Use the example image" })).not.toBeInTheDocument();
+    });
+
+    it("keeps the focus on the image field once the example replaced the offer", async () => {
+      setup({});
+
+      await userEvent.click(screen.getByRole("button", { name: "Use the example image" }));
+
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Docker image" })).toHaveFocus());
+    });
+
+    it("tracks that the example image was taken", async () => {
+      const { analyticsService } = setup({});
+
+      await userEvent.click(screen.getByRole("button", { name: "Use the example image" }));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_example_image_used", { category: "deployments" });
+    });
+
+    it("marks the form as edited once the example is taken", async () => {
+      const { isDirty } = setup({});
+
+      await userEvent.click(screen.getByRole("button", { name: "Use the example image" }));
+
+      expect(isDirty()).toBe(true);
+    });
+
+    it("clears the required image error once the example is taken", async () => {
+      setupValidatedOnTouch({});
+      await userEvent.click(screen.getByRole("textbox", { name: "Docker image" }));
+      await userEvent.tab();
+      await waitFor(() => expect(screen.getByText(/Docker image name is required/i)).toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole("button", { name: "Use the example image" }));
+
+      await waitFor(() => expect(screen.queryByText(/Docker image name is required/i)).not.toBeInTheDocument());
+    });
+
+    it("disables the example offer while locked", () => {
+      setup({ locked: true });
+
+      expect(screen.getByRole("button", { name: "Use the example image" })).toBeDisabled();
+    });
+  });
+
   it("shows a host error under the credentials fields when the custom host is not a valid URL", async () => {
     const { trigger } = setupValidated({ credentials: { host: "not a url", username: "alice", password: "secret" } });
 
@@ -547,6 +713,8 @@ describe(ImageCard.name, () => {
     hasCredentials?: boolean;
     credentials?: { host: string; username: string; password: string };
     resolver?: Resolver<SdlBuilderFormValuesType>;
+    mode?: Mode;
+    cue?: ImageFieldCue;
     locked?: boolean;
   }) {
     const hasCredentials = input.hasCredentials ?? !!input.credentials;
@@ -559,7 +727,8 @@ describe(ImageCard.name, () => {
     const otherServices = input.otherService
       ? [withKey(defaultService(seeded.placements[0].id, { title: "service-2", image: input.otherService.image }), input.otherService.sshPubKey)]
       : [];
-    const seededService = input.ports ? { ...seeded.services[0], expose: input.ports.map(port => defaultHttpExpose(port)) } : seeded.services[0];
+    const firstService = { ...seeded.services[0], id: "web" };
+    const seededService = input.ports ? { ...firstService, expose: input.ports.map(port => defaultHttpExpose(port)) } : firstService;
     const values: SdlBuilderFormValuesType = {
       ...seeded,
       services: [withKey(seededService, input.sshPubKey), ...otherServices],
@@ -570,39 +739,62 @@ describe(ImageCard.name, () => {
     let reset: (imported: SdlBuilderFormValuesType) => void = () => undefined;
     let setExposedPort: (exposeIndex: number, port: number) => void = () => undefined;
     let getFieldError: (name: FieldPath<SdlBuilderFormValuesType>) => FieldError | undefined = () => undefined;
+    let isDirty = false;
+    let isImageTouched = false;
+    let standingCue: ImageFieldCue | null = null;
+    let raiseCue: (cue: ImageFieldCue) => void = () => undefined;
+    const analyticsService = mock<AnalyticsService>();
+    const useServices: typeof DEPENDENCIES.useServices = () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService });
     const Wrapper = ({ children }: PropsWithChildren) => {
       const form = useForm<SdlBuilderFormValuesType>({
         defaultValues: values,
-        mode: "onSubmit",
+        mode: input.mode ?? "onSubmit",
         reValidateMode: "onChange",
         resolver: input.resolver
       });
+      const [cue, setCue] = useState(input.cue ?? null);
+      const cueContext = useMemo(() => ({ cue, onCueFollowed: () => setCue(null) }), [cue]);
       getValues = form.getValues;
       reset = form.reset;
       setExposedPort = (exposeIndex, port) => form.setValue(`services.${input.serviceIndex ?? 0}.expose.${exposeIndex}.port`, port);
       getFieldError = name => form.getFieldState(name).error;
+      isDirty = form.formState.isDirty;
+      isImageTouched = !!form.formState.touchedFields.services?.[input.serviceIndex ?? 0]?.image;
+      standingCue = cue;
+      raiseCue = setCue;
       return (
         <FormProvider {...form}>
-          <form onSubmit={form.handleSubmit(() => undefined)}>
-            {children}
-            <button type="submit">Request quotes</button>
-          </form>
+          <ImageFieldCueProvider value={cueContext}>
+            <form onSubmit={form.handleSubmit(() => undefined)}>
+              {children}
+              <button type="submit">Request quotes</button>
+            </form>
+          </ImageFieldCueProvider>
         </FormProvider>
       );
     };
 
     render(
       <Wrapper>
-        <ImageCard serviceIndex={input.serviceIndex ?? 0} locked={input.locked} />
+        <ImageCard serviceIndex={input.serviceIndex ?? 0} locked={input.locked} dependencies={{ ...DEPENDENCIES, useServices }} />
       </Wrapper>
     );
 
     return {
+      analyticsService,
       getValues: () => getValues(),
       importValues: (imported: SdlBuilderFormValuesType) => act(() => reset(imported)),
       editExposedPort: (exposeIndex: number, port: number) => act(() => setExposedPort(exposeIndex, port)),
-      fieldError: (name: FieldPath<SdlBuilderFormValuesType>) => getFieldError(name)
+      fieldError: (name: FieldPath<SdlBuilderFormValuesType>) => getFieldError(name),
+      isDirty: () => isDirty,
+      isImageTouched: () => isImageTouched,
+      standingCue: () => standingCue,
+      raiseCue: (cue: ImageFieldCue) => act(() => raiseCue(cue))
     };
+  }
+
+  function setupValidatedOnTouch(input: { cue?: ImageFieldCue }) {
+    return setup({ ...input, mode: "onTouched", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
   }
 
   /** Renders the card in the app's `onTouched` mode with the real resolver so touched-field validation can be asserted. */

@@ -17,7 +17,7 @@ import { DEPENDENCIES as LOGS_CARD_DEPENDENCIES, LogsCard } from "../Configurati
 import { ConfigureEditor, DEPENDENCIES as CONFIGURE_EDITOR_DEPENDENCIES } from "../ConfigureEditor/ConfigureEditor";
 import { PlacementFields } from "../ConfigureEditor/PlacementFields/PlacementFields";
 import { DEPENDENCIES as SERVICE_CARD_DEPENDENCIES, ServiceCard } from "../ConfigureEditor/ServiceCard/ServiceCard";
-import { ServiceStack } from "../ConfigureEditor/ServiceStack/ServiceStack";
+import { DEPENDENCIES as SERVICE_STACK_DEPENDENCIES, ServiceStack } from "../ConfigureEditor/ServiceStack/ServiceStack";
 import { importDeploymentState } from "../importDeploymentState/importDeploymentState";
 import { useInheritedSecrets } from "../InheritedSecretsProvider/InheritedSecretsProvider";
 import { NeedsFundsAlert } from "../NeedsFundsAlert/NeedsFundsAlert";
@@ -2082,7 +2082,7 @@ function PlacementFieldsWithoutRegion(props: ComponentProps<typeof PlacementFiel
 }
 
 function ServiceStackWithRegisteringCards(props: ComponentProps<typeof ServiceStack>) {
-  return <ServiceStack {...props} dependencies={{ ServiceCard: ServiceCardWithRegisteringSections }} />;
+  return <ServiceStack {...props} dependencies={{ ...SERVICE_STACK_DEPENDENCIES, ServiceCard: ServiceCardWithRegisteringSections }} />;
 }
 
 function ServiceCardWithRegisteringSections(props: ComponentProps<typeof ServiceCard>) {

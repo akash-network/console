@@ -179,7 +179,7 @@ export const vmServiceOverrides = (): Partial<ServiceType> => ({
 });
 
 /** Overrides for a fresh service running the hello world example, which listens on its own port behind the usual port 80. */
-export const exampleImageServiceOverrides = (): Partial<ServiceType> => ({
+export const exampleImageServiceOverrides = (): Pick<ServiceType, "image" | "expose"> => ({
   image: HELLO_WORLD_IMAGE,
   expose: [defaultHttpExpose({ port: HELLO_WORLD_PORT })]
 });

@@ -4,10 +4,12 @@ import { Button } from "@akashnetwork/ui/components";
 import { PlusIcon } from "lucide-react";
 
 import type { ConfigurationLock } from "../../ConfigurationPane/configurationLock";
+import type { ImageFieldCue } from "../../ImageFieldCueProvider/ImageFieldCueProvider";
+import { useImageFieldCue } from "../../ImageFieldCueProvider/ImageFieldCueProvider";
 import type { IndexedService } from "../../usePlacementManager/usePlacementManager";
 import { ServiceCard } from "../ServiceCard/ServiceCard";
 
-export const DEPENDENCIES = { ServiceCard };
+export const DEPENDENCIES = { ServiceCard, useImageFieldCue };
 
 type Props = {
   services: IndexedService[];
@@ -36,6 +38,8 @@ export const ServiceStack: FC<Props> = ({
 }) => {
   const [expandedIds, setExpandedIds] = useState(() => new Set([services[0]?.service.id, selectedServiceId].filter(Boolean)));
   const [expandedSelection, setExpandedSelection] = useState(selectedServiceId);
+  const { cue: imageFieldCue } = d.useImageFieldCue();
+  const [expandedImageFieldCue, setExpandedImageFieldCue] = useState<ImageFieldCue | null>(null);
   const [scrollTargetId, setScrollTargetId] = useState<string | null>(null);
   const stackRef = useRef<HTMLDivElement>(null);
   const [heldHeight, setHeldHeight] = useState(0);
@@ -43,6 +47,11 @@ export const ServiceStack: FC<Props> = ({
   if (selectedServiceId && selectedServiceId !== expandedSelection) {
     setExpandedSelection(selectedServiceId);
     setExpandedIds(previous => new Set(previous).add(selectedServiceId));
+  }
+
+  if (imageFieldCue && imageFieldCue !== expandedImageFieldCue) {
+    setExpandedImageFieldCue(imageFieldCue);
+    setExpandedIds(previous => new Set(previous).add(imageFieldCue.serviceId));
   }
 
   useLayoutEffect(function holdHeightThroughSplice() {
