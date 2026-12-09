@@ -2,7 +2,47 @@ import { SDKError } from "@akashnetwork/chain-sdk/web";
 import { AxiosError, AxiosHeaders } from "axios";
 import { describe, expect, it } from "vitest";
 
-import { isUnreachableUpstreamError } from "./unreachable-upstream";
+import { isFailedUpstreamError, isUnreachableUpstreamError } from "./unreachable-upstream";
+
+describe(isFailedUpstreamError.name, () => {
+  it.each([500, 502, 503])("recognizes an http request the upstream answered with %i", status => {
+    expect(isFailedUpstreamError(answeredWith(status))).toBe(true);
+  });
+
+  it("recognizes an upstream server error wrapped by the caller", () => {
+    expect(isFailedUpstreamError(new Error("Failed to list deployments", { cause: answeredWith(500) }))).toBe(true);
+  });
+
+  it("recognizes an upstream that could not be reached", () => {
+    expect(isFailedUpstreamError(new AxiosError("connect ECONNREFUSED", "ECONNREFUSED"))).toBe(true);
+  });
+
+  it.each([400, 404, 499])("leaves an http request the upstream answered with %i unrecognized", status => {
+    expect(isFailedUpstreamError(answeredWith(status))).toBe(false);
+  });
+
+  it("leaves an http request that got no response and no transport code unrecognized", () => {
+    expect(isFailedUpstreamError(new AxiosError("socket hang up"))).toBe(false);
+  });
+
+  it("leaves an error outside an http client carrying a 500 status unrecognized", () => {
+    expect(isFailedUpstreamError(Object.assign(new Error("Internal"), { response: { status: 500 } }))).toBe(false);
+  });
+
+  it.each([undefined, "Request failed with status code 500"])("leaves the non-error value %o unrecognized", value => {
+    expect(isFailedUpstreamError(value)).toBe(false);
+  });
+
+  function answeredWith(status: number) {
+    return new AxiosError(`Request failed with status code ${status}`, AxiosError.ERR_BAD_RESPONSE, undefined, undefined, {
+      status,
+      statusText: "",
+      data: {},
+      headers: {},
+      config: { headers: new AxiosHeaders() }
+    });
+  }
+});
 
 describe(isUnreachableUpstreamError.name, () => {
   it.each(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"])("recognizes an http request that failed with %s", code => {
