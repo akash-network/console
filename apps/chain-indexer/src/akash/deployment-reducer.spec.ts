@@ -339,6 +339,20 @@ describe("applyBlockChanges", () => {
     expect(get(states).leases[0].closedHeight).toBe(409);
   });
 
+  it("moves an overdrawn lease that never had a bid on a later chain lease-close event", () => {
+    const { states } = setup();
+    const bidlessLease = { ...LEASE_KEY, gseq: 2 };
+    applyBlockChanges(states, block(100, [create({ deposit: "1000", groups: twoGroups() }), bidCreated("10")]));
+    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: bidlessLease }]));
+    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]));
+
+    applyBlockChanges(states, block(409, [leaseClosedEvent({ gseq: 2 })]));
+
+    const state = get(states);
+    expect(state.leases.map(lease => lease.closedHeight)).toEqual([300, 409]);
+    expect(state.bids.map(bid => bid.closedHeight)).toEqual([300]);
+  });
+
   it("ignores chain close events that arrive in the block of the overdraw", () => {
     const { states } = setup();
     applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]));

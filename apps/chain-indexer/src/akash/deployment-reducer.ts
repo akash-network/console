@@ -439,7 +439,7 @@ function isClosedByEarlierOverdraw(state: DeploymentAggState, lease: LeaseAggSta
 }
 
 function moveLeaseCloseToChainEvent(state: DeploymentAggState, lease: LeaseAggState, block: AkashBlockChanges): void {
-  const bid = state.bids.find(candidate => sameLeaseKey(candidate, lease) && candidate.closedHeight === lease.closedHeight);
+  const bid = state.bids.find(candidate => sameLeaseKey(candidate, lease));
   if (bid) {
     bid.closedHeight = block.height;
   }
