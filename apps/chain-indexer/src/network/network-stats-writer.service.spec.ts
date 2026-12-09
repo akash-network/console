@@ -126,6 +126,29 @@ describe(NetworkStatsWriter.name, () => {
     expect(expiries.save).toHaveBeenCalledWith(tx, 100, 102, new Map([[900n, laterLease]]));
   });
 
+  it("saves nothing for a later height whose adjustments cancel out within the batch", async () => {
+    const { writer, tx, expiries } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }) });
+    const lease = contribution({ leaseCount: 1, cpuUnits: 500, uakt: 3 });
+    const cancelled = contribution({ leaseCount: -1, cpuUnits: -500, uakt: -3 });
+
+    await writer.write(
+      tx,
+      [block(101, "2026-08-13T10:00:00Z"), block(102, "2026-08-13T10:00:06Z")],
+      [delta(101, { expiryAdjustments: new Map([[900n, lease]]) }), delta(102, { expiryAdjustments: new Map([[900n, cancelled]]) })]
+    );
+
+    expect(expiries.save).toHaveBeenCalledWith(tx, 100, 102, new Map());
+  });
+
+  it("skips a block at exactly the watermark", async () => {
+    const { writer, tx, updates, expiries } = setup({ stateRow: stateRow({ lastAggregatedHeight: 101 }) });
+
+    await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], [delta(101, { activeLeaseDelta: 1 })]);
+
+    expect(updates).toEqual([]);
+    expect(expiries.load).not.toHaveBeenCalled();
+  });
+
   it("warns and drops a price in an unknown denom", async () => {
     const { writer, tx, updates, logger } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }) });
 

@@ -5,7 +5,7 @@ import { decFromInt } from "@src/akash/dec";
 import type { DeploymentAggState } from "@src/akash/deployment-reducer";
 import { applyBlockChanges } from "@src/akash/deployment-reducer";
 import type { NetworkBlockDelta, NetworkContribution } from "@src/akash/network-delta";
-import { diffNetworkDelta, isEmptyNetworkDelta, snapshotNetworkState } from "@src/akash/network-delta";
+import { addContribution, diffNetworkDelta, emptyContribution, isEmptyContribution, isEmptyNetworkDelta, snapshotNetworkState } from "@src/akash/network-delta";
 
 const OWNER = "akash1owner";
 const PROVIDER = "akash1prov";
@@ -91,6 +91,7 @@ describe("networkDelta", () => {
 
     const delta = fold(block(130, [{ kind: "deploymentDeposited", key: KEY, amount: "1000", depositor: null }]));
 
+    expect(isEmptyNetworkDelta(delta)).toBe(false);
     expect(delta.activeLeaseDelta).toBe(0);
     expect(delta.rateDeltaByDenom).toEqual(new Map());
     expect(delta.expiryAdjustments).toEqual(
@@ -99,6 +100,35 @@ describe("networkDelta", () => {
         [500210n, contribution({ leaseCount: 1, cpuUnits: 2000, uakt: 10 })]
       ])
     );
+  });
+
+  it("has no price to add for a lease bid at zero", () => {
+    const { fold } = setup();
+    fold(block(100, [create({}), bidCreated("0")]));
+
+    const delta = fold(block(110, [leaseCreated()]));
+
+    expect(delta.rateDeltaByDenom).toEqual(new Map());
+  });
+
+  it("subtracts every field of a contribution", () => {
+    const target = { ...fullContribution(), rateByDenom: new Map([["uakt", decFromInt(10)]]) };
+
+    addContribution(target, fullContribution(), -1);
+
+    expect(target).toEqual(emptyContribution());
+  });
+
+  it.each(["leaseCount", "cpuUnits", "gpuUnits", "memoryBytes", "ephemeralStorageBytes", "persistentStorageBytes"] as const)(
+    "treats a contribution with a nonzero %s as not empty",
+    field => {
+      expect(isEmptyContribution({ ...emptyContribution(), [field]: 1 })).toBe(false);
+    }
+  );
+
+  it("treats a contribution with only a rate as not empty, and an all-zero one as empty", () => {
+    expect(isEmptyContribution({ ...emptyContribution(), rateByDenom: new Map([["uakt", 1n]]) })).toBe(false);
+    expect(isEmptyContribution(emptyContribution())).toBe(true);
   });
 
   it("drops a lease touched at the height its escrow runs out, cancelling its scheduled expiry there", () => {
@@ -165,6 +195,18 @@ describe("networkDelta", () => {
       return diffNetworkDelta(before, states, blockChanges);
     };
     return { states, fold };
+  }
+
+  function fullContribution(): NetworkContribution {
+    return {
+      leaseCount: 1,
+      cpuUnits: 2,
+      gpuUnits: 3,
+      memoryBytes: 4,
+      ephemeralStorageBytes: 5,
+      persistentStorageBytes: 6,
+      rateByDenom: new Map([["uakt", decFromInt(10)]])
+    };
   }
 
   function contribution(input: {

@@ -115,7 +115,6 @@ export class NetworkStatsWriter {
       const expiring = schedule.get(BigInt(block.height));
       if (expiring) {
         this.#applyContribution(state, expiring, -1, block.height);
-        schedule.delete(BigInt(block.height));
       }
       this.#accrueSpend(state);
       state.lastAggregatedHeight = block.height;

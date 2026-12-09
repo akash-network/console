@@ -1,4 +1,4 @@
-import type { SQL } from "drizzle-orm";
+import { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
@@ -9,8 +9,8 @@ import type { LoggerService } from "@src/providers/logging.provider";
 import { NetworkStatsReconciler } from "@src/reconcile/network-stats-reconciler";
 
 describe(NetworkStatsReconciler.name, () => {
-  it("returns true when the state row and expiry schedule match the recomputation from leases", async () => {
-    const { service, logger } = setup({});
+  it("returns true when the state row, expiry schedule and rollups match the recomputation from leases", async () => {
+    const { service, logger } = setup({ rollups: [rollupRow({})] });
 
     await expect(service.reconcile()).resolves.toBe(true);
 
@@ -35,6 +35,47 @@ describe(NetworkStatsReconciler.name, () => {
     const [rateFilter] = conditions.filter(condition => condition.table === Leases).map(condition => renderSql(condition.where));
     expect(rateFilter.sql).toMatch(/"closed_height" IS NULL AND .*"predicted_closed_height" > \$\d/);
     expect(rateFilter.params).toContain(100);
+  });
+
+  it("recomputes rates and the expiry schedule from the active leases' price and resources", async () => {
+    const { service, selections } = setup({});
+
+    await service.reconcile();
+
+    const rendered = selections.map(fields =>
+      Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, value instanceof SQL ? renderSql(value).sql : (value as { name: string }).name]))
+    );
+    const active = '"akash"."leases"."closed_height" IS NULL AND "akash"."leases"."predicted_closed_height" > $1';
+    const sum = (column: string) => `COALESCE(SUM("akash"."leases"."${column}") FILTER (WHERE ${active}), 0)`;
+    const total = (column: string) => `SUM("akash"."leases"."${column}")::text`;
+    const priceIn = 'COALESCE(SUM("akash"."leases"."price") FILTER (WHERE "akash"."leases"."denom" = $1), 0)::text';
+    expect(rendered).toEqual([
+      {
+        activeLeaseCount: `COUNT(*) FILTER (WHERE ${active})`,
+        totalLeaseCount: "COUNT(*)",
+        activeCpuUnits: sum("cpu_units"),
+        activeGpuUnits: sum("gpu_units"),
+        activeMemoryBytes: sum("memory_bytes"),
+        activeEphemeralStorageBytes: sum("ephemeral_storage_bytes"),
+        activePersistentStorageBytes: sum("persistent_storage_bytes")
+      },
+      { value: "COUNT(*)" },
+      { denom: "denom", rate: 'SUM("akash"."leases"."price")' },
+      {
+        height: '"akash"."leases"."predicted_closed_height"::text',
+        leaseCount: "COUNT(*)::text",
+        cpuUnits: total("cpu_units"),
+        gpuUnits: total("gpu_units"),
+        memoryBytes: total("memory_bytes"),
+        ephemeralStorageBytes: total("ephemeral_storage_bytes"),
+        persistentStorageBytes: total("persistent_storage_bytes"),
+        uaktRate: priceIn,
+        uusdcRate: priceIn,
+        uactRate: priceIn
+      }
+    ]);
+    const expiryQuery = selections[3];
+    expect([expiryQuery.uaktRate, expiryQuery.uusdcRate, expiryQuery.uactRate].map(field => renderSql(field).params)).toEqual([["uakt"], ["uusdc"], ["uact"]]);
   });
 
   it("treats differently formatted but equal numerics as matching", async () => {
@@ -229,12 +270,20 @@ describe(NetworkStatsReconciler.name, () => {
       return chain;
     };
 
-    const tx = { select: () => ({ from: (table: unknown) => makeChain(table) }) };
+    const selections: Record<string, unknown>[] = [];
+    const tx = {
+      select: (fields?: Record<string, unknown>) => {
+        if (fields) {
+          selections.push(fields);
+        }
+        return { from: (table: unknown) => makeChain(table) };
+      }
+    };
     const dbFake = { transaction: async (callback: (transaction: unknown) => unknown) => callback(tx) };
 
     const logger = mock<LoggerService>();
     const service = new NetworkStatsReconciler(dbFake as unknown as ChainDatabase, logger);
-    return { service, logger, conditions };
+    return { service, logger, conditions, selections };
   }
 
   function stateRow(overrides: Record<string, unknown>) {
