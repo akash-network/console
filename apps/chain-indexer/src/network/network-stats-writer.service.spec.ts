@@ -3,9 +3,9 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { decFromInt, decToString } from "@src/akash/dec";
+import { decFromInt, decFromString, decToString } from "@src/akash/dec";
 import type { NetworkBlockDelta, NetworkContribution } from "@src/akash/network-delta";
-import { NetworkRollups, NetworkState, Providers } from "@src/db/schema";
+import { Leases, NetworkRollups, NetworkState, Providers } from "@src/db/schema";
 import type { DayCloseUsdService } from "@src/network/day-close-usd.service";
 import type { LeaseExpiryStore } from "@src/network/lease-expiry-store.service";
 import { NetworkStatsWriter } from "@src/network/network-stats-writer.service";
@@ -264,6 +264,81 @@ describe(NetworkStatsWriter.name, () => {
     expect(expiries.save).not.toHaveBeenCalled();
   });
 
+  describe("resyncActive", () => {
+    it("overwrites the active side and rebuilds the expiry schedule from the leases active at the watermark", async () => {
+      const { writer, tx, updates, expiries, conditions } = setup({
+        stateRow: stateRow({ lastAggregatedHeight: 300, activeUaktRate: decToString(decFromInt(13)), activeUactRate: decToString(decFromInt(-5)) }),
+        activeExpiryRows: [
+          expiryRow({ height: "400", leaseCount: "1", cpuUnits: "500", uactRate: "2.349334" }),
+          expiryRow({
+            height: "900",
+            leaseCount: "2",
+            cpuUnits: "100",
+            gpuUnits: "1",
+            memoryBytes: "64",
+            ephemeralStorageBytes: "8",
+            persistentStorageBytes: "4",
+            uaktRate: "3"
+          })
+        ]
+      });
+
+      await writer.resyncActive(tx);
+
+      expect(expiries.replaceAll).toHaveBeenCalledWith(
+        tx,
+        new Map([
+          [400n, { ...contribution({ leaseCount: 1, cpuUnits: 500, uakt: 0 }), rateByDenom: new Map([["uact", decFromString("2.349334")]]) }],
+          [
+            900n,
+            {
+              leaseCount: 2,
+              cpuUnits: 100,
+              gpuUnits: 1,
+              memoryBytes: 64,
+              ephemeralStorageBytes: 8,
+              persistentStorageBytes: 4,
+              rateByDenom: new Map([["uakt", decFromInt(3)]])
+            }
+          ]
+        ])
+      );
+      expect(updates).toEqual([
+        {
+          activeLeaseCount: 3,
+          activeCpuUnits: 600,
+          activeGpuUnits: 1,
+          activeMemoryBytes: 64,
+          activeEphemeralStorageBytes: 8,
+          activePersistentStorageBytes: 4,
+          activeUaktRate: decToString(decFromInt(3)),
+          activeUusdcRate: decToString(0n),
+          activeUactRate: decToString(decFromString("2.349334"))
+        }
+      ]);
+      const leaseFilter = conditions.find(condition => condition.table === Leases);
+      expect(renderSql(leaseFilter?.where).params).toEqual([300]);
+    });
+
+    it("empties the active side when no lease is active", async () => {
+      const { writer, tx, updates, expiries } = setup({ stateRow: stateRow({ lastAggregatedHeight: 300 }), activeExpiryRows: [] });
+
+      await writer.resyncActive(tx);
+
+      expect(expiries.replaceAll).toHaveBeenCalledWith(tx, new Map());
+      expect(updates[0]).toMatchObject({ activeLeaseCount: 0, activeCpuUnits: 0, activeUaktRate: decToString(0n), activeUactRate: decToString(0n) });
+    });
+
+    it("does nothing before the network state exists", async () => {
+      const { writer, tx, updates, expiries } = setup({});
+
+      await writer.resyncActive(tx);
+
+      expect(expiries.replaceAll).not.toHaveBeenCalled();
+      expect(updates).toEqual([]);
+    });
+  });
+
   function renderSql(query: unknown) {
     return new PgDialect().sqlToQuery(query as SQL);
   }
@@ -273,6 +348,7 @@ describe(NetworkStatsWriter.name, () => {
     rollups?: Record<string, unknown>[];
     providerCounts?: number[];
     schedule?: Map<bigint, NetworkContribution>;
+    activeExpiryRows?: Record<string, string>[];
   }) {
     const inserts: { table: unknown; rows: Record<string, unknown>[] }[] = [];
     const conditions: { table: unknown; where: unknown }[] = [];
@@ -288,6 +364,9 @@ describe(NetworkStatsWriter.name, () => {
       if (table === NetworkRollups) {
         return [...rollupRows].sort((a, b) => String(b.date).localeCompare(String(a.date)));
       }
+      if (table === Leases) {
+        return input?.activeExpiryRows ?? [];
+      }
       return [{ value: providerCounts.shift() ?? 5 }];
     };
 
@@ -299,6 +378,7 @@ describe(NetworkStatsWriter.name, () => {
         },
         orderBy: () => chain,
         limit: () => chain,
+        groupBy: () => chain,
         for: () => chain,
         then: (resolve: (rows: unknown[]) => unknown, reject?: (error: unknown) => unknown) => Promise.resolve(rowsFromTable(table)).then(resolve, reject)
       };
@@ -353,6 +433,22 @@ describe(NetworkStatsWriter.name, () => {
       persistentStorageBytesDelta: 0,
       rateDeltaByDenom: new Map(),
       expiryAdjustments: new Map(),
+      ...overrides
+    };
+  }
+
+  function expiryRow(overrides: Record<string, string>) {
+    return {
+      height: "0",
+      leaseCount: "0",
+      cpuUnits: "0",
+      gpuUnits: "0",
+      memoryBytes: "0",
+      ephemeralStorageBytes: "0",
+      persistentStorageBytes: "0",
+      uaktRate: "0",
+      uusdcRate: "0",
+      uactRate: "0",
       ...overrides
     };
   }

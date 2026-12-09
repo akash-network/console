@@ -3,6 +3,7 @@ import { singleton } from "tsyringe";
 
 import { decFromString, decToString } from "@src/akash/dec";
 import type { NetworkContribution } from "@src/akash/network-delta";
+import { insertChunked } from "@src/db/insert-chunked";
 import { NetworkLeaseExpiries } from "@src/db/schema";
 import type { ChainTransaction } from "@src/providers/db.provider";
 
@@ -48,6 +49,16 @@ export class LeaseExpiryStore {
         }
       });
     await tx.delete(NetworkLeaseExpiries).where(sql`${NetworkLeaseExpiries.leaseCount} = 0`);
+  }
+
+  async replaceAll(tx: ChainTransaction, expiries: Map<bigint, NetworkContribution>): Promise<void> {
+    await tx.delete(NetworkLeaseExpiries);
+    await insertChunked(
+      tx,
+      NetworkLeaseExpiries,
+      [...expiries].map(([height, contribution]) => toRow(height, contribution)),
+      { onConflictDoNothing: false }
+    );
   }
 }
 

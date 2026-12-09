@@ -3,6 +3,7 @@ import { inject, singleton } from "tsyringe";
 
 import { decFromString } from "@src/akash/dec";
 import { IndexerState, Leases, NetworkLeaseExpiries, NetworkRollups, NetworkState, Providers } from "@src/db/schema";
+import { activeLeaseFilter, selectActiveLeaseExpiries } from "@src/network/active-lease-expiries";
 import { SYNC_STREAM } from "@src/pipeline/block-committer.service";
 import { readModulesUnderReplay } from "@src/pipeline/module-replay/replay-markers";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
@@ -142,7 +143,7 @@ export class NetworkStatsReconciler {
     const rows = await tx
       .select({ denom: Leases.denom, rate: sql<string>`SUM(${Leases.price})` })
       .from(Leases)
-      .where(activeAt(state.lastAggregatedHeight))
+      .where(activeLeaseFilter(state.lastAggregatedHeight))
       .groupBy(Leases.denom);
     const rateByDenom = new Map(rows.map(row => [row.denom, decFromString(row.rate)]));
 
@@ -158,23 +159,7 @@ export class NetworkStatsReconciler {
   }
 
   async #checkExpiries(tx: ChainTransaction, state: typeof NetworkState.$inferSelect): Promise<Mismatch[]> {
-    const priceIn = (denom: string) => sql<string>`COALESCE(SUM(${Leases.price}) FILTER (WHERE ${Leases.denom} = ${denom}), 0)::text`;
-    const expectedRows = await tx
-      .select({
-        height: sql<string>`${Leases.predictedClosedHeight}::text`,
-        leaseCount: sql<string>`COUNT(*)::text`,
-        cpuUnits: sql<string>`SUM(${Leases.cpuUnits})::text`,
-        gpuUnits: sql<string>`SUM(${Leases.gpuUnits})::text`,
-        memoryBytes: sql<string>`SUM(${Leases.memoryBytes})::text`,
-        ephemeralStorageBytes: sql<string>`SUM(${Leases.ephemeralStorageBytes})::text`,
-        persistentStorageBytes: sql<string>`SUM(${Leases.persistentStorageBytes})::text`,
-        uaktRate: priceIn("uakt"),
-        uusdcRate: priceIn("uusdc"),
-        uactRate: priceIn("uact")
-      })
-      .from(Leases)
-      .where(activeAt(state.lastAggregatedHeight))
-      .groupBy(Leases.predictedClosedHeight);
+    const expectedRows = await selectActiveLeaseExpiries(tx, state.lastAggregatedHeight);
     const actualRows = await tx.select().from(NetworkLeaseExpiries);
 
     const expected = new Map(expectedRows.map(({ height, ...row }) => [BigInt(height), normalizeExpiry(row)]));
@@ -215,7 +200,7 @@ export class NetworkStatsReconciler {
   }
 
   async #leaseAggregates(tx: ChainTransaction, height: number): Promise<LeaseAggregates> {
-    const active = activeAt(height);
+    const active = activeLeaseFilter(height);
     const [row] = await tx
       .select({
         activeLeaseCount: sql<number>`COUNT(*) FILTER (WHERE ${active})`.mapWith(Number),
@@ -229,10 +214,6 @@ export class NetworkStatsReconciler {
       .from(Leases);
     return row;
   }
-}
-
-function activeAt(height: number) {
-  return sql`${Leases.closedHeight} IS NULL AND ${Leases.predictedClosedHeight} > ${height}`;
 }
 
 function normalizeExpiry(row: Record<(typeof EXPIRY_FIELDS)[number], string | number>): ExpiryRow {

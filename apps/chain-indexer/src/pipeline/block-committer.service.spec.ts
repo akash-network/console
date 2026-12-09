@@ -168,6 +168,31 @@ describe(BlockCommitterService.name, () => {
     });
   });
 
+  describe("network aggregates after an ACT conversion", () => {
+    it("resyncs the active side right after a segment whose conversion step ran", async () => {
+      const { committer, actMigration, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+      const block = buildBlock([MSG_SEND], 11);
+      const step = { kind: "upgrade" as const, height: 11, bankTotals: { burnedUakt: 0n, burnedUsdc: 0n, mintedUact: 0n }, validatable: true };
+      actMigration.segment.mockResolvedValue([{ blocks: [block], step, observations: { lastAktUsdPrice: null } }]);
+      actMigration.applySegment.mockResolvedValue({ upgradeApplied: true });
+
+      await committer.commitBatch([block], { stream: "backfill:11-11" });
+
+      expect(networkStatsWriter.resyncActive).toHaveBeenCalledTimes(1);
+      expect(networkStatsWriter.resyncActive.mock.invocationCallOrder[0]).toBeGreaterThan(actMigration.applySegment.mock.invocationCallOrder[0]);
+      expect(networkStatsWriter.resyncActive.mock.invocationCallOrder[0]).toBeGreaterThan(networkStatsWriter.write.mock.invocationCallOrder[0]);
+    });
+
+    it("leaves the aggregates to the deltas when no conversion step ran", async () => {
+      const { committer, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+
+      await committer.commit(buildBlock([MSG_SEND], 10));
+
+      expect(networkStatsWriter.write).toHaveBeenCalled();
+      expect(networkStatsWriter.resyncActive).not.toHaveBeenCalled();
+    });
+  });
+
   describe("dead letters", () => {
     const UNKNOWN_TYPE = "/akash.unknown.v1.MsgMystery";
 

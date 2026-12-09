@@ -5,6 +5,7 @@ import { decFromString, decToString } from "@src/akash/dec";
 import type { NetworkBlockDelta, NetworkContribution } from "@src/akash/network-delta";
 import { addContribution, emptyContribution, isEmptyContribution } from "@src/akash/network-delta";
 import { NetworkRollups, NetworkState, Providers } from "@src/db/schema";
+import { expiryRowToContribution, selectActiveLeaseExpiries } from "@src/network/active-lease-expiries";
 import { DayCloseUsdService } from "@src/network/day-close-usd.service";
 import { LeaseExpiryStore } from "@src/network/lease-expiry-store.service";
 import type { ChainTransaction } from "@src/providers/db.provider";
@@ -127,6 +128,38 @@ export class NetworkStatsWriter {
       state.activeProviderCount = await this.#countProviders(tx);
     }
     await this.#flushState(tx, state);
+  }
+
+  /** The ACT migration rewrites lease denoms and prices in SQL, outside the deltas, so the active side is re-read from the leases it left behind. */
+  async resyncActive(tx: ChainTransaction): Promise<void> {
+    const [state] = await tx.select().from(NetworkState).where(eq(NetworkState.id, SINGLETON_ID));
+    if (!state) {
+      return;
+    }
+
+    const expiries = new Map(
+      (await selectActiveLeaseExpiries(tx, state.lastAggregatedHeight)).map(expiry => [BigInt(expiry.height), expiryRowToContribution(expiry)])
+    );
+    await this.#expiries.replaceAll(tx, expiries);
+
+    const active = emptyContribution();
+    for (const contribution of expiries.values()) {
+      addContribution(active, contribution);
+    }
+    await tx
+      .update(NetworkState)
+      .set({
+        activeLeaseCount: active.leaseCount,
+        activeCpuUnits: active.cpuUnits,
+        activeGpuUnits: active.gpuUnits,
+        activeMemoryBytes: active.memoryBytes,
+        activeEphemeralStorageBytes: active.ephemeralStorageBytes,
+        activePersistentStorageBytes: active.persistentStorageBytes,
+        activeUaktRate: decToString(active.rateByDenom.get("uakt") ?? 0n),
+        activeUusdcRate: decToString(active.rateByDenom.get("uusdc") ?? 0n),
+        activeUactRate: decToString(active.rateByDenom.get("uact") ?? 0n)
+      })
+      .where(eq(NetworkState.id, SINGLETON_ID));
   }
 
   async #ensureStateRow(tx: ChainTransaction, firstBlock: NetworkBlockRef): Promise<void> {

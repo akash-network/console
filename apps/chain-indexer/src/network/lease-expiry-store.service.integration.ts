@@ -80,6 +80,26 @@ describe(LeaseExpiryStore.name, () => {
     expect(remaining).toEqual([{ height: "10" }, { height: "12" }]);
   });
 
+  it("replaces the whole schedule", async () => {
+    const { store, db } = await setup();
+    await db.transaction(tx =>
+      store.save(
+        tx,
+        0,
+        0,
+        new Map([
+          [50n, contribution({ leaseCount: 3, cpuUnits: 30, rates: { uakt: 9 } })],
+          [60n, contribution({ leaseCount: 1, cpuUnits: 10, rates: { uakt: 1 } })]
+        ])
+      )
+    );
+
+    await db.transaction(tx => store.replaceAll(tx, new Map([[60n, contribution({ leaseCount: 1, cpuUnits: 10, rates: { uact: 2 } })]])));
+
+    const loaded = await db.transaction(tx => store.load(tx, 0, 1_000));
+    expect(loaded).toEqual(new Map([[60n, contribution({ leaseCount: 1, cpuUnits: 10, rates: { uact: 2 } })]]));
+  });
+
   it("keeps heights beyond the bigint range exact", async () => {
     const { store, db } = await setup();
     const farHeight = 123_456_789_012_345_678_901_234n;
