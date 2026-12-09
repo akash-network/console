@@ -147,6 +147,41 @@ describe(AkashWriter.name, () => {
     expect(lease).toMatchObject({ withdrawnAmount: "400" });
   });
 
+  it("rewrites the close of an overdrawn deployment, lease and bid at the block of the chain's later close events", async () => {
+    const overdrawTime = new Date("2026-08-12T23:00:00Z");
+    const { writer, tx, inserts } = setup({
+      deployments: [
+        deploymentRow({
+          lastProcessedHeight: 300,
+          lastWithdrawHeight: 300,
+          balance: "0.000000000000000000",
+          withdrawnAmount: "1000.000000000000000000",
+          closedHeight: 300,
+          closedAt: overdrawTime,
+          closeReason: "overdrawn"
+        })
+      ],
+      bids: [bidRow({ state: "closed", closedHeight: 300 })],
+      leases: [{ ...leaseRow(), withdrawnAmount: "1000.000000000000000000", closedHeight: 300, closedAt: overdrawTime }]
+    });
+
+    const { networkDeltas } = await writer.write(
+      tx,
+      [block(409, [{ kind: "deploymentClosedEvent", key: KEY }, { kind: "leaseClosedEvent", key: KEY, gseq: 1, oseq: 1, bseq: 0, provider: PROVIDER }])],
+      ACCOUNT_IDS
+    );
+
+    expect(rowsFor(inserts, Deployments)).toEqual([
+      expect.objectContaining({ closedHeight: 409, closedAt: BLOCK_TIME, closeReason: "overdrawn", balance: "0", withdrawnAmount: "1000", lastProcessedHeight: 409 })
+    ]);
+    expect(rowsFor(inserts, Leases)).toEqual([expect.objectContaining({ closedHeight: 409, closedAt: BLOCK_TIME, withdrawnAmount: "1000" })]);
+    expect(rowsFor(inserts, Bids)).toEqual([expect.objectContaining({ state: "closed", closedHeight: 409 })]);
+    expect(rowsFor(inserts, DeploymentEvents)).toEqual([
+      expect.objectContaining({ height: 409, type: "closed", details: { reason: "overdrawn", overdrawnAtHeight: 300 } })
+    ]);
+    expect(networkDeltas).toEqual([]);
+  });
+
   it("re-selects the deployment id when a guarded upsert returns no row", async () => {
     const { writer, tx, inserts } = setup({ returningEmpty: true });
 
@@ -280,6 +315,22 @@ describe(AkashWriter.name, () => {
       memoryBytes: 0,
       ephemeralStorageBytes: 0,
       persistentStorageBytes: 0
+    };
+  }
+
+  function bidRow(overrides: Record<string, unknown>) {
+    return {
+      deploymentId: 1,
+      gseq: 1,
+      oseq: 1,
+      bseq: 0,
+      providerAccountId: 8,
+      price: "10.000000000000000000",
+      denom: "uakt",
+      state: "active",
+      createdHeight: 100,
+      closedHeight: null,
+      ...overrides
     };
   }
 
