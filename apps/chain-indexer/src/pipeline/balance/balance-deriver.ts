@@ -1,5 +1,6 @@
 import { parseCoins } from "@src/pipeline/balance/coin-amount";
 import type { ModuleAddressRegistry, ModuleRole } from "@src/pipeline/balance/module-address-registry";
+import { UNTRACKED_ACCOUNT_ADDRESSES } from "@src/pipeline/balance/module-address-registry";
 import type { BalanceReason } from "@src/pipeline/balance/reason-classifier";
 import { classifyReason } from "@src/pipeline/balance/reason-classifier";
 import type { DecodedBlock, DecodedEvent, DecodedTransaction } from "@src/pipeline/decoded-block";
@@ -98,7 +99,8 @@ function correlateCounterparty(scope: ScopeContext, holder: string, denom: strin
 /**
  * Turns a block's coin events into ordered balance movements. Deltas come solely from `coin_spent`
  * (holder −amount) and `coin_received` (holder +amount); `transfer`/`coinbase`/`burn`/`slash` only
- * inform the counterparty and reason. The `event_index` is a deterministic block-wide sequence — each tx
+ * inform the counterparty and reason. Untracked system accounts' own legs are left out after numbering, so
+ * they still count toward the event index and still show up as counterparties. The `event_index` is a deterministic block-wide sequence — each tx
  * in ascending order, its coin events in array order expanded per denom, then block-level events — so a
  * re-derivation of the same block reproduces the exact `(height, event_index)` idempotency keys.
  */
@@ -149,13 +151,10 @@ export function deriveBalanceChanges(block: DecodedBlock, registry: ModuleAddres
     }
   }
 
-  return dropCancellingBlockLevelPairs(changes);
+  return dropCancellingBlockLevelPairs(changes).filter(change => !UNTRACKED_ACCOUNT_ADDRESSES.has(change.address));
 }
 
-/**
- * Every block passes the new mint through the mint module and the fee collector, whose block-level legs come in exact
- * +X/−X pairs per (address, denom, reason); a pair leaves the balance unchanged, so it is not stored.
- */
+/** Every block passes the new mint through the mint module in an exact +X/−X block-level pair, which leaves the balance unchanged, so it is not stored. */
 function dropCancellingBlockLevelPairs(changes: DerivedBalanceChange[]): DerivedBalanceChange[] {
   const unmatched = new Map<string, number[]>();
   const cancelled = new Set<number>();

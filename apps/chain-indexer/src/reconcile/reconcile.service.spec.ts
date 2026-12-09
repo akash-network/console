@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { IndexerState } from "@src/db/schema";
+import { UNTRACKED_ACCOUNT_ADDRESSES } from "@src/pipeline/balance/module-address-registry";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
 import { ALL_BALANCES_PATH } from "@src/reconcile/bank-query";
@@ -61,6 +62,18 @@ describe(ReconcileService.name, () => {
     });
 
     await expect(service.reconcile()).resolves.toBe(false);
+  });
+
+  it("counts the untracked system accounts' chain balances toward the total supply", async () => {
+    const [untrackedAddress] = [...UNTRACKED_ACCOUNT_ADDRESSES];
+    const { service } = setup({
+      checkpoint: 100,
+      balanceRows: [{ address: "akash1a", denom: "uakt", amount: "100" }],
+      chainBalances: { akash1a: [coin("uakt", "100")], [untrackedAddress]: [coin("uakt", "40")] },
+      chainSupply: [coin("uakt", "140")]
+    });
+
+    await expect(service.reconcile()).resolves.toBe(true);
   });
 
   it("returns false when there is no sync checkpoint to reconcile against", async () => {

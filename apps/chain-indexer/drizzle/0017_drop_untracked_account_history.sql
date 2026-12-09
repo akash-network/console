@@ -1,0 +1,3 @@
+DELETE FROM "cosmos"."balance_changes" WHERE "account_id" IN (SELECT "id" FROM "cosmos"."accounts" WHERE "address" IN ('akash17xpfvakm2amg962yls6f84z3kell8c5lazw8j8', 'akash1jv65s3grqf6v6jl3dp4t6c9t9rk99cd82yfms9'));--> statement-breakpoint
+DELETE FROM "cosmos"."account_balances" WHERE "account_id" IN (SELECT "id" FROM "cosmos"."accounts" WHERE "address" IN ('akash17xpfvakm2amg962yls6f84z3kell8c5lazw8j8', 'akash1jv65s3grqf6v6jl3dp4t6c9t9rk99cd82yfms9'));--> statement-breakpoint
+DELETE FROM "cosmos"."account_txs" WHERE "account_id" IN (SELECT "id" FROM "cosmos"."accounts" WHERE "address" IN ('akash17xpfvakm2amg962yls6f84z3kell8c5lazw8j8', 'akash1jv65s3grqf6v6jl3dp4t6c9t9rk99cd82yfms9'));

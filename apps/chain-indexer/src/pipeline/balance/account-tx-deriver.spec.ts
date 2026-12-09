@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { AKASH_ADDRESS_PREFIX } from "@src/genesis/genesis-address";
 import type { DerivedAccountTx } from "@src/pipeline/balance/account-tx-deriver";
 import { deriveAccountTxs } from "@src/pipeline/balance/account-tx-deriver";
 import { decodeRoles } from "@src/pipeline/balance/account-tx-roles";
+import { deriveModuleAddress } from "@src/pipeline/balance/module-address-registry";
 import type { DecodedBlock, DecodedEvent, DecodedTransaction } from "@src/pipeline/decoded-block";
 
 describe("deriveAccountTxs", () => {
@@ -53,6 +55,23 @@ describe("deriveAccountTxs", () => {
       { address: "akash1a", height: 10, txIndex: 1, roles: ["sender"] },
       { address: "akash1b", height: 10, txIndex: 1, roles: ["receiver"] }
     ]);
+  });
+
+  it("leaves out the fee collector and the distribution module", () => {
+    const feeCollector = deriveModuleAddress("fee_collector", AKASH_ADDRESS_PREFIX);
+    const distribution = deriveModuleAddress("distribution", AKASH_ADDRESS_PREFIX);
+    const block = buildBlock([
+      buildTx({
+        index: 0,
+        signerAddresses: ["akash1a"],
+        events: [
+          event("transfer", { sender: "akash1a", recipient: feeCollector, amount: "1uakt" }),
+          event("transfer", { sender: distribution, recipient: "akash1a", amount: "2uakt" })
+        ]
+      })
+    ]);
+
+    expect(readable(deriveAccountTxs(block))).toEqual([{ address: "akash1a", height: 10, txIndex: 0, roles: ["receiver", "sender", "signer"] }]);
   });
 
   it("ignores block-level transfer events, which have no transaction to attribute", () => {

@@ -120,6 +120,13 @@
       "when": 1796775306428,
       "tag": "0016_easy_gravity",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796788446490,
+      "tag": "0017_drop_untracked_account_history",
+      "breakpoints": true
     }
   ]
 }

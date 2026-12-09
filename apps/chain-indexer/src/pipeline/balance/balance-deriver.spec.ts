@@ -54,7 +54,7 @@ describe("deriveBalanceChanges", () => {
     ]);
   });
 
-  it("classifies a fee payment to the fee collector", () => {
+  it("classifies a fee payment to the fee collector and keeps the fee collector only as its counterparty", () => {
     const block = buildBlock({
       transactions: [
         buildTx({
@@ -68,9 +68,9 @@ describe("deriveBalanceChanges", () => {
       ]
     });
 
-    const changes = deriveBalanceChanges(block, registry);
-    expect(changes.map(change => change.reason)).toEqual(["fee", "fee"]);
-    expect(changes[0]).toMatchObject({ address: "akash1payer", counterpartyAddress: feeCollector, reason: "fee" });
+    expect(deriveBalanceChanges(block, registry)).toEqual([
+      { address: "akash1payer", counterpartyAddress: feeCollector, denom: "uakt", delta: -500n, reason: "fee", height: 10, txIndex: 0, eventIndex: 0 }
+    ]);
   });
 
   it("classifies a block-level inflation mint from the coincident coinbase event", () => {
@@ -89,9 +89,8 @@ describe("deriveBalanceChanges", () => {
     ]);
   });
 
-  it("leaves out the block-level legs that pass the mint through the mint module and the fee collector", () => {
+  it("leaves out the mint module's block-level pass-through and the fee collector's and distribution's own legs", () => {
     const mintModule = deriveModuleAddress("mint", AKASH_ADDRESS_PREFIX);
-    const feeCollector = deriveModuleAddress("fee_collector", AKASH_ADDRESS_PREFIX);
     const distribution = deriveModuleAddress("distribution", AKASH_ADDRESS_PREFIX);
     const block = buildBlock({
       transactions: [],
@@ -107,9 +106,27 @@ describe("deriveBalanceChanges", () => {
       ]
     });
 
-    const changes = deriveBalanceChanges(block, registry);
+    expect(deriveBalanceChanges(block, registry)).toEqual([]);
+  });
 
-    expect(changes.map(({ address, delta, eventIndex }) => ({ address, delta, eventIndex }))).toEqual([{ address: distribution, delta: 1000n, eventIndex: 1 }]);
+  it("keeps the event index the legs it keeps would have had with the untracked accounts' legs included", () => {
+    const block = buildBlock({
+      transactions: [
+        buildTx({
+          index: 0,
+          events: [
+            event("coin_spent", { spender: "akash1payer", amount: "5uakt" }, undefined),
+            event("coin_received", { receiver: feeCollector, amount: "5uakt" }, undefined),
+            event("coin_received", { receiver: "akash1b", amount: "7uakt" }, undefined)
+          ]
+        })
+      ]
+    });
+
+    expect(deriveBalanceChanges(block, registry).map(({ address, eventIndex }) => ({ address, eventIndex }))).toEqual([
+      { address: "akash1payer", eventIndex: 0 },
+      { address: "akash1b", eventIndex: 2 }
+    ]);
   });
 
   it("keeps a transaction's legs that cancel each other out", () => {

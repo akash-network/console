@@ -4,14 +4,15 @@ import { insertChunked } from "@src/db/insert-chunked";
 import { AccountBalances, BalanceChanges } from "@src/db/schema";
 import type { ParsedGenesis } from "@src/genesis/genesis-schema";
 import type { GenesisModuleSeeder, GenesisSeedContext } from "@src/genesis/genesis-seed-context";
+import { UNTRACKED_ACCOUNT_ADDRESSES } from "@src/pipeline/balance/module-address-registry";
 import type { ChainTransaction } from "@src/providers/db.provider";
 
 @singleton()
 export class BankSeeder implements GenesisModuleSeeder {
   /**
-   * Seeds every genesis balance as both a current-balance row and a `genesis`-reason ledger entry.
-   * Seeding all `bank.balances` (module and vesting accounts included) makes the current-balance total
-   * reconcile to `bank.supply` by construction. Idempotency comes from the import marker, so the ledger
+   * Seeds every genesis balance except the untracked system accounts' as both a current-balance row and a
+   * `genesis`-reason ledger entry. Module and vesting accounts are included, so the current-balance total plus
+   * the untracked accounts' balances reconciles to `bank.supply` by construction. Idempotency comes from the import marker, so the ledger
    * insert intentionally has no conflict target.
    *
    * The ledger rows sit at `initialHeight - 1` (the pre-block opening balance) so they never collide with
@@ -23,7 +24,7 @@ export class BankSeeder implements GenesisModuleSeeder {
     const changeRows: (typeof BalanceChanges.$inferInsert)[] = [];
     let eventIndex = 0;
 
-    for (const balance of genesis.balances) {
+    for (const balance of genesis.balances.filter(({ address }) => !UNTRACKED_ACCOUNT_ADDRESSES.has(address))) {
       const accountId = context.accountIdByAddress.get(balance.address);
       if (accountId === undefined) {
         throw new Error(`No interned account id for balance address ${balance.address}`);
