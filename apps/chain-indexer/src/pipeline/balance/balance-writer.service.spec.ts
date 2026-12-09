@@ -96,6 +96,40 @@ describe(BalanceWriter.name, () => {
     expect(baselineQueries().map(query => query.params)).toEqual([[["1", "2"], ["uakt", "uact"], 10]]);
   });
 
+  it("picks each pair's last ledger entry below the batch by height then event index", async () => {
+    const { writer, tx, baselineQueries } = setup();
+
+    await writer.write(tx, [change({ accountId: 1, eventIndex: 0 })]);
+
+    expect(baselineQueries()[0].sql.replace(/\s+/g, " ").trim()).toBe(
+      [
+        'SELECT touched.account_id AS "accountId", touched.denom, latest.balance_after AS "balanceAfter"',
+        "FROM (SELECT pair.account_id::integer, pair.denom FROM unnest($1::text[], $2::text[]) AS pair(account_id, denom)) touched",
+        'CROSS JOIN LATERAL ( SELECT entry.balance_after FROM "cosmos"."balance_changes" entry',
+        "WHERE entry.account_id = touched.account_id AND entry.denom = touched.denom AND entry.height < $3",
+        "ORDER BY entry.height DESC, entry.event_index DESC LIMIT 1 ) latest"
+      ].join(" ")
+    );
+  });
+
+  it("seeds each pair from its own baseline row", async () => {
+    const { writer, tx, balanceChangeRows } = setup({
+      baseline: [
+        { accountId: 1, denom: "uakt", balanceAfter: "100" },
+        { accountId: 1, denom: "uact", balanceAfter: "7" },
+        { accountId: 2, denom: "uakt", balanceAfter: "30" }
+      ]
+    });
+
+    await writer.write(tx, [
+      change({ accountId: 2, denom: "uakt", delta: 1n, eventIndex: 0 }),
+      change({ accountId: 1, denom: "uact", delta: 1n, eventIndex: 1 }),
+      change({ accountId: 1, denom: "uakt", delta: 1n, eventIndex: 2 })
+    ]);
+
+    expect(balanceChangeRows().map(row => row.balanceAfter)).toEqual(["31", "8", "101"]);
+  });
+
   function change(input: Partial<ResolvedBalanceChange>): ResolvedBalanceChange {
     return {
       accountId: 1,
