@@ -127,6 +127,13 @@
       "when": 1796788446490,
       "tag": "0017_drop_untracked_account_history",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796804976036,
+      "tag": "0018_compress_block_event_log",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { BulkInserter } from "@src/db/bulk-inserter.service";
 import { BlockEvents, EventTypes } from "@src/db/schema";
+import { decodeEventLog } from "@src/events/event-log-codec";
 import { EventsWriter } from "@src/events/events-writer.service";
 import type { ExplorerEvent } from "@src/events/explorer-events";
 import type { DecodedBlock, DecodedTransaction } from "@src/pipeline/decoded-block";
@@ -22,7 +23,7 @@ describe(EventsWriter.name, () => {
     await commit(writer, db, [block]);
 
     const rows = await db.select({ height: BlockEvents.height, events: BlockEvents.events }).from(BlockEvents);
-    expect(rows).toEqual([
+    expect(rows.map(row => ({ height: row.height, events: decodeEventLog(row.events) }))).toEqual([
       {
         height: 10,
         events: {
