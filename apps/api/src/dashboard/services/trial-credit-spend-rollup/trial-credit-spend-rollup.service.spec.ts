@@ -7,6 +7,7 @@ import type { CreateLogger } from "@src/core";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type { StatsRepository } from "@src/dashboard/repositories/stats";
 import type { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
+import { ConsoleTrialCreditSpendService } from "@src/dashboard/services/console-trial-credit-spend/console-trial-credit-spend.service";
 import { TrialCreditSpendOfDayService } from "@src/dashboard/services/trial-credit-spend-of-day/trial-credit-spend-of-day.service";
 import type { LeaseRepository, OwnerSpend } from "@src/deployment/repositories/lease/lease.repository";
 import type { CompletedDay, DayRepository } from "@src/gpu/repositories/day.repository";
@@ -290,9 +291,7 @@ describe(TrialCreditSpendRollupService.name, () => {
 
     const service = new TrialCreditSpendRollupService(
       dayRepository,
-      new TrialCreditSpendOfDayService(leaseRepository),
-      userWalletRepository,
-      statsRepository,
+      new ConsoleTrialCreditSpendService(new TrialCreditSpendOfDayService(leaseRepository), userWalletRepository, statsRepository),
       trialCreditSpendDayRepository,
       coreConfig,
       createLogger
