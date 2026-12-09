@@ -59,6 +59,44 @@ describe(AutoDeployAnalyticsService.name, () => {
 
       expect(analyticsService.track).toHaveBeenCalledWith("user-1", "onboarding_match_failed", { category: "onboarding", reason: "error", dseq: "100" });
     });
+
+    it("names the providers whose lease already failed the deploy when the match given up was run again", () => {
+      const { service, analyticsService } = setup();
+
+      service.trackUnmatched({ ...DEPLOY, excludedProviders: ["akash1hung"] }, "noBids", { numberOfBids: 0, numberOfCandidates: 0 });
+
+      expect(analyticsService.track).toHaveBeenCalledWith("user-1", "onboarding_match_failed", {
+        category: "onboarding",
+        reason: "no_bids",
+        dseq: "100",
+        numberOfBids: 0,
+        numberOfCandidates: 0,
+        providers: ["akash1hung"]
+      });
+    });
+
+    it("names no providers for a match that left none out", () => {
+      const { service, analyticsService } = setup();
+
+      service.trackUnmatched({ ...DEPLOY, excludedProviders: [] }, "noBids");
+
+      expect(analyticsService.track).toHaveBeenCalledWith("user-1", "onboarding_match_failed", { category: "onboarding", reason: "no_bids", dseq: "100" });
+    });
+  });
+
+  describe("trackRematched", () => {
+    it("reports a deploy matched again with the providers whose lease failed, under the property a created lease names its providers by", () => {
+      const { service, analyticsService } = setup();
+
+      service.trackRematched({ ...DEPLOY, excludedProviders: ["akash1hung"] });
+
+      expect(analyticsService.track).toHaveBeenCalledTimes(1);
+      expect(analyticsService.track).toHaveBeenCalledWith("user-1", "onboarding_lease_rematched", {
+        category: "onboarding",
+        dseq: "100",
+        providers: ["akash1hung"]
+      });
+    });
   });
 
   describe("trackLeaseOutcome", () => {
@@ -75,7 +113,7 @@ describe(AutoDeployAnalyticsService.name, () => {
       });
     });
 
-    it("reports a failed lease as a failed match with the failure's code", () => {
+    it("reports a failed lease as a failed match with its providers and the failure's code", () => {
       const { service, analyticsService } = setup();
 
       service.trackLeaseOutcome("user", failedLeaseActivityOf({ userId: "user-1", leases: LEASES }, new Error("socket hang up")));
@@ -84,6 +122,7 @@ describe(AutoDeployAnalyticsService.name, () => {
         category: "onboarding",
         reason: "lease_failed",
         dseq: "100",
+        providers: ["akash1first", "akash1second"],
         errorCode: "lease_create_failed",
         pickedBy: "user"
       });

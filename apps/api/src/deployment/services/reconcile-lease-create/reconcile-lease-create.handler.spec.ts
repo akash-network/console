@@ -171,6 +171,7 @@ describe(ReconcileLeaseCreateHandler.name, () => {
         category: "onboarding",
         reason: "lease_failed",
         dseq: "100",
+        providers: ["akash1provider"],
         errorCode: "lease_not_created",
         pickedBy: "console"
       });

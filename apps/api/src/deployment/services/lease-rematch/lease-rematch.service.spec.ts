@@ -8,6 +8,8 @@ import type { ManagedSignerService } from "@src/billing/services";
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { RpcMessageService } from "@src/billing/services/rpc-message-service/rpc-message.service";
 import type { CreateLogger, JobQueueService, TxService } from "@src/core";
+import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
+import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
 import { AutoLease } from "@src/deployment/services/auto-lease/auto-lease.job";
 import type { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { UNKNOWN_DB_PLACEHOLDER } from "@src/deployment/services/fallback-deployment-reader/fallback-deployment-reader.service";
@@ -82,6 +84,30 @@ describe(LeaseRematchService.name, () => {
     expect(jobQueueService.enqueue).toHaveBeenCalledWith(expect.any(AutoLease), expect.anything());
   });
 
+  it("reports the deploy matched again once, with the provider whose lease failed, after the match was handed over", async () => {
+    const { service, signer, analyticsService, txService } = setup();
+
+    await service.rematch(signer, REMATCH);
+
+    expect(analyticsService.track).toHaveBeenCalledTimes(1);
+    expect(analyticsService.track).toHaveBeenCalledWith("member-1", "onboarding_lease_rematched", {
+      category: "onboarding",
+      dseq: "100",
+      providers: ["akash1hung"]
+    });
+    expect(vi.mocked(txService.transaction).mock.invocationCallOrder[0]).toBeLessThan(analyticsService.track.mock.invocationCallOrder[0]);
+  });
+
+  it("reports nothing when handing the activity back to the match failed", async () => {
+    const { service, signer, analyticsService, txService } = setup();
+    const unavailable = new Error("connection terminated");
+    vi.mocked(txService.transaction).mockRejectedValue(unavailable);
+
+    await expect(service.rematch(signer, REMATCH)).rejects.toBe(unavailable);
+
+    expect(analyticsService.track).not.toHaveBeenCalled();
+  });
+
   it("touches nothing when only the database answered, since it reports a paused group as open", async () => {
     const { service, signer, signerService, activityService, jobQueueService } = setup({ isFromDatabase: true });
 
@@ -105,7 +131,7 @@ describe(LeaseRematchService.name, () => {
   });
 
   it("leaves the activity with the lease job when the groups could not be resumed, so its retry tries again", async () => {
-    const { service, signer, signerService, activityService, jobQueueService } = setup();
+    const { service, signer, signerService, activityService, jobQueueService, analyticsService } = setup();
     const unavailable = createError(503, "Blockchain is unavailable");
     signerService.executeDecodedTxByUserWallet.mockRejectedValue(unavailable);
 
@@ -114,6 +140,7 @@ describe(LeaseRematchService.name, () => {
     expect(jobQueueService.cancelCreatedBy).not.toHaveBeenCalled();
     expect(activityService.settle).not.toHaveBeenCalled();
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    expect(analyticsService.track).not.toHaveBeenCalled();
   });
 
   it("logs that the deploy is being matched again", async () => {
@@ -156,6 +183,7 @@ describe(LeaseRematchService.name, () => {
     const jobQueueService = mock<JobQueueService>();
     jobQueueService.enqueue.mockResolvedValue("job-2");
     const txService = mock<TxService>({ transaction: vi.fn(async callback => await callback()) as TxService["transaction"] });
+    const analyticsService = mock<AnalyticsService>();
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
 
@@ -166,9 +194,22 @@ describe(LeaseRematchService.name, () => {
       activityService,
       jobQueueService,
       txService,
+      new AutoDeployAnalyticsService(analyticsService),
       createLogger
     );
 
-    return { service, signer, deploymentReaderService, signerService, rpcMessageService, activityService, jobQueueService, txService, logger, createLogger };
+    return {
+      service,
+      signer,
+      deploymentReaderService,
+      signerService,
+      rpcMessageService,
+      activityService,
+      jobQueueService,
+      txService,
+      analyticsService,
+      logger,
+      createLogger
+    };
   }
 });

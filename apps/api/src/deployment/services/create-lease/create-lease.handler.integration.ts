@@ -221,6 +221,7 @@ describe(CreateLeaseHandler.name, () => {
       leaseHttpService,
       bidHttpService,
       signerService,
+      analyticsService,
       wallet,
       actorId,
       leases,
@@ -250,6 +251,9 @@ describe(CreateLeaseHandler.name, () => {
     expect(match).toMatchObject({ state: "created", data: expect.objectContaining({ activityId, excludedProviders: [leases[0].provider] }) });
     const [reconcile] = await findJobRows(ReconcileLeaseCreate[JOB_NAME], { singletonKey: reconcileLeaseCreateKeyFor(activityId) });
     expect(reconcile?.state).toBe("cancelled");
+    expect(analyticsService.track.mock.calls).toEqual([
+      [actorId, "onboarding_lease_rematched", { category: "onboarding", dseq: leases[0].dseq, providers: [leases[0].provider] }]
+    ]);
   });
 
   it("keeps the activity pending while the lease still has retries to come", async () => {

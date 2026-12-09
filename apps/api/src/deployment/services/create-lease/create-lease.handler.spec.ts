@@ -345,6 +345,7 @@ describe(CreateLeaseHandler.name, () => {
         category: "onboarding",
         reason: "lease_failed",
         dseq: "100",
+        providers: ["akash1provider"],
         errorCode: "bid_closed",
         pickedBy: "user"
       });
