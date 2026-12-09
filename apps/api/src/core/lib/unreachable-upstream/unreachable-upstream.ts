@@ -11,6 +11,15 @@ export function isUnreachableUpstreamError(error: unknown): boolean {
   return causeChain.some(isUpstreamClientError) && causeChain.some(hasUnreachableUpstreamCode);
 }
 
+/** An upstream that answered 5xx failed after seeing the request, so unlike an unreachable one it is not safe to retry blindly. */
+export function isFailedUpstreamError(error: unknown): boolean {
+  return isUnreachableUpstreamError(error) || getCauseChain(error).some(hasUpstreamServerErrorResponse);
+}
+
+function hasUpstreamServerErrorResponse(error: Error): boolean {
+  return axios.isAxiosError(error) && error.response !== undefined && error.response.status >= 500;
+}
+
 function getCauseChain(error: unknown): Error[] {
   const causeChain: Error[] = [];
 
