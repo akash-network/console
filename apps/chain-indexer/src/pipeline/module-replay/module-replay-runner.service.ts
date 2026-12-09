@@ -7,7 +7,9 @@ import { BlockArchiveService } from "@src/archive/block-archive.service";
 import type { EnvConfig } from "@src/config/env.config";
 import { Blocks, IndexerState } from "@src/db/schema";
 import { GenesisImportService } from "@src/genesis/genesis-import.service";
+import { mapWithConcurrency } from "@src/lib/map-with-concurrency/map-with-concurrency";
 import { retryWithBackoff } from "@src/lib/retry-with-backoff/retry-with-backoff";
+import type { HandoffTailResult } from "@src/pipeline/block-committer.service";
 import { BlockCommitterService, SYNC_STREAM } from "@src/pipeline/block-committer.service";
 import { BlockDecoderService } from "@src/pipeline/block-decoder.service";
 import { ChainContinuityError } from "@src/pipeline/chain-continuity-error";
@@ -27,14 +29,10 @@ import { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
 const FETCH_RETRY_MAX_ATTEMPTS = 5;
 const FETCH_RETRY_BASE_MS = 1_000;
 
-/**
- * Replays one module's history from the raw block archive while live sync keeps the head fresh.
- * The `replay:<module>` checkpoint doubles as the ownership marker: while it exists, every full commit
- * leaves that module to the replay, so the replay can rewrite [from, head] without overlap. It catches
- * up in batches to the sync checkpoint and hands off the batch that ends exactly there, under the
- * handoff lock, so sync takes the module back with no gap. Without a sync checkpoint it runs to a
- * fixed end and completes on its own.
- */
+/** Bounds how long the handoff lock stalls live sync, and must exceed what sync commits during one replay pass or the replay never gets close enough to hand off. */
+export const MAX_HANDOFF_TAIL_BLOCKS = 50;
+
+/** The `replay:<module>` checkpoint doubles as the ownership marker: every full commit leaves the module to the replay until the marker comes off under the handoff lock. */
 @singleton()
 export class ModuleReplayRunnerService {
   readonly #db: ChainDatabase;
@@ -130,24 +128,25 @@ export class ModuleReplayRunnerService {
         throw new Error("The sync checkpoint disappeared during the module replay");
       }
 
-      if (cursor > target) {
-        if (await this.#retryTransient(() => this.#committer.handoffWithoutBlocks(stream, cursor - 1), { event: "REPLAY_HANDOFF_RETRY", height: cursor - 1 })) {
-          this.#logCompleted(module, fromHeight, cursor - 1);
-          return true;
-        }
+      if (target < cursor - 1) {
         await delay(this.#config.SYNC_POLL_INTERVAL_MS);
         continue;
       }
 
-      const outcome = await this.#replayRange(cursor, target, stream, module);
-      if (outcome.handoffCompleted) {
-        this.#logCompleted(module, fromHeight, target);
+      if (target - cursor + 1 > MAX_HANDOFF_TAIL_BLOCKS) {
+        const lastCommittedHeight = await this.#replayRange(cursor, target, stream, module);
+        if (lastCommittedHeight < target) {
+          return false;
+        }
+        cursor = target + 1;
+        continue;
+      }
+
+      const handoff = await this.#handOff(stream, module, cursor, fixedEnd);
+      if (handoff.completed) {
+        this.#logger.info({ event: "REPLAY_COMPLETED", module, fromHeight, handoffHeight: handoff.lastReplayedHeight });
         return true;
       }
-      if (outcome.lastCommittedHeight < target) {
-        return false;
-      }
-      cursor = target + 1;
     }
 
     return false;
@@ -168,15 +167,9 @@ export class ModuleReplayRunnerService {
     this.#logger.info({ event: "REPLAY_STARTED", module, stream, fromHeight, reset: this.#config.BACKFILL_RESET_MODULE });
   }
 
-  async #replayRange(
-    startHeight: number,
-    endHeight: number,
-    stream: string,
-    module: ReplayableModule
-  ): Promise<{ handoffCompleted: boolean; lastCommittedHeight: number }> {
+  async #replayRange(startHeight: number, endHeight: number, stream: string, module: ReplayableModule): Promise<number> {
     const modules = new Set<ReplayableModule>([module]);
     const source = new ArchiveBlockSource({ archive: this.#archive, pool: this.#pool, logger: this.#logger, startHeight, endHeight });
-    let handoffCompleted = false;
 
     const progress = await runRangePipeline({
       startHeight,
@@ -185,27 +178,48 @@ export class ModuleReplayRunnerService {
       batchSize: this.#config.BACKFILL_BATCH_SIZE,
       fetch: height => this.#fetchAndDecode(height, source),
       inspect: block => {
-        this.#verifyContinuity(block);
+        this.#verifyContinuity(this.#lastHash, block);
         this.#lastHash = block.hash;
       },
       commit: async blocks => {
         const height = blocks[blocks.length - 1].height;
-        const handoff = height === endHeight;
-        const result = await this.#retryTransient(() => this.#committer.commitBatch(blocks, { stream, modules, handoff }), {
-          event: "REPLAY_COMMIT_RETRY",
-          height
-        });
-        handoffCompleted = handoff && result.handoffCompleted;
+        await this.#retryTransient(() => this.#committer.commitBatch(blocks, { stream, modules }), { event: "REPLAY_COMMIT_RETRY", height });
         this.#logger.info({ event: "REPLAY_PROGRESS", module, height, endHeight });
       },
       isStopped: () => this.#stopped
     });
 
-    return { handoffCompleted, lastCommittedHeight: progress.lastCommittedHeight };
+    return progress.lastCommittedHeight;
   }
 
-  #logCompleted(module: ReplayableModule, fromHeight: number, handoffHeight: number): void {
-    this.#logger.info({ event: "REPLAY_COMPLETED", module, fromHeight, handoffHeight });
+  async #handOff(stream: string, module: ReplayableModule, nextHeight: number, fixedEnd: number | undefined): Promise<HandoffTailResult> {
+    return await this.#retryTransient(
+      () =>
+        this.#committer.commitHandoffTail({
+          stream,
+          modules: new Set([module]),
+          nextHeight,
+          endWithoutSync: fixedEnd,
+          maxBlocks: MAX_HANDOFF_TAIL_BLOCKS,
+          loadBlocks: (fromHeight, toHeight) => this.#loadTail(fromHeight, toHeight)
+        }),
+      { event: "REPLAY_HANDOFF_RETRY", height: nextHeight - 1 }
+    );
+  }
+
+  /** The hash chain is checked from the last replayed block without advancing it, so a tail whose transaction fails is verified from the same block when retried. */
+  async #loadTail(fromHeight: number, toHeight: number): Promise<DecodedBlock[]> {
+    const source = new ArchiveBlockSource({ archive: this.#archive, pool: this.#pool, logger: this.#logger, startHeight: fromHeight, endHeight: toHeight });
+    const heights = Array.from({ length: toHeight - fromHeight + 1 }, (_, offset) => fromHeight + offset);
+    const blocks = await mapWithConcurrency(heights, this.#config.BACKFILL_CONCURRENCY, height => this.#fetchAndDecode(height, source));
+
+    let previousHash = this.#lastHash;
+    for (const block of blocks) {
+      this.#verifyContinuity(previousHash, block);
+      previousHash = block.hash;
+    }
+
+    return blocks;
   }
 
   async #retryTransient<T>(operation: () => Promise<T>, logContext: { event: string; height?: number }): Promise<T> {
@@ -222,12 +236,12 @@ export class ModuleReplayRunnerService {
     return this.#decoder.decode(record.block, record.block_results);
   }
 
-  #verifyContinuity(block: DecodedBlock): void {
-    if (this.#lastHash && block.parentHash && !block.parentHash.equals(this.#lastHash)) {
+  #verifyContinuity(previousHash: Buffer | null, block: DecodedBlock): void {
+    if (previousHash && block.parentHash && !block.parentHash.equals(previousHash)) {
       this.#logger.error({
         event: "REPLAY_CONTINUITY_BROKEN",
         height: block.height,
-        expectedParentHash: this.#lastHash.toString("hex"),
+        expectedParentHash: previousHash.toString("hex"),
         actualParentHash: block.parentHash.toString("hex")
       });
       throw new ChainContinuityError(`Parent hash mismatch at height ${block.height}; halting replay`);

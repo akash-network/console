@@ -1,6 +1,6 @@
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { AkashWriter } from "@src/akash/akash-writer.service";
@@ -599,7 +599,30 @@ describe(BlockCommitterService.name, () => {
       expect(bmeWriter.write).not.toHaveBeenCalled();
       expect(insertedRows.map(call => call.table)).toEqual([IndexerState]);
       expect(insertedRows[0].rows).toEqual(expect.objectContaining({ stream: "replay:gov", lastHeight: 10 }));
-      expect(result).toEqual({ modulesSkipped: [], handoffCompleted: false });
+      expect(result).toEqual({ modulesSkipped: [] });
+    });
+
+    it("commits a replay batch without the handoff lock and leaves its marker in place", async () => {
+      const { committer, executed, deletions } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], syncCheckpoint: 10 });
+
+      await committer.commitBatch([buildBlock([MSG_SEND], 10)], { stream: "replay:gov", modules: new Set(["gov"]) });
+
+      expect(executed).toEqual([]);
+      expect(deletions).toEqual([]);
+    });
+
+    it("advances the replay marker with every act migration segment of a replay batch", async () => {
+      const { committer, actMigration, insertedRows, operations } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+      const blocks = [buildBlock([MSG_SEND], 10), buildBlock([MSG_SEND], 11), buildBlock([MSG_SEND], 12)];
+      actMigration.segment.mockResolvedValue(migrationSegments(blocks, 2));
+
+      await committer.commitBatch(blocks, { stream: "replay:akash", modules: new Set(["akash"]) });
+
+      expect(insertedRows.filter(call => call.table === IndexerState).map(call => call.rows)).toEqual([
+        expect.objectContaining({ lastHeight: 11 }),
+        expect.objectContaining({ lastHeight: 12 })
+      ]);
+      expect(operations).toEqual(["begin", "commit", "mark-committed", "begin", "commit", "mark-committed"]);
     });
 
     it("freezes the network provider count while the provider module is under replay", async () => {
@@ -609,83 +632,220 @@ describe(BlockCommitterService.name, () => {
 
       expect(networkStatsWriter.write).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), { providerCountFrozen: true });
     });
+  });
 
-    it("runs the handoff check only on the last segment of a batch", async () => {
-      const { committer, actMigration, deletions, insertedRows } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+  describe("handoff tail", () => {
+    it("removes the marker without loading blocks when the replay already stands at the sync checkpoint", async () => {
+      const { committer, deletions, operations } = setup({ syncCheckpoint: 20 });
+      const loadBlocks = vi.fn();
+
+      const result = await committer.commitHandoffTail({ stream: "replay:bme", modules: new Set(["bme"]), nextHeight: 21, maxBlocks: 5, loadBlocks });
+
+      expect(result).toEqual({ completed: true, lastReplayedHeight: 20 });
+      expect(loadBlocks).not.toHaveBeenCalled();
+      expect(deletions.map(deletion => [deletion.table, renderSql(deletion.where).params])).toEqual([[IndexerState, ["replay:bme"]]]);
+      expect(operations).toEqual(["begin", "lock", "read-sync", "delete-marker", "commit"]);
+    });
+
+    it("loads the blocks up to the sync checkpoint under the lock and writes only the replayed module", async () => {
+      const { committer, executed, insertedRows, deletions, operations, govWriter, balanceWriter, akashWriter, providerWriter, bmeWriter, actMigration } = setup({
+        syncCheckpoint: 12
+      });
+      const blocks = [buildBlock([MSG_SEND], 11), buildBlock([MSG_SEND], 12)];
+      const loadBlocks = vi.fn(async () => {
+        operations.push("load");
+        return blocks;
+      });
+
+      const result = await committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 5, loadBlocks });
+
+      expect(result).toEqual({ completed: true, lastReplayedHeight: 12 });
+      expect(loadBlocks).toHaveBeenCalledExactlyOnceWith(11, 12);
+      expect(renderSql(executed[0]).sql).toBe(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`);
+      expect(operations).toEqual(["begin", "lock", "read-sync", "load", "delete-marker", "commit"]);
+      expect(govWriter.writeForBlocks).toHaveBeenCalledExactlyOnceWith(expect.anything(), blocks, expect.anything());
+      expect(balanceWriter.write).not.toHaveBeenCalled();
+      expect(akashWriter.write).not.toHaveBeenCalled();
+      expect(providerWriter.write).not.toHaveBeenCalled();
+      expect(bmeWriter.write).not.toHaveBeenCalled();
+      expect(actMigration.segment).not.toHaveBeenCalled();
+      expect(insertedRows.map(call => call.table)).toEqual([HANDOFF_LOCK]);
+      expect(deletions.map(deletion => [deletion.table, renderSql(deletion.where).params])).toEqual([[IndexerState, ["replay:gov"]]]);
+    });
+
+    it("hands off a tail exactly as long as the bound", async () => {
+      const { committer } = setup({ syncCheckpoint: 12 });
+      const loadBlocks = vi.fn(async () => [buildBlock([MSG_SEND], 11), buildBlock([MSG_SEND], 12)]);
+
+      const result = await committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 2, loadBlocks });
+
+      expect(result).toEqual({ completed: true, lastReplayedHeight: 12 });
+    });
+
+    it("refuses without loading or writing when sync is further ahead than the bound", async () => {
+      const { committer, deletions, govWriter, operations } = setup({ syncCheckpoint: 13 });
+      const loadBlocks = vi.fn();
+
+      const result = await committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 2, loadBlocks });
+
+      expect(result).toEqual({ completed: false, lastReplayedHeight: 10 });
+      expect(loadBlocks).not.toHaveBeenCalled();
+      expect(govWriter.writeForBlocks).not.toHaveBeenCalled();
+      expect(deletions).toEqual([]);
+      expect(operations).toEqual(["begin", "lock", "read-sync", "commit"]);
+    });
+
+    it("refuses while sync is still below the replayed height", async () => {
+      const { committer, deletions } = setup({ syncCheckpoint: 9 });
+      const loadBlocks = vi.fn();
+
+      const result = await committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 5, loadBlocks });
+
+      expect(result).toEqual({ completed: false, lastReplayedHeight: 10 });
+      expect(loadBlocks).not.toHaveBeenCalled();
+      expect(deletions).toEqual([]);
+    });
+
+    it("ends at the fixed height when no sync has ever run", async () => {
+      const { committer, deletions, providerWriter } = setup();
+      const blocks = [buildBlock([MSG_SEND], 11), buildBlock([MSG_SEND], 12)];
+      const loadBlocks = vi.fn(async () => blocks);
+
+      const result = await committer.commitHandoffTail({
+        stream: "replay:provider",
+        modules: new Set(["provider"]),
+        nextHeight: 11,
+        endWithoutSync: 12,
+        maxBlocks: 5,
+        loadBlocks
+      });
+
+      expect(result).toEqual({ completed: true, lastReplayedHeight: 12 });
+      expect(loadBlocks).toHaveBeenCalledExactlyOnceWith(11, 12);
+      expect(providerWriter.write).toHaveBeenCalledTimes(1);
+      expect(deletions).toHaveLength(1);
+    });
+
+    it("follows the sync checkpoint instead of the fixed end once sync has run", async () => {
+      const { committer } = setup({ syncCheckpoint: 13 });
+      const loadBlocks = vi.fn(async () => [buildBlock([MSG_SEND], 11), buildBlock([MSG_SEND], 12), buildBlock([MSG_SEND], 13)]);
+
+      const result = await committer.commitHandoffTail({
+        stream: "replay:provider",
+        modules: new Set(["provider"]),
+        nextHeight: 11,
+        endWithoutSync: 11,
+        maxBlocks: 5,
+        loadBlocks
+      });
+
+      expect(result).toEqual({ completed: true, lastReplayedHeight: 13 });
+      expect(loadBlocks).toHaveBeenCalledExactlyOnceWith(11, 13);
+    });
+
+    it("removes the marker at the replayed height when neither a sync checkpoint nor a fixed end exists", async () => {
+      const { committer, deletions } = setup();
+      const loadBlocks = vi.fn();
+
+      const result = await committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 5, loadBlocks });
+
+      expect(result).toEqual({ completed: true, lastReplayedHeight: 10 });
+      expect(loadBlocks).not.toHaveBeenCalled();
+      expect(deletions).toHaveLength(1);
+    });
+
+    it("applies every act migration segment in the tail's transaction and folds them in only after it commits", async () => {
+      const { committer, actMigration, akashWriter, networkStatsWriter, insertedRows, operations } = setup({ syncCheckpoint: 12 });
       const blocks = [buildBlock([MSG_SEND], 10), buildBlock([MSG_SEND], 11), buildBlock([MSG_SEND], 12)];
-      const observations = { lastAktUsdPrice: null };
-      actMigration.segment.mockResolvedValue([
-        {
-          blocks: blocks.slice(0, 2),
-          step: { kind: "upgrade", height: 11, bankTotals: { burnedUakt: 0n, burnedUsdc: 0n, mintedUact: 0n }, validatable: true },
-          observations
-        },
-        { blocks: blocks.slice(2), step: null, observations }
+      const segments = migrationSegments(blocks, 2);
+      actMigration.segment.mockResolvedValue(segments);
+      actMigration.applySegment.mockImplementation(async (_tx, segment) => {
+        operations.push(`apply-migration:${segment.blocks.map(block => block.height).join()}`);
+        return segment.step ? { upgradeApplied: true } : null;
+      });
+
+      const result = await committer.commitHandoffTail({
+        stream: "replay:akash",
+        modules: new Set(["akash"]),
+        nextHeight: 10,
+        maxBlocks: 5,
+        loadBlocks: async () => blocks
+      });
+
+      expect(result).toEqual({ completed: true, lastReplayedHeight: 12 });
+      expect(actMigration.segment).toHaveBeenCalledExactlyOnceWith(blocks);
+      expect(akashWriter.write.mock.calls.map(call => call[1].length)).toEqual([2, 1]);
+      expect(networkStatsWriter.write.mock.calls.map(call => call[1])).toEqual([blocks.slice(0, 2), blocks.slice(2)]);
+      expect(operations).toEqual([
+        "begin",
+        "lock",
+        "read-sync",
+        "apply-migration:10,11",
+        "apply-migration:12",
+        "delete-marker",
+        "commit",
+        "mark-committed",
+        "mark-committed"
       ]);
-      actMigration.applySegment.mockResolvedValue(null);
-
-      const result = await committer.commitBatch(blocks, { stream: "replay:akash", modules: new Set(["akash"]), handoff: true });
-
-      expect(result.handoffCompleted).toBe(true);
-      expect(deletions.filter(deletion => deletion.table === IndexerState)).toHaveLength(1);
-      expect(insertedRows.filter(call => call.table === IndexerState).map(call => call.rows)).toEqual([expect.objectContaining({ lastHeight: 11 })]);
+      expect(actMigration.markCommitted.mock.calls).toEqual([
+        [segments[0], { upgradeApplied: true }],
+        [segments[1], null]
+      ]);
+      expect(insertedRows.filter(call => call.table === IndexerState)).toEqual([]);
     });
 
-    it("completes the handoff under the lock when the sync checkpoint is exactly the batch end", async () => {
-      const { committer, executed, deletions, insertedRows } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], syncCheckpoint: 12 });
+    it("folds no migration segment in when the tail's transaction fails", async () => {
+      const { committer, actMigration } = setup({ syncCheckpoint: 12, failMarkerDeletion: true });
+      const blocks = [buildBlock([MSG_SEND], 11), buildBlock([MSG_SEND], 12)];
 
-      const result = await committer.commitBatch([buildBlock([MSG_SEND], 10), buildBlock([MSG_SEND], 11), buildBlock([MSG_SEND], 12)], {
-        stream: "replay:gov",
-        modules: new Set(["gov"]),
-        handoff: true
-      });
-
-      expect(result.handoffCompleted).toBe(true);
-      expect(renderSql(executed[0]).sql).toBe(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`);
-      expect(deletions).toHaveLength(1);
-      expect(deletions[0].table).toBe(IndexerState);
-      expect(renderSql(deletions[0].where as SQL).params).toEqual(["replay:gov"]);
-      expect(insertedRows.find(call => call.table === IndexerState)).toBeUndefined();
+      await expect(
+        committer.commitHandoffTail({ stream: "replay:akash", modules: new Set(["akash"]), nextHeight: 11, maxBlocks: 5, loadBlocks: async () => blocks })
+      ).rejects.toThrow("marker deletion failed");
+      expect(actMigration.markCommitted).not.toHaveBeenCalled();
     });
 
-    it("keeps the replay marker and advances its checkpoint when sync moved past the batch end", async () => {
-      const { committer, deletions, insertedRows } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], syncCheckpoint: 15 });
+    it.each([
+      { name: "fewer blocks than the range", heights: [11] },
+      { name: "more blocks than the range", heights: [11, 12, 13] },
+      { name: "a different first height", heights: [12, 13] }
+    ])("rejects a loaded tail with $name", async ({ heights }) => {
+      const { committer, deletions, govWriter } = setup({ syncCheckpoint: 12 });
+      const loadBlocks = vi.fn(async () => heights.map(height => buildBlock([MSG_SEND], height)));
 
-      const result = await committer.commitBatch([buildBlock([MSG_SEND], 10), buildBlock([MSG_SEND], 11), buildBlock([MSG_SEND], 12)], {
-        stream: "replay:gov",
-        modules: new Set(["gov"]),
-        handoff: true
-      });
-
-      expect(result.handoffCompleted).toBe(false);
-      expect(deletions).toEqual([]);
-      expect(insertedRows.find(call => call.table === IndexerState)?.rows).toEqual(expect.objectContaining({ stream: "replay:gov", lastHeight: 12 }));
-    });
-
-    it("removes the marker without blocks when sync sits exactly at the replayed height", async () => {
-      const { committer, executed, deletions } = setup({ syncCheckpoint: 20 });
-
-      expect(await committer.handoffWithoutBlocks("replay:bme", 20)).toBe(true);
-      expect(renderSql(executed[0]).sql).toBe(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`);
-      expect(deletions).toHaveLength(1);
-    });
-
-    it("keeps the marker without blocks when sync has moved past the replayed height", async () => {
-      const { committer, deletions } = setup({ syncCheckpoint: 21 });
-
-      expect(await committer.handoffWithoutBlocks("replay:bme", 20)).toBe(false);
+      await expect(
+        committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 5, loadBlocks })
+      ).rejects.toThrow("The handoff tail must cover 11-12");
+      expect(govWriter.writeForBlocks).not.toHaveBeenCalled();
       expect(deletions).toEqual([]);
     });
 
-    it("completes the handoff without a sync checkpoint when no sync has ever run", async () => {
-      const { committer, deletions } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+    it("rejects a loaded tail with a gap", async () => {
+      const { committer, deletions } = setup({ syncCheckpoint: 13 });
+      const loadBlocks = vi.fn(async () => [11, 12, 14].map(height => buildBlock([MSG_SEND], height)));
 
-      const result = await committer.commitBatch([buildBlock([MSG_SEND], 10)], { stream: "replay:gov", modules: new Set(["gov"]), handoff: true });
-
-      expect(result.handoffCompleted).toBe(true);
-      expect(deletions).toHaveLength(1);
+      await expect(
+        committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 5, loadBlocks })
+      ).rejects.toThrow("Non-contiguous batch");
+      expect(deletions).toEqual([]);
     });
   });
+
+  function migrationSegments(blocks: DecodedBlock[], firstSegmentLength: number): ActMigrationSegment[] {
+    const observations = { lastAktUsdPrice: null };
+    return [
+      {
+        blocks: blocks.slice(0, firstSegmentLength),
+        step: {
+          kind: "upgrade",
+          height: blocks[firstSegmentLength - 1].height,
+          bankTotals: { burnedUakt: 0n, burnedUsdc: 0n, mintedUact: 0n },
+          validatable: true
+        },
+        observations
+      },
+      { blocks: blocks.slice(firstSegmentLength), step: null, observations }
+    ];
+  }
 
   function renderSql(query: unknown) {
     return new PgDialect().sqlToQuery(query as SQL);
@@ -697,6 +857,7 @@ describe(BlockCommitterService.name, () => {
     messagesWithNullBody?: Array<{ height: number; txIndex: number; index: number }>;
     replayMarkers?: ReplayableModule[];
     syncCheckpoint?: number;
+    failMarkerDeletion?: boolean;
   }) {
     const selectResults = [...(input?.selectResults ?? [[]])];
     const insertedRows: Array<{ table: unknown; rows: unknown }> = [];
@@ -704,11 +865,15 @@ describe(BlockCommitterService.name, () => {
     const conflictUpdates: Array<{ table: unknown; config: { set: Record<string, unknown>; setWhere?: unknown } }> = [];
     const deletions: Array<{ table: unknown; where: unknown }> = [];
     const executed: unknown[] = [];
+    const operations: string[] = [];
 
     const selectIndexerState = (where: unknown) => {
       const { params } = renderSql(where);
       if (params.includes("replay:%")) {
         return (input?.replayMarkers ?? []).map(module => ({ stream: `replay:${module}`, lastHeight: 9, updatedAt: new Date() }));
+      }
+      if (params.includes("sync")) {
+        operations.push("read-sync");
       }
       if (params.includes("sync") && input?.syncCheckpoint !== undefined) {
         return [{ stream: "sync", lastHeight: input.syncCheckpoint, updatedAt: new Date() }];
@@ -739,6 +904,7 @@ describe(BlockCommitterService.name, () => {
       }),
       execute: (query: unknown) => {
         executed.push(query);
+        operations.push("lock");
         insertedRows.push({ table: HANDOFF_LOCK, rows: [] });
         return Promise.resolve([]);
       },
@@ -759,11 +925,22 @@ describe(BlockCommitterService.name, () => {
       }),
       delete: (table: unknown) => ({
         where: (where: unknown) => {
+          if (table === IndexerState && input?.failMarkerDeletion) {
+            return Promise.reject(new Error("marker deletion failed"));
+          }
           deletions.push({ table, where });
+          if (table === IndexerState) {
+            operations.push("delete-marker");
+          }
           return Promise.resolve();
         }
       }),
-      transaction: (callback: (tx: unknown) => Promise<void>) => callback(dbFake)
+      transaction: async (callback: (tx: unknown) => Promise<unknown>) => {
+        operations.push("begin");
+        const result = await callback(dbFake);
+        operations.push("commit");
+        return result;
+      }
     };
 
     const interner = mock<AccountInterner>();
@@ -788,6 +965,9 @@ describe(BlockCommitterService.name, () => {
     const actMigration = mock<ActMigrationService>();
     actMigration.segment.mockImplementation(async blocks => [{ blocks, step: null, observations: { lastAktUsdPrice: null } }]);
     actMigration.applySegment.mockResolvedValue(null);
+    actMigration.markCommitted.mockImplementation(() => {
+      operations.push("mark-committed");
+    });
     const logger = mock<LoggerService>();
     const committer = new BlockCommitterService(
       dbFake as unknown as ChainDatabase,
@@ -813,6 +993,7 @@ describe(BlockCommitterService.name, () => {
       conflictUpdates,
       deletions,
       executed,
+      operations,
       interner,
       balanceWriter,
       govWriter,
