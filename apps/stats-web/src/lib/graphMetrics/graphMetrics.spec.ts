@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { GraphMetric } from "./graphMetrics";
-import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics, selectEnabledGraphMetrics, toMetricSeries } from "./graphMetrics";
+import {
+  describeLatestWindow,
+  findGraphMetric,
+  GRAPH_METRICS,
+  graphMetricHref,
+  groupGraphMetrics,
+  selectEnabledGraphMetrics,
+  toMetricSeries
+} from "./graphMetrics";
 
 import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
 import { BmeSnapshotsUrlParam, ProviderSnapshotsUrlParam, SinkSnapshotsUrlParam, SnapshotsUrlParam } from "@/types/snapshots";
@@ -240,6 +248,29 @@ describe("graphMetrics", () => {
 
     it("finds nothing for an unknown url", () => {
       expect(findGraphMetric("graph", "nope")).toBeUndefined();
+    });
+  });
+
+  describe(describeLatestWindow.name, () => {
+    const latestPoint = [{ time: Date.UTC(2026, 11, 8), value: 11_331 }];
+
+    it.each([SnapshotsUrlParam.dailyUsdSpent, SnapshotsUrlParam.dailyActSpent, SnapshotsUrlParam.dailyAktSpent, SnapshotsUrlParam.dailyDeploymentCount])(
+      "marks %s as covering the last 24 hours up to now",
+      urlParam => {
+        expect(describeLatestWindow(findGraphMetric("graph", urlParam)!, latestPoint)).toBe("Last 24h · live");
+      }
+    );
+
+    it("names the completed UTC day daily net spend ends on", () => {
+      expect(describeLatestWindow(findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!, latestPoint)).toBe("Full day · Dec 8, 2026 UTC");
+    });
+
+    it.each([SnapshotsUrlParam.totalUSDSpent, SnapshotsUrlParam.activeLeases])("says nothing about the window of %s, which is not a daily figure", urlParam => {
+      expect(describeLatestWindow(findGraphMetric("graph", urlParam)!, latestPoint)).toBeUndefined();
+    });
+
+    it.each([SnapshotsUrlParam.dailyUsdSpent, SnapshotsUrlParam.dailyNetUsdSpent])("says nothing about %s before its series loads", urlParam => {
+      expect(describeLatestWindow(findGraphMetric("graph", urlParam)!, [])).toBeUndefined();
     });
   });
 

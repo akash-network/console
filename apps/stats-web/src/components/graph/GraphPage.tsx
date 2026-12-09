@@ -10,7 +10,15 @@ import { DeltaLabel, Eyebrow, LoadError, Panel } from "@/components/stats/Panel"
 import { RangePicker } from "@/components/stats/Toggles";
 import { useFlag } from "@/hooks/useFlag";
 import type { GraphKind, GraphMetric, GraphSources } from "@/lib/graphMetrics/graphMetrics";
-import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics, selectEnabledGraphMetrics, toMetricSeries } from "@/lib/graphMetrics/graphMetrics";
+import {
+  describeLatestWindow,
+  findGraphMetric,
+  GRAPH_METRICS,
+  graphMetricHref,
+  groupGraphMetrics,
+  selectEnabledGraphMetrics,
+  toMetricSeries
+} from "@/lib/graphMetrics/graphMetrics";
 import type { RangeKey, SeriesPoint } from "@/lib/series/series";
 import { daysOf, deltaPercent, sliceRange, summarize } from "@/lib/series/series";
 import { EMPTY_VALUE, formatLongDate, formatPercent } from "@/lib/statsFormat/statsFormat";
@@ -33,6 +41,7 @@ export function GraphPage({ kind, urlParam }: { kind: GraphKind; urlParam: strin
   const { data: bme } = useBmeDashboardData();
   const { data: sink } = useSinkDashboardData();
   const rangedSeries = useMemo(() => (series ? sliceRange(series, daysOf(range)) : []), [series, range]);
+  const latestWindow = describeLatestWindow(metric, rangedSeries);
 
   return (
     <div className="grid items-start gap-4 pt-7 lg:grid-cols-[264px_minmax(0,1fr)]">
@@ -64,6 +73,7 @@ export function GraphPage({ kind, urlParam }: { kind: GraphKind; urlParam: strin
               {rangedSeries.length ? metric.formatValue(rangedSeries[rangedSeries.length - 1].value) : EMPTY_VALUE}
             </span>
             {rangedSeries.length > 1 && <DeltaLabel className="text-[13px]" percent={deltaPercent(rangedSeries, 0)} period={range.toLowerCase()} />}
+            {latestWindow && <span className="font-mono text-[11px] uppercase text-faint">{latestWindow}</span>}
           </div>
 
           {!series && isError ? (
