@@ -1,9 +1,7 @@
-import { and, desc, inArray, lt, sql } from "drizzle-orm";
-import chunk from "lodash/chunk";
+import { sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import { BulkInserter } from "@src/db/bulk-inserter.service";
-import { INSERT_CHUNK_SIZE } from "@src/db/insert-chunk-size";
 import { AccountBalances, BalanceChanges } from "@src/db/schema";
 import type { BalanceReason } from "@src/pipeline/balance/reason-classifier";
 import type { ChainTransaction } from "@src/providers/db.provider";
@@ -63,35 +61,25 @@ export class BalanceWriter {
     await this.#applyNetDeltas(tx, inserted);
   }
 
-  /**
-   * The running balance seeds from the ledger — the `balance_after` of the last change strictly before this
-   * batch — not from `account_balances`, whose snapshot a concurrent frontier writer may already have advanced.
-   */
+  /** Seeds from the ledger rather than `account_balances`, which a concurrent frontier writer may already have advanced; each pair gets its own backward index scan because sorting a busy account's whole history costs seconds per block. */
   async #readLedgerBaseline(tx: ChainTransaction, intents: ResolvedBalanceChange[], firstHeight: number): Promise<Map<string, bigint>> {
-    const accountIds = [...new Set(intents.map(intent => intent.accountId))];
-    const denoms = [...new Set(intents.map(intent => intent.denom))];
-    const touched = new Set(intents.map(intent => keyOf(intent.accountId, intent.denom)));
+    const touched = [...new Map(intents.map(intent => [keyOf(intent.accountId, intent.denom), intent])).values()];
+    const accountIds = sql.param(touched.map(intent => String(intent.accountId)));
+    const denoms = sql.param(touched.map(intent => intent.denom));
 
-    const baseline = new Map<string, bigint>();
-    for (const accountIdChunk of chunk(accountIds, INSERT_CHUNK_SIZE)) {
-      const rows = await tx
-        .selectDistinctOn([BalanceChanges.accountId, BalanceChanges.denom], {
-          accountId: BalanceChanges.accountId,
-          denom: BalanceChanges.denom,
-          balanceAfter: BalanceChanges.balanceAfter
-        })
-        .from(BalanceChanges)
-        .where(and(lt(BalanceChanges.height, firstHeight), inArray(BalanceChanges.accountId, accountIdChunk), inArray(BalanceChanges.denom, denoms)))
-        .orderBy(BalanceChanges.accountId, BalanceChanges.denom, desc(BalanceChanges.height), desc(BalanceChanges.eventIndex));
+    const rows = await tx.execute<{ accountId: number; denom: string; balanceAfter: string }>(sql`
+      SELECT touched.account_id AS "accountId", touched.denom, latest.balance_after AS "balanceAfter"
+      FROM (SELECT pair.account_id::integer, pair.denom FROM unnest(${accountIds}::text[], ${denoms}::text[]) AS pair(account_id, denom)) touched
+      CROSS JOIN LATERAL (
+        SELECT entry.balance_after
+        FROM ${BalanceChanges} entry
+        WHERE entry.account_id = touched.account_id AND entry.denom = touched.denom AND entry.height < ${firstHeight}
+        ORDER BY entry.height DESC, entry.event_index DESC
+        LIMIT 1
+      ) latest
+    `);
 
-      for (const row of rows) {
-        const key = keyOf(row.accountId, row.denom);
-        if (touched.has(key)) {
-          baseline.set(key, BigInt(row.balanceAfter));
-        }
-      }
-    }
-    return baseline;
+    return new Map([...rows].map(row => [keyOf(row.accountId, row.denom), BigInt(row.balanceAfter)]));
   }
 
   #accumulateRunningBalances(intents: ResolvedBalanceChange[], baseline: Map<string, bigint>): (typeof BalanceChanges.$inferInsert)[] {
