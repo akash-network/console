@@ -1,6 +1,6 @@
 import type { SeriesPoint } from "@/lib/series/series";
-import { toCompletedDaysSeries, toSeries } from "@/lib/series/series";
-import { formatBytes, formatCompact, formatLongDate, formatNumber, formatUsd } from "@/lib/statsFormat/statsFormat";
+import { toSeries, toSeriesAfterCompletedDays } from "@/lib/series/series";
+import { formatBytes, formatCompact, formatNumber, formatUsd } from "@/lib/statsFormat/statsFormat";
 import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
 import type { FeatureFlag } from "@/types/feature-flags";
 import type { GraphResponse } from "@/types/snapshots";
@@ -36,7 +36,7 @@ export type GraphMetric = {
   formatValue: (value: number) => string;
   formatAxisValue: (value: number) => string;
   readCurrent: (sources: GraphSources) => number | undefined;
-  endsOnCompletedDay?: boolean;
+  snapshotsEndOnCompletedDay?: boolean;
   measuresLast24Hours?: boolean;
   measuresSinceUtcMidnight?: boolean;
   featureFlag?: FeatureFlag;
@@ -95,7 +95,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     title: "Daily net spend (USD)",
     description: "USD paid to providers per day, net of Console free-trial credits.",
     readCurrent: () => undefined,
-    endsOnCompletedDay: true,
+    snapshotsEndOnCompletedDay: true,
+    measuresLast24Hours: true,
     featureFlag: "daily_net_spend_graph"
   },
   {
@@ -338,18 +339,12 @@ export function findGraphMetric(kind: GraphKind, urlParam: string, metrics: Grap
   return metrics.find(metric => metric.kind === kind && metric.urlParam === urlParam);
 }
 
-export function toMetricSeries(metric: Pick<GraphMetric, "scale" | "endsOnCompletedDay">, graph: GraphResponse): SeriesPoint[] {
-  return metric.endsOnCompletedDay ? toCompletedDaysSeries(graph, metric.scale) : toSeries(graph, metric.scale);
+export function toMetricSeries(metric: Pick<GraphMetric, "scale" | "snapshotsEndOnCompletedDay">, graph: GraphResponse): SeriesPoint[] {
+  return metric.snapshotsEndOnCompletedDay ? toSeriesAfterCompletedDays(graph, metric.scale) : toSeries(graph, metric.scale);
 }
 
-export function describeLatestWindow(
-  metric: Pick<GraphMetric, "endsOnCompletedDay" | "measuresLast24Hours" | "measuresSinceUtcMidnight">,
-  series: SeriesPoint[]
-) {
-  const latest = series[series.length - 1];
-
-  if (!latest) return undefined;
-  if (metric.endsOnCompletedDay) return `Full day · ${formatLongDate(latest.time)} UTC`;
+export function describeLatestWindow(metric: Pick<GraphMetric, "measuresLast24Hours" | "measuresSinceUtcMidnight">, series: SeriesPoint[]) {
+  if (!series.length) return undefined;
   if (metric.measuresLast24Hours) return "Last 24h · live";
   if (metric.measuresSinceUtcMidnight) return "Since 00:00 UTC · live";
 

@@ -111,20 +111,21 @@ describe("graphMetrics", () => {
       expect(findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!.readCurrent({ dashboard })).toBeUndefined();
     });
 
-    it("keeps its last completed day under that day instead of treating it as today", () => {
+    it("keeps every completed day under its own date and adds the last 24 hours after them", () => {
       const metric = findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!;
       const graph = {
         snapshots: [
           { date: "2026-12-02T00:00:00.000Z", value: 2_000_000 },
           { date: "2026-12-03T00:00:00.000Z", value: 3_000_000 }
         ],
-        currentValue: 3_000_000,
+        currentValue: 2_500_000,
         compareValue: 2_000_000
       };
 
       expect(toMetricSeries(metric, graph)).toEqual([
         { time: Date.UTC(2026, 11, 2), value: 2 },
-        { time: Date.UTC(2026, 11, 3), value: 3 }
+        { time: Date.UTC(2026, 11, 3), value: 3 },
+        { time: expect.any(Number), value: 2.5 }
       ]);
     });
   });
@@ -254,12 +255,15 @@ describe("graphMetrics", () => {
   describe(describeLatestWindow.name, () => {
     const latestPoint = [{ time: Date.UTC(2026, 11, 8), value: 11_331 }];
 
-    it.each([SnapshotsUrlParam.dailyUsdSpent, SnapshotsUrlParam.dailyActSpent, SnapshotsUrlParam.dailyAktSpent, SnapshotsUrlParam.dailyDeploymentCount])(
-      "marks %s as covering the last 24 hours up to now",
-      urlParam => {
-        expect(describeLatestWindow(findGraphMetric("graph", urlParam)!, latestPoint)).toBe("Last 24h · live");
-      }
-    );
+    it.each([
+      SnapshotsUrlParam.dailyUsdSpent,
+      SnapshotsUrlParam.dailyNetUsdSpent,
+      SnapshotsUrlParam.dailyActSpent,
+      SnapshotsUrlParam.dailyAktSpent,
+      SnapshotsUrlParam.dailyDeploymentCount
+    ])("marks %s as covering the last 24 hours up to now", urlParam => {
+      expect(describeLatestWindow(findGraphMetric("graph", urlParam)!, latestPoint)).toBe("Last 24h · live");
+    });
 
     it.each([SinkSnapshotsUrlParam.dailyMintedUakt, SinkSnapshotsUrlParam.dailyMintedTransfers])(
       "marks the Solana migration graph %s as covering the last 24 hours up to now",
@@ -276,10 +280,6 @@ describe("graphMetrics", () => {
       BmeSnapshotsUrlParam.dailyAktReminted
     ])("marks the BME graph %s as covering the UTC day so far", urlParam => {
       expect(describeLatestWindow(findGraphMetric("bme-graph", urlParam)!, latestPoint)).toBe("Since 00:00 UTC · live");
-    });
-
-    it("names the completed UTC day daily net spend ends on", () => {
-      expect(describeLatestWindow(findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!, latestPoint)).toBe("Full day · Dec 8, 2026 UTC");
     });
 
     it.each([
