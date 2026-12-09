@@ -52,11 +52,11 @@ The sync role exports three OpenTelemetry gauges alongside its logs: `indexer_sy
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `GET /v1/blocks?limit=20`                                  | The most recent blocks with their proposer resolved to a validator                                   |
 | `GET /v1/blocks/{height}`                                  | One block with its transactions and their message types                                              |
-| `GET /v1/addresses/{address}/transactions?skip=0&limit=20` | An address's transactions newest first, with the roles it played in each and the total               |
+| `GET /v1/addresses/{address}/transactions?skip=0&limit=20` | An address's transactions newest first, with the roles it played in each and whether more follow     |
 | `GET /v1/network-stats?days=30`                            | Active leases, resources and spend as of the last aggregated block, plus the most recent closed days |
 | `GET /v1/status`                                           | Per-stream checkpoints, dead letters and deferred indexes                                            |
 
-Address history reads the activity log, whose primary key `(account_id, height, tx_index)` lets one backward index scan order a page, with the roles of each transaction already folded into its row; the total is an index-only count over the same prefix. Blocks and transactions are primary-key lookups. Hashes are uppercase hex, and exact amounts (spend totals, fees) travel as strings.
+Address history reads the activity log, whose primary key `(account_id, height, tx_index)` lets one backward index scan order a page, with the roles of each transaction already folded into its row, and reads one row past the page to tell whether more follow, so a page never counts the address's whole history. Blocks and transactions are primary-key lookups. Hashes are uppercase hex, and exact amounts (spend totals, fees) travel as strings.
 
 The api role connects with `default_transaction_read_only` on and a per-statement timeout (`API_STATEMENT_TIMEOUT_MS`, default 30 s), whatever credentials it is given, and it never runs migrations: point `POSTGRES_DB_URI` at a read-only database role and deploy a writer role first. `SERVER_ORIGIN` is advertised as the server in the OpenAPI document.
 

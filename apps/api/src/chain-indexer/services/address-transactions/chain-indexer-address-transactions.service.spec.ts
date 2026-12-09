@@ -11,7 +11,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
   it("serves the legacy shape from the api role's address history", async () => {
     const { service } = setup({
       data: {
-        total: 3,
+        hasMore: true,
         transactions: [
           {
             height: 100,
@@ -59,7 +59,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
   it("marks a failed transaction and a receiving address the way the legacy indexer did", async () => {
     const { service } = setup({
       data: {
-        total: 1,
+        hasMore: false,
         transactions: [
           { height: 5, datetime: "d", hash: "CD", code: 11, gasUsed: 1, gasWanted: 2, fee: [], roles: ["receiver"], messages: [{ index: 0, type: "/m" }] }
         ]
@@ -74,7 +74,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
   it("sums only the uakt part of a fee, as the legacy column held uakt", async () => {
     const { service } = setup({
       data: {
-        total: 1,
+        hasMore: false,
         transactions: [
           {
             height: 5,
@@ -100,10 +100,10 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
     expect(result.results[0].fee).toBe(500);
   });
 
-  it("reports no further page once the page reaches the api role's total", async () => {
+  it("passes on whether the api role has older transactions after this page", async () => {
     const { service } = setup({
       data: {
-        total: 3,
+        hasMore: false,
         transactions: [{ height: 5, datetime: "d", hash: "CD", code: 0, gasUsed: 1, gasWanted: 2, fee: [], roles: ["signer"], messages: [] }]
       }
     });
@@ -114,7 +114,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
   });
 
   it("passes the page through to the api role with a request deadline", async () => {
-    const { service, api } = setup({ data: { total: 0, transactions: [] } });
+    const { service, api } = setup({ data: { hasMore: false, transactions: [] } });
 
     await service.getTransactionsByAddress("akash1a", 40, 20);
 
@@ -122,7 +122,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
   });
 
   it("aborts the request once the configured timeout elapses", async () => {
-    const { service, api } = setup({ data: { total: 0, transactions: [] } }, { timeoutMs: 1 });
+    const { service, api } = setup({ data: { hasMore: false, transactions: [] } }, { timeoutMs: 1 });
 
     await service.getTransactionsByAddress("akash1a", 0, 20);
     await new Promise(resolve => setTimeout(resolve, 20));

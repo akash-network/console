@@ -35,7 +35,7 @@ describe("Chain indexer delegation", () => {
         .query({ skip: "0", limit: "2" })
         .reply(200, {
           data: {
-            total: 3,
+            hasMore: true,
             transactions: [
               {
                 height: 5457200,

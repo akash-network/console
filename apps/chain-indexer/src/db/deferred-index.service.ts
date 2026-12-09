@@ -15,6 +15,7 @@ import { LoggerService } from "@src/providers/logging.provider";
 export const INDEX_DEFERRAL_LOCK_KEY = 7_431_003;
 
 export const DEFERRABLE_INDEXES: ReadonlyArray<{ schema: string; name: string }> = [
+  { schema: "cosmos", name: "blocks_datetime_idx" },
   { schema: "cosmos", name: "transactions_hash_idx" },
   { schema: "cosmos", name: "messages_type_id_idx" },
   { schema: "cosmos", name: "message_dead_letters_type_id_idx" },

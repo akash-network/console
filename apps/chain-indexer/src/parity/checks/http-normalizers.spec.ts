@@ -74,7 +74,7 @@ describe("http normalizers", () => {
   it("reduces both address history shapes to the same fields", () => {
     const legacy = normalizeLegacyAddressTransactions({ results: [{ height: 9, hash: "T", isSuccess: true, messages: [{ type: "/x" }] }], hasMore: false });
     const v2 = normalizeV2AddressTransactions({
-      total: 4,
+      hasMore: true,
       transactions: [
         { height: 9, datetime: "d", hash: "T", code: 0, gasUsed: 1, gasWanted: 1, fee: [], roles: ["signer"], messages: [{ index: 0, type: "/x" }] }
       ]

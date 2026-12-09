@@ -23,7 +23,7 @@ const listAddressTransactionsRoute = createRoute({
   },
   responses: {
     200: {
-      description: "A page of the address's transactions, newest first, with the total",
+      description: "A page of the address's transactions, newest first, and whether more follow",
       content: {
         "application/json": {
           schema: ListAddressTransactionsResponseSchema

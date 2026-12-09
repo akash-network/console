@@ -501,7 +501,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A page of the address's transactions, newest first, with the total",
+            "description": "A page of the address's transactions, newest first, and whether more follow",
             "content": {
               "application/json": {
                 "schema": {
@@ -510,8 +510,9 @@
                     "data": {
                       "type": "object",
                       "properties": {
-                        "total": {
-                          "type": "number"
+                        "hasMore": {
+                          "type": "boolean",
+                          "description": "Whether older transactions follow this page"
                         },
                         "transactions": {
                           "type": "array",
@@ -600,7 +601,7 @@
                         }
                       },
                       "required": [
-                        "total",
+                        "hasMore",
                         "transactions"
                       ]
                     }

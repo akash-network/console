@@ -24,7 +24,7 @@ export class ChainIndexerAddressTransactionsService {
       { address, skip, limit },
       { signal: AbortSignal.timeout(this.#config.CHAIN_INDEXER_REQUEST_TIMEOUT_MS) }
     );
-    return { results: data.transactions.map(toLegacyTransaction), hasMore: skip + data.transactions.length < data.total };
+    return { results: data.transactions.map(toLegacyTransaction), hasMore: data.hasMore };
   }
 }
 

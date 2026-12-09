@@ -302,7 +302,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description A page of the address's transactions, newest first, with the total */
+      /** @description A page of the address's transactions, newest first, and whether more follow */
       200: {
         headers: {
           [name: string]: unknown;
@@ -310,7 +310,8 @@ export interface operations {
         content: {
           "application/json": {
             data: {
-              total: number;
+              /** @description Whether older transactions follow this page */
+              hasMore: boolean;
               transactions: {
                 height: number;
                 datetime: string;
