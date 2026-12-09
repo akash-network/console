@@ -7,6 +7,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { ServiceType } from "@src/types";
+import type { GpuVendor, TrialGpuAvailability } from "@src/types/gpu";
 import { resolveSdlSecrets } from "@src/utils/sdl/sdlSecrets";
 import type { TrialResourceLimit } from "../ConfigurationPane/HardwareSection/trialResourceLimit/trialResourceLimit";
 import type { DeploymentFlow, DeploymentFlowActions } from "../useDeploymentFlow/useDeploymentFlow";
@@ -66,9 +67,7 @@ describe(useRequestQuotes.name, () => {
 
     expect(requestQuotes).not.toHaveBeenCalled();
     render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
-    expect(
-      screen.getByText(`Service "llm" asks for any NVIDIA GPU, which the free trial doesn't allow. Choose a GPU model your trial allows, or add credits.`)
-    ).toBeInTheDocument();
+    expect(screen.getByText(`Service "llm" asks for any NVIDIA GPU, which the free trial doesn't allow.`)).toBeInTheDocument();
   });
 
   it("lets a trial deployment on an allowed GPU model request quotes", async () => {
@@ -208,6 +207,7 @@ describe(useRequestQuotes.name, () => {
       ]);
       expect(closeSnackbar).toHaveBeenCalledWith("size-block");
       expect(analyticsService.track).toHaveBeenCalledWith("configure_trial_size_fitted", { category: "deployments" });
+      expect(analyticsService.track).not.toHaveBeenCalledWith("configure_trial_gpu_switched", expect.anything());
       expect(enqueueSnackbar).toHaveBeenLastCalledWith(expect.anything(), { variant: "success" });
       render(enqueueSnackbar.mock.calls[1][0] as ReactNode);
       expect(screen.getByText("This deployment now requests 4 vCPU and 8.5 GiB of memory.")).toBeInTheDocument();
@@ -289,11 +289,222 @@ describe(useRequestQuotes.name, () => {
     });
   });
 
+  describe("when the trial excludes the deployment's GPU", () => {
+    const AVAILABILITY = [
+      { vendor: "nvidia", model: "p4", freeUnits: 2 },
+      { vendor: "nvidia", model: "v100", freeUnits: 66 },
+      { vendor: "nvidia", model: "rtx3060ti", freeUnits: 12 }
+    ];
+    const CATALOG = [{ name: "nvidia", models: [{ name: "rtx3060ti", displayName: "RTX 3060 Ti", memory: [], interface: [] }] }];
+    const ONLY_EXCLUDED = {
+      isRestricted: true,
+      trialGpuAvailability: AVAILABILITY,
+      gpuCatalog: CATALOG,
+      services: [
+        { title: "llm", profile: { hasGpu: true, gpuModels: [{ vendor: "nvidia", name: "h100" }], cpu: 2, ram: 4, ramUnit: "Gi" } },
+        { title: "web", profile: { cpu: 0.5, ram: 512, ramUnit: "Mi" } }
+      ]
+    };
+    const ALSO_EXCLUDED = {
+      ...ONLY_EXCLUDED,
+      services: [
+        {
+          title: "llm",
+          profile: {
+            hasGpu: true,
+            gpuModels: [
+              { vendor: "nvidia", name: "h100" },
+              { vendor: "nvidia", name: "t4" }
+            ],
+            cpu: 2,
+            ram: 4,
+            ramUnit: "Gi"
+          }
+        }
+      ]
+    };
+
+    it("names the GPUs the trial covers that have free capacity, most free first", async () => {
+      const { submit, enqueueSnackbar } = setup(ONLY_EXCLUDED);
+
+      await submit();
+
+      expect(enqueueSnackbar).toHaveBeenCalledWith(expect.anything(), { variant: "error", persist: true });
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+      expect(screen.getAllByRole("listitem").map(item => item.textContent)).toEqual([
+        `Service "llm" asks for NVIDIA H100, which the free trial doesn't allow.`,
+        "Free trial GPUs with free capacity right now: V100, RTX 3060 Ti, and P4."
+      ]);
+    });
+
+    it("switches the service to the covered GPU with the most free capacity in one click, so the next click requests quotes", async () => {
+      const { submit, enqueueSnackbar, closeSnackbar, requestQuotes, analyticsService, formValues } = setup(ONLY_EXCLUDED);
+      enqueueSnackbar.mockReturnValueOnce("gpu-block");
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Switch to V100" })));
+
+      expect(formValues().services.map((service: ServiceType) => service.profile)).toEqual([
+        expect.objectContaining({ gpuModels: [{ vendor: "nvidia", name: "v100", memory: "", interface: "" }], cpu: 2, ram: 4, ramUnit: "Gi" }),
+        expect.objectContaining({ cpu: 0.5, ram: 512, ramUnit: "Mi" })
+      ]);
+      expect(formValues().services[1].profile).not.toHaveProperty("gpuModels");
+      expect(closeSnackbar).toHaveBeenCalledWith("gpu-block");
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_trial_gpu_switched", {
+        category: "deployments",
+        excludedModels: ["nvidia/h100"],
+        switchedTo: "nvidia/v100",
+        isSizeFitted: false
+      });
+      expect(analyticsService.track).not.toHaveBeenCalledWith("configure_trial_size_fitted", expect.anything());
+      expect(enqueueSnackbar).toHaveBeenLastCalledWith(expect.anything(), { variant: "success" });
+      render(enqueueSnackbar.mock.calls[1][0] as ReactNode);
+      expect(screen.getByText("Switched to V100")).toBeInTheDocument();
+      expect(screen.getByText("It now uses only GPU models your trial allows.")).toBeInTheDocument();
+
+      await submit();
+
+      expect(requestQuotes).toHaveBeenCalledOnce();
+    });
+
+    it("names the GPU to switch to the way the GPU catalog displays it", async () => {
+      const { submit, enqueueSnackbar, formValues } = setup({
+        ...ONLY_EXCLUDED,
+        trialGpuAvailability: [{ vendor: "nvidia", model: "rtx3060ti", freeUnits: 12 }]
+      });
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Switch to RTX 3060 Ti" })));
+
+      expect(formValues().services[0].profile.gpuModels).toEqual([{ vendor: "nvidia", name: "rtx3060ti", memory: "", interface: "" }]);
+      render(enqueueSnackbar.mock.calls[1][0] as ReactNode);
+      expect(screen.getByText("Switched to RTX 3060 Ti")).toBeInTheDocument();
+    });
+
+    it("switches a service that accepts any model of the vendor", async () => {
+      const { submit, enqueueSnackbar, analyticsService, formValues } = setup({
+        ...ONLY_EXCLUDED,
+        services: [{ title: "llm", profile: { hasGpu: true, gpuModels: [{ vendor: "nvidia", name: "" }] } }]
+      });
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Switch to V100" })));
+
+      expect(formValues().services[0].profile.gpuModels).toEqual([{ vendor: "nvidia", name: "v100", memory: "", interface: "" }]);
+      expect(analyticsService.track).toHaveBeenCalledWith(
+        "configure_trial_gpu_switched",
+        expect.objectContaining({ excludedModels: ["nvidia/any"], switchedTo: "nvidia/v100" })
+      );
+    });
+
+    it("removes the excluded GPUs in one click from a service that also accepts a covered one, so the next click requests quotes", async () => {
+      const { submit, enqueueSnackbar, requestQuotes, analyticsService, formValues } = setup(ALSO_EXCLUDED);
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+      expect(screen.queryByRole("button", { name: /Switch to/ })).not.toBeInTheDocument();
+
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Remove excluded GPUs" })));
+
+      expect(formValues().services[0].profile).toEqual(
+        expect.objectContaining({ gpuModels: [{ vendor: "nvidia", name: "t4" }], cpu: 2, ram: 4, ramUnit: "Gi" })
+      );
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_trial_gpu_switched", {
+        category: "deployments",
+        excludedModels: ["nvidia/h100"],
+        isSizeFitted: false
+      });
+      render(enqueueSnackbar.mock.calls[1][0] as ReactNode);
+      expect(screen.getByText("Removed excluded GPUs")).toBeInTheDocument();
+
+      await submit();
+
+      expect(requestQuotes).toHaveBeenCalledOnce();
+    });
+
+    it("still removes the excluded GPUs when the GPUs the trial covers can't be checked", async () => {
+      const { submit, enqueueSnackbar, formValues } = setup({ ...ALSO_EXCLUDED, trialGpuAvailability: undefined });
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Remove excluded GPUs" })));
+
+      expect(formValues().services[0].profile.gpuModels).toEqual([{ vendor: "nvidia", name: "t4" }]);
+    });
+
+    it("says the covered GPUs can't be checked and offers only Add credits when availability is unknown", async () => {
+      const { submit, enqueueSnackbar } = setup({ ...ONLY_EXCLUDED, trialGpuAvailability: undefined });
+      await submit();
+
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+
+      expect(screen.getByText("Couldn't check which GPUs your free trial covers right now. Choose another GPU model, or add credits.")).toBeInTheDocument();
+      expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["Add credits"]);
+    });
+
+    it("says no covered GPU is free and offers only Add credits when none has free capacity", async () => {
+      const { submit, enqueueSnackbar } = setup({ ...ONLY_EXCLUDED, trialGpuAvailability: [{ vendor: "nvidia", model: "v100", freeUnits: 0 }] });
+      await submit();
+
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+
+      expect(screen.getByText("No GPU your free trial covers has free capacity right now. Try again later, or add credits.")).toBeInTheDocument();
+      expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["Add credits"]);
+    });
+
+    it("opens Add credits to keep the excluded GPU, under its own context", async () => {
+      const { submit, enqueueSnackbar, closeSnackbar, openAddCredits, analyticsService } = setup(ONLY_EXCLUDED);
+      enqueueSnackbar.mockReturnValueOnce("gpu-block");
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+
+      fireEvent.click(screen.getByRole("button", { name: "Add credits" }));
+
+      expect(openAddCredits).toHaveBeenCalledWith({
+        initialTab: "purchase",
+        description: "Add credits to rent high-end GPUs, along with longer runtimes and the full Console.",
+        context: "configure_choose_provider_trial_gpu",
+        suggestFirstDeployment: false
+      });
+      expect(closeSnackbar).toHaveBeenCalledWith("gpu-block");
+      expect(analyticsService.track).not.toHaveBeenCalledWith("configure_trial_gpu_switched", expect.anything());
+    });
+
+    it("changes nothing when the user already picked a covered GPU while the block was on screen", async () => {
+      const { submit, enqueueSnackbar, analyticsService, formValues, setFormValue } = setup(ONLY_EXCLUDED);
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+      setFormValue("services.0.profile.gpuModels", [{ vendor: "nvidia", name: "t4" }]);
+
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Switch to V100" })));
+
+      expect(formValues().services[0].profile.gpuModels).toEqual([{ vendor: "nvidia", name: "t4" }]);
+      expect(analyticsService.track).not.toHaveBeenCalledWith("configure_trial_gpu_switched", expect.anything());
+      expect(enqueueSnackbar).toHaveBeenCalledOnce();
+    });
+
+    it("checks which trial GPUs are free only for a user on a trial", () => {
+      expect(setup({ isRestricted: true }).useTrialGpuAvailability).toHaveBeenCalledWith({ enabled: true });
+      expect(setup({ isRestricted: false }).useTrialGpuAvailability).toHaveBeenCalledWith({ enabled: false });
+    });
+
+    it("leaves the excluded GPU of a user who is not on a trial alone, even with free trial GPUs known", async () => {
+      const { submit, requestQuotes, enqueueSnackbar } = setup({ ...ONLY_EXCLUDED, isRestricted: false });
+
+      await submit();
+
+      expect(requestQuotes).toHaveBeenCalledOnce();
+      expect(enqueueSnackbar).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when the trial blocks both the deployment's size and its GPU", () => {
     const LIMIT = { maxCpu: 4, maxMemoryGi: 16 };
 
     it("fits the size and keeps only the GPU models the trial allows, so the next click requests quotes", async () => {
-      const { submit, enqueueSnackbar, requestQuotes, formValues } = setup({
+      const { submit, enqueueSnackbar, requestQuotes, formValues, analyticsService } = setup({
         isRestricted: true,
         trialResourceLimit: LIMIT,
         services: [
@@ -325,12 +536,68 @@ describe(useRequestQuotes.name, () => {
       expect(formValues().services[0].profile).toEqual(
         expect.objectContaining({ cpu: 3.9, ram: 8, ramUnit: "Gi", gpuModels: [{ vendor: "nvidia", name: "t4" }] })
       );
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_trial_size_fitted", { category: "deployments" });
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_trial_gpu_switched", {
+        category: "deployments",
+        excludedModels: ["nvidia/h100", "nvidia/any"],
+        isSizeFitted: true
+      });
       render(enqueueSnackbar.mock.calls[1][0] as ReactNode);
       expect(screen.getByText("This deployment now requests 4 vCPU and 8.5 GiB of memory. It now uses only GPU models your trial allows.")).toBeInTheDocument();
 
       await submit();
 
       expect(requestQuotes).toHaveBeenCalledOnce();
+    });
+
+    it("switches the GPU and fits the size in one click when the service accepts no covered GPU, so the next click requests quotes", async () => {
+      const { submit, enqueueSnackbar, requestQuotes, formValues, analyticsService } = setup({
+        isRestricted: true,
+        trialResourceLimit: LIMIT,
+        trialGpuAvailability: [{ vendor: "nvidia", model: "v100", freeUnits: 66 }],
+        services: [{ title: "llm", profile: { hasGpu: true, gpuModels: [{ vendor: "nvidia", name: "h100" }], cpu: 8, ram: 32, ramUnit: "Gi" } }]
+      });
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+      expect(screen.getAllByRole("listitem").map(item => item.textContent)).toEqual([
+        `Service "llm" asks for NVIDIA H100, which the free trial doesn't allow.`,
+        "Free trial GPUs with free capacity right now: V100.",
+        "This deployment requests 8 vCPU and 32 GiB of memory. Free trial deployments are limited to 4 vCPU and 16 GiB of memory."
+      ]);
+
+      act(() => fireEvent.click(screen.getByRole("button", { name: "Switch to V100 and resize" })));
+
+      expect(formValues().services[0].profile).toEqual(
+        expect.objectContaining({ cpu: 4, ram: 16, ramUnit: "Gi", gpuModels: [{ vendor: "nvidia", name: "v100", memory: "", interface: "" }] })
+      );
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_trial_size_fitted", { category: "deployments" });
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_trial_gpu_switched", {
+        category: "deployments",
+        excludedModels: ["nvidia/h100"],
+        switchedTo: "nvidia/v100",
+        isSizeFitted: true
+      });
+      render(enqueueSnackbar.mock.calls[1][0] as ReactNode);
+      expect(screen.getByText("Resized to fit your free trial")).toBeInTheDocument();
+      expect(screen.getByText("This deployment now requests 4 vCPU and 16 GiB of memory. It now uses only GPU models your trial allows.")).toBeInTheDocument();
+
+      await submit();
+
+      expect(requestQuotes).toHaveBeenCalledOnce();
+    });
+
+    it("opens Add credits under the GPU context, since credits lift both blocks", async () => {
+      const { submit, enqueueSnackbar, openAddCredits } = setup({
+        isRestricted: true,
+        trialResourceLimit: LIMIT,
+        services: [{ title: "llm", profile: { hasGpu: true, gpuModels: [{ vendor: "nvidia", name: "h100" }], cpu: 8, ram: 32, ramUnit: "Gi" } }]
+      });
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+
+      fireEvent.click(screen.getByRole("button", { name: "Add credits" }));
+
+      expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ context: "configure_choose_provider_trial_gpu" }));
     });
 
     it("offers only Add credits and names the GPU to change when no GPU model the service accepts is allowed", async () => {
@@ -357,11 +624,7 @@ describe(useRequestQuotes.name, () => {
 
       render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
 
-      expect(
-        screen.getByText(
-          `Service "llm" asks for NVIDIA H100 and NVIDIA A100, which the free trial doesn't allow. Choose a GPU model your trial allows, or add credits.`
-        )
-      ).toBeInTheDocument();
+      expect(screen.getByText(`Service "llm" asks for NVIDIA H100 and NVIDIA A100, which the free trial doesn't allow.`)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Fit to free trial" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Add credits" })).toBeInTheDocument();
     });
@@ -503,7 +766,8 @@ describe(useRequestQuotes.name, () => {
       render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
       expect(screen.getAllByRole("listitem").map(item => item.textContent)).toEqual([
         "/services/web: invalid",
-        `Service "web" asks for NVIDIA H100, which the free trial doesn't allow. Choose a GPU model your trial allows, or add credits.`,
+        `Service "web" asks for NVIDIA H100, which the free trial doesn't allow.`,
+        "Couldn't check which GPUs your free trial covers right now. Choose another GPU model, or add credits.",
         "This deployment requests 16 vCPU and 64 GiB of memory. Free trial deployments are limited to 4 vCPU and 16 GiB of memory."
       ]);
     });
@@ -522,6 +786,8 @@ describe(useRequestQuotes.name, () => {
     validationErrors?: string[];
     isRestricted?: boolean;
     trialResourceLimit?: TrialResourceLimit;
+    trialGpuAvailability?: TrialGpuAvailability[];
+    gpuCatalog?: GpuVendor[];
     services?: Array<{
       title?: string;
       count?: number;
@@ -544,9 +810,14 @@ describe(useRequestQuotes.name, () => {
     const generateSdl = vi.fn(() => GENERATED_SDL);
     const countScreenedProviders = vi.fn(() => input.screenedProviderCount);
     const countNotBiddingProviders = vi.fn(() => input.notBiddingProviderCount);
+    const useTrialGpuAvailability = vi.fn<typeof DEPENDENCIES.useTrialGpuAvailability>(() =>
+      Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTrialGpuAvailability>>(), { data: input.trialGpuAvailability })
+    );
     const dependencies: typeof DEPENDENCIES = {
       useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar, closeSnackbar }),
       useAddCredits: () => openAddCredits,
+      useGpuModels: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGpuModels>>(), { data: input.gpuCatalog }),
+      useTrialGpuAvailability,
       Snackbar,
       Button,
       generateSdl,
@@ -577,6 +848,7 @@ describe(useRequestQuotes.name, () => {
       enqueueSnackbar,
       closeSnackbar,
       openAddCredits,
+      useTrialGpuAvailability,
       formValues: () => form!.getValues(),
       setFormValue: (name: string, value: unknown) => act(() => form!.setValue(name, value)),
       analyticsService,
