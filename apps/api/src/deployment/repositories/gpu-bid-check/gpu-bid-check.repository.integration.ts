@@ -231,6 +231,163 @@ describe(GpuBidCheckRepository.name, () => {
     });
   });
 
+  describe("findUserDeploymentMissesSinceLastBid", () => {
+    it("counts the user deployments since the cutoff that listed the provider and drew no bid from it, and the deployers behind them", async () => {
+      const { repository, aMiss } = setup();
+      const model = aModel();
+      const provider = createAkashAddress();
+      const [first, second] = [createAkashAddress(), createAkashAddress()];
+      const twoGroupMiss = aMiss({ provider, model, dseq: "3", deployer: second });
+      await repository.insertMany([
+        aMiss({ provider, model, dseq: "1", deployer: first, checkedAt: CUTOFF }),
+        aMiss({ provider, model, dseq: "2", deployer: first }),
+        twoGroupMiss,
+        twoGroupMiss
+      ]);
+
+      const misses = await repository.findUserDeploymentMissesSinceLastBid({ providers: [provider], models: [{ vendor: "nvidia", model }], since: CUTOFF });
+
+      expect(misses).toEqual([{ provider, vendor: "nvidia", model, missedDeployments: 3, missedDeployers: 2, bidSinceCutoff: false }]);
+    });
+
+    it.each(["user-deployment", "pricing-bot", "setup-check"] as const)(
+      "counts only the misses recorded after the provider's last bid, on a %s check",
+      async source => {
+        const { repository, aCheck, aMiss } = setup();
+        const model = aModel();
+        const provider = createAkashAddress();
+        const lastBidAt = new Date("2026-10-18T06:00:00Z");
+        await repository.insertMany([
+          aMiss({ provider, model, dseq: "1", deployer: createAkashAddress(), checkedAt: new Date("2026-10-18T00:00:00Z") }),
+          aCheck({ provider, model, dseq: "2", source, checkedAt: new Date("2026-10-18T03:00:00Z") }),
+          aCheck({ provider, model, dseq: "3", source, checkedAt: lastBidAt }),
+          aMiss({ provider, model, dseq: "3", deployer: createAkashAddress(), checkedAt: lastBidAt }),
+          aMiss({ provider, model, dseq: "4", deployer: createAkashAddress(), checkedAt: new Date("2026-10-18T06:00:01Z") })
+        ]);
+
+        const misses = await repository.findUserDeploymentMissesSinceLastBid({ providers: [provider], models: [{ vendor: "nvidia", model }], since: CUTOFF });
+
+        expect(misses).toEqual([{ provider, vendor: "nvidia", model, missedDeployments: 1, missedDeployers: 1, bidSinceCutoff: true }]);
+      }
+    );
+
+    it("counts the misses that follow a bid from before the cutoff", async () => {
+      const { repository, aCheck, aMiss } = setup();
+      const model = aModel();
+      const provider = createAkashAddress();
+      await repository.insertMany([
+        aCheck({ source: "user-deployment", provider, model, dseq: "1", checkedAt: new Date("2026-10-17T11:59:59Z") }),
+        aMiss({ provider, model, dseq: "2", deployer: createAkashAddress() })
+      ]);
+
+      const misses = await repository.findUserDeploymentMissesSinceLastBid({ providers: [provider], models: [{ vendor: "nvidia", model }], since: CUTOFF });
+
+      expect(misses).toEqual([expect.objectContaining({ missedDeployments: 1, missedDeployers: 1, bidSinceCutoff: false })]);
+    });
+
+    it("counts no miss on a check no user deployed, on a deployment that did not list the provider or on one it bid on", async () => {
+      const { repository, aCheck, aMiss } = setup();
+      const model = aModel();
+      const [silentOnChecks, unlisted, bidder] = [createAkashAddress(), createAkashAddress(), createAkashAddress()];
+      await repository.insertMany([
+        aMiss({ provider: silentOnChecks, model, dseq: "1", source: "pricing-bot" }),
+        aMiss({ provider: silentOnChecks, model, dseq: "2", source: "setup-check" }),
+        aMiss({ provider: unlisted, model, dseq: "3", deployer: createAkashAddress(), screened: false }),
+        aCheck({ source: "user-deployment", provider: bidder, model, dseq: "4", deployer: createAkashAddress() })
+      ]);
+
+      const misses = await repository.findUserDeploymentMissesSinceLastBid({
+        providers: [silentOnChecks, unlisted, bidder],
+        models: [{ vendor: "nvidia", model }],
+        since: CUTOFF
+      });
+
+      expect(misses).toEqual(
+        expect.arrayContaining([
+          { provider: silentOnChecks, vendor: "nvidia", model, missedDeployments: 0, missedDeployers: 0, bidSinceCutoff: false },
+          { provider: unlisted, vendor: "nvidia", model, missedDeployments: 0, missedDeployers: 0, bidSinceCutoff: false },
+          { provider: bidder, vendor: "nvidia", model, missedDeployments: 0, missedDeployers: 0, bidSinceCutoff: true }
+        ])
+      );
+      expect(misses).toHaveLength(3);
+    });
+
+    it("counts a miss recorded without a deployer as a deployment and as nobody's", async () => {
+      const { repository, aMiss } = setup();
+      const model = aModel();
+      const provider = createAkashAddress();
+      await repository.insertMany([
+        aMiss({ provider, model, dseq: "1" }),
+        aMiss({ provider, model, dseq: "2" }),
+        aMiss({ provider, model, dseq: "3", deployer: createAkashAddress() })
+      ]);
+
+      const misses = await repository.findUserDeploymentMissesSinceLastBid({ providers: [provider], models: [{ vendor: "nvidia", model }], since: CUTOFF });
+
+      expect(misses).toEqual([expect.objectContaining({ missedDeployments: 3, missedDeployers: 1 })]);
+    });
+
+    it("reads nothing for a provider whose checks all came before the cutoff", async () => {
+      const { repository, aCheck, aMiss } = setup();
+      const model = aModel();
+      const provider = createAkashAddress();
+      await repository.insertMany([
+        aMiss({ provider, model, dseq: "1", deployer: createAkashAddress(), checkedAt: new Date("2026-10-17T11:59:59Z") }),
+        aCheck({ source: "user-deployment", provider, model, dseq: "2", checkedAt: new Date("2026-10-17T11:00:00Z") })
+      ]);
+
+      expect(await repository.findUserDeploymentMissesSinceLastBid({ providers: [provider], models: [{ vendor: "nvidia", model }], since: CUTOFF })).toEqual(
+        []
+      );
+    });
+
+    it("reads each requested model of each requested provider apart, against its own last bid, and nothing else", async () => {
+      const { repository, aCheck, aMiss } = setup();
+      const [model, otherModel, unrequestedModel] = [aModel(), aModel(), aModel()];
+      const [provider, otherProvider, unrequestedProvider] = [createAkashAddress(), createAkashAddress(), createAkashAddress()];
+      const deployer = createAkashAddress();
+      const beforeTheMisses = new Date("2026-10-18T00:00:00Z");
+      const afterTheMisses = new Date("2026-10-19T18:00:00Z");
+      await repository.insertMany([
+        aMiss({ provider, model, dseq: "1", deployer }),
+        aMiss({ provider, model: otherModel, dseq: "2", deployer }),
+        aCheck({ source: "user-deployment", provider, model: otherModel, dseq: "3", checkedAt: afterTheMisses }),
+        aMiss({ provider: otherProvider, model, dseq: "4", deployer }),
+        aCheck({ source: "user-deployment", provider: otherProvider, model, dseq: "5", checkedAt: beforeTheMisses }),
+        aCheck({ source: "user-deployment", provider, vendor: "amd", model, dseq: "6", checkedAt: afterTheMisses }),
+        aMiss({ provider, model: unrequestedModel, dseq: "7", deployer }),
+        aMiss({ provider: unrequestedProvider, model, dseq: "8", deployer })
+      ]);
+
+      const misses = await repository.findUserDeploymentMissesSinceLastBid({
+        providers: [provider, otherProvider],
+        models: [
+          { vendor: "nvidia", model },
+          { vendor: "nvidia", model: otherModel }
+        ],
+        since: CUTOFF
+      });
+
+      expect(misses).toEqual(
+        expect.arrayContaining([
+          { provider, vendor: "nvidia", model, missedDeployments: 1, missedDeployers: 1, bidSinceCutoff: false },
+          { provider, vendor: "nvidia", model: otherModel, missedDeployments: 0, missedDeployers: 0, bidSinceCutoff: true },
+          { provider: otherProvider, vendor: "nvidia", model, missedDeployments: 1, missedDeployers: 1, bidSinceCutoff: true }
+        ])
+      );
+      expect(misses).toHaveLength(3);
+    });
+
+    it("reads nothing for no provider or no model", async () => {
+      const { repository } = setup();
+
+      expect(await repository.findUserDeploymentMissesSinceLastBid({ providers: [], models: [{ vendor: "nvidia", model: "h100" }], since: CUTOFF })).toEqual(
+        []
+      );
+      expect(await repository.findUserDeploymentMissesSinceLastBid({ providers: [createAkashAddress()], models: [], since: CUTOFF })).toEqual([]);
+    });
+  });
+
   function aModel() {
     return `h100-${faker.string.alphanumeric(8)}`;
   }
@@ -254,10 +411,14 @@ describe(GpuBidCheckRepository.name, () => {
       };
     }
 
+    function aMiss(overrides: Partial<GpuBidCheckInsert> = {}): GpuBidCheckInsert {
+      return aCheck({ source: "user-deployment", bid: false, ...overrides });
+    }
+
     async function findChecks(providers: string[]) {
       return db.select().from(table).where(inArray(table.provider, providers));
     }
 
-    return { repository, aCheck, findChecks };
+    return { repository, aCheck, aMiss, findChecks };
   }
 });

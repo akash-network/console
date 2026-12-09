@@ -1,4 +1,4 @@
-import { and, countDistinct, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, countDistinct, eq, gt, gte, inArray, isNull, lt, max, or, sql } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
@@ -23,6 +23,15 @@ export interface PricingBotCheckHistory extends CheckedGpuModel {
   screenedChecks: number;
   bidSinceCutoff: boolean;
   lastBidAt: Date | null;
+}
+
+export interface UserDeploymentMisses extends CheckedGpuModel {
+  provider: string;
+  /** User deployments since the provider's last bid on the model that screening listed it for and it did not bid on. */
+  missedDeployments: number;
+  /** The accounts behind those deployments, leaving out any recorded without one. */
+  missedDeployers: number;
+  bidSinceCutoff: boolean;
 }
 
 @singleton()
@@ -105,5 +114,51 @@ export class GpuBidCheckRepository extends BaseRepository<Table, GpuBidCheckInpu
       .leftJoin(modelChecks, and(eq(modelChecks.vendor, this.table.vendor), eq(modelChecks.model, this.table.model)))
       .where(and(isPricingBotCheckOfRequestedModel, inArray(this.table.provider, providers)))
       .groupBy(this.table.provider, this.table.vendor, this.table.model, modelChecks.checks);
+  }
+
+  async findUserDeploymentMissesSinceLastBid({
+    providers,
+    models,
+    since
+  }: {
+    providers: string[];
+    models: CheckedGpuModel[];
+    since: Date;
+  }): Promise<UserDeploymentMisses[]> {
+    if (!providers.length || !models.length) return [];
+
+    const isRequestedCheckSinceCutoff = and(
+      inArray(this.table.provider, providers),
+      or(...models.map(({ vendor, model }) => and(eq(this.table.vendor, vendor), eq(this.table.model, model)))),
+      gte(this.table.checkedAt, since)
+    );
+
+    const lastBids = this.cursor
+      .select({ provider: this.table.provider, vendor: this.table.vendor, model: this.table.model, lastBidAt: max(this.table.checkedAt).as("last_bid_at") })
+      .from(this.table)
+      .where(and(isRequestedCheckSinceCutoff, eq(this.table.bid, true)))
+      .groupBy(this.table.provider, this.table.vendor, this.table.model)
+      .as("last_bids");
+
+    const isMissSinceLastBid = and(
+      eq(this.table.source, "user-deployment"),
+      eq(this.table.screened, true),
+      eq(this.table.bid, false),
+      or(isNull(lastBids.lastBidAt), gt(this.table.checkedAt, lastBids.lastBidAt))
+    );
+
+    return this.cursor
+      .select({
+        provider: this.table.provider,
+        vendor: this.table.vendor,
+        model: this.table.model,
+        missedDeployments: sql<number>`count(distinct ${this.table.dseq}) filter (where ${isMissSinceLastBid})`.mapWith(Number),
+        missedDeployers: sql<number>`count(distinct ${this.table.deployer}) filter (where ${isMissSinceLastBid})`.mapWith(Number),
+        bidSinceCutoff: sql<boolean>`${lastBids.lastBidAt} is not null`
+      })
+      .from(this.table)
+      .leftJoin(lastBids, and(eq(lastBids.provider, this.table.provider), eq(lastBids.vendor, this.table.vendor), eq(lastBids.model, this.table.model)))
+      .where(isRequestedCheckSinceCutoff)
+      .groupBy(this.table.provider, this.table.vendor, this.table.model, lastBids.lastBidAt);
   }
 }
