@@ -4,7 +4,7 @@ import { Accounts } from "@src/db/schema";
 import { AccountSeeder } from "@src/genesis/account-seeder.service";
 
 import { buildTxFake, rowsFor } from "@test/fakes/build-tx-fake";
-import { buildParsedGenesis } from "@test/fakes/genesis-fixtures";
+import { BONDED_POOL_ADDRESS, buildParsedGenesis, VALIDATOR_ACCOUNT_ADDRESS } from "@test/fakes/genesis-fixtures";
 
 describe(AccountSeeder.name, () => {
   it("interns every genesis address once and returns the address→id map", async () => {
@@ -12,8 +12,8 @@ describe(AccountSeeder.name, () => {
 
     const idByAddress = await seeder.intern(tx, buildParsedGenesis());
 
-    expect([...idByAddress.keys()].sort()).toEqual(["akash1base", "akash1module", "akash1vesting"]);
-    expect(rowsFor(inserts, Accounts)).toHaveLength(3);
+    expect([...idByAddress.keys()].sort()).toEqual(["akash1base", "akash1module", "akash1vesting", VALIDATOR_ACCOUNT_ADDRESS, BONDED_POOL_ADDRESS].sort());
+    expect(rowsFor(inserts, Accounts)).toHaveLength(5);
   });
 
   it("records account metadata including the module-account flag", async () => {
@@ -24,7 +24,9 @@ describe(AccountSeeder.name, () => {
     expect(rowsFor(inserts, Accounts)).toEqual([
       { address: "akash1base", accountNumber: 1, accountType: "base", isModuleAccount: false },
       { address: "akash1module", accountNumber: 2, accountType: "module", isModuleAccount: true },
-      { address: "akash1vesting", accountNumber: 3, accountType: "vesting", isModuleAccount: false }
+      { address: "akash1vesting", accountNumber: 3, accountType: "vesting", isModuleAccount: false },
+      { address: VALIDATOR_ACCOUNT_ADDRESS, accountNumber: null, accountType: null, isModuleAccount: false },
+      { address: BONDED_POOL_ADDRESS, accountNumber: null, accountType: null, isModuleAccount: false }
     ]);
   });
 

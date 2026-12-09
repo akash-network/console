@@ -1,14 +1,15 @@
 import type { ParsedGenesis } from "@src/genesis/genesis-schema";
 
 const VALIDATOR_OPERATOR_ADDRESS = "akashvaloper1dq9wvqemmpvanmwsdttajsn4hmtx5zk7cgw7cz";
-const VALIDATOR_ACCOUNT_ADDRESS = "akash1dq9wvqemmpvanmwsdttajsn4hmtx5zk7j2qcgg";
+export const VALIDATOR_ACCOUNT_ADDRESS = "akash1dq9wvqemmpvanmwsdttajsn4hmtx5zk7j2qcgg";
 const VALIDATOR_PUBKEY = "1YM8H2iPYXxzSEQeFJQipwRnWV4sB2EKgujqdeTYLJs=";
 const VALIDATOR_HEX_ADDRESS = "31410FDD5FF7717918AB0D32645E12B6863B2576";
+export const BONDED_POOL_ADDRESS = "akash1fl48vsnmsdzcv85q5d2q4z5ajdha8yu3cqygqd";
 
 /**
  * A small but representative Cosmos-SDK genesis document: a base account, a module account, and a
  * vesting account whose balances total exactly `bank.supply`, one validator created via a genutil
- * gentx, and one explicit delegation. Mirrors the sandbox-2 gentx shape verified against live RPC.
+ * gentx whose self-delegation moves into the bonded pool, and one explicit delegation. Mirrors the sandbox-2 gentx shape verified against live RPC.
  */
 export function buildRawGenesis(): Record<string, unknown> {
   return {
@@ -39,9 +40,10 @@ export function buildRawGenesis(): Record<string, unknown> {
         balances: [
           { address: "akash1base", coins: [{ denom: "uakt", amount: "10" }] },
           { address: "akash1module", coins: [{ denom: "uakt", amount: "5" }] },
-          { address: "akash1vesting", coins: [{ denom: "uakt", amount: "20" }] }
+          { address: "akash1vesting", coins: [{ denom: "uakt", amount: "20" }] },
+          { address: VALIDATOR_ACCOUNT_ADDRESS, coins: [{ denom: "uakt", amount: "1000040" }] }
         ],
-        supply: [{ denom: "uakt", amount: "35" }]
+        supply: [{ denom: "uakt", amount: "1000075" }]
       },
       staking: {
         params: { bond_denom: "uakt" },
@@ -88,9 +90,11 @@ export function buildParsedGenesis(): ParsedGenesis {
     balances: [
       { address: "akash1base", coins: [{ denom: "uakt", amount: "10" }] },
       { address: "akash1module", coins: [{ denom: "uakt", amount: "5" }] },
-      { address: "akash1vesting", coins: [{ denom: "uakt", amount: "20" }] }
+      { address: "akash1vesting", coins: [{ denom: "uakt", amount: "20" }] },
+      { address: VALIDATOR_ACCOUNT_ADDRESS, coins: [{ denom: "uakt", amount: "40" }] },
+      { address: BONDED_POOL_ADDRESS, coins: [{ denom: "uakt", amount: "1000000" }] }
     ],
-    supply: [{ denom: "uakt", amount: "35" }],
+    supply: [{ denom: "uakt", amount: "1000075" }],
     validators: [
       {
         operatorAddress: VALIDATOR_OPERATOR_ADDRESS,

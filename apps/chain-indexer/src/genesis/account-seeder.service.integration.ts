@@ -6,7 +6,7 @@ import { AccountSeeder } from "@src/genesis/account-seeder.service";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 
-import { buildParsedGenesis } from "@test/fakes/genesis-fixtures";
+import { BONDED_POOL_ADDRESS, buildParsedGenesis,VALIDATOR_ACCOUNT_ADDRESS } from "@test/fakes/genesis-fixtures";
 
 describe(AccountSeeder.name, () => {
   it("returns the ids of accounts that already exist alongside the ones it inserts", async () => {
@@ -15,8 +15,8 @@ describe(AccountSeeder.name, () => {
     const idByAddress = await db.transaction(tx => seeder.intern(tx, buildParsedGenesis()));
 
     expect(idByAddress.get("akash1base")).toBe(existing.id);
-    expect([...idByAddress.keys()].sort()).toEqual(["akash1base", "akash1module", "akash1vesting"]);
-    expect(new Set(idByAddress.values()).size).toBe(3);
+    expect([...idByAddress.keys()].sort()).toEqual(["akash1base", "akash1module", "akash1vesting", VALIDATOR_ACCOUNT_ADDRESS, BONDED_POOL_ADDRESS].sort());
+    expect(new Set(idByAddress.values()).size).toBe(5);
   });
 
   async function setup() {
