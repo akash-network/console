@@ -1,14 +1,15 @@
 import { inject, singleton } from "tsyringe";
 
 import { BulkInserter } from "@src/db/bulk-inserter.service";
-import { BLOCK_EVENTS_TX_INDEX, EventTypes, TxEvents } from "@src/db/schema";
+import type { BlockEventLog } from "@src/db/schema";
+import { BlockEvents, EventTypes } from "@src/db/schema";
 import { TypeInterner } from "@src/db/type-interner";
 import type { ExplorerEvent } from "@src/events/explorer-events";
 import type { DecodedBlock } from "@src/pipeline/decoded-block";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 
-/** Writes the explorer's event log: one row per transaction with events, and one per block whose own events survive the recurring-event filter. */
+/** Writes the explorer's event log: one row per block holding its own events and those of each transaction that has any. */
 @singleton()
 export class EventsWriter {
   readonly #bulkInserter: BulkInserter;
@@ -25,17 +26,22 @@ export class EventsWriter {
   }
 
   async write(tx: ChainTransaction, blocks: DecodedBlock[], typeIds: ReadonlyMap<string, number>): Promise<void> {
-    const rows = blocks.flatMap(block => [
-      { height: block.height, txIndex: BLOCK_EVENTS_TX_INDEX, events: block.explorerBlockEvents },
-      ...block.transactions.map(transaction => ({ height: block.height, txIndex: transaction.index, events: transaction.explorerEvents }))
-    ]);
+    const rows = blocks
+      .map(block => ({ height: block.height, events: toEventLog(block), allEvents: eventsOf(block) }))
+      .filter(row => row.allEvents.length > 0)
+      .map(({ height, events, allEvents }) => ({ height, events, typeIds: distinctTypeIds(allEvents, typeIds) }));
 
-    await this.#bulkInserter.insert(
-      tx,
-      TxEvents,
-      rows.filter(row => row.events.length > 0).map(row => ({ ...row, typeIds: distinctTypeIds(row.events, typeIds) }))
-    );
+    await this.#bulkInserter.insert(tx, BlockEvents, rows);
   }
+}
+
+function toEventLog(block: DecodedBlock): BlockEventLog {
+  return {
+    block: block.explorerBlockEvents,
+    transactions: block.transactions
+      .filter(transaction => transaction.explorerEvents.length > 0)
+      .map(transaction => ({ index: transaction.index, events: transaction.explorerEvents }))
+  };
 }
 
 function eventsOf(block: DecodedBlock): ExplorerEvent[] {

@@ -1,5 +1,5 @@
 {
-  "id": "d32ba889-95cd-45c7-a09d-d74df932cf42",
+  "id": "03d333a5-d0ac-4adc-8e6b-0a1007b26f60",
   "prevId": "42c88235-32c6-4bb3-bf01-dec0afbaec9b",
   "version": "7",
   "dialect": "postgresql",
@@ -526,6 +526,53 @@
           ]
         }
       },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "cosmos.block_events": {
+      "name": "block_events",
+      "schema": "cosmos",
+      "columns": {
+        "height": {
+          "name": "height",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "type_ids": {
+          "name": "type_ids",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "events": {
+          "name": "events",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "block_events_type_ids_idx": {
+          "name": "block_events_type_ids_idx",
+          "columns": [
+            {
+              "expression": "type_ids",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -2975,67 +3022,6 @@
           "columns": [
             "height",
             "index"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "cosmos.tx_events": {
-      "name": "tx_events",
-      "schema": "cosmos",
-      "columns": {
-        "height": {
-          "name": "height",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tx_index": {
-          "name": "tx_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "type_ids": {
-          "name": "type_ids",
-          "type": "integer[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "events": {
-          "name": "events",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "tx_events_type_ids_idx": {
-          "name": "tx_events_type_ids_idx",
-          "columns": [
-            {
-              "expression": "type_ids",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "tx_events_height_tx_index_pk": {
-          "name": "tx_events_height_tx_index_pk",
-          "columns": [
-            "height",
-            "tx_index"
           ]
         }
       },

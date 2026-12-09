@@ -93,22 +93,20 @@ export const EventTypes = cosmosSchema.table(
   t => [uniqueIndex("event_types_type_idx").on(t.type)]
 );
 
-/** The `tx_index` of the row holding a block's own (begin/end/finalize) events. */
-export const BLOCK_EVENTS_TX_INDEX = -1;
+export interface BlockEventLog {
+  block: ExplorerEvent[];
+  transactions: { index: number; events: ExplorerEvent[] }[];
+}
 
-/**
- * One row per transaction, plus one per block for its block-level events, so the table stays near the transaction count
- * instead of one row per event. `type_ids` holds the interned types present in `events`, for event-type lookups.
- */
-export const TxEvents = cosmosSchema.table(
-  "tx_events",
+/** One row per block with any events, because one block-sized value compresses to about half of what per-transaction rows take. */
+export const BlockEvents = cosmosSchema.table(
+  "block_events",
   {
-    height: bigint("height", { mode: "number" }).notNull(),
-    txIndex: integer("tx_index").notNull(),
+    height: bigint("height", { mode: "number" }).primaryKey(),
     typeIds: integer("type_ids").array().notNull(),
-    events: jsonb("events").$type<ExplorerEvent[]>().notNull()
+    events: jsonb("events").$type<BlockEventLog>().notNull()
   },
-  t => [primaryKey({ columns: [t.height, t.txIndex] }), index("tx_events_type_ids_idx").using("gin", t.typeIds)]
+  t => [index("block_events_type_ids_idx").using("gin", t.typeIds)]
 );
 
 /**
