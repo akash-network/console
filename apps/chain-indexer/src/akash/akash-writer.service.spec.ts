@@ -87,8 +87,14 @@ describe(AkashWriter.name, () => {
     expect(whereSql(deploymentUpsert?.config.setWhere as SQL)).toContain('excluded.last_processed_height >= "akash"."deployments"."last_processed_height"');
 
     expect(networkDeltas).toEqual([
-      expect.objectContaining({ height: 110, leasesCreated: 1, activeLeaseDelta: 1, cpuUnitsDelta: 2000, earnedDeltaByDenom: new Map() }),
-      expect.objectContaining({ height: 200, activeLeaseDelta: -1, cpuUnitsDelta: -2000, earnedDeltaByDenom: new Map([["uakt", decFromInt(900)]]) })
+      expect.objectContaining({
+        height: 110,
+        leasesCreated: 1,
+        activeLeaseDelta: 1,
+        cpuUnitsDelta: 2000,
+        rateDeltaByDenom: new Map([["uakt", decFromInt(10)]])
+      }),
+      expect.objectContaining({ height: 200, activeLeaseDelta: -1, cpuUnitsDelta: -2000, rateDeltaByDenom: new Map([["uakt", decFromInt(-10)]]) })
     ]);
   });
 

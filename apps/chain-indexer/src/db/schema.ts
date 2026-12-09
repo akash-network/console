@@ -212,10 +212,7 @@ export const BalanceChanges = cosmosSchema.table(
     eventIndex: integer("event_index").notNull(),
     counterpartyAccountId: integer("counterparty_account_id").references(() => Accounts.id)
   },
-  t => [
-    primaryKey({ columns: [t.height, t.eventIndex] }),
-    index("balance_changes_account_denom_height_idx").on(t.accountId, t.denom, t.height)
-  ]
+  t => [primaryKey({ columns: [t.height, t.eventIndex] }), index("balance_changes_account_denom_height_idx").on(t.accountId, t.denom, t.height)]
 );
 
 /** Consensus bond status, mirroring cosmos `BondStatus` minus the never-valid `UNSPECIFIED`. Written by the staking snapshot. */
@@ -742,9 +739,9 @@ export const ActMigrationState = akashSchema.table(
 /**
  * Singleton current network state, maintained incrementally inside the per-block transaction so
  * dashboards read one row instead of scanning leases. `last_aggregated_height` is the replay
- * watermark: blocks at or below it are duplicates and must not be re-applied. Spend totals are
- * settlement-exact cumulative provider earnings — Σ(withdrawn + balance) over all leases per denom —
- * not the legacy rate×blocks estimate, so they reconcile exactly against `akash.leases`.
+ * watermark: blocks at or below it are duplicates and must not be re-applied. Like the legacy
+ * dashboard, a lease counts as active while it is open and its predicted close height is above the
+ * block, and spend accrues every block by the summed price of the active leases (`active_*_rate`).
  */
 export const NetworkState = akashSchema.table(
   "network_state",
@@ -762,10 +759,27 @@ export const NetworkState = akashSchema.table(
     activePersistentStorageBytes: bigint("active_persistent_storage_bytes", { mode: "number" }).notNull().default(0),
     totalUaktSpent: numeric("total_uakt_spent", { precision: 38, scale: 18 }).notNull().default("0"),
     totalUusdcSpent: numeric("total_uusdc_spent", { precision: 38, scale: 18 }).notNull().default("0"),
-    totalUactSpent: numeric("total_uact_spent", { precision: 38, scale: 18 }).notNull().default("0")
+    totalUactSpent: numeric("total_uact_spent", { precision: 38, scale: 18 }).notNull().default("0"),
+    activeUaktRate: numeric("active_uakt_rate", { precision: 38, scale: 18 }).notNull().default("0"),
+    activeUusdcRate: numeric("active_uusdc_rate", { precision: 38, scale: 18 }).notNull().default("0"),
+    activeUactRate: numeric("active_uact_rate", { precision: 38, scale: 18 }).notNull().default("0")
   },
   t => [check("network_state_singleton_check", sql`${t.id} = 1`)]
 );
+
+/** The active leases' contribution filed under their predicted close height, so the aggregates drop them at that height even when no event happens there. */
+export const NetworkLeaseExpiries = akashSchema.table("network_lease_expiries", {
+  height: numeric("height", { precision: 30, scale: 0 }).primaryKey(),
+  leaseCount: integer("lease_count").notNull().default(0),
+  cpuUnits: bigint("cpu_units", { mode: "number" }).notNull().default(0),
+  gpuUnits: bigint("gpu_units", { mode: "number" }).notNull().default(0),
+  memoryBytes: bigint("memory_bytes", { mode: "number" }).notNull().default(0),
+  ephemeralStorageBytes: bigint("ephemeral_storage_bytes", { mode: "number" }).notNull().default(0),
+  persistentStorageBytes: bigint("persistent_storage_bytes", { mode: "number" }).notNull().default(0),
+  uaktRate: numeric("uakt_rate", { precision: 38, scale: 18 }).notNull().default("0"),
+  uusdcRate: numeric("uusdc_rate", { precision: 38, scale: 18 }).notNull().default("0"),
+  uactRate: numeric("uact_rate", { precision: 38, scale: 18 }).notNull().default("0")
+});
 
 /**
  * Append-only daily network rollup, one row per UTC day that had blocks, written atomically with the
