@@ -113,6 +113,11 @@ export function normalizeV2Block(body: unknown): NormalizedBlock {
   };
 }
 
+/** The legacy address history loads a transaction's messages in no particular order, so both sides compare them sorted. */
+function sortedMessageTypes(messages: { type: string }[]): string[] {
+  return messages.map(message => message.type).sort();
+}
+
 export function normalizeLegacyAddressTransactions(body: unknown): NormalizedAddressTransactions {
   const page = LegacyAddressTransactionsSchema.parse(body);
   return {
@@ -120,7 +125,7 @@ export function normalizeLegacyAddressTransactions(body: unknown): NormalizedAdd
       height: tx.height,
       hash: tx.hash,
       isSuccess: tx.isSuccess,
-      messageTypes: tx.messages.map(message => message.type)
+      messageTypes: sortedMessageTypes(tx.messages)
     }))
   };
 }
@@ -132,7 +137,7 @@ export function normalizeV2AddressTransactions(body: unknown): NormalizedAddress
       height: tx.height,
       hash: tx.hash,
       isSuccess: tx.code === 0,
-      messageTypes: tx.messages.map(message => message.type)
+      messageTypes: sortedMessageTypes(tx.messages)
     }))
   };
 }

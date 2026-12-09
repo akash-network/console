@@ -108,6 +108,34 @@ describe("http normalizers", () => {
     expect(v2).toEqual({ transactions: [{ height: 9, hash: "T", isSuccess: true, messageTypes: ["/x"] }] });
   });
 
+  it("compares an address history transaction's message types regardless of the order the legacy side lists them in", () => {
+    const legacy = normalizeLegacyAddressTransactions({
+      results: [{ height: 9, hash: "T", isSuccess: true, messages: [{ type: "/b.MsgRevoke" }, { type: "/a.MsgRevokeAllowance" }] }],
+      hasMore: false
+    });
+    const v2 = normalizeV2AddressTransactions({
+      total: 1,
+      transactions: [
+        {
+          height: 9,
+          datetime: "d",
+          hash: "T",
+          code: 0,
+          gasUsed: 1,
+          gasWanted: 1,
+          fee: [],
+          roles: ["signer"],
+          messages: [
+            { index: 0, type: "/a.MsgRevokeAllowance" },
+            { index: 1, type: "/b.MsgRevoke" }
+          ]
+        }
+      ]
+    });
+
+    expect(legacy).toEqual(v2);
+  });
+
   it("reduces both network stat shapes to whole u-denom and micro-USD spend and active resources", () => {
     const legacy = normalizeLegacyNetworkStats({
       height: 50,
