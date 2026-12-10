@@ -155,6 +155,13 @@
       "when": 1796869956425,
       "tag": "0021_bme_supply_totals",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796873569763,
+      "tag": "0022_sink_transfers_and_totals",
+      "breakpoints": true
     }
   ]
 }

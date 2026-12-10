@@ -717,6 +717,50 @@ export const BmeSupplyTotals = akashSchema.table("bme_supply_totals", {
   totalUaktReminted: numeric("total_uakt_reminted", { precision: 38, scale: 0 }).notNull()
 });
 
+export const sinkTransferStatus = akashSchema.enum("sink_transfer_status", ["pending", "minted", "voided", "refund_pending", "refunded"]);
+
+/**
+ * One row per x/sink transfer to Solana, keyed by the creation height and per-block sequence of its chain id.
+ * `last_change_height` and `last_change_ordinal` name the last event folded into the row, so committing a block again skips what the row already carries.
+ */
+export const SinkTransfers = akashSchema.table(
+  "sink_transfers",
+  {
+    height: bigint("height", { mode: "number" }).notNull(),
+    sequence: integer("sequence").notNull(),
+    ownerAccountId: integer("owner_account_id")
+      .notNull()
+      .references(() => Accounts.id),
+    recipient: text("recipient").notNull(),
+    amount: numeric("amount", { precision: 38, scale: 0 }).notNull(),
+    status: sinkTransferStatus("status").notNull(),
+    hasVoidOrder: boolean("has_void_order").notNull().default(false),
+    statusHeight: bigint("status_height", { mode: "number" }).notNull(),
+    lastChangeHeight: bigint("last_change_height", { mode: "number" }).notNull(),
+    lastChangeOrdinal: integer("last_change_ordinal").notNull()
+  },
+  t => [
+    primaryKey({ columns: [t.height, t.sequence] }),
+    index("sink_transfers_owner_account_id_idx").on(t.ownerAccountId),
+    index("sink_transfers_amount_idx").on(t.amount)
+  ]
+);
+
+/** The absolute x/sink totals after each block that changed them, so the totals at any height are the latest row at or below it. */
+export const SinkTotalsSnapshots = akashSchema.table("sink_totals_snapshots", {
+  height: bigint("height", { mode: "number" }).primaryKey(),
+  pendingAmount: numeric("pending_amount", { precision: 38, scale: 0 }).notNull(),
+  pendingCount: integer("pending_count").notNull(),
+  mintedAmount: numeric("minted_amount", { precision: 38, scale: 0 }).notNull(),
+  mintedCount: integer("minted_count").notNull(),
+  voidedAmount: numeric("voided_amount", { precision: 38, scale: 0 }).notNull(),
+  voidedCount: integer("voided_count").notNull(),
+  refundPendingAmount: numeric("refund_pending_amount", { precision: 38, scale: 0 }).notNull(),
+  refundPendingCount: integer("refund_pending_count").notNull(),
+  refundedAmount: numeric("refunded_amount", { precision: 38, scale: 0 }).notNull(),
+  refundedCount: integer("refunded_count").notNull()
+});
+
 /**
  * The BME upgrade's deferred uakt→uact conversion queue, mirroring the chain's
  * `pendingDenomMigrations`: seeded at the upgrade block with every open uakt deployment in the
