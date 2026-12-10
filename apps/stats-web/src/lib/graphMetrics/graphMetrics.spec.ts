@@ -12,8 +12,8 @@ import {
   toMetricSeries
 } from "./graphMetrics";
 
-import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
-import { BmeSnapshotsUrlParam, ProviderSnapshotsUrlParam, SinkSnapshotsUrlParam, SnapshotsUrlParam } from "@/types/snapshots";
+import type { BmeDashboardData, DashboardData, FrozenWalletsDashboardData, SinkDashboardData } from "@/types";
+import { BmeSnapshotsUrlParam, FrozenWalletsSnapshotsUrlParam, ProviderSnapshotsUrlParam, SinkSnapshotsUrlParam, SnapshotsUrlParam } from "@/types/snapshots";
 
 describe("graphMetrics", () => {
   const dashboard = mock<DashboardData>({
@@ -232,6 +232,65 @@ describe("graphMetrics", () => {
     it("covers every sink snapshot", () => {
       expect(GRAPH_METRICS.filter(metric => metric.kind === "solana-migration-graph").map(metric => metric.urlParam)).toEqual(
         Object.values(SinkSnapshotsUrlParam)
+      );
+    });
+  });
+
+  describe("frozen wallets", () => {
+    const frozenWallets = mock<FrozenWalletsDashboardData>({
+      now: {
+        walletCount: 5750,
+        upgradeFrozenWalletCount: 5749,
+        ownerFrozenWalletCount: 1,
+        totalUakt: 3_243_619_069_305,
+        unbondingUakt: 2_900_000_000_000,
+        heldUakt: 343_559_069_305,
+        liquidUakt: 50_000_000,
+        stakedUakt: 10_000_000
+      }
+    });
+
+    it.each([
+      [FrozenWalletsSnapshotsUrlParam.walletCount, "frozenWalletCount", 5750, "5,750", "count"],
+      [FrozenWalletsSnapshotsUrlParam.upgradeFrozenWalletCount, "frozenByUpgradeWalletCount", 5749, "5,749", "count"],
+      [FrozenWalletsSnapshotsUrlParam.ownerFrozenWalletCount, "frozenByOwnerWalletCount", 1, "1", "count"],
+      [FrozenWalletsSnapshotsUrlParam.totalUakt, "frozenUakt", 3_243_619.069305, "3.24M AKT", "AKT"],
+      [FrozenWalletsSnapshotsUrlParam.unbondingUakt, "frozenUnbondingUakt", 2_900_000, "2.90M AKT", "AKT"],
+      [FrozenWalletsSnapshotsUrlParam.heldUakt, "frozenHeldUakt", 343_559.069305, "343.6K AKT", "AKT"],
+      [FrozenWalletsSnapshotsUrlParam.liquidUakt, "frozenLiquidUakt", 50, "50 AKT", "AKT"],
+      [FrozenWalletsSnapshotsUrlParam.stakedUakt, "frozenStakedUakt", 10, "10 AKT", "AKT"]
+    ])("reads %s from the %s series and the frozen wallet figures", (urlParam, snapshot, current, formattedValue, csvUnit) => {
+      const metric = findGraphMetric("frozen-wallets-graph", urlParam)!;
+
+      expect(metric.snapshot).toBe(snapshot);
+      expect(metric.readCurrent({ frozenWallets })).toBeCloseTo(current);
+      expect(metric.formatValue(current)).toBe(formattedValue);
+      expect(metric.csvUnit).toBe(csvUnit);
+      expect(metric.group).toBe("Frozen wallets");
+    });
+
+    it("steps the axis of wallet counts by whole wallets and leaves AKT amounts fractional", () => {
+      expect(findGraphMetric("frozen-wallets-graph", FrozenWalletsSnapshotsUrlParam.ownerFrozenWalletCount)!.hasWholeNumberAxis).toBe(true);
+      expect(findGraphMetric("frozen-wallets-graph", FrozenWalletsSnapshotsUrlParam.totalUakt)!.hasWholeNumberAxis).toBeUndefined();
+    });
+
+    it("scales AKT series from uakt and leaves wallet counts as they are", () => {
+      expect(findGraphMetric("frozen-wallets-graph", FrozenWalletsSnapshotsUrlParam.totalUakt)!.scale(1_000_000)).toBe(1);
+      expect(findGraphMetric("frozen-wallets-graph", FrozenWalletsSnapshotsUrlParam.walletCount)!.scale(5750)).toBe(5750);
+    });
+
+    it.each([
+      ["before the frozen wallet figures load", {}],
+      ["before the first snapshot is stored", { frozenWallets: { now: null, compare: null } }]
+    ])("reads nothing %s", (_, sources) => {
+      expect(GRAPH_METRICS.filter(metric => metric.kind === "frozen-wallets-graph").map(metric => metric.readCurrent(sources))).toEqual(
+        Array(8).fill(undefined)
+      );
+    });
+
+    it("covers every frozen wallets snapshot", () => {
+      expect(GRAPH_METRICS.filter(metric => metric.kind === "frozen-wallets-graph").map(metric => metric.urlParam)).toEqual(
+        Object.values(FrozenWalletsSnapshotsUrlParam)
       );
     });
   });

@@ -11,7 +11,7 @@ import { useNow } from "@/hooks/useNow";
 import type { SeriesPoint } from "@/lib/series/series";
 import { formatAgo, formatCompact, formatNumber } from "@/lib/statsFormat/statsFormat";
 import { UrlService } from "@/lib/urlUtils";
-import { useDashboardData, useGpuPrices } from "@/queries";
+import { useDashboardData, useFrozenWalletsDashboardData, useGpuPrices } from "@/queries";
 import { Snapshots, SnapshotsUrlParam } from "@/types";
 
 const DASHBOARD_REFRESH_INTERVAL_MS = 30_000;
@@ -21,6 +21,7 @@ export const DashboardContainer: React.FunctionComponent = () => {
   const now = useNow(DASHBOARD_REFRESH_INTERVAL_MS);
   const { data: dashboardData } = useDashboardData({ refetchInterval: DASHBOARD_REFRESH_INTERVAL_MS });
   const { data: gpuPrices, isError: isGpuPricesError, refetch: refetchGpuPrices } = useGpuPrices();
+  const { data: frozenWallets } = useFrozenWalletsDashboardData();
   const dailyUsdSpent = useGraphSeries(Snapshots.dailyUUsdSpent, microToUnit);
   const activeLeases = useGraphSeries(Snapshots.activeLeaseCount);
   const activeGpus = useGraphSeries(Snapshots.activeGPU);
@@ -84,7 +85,7 @@ export const DashboardContainer: React.FunctionComponent = () => {
           <LatestBlocksPanel />
           <LatestTransactionsPanel />
         </div>
-        <ChainPanel chainStats={dashboardData?.chainStats} className="col-span-12 xl:col-span-3" />
+        <ChainPanel chainStats={dashboardData?.chainStats} frozenWalletCount={frozenWallets?.now?.walletCount} className="col-span-12 xl:col-span-3" />
       </div>
     </div>
   );

@@ -59,6 +59,9 @@ export class ApiUrlService {
   static sinkUnbondings() {
     return `${this.baseApiUrl}/v1/sink/unbondings`;
   }
+  static frozenWalletsDashboardData() {
+    return `${this.baseApiUrl}/v1/frozen-wallets/dashboard-data`;
+  }
   static blockchainStatus() {
     return `${this.baseApiUrl}/v1/blockchain-status`;
   }

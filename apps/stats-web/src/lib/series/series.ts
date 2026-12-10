@@ -72,15 +72,20 @@ export function deltaPercent(series: SeriesPoint[], days: number) {
   return reference ? ((latest - reference) / reference) * 100 : undefined;
 }
 
+const FLAT_RANGE_PADDING_RATIO = 0.1;
+
+/** A flat series has no range of its own, and an axis drawn too close around it repeats one label on every tick. */
+export function padFlatRange(min: number, max: number) {
+  if (min !== max) return { min, max };
+
+  const padding = Math.max(1, Math.abs(min) * FLAT_RANGE_PADDING_RATIO);
+
+  return { min: min - padding, max: max + padding };
+}
+
 export function fitSeries(series: SeriesPoint[], width: number, height: number, padding: ChartPadding): FittedSeries {
   const values = series.map(point => point.value);
-  let min = Math.min(...values);
-  let max = Math.max(...values);
-
-  if (min === max) {
-    min -= 1;
-    max += 1;
-  }
+  const { min, max } = padFlatRange(Math.min(...values), Math.max(...values));
 
   const innerWidth = width - padding.left - padding.right;
   const innerHeight = height - padding.top - padding.bottom;

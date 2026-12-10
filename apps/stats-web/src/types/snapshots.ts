@@ -115,6 +115,28 @@ export type GraphResponse = {
   compareValue: number;
 };
 
+export enum FrozenWalletsSnapshots {
+  walletCount = "frozenWalletCount",
+  upgradeFrozenWalletCount = "frozenByUpgradeWalletCount",
+  ownerFrozenWalletCount = "frozenByOwnerWalletCount",
+  totalUakt = "frozenUakt",
+  unbondingUakt = "frozenUnbondingUakt",
+  heldUakt = "frozenHeldUakt",
+  liquidUakt = "frozenLiquidUakt",
+  stakedUakt = "frozenStakedUakt"
+}
+
+export enum FrozenWalletsSnapshotsUrlParam {
+  walletCount = "wallets",
+  upgradeFrozenWalletCount = "wallets-frozen-by-upgrade",
+  ownerFrozenWalletCount = "wallets-frozen-by-owner",
+  totalUakt = "akt-frozen",
+  unbondingUakt = "akt-unbonding",
+  heldUakt = "akt-held",
+  liquidUakt = "akt-liquid",
+  stakedUakt = "akt-staked"
+}
+
 export type BmePeriodData = {
   date: string;
   outstandingAct: number;
@@ -158,6 +180,23 @@ export type SinkPeriodData = {
 export type SinkDashboardData = {
   now: SinkPeriodData;
   compare: SinkPeriodData;
+};
+
+export type FrozenWalletsPeriodData = {
+  date: string;
+  walletCount: number;
+  upgradeFrozenWalletCount: number;
+  ownerFrozenWalletCount: number;
+  totalUakt: number;
+  liquidUakt: number;
+  stakedUakt: number;
+  unbondingUakt: number;
+  heldUakt: number;
+};
+
+export type FrozenWalletsDashboardData = {
+  now: FrozenWalletsPeriodData | null;
+  compare: FrozenWalletsPeriodData | null;
 };
 
 export type SinkTransferStatus = "pending" | "minted" | "voided" | "refund_pending" | "refunded";
