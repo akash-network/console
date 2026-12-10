@@ -261,16 +261,44 @@ describe("graphMetrics", () => {
       }
     );
 
+    it.each([SinkSnapshotsUrlParam.dailyMintedUakt, SinkSnapshotsUrlParam.dailyMintedTransfers])(
+      "marks the Solana migration graph %s as covering the last 24 hours up to now",
+      urlParam => {
+        expect(describeLatestWindow(findGraphMetric("solana-migration-graph", urlParam)!, latestPoint)).toBe("Last 24h · live");
+      }
+    );
+
+    it.each([
+      BmeSnapshotsUrlParam.dailyNetAktBurned,
+      BmeSnapshotsUrlParam.dailyAktBurnedForAct,
+      BmeSnapshotsUrlParam.dailyActMinted,
+      BmeSnapshotsUrlParam.dailyActBurnedForAkt,
+      BmeSnapshotsUrlParam.dailyAktReminted
+    ])("marks the BME graph %s as covering the UTC day so far", urlParam => {
+      expect(describeLatestWindow(findGraphMetric("bme-graph", urlParam)!, latestPoint)).toBe("Since 00:00 UTC · live");
+    });
+
     it("names the completed UTC day daily net spend ends on", () => {
       expect(describeLatestWindow(findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!, latestPoint)).toBe("Full day · Dec 8, 2026 UTC");
     });
 
-    it.each([SnapshotsUrlParam.totalUSDSpent, SnapshotsUrlParam.activeLeases])("says nothing about the window of %s, which is not a daily figure", urlParam => {
-      expect(describeLatestWindow(findGraphMetric("graph", urlParam)!, latestPoint)).toBeUndefined();
+    it.each([
+      ["graph", SnapshotsUrlParam.totalUSDSpent],
+      ["graph", SnapshotsUrlParam.activeLeases],
+      ["bme-graph", BmeSnapshotsUrlParam.netAktBurned],
+      ["bme-graph", BmeSnapshotsUrlParam.collateralRatio],
+      ["solana-migration-graph", SinkSnapshotsUrlParam.mintedUakt],
+      ["solana-migration-graph", SinkSnapshotsUrlParam.pendingUakt]
+    ] as const)("says nothing about the window of the %s %s, which is not a daily figure", (kind, urlParam) => {
+      expect(describeLatestWindow(findGraphMetric(kind, urlParam)!, latestPoint)).toBeUndefined();
     });
 
-    it.each([SnapshotsUrlParam.dailyUsdSpent, SnapshotsUrlParam.dailyNetUsdSpent])("says nothing about %s before its series loads", urlParam => {
-      expect(describeLatestWindow(findGraphMetric("graph", urlParam)!, [])).toBeUndefined();
+    it.each([
+      ["graph", SnapshotsUrlParam.dailyUsdSpent],
+      ["graph", SnapshotsUrlParam.dailyNetUsdSpent],
+      ["bme-graph", BmeSnapshotsUrlParam.dailyNetAktBurned]
+    ] as const)("says nothing about the %s %s before its series loads", (kind, urlParam) => {
+      expect(describeLatestWindow(findGraphMetric(kind, urlParam)!, [])).toBeUndefined();
     });
   });
 

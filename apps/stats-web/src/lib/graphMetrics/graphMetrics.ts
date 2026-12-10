@@ -38,6 +38,7 @@ export type GraphMetric = {
   readCurrent: (sources: GraphSources) => number | undefined;
   endsOnCompletedDay?: boolean;
   measuresLast24Hours?: boolean;
+  measuresSinceUtcMidnight?: boolean;
   featureFlag?: FeatureFlag;
 };
 
@@ -274,6 +275,14 @@ function bmeMetrics(): GraphMetric[] {
     [BmeSnapshotsUrlParam.totalAktReminted, BmeSnapshots.totalAktReminted, "AKT", "Total AKT reminted", "AKT reminted from burned ACT, all-time."]
   ];
 
+  const dailyUrlParams = new Set([
+    BmeSnapshotsUrlParam.dailyNetAktBurned,
+    BmeSnapshotsUrlParam.dailyAktBurnedForAct,
+    BmeSnapshotsUrlParam.dailyActMinted,
+    BmeSnapshotsUrlParam.dailyActBurnedForAkt,
+    BmeSnapshotsUrlParam.dailyAktReminted
+  ]);
+
   return definitions.map(([urlParam, snapshot, unit, title, description]) => ({
     ...bmeGraph(urlParam, snapshot),
     ...(unit === "ratio" ? ratio : tokens(unit)),
@@ -281,6 +290,7 @@ function bmeMetrics(): GraphMetric[] {
     label: title,
     title,
     description,
+    measuresSinceUtcMidnight: dailyUrlParams.has(urlParam),
     readCurrent: (sources: GraphSources) => {
       const value = fromBme(snapshot)(sources);
 
@@ -302,6 +312,8 @@ function solanaMigrationMetrics(): GraphMetric[] {
     ["uniqueSenders", "count", "Migrating addresses", "Addresses migrating to Solana", "Akash addresses that have started a migration transfer, all-time."]
   ];
 
+  const dailyKeys = new Set<keyof typeof SinkSnapshots>(["dailyMintedUakt", "dailyMintedTransfers"]);
+
   return definitions.map(([key, unit, label, title, description]) => ({
     ...solanaMigrationGraph(key),
     ...(unit === "count" ? count : tokens(unit)),
@@ -309,6 +321,7 @@ function solanaMigrationMetrics(): GraphMetric[] {
     label,
     title,
     description,
+    measuresLast24Hours: dailyKeys.has(key),
     readCurrent: (sources: GraphSources) => {
       const value = sources.sink?.now?.[key];
 
@@ -329,12 +342,16 @@ export function toMetricSeries(metric: Pick<GraphMetric, "scale" | "endsOnComple
   return metric.endsOnCompletedDay ? toCompletedDaysSeries(graph, metric.scale) : toSeries(graph, metric.scale);
 }
 
-export function describeLatestWindow(metric: Pick<GraphMetric, "endsOnCompletedDay" | "measuresLast24Hours">, series: SeriesPoint[]) {
+export function describeLatestWindow(
+  metric: Pick<GraphMetric, "endsOnCompletedDay" | "measuresLast24Hours" | "measuresSinceUtcMidnight">,
+  series: SeriesPoint[]
+) {
   const latest = series[series.length - 1];
 
   if (!latest) return undefined;
   if (metric.endsOnCompletedDay) return `Full day · ${formatLongDate(latest.time)} UTC`;
   if (metric.measuresLast24Hours) return "Last 24h · live";
+  if (metric.measuresSinceUtcMidnight) return "Since 00:00 UTC · live";
 
   return undefined;
 }
