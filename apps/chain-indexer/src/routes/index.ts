@@ -7,6 +7,7 @@ import { grantChangesRouter } from "@src/routes/grant-changes/grant-changes.rout
 import { healthzRouter } from "@src/routes/healthz/healthz.router";
 import { messagesRouter } from "@src/routes/messages/messages.router";
 import { networkStatsRouter } from "@src/routes/network-stats/network-stats.router";
+import { providerLeaseRevenuesRouter } from "@src/routes/provider-lease-revenues/provider-lease-revenues.router";
 import { statusRouter } from "@src/routes/status/status.router";
 import { transactionsRouter } from "@src/routes/transactions/transactions.router";
 
@@ -20,6 +21,7 @@ export {
   healthzRouter,
   messagesRouter,
   networkStatsRouter,
+  providerLeaseRevenuesRouter,
   statusRouter,
   transactionsRouter
 };
@@ -36,5 +38,6 @@ export const apiHandlers = [
   deploymentDepositsRouter,
   gpuDeploymentBidsRouter,
   grantChangesRouter,
+  providerLeaseRevenuesRouter,
   networkStatsRouter
 ];

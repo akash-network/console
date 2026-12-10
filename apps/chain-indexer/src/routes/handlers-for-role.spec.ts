@@ -10,6 +10,7 @@ import {
   healthzRouter,
   messagesRouter,
   networkStatsRouter,
+  providerLeaseRevenuesRouter,
   statusRouter,
   transactionsRouter
 } from "@src/routes";
@@ -28,6 +29,7 @@ describe(handlersForRole.name, () => {
       deploymentDepositsRouter,
       gpuDeploymentBidsRouter,
       grantChangesRouter,
+      providerLeaseRevenuesRouter,
       networkStatsRouter
     ]);
   });
