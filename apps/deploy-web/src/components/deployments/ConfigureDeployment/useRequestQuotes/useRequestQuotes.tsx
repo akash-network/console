@@ -5,8 +5,10 @@ import { Button, Snackbar } from "@akashnetwork/ui/components";
 import type { SnackbarKey } from "notistack";
 import { useSnackbar } from "notistack";
 
+import { browserEnvConfig } from "@src/config/browser-env.config";
 import { useServices } from "@src/context/ServicesProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
+import { useGpuModels, useTrialGpuAvailability } from "@src/queries/useGpuQuery";
 import { useCachedNotBiddingProviderCount, useCachedScreenedProviderCount } from "@src/queries/useScreenedProviders";
 import type { SdlBuilderFormValuesType, ServiceType } from "@src/types";
 import { generateSdl } from "@src/utils/sdl/sdlGenerator";
@@ -25,11 +27,14 @@ import { useTrialResourceLimit } from "../ConfigurationPane/HardwareSection/useT
 import { useInheritedSecrets } from "../InheritedSecretsProvider/InheritedSecretsProvider";
 import type { DeploymentFlow } from "../useDeploymentFlow/useDeploymentFlow";
 import { listInvalidFieldMessages, listInvalidFieldPaths } from "./invalidFieldMessages";
-import { describeTrialGpuBlocks, dropTrialBlockedGpuModels } from "./trialGpuFit";
+import type { TrialGpuBlockSummary } from "./trialGpuFit";
+import { describeTrialGpuBlocks, listFreeTrialGpus, moveServicesToTrialGpus, nameTrialGpu, summarizeTrialGpuBlocks } from "./trialGpuFit";
 
 export const DEPENDENCIES = {
   useSnackbar,
   useAddCredits,
+  useGpuModels,
+  useTrialGpuAvailability,
   Snackbar,
   Button,
   // eslint-disable-next-line akash/dependencies-component-or-hook
@@ -62,7 +67,19 @@ type SubmitBlock = { reason: SubmitBlockReason; message: string; renderActions?:
 
 const FITTED_FIELD_OPTIONS = { shouldDirty: true, shouldValidate: true } as const;
 
-const LARGER_DEPLOYMENTS_DESCRIPTION = "Add credits to deploy larger workloads, along with longer runtimes and the full Console.";
+const LARGER_DEPLOYMENTS_OFFER = {
+  description: "Add credits to deploy larger workloads, along with longer runtimes and the full Console.",
+  context: "trial_size_limit"
+};
+
+const EXCLUDED_GPU_OFFER = {
+  description: "Add credits to rent high-end GPUs, along with longer runtimes and the full Console.",
+  context: "configure_choose_provider_trial_gpu"
+};
+
+const ONLY_TRIAL_GPUS_NOTE = "It now uses only GPU models your trial allows.";
+
+const NO_GPU_MODELS: readonly string[] = [];
 
 /** Regenerates the SDL from the values the form just accepted, never a prop snapshot, so validation and creation act on the same spec. */
 export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dependencies: typeof DEPENDENCIES = DEPENDENCIES) {
@@ -72,6 +89,10 @@ export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dep
   const openAddCredits = d.useAddCredits();
   const { analyticsService } = d.useServices();
   const { isRestricted } = d.useTrialGate();
+  const trialBlockedGpuModels = isRestricted ? browserEnvConfig.NEXT_PUBLIC_MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS : NO_GPU_MODELS;
+  const { data: gpuCatalog } = d.useGpuModels();
+  const freeTrialGpus = listFreeTrialGpus(d.useTrialGpuAvailability({ enabled: isRestricted }).data, trialBlockedGpuModels);
+  const trialGpuToSwitchTo = freeTrialGpus?.[0];
   const trialResourceLimit = d.useTrialResourceLimit();
   const inheritedSecrets = d.useInheritedSecrets();
   const countScreenedProviders = d.useCachedScreenedProviderCount();
@@ -108,58 +129,75 @@ export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dep
     explainWhySubmitIsBlocked(messages, renderActions);
   }
 
-  /** Undefined unless both the size and the GPU rules of the trial can be met without the user picking anything. */
-  function fitServicesToTrial(services: ServiceType[], limit: TrialResourceLimit) {
-    const servicesOnTrialGpus = isRestricted ? dropTrialBlockedGpuModels(services) : services;
-    return servicesOnTrialGpus && fitServicesToTrialResourceLimit(servicesOnTrialGpus, limit);
+  /** Undefined unless every trial rule the deployment breaks can be met without the user picking anything. */
+  function fitServicesToTrial(services: ServiceType[], exceededLimit: TrialResourceLimit | undefined) {
+    const servicesOnTrialGpus = moveServicesToTrialGpus(services, trialGpuToSwitchTo, trialBlockedGpuModels);
+    return servicesOnTrialGpus && exceededLimit ? fitServicesToTrialResourceLimit(servicesOnTrialGpus, exceededLimit) : servicesOnTrialGpus;
+  }
+
+  function nameGpuToSwitchTo({ needsSwitch }: TrialGpuBlockSummary) {
+    return needsSwitch && trialGpuToSwitchTo ? nameTrialGpu(trialGpuToSwitchTo, gpuCatalog) : undefined;
+  }
+
+  function trackTrialGpuSwitch({ excludedModels, needsSwitch }: TrialGpuBlockSummary, isSizeFitted: boolean) {
+    analyticsService.track("configure_trial_gpu_switched", {
+      category: "deployments",
+      excludedModels,
+      ...(needsSwitch && trialGpuToSwitchTo ? { switchedTo: `${trialGpuToSwitchTo.vendor}/${trialGpuToSwitchTo.model}` } : {}),
+      isSizeFitted
+    });
   }
 
   /** Fits the services as they are at the click, since the user can edit them while the block stays on screen. */
-  function fitCurrentServicesToTrial(limit: TrialResourceLimit) {
+  function fitCurrentServicesToTrial(exceededLimit: TrialResourceLimit | undefined) {
     const currentServices = getValues().services;
-    const fittedServices = fitServicesToTrial(currentServices, limit);
+    const fittedServices = fitServicesToTrial(currentServices, exceededLimit);
     if (!fittedServices) return;
-    const droppedGpuModels = fittedServices.map(
-      (service, index) => (service.profile.gpuModels?.length ?? 0) !== (currentServices[index].profile.gpuModels?.length ?? 0)
-    );
+    const movedGpuModels = fittedServices.map((service, index) => service.profile.gpuModels !== currentServices[index].profile.gpuModels);
+    const hasMovedGpuModels = movedGpuModels.includes(true);
+    if (!exceededLimit && !hasMovedGpuModels) return;
+    const gpuBlocks = summarizeTrialGpuBlocks(currentServices, trialBlockedGpuModels);
     fittedServices.forEach((service, index) => {
-      setValue(`services.${index}.profile.cpu`, service.profile.cpu, FITTED_FIELD_OPTIONS);
-      setValue(`services.${index}.profile.ram`, service.profile.ram, FITTED_FIELD_OPTIONS);
-      setValue(`services.${index}.profile.ramUnit`, service.profile.ramUnit, FITTED_FIELD_OPTIONS);
-      if (droppedGpuModels[index]) {
+      if (exceededLimit) {
+        setValue(`services.${index}.profile.cpu`, service.profile.cpu, FITTED_FIELD_OPTIONS);
+        setValue(`services.${index}.profile.ram`, service.profile.ram, FITTED_FIELD_OPTIONS);
+        setValue(`services.${index}.profile.ramUnit`, service.profile.ramUnit, FITTED_FIELD_OPTIONS);
+      }
+      if (movedGpuModels[index]) {
         setValue(`services.${index}.profile.gpuModels`, service.profile.gpuModels, FITTED_FIELD_OPTIONS);
       }
     });
-    analyticsService.track("configure_trial_size_fitted", { category: "deployments" });
-    const gpuNote = droppedGpuModels.includes(true) ? " It now uses only GPU models your trial allows." : "";
+    if (exceededLimit) analyticsService.track("configure_trial_size_fitted", { category: "deployments" });
+    if (hasMovedGpuModels) trackTrialGpuSwitch(gpuBlocks, !!exceededLimit);
     enqueueSnackbar(
       <d.Snackbar
-        title="Resized to fit your free trial"
-        subTitle={`This deployment now requests ${describeDeploymentSize(measureDeploymentSize(fittedServices))}.${gpuNote}`}
+        title={exceededLimit ? "Resized to fit your free trial" : nameAppliedGpuFit(nameGpuToSwitchTo(gpuBlocks))}
+        subTitle={describeAppliedTrialFit(fittedServices, { isResized: !!exceededLimit, hasMovedGpuModels })}
         iconVariant="success"
       />,
       { variant: "success" }
     );
   }
 
-  function openAddCreditsForLargerDeployments() {
-    openAddCredits({ initialTab: "purchase", description: LARGER_DEPLOYMENTS_DESCRIPTION, context: "trial_size_limit", suggestFirstDeployment: false });
-  }
-
-  function offerWaysPastTrialSizeLimit(services: ServiceType[], limit: TrialResourceLimit): RenderBlockActions {
-    const canFit = !!fitServicesToTrial(services, limit);
+  function offerWaysPastTrialBlocks(
+    services: ServiceType[],
+    { isGpuBlocked, exceededLimit }: { isGpuBlocked: boolean; exceededLimit: TrialResourceLimit | undefined }
+  ): RenderBlockActions {
+    const gpuToSwitchTo = nameGpuToSwitchTo(summarizeTrialGpuBlocks(services, trialBlockedGpuModels));
+    const fitLabel = fitServicesToTrial(services, exceededLimit) && nameTrialFit(gpuToSwitchTo, !!exceededLimit);
+    const addCreditsOffer = isGpuBlocked ? EXCLUDED_GPU_OFFER : LARGER_DEPLOYMENTS_OFFER;
     return dismiss => (
       <>
-        {canFit && (
+        {fitLabel && (
           <d.Button
             type="button"
             size="sm"
             onClick={() => {
-              fitCurrentServicesToTrial(limit);
+              fitCurrentServicesToTrial(exceededLimit);
               dismiss();
             }}
           >
-            Fit to free trial
+            {fitLabel}
           </d.Button>
         )}
         <d.Button
@@ -167,7 +205,7 @@ export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dep
           size="sm"
           variant="outline"
           onClick={() => {
-            openAddCreditsForLargerDeployments();
+            openAddCredits({ initialTab: "purchase", ...addCreditsOffer, suggestFirstDeployment: false });
             dismiss();
           }}
         >
@@ -177,17 +215,22 @@ export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dep
     );
   }
 
-  function findTrialBlocks(values: SdlBuilderFormValuesType): SubmitBlock[] {
-    const blocks: SubmitBlock[] = isRestricted ? describeTrialGpuBlocks(values.services).map(message => ({ reason: "trial_gpu" as const, message })) : [];
-    const size = measureDeploymentSize(values.services);
-    if (trialResourceLimit && exceedsTrialResourceLimit(size, trialResourceLimit)) {
-      blocks.push({
-        reason: "trial_size_limit",
-        message: `This deployment requests ${describeDeploymentSize(size)}. Free trial deployments are limited to ${describeTrialResourceLimit(trialResourceLimit)}.`,
-        renderActions: offerWaysPastTrialSizeLimit(values.services, trialResourceLimit)
-      });
-    }
-    return blocks;
+  function findTrialBlocks({ services }: SdlBuilderFormValuesType): SubmitBlock[] {
+    const gpuMessages = describeTrialGpuBlocks(
+      services,
+      freeTrialGpus?.map(gpu => nameTrialGpu(gpu, gpuCatalog)),
+      trialBlockedGpuModels
+    );
+    const size = measureDeploymentSize(services);
+    const exceededLimit = trialResourceLimit && exceedsTrialResourceLimit(size, trialResourceLimit) ? trialResourceLimit : undefined;
+    const sizeMessages = exceededLimit
+      ? [`This deployment requests ${describeDeploymentSize(size)}. Free trial deployments are limited to ${describeTrialResourceLimit(exceededLimit)}.`]
+      : [];
+    const renderActions = offerWaysPastTrialBlocks(services, { isGpuBlocked: gpuMessages.length > 0, exceededLimit });
+    return [
+      ...gpuMessages.map(message => ({ reason: "trial_gpu" as const, message, renderActions })),
+      ...sizeMessages.map(message => ({ reason: "trial_size_limit" as const, message, renderActions }))
+    ];
   }
 
   return handleSubmit(
@@ -223,4 +266,19 @@ export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dep
       onInvalid?.(errors);
     }
   );
+}
+
+function nameTrialFit(gpuToSwitchTo: string | undefined, isOverSizeLimit: boolean): string {
+  if (gpuToSwitchTo) return isOverSizeLimit ? `Switch to ${gpuToSwitchTo} and resize` : `Switch to ${gpuToSwitchTo}`;
+  return isOverSizeLimit ? "Fit to free trial" : "Remove excluded GPUs";
+}
+
+function describeAppliedTrialFit(fittedServices: ServiceType[], { isResized, hasMovedGpuModels }: { isResized: boolean; hasMovedGpuModels: boolean }): string {
+  if (!isResized) return ONLY_TRIAL_GPUS_NOTE;
+  const sizeNote = `This deployment now requests ${describeDeploymentSize(measureDeploymentSize(fittedServices))}.`;
+  return hasMovedGpuModels ? `${sizeNote} ${ONLY_TRIAL_GPUS_NOTE}` : sizeNote;
+}
+
+function nameAppliedGpuFit(gpuSwitchedTo: string | undefined): string {
+  return gpuSwitchedTo ? `Switched to ${gpuSwitchedTo}` : "Removed excluded GPUs";
 }

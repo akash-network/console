@@ -26,10 +26,10 @@ export function acceptedGpuModelLabels(models: NonNullable<GpuProfile["gpuModels
     return [];
   }
 
-  return [...new Set(models.map(model => displayNameOf(model.vendor, model.name as string, catalog)))];
+  return [...new Set(models.map(model => gpuModelDisplayName(model.vendor, model.name as string, catalog)))];
 }
 
-function displayNameOf(vendor: string, name: string, catalog: GpuVendor[] | undefined): string {
+export function gpuModelDisplayName(vendor: string, name: string, catalog: GpuVendor[] | undefined): string {
   const catalogModel = catalog?.find(candidate => candidate.name === vendor)?.models.find(model => model.name === name);
   return catalogModel?.displayName ?? name.toUpperCase();
 }
