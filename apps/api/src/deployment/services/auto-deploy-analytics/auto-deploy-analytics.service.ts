@@ -7,6 +7,10 @@ import type { UnmatchedLeaseReason } from "@src/deployment/utils/lease-activity/
 
 type DeployKey = { userId: string; dseq: string };
 
+type RematchedDeploy = DeployKey & { excludedProviders: string[] };
+
+type UnmatchedDeploy = DeployKey & Partial<RematchedDeploy>;
+
 type MatchCounts = { numberOfBids?: number; numberOfCandidates?: number };
 
 type LeaseOutcome = Pick<NewActivity, "userId" | "status" | "meta">;
@@ -27,8 +31,25 @@ export class AutoDeployAnalyticsService {
     this.analyticsService.track(userId, "bids_received", { category: "deployments", numberOfBids, dseq, isAutoDeploy: true });
   }
 
-  trackUnmatched({ userId, dseq }: DeployKey, reason: UnmatchedLeaseReason, counts: MatchCounts = {}): void {
-    this.analyticsService.track(userId, "onboarding_match_failed", { category: "onboarding", reason: MATCH_FAILURE_REASONS[reason], dseq, ...counts });
+  /** Only a match run again has providers to name, the ones whose lease already failed this deploy. */
+  trackUnmatched({ userId, dseq, excludedProviders }: UnmatchedDeploy, reason: UnmatchedLeaseReason, counts: MatchCounts = {}): void {
+    this.analyticsService.track(userId, "onboarding_match_failed", {
+      category: "onboarding",
+      reason: MATCH_FAILURE_REASONS[reason],
+      dseq,
+      ...counts,
+      ...(excludedProviders?.length ? { providers: excludedProviders } : {})
+    });
+  }
+
+  /** A deploy is matched again at most once, so the insert id lets a retried job report it without counting it twice. */
+  trackRematched({ userId, dseq, excludedProviders }: RematchedDeploy): void {
+    this.analyticsService.track(
+      userId,
+      "onboarding_lease_rematched",
+      { category: "onboarding", dseq, providers: excludedProviders },
+      { insertId: `onboarding_lease_rematched:${userId}:${dseq}` }
+    );
   }
 
   /** A pending outcome is a lease still undecided on chain, which is reported once it settles. */
@@ -42,6 +63,7 @@ export class AutoDeployAnalyticsService {
         category: "onboarding",
         reason: "lease_failed",
         dseq,
+        providers,
         errorCode: error?.code,
         pickedBy
       });

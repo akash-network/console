@@ -165,10 +165,15 @@ export class AutoLeaseHandler implements JobHandler<AutoLease> {
   }
 
   /** Reported only by the call that settled the match, so a retried tick never reports an outcome twice. */
-  async #settleUnmatched({ userId, dseq, activityId }: AutoLeaseData, reason: UnmatchedLeaseReason, counts: Partial<MatchCounts> = {}, error?: unknown) {
+  async #settleUnmatched(
+    { userId, dseq, activityId, excludedProviders }: AutoLeaseData,
+    reason: UnmatchedLeaseReason,
+    counts: Partial<MatchCounts> = {},
+    error?: unknown
+  ) {
     this.#logger.warn({ event: "AUTO_LEASE_UNMATCHED", dseq, activityId, reason, ...counts, error });
     const isSettled = await this.activityService.settle(activityId, unmatchedLeaseActivityOf({ userId, dseq }, reason));
-    if (isSettled) this.autoDeployAnalyticsService.trackUnmatched({ userId, dseq }, reason, counts);
+    if (isSettled) this.autoDeployAnalyticsService.trackUnmatched({ userId, dseq, excludedProviders }, reason, counts);
   }
 
   /** A provider picked outside the background lease, such as by a lease created during the request, ends the match without the close a missed deadline would bring. */

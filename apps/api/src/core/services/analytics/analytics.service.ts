@@ -23,6 +23,7 @@ type AnalyticsEvent =
   | "bids_received"
   | "onboarding_match_failed"
   | "onboarding_lease_created"
+  | "onboarding_lease_rematched"
   | "gpu_request_created"
   | "gpu_request_first_reply"
   | "gpu_request_offer_published"

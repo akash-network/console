@@ -259,6 +259,26 @@ describe(AutoLeaseHandler.name, () => {
     });
   });
 
+  it("names the provider whose lease already failed the deploy when the match run again finds no other", async () => {
+    const { handler, payload, analyticsService } = setup({
+      now: new Date(STARTED_AT.getTime() + FIRST_BID_CEILING_MS),
+      excludedProviders: ["akash1hung"],
+      bids: [bidFrom({ provider: "akash1hung", oseq: 2 })]
+    });
+
+    await handler.handle(payload, FIRST_ATTEMPT);
+
+    expect(analyticsService.track).toHaveBeenCalledTimes(1);
+    expect(analyticsService.track).toHaveBeenCalledWith(payload.userId, "onboarding_match_failed", {
+      category: "onboarding",
+      reason: "no_bids",
+      dseq: payload.dseq,
+      numberOfBids: 0,
+      numberOfCandidates: 0,
+      providers: ["akash1hung"]
+    });
+  });
+
   it("still reports the match unmatched when the member may no longer close the deployment", async () => {
     const { handler, payload, deploymentWriterService, activityService } = setup({ now: new Date(STARTED_AT.getTime() + FIRST_BID_CEILING_MS) });
     deploymentWriterService.close.mockRejectedValue(
