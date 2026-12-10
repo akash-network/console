@@ -116,7 +116,7 @@ A sync that starts fresh at a height the backfill reached seeds its parent-hash 
 
 ## Module replay
 
-A handler fix or a new derived table must not cost a full re-index or a sync pause. `BACKFILL_MODULE=<balance|gov|akash|provider|bme|events>` turns a backfill run into a replay of that one module from the raw block archive, under its own `replay:<module>` checkpoint, while live sync keeps the head fresh:
+A handler fix or a new derived table must not cost a full re-index or a sync pause. `BACKFILL_MODULE=<balance|gov|akash|provider|bme|sink|events>` turns a backfill run into a replay of that one module from the raw block archive, under its own `replay:<module>` checkpoint, while live sync keeps the head fresh:
 
 ```
 INDEXER_ROLE=backfill
@@ -168,6 +168,12 @@ Every step claims an `indexer_state` marker (`act-migration:upgrade`, `act-migra
 `akash.bme_supply_totals` holds the running BME totals the legacy indexer kept on every block: the uakt in the vault, the uakt burned for uact, the uact minted, the uact burned for uakt and the uakt reminted. Outstanding uact is minted less burned. A row is written only for a block that changed a total, so the totals at any height are the latest row at or below it, and the current totals are the last row. Each batch starts from the last row below it and inserts with conflicts ignored, so committing a block again changes nothing. The table belongs to the `bme` module: `BACKFILL_MODULE=bme BACKFILL_RESET_MODULE=true` rebuilds it from the archive.
 
 The accounting follows the legacy indexer so that both report the same numbers. Executed ledger records move the four counters: the accrued remint credit is the uakt burned, the issued remint credit is the uakt reminted, and the minted and burned coins count when they are uact. The vault balance moves by burned less reminted, plus the block-level uakt transfers into the BME module account (governance or upgrade funding). When the chain emits `EventVaultFunded`, the balance it reports replaces the running one for that block. A block-level burn of uakt or axlUSDC by the BME module followed by a uact mint is one of the upgrade's denom conversions: the mint is added to the uact minted, and the uakt burned is taken back out of the vault, since it arrived by transfer in the same block.
+
+## Solana sink transfers
+
+`akash.sink_transfers` holds one row per x/sink transfer to Solana, keyed by the creation height and per-block sequence of its chain id, with the owner, the Solana recipient, the amount, the current status (`pending`, `minted`, `voided`, `refund_pending` or `refunded`) and the height of the last status change. `akash.sink_totals_snapshots` holds the module's absolute totals after each block that changed them, so the totals at any height are the latest row at or below it. Both are read from the `akash.sink.v1` events, never from the message bodies, and follow the legacy indexer: successful transactions are read in order and the block-level events after them, and of a block's totals the end-block event wins over the last transaction's, which wins over the begin-block one.
+
+Each transfer row remembers the last event folded into it (`last_change_height`, `last_change_ordinal`), so committing a block again skips what the row already carries. The tables belong to the `sink` module: `BACKFILL_MODULE=sink BACKFILL_RESET_MODULE=true` rebuilds them from the archive.
 
 ## Reconciliation
 

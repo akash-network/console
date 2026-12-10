@@ -11,7 +11,9 @@ import {
   BmeSupplyTotals,
   Deployments,
   IndexerState,
-  Providers
+  Providers,
+  SinkTotalsSnapshots,
+  SinkTransfers
 } from "@src/db/schema";
 import { ModuleResetService } from "@src/pipeline/module-replay/module-reset.service";
 import type { ChainDatabase } from "@src/providers/db.provider";
@@ -79,6 +81,41 @@ describe(ModuleResetService.name, () => {
 
     expect(await db.select().from(BmeSupplyTotals)).toEqual([]);
     expect(await db.select().from(BmeStatusChanges)).toEqual([]);
+  });
+
+  it("empties the sink transfers and totals so a replay rebuilds them", async () => {
+    const { service, db, accountId } = await setup();
+    await db.delete(SinkTotalsSnapshots);
+    await db.insert(SinkTransfers).values({
+      height: 5,
+      sequence: 1,
+      ownerAccountId: accountId,
+      recipient: "CA7haEbmqKYBY7XtQLQzhDYHH1fNrf7Gop3Xshq7Qa8v",
+      amount: "10",
+      status: "minted",
+      statusHeight: 6,
+      lastChangeHeight: 6,
+      lastChangeOrdinal: 0
+    });
+    await db.insert(SinkTotalsSnapshots).values({
+      height: 5,
+      pendingAmount: "0",
+      pendingCount: 0,
+      mintedAmount: "10",
+      mintedCount: 1,
+      voidedAmount: "0",
+      voidedCount: 0,
+      refundPendingAmount: "0",
+      refundPendingCount: 0,
+      refundedAmount: "0",
+      refundedCount: 0
+    });
+
+    await db.transaction(tx => service.reset(tx, "sink"));
+
+    expect(await db.select().from(SinkTransfers)).toEqual([]);
+    expect(await db.select().from(SinkTotalsSnapshots)).toEqual([]);
+    expect(await db.select().from(Accounts)).toHaveLength(1);
   });
 
   it("drops the genesis marker with the balance tables so the seed can run again", async () => {

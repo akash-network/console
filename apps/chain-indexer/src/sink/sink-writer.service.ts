@@ -104,7 +104,6 @@ export class SinkWriter {
   }
 
   async #readTransfers(tx: ChainTransaction, keys: SinkTransferKey[]): Promise<Map<string, TransferRow>> {
-    const wanted = new Set(keys.map(keyOf));
     const heights = [...new Set(keys.map(key => key.height))];
     const sequences = [...new Set(keys.map(key => key.sequence))];
     const transfers = new Map<string, TransferRow>();
@@ -115,9 +114,7 @@ export class SinkWriter {
         .from(SinkTransfers)
         .where(and(inArray(SinkTransfers.height, heightChunk), inArray(SinkTransfers.sequence, sequences)));
       for (const row of rows) {
-        if (wanted.has(keyOf(row))) {
-          transfers.set(keyOf(row), row);
-        }
+        transfers.set(keyOf(row), row);
       }
     }
     return transfers;
