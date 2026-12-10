@@ -46,7 +46,7 @@ const OWN_PUBLISHER_KEY = ["v1", "getCurrentTemplatePublisher"];
 const INSIGHTS = { days: 30, from: "2026-10-29", to: "2026-11-27", daily: [], versions: [], hints: [] };
 const READINESS_KEY = ["v1", "getUserTemplatePublishReadiness", { id: "tpl-1" }];
 const READINESS = {
-  termsVersion: "2026-11",
+  termsVersion: "2026-12",
   requirements: [{ key: "email_verified", met: true }],
   checks: [{ key: "sdl_valid", status: "passed", issues: [] }],
   ranAt: "2026-11-18T18:00:00.000Z",
@@ -119,9 +119,9 @@ describe("useUserTemplateQueries", () => {
       queryClient.setQueryData(LIST_KEY, { data: [LIST_ITEM] });
       queryClient.setQueryData(["v1", "listUserTemplateVersions", { id: "tpl-2" }], { data: [VERSION] });
 
-      await act(() => result.current.mutateAsync({ id: "tpl-1", data: { acceptedTermsVersion: "2026-11" } }));
+      await act(() => result.current.mutateAsync({ id: "tpl-1", data: { acceptedTermsVersion: "2026-12" } }));
 
-      expect(publishUserTemplate).toHaveBeenCalledWith({ id: "tpl-1", data: { acceptedTermsVersion: "2026-11" } });
+      expect(publishUserTemplate).toHaveBeenCalledWith({ id: "tpl-1", data: { acceptedTermsVersion: "2026-12" } });
       expect(queryClient.getQueryData(TEMPLATE_KEY)).toEqual({ data: published });
       expect(queryClient.getQueryState(VERSIONS_KEY)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(LIST_KEY)?.isInvalidated).toBe(true);
@@ -135,7 +135,7 @@ describe("useUserTemplateQueries", () => {
       queryClient.setQueryData(LIST_KEY, { data: [LIST_ITEM] });
 
       await act(async () => {
-        await expect(result.current.mutateAsync({ id: "tpl-1", data: { acceptedTermsVersion: "2026-11" } })).rejects.toThrow("refused");
+        await expect(result.current.mutateAsync({ id: "tpl-1", data: { acceptedTermsVersion: "2026-12" } })).rejects.toThrow("refused");
       });
 
       expect(queryClient.getQueryData(TEMPLATE_KEY)).toEqual({ data: TEMPLATE });

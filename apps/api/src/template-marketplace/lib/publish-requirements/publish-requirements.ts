@@ -1,5 +1,5 @@
 /** Bumped whenever the community template terms change, so an acceptance names the text it was given for. */
-export const COMMUNITY_TEMPLATE_TERMS_VERSION = "2026-11";
+export const COMMUNITY_TEMPLATE_TERMS_VERSION = "2026-12";
 
 export const PUBLISH_REQUIREMENT_KEYS = ["email_verified", "organization_payment", "publisher_role", "publisher_in_good_standing"] as const;
 
