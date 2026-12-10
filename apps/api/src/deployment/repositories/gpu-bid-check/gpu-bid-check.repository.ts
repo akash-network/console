@@ -1,4 +1,4 @@
-import { and, countDistinct, eq, gt, gte, inArray, isNull, lt, max, or, sql } from "drizzle-orm";
+import { and, countDistinct, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
@@ -137,37 +137,40 @@ export class GpuBidCheckRepository extends BaseRepository<Table, GpuBidCheckInpu
       gte(this.table.checkedAt, since)
     );
 
-    const lastBids = this.cursor
+    const isUserDeploymentMiss = and(eq(this.table.source, "user-deployment"), eq(this.table.screened, true), eq(this.table.bid, false));
+
+    const requestedChecks = this.cursor
       .select({
         provider: this.table.provider,
-        vendor: lowerVendor().as("last_bid_vendor"),
-        model: lowerModel().as("last_bid_model"),
-        lastBidAt: max(this.table.checkedAt).as("last_bid_at")
+        vendor: lowerVendor().as("lower_vendor"),
+        model: lowerModel().as("lower_model"),
+        deployer: this.table.deployer,
+        dseq: this.table.dseq,
+        checkedAt: this.table.checkedAt,
+        isMiss: sql<boolean>`${isUserDeploymentMiss}`.as("is_miss"),
+        lastBidAt:
+          sql<Date | null>`max(${this.table.checkedAt}) filter (where ${this.table.bid}) over (partition by ${this.table.provider}, ${lowerVendor()}, ${lowerModel()})`.as(
+            "last_bid_at"
+          )
       })
       .from(this.table)
-      .where(and(isRequestedCheckSinceCutoff, eq(this.table.bid, true)))
-      .groupBy(this.table.provider, lowerVendor(), lowerModel())
-      .as("last_bids");
+      .where(isRequestedCheckSinceCutoff)
+      .as("requested_checks");
 
-    const isMissSinceLastBid = and(
-      eq(this.table.source, "user-deployment"),
-      eq(this.table.screened, true),
-      eq(this.table.bid, false),
-      or(isNull(lastBids.lastBidAt), gt(this.table.checkedAt, lastBids.lastBidAt))
-    );
+    const isMissSinceLastBid = sql`${requestedChecks.isMiss} and (${requestedChecks.lastBidAt} is null or ${requestedChecks.checkedAt} > ${requestedChecks.lastBidAt})`;
 
     return this.cursor
       .select({
-        provider: this.table.provider,
-        vendor: lowerVendor(),
-        model: lowerModel(),
-        missedDeployments: sql<number>`count(distinct (${this.table.deployer}, ${this.table.dseq})) filter (where ${isMissSinceLastBid})`.mapWith(Number),
-        missedDeployers: sql<number>`count(distinct ${this.table.deployer}) filter (where ${isMissSinceLastBid})`.mapWith(Number),
-        bidSinceCutoff: sql<boolean>`${lastBids.lastBidAt} is not null`
+        provider: requestedChecks.provider,
+        vendor: requestedChecks.vendor,
+        model: requestedChecks.model,
+        missedDeployments: sql<number>`count(distinct (${requestedChecks.deployer}, ${requestedChecks.dseq})) filter (where ${isMissSinceLastBid})`.mapWith(
+          Number
+        ),
+        missedDeployers: sql<number>`count(distinct ${requestedChecks.deployer}) filter (where ${isMissSinceLastBid})`.mapWith(Number),
+        bidSinceCutoff: sql<boolean>`bool_or(${requestedChecks.lastBidAt} is not null)`
       })
-      .from(this.table)
-      .leftJoin(lastBids, and(eq(lastBids.provider, this.table.provider), eq(lastBids.vendor, lowerVendor()), eq(lastBids.model, lowerModel())))
-      .where(isRequestedCheckSinceCutoff)
-      .groupBy(this.table.provider, lowerVendor(), lowerModel(), lastBids.lastBidAt);
+      .from(requestedChecks)
+      .groupBy(requestedChecks.provider, requestedChecks.vendor, requestedChecks.model);
   }
 }
