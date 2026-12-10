@@ -74,7 +74,7 @@ describe(DeploymentDepositsService.name, () => {
     const microUsdByDseq = Object.fromEntries(
       deposits.filter(deposit => deposit.kind === "deployment_create").map(deposit => [deposit.dseq, deposit.microUsd])
     );
-    expect(microUsdByDseq).toEqual({ "7": 2500000, "8": 300, "9": 400, "10": 0, "12": 0 });
+    expect(microUsdByDseq).toEqual({ "7": 2500000, "8": 300, "9": 400, "10": 0, "12": 250 });
     const onUnpricedDay = await service.list({
       owners: [OWNER],
       dseq: "11",
@@ -85,14 +85,14 @@ describe(DeploymentDepositsService.name, () => {
     expect(onUnpricedDay.deposits).toEqual([expect.objectContaining({ dseq: "11", denom: "uakt", amount: "600", microUsd: 0 })]);
   });
 
-  it("values a create whose top-ups exceed what the deployment holds at zero", async () => {
+  it("reports a deployment a migration moved to another denom in the denom its deposits were made in", async () => {
     const { service } = await setup();
 
     const { deposits } = await service.list({ owners: [OTHER_OWNER], dseq: "12", ...WINDOW });
 
     expect(deposits).toEqual([
-      expect.objectContaining({ kind: "deployment_create", amount: "-200", microUsd: 0 }),
-      expect.objectContaining({ kind: "top_up", amount: "700", microUsd: 700 })
+      expect.objectContaining({ kind: "deployment_create", denom: "uakt", amount: "500", microUsd: 250 }),
+      expect.objectContaining({ kind: "top_up", denom: "uakt", amount: "700", microUsd: 350 })
     ]);
   });
 
@@ -122,6 +122,30 @@ describe(DeploymentDepositsService.name, () => {
     });
 
     expect(deposits.map(deposit => deposit.height)).toEqual([11]);
+  });
+
+  it("takes the top-ups sent after the window off a create inside it", async () => {
+    const { service } = await setup();
+
+    const { deposits } = await service.list({
+      owners: [OWNER],
+      dseq: "7",
+      from: new Date("2026-08-11T00:00:00Z"),
+      to: new Date("2026-08-11T00:01:06Z"),
+      limit: 100
+    });
+
+    expect(deposits.map(deposit => ({ kind: deposit.kind, height: deposit.height, amount: deposit.amount }))).toEqual([
+      { kind: "deployment_create", height: 10, amount: "5000000" }
+    ]);
+  });
+
+  it("finds nothing in a window that starts after the newest block", async () => {
+    const { service } = await setup();
+
+    const page = await service.list({ owners: [OWNER, OTHER_OWNER], from: new Date("2026-08-13T00:00:01Z"), to: new Date("2026-08-20T00:00:00Z"), limit: 100 });
+
+    expect(page).toEqual({ deposits: [], nextCursor: null });
   });
 
   it("pages through the deposits with the cursor of the page before, and ends on a null cursor", async () => {
@@ -200,7 +224,7 @@ describe(DeploymentDepositsService.name, () => {
       .insert(Accounts)
       .values([{ address: OWNER }, { address: OTHER_OWNER }])
       .returning();
-    const [topped, inAct, inUsdc, inUnknownDenom, onUnpricedDay, overdrawn] = await db
+    const [topped, inAct, inUsdc, inUnknownDenom, onUnpricedDay, migrated] = await db
       .insert(Deployments)
       .values([
         buildDeployment(owner.id, "7", "uakt", "8000000"),
@@ -208,7 +232,7 @@ describe(DeploymentDepositsService.name, () => {
         buildDeployment(otherOwner.id, "9", "uusdc", "400"),
         buildDeployment(otherOwner.id, "10", "ibc/ABC", "500"),
         buildDeployment(owner.id, "11", "uakt", "600"),
-        buildDeployment(otherOwner.id, "12", "uact", "500")
+        buildDeployment(otherOwner.id, "12", "uact", "2640")
       ])
       .returning();
 
@@ -236,13 +260,13 @@ describe(DeploymentDepositsService.name, () => {
       .returning();
     const typeId = (type: string) => types.find(row => row.type === type)!.id;
     const messages = [
-      { height: 10, txIndex: 0, index: 0, type: CREATE, deployment: topped, event: "created" as const, details: { denom: "uakt", deposit: "5000000" } },
+      { height: 10, txIndex: 0, index: 0, type: CREATE, deployment: topped, event: "created" as const, details: { denom: "uakt", deposit: "1000000" } },
       { height: 10, txIndex: 1, index: 0, type: CREATE, deployment: inAct, event: "created" as const, details: { denom: "uact", deposit: "300" } },
       { height: 10, txIndex: 2, index: 0, type: CREATE, deployment: inUsdc, event: "created" as const, details: { denom: "uusdc", deposit: "400" } },
       { height: 10, txIndex: 3, index: 0, type: CREATE, deployment: inUnknownDenom, event: "created" as const, details: { denom: "ibc/ABC", deposit: "500" } },
-      { height: 10, txIndex: 4, index: 0, type: CREATE, deployment: overdrawn, event: "created" as const, details: { denom: "uact", deposit: "500" } },
+      { height: 10, txIndex: 4, index: 0, type: CREATE, deployment: migrated, event: "created" as const, details: { denom: "uakt", deposit: "500" } },
       { height: 11, txIndex: 0, index: 0, type: DEPOSIT, deployment: topped, event: "deposited" as const, details: { denom: "uakt", amount: "1000000" } },
-      { height: 11, txIndex: 1, index: 0, type: DEPOSIT, deployment: overdrawn, event: "deposited" as const, details: { denom: "uact", amount: "700" } },
+      { height: 11, txIndex: 1, index: 0, type: DEPOSIT, deployment: migrated, event: "deposited" as const, details: { denom: "uakt", amount: "700" } },
       { height: 12, txIndex: 0, index: 0, type: EXEC, deployment: topped, event: "deposited" as const, details: { denom: "uakt", amount: "4000000" } },
       {
         height: 20,
