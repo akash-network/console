@@ -449,6 +449,381 @@
         }
       }
     },
+    "/v1/transactions": {
+      "get": {
+        "operationId": "listTransactions",
+        "summary": "List the most recent transactions",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Number of most recent transactions to return",
+              "example": 20
+            },
+            "required": false,
+            "description": "Number of most recent transactions to return",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The most recent transactions, newest block first and in block order within a block",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "height": {
+                            "type": "number"
+                          },
+                          "index": {
+                            "type": "number"
+                          },
+                          "datetime": {
+                            "type": "string"
+                          },
+                          "hash": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "number",
+                            "description": "0 when the transaction succeeded"
+                          },
+                          "codespace": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "error": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "The chain's log for a failed transaction"
+                          },
+                          "gasUsed": {
+                            "type": "number"
+                          },
+                          "gasWanted": {
+                            "type": "number"
+                          },
+                          "fee": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "denom": {
+                                  "type": "string"
+                                },
+                                "amount": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "denom",
+                                "amount"
+                              ]
+                            }
+                          },
+                          "memo": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "messages": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "index": {
+                                  "type": "number"
+                                },
+                                "type": {
+                                  "type": "string"
+                                },
+                                "amount": {
+                                  "type": "object",
+                                  "nullable": true,
+                                  "properties": {
+                                    "denom": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "denom",
+                                    "amount"
+                                  ],
+                                  "description": "The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message"
+                                }
+                              },
+                              "required": [
+                                "index",
+                                "type",
+                                "amount"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "height",
+                          "index",
+                          "datetime",
+                          "hash",
+                          "code",
+                          "codespace",
+                          "error",
+                          "gasUsed",
+                          "gasWanted",
+                          "fee",
+                          "memo",
+                          "messages"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transactions/{hash}": {
+      "get": {
+        "operationId": "getTransaction",
+        "summary": "Get a transaction with its signers and messages",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$",
+              "description": "Transaction hash in hex",
+              "example": "A91A0B6726FAF992ADA1C1C78CC49E0DB1449CB71CEFE467592B846D5692A8AC"
+            },
+            "required": true,
+            "description": "Transaction hash in hex",
+            "name": "hash",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The transaction with that hash, its signers and its decoded messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number"
+                        },
+                        "index": {
+                          "type": "number"
+                        },
+                        "datetime": {
+                          "type": "string"
+                        },
+                        "hash": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "number",
+                          "description": "0 when the transaction succeeded"
+                        },
+                        "codespace": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "error": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The chain's log for a failed transaction"
+                        },
+                        "gasUsed": {
+                          "type": "number"
+                        },
+                        "gasWanted": {
+                          "type": "number"
+                        },
+                        "fee": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "denom": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "denom",
+                              "amount"
+                            ]
+                          }
+                        },
+                        "memo": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "messages": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "index": {
+                                "type": "number"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "denom": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "denom",
+                                  "amount"
+                                ],
+                                "description": "The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message"
+                              },
+                              "data": {
+                                "nullable": true,
+                                "description": "The message in proto JSON form; null for a message type the indexer does not decode"
+                              },
+                              "relatedDeployment": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "owner": {
+                                    "type": "string"
+                                  },
+                                  "dseq": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "dseq"
+                                ],
+                                "description": "The deployment an Akash message is about"
+                              }
+                            },
+                            "required": [
+                              "index",
+                              "type",
+                              "amount",
+                              "relatedDeployment"
+                            ]
+                          }
+                        },
+                        "feePayer": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "feeGranter": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "signers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "address": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "sequence": {
+                                "type": "string"
+                              },
+                              "multisig": {
+                                "type": "object",
+                                "properties": {
+                                  "threshold": {
+                                    "type": "number"
+                                  },
+                                  "members": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "threshold",
+                                  "members"
+                                ],
+                                "description": "Set for a multisig signer: how many of its member accounts must sign"
+                              }
+                            },
+                            "required": [
+                              "address",
+                              "sequence"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "height",
+                        "index",
+                        "datetime",
+                        "hash",
+                        "code",
+                        "codespace",
+                        "error",
+                        "gasUsed",
+                        "gasWanted",
+                        "fee",
+                        "memo",
+                        "messages",
+                        "feePayer",
+                        "feeGranter",
+                        "signers"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed transaction has that hash"
+          }
+        }
+      }
+    },
     "/v1/addresses/{address}/transactions": {
       "get": {
         "operationId": "listAddressTransactions",

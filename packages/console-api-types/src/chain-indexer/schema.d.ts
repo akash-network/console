@@ -4,420 +4,581 @@
  */
 
 export interface paths {
-  "/v1/healthz": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Health check */
-    get: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description Returns ok */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              data: {
-                /** @enum {string} */
-                status: "ok";
-              };
-            };
-          };
+    "/v1/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
         };
-      };
+        /** Health check */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Returns ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** @enum {string} */
+                                status: "ok";
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/status": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Indexer status with per-stream checkpoints */
+        get: operations["getStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Indexer status with per-stream checkpoints */
-    get: operations["getStatus"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/blocks": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the most recent blocks */
+        get: operations["listBlocks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** List the most recent blocks */
-    get: operations["listBlocks"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/blocks/{height}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/blocks/{height}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a block with its transactions */
+        get: operations["getBlock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Get a block with its transactions */
-    get: operations["getBlock"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/addresses/{address}/transactions": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the most recent transactions */
+        get: operations["listTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** List the transactions an address signed or moved coins in */
-    get: operations["listAddressTransactions"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/network-stats": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/transactions/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a transaction with its signers and messages */
+        get: operations["getTransaction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Get the current network activity and the most recent closed days */
-    get: operations["getNetworkStats"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
+    "/v1/addresses/{address}/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the transactions an address signed or moved coins in */
+        get: operations["listAddressTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/network-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the current network activity and the most recent closed days */
+        get: operations["getNetworkStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-  schemas: never;
-  responses: never;
-  parameters: never;
-  requestBodies: never;
-  headers: never;
-  pathItems: never;
+    schemas: never;
+    responses: never;
+    parameters: never;
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-  getStatus: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Returns the indexer role, network, and checkpoints */
-      200: {
-        headers: {
-          [name: string]: unknown;
+    getStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
         };
-        content: {
-          "application/json": {
-            data: {
-              network: string;
-              role: string;
-              checkpoints: {
-                stream: string;
-                lastHeight: number;
-                updatedAt: string;
-              }[];
-              deadLetters: {
-                total: number;
-                byType: {
-                  type: string;
-                  count: number;
-                }[];
-              };
-              deferredIndexes: string[];
-              jobs: {
-                name: string;
-                lastStartedAt: string;
-                lastFinishedAt: string | null;
-                /** @enum {string} */
-                lastStatus: "running" | "success" | "failure";
-                lastError: string | null;
-                successCount: number;
-                failureCount: number;
-              }[];
+        requestBody?: never;
+        responses: {
+            /** @description Returns the indexer role, network, and checkpoints */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            network: string;
+                            role: string;
+                            checkpoints: {
+                                stream: string;
+                                lastHeight: number;
+                                updatedAt: string;
+                            }[];
+                            deadLetters: {
+                                total: number;
+                                byType: {
+                                    type: string;
+                                    count: number;
+                                }[];
+                            };
+                            deferredIndexes: string[];
+                            jobs: {
+                                name: string;
+                                lastStartedAt: string;
+                                lastFinishedAt: string | null;
+                                /** @enum {string} */
+                                lastStatus: "running" | "success" | "failure";
+                                lastError: string | null;
+                                successCount: number;
+                                failureCount: number;
+                            }[];
+                        };
+                    };
+                };
             };
-          };
         };
-      };
     };
-  };
-  listBlocks: {
-    parameters: {
-      query?: {
-        /** @description Number of most recent blocks to return */
-        limit?: number;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The most recent blocks, newest first */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            data: {
-              height: number;
-              datetime: string;
-              hash: string;
-              proposer: {
-                /** @description Consensus (hex) address of the proposer */
-                address: string;
-                operatorAddress: string | null;
-                moniker: string | null;
-              };
-              transactionCount: number;
-            }[];
-          };
-        };
-      };
-    };
-  };
-  getBlock: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Block height */
-        height: number;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The block at that height with its transactions and their message types */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            data: {
-              height: number;
-              datetime: string;
-              hash: string;
-              proposer: {
-                /** @description Consensus (hex) address of the proposer */
-                address: string;
-                operatorAddress: string | null;
-                moniker: string | null;
-              };
-              transactionCount: number;
-              parentHash: string | null;
-              transactions: {
-                index: number;
-                hash: string;
-                code: number;
-                gasUsed: number;
-                gasWanted: number;
-                fee: {
-                  denom: string;
-                  amount: string;
-                }[];
-                messages: {
-                  index: number;
-                  type: string;
-                }[];
-              }[];
+    listBlocks: {
+        parameters: {
+            query?: {
+                /** @description Number of most recent blocks to return */
+                limit?: number;
             };
-          };
+            header?: never;
+            path?: never;
+            cookie?: never;
         };
-      };
-      /** @description The height is not indexed */
-      404: {
-        headers: {
-          [name: string]: unknown;
+        requestBody?: never;
+        responses: {
+            /** @description The most recent blocks, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            height: number;
+                            datetime: string;
+                            hash: string;
+                            proposer: {
+                                /** @description Consensus (hex) address of the proposer */
+                                address: string;
+                                operatorAddress: string | null;
+                                moniker: string | null;
+                            };
+                            transactionCount: number;
+                        }[];
+                    };
+                };
+            };
         };
-        content?: never;
-      };
     };
-  };
-  listAddressTransactions: {
-    parameters: {
-      query?: {
-        /** @description Transactions to skip, newest first */
-        skip?: number | null;
-        /** @description Transactions to return */
-        limit?: number;
-      };
-      header?: never;
-      path: {
-        /** @description Account address */
-        address: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description A page of the address's transactions, newest first, and whether more follow */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            data: {
-              /** @description Whether older transactions follow this page */
-              hasMore: boolean;
-              transactions: {
+    getBlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Block height */
                 height: number;
-                datetime: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The block at that height with its transactions and their message types */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            height: number;
+                            datetime: string;
+                            hash: string;
+                            proposer: {
+                                /** @description Consensus (hex) address of the proposer */
+                                address: string;
+                                operatorAddress: string | null;
+                                moniker: string | null;
+                            };
+                            transactionCount: number;
+                            parentHash: string | null;
+                            transactions: {
+                                index: number;
+                                hash: string;
+                                code: number;
+                                gasUsed: number;
+                                gasWanted: number;
+                                fee: {
+                                    denom: string;
+                                    amount: string;
+                                }[];
+                                messages: {
+                                    index: number;
+                                    type: string;
+                                }[];
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description The height is not indexed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listTransactions: {
+        parameters: {
+            query?: {
+                /** @description Number of most recent transactions to return */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The most recent transactions, newest block first and in block order within a block */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            height: number;
+                            index: number;
+                            datetime: string;
+                            hash: string;
+                            /** @description 0 when the transaction succeeded */
+                            code: number;
+                            codespace: string | null;
+                            /** @description The chain's log for a failed transaction */
+                            error: string | null;
+                            gasUsed: number;
+                            gasWanted: number;
+                            fee: {
+                                denom: string;
+                                amount: string;
+                            }[];
+                            memo: string | null;
+                            messages: {
+                                index: number;
+                                type: string;
+                                /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
+                                amount: {
+                                    denom: string;
+                                    amount: string;
+                                } | null;
+                            }[];
+                        }[];
+                    };
+                };
+            };
+        };
+    };
+    getTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Transaction hash in hex */
                 hash: string;
-                code: number;
-                gasUsed: number;
-                gasWanted: number;
-                fee: {
-                  denom: string;
-                  amount: string;
-                }[];
-                /** @description How the address took part: it signed the transaction, or sent or received coins in it */
-                roles: ("signer" | "sender" | "receiver")[];
-                messages: {
-                  index: number;
-                  type: string;
-                }[];
-              }[];
             };
-          };
+            cookie?: never;
         };
-      };
-    };
-  };
-  getNetworkStats: {
-    parameters: {
-      query?: {
-        /** @description Number of most recent closed UTC days to include */
-        days?: number | null;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Active leases, resources and spend as of the last aggregated block, plus per-day rollups */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            data: {
-              height: number;
-              datetime: string;
-              activeLeaseCount: number;
-              totalLeaseCount: number;
-              /** @description Transactions in every block through the aggregation height */
-              transactionCount: number;
-              activeProviderCount: number;
-              active: {
-                cpuUnits: number;
-                gpuUnits: number;
-                memoryBytes: number;
-                ephemeralStorageBytes: number;
-                persistentStorageBytes: number;
-              };
-              totalSpent: {
-                uakt: string;
-                uusdc: string;
-                uact: string;
-              };
-              /** @description Cumulative USD spend as of the aggregation height: the closed days plus the open day priced at its own AKT close */
-              totalUsdSpent: string;
-              daily: {
-                date: string;
-                closeHeight: number;
-                activeLeaseCount: number;
-                totalLeaseCount: number;
-                /** @description Transactions in every block through this day's close */
-                totalTransactionCount: number;
-                dailyLeaseCount: number;
-                activeProviderCount: number;
-                active: {
-                  cpuUnits: number;
-                  gpuUnits: number;
-                  memoryBytes: number;
-                  ephemeralStorageBytes: number;
-                  persistentStorageBytes: number;
+        requestBody?: never;
+        responses: {
+            /** @description The transaction with that hash, its signers and its decoded messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
                 };
-                totalSpent: {
-                  uakt: string;
-                  uusdc: string;
-                  uact: string;
+                content: {
+                    "application/json": {
+                        data: {
+                            height: number;
+                            index: number;
+                            datetime: string;
+                            hash: string;
+                            /** @description 0 when the transaction succeeded */
+                            code: number;
+                            codespace: string | null;
+                            /** @description The chain's log for a failed transaction */
+                            error: string | null;
+                            gasUsed: number;
+                            gasWanted: number;
+                            fee: {
+                                denom: string;
+                                amount: string;
+                            }[];
+                            memo: string | null;
+                            messages: {
+                                index: number;
+                                type: string;
+                                /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
+                                amount: {
+                                    denom: string;
+                                    amount: string;
+                                } | null;
+                                /** @description The message in proto JSON form; null for a message type the indexer does not decode */
+                                data?: unknown;
+                                /** @description The deployment an Akash message is about */
+                                relatedDeployment: {
+                                    owner: string;
+                                    dseq: string;
+                                } | null;
+                            }[];
+                            feePayer: string | null;
+                            feeGranter: string | null;
+                            signers: {
+                                address: string | null;
+                                sequence: string;
+                                /** @description Set for a multisig signer: how many of its member accounts must sign */
+                                multisig?: {
+                                    threshold: number;
+                                    members: string[];
+                                };
+                            }[];
+                        };
+                    };
                 };
-                dailySpent: {
-                  uakt: string;
-                  uusdc: string;
-                  uact: string;
-                };
-                dailyUsdSpent: string | null;
-                /** @description Cumulative USD spend through this day's close; a day without an AKT price counts its stablecoin spend only */
-                totalUsdSpent: string;
-              }[];
             };
-          };
+            /** @description No indexed transaction has that hash */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
-      };
-      /** @description No block has been aggregated yet */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
     };
-  };
+    listAddressTransactions: {
+        parameters: {
+            query?: {
+                /** @description Transactions to skip, newest first */
+                skip?: number | null;
+                /** @description Transactions to return */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Account address */
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the address's transactions, newest first, and whether more follow */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description Whether older transactions follow this page */
+                            hasMore: boolean;
+                            transactions: {
+                                height: number;
+                                datetime: string;
+                                hash: string;
+                                code: number;
+                                gasUsed: number;
+                                gasWanted: number;
+                                fee: {
+                                    denom: string;
+                                    amount: string;
+                                }[];
+                                /** @description How the address took part: it signed the transaction, or sent or received coins in it */
+                                roles: ("signer" | "sender" | "receiver")[];
+                                messages: {
+                                    index: number;
+                                    type: string;
+                                }[];
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getNetworkStats: {
+        parameters: {
+            query?: {
+                /** @description Number of most recent closed UTC days to include */
+                days?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active leases, resources and spend as of the last aggregated block, plus per-day rollups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            height: number;
+                            datetime: string;
+                            activeLeaseCount: number;
+                            totalLeaseCount: number;
+                            /** @description Transactions in every block through the aggregation height */
+                            transactionCount: number;
+                            activeProviderCount: number;
+                            active: {
+                                cpuUnits: number;
+                                gpuUnits: number;
+                                memoryBytes: number;
+                                ephemeralStorageBytes: number;
+                                persistentStorageBytes: number;
+                            };
+                            totalSpent: {
+                                uakt: string;
+                                uusdc: string;
+                                uact: string;
+                            };
+                            /** @description Cumulative USD spend as of the aggregation height: the closed days plus the open day priced at its own AKT close */
+                            totalUsdSpent: string;
+                            daily: {
+                                date: string;
+                                closeHeight: number;
+                                activeLeaseCount: number;
+                                totalLeaseCount: number;
+                                /** @description Transactions in every block through this day's close */
+                                totalTransactionCount: number;
+                                dailyLeaseCount: number;
+                                activeProviderCount: number;
+                                active: {
+                                    cpuUnits: number;
+                                    gpuUnits: number;
+                                    memoryBytes: number;
+                                    ephemeralStorageBytes: number;
+                                    persistentStorageBytes: number;
+                                };
+                                totalSpent: {
+                                    uakt: string;
+                                    uusdc: string;
+                                    uact: string;
+                                };
+                                dailySpent: {
+                                    uakt: string;
+                                    uusdc: string;
+                                    uact: string;
+                                };
+                                dailyUsdSpent: string | null;
+                                /** @description Cumulative USD spend through this day's close; a day without an AKT price counts its stablecoin spend only */
+                                totalUsdSpent: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description No block has been aggregated yet */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
 }
