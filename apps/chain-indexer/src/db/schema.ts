@@ -37,7 +37,7 @@ export const Blocks = cosmosSchema.table(
     proposerAddress: text("proposer_address").notNull(),
     txCount: integer("tx_count").notNull()
   },
-  t => [index("blocks_datetime_idx").using("brin", t.datetime)]
+  t => [index("blocks_datetime_idx").on(t.datetime)]
 );
 
 export interface FeeCoin {
@@ -895,30 +895,34 @@ export const NetworkBlockTotals = akashSchema.table("network_block_totals", {
  * updates exactly the affected day's row. Cumulative USD is deliberately not stored: it is a window
  * SUM over this table on read, so restatements never cascade.
  */
-export const NetworkRollups = akashSchema.table("network_rollups", {
-  date: date("date", { mode: "string" }).primaryKey(),
-  closeHeight: bigint("close_height", { mode: "number" }).notNull(),
-  closeAt: timestamp("close_at", { withTimezone: true }).notNull(),
-  activeLeaseCount: integer("active_lease_count").notNull(),
-  totalLeaseCount: bigint("total_lease_count", { mode: "number" }).notNull(),
-  totalTxCount: bigint("total_tx_count", { mode: "number" }).notNull().default(0),
-  dailyLeaseCount: integer("daily_lease_count").notNull(),
-  activeProviderCount: integer("active_provider_count").notNull(),
-  activeCpuUnits: bigint("active_cpu_units", { mode: "number" }).notNull(),
-  activeGpuUnits: bigint("active_gpu_units", { mode: "number" }).notNull(),
-  activeMemoryBytes: bigint("active_memory_bytes", { mode: "number" }).notNull(),
-  activeEphemeralStorageBytes: bigint("active_ephemeral_storage_bytes", { mode: "number" }).notNull(),
-  activePersistentStorageBytes: bigint("active_persistent_storage_bytes", { mode: "number" }).notNull(),
-  totalUaktSpent: numeric("total_uakt_spent", { precision: 38, scale: 18 }).notNull(),
-  totalUusdcSpent: numeric("total_uusdc_spent", { precision: 38, scale: 18 }).notNull(),
-  totalUactSpent: numeric("total_uact_spent", { precision: 38, scale: 18 }).notNull(),
-  dailyUaktSpent: numeric("daily_uakt_spent", { precision: 38, scale: 18 }).notNull(),
-  dailyUusdcSpent: numeric("daily_uusdc_spent", { precision: 38, scale: 18 }).notNull(),
-  dailyUactSpent: numeric("daily_uact_spent", { precision: 38, scale: 18 }).notNull(),
-  dailyUsdSpent: numeric("daily_usd_spent", { precision: 38, scale: 18 }),
-  aktPriceUsed: numeric("akt_price_used", { precision: 38, scale: 18 }),
-  usdComputedAt: timestamp("usd_computed_at", { withTimezone: true })
-});
+export const NetworkRollups = akashSchema.table(
+  "network_rollups",
+  {
+    date: date("date", { mode: "string" }).primaryKey(),
+    closeHeight: bigint("close_height", { mode: "number" }).notNull(),
+    closeAt: timestamp("close_at", { withTimezone: true }).notNull(),
+    activeLeaseCount: integer("active_lease_count").notNull(),
+    totalLeaseCount: bigint("total_lease_count", { mode: "number" }).notNull(),
+    totalTxCount: bigint("total_tx_count", { mode: "number" }).notNull().default(0),
+    dailyLeaseCount: integer("daily_lease_count").notNull(),
+    activeProviderCount: integer("active_provider_count").notNull(),
+    activeCpuUnits: bigint("active_cpu_units", { mode: "number" }).notNull(),
+    activeGpuUnits: bigint("active_gpu_units", { mode: "number" }).notNull(),
+    activeMemoryBytes: bigint("active_memory_bytes", { mode: "number" }).notNull(),
+    activeEphemeralStorageBytes: bigint("active_ephemeral_storage_bytes", { mode: "number" }).notNull(),
+    activePersistentStorageBytes: bigint("active_persistent_storage_bytes", { mode: "number" }).notNull(),
+    totalUaktSpent: numeric("total_uakt_spent", { precision: 38, scale: 18 }).notNull(),
+    totalUusdcSpent: numeric("total_uusdc_spent", { precision: 38, scale: 18 }).notNull(),
+    totalUactSpent: numeric("total_uact_spent", { precision: 38, scale: 18 }).notNull(),
+    dailyUaktSpent: numeric("daily_uakt_spent", { precision: 38, scale: 18 }).notNull(),
+    dailyUusdcSpent: numeric("daily_uusdc_spent", { precision: 38, scale: 18 }).notNull(),
+    dailyUactSpent: numeric("daily_uact_spent", { precision: 38, scale: 18 }).notNull(),
+    dailyUsdSpent: numeric("daily_usd_spent", { precision: 38, scale: 18 }),
+    aktPriceUsed: numeric("akt_price_used", { precision: 38, scale: 18 }),
+    usdComputedAt: timestamp("usd_computed_at", { withTimezone: true })
+  },
+  t => [uniqueIndex("network_rollups_close_height_idx").on(t.closeHeight)]
+);
 
 /**
  * Daily close prices in USD per whole token, populated by the jobs role (CON-807). Rollup USD values
