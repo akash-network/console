@@ -34,6 +34,12 @@ describe(IntentFirstPicker.name, () => {
     expect(screen.getByRole("button", { name: /Run an AI model/ })).toBeInTheDocument();
   });
 
+  it("describes running a model as AkashML or credits while every GPU is locked for the trial", () => {
+    setup({ dependencies: { useFlag: flag => flag === "trial_gpu_disabled" } });
+
+    expect(screen.getByRole("button", { name: /Run an AI model/ })).toHaveTextContent("Hosted models on AkashML, or your own on a GPU once you add credits.");
+  });
+
   it("keeps asking the question when the url names an intent that isn't offered", () => {
     setup({ searchParams: "intent=unknown" });
 

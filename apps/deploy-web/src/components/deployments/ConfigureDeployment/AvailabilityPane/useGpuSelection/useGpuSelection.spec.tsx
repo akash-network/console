@@ -111,13 +111,20 @@ describe(useGpuSelection.name, () => {
     expect(result.current.selection.canSelect({ kind: "no-gpu" })).toBe(true);
   });
 
+  it("lets a trial pick only no gpu while every GPU is locked for the trial", () => {
+    const { result } = setup({ isRestricted: true, isGpuLocked: true, services: [] });
+
+    expect(result.current.selection.canSelect({ kind: "model", vendor: "nvidia", name: "t4" })).toBe(false);
+    expect(result.current.selection.canSelect({ kind: "no-gpu" })).toBe(true);
+  });
+
   it("lets a paying user pick any model", () => {
     const { result } = setup({ isRestricted: false, services: [] });
 
     expect(result.current.selection.canSelect({ kind: "model", vendor: "nvidia", name: "h100" })).toBe(true);
   });
 
-  function setup(input: { services: Service[]; isRestricted?: boolean }) {
+  function setup(input: { services: Service[]; isRestricted?: boolean; isGpuLocked?: boolean }) {
     const values: SdlBuilderFormValuesType = {
       services: input.services,
       placements: [
@@ -129,7 +136,7 @@ describe(useGpuSelection.name, () => {
     const analyticsService = mock<AnalyticsService>();
     const dependencies: typeof DEPENDENCIES = {
       useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService }),
-      useTrialGate: vi.fn(() => ({ isRestricted: input.isRestricted ?? false, isWalletReady: true }))
+      useTrialGate: vi.fn(() => ({ isRestricted: input.isRestricted ?? false, isWalletReady: true, isGpuLocked: input.isGpuLocked ?? false }))
     };
     const Wrapper = ({ children }: PropsWithChildren) => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, resolver: zodFormResolver(SdlBuilderFormValuesSchema) });

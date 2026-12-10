@@ -366,7 +366,8 @@ describe(ReviewAndDeployModal.name, () => {
     );
     const useTrialGate: typeof DEPENDENCIES.useTrialGate = () => ({
       isRestricted: input.isTrialing ?? false,
-      isWalletReady: input.isWalletReady ?? true
+      isWalletReady: input.isWalletReady ?? true,
+      isGpuLocked: false
     });
     const useRuntimeLimitCeiling: typeof DEPENDENCIES.useRuntimeLimitCeiling = () => ({
       maxInitialHours: input.maxInitialHours ?? MAX_RUNTIME_LIMIT_INCREMENT_HOURS,

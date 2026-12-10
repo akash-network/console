@@ -20,6 +20,7 @@ import {
 import { RunModelPath } from "@src/components/onboarding-picker/RunModelPath/RunModelPath";
 import { SkipOnboardingButton } from "@src/components/onboarding-picker/SkipOnboardingButton/SkipOnboardingButton";
 import { useServices } from "@src/context/ServicesProvider";
+import { useFlag } from "@src/hooks/useFlag";
 
 export type OnboardingIntentId = "app" | "tools" | "model";
 
@@ -39,12 +40,15 @@ export const ONBOARDING_INTENTS: readonly OnboardingIntent[] = [
   { id: "model", Icon: Sparkles, title: "Run an AI model", description: "Open models on the GPUs your trial can use now.", isAvailable: true }
 ];
 
+const LOCKED_GPU_MODEL_DESCRIPTION = "Hosted models on AkashML, or your own on a GPU once you add credits.";
+
 const QUESTION = "What do you want to do first?";
 
 export const DEPENDENCIES = {
   useRouter,
   useSearchParams,
   useServices,
+  useFlag,
   useOnboardingApiKey,
   DeploymentTemplatePickerCard,
   ApiKeySetup,
@@ -64,7 +68,10 @@ export function IntentFirstPicker({ isOutOfCredit, onDeployTemplate, onDeployIma
   const router = d.useRouter();
   const searchParams = d.useSearchParams();
   const { urlService, analyticsService } = d.useServices();
-  const intents = ONBOARDING_INTENTS.filter(intent => intent.isAvailable);
+  const isTrialGpuDisabled = d.useFlag("trial_gpu_disabled");
+  const intents = ONBOARDING_INTENTS.filter(intent => intent.isAvailable).map(intent =>
+    intent.id === "model" && isTrialGpuDisabled ? { ...intent, description: LOCKED_GPU_MODEL_DESCRIPTION } : intent
+  );
   const selectedIntent = intents.find(intent => intent.id === searchParams?.get("intent"));
   const onboardingApiKey = d.useOnboardingApiKey({ enabled: selectedIntent?.id === "tools" });
   const footer = <Footer hasApiKey={!!onboardingApiKey.createdApiKey} onRedeemCoupon={onRedeemCoupon} SkipOnboardingButton={d.SkipOnboardingButton} />;

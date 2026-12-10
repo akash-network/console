@@ -117,11 +117,38 @@ describe(BlockedGpuAlternatives.name, () => {
     });
   });
 
+  it("leads with credits, then AkashML, and leaves out smaller models while every gpu is locked for the trial", () => {
+    setup({ templateId: LLAMA_70B_TEMPLATE_ID, models: RUNNABLE_MODELS, isEveryGpuLocked: true });
+
+    expect(screen.getByRole("heading", { name: "GPUs aren't included in your free trial" })).toBeInTheDocument();
+    expect(listOptionTitles()).toEqual(["Add credits to unlock GPUs", "Run Llama 3.3 70B on AkashML"]);
+    expect(screen.getByRole("button", { name: "Add credits" })).toHaveClass("bg-primary");
+  });
+
+  it("opens the add credits sheet for the locked gpus while every gpu is locked for the trial", () => {
+    const { openAddCredits } = setup({ templateId: COMFYUI_TEMPLATE_ID, models: [], isEveryGpuLocked: true });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add credits" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith({
+      initialTab: "purchase",
+      description: "GPUs aren't included in your free trial. Add credits to rent any GPU, along with longer runtimes and the full Console.",
+      context: "trial_gpu_locked",
+      suggestFirstDeployment: false
+    });
+  });
+
   function listOptionTitles() {
     return screen.getAllByRole("listitem").map(item => item.querySelector("p")?.textContent);
   }
 
-  function setup(input: { templateId?: string; models: RunnableModel[]; coversOpeningDeposit?: boolean; placement?: "configure" | "template_detail" }) {
+  function setup(input: {
+    templateId?: string;
+    models: RunnableModel[];
+    coversOpeningDeposit?: boolean;
+    placement?: "configure" | "template_detail";
+    isEveryGpuLocked?: boolean;
+  }) {
     const analyticsService = mock<AnalyticsService>();
     const push = vi.fn();
     const openAddCredits = vi.fn();
@@ -133,6 +160,7 @@ describe(BlockedGpuAlternatives.name, () => {
       <BlockedGpuAlternatives
         templateId={input.templateId}
         placement={input.placement ?? "configure"}
+        isEveryGpuLocked={input.isEveryGpuLocked}
         dependencies={MockComponents(DEPENDENCIES, {
           useServices,
           useRouter,

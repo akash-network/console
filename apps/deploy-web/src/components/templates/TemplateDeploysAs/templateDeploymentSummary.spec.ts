@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { needsTrialBlockedGpu, summarizeTemplateDeployment } from "./templateDeploymentSummary";
+import { needsGpu, needsTrialBlockedGpu, summarizeTemplateDeployment } from "./templateDeploymentSummary";
 
 const SINGLE_SERVICE_SDL = `
 version: "2.0"
@@ -446,5 +446,19 @@ describe(needsTrialBlockedGpu.name, () => {
   it("answers no for an SDL Configure cannot import", () => {
     expect(needsTrialBlockedGpu("services:\n  web:\n    image: nginx\n", ["nvidia/h100"])).toBe(false);
     expect(needsTrialBlockedGpu(undefined, ["nvidia/h100"])).toBe(false);
+  });
+});
+
+describe(needsGpu.name, () => {
+  it("answers yes when the template asks for any gpu", () => {
+    expect(needsGpu(PINNED_GPU_MODELS_SDL)).toBe(true);
+  });
+
+  it("answers no for a template without a gpu", () => {
+    expect(needsGpu(SINGLE_SERVICE_SDL)).toBe(false);
+  });
+
+  it("answers no for an SDL Configure cannot import", () => {
+    expect(needsGpu(undefined)).toBe(false);
   });
 });

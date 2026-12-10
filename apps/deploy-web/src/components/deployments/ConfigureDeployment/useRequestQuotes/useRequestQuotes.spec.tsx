@@ -781,17 +781,86 @@ describe(useRequestQuotes.name, () => {
     });
   });
 
+  describe("while every GPU is locked for the trial", () => {
+    const LOCKED_GPU_SERVICE = {
+      title: "llm",
+      profile: { hasGpu: true, gpu: 1, gpuModels: [{ vendor: "nvidia", name: "t4" }], cpu: 1, ram: 1, ramUnit: "Gi" }
+    };
+
+    it("refuses a deployment that requests any GPU and says GPUs need credits", async () => {
+      const { submit, requestQuotes, enqueueSnackbar, analyticsService } = setup({ isRestricted: true, isGpuLocked: true, services: [LOCKED_GPU_SERVICE] });
+      await submit();
+
+      expect(requestQuotes).not.toHaveBeenCalled();
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_choose_provider_blocked", { category: "deployments", reasons: ["trial_gpu"] });
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+      expect(screen.getByText("This deployment requests a GPU. GPUs aren't included in your free trial.")).toBeInTheDocument();
+      expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["Add credits", "Remove GPU"]);
+    });
+
+    it("opens Add credits for the locked GPUs", async () => {
+      const { submit, enqueueSnackbar, closeSnackbar, openAddCredits } = setup({ isRestricted: true, isGpuLocked: true, services: [LOCKED_GPU_SERVICE] });
+      enqueueSnackbar.mockReturnValueOnce("gpu-locked");
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+
+      fireEvent.click(screen.getByRole("button", { name: "Add credits" }));
+
+      expect(openAddCredits).toHaveBeenCalledWith({
+        initialTab: "purchase",
+        description: "GPUs aren't included in your free trial. Add credits to run this deployment on any GPU, along with longer runtimes and the full Console.",
+        context: "configure_choose_provider_trial_gpu_locked",
+        suggestFirstDeployment: false
+      });
+      expect(closeSnackbar).toHaveBeenCalledWith("gpu-locked");
+    });
+
+    it("removes the GPU so the deployment can go out on CPU", async () => {
+      const { submit, enqueueSnackbar, closeSnackbar, formValues, analyticsService, requestQuotes } = setup({
+        isRestricted: true,
+        isGpuLocked: true,
+        services: [LOCKED_GPU_SERVICE, { title: "web", profile: { hasGpu: false, cpu: 1, ram: 1, ramUnit: "Gi" } }]
+      });
+      enqueueSnackbar.mockReturnValueOnce("gpu-locked");
+      await submit();
+      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove GPU" }));
+
+      expect(formValues().services[0].profile).toMatchObject({ hasGpu: false, gpu: 0 });
+      expect(formValues().services[1].profile).toMatchObject({ hasGpu: false });
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_trial_gpu_removed", { category: "deployments" });
+      expect(closeSnackbar).toHaveBeenCalledWith("gpu-locked");
+
+      await submit();
+
+      expect(requestQuotes).toHaveBeenCalledOnce();
+    });
+
+    it("lets a deployment without a GPU through", async () => {
+      const { submit, requestQuotes } = setup({
+        isRestricted: true,
+        isGpuLocked: true,
+        services: [{ title: "web", profile: { hasGpu: false, cpu: 1, ram: 1, ramUnit: "Gi" } }]
+      });
+      await submit();
+
+      expect(requestQuotes).toHaveBeenCalledOnce();
+    });
+  });
+
   function setup(input: {
     deploymentName?: string;
     validationErrors?: string[];
     isRestricted?: boolean;
+    isGpuLocked?: boolean;
     trialResourceLimit?: TrialResourceLimit;
     trialGpuAvailability?: TrialGpuAvailability[];
     gpuCatalog?: GpuVendor[];
     services?: Array<{
       title?: string;
       count?: number;
-      profile: { hasGpu?: boolean; gpuModels?: Array<{ vendor: string; name?: string }>; cpu?: number; ram?: number; ramUnit?: string };
+      profile: { hasGpu?: boolean; gpu?: number; gpuModels?: Array<{ vendor: string; name?: string }>; cpu?: number; ram?: number; ramUnit?: string };
     }>;
     resolveSdlSecrets?: typeof DEPENDENCIES.resolveSdlSecrets;
     inheritedSecrets?: ReturnType<typeof DEPENDENCIES.useInheritedSecrets>;
@@ -824,7 +893,7 @@ describe(useRequestQuotes.name, () => {
       validateGeneratedSdl: () => input.validationErrors ?? [],
       resolveSdlSecrets: input.resolveSdlSecrets ?? resolveSdlSecrets,
       useInheritedSecrets: () => input.inheritedSecrets ?? null,
-      useTrialGate: () => ({ isRestricted: input.isRestricted ?? false, isWalletReady: true }),
+      useTrialGate: () => ({ isRestricted: input.isRestricted ?? false, isWalletReady: true, isGpuLocked: input.isGpuLocked ?? false }),
       useTrialResourceLimit: () => input.trialResourceLimit,
       useCachedScreenedProviderCount: () => countScreenedProviders,
       useCachedNotBiddingProviderCount: () => countNotBiddingProviders,

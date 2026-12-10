@@ -64,6 +64,10 @@ export function isTrialGpuRestrictionActive(blockedModels: readonly string[] = b
   return blockedModels.length > 0;
 }
 
+export function requestsAnyGpu(values: Pick<SdlBuilderFormValuesType, "services">): boolean {
+  return values.services.some(service => service.profile?.hasGpu && (service.profile.gpu ?? 0) > 0);
+}
+
 /**
  * Whether a form's GPU selection would be blocked for a trial. Enabling the GPU card leaves the model at the empty
  * default *without ever opening the (locked) picker*, so the presentational lock alone cannot catch an empty-model

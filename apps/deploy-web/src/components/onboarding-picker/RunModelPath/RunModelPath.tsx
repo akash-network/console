@@ -1,19 +1,26 @@
 "use client";
 
 import { Button, Skeleton } from "@akashnetwork/ui/components";
-import { ExternalLink, Info } from "lucide-react";
+import { ExternalLink, Info, Lock } from "lucide-react";
 
 import { DeploymentTemplatePickerCard } from "@src/components/deployments/DeploymentTemplatePickerCard/DeploymentTemplatePickerCard";
 import { describeModelGpu } from "@src/components/onboarding-picker/onboarding-catalog/onboarding-catalog";
 import { useTrialRunnableModels } from "@src/components/onboarding-picker/onboarding-catalog/useTrialRunnableModels";
 import { useServices } from "@src/context/ServicesProvider";
+import { useAddCredits } from "@src/hooks/useAddCredits";
+import { useFlag } from "@src/hooks/useFlag";
 
 export const AKASHML_ONBOARDING_URL = "https://playground.akashml.com?utm_source=akash-console&utm_medium=onboarding&utm_campaign=trial-onboarding";
 
 const AKASHML_MODELS = ["Llama 3.3 70B", "Qwen", "GPT OSS 120B"];
 
+const LOCKED_GPU_ADD_CREDITS_DESCRIPTION =
+  "GPUs aren't included in your free trial. Add credits to run open models on any GPU, along with longer runtimes and the full Console.";
+
 export const DEPENDENCIES = {
   useServices,
+  useFlag,
+  useAddCredits,
   useTrialRunnableModels,
   DeploymentTemplatePickerCard
 };
@@ -26,19 +33,44 @@ type RunModelPathProps = {
 
 export function RunModelPath({ isOutOfCredit, onDeployTemplate, dependencies: d = DEPENDENCIES }: RunModelPathProps) {
   const { analyticsService } = d.useServices();
-  const { models, isChecking, hasCheckFailed } = d.useTrialRunnableModels();
-  const hasNoRunnableModel = !isChecking && models.length === 0;
+  const isTrialGpuDisabled = d.useFlag("trial_gpu_disabled");
+  const openAddCredits = d.useAddCredits();
+  const runnableModels = d.useTrialRunnableModels();
+  const models = isTrialGpuDisabled ? [] : runnableModels.models;
+  const isChecking = !isTrialGpuDisabled && runnableModels.isChecking;
+  const hasNoRunnableModel = !isTrialGpuDisabled && !isChecking && models.length === 0;
 
   function trackAkashMlClick() {
     analyticsService.track("akashml_link_click", { category: "onboarding", placement: "onboarding_model" });
   }
 
+  function addCreditsForGpus() {
+    analyticsService.track("trial_gpu_alternative_click", { category: "onboarding", option: "add_credits", placement: "onboarding_model" });
+    openAddCredits({ initialTab: "purchase", description: LOCKED_GPU_ADD_CREDITS_DESCRIPTION, context: "trial_gpu_locked", suggestFirstDeployment: false });
+  }
+
   return (
     <>
+      {isTrialGpuDisabled && (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-border bg-card px-3 py-2.5 text-[13px] leading-5 text-muted-foreground"
+        >
+          <span className="flex items-start gap-2">
+            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            GPUs aren&apos;t included in your free trial. Add credits to run your own model on a GPU, or use a hosted model on AkashML.
+          </span>
+          <Button type="button" size="sm" onClick={addCreditsForGpus}>
+            Add credits
+          </Button>
+        </div>
+      )}
       {hasNoRunnableModel && (
         <p className="mb-4 flex items-start gap-2 rounded-[10px] border border-border bg-card px-3 py-2.5 text-[13px] leading-5 text-muted-foreground">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {hasCheckFailed ? "We couldn't check which GPUs your trial can use right now." : "None of the GPUs your trial can use are free right now."}
+          {runnableModels.hasCheckFailed
+            ? "We couldn't check which GPUs your trial can use right now."
+            : "None of the GPUs your trial can use are free right now."}
         </p>
       )}
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
