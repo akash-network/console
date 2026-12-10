@@ -42,8 +42,14 @@ export class AutoDeployAnalyticsService {
     });
   }
 
+  /** A deploy is matched again at most once, so the insert id lets a retried job report it without counting it twice. */
   trackRematched({ userId, dseq, excludedProviders }: RematchedDeploy): void {
-    this.analyticsService.track(userId, "onboarding_lease_rematched", { category: "onboarding", dseq, providers: excludedProviders });
+    this.analyticsService.track(
+      userId,
+      "onboarding_lease_rematched",
+      { category: "onboarding", dseq, providers: excludedProviders },
+      { insertId: `onboarding_lease_rematched:${userId}:${dseq}` }
+    );
   }
 
   /** A pending outcome is a lease still undecided on chain, which is reported once it settles. */

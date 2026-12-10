@@ -91,11 +91,12 @@ describe(AutoDeployAnalyticsService.name, () => {
       service.trackRematched({ ...DEPLOY, excludedProviders: ["akash1hung"] });
 
       expect(analyticsService.track).toHaveBeenCalledTimes(1);
-      expect(analyticsService.track).toHaveBeenCalledWith("user-1", "onboarding_lease_rematched", {
-        category: "onboarding",
-        dseq: "100",
-        providers: ["akash1hung"]
-      });
+      expect(analyticsService.track).toHaveBeenCalledWith(
+        "user-1",
+        "onboarding_lease_rematched",
+        { category: "onboarding", dseq: "100", providers: ["akash1hung"] },
+        { insertId: "onboarding_lease_rematched:user-1:100" }
+      );
     });
   });
 

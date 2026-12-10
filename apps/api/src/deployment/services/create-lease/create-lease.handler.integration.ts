@@ -252,7 +252,12 @@ describe(CreateLeaseHandler.name, () => {
     const [reconcile] = await findJobRows(ReconcileLeaseCreate[JOB_NAME], { singletonKey: reconcileLeaseCreateKeyFor(activityId) });
     expect(reconcile?.state).toBe("cancelled");
     expect(analyticsService.track.mock.calls).toEqual([
-      [actorId, "onboarding_lease_rematched", { category: "onboarding", dseq: leases[0].dseq, providers: [leases[0].provider] }]
+      [
+        actorId,
+        "onboarding_lease_rematched",
+        { category: "onboarding", dseq: leases[0].dseq, providers: [leases[0].provider] },
+        { insertId: `onboarding_lease_rematched:${actorId}:${leases[0].dseq}` }
+      ]
     ]);
   });
 
