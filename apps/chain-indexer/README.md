@@ -200,6 +200,8 @@ Active leases and spend follow the legacy dashboard too. A lease counts as activ
 
 The same per-block pass keeps a running transaction count: `network_state.total_tx_count` adds every aggregated block's transactions, and each rollup stores the count at its day's close, so `GET /v1/network-stats` serves `transactionCount` and each day's `totalTransactionCount` without counting rows. Rows written before migration `0020` hold 0 until an `akash` module replay rebuilds them.
 
+The pass also writes `akash.network_block_totals`: the totals as they stood after the newest aggregated block and after every block of the last three days, by block time. The legacy dashboard compares the newest block with the first blocks 24 and 48 hours before it, and the daily rollups alone cannot answer that. A day close deletes the rows more than three days older than it, so the table stays at a few tens of thousands of rows. A backfill or replay writes rows only for blocks younger than three days when it runs.
+
 USD spend follows the legacy rule: each day's AKT spend is priced at that day's close from `daily_prices`, uusdc and uact count one USD per token, and a day without an AKT price counts its stablecoin spend only. `GET /v1/network-stats` serves the cumulative `totalUsdSpent` for each closed day and for the aggregation height, where the open day is priced at its own close. The cumulative is summed from the daily rollups on read rather than stored, so a price restatement by the jobs role never has to rewrite later days.
 
 ## Parity

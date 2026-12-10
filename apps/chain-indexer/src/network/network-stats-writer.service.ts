@@ -1,10 +1,12 @@
-import { and, count, desc, eq, gt, isNull, lte, or } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, lt, lte, or } from "drizzle-orm";
+import chunk from "lodash/chunk";
 import { inject, singleton } from "tsyringe";
 
 import { decFromString, decToString } from "@src/akash/dec";
 import type { NetworkBlockDelta, NetworkContribution } from "@src/akash/network-delta";
 import { addContribution, emptyContribution, isEmptyContribution } from "@src/akash/network-delta";
-import { NetworkRollups, NetworkState, Providers } from "@src/db/schema";
+import { INSERT_CHUNK_SIZE } from "@src/db/insert-chunk-size";
+import { NetworkBlockTotals, NetworkRollups, NetworkState, Providers } from "@src/db/schema";
 import { expiryRowToContribution, selectActiveLeaseExpiries } from "@src/network/active-lease-expiries";
 import { DayCloseUsdService } from "@src/network/day-close-usd.service";
 import { LeaseExpiryStore } from "@src/network/lease-expiry-store.service";
@@ -44,6 +46,11 @@ interface RunningNetworkState {
 
 const SINGLETON_ID = 1;
 
+const DAY_MS = 24 * 60 * 60 * 1_000;
+
+/** The dashboard compares the newest block with the first blocks 24 and 48 hours before it, so their totals have to outlive two days. */
+const BLOCK_TOTALS_RETENTION_MS = 3 * DAY_MS;
+
 const TRACKED_DENOMS = {
   uakt: { rate: "activeUaktRate", spent: "totalUaktSpent" },
   uusdc: { rate: "activeUusdcRate", spent: "totalUusdcSpent" },
@@ -65,7 +72,8 @@ function utcDay(datetime: Date): string {
  * block transaction, from the per-block deltas the akash writer measured across its reducer fold.
  * Every aggregated block also drops the leases whose predicted close height it reaches, accrues
  * one block of spend at the active leases' summed price, as the legacy dashboard did, and adds its
- * transactions to the running transaction count.
+ * transactions to the running transaction count. The totals of the newest block and of every block
+ * of the last few days are kept per block, since the dashboard compares against blocks a day or two back.
  * The row is locked FOR UPDATE and `last_aggregated_height` is the replay watermark, so duplicate
  * commits and overlapping writers fold each block exactly once. A UTC day is closed atomically with
  * the first block of the following day; the closed day's USD is filled immediately when its price is
@@ -105,6 +113,8 @@ export class NetworkStatsWriter {
     const lastHeight = pending[pending.length - 1].height;
     const schedule = await this.#expiries.load(tx, watermark, lastHeight);
     const adjustments = new Map<bigint, NetworkContribution>();
+    const keepsTotalsSince = Date.now() - BLOCK_TOTALS_RETENTION_MS;
+    const blockTotals: (typeof NetworkBlockTotals.$inferInsert)[] = [];
 
     for (const block of pending) {
       if (utcDay(block.datetime) > utcDay(state.lastAggregatedAt)) {
@@ -124,6 +134,9 @@ export class NetworkStatsWriter {
       state.totalTxCount += block.transactions.length;
       state.lastAggregatedHeight = block.height;
       state.lastAggregatedAt = block.datetime;
+      if (block.height === lastHeight || block.datetime.getTime() >= keepsTotalsSince) {
+        blockTotals.push(toBlockTotals(state));
+      }
     }
 
     await this.#expiries.save(tx, watermark, lastHeight, new Map([...adjustments].filter(([height]) => height > BigInt(lastHeight))));
@@ -132,6 +145,7 @@ export class NetworkStatsWriter {
       state.activeProviderCount = await this.#countProviders(tx);
     }
     await this.#flushState(tx, state);
+    await this.#saveBlockTotals(tx, blockTotals);
   }
 
   /** The ACT migration rewrites lease denoms and prices in SQL, outside the deltas, so the active side is re-read from the leases it left behind. */
@@ -274,6 +288,15 @@ export class NetworkStatsWriter {
       .onConflictDoNothing();
 
     await this.#dayCloseUsd.recompute(tx, date);
+    await tx
+      .delete(NetworkBlockTotals)
+      .where(lt(NetworkBlockTotals.datetime, new Date(Date.parse(`${date}T00:00:00.000Z`) + DAY_MS - BLOCK_TOTALS_RETENTION_MS)));
+  }
+
+  async #saveBlockTotals(tx: ChainTransaction, blockTotals: (typeof NetworkBlockTotals.$inferInsert)[]): Promise<void> {
+    for (const rows of chunk(blockTotals, INSERT_CHUNK_SIZE)) {
+      await tx.insert(NetworkBlockTotals).values(rows).onConflictDoNothing();
+    }
   }
 
   async #countProviders(tx: ChainTransaction, atHeight?: number): Promise<number> {
@@ -312,6 +335,24 @@ export class NetworkStatsWriter {
       })
       .where(eq(NetworkState.id, SINGLETON_ID));
   }
+}
+
+function toBlockTotals(state: RunningNetworkState): typeof NetworkBlockTotals.$inferInsert {
+  return {
+    height: state.lastAggregatedHeight,
+    datetime: state.lastAggregatedAt,
+    activeLeaseCount: state.activeLeaseCount,
+    totalLeaseCount: state.totalLeaseCount,
+    totalTxCount: state.totalTxCount,
+    activeCpuUnits: state.activeCpuUnits,
+    activeGpuUnits: state.activeGpuUnits,
+    activeMemoryBytes: state.activeMemoryBytes,
+    activeEphemeralStorageBytes: state.activeEphemeralStorageBytes,
+    activePersistentStorageBytes: state.activePersistentStorageBytes,
+    totalUaktSpent: decToString(state.totalUaktSpent),
+    totalUusdcSpent: decToString(state.totalUusdcSpent),
+    totalUactSpent: decToString(state.totalUactSpent)
+  };
 }
 
 function mergeInto(target: Map<bigint, NetworkContribution>, source: Map<bigint, NetworkContribution>): void {

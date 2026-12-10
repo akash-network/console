@@ -17,6 +17,7 @@ import {
   DeploymentGroups,
   Deployments,
   Leases,
+  NetworkBlockTotals,
   NetworkLeaseExpiries,
   NetworkRollups,
   NetworkState,
@@ -58,6 +59,7 @@ export const MODULE_OWNERSHIP: Record<ReplayableModule, ModuleOwnership> = {
       NetworkLeaseExpiries,
       NetworkState,
       NetworkRollups,
+      NetworkBlockTotals,
       ActMigrationState
     ],
     statePatterns: ["act-migration:%"]
