@@ -113,6 +113,7 @@ export type AnalyticsEvent =
   | "onboarding_intent_selected"
   | "get_started_step_click"
   | "get_started_dismissed"
+  | "funding_banner_deploy_click"
   | "akashml_link_click"
   | "onboarding_setup_copied"
   | "onboarding_deploy_click"
