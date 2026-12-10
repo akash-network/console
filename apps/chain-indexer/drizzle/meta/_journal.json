@@ -162,6 +162,13 @@
       "when": 1796873569763,
       "tag": "0022_sink_transfers_and_totals",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796874031251,
+      "tag": "0023_staking_unbonding_log",
+      "breakpoints": true
     }
   ]
 }

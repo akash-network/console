@@ -116,7 +116,7 @@ A sync that starts fresh at a height the backfill reached seeds its parent-hash 
 
 ## Module replay
 
-A handler fix or a new derived table must not cost a full re-index or a sync pause. `BACKFILL_MODULE=<balance|gov|akash|provider|bme|sink|events>` turns a backfill run into a replay of that one module from the raw block archive, under its own `replay:<module>` checkpoint, while live sync keeps the head fresh:
+A handler fix or a new derived table must not cost a full re-index or a sync pause. `BACKFILL_MODULE=<balance|gov|akash|provider|bme|sink|staking|events>` turns a backfill run into a replay of that one module from the raw block archive, under its own `replay:<module>` checkpoint, while live sync keeps the head fresh:
 
 ```
 INDEXER_ROLE=backfill
@@ -174,6 +174,12 @@ The accounting follows the legacy indexer so that both report the same numbers. 
 `akash.sink_transfers` holds one row per x/sink transfer to Solana, keyed by the creation height and per-block sequence of its chain id, with the owner, the Solana recipient, the amount, the current status (`pending`, `minted`, `voided`, `refund_pending` or `refunded`) and the height of the last status change. `akash.sink_totals_snapshots` holds the module's absolute totals after each block that changed them, so the totals at any height are the latest row at or below it. Both are read from the `akash.sink.v1` events, never from the message bodies, and follow the legacy indexer: successful transactions are read in order and the block-level events after them, and of a block's totals the end-block event wins over the last transaction's, which wins over the begin-block one.
 
 Each transfer row remembers the last event folded into it (`last_change_height`, `last_change_ordinal`), so committing a block again skips what the row already carries. The tables belong to the `sink` module: `BACKFILL_MODULE=sink BACKFILL_RESET_MODULE=true` rebuilds them from the archive.
+
+## Unbonding log
+
+`cosmos.staking_unbondings` holds one row per started or cancelled unbonding: the delegator, the validator, the uakt amount, and either the completion time (an `unbond`) or the creation height of the entry it takes stake back from (a `cancel`). It is read from the `unbond` and `cancel_unbonding_delegation` events of successful transactions rather than from the messages, so unbondings sent through authz are counted. Rows are keyed by the block and the event's position among its unbonding events, so committing a block again changes nothing. `cosmos.unbonding_delegations` is a different thing: the staking snapshot's current in-flight entries, which lose an entry once it matures.
+
+The table belongs to the `staking` module: `BACKFILL_MODULE=staking BACKFILL_RESET_MODULE=true` rebuilds it from the archive.
 
 ## Reconciliation
 
