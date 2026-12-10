@@ -246,6 +246,15 @@ describe(listBiddingGpuAlternatives.name, () => {
     expect(models).toEqual([]);
   });
 
+  it("leaves out a model whose count is kept from an earlier request, and lists it once the current request is counted", () => {
+    const candidates = [candidate("nvidia", "h100")];
+
+    expect(listBiddingGpuAlternatives(candidates, [{ count: 3, gpuCount: 3, notBiddingCount: 0, isStale: true, isLoading: false }], CATALOG)).toEqual([]);
+    expect(listBiddingGpuAlternatives(candidates, [{ count: 3, gpuCount: 3, notBiddingCount: 0, isStale: false, isLoading: false }], CATALOG)).toEqual([
+      { vendor: "nvidia", name: "h100", label: "H100", biddingProviderCount: 3 }
+    ]);
+  });
+
   it("counts every provider as bidding against a screening that carries no flag", () => {
     const models = listBiddingGpuAlternatives([candidate("nvidia", "h100")], [{ count: 3, gpuCount: 3, isLoading: false }], CATALOG);
 

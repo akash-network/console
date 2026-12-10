@@ -109,7 +109,7 @@ export const AvailabilityPane: FC<Props> = ({
                 biddingAlternative && {
                   label: biddingAlternative.label,
                   biddingProviderCount: biddingAlternative.biddingProviderCount,
-                  onSwitch: () => gpuSelection.select({ kind: "model", vendor: biddingAlternative.vendor, name: biddingAlternative.name })
+                  onSwitch: () => gpuSelection.select({ kind: "model", vendor: biddingAlternative.vendor, name: biddingAlternative.name }, "not_bidding_notice")
                 }
               }
               onRequestCompute={onRequestComputeForUnlikelyBids}

@@ -129,7 +129,7 @@ export function listBiddingGpuAlternatives(
       vendor: candidate.vendor,
       name: candidate.name,
       label: gpuDisplayName(candidate.vendor, candidate.name, catalog),
-      biddingProviderCount: (counts[index]?.count ?? 0) - (counts[index]?.notBiddingCount ?? 0)
+      biddingProviderCount: counts[index]?.isStale ? 0 : (counts[index]?.count ?? 0) - (counts[index]?.notBiddingCount ?? 0)
     }))
     .filter(model => model.biddingProviderCount > 0)
     .sort((left, right) => right.biddingProviderCount - left.biddingProviderCount || left.label.localeCompare(right.label));

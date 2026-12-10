@@ -42,6 +42,12 @@ describe(useGpuAvailability.name, () => {
     ]);
   });
 
+  it("lists no bidding alternative while any variant is still being screened", () => {
+    const { result } = setup({ gpuModel: "h100", screened: { a100: 5, t4: 2, [NO_GPU]: 25 }, loading: ["t4"] });
+
+    expect(result.current.biddingAlternatives).toEqual([]);
+  });
+
   it("counts no gpu by screening the configuration with the gpu turned off", () => {
     const { result } = setup({ gpuModel: "h100", screened: { a100: 2, t4: 1, [NO_GPU]: 25 } });
 

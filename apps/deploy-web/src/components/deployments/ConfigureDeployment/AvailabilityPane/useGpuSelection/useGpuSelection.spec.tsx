@@ -33,6 +33,21 @@ describe(useGpuSelection.name, () => {
     });
   });
 
+  it("records a pick under the source it is given, for a model and for no gpu", () => {
+    const { result, analyticsService } = setup({ services: [gpuService("web", "p1", 2, { vendor: "nvidia", name: "h100" })] });
+
+    act(() => result.current.selection.select({ kind: "model", vendor: "nvidia", name: "a100" }, "not_bidding_notice"));
+    act(() => result.current.selection.select({ kind: "no-gpu" }, "not_bidding_notice"));
+
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_gpu_type_selected", {
+      category: "deployments",
+      model: "a100",
+      vendor: "nvidia",
+      source: "not_bidding_notice"
+    });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_gpu_count_changed", { category: "deployments", count: 0, source: "not_bidding_notice" });
+  });
+
   it("adds one gpu of the picked model to the placement's first service while none asks for a gpu", () => {
     const { result, profile, dirtyFields } = setup({
       services: [defaultService("p2", { title: "other" }), defaultService("p1", { title: "web" }), defaultService("p1", { title: "api" })]

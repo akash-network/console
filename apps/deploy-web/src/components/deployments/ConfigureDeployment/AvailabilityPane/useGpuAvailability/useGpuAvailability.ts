@@ -28,7 +28,7 @@ export interface GpuAvailability {
   /** The waitlist matches exact pools, so a model-less or non-nvidia request has nothing to wait for. */
   notifiableGpu: NotifiableGpuSetup | null;
   alternatives: GpuAvailabilityModel[];
-  /** Every other model with a provider not flagged as silent on it, the most such providers first. */
+  /** Every other model with a provider not flagged as silent on it, the most such providers first; empty until the current configuration is screened. */
   biddingAlternatives: BiddingGpuAlternative[];
   noGpuCount: number | null;
   isChecking: boolean;
@@ -67,7 +67,7 @@ export function useGpuAvailability(
     requestsGpu: requested !== null,
     notifiableGpu: notifiableGpuOf(pacedValues.services, placement.id),
     alternatives,
-    biddingAlternatives: listBiddingGpuAlternatives(candidates, counts, catalog),
+    biddingAlternatives: isChecking ? [] : listBiddingGpuAlternatives(candidates, counts, catalog),
     noGpuCount: requested ? counts[candidates.length].count : null,
     isChecking,
     noOtherModelFits: candidates.length > 0 && !isChecking && alternatives.length === 0

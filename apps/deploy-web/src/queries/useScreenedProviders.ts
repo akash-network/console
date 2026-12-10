@@ -48,6 +48,8 @@ export interface ScreenedProviderCount {
   gpuCount: number | null;
   /** Absent until screened, and zero against a screening API that predates the flag. */
   notBiddingCount?: number;
+  /** True while the count is the one kept from the key's earlier request, which the current request has not replaced. */
+  isStale?: boolean;
   isLoading: boolean;
 }
 
@@ -114,7 +116,7 @@ export function useScreenedProviders({ sdl, placementName, regions, enabled = tr
 /** Keeps each key's last count while it is re-screened, because `useQueries` drops placeholder data when a query key changes. */
 export function useScreenedProviderCounts(requests: KeyedScreeningRequest[]): ScreenedProviderCount[] {
   const { api } = useServices();
-  const lastCountByKey = useRef(new Map<string, Omit<ScreenedProviderCount, "isLoading">>());
+  const lastCountByKey = useRef(new Map<string, Omit<ScreenedProviderCount, "isLoading" | "isStale">>());
   const results = useQueries({
     queries: requests.map(({ request }) =>
       api.v1.screenProviders.queryOptions(request ?? SKIPPED_SCREENING_REQUEST, { enabled: request !== null, meta: SKIP_REPORTING_REFUSED_INPUT })
@@ -128,7 +130,13 @@ export function useScreenedProviderCounts(requests: KeyedScreeningRequest[]): Sc
       const providers = inPickedRegions(result.data.providers, regions);
       lastCountByKey.current.set(key, { count: providers.length, gpuCount: sumAvailableGpus(providers), notBiddingCount: countNotBiddingProviders(providers) });
     }
-    return { count: null, gpuCount: null, ...lastCountByKey.current.get(key), isLoading: result.isLoading };
+    return {
+      count: null,
+      gpuCount: null,
+      ...lastCountByKey.current.get(key),
+      isStale: !result.data && lastCountByKey.current.has(key),
+      isLoading: result.isLoading
+    };
   });
 }
 

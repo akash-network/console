@@ -342,7 +342,7 @@ describe(AvailabilityPane.name, () => {
     );
   });
 
-  it("points the warning at the other model with the most bidding providers that the user may pick, and switches to it", () => {
+  it("points the warning at the other model with the most bidding providers that the user may pick, and switches to it as a pick from the warning", () => {
     const { NotBiddingNotice, gpuSelection } = setup({
       eligibleCount: 1,
       notBiddingCount: 1,
@@ -359,7 +359,7 @@ describe(AvailabilityPane.name, () => {
     const { biddingAlternative } = NotBiddingNotice.mock.lastCall?.[0] as { biddingAlternative: BiddingAlternative };
     expect(biddingAlternative).toEqual({ label: "RTX 4090", biddingProviderCount: 4, onSwitch: expect.any(Function) });
     biddingAlternative.onSwitch();
-    expect(gpuSelection.select).toHaveBeenCalledWith({ kind: "model", vendor: "nvidia", name: "rtx4090" });
+    expect(gpuSelection.select).toHaveBeenCalledWith({ kind: "model", vendor: "nvidia", name: "rtx4090" }, "not_bidding_notice");
   });
 
   it("points the warning at no other model when the user may pick none of those getting bids", () => {
