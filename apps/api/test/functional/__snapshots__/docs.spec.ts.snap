@@ -32999,6 +32999,10 @@ services:
                         "id": {
                           "type": "string",
                         },
+                        "isTrialUnavailable": {
+                          "description": "Whether a free trial is unavailable to this account, which can still deploy after adding funds",
+                          "type": "boolean",
+                        },
                         "onboardingSkippedAt": {
                           "format": "date-time",
                           "nullable": true,
@@ -33054,6 +33058,7 @@ services:
                         "accountStatus",
                         "whatsNewSeenReleaseIds",
                         "accountStatusReason",
+                        "isTrialUnavailable",
                       ],
                       "type": "object",
                     },

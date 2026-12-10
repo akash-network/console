@@ -23,7 +23,23 @@ describe(UserController.name, () => {
       const result = await controller.getCurrentUser();
 
       expect(result.data).not.toHaveProperty("lastUsedOrganizationId");
-      expect(result.data).toEqual({ ...user, lastUsedOrganizationId: undefined, accountStatusReason: null });
+      expect(result.data).toEqual({
+        ...user,
+        lastUsedOrganizationId: undefined,
+        trialUnavailableAt: undefined,
+        accountStatusReason: null,
+        isTrialUnavailable: false
+      });
+    });
+
+    it("tells a user their trial is unavailable without saying since when", async () => {
+      const { controller, authService } = setup();
+      authService.currentUser = createUser({ trialUnavailableAt: faker.date.recent() });
+
+      const result = await controller.getCurrentUser();
+
+      expect(result.data).toMatchObject({ isTrialUnavailable: true });
+      expect(result.data).not.toHaveProperty("trialUnavailableAt");
     });
 
     it("returns the account status with the reason written for the user", async () => {

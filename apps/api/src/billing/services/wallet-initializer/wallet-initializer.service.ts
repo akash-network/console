@@ -49,16 +49,17 @@ export class WalletInitializerService {
     const user = await this.userRepository.findById(userId);
     assert(user, 404, "User Not Found");
     assert(user.emailVerified, 400, "Email not verified");
-    await this.trialEligibilityService.assertNoDuplicateFingerprint(user);
+    if (!(await this.#hasActivatedWallet(userId))) await this.trialEligibilityService.assertNoDuplicateFingerprint(user);
 
     const userWallet = await this.ensureWallet(userId);
-    if (userWallet.activatedAt) return this.#toPublic({ ...userWallet, userId });
+    if (userWallet.activatedAt) return await this.#forgetRefusedTrialOf(user, userWallet);
 
     await this.trialEligibilityService.assertEmailDomainNotBlocked(user);
     await this.accountStatusGuard.assertMaySpend(user);
     await this.trialEligibilityService.assertNotHeld(user);
 
     const activation = await this.txService.transaction(async () => await this.#grantTrialLimitsOnce(userWallet, user));
+    await this.trialEligibilityService.forgetRefusal(user.id);
     const activatedWallet = this.#toPublic({ ...activation.wallet, userId, address: userWallet.address });
     if (!activation.isNew) return activatedWallet;
 
@@ -69,6 +70,20 @@ export class WalletInitializerService {
     });
 
     return activatedWallet;
+  }
+
+  /** Read without creating the wallet, so an activated account is never refused over its fingerprint and a refused one still gets no wallet from the check. */
+  async #hasActivatedWallet(userId: string): Promise<boolean> {
+    const wallet = await this.userWalletRepository.unscoped("wallet-provisioning").findOneByUserId(userId);
+
+    return !!wallet?.activatedAt;
+  }
+
+  /** A refusal written while the activation was still committing outlives it, so it is dropped the next time the activated wallet is seen. */
+  async #forgetRefusedTrialOf(user: UserOutput, activatedWallet: WalletInitialized): Promise<UserWalletPublicOutput> {
+    if (user.trialUnavailableAt) await this.trialEligibilityService.forgetRefusal(user.id);
+
+    return this.#toPublic({ ...activatedWallet, userId: user.id });
   }
 
   /** Holds the wallet row until the grant is saved, so an activation running alongside for the same user finds it activated and grants nothing. */

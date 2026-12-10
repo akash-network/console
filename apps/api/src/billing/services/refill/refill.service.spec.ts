@@ -12,9 +12,10 @@ import type { WalletInitializerService } from "@src/billing/services/wallet-init
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import type { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
+import type { UserRepository } from "@src/user/repositories";
 
 import { createOrganization } from "@test/seeders/organization.seeder";
-import { createInitializedUserWallet, createUserWallet } from "@test/seeders/user-wallet.seeder";
+import { createInitializedUserWallet, createOrganizationWallet, createUserWallet } from "@test/seeders/user-wallet.seeder";
 
 describe(RefillService.name, () => {
   describe("topUpWallet", () => {
@@ -350,6 +351,40 @@ describe(RefillService.name, () => {
       expect(analyticsService.track).toHaveBeenCalledWith(userId, "balance_top_up", expect.objectContaining({ amount_cents: amountUsd, amount_usd: 1 }));
     });
 
+    it("forgets a refused trial once the payment activates the user's own wallet", async () => {
+      const { service, userWalletRepository, walletInitializerService, userRepository } = setup();
+      const wallet = createInitializedUserWallet({ userId, activatedAt: null });
+      walletInitializerService.ensureWallet.mockResolvedValue(wallet);
+      userWalletRepository.claimActivation.mockResolvedValue({ ...wallet, activatedAt: new Date() });
+
+      await service.topUpWallet(amountUsd, { userId }, { payment });
+
+      expect(userRepository.clearTrialUnavailable).toHaveBeenCalledTimes(1);
+      expect(userRepository.clearTrialUnavailable).toHaveBeenCalledWith(userId);
+    });
+
+    it("leaves a refused trial as it was for a payment to a wallet already activated", async () => {
+      const { service, userWalletRepository, walletInitializerService, userRepository } = setup();
+      walletInitializerService.ensureWallet.mockResolvedValue(createInitializedUserWallet({ userId }));
+      userWalletRepository.claimActivation.mockResolvedValue(undefined);
+
+      await service.topUpWallet(amountUsd, { userId }, { payment });
+
+      expect(userRepository.clearTrialUnavailable).not.toHaveBeenCalled();
+    });
+
+    it("leaves a refused trial as it was for a payment activating a team organization's wallet", async () => {
+      const { service, userWalletRepository, walletInitializerService, userRepository } = setup();
+      const team = createOrganization({ type: "team" });
+      const teamWallet = createOrganizationWallet({ organizationId: team.id, activatedAt: null });
+      walletInitializerService.ensureTeamWallet.mockResolvedValue(teamWallet);
+      userWalletRepository.claimActivation.mockResolvedValue({ ...teamWallet, activatedAt: new Date() });
+
+      await service.topUpWallet(amountUsd, { userId, organizationId: team.id, team }, { payment });
+
+      expect(userRepository.clearTrialUnavailable).not.toHaveBeenCalled();
+    });
+
     it("returns the credited wallet identifiers so the caller can fund its draining deployments", async () => {
       const { service, userWalletRepository, managedUserWalletService, balancesService, walletInitializerService } = setup();
       const existingWallet = createInitializedUserWallet({ userId });
@@ -374,6 +409,7 @@ describe(RefillService.name, () => {
       const walletInitializerService = mock<WalletInitializerService>();
       const analyticsService = mock<AnalyticsService>();
       const organizationRepository = mock<OrganizationRepository>();
+      const userRepository = mock<UserRepository>();
       const logger = mock<ReturnType<CreateLogger>>();
       const createLogger = vi.fn<CreateLogger>(() => logger);
 
@@ -390,6 +426,7 @@ describe(RefillService.name, () => {
         walletInitializerService,
         analyticsService,
         organizationRepository,
+        userRepository,
         createLogger
       );
 
@@ -404,6 +441,7 @@ describe(RefillService.name, () => {
         walletInitializerService,
         analyticsService,
         organizationRepository,
+        userRepository,
         logger
       };
     }
@@ -643,6 +681,7 @@ describe(RefillService.name, () => {
       const walletInitializerService = mock<WalletInitializerService>();
       const analyticsService = mock<AnalyticsService>();
       const organizationRepository = mock<OrganizationRepository>();
+      const userRepository = mock<UserRepository>();
       const logger = mock<ReturnType<CreateLogger>>();
       const createLogger = vi.fn<CreateLogger>(() => logger);
 
@@ -661,6 +700,7 @@ describe(RefillService.name, () => {
         walletInitializerService,
         analyticsService,
         organizationRepository,
+        userRepository,
         createLogger
       );
 
@@ -676,6 +716,7 @@ describe(RefillService.name, () => {
         walletInitializerService,
         analyticsService,
         organizationRepository,
+        userRepository,
         logger
       };
     }
