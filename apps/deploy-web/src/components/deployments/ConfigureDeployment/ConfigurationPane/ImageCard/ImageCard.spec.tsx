@@ -459,6 +459,38 @@ describe(ImageCard.name, () => {
       await waitFor(() => expect(screen.getByText(/Docker image name is required/i)).toBeInTheDocument());
     });
 
+    it("opens the Docker card the user collapsed and focuses its image after a refused submit", async () => {
+      const { raiseCue, standingCue } = setupValidatedOnTouch({});
+      await userEvent.click(screen.getByRole("button", { name: "Collapse Docker" }));
+      expect(screen.queryByRole("textbox", { name: "Docker image" })).not.toBeInTheDocument();
+
+      raiseCue({ serviceId: "web", reason: "refused_submit" });
+
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Docker image" })).toHaveFocus());
+      expect(standingCue()).toBeNull();
+    });
+
+    it("lets the user collapse the Docker card again once the cue was followed", async () => {
+      const { raiseCue } = setupValidatedOnTouch({});
+      await userEvent.click(screen.getByRole("button", { name: "Collapse Docker" }));
+      raiseCue({ serviceId: "web", reason: "refused_submit" });
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Docker image" })).toHaveFocus());
+
+      await userEvent.click(screen.getByRole("button", { name: "Collapse Docker" }));
+
+      expect(screen.queryByRole("textbox", { name: "Docker image" })).not.toBeInTheDocument();
+    });
+
+    it("leaves a collapsed Docker card closed when the cue points at another service", async () => {
+      const { raiseCue } = setupValidatedOnTouch({});
+      await userEvent.click(screen.getByRole("button", { name: "Collapse Docker" }));
+
+      raiseCue({ serviceId: "another-service", reason: "refused_submit" });
+
+      expect(screen.getByRole("button", { name: "Expand Docker" })).toBeInTheDocument();
+      expect(screen.queryByRole("textbox", { name: "Docker image" })).not.toBeInTheDocument();
+    });
+
     it("leaves a cue for another service standing", () => {
       const cue: ImageFieldCue = { serviceId: "another-service", reason: "refused_submit" };
       const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");

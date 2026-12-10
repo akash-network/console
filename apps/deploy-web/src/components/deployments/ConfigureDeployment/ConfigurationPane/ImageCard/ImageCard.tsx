@@ -84,6 +84,9 @@ export const ImageCard: FC<Props> = ({ serviceIndex, locked = false, dependencie
   const seededService = defaultValues?.services?.find(seeded => seeded?.id === services?.[serviceIndex]?.id);
   const showsSshKeyOnDockerCard = !!seededService && takesSshKey(seededService) && !services?.some(service => isVmImage(service.image ?? ""));
   const hasSshKeyError = formState.isSubmitted && !!formState.errors.services?.[serviceIndex]?.sshPubKey;
+  const { cue } = d.useImageFieldCue();
+  const serviceId = services?.[serviceIndex]?.id;
+  const [isOpen, setIsOpen] = useState(true);
 
   useEffect(
     function clearCredentialsOnVmImage() {
@@ -95,9 +98,18 @@ export const ImageCard: FC<Props> = ({ serviceIndex, locked = false, dependencie
     [isVm, hasCredentials.field, setValue, serviceIndex]
   );
 
+  useEffect(
+    function openForImageFieldCue() {
+      if (cue && cue.serviceId === serviceId) setIsOpen(true);
+    },
+    [cue, serviceId]
+  );
+
   return (
     <d.CollapsibleCard
       locked={locked}
+      open={isOpen}
+      onOpenChange={setIsOpen}
       title={isVm ? "Operating System" : "Docker"}
       icon={isVm ? <MonitorIcon className="h-4 w-4" /> : <BoxIcon className="h-4 w-4" />}
       infoTooltip={isVm ? operatingSystemTooltip : dockerImageTooltip}
