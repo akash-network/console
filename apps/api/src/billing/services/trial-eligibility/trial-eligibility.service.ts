@@ -74,6 +74,15 @@ export class TrialEligibilityService {
     }
   }
 
+  /** Runs outside the transaction around it and never fails its caller, since an activation rolled back over it would leave its chain grant behind. */
+  async forgetRefusal(userId: UserOutput["id"]): Promise<void> {
+    try {
+      await this.txService.outsideTransaction(async () => await this.userRepository.clearTrialUnavailable(userId));
+    } catch (error) {
+      this.logger.error({ event: "TRIAL_UNAVAILABLE_CLEAR_FAILED", userId, error });
+    }
+  }
+
   /** Re-evaluated on every call rather than answered from the remembered refusal, because a hold lifts by itself once the linked accounts leave its window. */
   async assertEligible(userId: UserOutput["id"]): Promise<void> {
     const user = await this.userRepository.findById(userId);

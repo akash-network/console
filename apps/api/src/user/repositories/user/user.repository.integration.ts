@@ -250,6 +250,38 @@ describe(UserRepository.name, () => {
     });
   });
 
+  describe("markTrialUnavailable and clearTrialUnavailable under an ability", () => {
+    it("leave a user the attached ability may not update as they were", async () => {
+      const { userRepository, createTestUser } = setup();
+      const unmarkedUser = await createTestUser();
+      const markedUser = await createTestUser();
+      await userRepository.markTrialUnavailable(markedUser.id);
+      const scopedToSomeoneElse = userRepository.accessibleBy(
+        createMongoAbility([{ action: "update", subject: "User", conditions: { id: faker.string.uuid() } }]),
+        "update"
+      );
+
+      await scopedToSomeoneElse.markTrialUnavailable(unmarkedUser.id);
+      await scopedToSomeoneElse.clearTrialUnavailable(markedUser.id);
+
+      expect((await userRepository.findById(unmarkedUser.id))?.trialUnavailableAt).toBeNull();
+      expect((await userRepository.findById(markedUser.id))?.trialUnavailableAt).toBeInstanceOf(Date);
+    });
+
+    it("write a user the attached ability may update", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      const scopedToUser = userRepository.accessibleBy(createMongoAbility([{ action: "update", subject: "User", conditions: { id: user.id } }]), "update");
+
+      await scopedToUser.markTrialUnavailable(user.id);
+      const markedAt = (await userRepository.findById(user.id))?.trialUnavailableAt;
+      await scopedToUser.clearTrialUnavailable(user.id);
+
+      expect(markedAt).toBeInstanceOf(Date);
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeNull();
+    });
+  });
+
   describe("clearTrialUnavailable", () => {
     it("clears the mark of that user only", async () => {
       const { userRepository, createTestUser } = setup();

@@ -211,6 +211,37 @@ describe(TrialEligibilityService.name, () => {
     });
   });
 
+  describe("forgetRefusal", () => {
+    it("clears the mark outside the transaction around it", async () => {
+      const { service, user, userRepository, txService } = setup();
+
+      await service.forgetRefusal(user.id);
+
+      expect(txService.outsideTransaction).toHaveBeenCalledTimes(1);
+      expect(userRepository.clearTrialUnavailable).toHaveBeenCalledTimes(1);
+      expect(userRepository.clearTrialUnavailable).toHaveBeenCalledWith(user.id);
+    });
+
+    it("clears nothing on the connection of the transaction around it", async () => {
+      const { service, user, userRepository, txService } = setup();
+      txService.outsideTransaction.mockResolvedValue(undefined);
+
+      await service.forgetRefusal(user.id);
+
+      expect(userRepository.clearTrialUnavailable).not.toHaveBeenCalled();
+    });
+
+    it("logs a mark it could not clear instead of failing its caller", async () => {
+      const { service, user, userRepository, logger } = setup();
+      const error = new Error("canceling statement due to lock timeout");
+      userRepository.clearTrialUnavailable.mockRejectedValue(error);
+
+      await expect(service.forgetRefusal(user.id)).resolves.toBeUndefined();
+
+      expect(logger.error).toHaveBeenCalledWith({ event: "TRIAL_UNAVAILABLE_CLEAR_FAILED", userId: user.id, error });
+    });
+  });
+
   function setup(input?: {
     user?: UserOutput;
     isProduction?: boolean;

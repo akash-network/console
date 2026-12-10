@@ -65,14 +65,14 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
     await this.cursor
       .update(this.table)
       .set({ trialUnavailableAt: sql`now()` })
-      .where(and(eq(this.table.id, id), isNull(this.table.trialUnavailableAt), notExists(activatedWalletOfUser)));
+      .where(this.whereAccessibleBy(and(eq(this.table.id, id), isNull(this.table.trialUnavailableAt), notExists(activatedWalletOfUser))));
   }
 
   async clearTrialUnavailable(id: UserOutput["id"]): Promise<void> {
     await this.cursor
       .update(this.table)
       .set({ trialUnavailableAt: null })
-      .where(and(eq(this.table.id, id), isNotNull(this.table.trialUnavailableAt)));
+      .where(this.whereAccessibleBy(and(eq(this.table.id, id), isNotNull(this.table.trialUnavailableAt))));
   }
 
   @Trace()

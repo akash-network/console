@@ -133,7 +133,7 @@ describe(WalletInitializerService.name, () => {
       }
     );
 
-    it("forgets a refused trial in the transaction that grants the trial", async () => {
+    it("forgets a refused trial once the transaction that grants the trial is over", async () => {
       const user = createUser({ emailVerified: true, trialUnavailableAt: faker.date.recent() });
       const wallet = createUserWallet({ userId: user.id, activatedAt: null });
       const updateWalletById = vi.fn().mockImplementation(async (id, patch) => ({ ...wallet, ...patch }));
@@ -157,9 +157,59 @@ describe(WalletInitializerService.name, () => {
       await di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(user.id);
 
       expect(userRepository.clearTrialUnavailable).toHaveBeenCalledWith(user.id);
-      expect(clearedInTransaction).toEqual([true]);
+      expect(clearedInTransaction).toEqual([false]);
       expect(updateWalletById.mock.invocationCallOrder[0]).toBeLessThan(userRepository.clearTrialUnavailable.mock.invocationCallOrder[0]);
       expect(userRepository.markTrialUnavailable).not.toHaveBeenCalled();
+    });
+
+    it("keeps the wallet activated and announces the trial when the refused trial cannot be forgotten", async () => {
+      const user = createUser({ emailVerified: true, trialUnavailableAt: faker.date.recent() });
+      const wallet = createUserWallet({ userId: user.id, activatedAt: null });
+      const updateWalletById = vi.fn().mockImplementation(async (id, patch) => ({ ...wallet, ...patch }));
+      const di = setup({ user, getOrCreateWallet: vi.fn().mockResolvedValue({ wallet, isNew: false }), updateWalletById });
+      const managedUserWalletService = di.resolve(ManagedUserWalletService) as MockProxy<ManagedUserWalletService>;
+      managedUserWalletService.createAndAuthorizeTrialSpending.mockResolvedValue(createChainWallet());
+      const userRepository = di.resolve(UserRepository) as MockProxy<UserRepository>;
+      userRepository.clearTrialUnavailable.mockRejectedValue(new Error("canceling statement due to lock timeout"));
+
+      const result = await di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(user.id);
+
+      expect(result).toMatchObject({ id: wallet.id, userId: user.id });
+      expect(updateWalletById).toHaveBeenCalledWith(wallet.id, expect.objectContaining({ activatedAt: expect.any(Date) }), { returning: true });
+      expect(di.resolve(DomainEventsService).publish).toHaveBeenCalledWith(new TrialStarted({ userId: user.id }));
+    });
+
+    it("forgets a refused trial of a user whose wallet is activated, without refusing them over a shared fingerprint", async () => {
+      const user = createUser({ emailVerified: true, lastFingerprint: faker.string.alphanumeric(32), trialUnavailableAt: faker.date.recent() });
+      const activatedWallet = createUserWallet({ userId: user.id, activatedAt: new Date() });
+      const findWalletByUserId = vi.fn().mockResolvedValue(activatedWallet);
+      const di = setup({
+        user,
+        isProduction: true,
+        hasDuplicateFingerprint: true,
+        findWalletByUserId,
+        getOrCreateWallet: vi.fn().mockResolvedValue({ wallet: activatedWallet, isNew: false })
+      });
+
+      const result = await di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(user.id);
+
+      expect(findWalletByUserId).toHaveBeenCalledWith(user.id);
+      expect(di.resolve(UserRepository).findTrialUsersByFingerprint).not.toHaveBeenCalled();
+      expect(di.resolve(UserRepository).clearTrialUnavailable).toHaveBeenCalledWith(user.id);
+      expect(result).toMatchObject({ id: activatedWallet.id, address: activatedWallet.address });
+    });
+
+    it("still refuses a shared fingerprint while the user's wallet is not activated", async () => {
+      const user = createUser({ emailVerified: true, lastFingerprint: faker.string.alphanumeric(32) });
+      const wallet = createUserWallet({ userId: user.id, activatedAt: null });
+      const getOrCreateWallet = vi.fn().mockResolvedValue({ wallet, isNew: false });
+      const di = setup({ user, isProduction: true, hasDuplicateFingerprint: true, findWalletByUserId: vi.fn().mockResolvedValue(wallet), getOrCreateWallet });
+
+      await expect(di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(user.id)).rejects.toMatchObject({
+        status: 400,
+        message: TRIAL_UNAVAILABLE_MESSAGE
+      });
+      expect(getOrCreateWallet).not.toHaveBeenCalled();
     });
 
     it("returns an already-activated wallet without consulting the hold", async () => {
@@ -752,6 +802,7 @@ describe(WalletInitializerService.name, () => {
     findWalletAndLock?: UserWalletRepository["findOneByAndLock"];
     deleteWalletById?: UserWalletRepository["deleteById"];
     activateLockedForAbuse?: UserWalletRepository["activateLockedForAbuse"];
+    findWalletByUserId?: UserWalletRepository["findOneByUserId"];
     userId?: string;
     user?: UserOutput;
     isProduction?: boolean;
@@ -775,6 +826,7 @@ describe(WalletInitializerService.name, () => {
         findOneByAndLock: input?.findWalletAndLock ?? lockEnsuredWallet(input?.getOrCreateWallet),
         deleteById: input?.deleteWalletById ?? vi.fn(),
         activateLockedForAbuse: input?.activateLockedForAbuse,
+        findOneByUserId: input?.findWalletByUserId ?? vi.fn().mockResolvedValue(undefined),
         accessibleBy() {
           return this as unknown as UserWalletRepository;
         },
