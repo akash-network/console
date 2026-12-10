@@ -1,6 +1,6 @@
 import type { ServiceType } from "@src/types";
 import type { GpuVendor, TrialGpuAvailability } from "@src/types/gpu";
-import { isTrialBlockedGpuSelection } from "@src/utils/deploymentData/v1beta3";
+import { isTrialBlockedGpuModel, isTrialBlockedGpuSelection } from "@src/utils/deploymentData/v1beta3";
 import { defaultGpuModel } from "@src/utils/sdl/data";
 import { gpuModelDisplayName } from "../ConfigurationPane/GpuCard/gpuSummary";
 
@@ -21,9 +21,12 @@ const ANY_MODEL_KEY = "any";
 const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** Most free units first, so the first entry is the GPU a switched service has the best chance of a bid on; undefined while availability is unknown. */
-export function listFreeTrialGpus(availability: readonly TrialGpuAvailability[] | undefined): TrialGpuAvailability[] | undefined {
+export function listFreeTrialGpus(
+  availability: readonly TrialGpuAvailability[] | undefined,
+  blockedModels: readonly string[]
+): TrialGpuAvailability[] | undefined {
   return availability
-    ?.filter(gpu => gpu.freeUnits > 0)
+    ?.filter(gpu => gpu.freeUnits > 0 && !isTrialBlockedGpuModel(gpu.vendor, gpu.model, blockedModels))
     .sort((left, right) => right.freeUnits - left.freeUnits || left.vendor.localeCompare(right.vendor) || left.model.localeCompare(right.model));
 }
 

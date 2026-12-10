@@ -21,7 +21,17 @@ describe("trialGpuFit", () => {
         { vendor: "nvidia", model: "rtx3060ti", freeUnits: 12 }
       ];
 
-      expect(listFreeTrialGpus(availability)?.map(gpu => gpu.model)).toEqual(["v100", "rtx3060ti", "p4"]);
+      expect(listFreeTrialGpus(availability, BLOCKED)?.map(gpu => gpu.model)).toEqual(["v100", "rtx3060ti", "p4"]);
+    });
+
+    it("leaves out a GPU the trial blocks, even when it has the most free units", () => {
+      const availability = [
+        { vendor: "nvidia", model: "h100", freeUnits: 90 },
+        { vendor: "nvidia", model: "v100", freeUnits: 66 },
+        { vendor: "amd", model: "h100", freeUnits: 3 }
+      ];
+
+      expect(listFreeTrialGpus(availability, BLOCKED)?.map(gpu => `${gpu.vendor}/${gpu.model}`)).toEqual(["nvidia/v100", "amd/h100"]);
     });
 
     it("orders GPUs with the same free units by vendor, then by model", () => {
@@ -31,7 +41,7 @@ describe("trialGpuFit", () => {
         { vendor: "amd", model: "rx7900", freeUnits: 1 }
       ];
 
-      expect(listFreeTrialGpus(availability)?.map(gpu => `${gpu.vendor}/${gpu.model}`)).toEqual(["amd/rx7900", "nvidia/m4000", "nvidia/p40"]);
+      expect(listFreeTrialGpus(availability, BLOCKED)?.map(gpu => `${gpu.vendor}/${gpu.model}`)).toEqual(["amd/rx7900", "nvidia/m4000", "nvidia/p40"]);
     });
 
     it("leaves the availability it was given in its own order", () => {
@@ -40,13 +50,13 @@ describe("trialGpuFit", () => {
         { vendor: "nvidia", model: "v100", freeUnits: 66 }
       ];
 
-      listFreeTrialGpus(availability);
+      listFreeTrialGpus(availability, BLOCKED);
 
       expect(availability.map(gpu => gpu.model)).toEqual(["p4", "v100"]);
     });
 
     it("answers nothing while availability is unknown", () => {
-      expect(listFreeTrialGpus(undefined)).toBeUndefined();
+      expect(listFreeTrialGpus(undefined, BLOCKED)).toBeUndefined();
     });
   });
 

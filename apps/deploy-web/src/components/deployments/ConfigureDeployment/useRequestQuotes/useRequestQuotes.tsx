@@ -91,7 +91,7 @@ export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dep
   const { isRestricted } = d.useTrialGate();
   const trialBlockedGpuModels = isRestricted ? browserEnvConfig.NEXT_PUBLIC_MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS : NO_GPU_MODELS;
   const { data: gpuCatalog } = d.useGpuModels();
-  const freeTrialGpus = listFreeTrialGpus(d.useTrialGpuAvailability({ enabled: isRestricted }).data);
+  const freeTrialGpus = listFreeTrialGpus(d.useTrialGpuAvailability({ enabled: isRestricted }).data, trialBlockedGpuModels);
   const trialGpuToSwitchTo = freeTrialGpus?.[0];
   const trialResourceLimit = d.useTrialResourceLimit();
   const inheritedSecrets = d.useInheritedSecrets();
