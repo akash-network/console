@@ -251,9 +251,15 @@ export interface operations {
                                 /** @description Consensus (hex) address of the proposer */
                                 address: string;
                                 operatorAddress: string | null;
+                                /** @description Account address of the validator's operator */
+                                accountAddress: string | null;
                                 moniker: string | null;
+                                /** @description Keybase picture of the validator's identity */
+                                avatarUrl: string | null;
                             };
                             transactionCount: number;
+                            /** @description Transactions on the chain up to and including this block */
+                            totalTransactionCount: number;
                         }[];
                     };
                 };
@@ -287,23 +293,36 @@ export interface operations {
                                 /** @description Consensus (hex) address of the proposer */
                                 address: string;
                                 operatorAddress: string | null;
+                                /** @description Account address of the validator's operator */
+                                accountAddress: string | null;
                                 moniker: string | null;
+                                /** @description Keybase picture of the validator's identity */
+                                avatarUrl: string | null;
                             };
                             transactionCount: number;
                             parentHash: string | null;
                             transactions: {
                                 index: number;
                                 hash: string;
+                                /** @description 0 when the transaction succeeded */
                                 code: number;
+                                /** @description The chain's log for a failed transaction */
+                                error: string | null;
                                 gasUsed: number;
                                 gasWanted: number;
                                 fee: {
                                     denom: string;
                                     amount: string;
                                 }[];
+                                memo: string | null;
                                 messages: {
                                     index: number;
                                     type: string;
+                                    /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
+                                    amount: {
+                                        denom: string;
+                                        amount: string;
+                                    } | null;
                                 }[];
                             }[];
                         };
@@ -339,13 +358,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            height: number;
                             index: number;
-                            datetime: string;
                             hash: string;
                             /** @description 0 when the transaction succeeded */
                             code: number;
-                            codespace: string | null;
                             /** @description The chain's log for a failed transaction */
                             error: string | null;
                             gasUsed: number;
@@ -364,6 +380,9 @@ export interface operations {
                                     amount: string;
                                 } | null;
                             }[];
+                            height: number;
+                            datetime: string;
+                            codespace: string | null;
                         }[];
                     };
                 };
@@ -390,13 +409,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            height: number;
                             index: number;
-                            datetime: string;
                             hash: string;
                             /** @description 0 when the transaction succeeded */
                             code: number;
-                            codespace: string | null;
                             /** @description The chain's log for a failed transaction */
                             error: string | null;
                             gasUsed: number;
@@ -422,6 +438,9 @@ export interface operations {
                                     dseq: string;
                                 } | null;
                             }[];
+                            height: number;
+                            datetime: string;
+                            codespace: string | null;
                             feePayer: string | null;
                             feeGranter: string | null;
                             signers: {
@@ -474,22 +493,31 @@ export interface operations {
                             /** @description Whether older transactions follow this page */
                             hasMore: boolean;
                             transactions: {
-                                height: number;
-                                datetime: string;
                                 hash: string;
+                                /** @description 0 when the transaction succeeded */
                                 code: number;
+                                /** @description The chain's log for a failed transaction */
+                                error: string | null;
                                 gasUsed: number;
                                 gasWanted: number;
                                 fee: {
                                     denom: string;
                                     amount: string;
                                 }[];
-                                /** @description How the address took part: it signed the transaction, or sent or received coins in it */
-                                roles: ("signer" | "sender" | "receiver")[];
+                                memo: string | null;
                                 messages: {
                                     index: number;
                                     type: string;
+                                    /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
+                                    amount: {
+                                        denom: string;
+                                        amount: string;
+                                    } | null;
                                 }[];
+                                height: number;
+                                datetime: string;
+                                /** @description How the address took part: it signed the transaction, or sent or received coins in it */
+                                roles: ("signer" | "sender" | "receiver")[];
                             }[];
                         };
                     };
