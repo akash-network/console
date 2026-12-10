@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   addressTransactionsRouter,
   blocksRouter,
+  deploymentDepositsRouter,
   deploymentMessagesRouter,
   healthzRouter,
   networkStatsRouter,
@@ -20,6 +21,7 @@ describe(handlersForRole.name, () => {
       transactionsRouter,
       addressTransactionsRouter,
       deploymentMessagesRouter,
+      deploymentDepositsRouter,
       networkStatsRouter
     ]);
   });
