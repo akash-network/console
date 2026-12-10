@@ -26,6 +26,8 @@ describe(ProviderEarningsService.name, () => {
         })
       )
     );
+    await createAkashBlock({ height: 400, datetime: new Date("2026-01-04T12:00:00Z"), isProcessed: true, totalUUsdSpent: null });
+    await createAkashBlock({ height: 500, datetime: new Date("2026-01-05T12:00:00Z"), isProcessed: false, totalUUsdSpent: null });
   });
 
   describe("getProviderEarnings", () => {
@@ -49,6 +51,22 @@ describe(ProviderEarningsService.name, () => {
 
       expect(computeEarnings).toHaveBeenCalledTimes(2);
       expect(computeEarnings).toHaveBeenLastCalledWith(provider.owner, 100, 300);
+    });
+
+    it("ends a range at the first processed block after it, whether or not that block carries a USD total", async () => {
+      const { service, computeEarnings } = setup();
+      const provider = await createProvider();
+
+      await service.getProviderEarnings(provider.owner, { from: new Date("2026-01-01"), to: new Date("2026-01-04") });
+
+      expect(computeEarnings).toHaveBeenLastCalledWith(provider.owner, 100, 400);
+    });
+
+    it("finds no end for a range that only blocks not processed yet come after", async () => {
+      const { service } = setup();
+      const provider = await createProvider();
+
+      await expect(service.getProviderEarnings(provider.owner, { from: new Date("2026-01-01"), to: new Date("2026-01-05") })).rejects.toThrow("To block not found");
     });
 
     it("computes each provider on its own", async () => {
