@@ -17,7 +17,11 @@ export function sdlRequestsGpu(sdl: SDLInput | null | undefined): boolean {
   const computeProfiles = sdl?.profiles?.compute;
   if (!computeProfiles || typeof computeProfiles !== "object") return false;
 
-  return Object.values(computeProfiles).some(profile => Number(profile?.resources?.gpu?.units ?? 0) > 0);
+  return Object.values(computeProfiles).some(profile => sdlGpuUnitCount(profile?.resources?.gpu?.units) > 0);
+}
+
+function sdlGpuUnitCount(units: unknown): number {
+  return typeof units === "number" || typeof units === "string" ? Number(units) : 0;
 }
 
 export function groupSpecsRequestGpu(groups: GroupSpec[] | null | undefined): boolean {

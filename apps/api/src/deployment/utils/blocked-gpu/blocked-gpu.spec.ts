@@ -159,6 +159,26 @@ describe("blocked-gpu helpers", () => {
 
       expect(sdlRequestsGpu(sdl)).toBe(false);
     });
+
+    it("is true when the GPU block asks for units as a string", () => {
+      const sdl = buildSdl({ gpu: { web: [{ vendor: "nvidia", models: [] }] } });
+      sdl.profiles.compute.web.resources.gpu = { units: "2" } as unknown as SDLInput["profiles"]["compute"][string]["resources"]["gpu"];
+
+      expect(sdlRequestsGpu(sdl)).toBe(true);
+    });
+
+    it("leaves GPU units that are neither a number nor a string to schema validation instead of throwing", () => {
+      const sdl = buildSdl({ gpu: { web: [{ vendor: "nvidia", models: [] }] } });
+      sdl.profiles.compute.web.resources.gpu = { units: { toString: 1 } } as unknown as SDLInput["profiles"]["compute"][string]["resources"]["gpu"];
+
+      expect(sdlRequestsGpu(sdl)).toBe(false);
+    });
+
+    it("is false when the SDL has no usable compute profiles", () => {
+      expect(sdlRequestsGpu({} as SDLInput)).toBe(false);
+      expect(sdlRequestsGpu({ profiles: { compute: null } } as unknown as SDLInput)).toBe(false);
+      expect(sdlRequestsGpu({ profiles: { compute: { web: null, worker: {} } } } as unknown as SDLInput)).toBe(false);
+    });
   });
 
   describe("groupSpecsRequestGpu", () => {
@@ -173,6 +193,12 @@ describe("blocked-gpu helpers", () => {
     it("is false when every resource unit asks for zero GPUs", () => {
       expect(groupSpecsRequestGpu(buildGroupSpecsWithGpuUnits(0))).toBe(false);
       expect(groupSpecsRequestGpu(undefined)).toBe(false);
+    });
+
+    it("is false when a resource unit carries no GPU block", () => {
+      const groups = [{ name: "test", resources: [{ count: 1 }, { resource: { id: 1 } }, { resource: { id: 2, gpu: {} } }] }] as unknown as GroupSpec[];
+
+      expect(groupSpecsRequestGpu(groups)).toBe(false);
     });
   });
 
