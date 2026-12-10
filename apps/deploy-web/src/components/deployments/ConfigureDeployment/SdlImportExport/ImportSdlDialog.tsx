@@ -2,6 +2,7 @@
 import type { DragEvent, FC, ReactNode } from "react";
 import { useMemo, useRef, useState } from "react";
 import {
+  Alert,
   Button,
   DialogV2,
   DialogV2Body,
@@ -47,6 +48,12 @@ type Props = ImportTarget & {
   onClose: () => void;
   title?: string;
   description?: ReactNode;
+  /** Fills the box to start from, and keeps Apply disabled until it is edited. */
+  initialSdl?: string;
+  applyLabel?: string;
+  isApplying?: boolean;
+  /** Why the caller refused the SDL last applied, shown beside it so it can be fixed in place. */
+  refusal?: string | null;
   /** Offered behind a "Use an example" link when given. */
   exampleSdl?: string;
   dependencies?: typeof DEPENDENCIES;
@@ -58,10 +65,14 @@ export const ImportSdlDialog: FC<Props> = ({
   title = "Import SDL",
   description = DEFAULT_DESCRIPTION,
   exampleSdl,
+  initialSdl,
+  applyLabel = "Apply SDL",
+  isApplying = false,
+  refusal,
   dependencies: d = DEPENDENCIES,
   ...target
 }) => {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialSdl ?? "");
   const [source, setSource] = useState<SdlSource>({ method: "paste" });
   const [fileError, setFileError] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -71,6 +82,7 @@ export const ImportSdlDialog: FC<Props> = ({
 
   const check = useMemo(() => checkSdlImport(text, fillsForm ? d.importDeploymentState : undefined), [text, fillsForm, d.importDeploymentState]);
   const status: SdlImportCheck = fileError ? { status: "invalid", reason: fileError } : check;
+  const isUnchanged = initialSdl !== undefined && text === initialSdl;
 
   function replaceText(value: string, nextSource: SdlSource) {
     fileReadGenerationRef.current += 1;
@@ -137,6 +149,7 @@ export const ImportSdlDialog: FC<Props> = ({
               aria-label="SDL"
               value={text}
               onChange={event => replaceText(event.target.value, { method: "paste" })}
+              readOnly={isApplying}
               spellCheck={false}
               placeholder={SDL_PLACEHOLDER}
               className={cn(
@@ -162,6 +175,8 @@ export const ImportSdlDialog: FC<Props> = ({
           </div>
 
           <SdlCheckStatus check={status} />
+
+          {refusal && <Alert variant="destructive">{refusal}</Alert>}
         </DialogV2Body>
 
         <DialogV2Footer>
@@ -177,9 +192,9 @@ export const ImportSdlDialog: FC<Props> = ({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={applySdl} disabled={status.status !== "valid"} className="gap-1.5">
+          <Button onClick={applySdl} disabled={status.status !== "valid" || isUnchanged || isApplying} className="gap-1.5">
             <Check className="h-4 w-4" aria-hidden="true" />
-            Apply SDL
+            {applyLabel}
           </Button>
         </DialogV2Footer>
       </DialogV2Content>

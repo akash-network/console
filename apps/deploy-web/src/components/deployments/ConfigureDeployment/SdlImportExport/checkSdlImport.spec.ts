@@ -56,6 +56,15 @@ deployment:
 `;
 
 describe(checkSdlImport.name, () => {
+  it("accepts an sdl whose env values and registry credentials reference stored secrets", () => {
+    const sdlWithReferences = VALID_SDL.replace(
+      "    image: ghcr.io/acme/api:1.0.0\n",
+      "    image: ghcr.io/acme/api:1.0.0\n    env:\n      - API_TOKEN=ac-secret://API_TOKEN\n    credentials:\n      host: ghcr.io\n      username: ac-secret://REGISTRY_USERNAME\n      password: ac-secret://REGISTRY_PASSWORD\n"
+    );
+
+    expect(checkSdlImport(sdlWithReferences)).toMatchObject({ status: "valid" });
+  });
+
   it("reports nothing to check for blank text", () => {
     expect(checkSdlImport("  \n ")).toEqual({ status: "empty" });
   });

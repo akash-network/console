@@ -6,6 +6,7 @@ import { Alert, Button, CustomTooltip, Skeleton } from "@akashnetwork/ui/compone
 import { Info } from "lucide-react";
 
 import { importDeploymentState } from "@src/components/deployments/ConfigureDeployment/importDeploymentState/importDeploymentState";
+import { ImportSdlDialog } from "@src/components/deployments/ConfigureDeployment/SdlImportExport/ImportSdlDialog";
 import { isLogCollectorService } from "@src/components/sdl/LogCollectorControl/LogCollectorControl";
 import type { DeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import { useFailedDeploymentUpdate } from "@src/hooks/useFailedDeploymentUpdate/useFailedDeploymentUpdate";
@@ -21,9 +22,17 @@ import type { DeploymentUpdateFormValues } from "./deploymentUpdateFormSchema";
 import { deploymentUpdateFormSchemaFor } from "./deploymentUpdateFormSchema";
 import { ProtectedVariablesNotice } from "./ProtectedVariablesNotice";
 import { UpdatePlacementCard } from "./UpdatePlacementCard";
+import { useDeploymentSdlReplace } from "./useDeploymentSdlReplace";
 import { useDeploymentUpdateSubmit } from "./useDeploymentUpdateSubmit";
 
-export const DEPENDENCIES = { useDeploymentUpdateSubmit, useUpdatingDeployments, useFailedDeploymentUpdate, DefinitionImport };
+export const DEPENDENCIES = {
+  useDeploymentUpdateSubmit,
+  useDeploymentSdlReplace,
+  useUpdatingDeployments,
+  useFailedDeploymentUpdate,
+  DefinitionImport,
+  ImportSdlDialog
+};
 
 const UNAVAILABLE_NOTICE =
   "The console has no up-to-date copy of this deployment's configuration, so it can only be updated as raw SDL here. Once it holds one, this tab shows each service's settings instead.";
@@ -34,6 +43,9 @@ const SECRETS_UNREADABLE_NOTICE =
 const APPLYING_NOTICE = "An update is being applied to this deployment. You'll get a notification when it's done.";
 const NOT_APPLIED_NOTICE = "The last update didn't go through, so the deployment isn't running this configuration yet.";
 const NOT_APPLIED_FALLBACK_REASON = "Try updating it again.";
+const EDIT_SDL_DESCRIPTION =
+  "Updating restarts this deployment's services with the edited SDL. Leave each ac-secret:// reference as it is to keep its stored secret. Changing compute resources or replica counts, or adding or removing exposed ports, needs a new deployment.";
+const EDIT_SDL_BLOCKED_BY_FORM_HINT = "Update or discard the changes in the form first.";
 
 type DeploymentUpdateSeed =
   | { kind: "resolving" }
@@ -104,6 +116,17 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
   const { isDirty } = form.formState;
   const isApplyingInBackground = d.useUpdatingDeployments().has(deployment.dseq);
   const failedUpdate = d.useFailedDeploymentUpdate(deployment.dseq);
+  const [isEditingSdl, setIsEditingSdl] = useState(false);
+  const loadedSdl = seed.kind === "ready" ? definition.sdl : undefined;
+  const sdlReplace = d.useDeploymentSdlReplace({
+    dseq: deployment.dseq,
+    loadedSdl,
+    manifestVersion: seed.kind === "ready" ? seed.manifestVersion : undefined,
+    onReplaced: function closeTheEditorAndReload() {
+      setIsEditingSdl(false);
+      onUpdated();
+    }
+  });
   const { submit, isUpdating, sdlRefusal, secretsUnreadable } = d.useDeploymentUpdateSubmit({
     dseq: deployment.dseq,
     manifestVersion: baseline?.manifestVersion,
@@ -171,8 +194,15 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
     .map((service, serviceIndex) => ({ service, serviceIndex }))
     .filter(({ service }) => !isLogCollectorService(service));
   const placementCount = baseline.values.placements.length;
-  const isBusy = isUpdating || isApplyingInBackground;
+  const isBusy = isUpdating || isApplyingInBackground || sdlReplace.isReplacing;
+  const isFormCaughtUp = seed.kind === "ready" && seed.manifestVersion === baseline.manifestVersion;
+  const canEditSdl = !isDirty && !isBusy && !isReloading && !secretsUnreadable && isFormCaughtUp;
   const isRetryable = !!failedUpdate && failedUpdate.meta.manifestVersion === baseline.manifestVersion;
+
+  function openTheSdlEditor() {
+    sdlReplace.clearRefusal();
+    setIsEditingSdl(true);
+  }
 
   return (
     <FormProvider {...form}>
@@ -247,6 +277,16 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
             ) : (
               <>
                 {isApplyingInBackground && <p className="mr-auto text-sm text-muted-foreground">{APPLYING_NOTICE}</p>}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!canEditSdl}
+                  title={isDirty ? EDIT_SDL_BLOCKED_BY_FORM_HINT : undefined}
+                  onClick={openTheSdlEditor}
+                >
+                  Edit SDL
+                </Button>
                 {onSaveAsTemplate && (
                   <Button type="button" variant="outline" size="sm" disabled={isDirty || isBusy} onClick={onSaveAsTemplate}>
                     Save as template
@@ -263,6 +303,19 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
           </div>
         </div>
       </form>
+
+      {isEditingSdl && (
+        <d.ImportSdlDialog
+          title="Edit this deployment's SDL"
+          description={EDIT_SDL_DESCRIPTION}
+          initialSdl={loadedSdl}
+          applyLabel={sdlReplace.isReplacing ? "Updating…" : "Update deployment"}
+          isApplying={sdlReplace.isReplacing}
+          refusal={sdlReplace.refusal}
+          onClose={() => setIsEditingSdl(false)}
+          onImportSdl={sdl => void sdlReplace.replace(sdl)}
+        />
+      )}
     </FormProvider>
   );
 };

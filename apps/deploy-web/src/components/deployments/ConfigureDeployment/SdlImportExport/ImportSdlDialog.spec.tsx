@@ -334,6 +334,54 @@ describe(ImportSdlDialog.name, () => {
     expect(onImport).not.toHaveBeenCalled();
   });
 
+  describe("when it starts from an sdl", () => {
+    it("fills the box with it and keeps Apply disabled until it is edited", async () => {
+      setup({ initialSdl: VALID_SDL, takesSdlAsWritten: true });
+
+      expect(screen.getByLabelText("SDL")).toHaveValue(VALID_SDL);
+      expect(screen.getByRole("status")).toHaveTextContent("1 placement · 1 service");
+      expect(screen.getByRole("button", { name: "Apply SDL" })).toBeDisabled();
+
+      await userEvent.type(screen.getByLabelText("SDL"), "\n");
+
+      expect(screen.getByRole("button", { name: "Apply SDL" })).toBeEnabled();
+    });
+
+    it("hands back the edited sdl", async () => {
+      const { onImportSdl } = setup({ initialSdl: VALID_SDL, takesSdlAsWritten: true });
+      await userEvent.type(screen.getByLabelText("SDL"), "\n");
+
+      await userEvent.click(screen.getByRole("button", { name: "Apply SDL" }));
+
+      expect(onImportSdl).toHaveBeenCalledWith(`${VALID_SDL}\n`, { method: "paste" });
+    });
+  });
+
+  it("names the apply action in the words the caller gives", () => {
+    setup({ applyLabel: "Update deployment" });
+
+    expect(screen.getByRole("button", { name: "Update deployment" })).toBeInTheDocument();
+  });
+
+  it("holds the sdl and Apply while the caller applies it", () => {
+    setup({ initialSdl: VALID_SDL, takesSdlAsWritten: true, isApplying: true });
+
+    expect(screen.getByLabelText("SDL")).toHaveAttribute("readonly");
+    expect(screen.getByRole("button", { name: "Apply SDL" })).toBeDisabled();
+  });
+
+  it("shows why the caller refused the sdl last applied", () => {
+    setup({ refusal: "The network cannot change a running deployment's compute resources" });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("The network cannot change a running deployment's compute resources");
+  });
+
+  it("shows no refusal when the caller has none", () => {
+    setup({ refusal: null });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("closes when the dialog is dismissed", async () => {
     const { onClose } = setup({});
 
@@ -379,6 +427,10 @@ describe(ImportSdlDialog.name, () => {
     description?: string;
     exampleSdl?: string;
     takesSdlAsWritten?: boolean;
+    initialSdl?: string;
+    applyLabel?: string;
+    isApplying?: boolean;
+    refusal?: string | null;
   }) {
     const onClose = vi.fn();
     const onImport = vi.fn();
@@ -399,6 +451,10 @@ describe(ImportSdlDialog.name, () => {
         title={input.title}
         description={input.description}
         exampleSdl={input.exampleSdl}
+        initialSdl={input.initialSdl}
+        applyLabel={input.applyLabel}
+        isApplying={input.isApplying}
+        refusal={input.refusal}
         dependencies={{ FileButton, importDeploymentState }}
       />
     );
