@@ -292,6 +292,16 @@ describe(deriveSinkChanges.name, () => {
       );
     });
 
+    it("reads the block-level totals from the totals events only", () => {
+      const block = buildBlock({
+        blockEvents: [totalsEvent({ minted_count: '"7"', mode: "EndBlock" }), sinkEvent("EventTransferRefunded", { mode: "EndBlock" })]
+      });
+      const beforeTransactions = buildBlock({ blockEvents: [totalsEvent({ minted_count: '"5"' }), sinkEvent("EventTransferRefunded")] });
+
+      expect(deriveSinkChanges(block)).toEqual(expect.objectContaining({ totals: totals({ mintedCount: 7 }), warnings: [] }));
+      expect(deriveSinkChanges(beforeTransactions)).toEqual(expect.objectContaining({ totals: totals({ mintedCount: 5 }), warnings: [] }));
+    });
+
     it("prefers the end-block totals over the begin-block ones whatever their order", () => {
       const block = buildBlock({
         blockEvents: [totalsEvent({ minted_count: '"7"', mode: "EndBlock" }), totalsEvent({ minted_count: '"5"', mode: "BeginBlock" })]

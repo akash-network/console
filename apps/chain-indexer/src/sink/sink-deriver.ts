@@ -90,8 +90,9 @@ export function deriveSinkChanges(block: DecodedBlock): SinkBlockChanges {
     transferChanges.push(...readTransferChanges(tx.events, block.height, scan, warnings));
   }
 
-  const { beforeTransactions, afterTransactions } = findBlockLevelTotalsEvents(block.blockEvents);
-  const blockLevelEvent = afterTransactions ?? beforeTransactions;
+  const blockLevelTotalsEvents = block.blockEvents.filter(event => event.type === TOTALS_UPDATED);
+  const afterTransactions = blockLevelTotalsEvents.findLast(event => event.attributes.mode === END_BLOCK_MODE);
+  const blockLevelEvent = afterTransactions ?? blockLevelTotalsEvents.at(-1);
   const blockLevelTotals = blockLevelEvent ? parseTotals(blockLevelEvent, block.height, warnings) : null;
   if (blockLevelTotals && (afterTransactions || !totals)) {
     totals = blockLevelTotals;
@@ -116,14 +117,6 @@ export function collectSinkAddresses(blocks: SinkBlockChanges[]): Set<string> {
 function readLastTotals(events: readonly DecodedEvent[], height: number, warnings: string[]): SinkTotals | null {
   const lastTotalsEvent = events.findLast(event => event.type === TOTALS_UPDATED);
   return lastTotalsEvent ? parseTotals(lastTotalsEvent, height, warnings) : null;
-}
-
-function findBlockLevelTotalsEvents(blockEvents: readonly DecodedEvent[]): { beforeTransactions?: DecodedEvent; afterTransactions?: DecodedEvent } {
-  const totalsEvents = blockEvents.filter(event => event.type === TOTALS_UPDATED);
-  return {
-    beforeTransactions: totalsEvents.findLast(event => event.attributes.mode !== END_BLOCK_MODE),
-    afterTransactions: totalsEvents.findLast(event => event.attributes.mode === END_BLOCK_MODE)
-  };
 }
 
 function parseTotals(event: DecodedEvent, height: number, warnings: string[]): SinkTotals | null {

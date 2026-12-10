@@ -46,12 +46,10 @@ export class SinkWriter {
   }
 
   async #writeTransfers(tx: ChainTransaction, blocks: SinkBlockChanges[], accountIds: Map<string, number>): Promise<void> {
-    const keys = blocks.flatMap(block => block.transferChanges.map(change => change.key));
-    if (keys.length === 0) {
-      return;
-    }
-
-    const transfers = await this.#readTransfers(tx, keys);
+    const transfers = await this.#readTransfers(
+      tx,
+      blocks.flatMap(block => block.transferChanges.map(change => change.key))
+    );
     const changed = new Map<string, TransferRow>();
 
     for (const block of blocks) {
