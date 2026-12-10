@@ -8,20 +8,13 @@ import { CHAIN_DB } from "@src/providers/db.provider";
 import type { Registry } from "@src/providers/type-registry.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
 import { deriveMessageAmount } from "@src/services/transaction-mapping/message-amount";
+import { MESSAGE_LIST_COLUMNS } from "@src/services/transaction-mapping/message-list-columns";
 import { toProtoJson } from "@src/services/transaction-mapping/message-proto-json";
 import { findRelatedDeployment } from "@src/services/transaction-mapping/related-deployment";
-import { toHex } from "@src/services/transaction-mapping/transaction-mapping";
+import type { MessageRow } from "@src/services/transaction-mapping/transaction-mapping";
+import { toBlockTransaction } from "@src/services/transaction-mapping/transaction-mapping";
 
 type TransactionRow = typeof Transactions.$inferSelect;
-
-interface AmountMessageRow {
-  height: number;
-  txIndex: number;
-  index: number;
-  type: string;
-  amount: unknown;
-  deposit: unknown;
-}
 
 /**
  * Read side of `cosmos.transactions`: the latest transactions walk the primary key backwards, and a transaction by hash is one
@@ -52,26 +45,20 @@ export class TransactionQueryService {
       rows.map(row => sql`(${row.transaction.height}, ${row.transaction.index})`),
       sql`, `
     );
-    const messages: AmountMessageRow[] = await this.#db
-      .select({
-        height: Messages.height,
-        txIndex: Messages.txIndex,
-        index: Messages.index,
-        type: MessageTypes.type,
-        amount: sql<unknown>`${Messages.body} -> 'amount'`,
-        deposit: sql<unknown>`${Messages.body} -> 'deposit'`
-      })
+    const messages = await this.#db
+      .select(MESSAGE_LIST_COLUMNS)
       .from(Messages)
       .innerJoin(MessageTypes, eq(Messages.typeId, MessageTypes.id))
       .where(sql`(${Messages.height}, ${Messages.txIndex}) IN (${pairs})`)
       .orderBy(asc(Messages.index));
 
-    return rows.map(({ transaction, datetime }) => ({
-      ...toSummaryFields(transaction, datetime),
-      messages: messages
-        .filter(message => message.height === transaction.height && message.txIndex === transaction.index)
-        .map(message => ({ index: message.index, type: message.type, amount: deriveMessageAmount(message.type, message, transaction.code === 0) }))
-    }));
+    return rows.map(({ transaction, datetime }) =>
+      toSummary(
+        transaction,
+        datetime,
+        messages.filter(message => message.height === transaction.height && message.txIndex === transaction.index)
+      )
+    );
   }
 
   async getByHash(hash: string): Promise<TransactionDetail | null> {
@@ -94,7 +81,7 @@ export class TransactionQueryService {
       .orderBy(asc(Messages.index));
 
     return {
-      ...toSummaryFields(transaction, datetime),
+      ...toSummary(transaction, datetime, []),
       feePayer: transaction.feePayer,
       feeGranter: transaction.feeGranter,
       signers: transaction.signers,
@@ -112,19 +99,12 @@ export class TransactionQueryService {
   }
 }
 
-function toSummaryFields(transaction: TransactionRow, datetime: Date): Omit<TransactionSummary, "messages"> {
+function toSummary(transaction: TransactionRow, datetime: Date, messages: MessageRow[]): TransactionSummary {
   return {
+    ...toBlockTransaction(transaction, messages),
     height: transaction.height,
-    index: transaction.index,
     datetime: datetime.toISOString(),
-    hash: toHex(transaction.hash),
-    code: transaction.code,
-    codespace: transaction.codespace,
-    error: transaction.errorLog,
-    gasUsed: transaction.gasUsed,
-    gasWanted: transaction.gasWanted,
-    fee: transaction.fee,
-    memo: transaction.memo
+    codespace: transaction.codespace
   };
 }
 

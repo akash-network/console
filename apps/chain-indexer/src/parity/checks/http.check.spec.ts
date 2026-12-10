@@ -6,6 +6,8 @@ import type { Fetch } from "@src/providers/fetch.provider";
 const LEGACY = "https://legacy.test";
 const V2 = "https://v2.test";
 
+const V2_PROPOSER = { address: "P", operatorAddress: null, accountAddress: null, moniker: null, avatarUrl: null };
+
 describe(HttpCheck.name, () => {
   it("passes when block detail, the block list, address history and network stats all agree", async () => {
     const { check } = setup({ heights: [10], addresses: ["akash1a"] });
@@ -187,7 +189,7 @@ describe(HttpCheck.name, () => {
   }
 
   function v2Summary(height: number, transactionCount: number) {
-    return { height, datetime: `d${height}`, hash: `H${height}`, proposer: { address: "P", operatorAddress: null, moniker: null }, transactionCount };
+    return { height, datetime: `d${height}`, hash: `H${height}`, proposer: V2_PROPOSER, transactionCount, totalTransactionCount: 0 };
   }
 
   function legacyBlock(height: number, txHashes: string[]) {
@@ -213,8 +215,10 @@ describe(HttpCheck.name, () => {
         code: tx.code,
         gasUsed: 5,
         gasWanted: 10,
+        error: null,
         fee: [],
-        messages: [{ index: 0, type: "/m" }]
+        memo: null,
+        messages: [{ index: 0, type: "/m", amount: null }]
       }))
     };
   }
@@ -224,7 +228,19 @@ describe(HttpCheck.name, () => {
   }
 
   function v2Tx(height: number, hash: string) {
-    return { height, datetime: `d${height}`, hash, code: 0, gasUsed: 1, gasWanted: 1, fee: [], roles: ["signer"], messages: [{ index: 0, type: "/m" }] };
+    return {
+      height,
+      datetime: `d${height}`,
+      hash,
+      code: 0,
+      gasUsed: 1,
+      error: null,
+      gasWanted: 1,
+      fee: [],
+      memo: null,
+      roles: ["signer"],
+      messages: [{ index: 0, type: "/m", amount: null }]
+    };
   }
 
   function legacyStats(height: number) {

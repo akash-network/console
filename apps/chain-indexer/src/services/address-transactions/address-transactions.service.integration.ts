@@ -23,14 +23,21 @@ describe(AddressTransactionsService.name, () => {
         datetime: "2026-08-11T00:00:12.000Z",
         hash: "CC00",
         code: 0,
+        error: null,
         gasUsed: 10,
         gasWanted: 20,
         fee: [],
+        memo: "thanks",
         roles: ["receiver"],
-        messages: [{ index: 0, type: "/cosmos.bank.v1beta1.MsgSend" }]
+        messages: [{ index: 0, type: "/cosmos.bank.v1beta1.MsgSend", amount: { denom: "uakt", amount: "40" } }]
       },
-      expect.objectContaining({ height: 2, hash: "BB01", roles: ["sender", "signer"], messages: [] }),
-      expect.objectContaining({ height: 2, hash: "BB00", roles: ["signer"], messages: [{ index: 0, type: "/cosmos.bank.v1beta1.MsgSend" }] })
+      expect.objectContaining({ height: 2, hash: "BB01", code: 11, error: "out of gas", memo: null, roles: ["sender", "signer"], messages: [] }),
+      expect.objectContaining({
+        height: 2,
+        hash: "BB00",
+        roles: ["signer"],
+        messages: [{ index: 0, type: "/cosmos.bank.v1beta1.MsgSend", amount: null }]
+      })
     ]);
   });
 
@@ -69,13 +76,13 @@ describe(AddressTransactionsService.name, () => {
     ]);
     await db.insert(Transactions).values([
       { height: 2, index: 0, hash: Buffer.from("bb00", "hex"), code: 0, gasUsed: 1, gasWanted: 2, fee: [] },
-      { height: 2, index: 1, hash: Buffer.from("bb01", "hex"), code: 0, gasUsed: 1, gasWanted: 2, fee: [] },
-      { height: 3, index: 0, hash: Buffer.from("cc00", "hex"), code: 0, gasUsed: 10, gasWanted: 20, fee: [] }
+      { height: 2, index: 1, hash: Buffer.from("bb01", "hex"), code: 11, errorLog: "out of gas", gasUsed: 1, gasWanted: 2, fee: [] },
+      { height: 3, index: 0, hash: Buffer.from("cc00", "hex"), code: 0, gasUsed: 10, gasWanted: 20, fee: [], memo: "thanks" }
     ]);
     const [send] = await db.insert(MessageTypes).values({ type: "/cosmos.bank.v1beta1.MsgSend" }).returning();
     await db.insert(Messages).values([
       { height: 2, txIndex: 0, index: 0, typeId: send.id, body: null },
-      { height: 3, txIndex: 0, index: 0, typeId: send.id, body: null }
+      { height: 3, txIndex: 0, index: 0, typeId: send.id, body: { amount: [{ denom: "uakt", amount: "40" }] } }
     ]);
     await db.insert(AccountTxs).values([
       { accountId: alice.id, height: 2, txIndex: 0, roles: roleBit("signer") },

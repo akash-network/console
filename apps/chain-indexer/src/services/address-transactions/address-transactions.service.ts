@@ -9,6 +9,8 @@ import type { AccountTxRole } from "@src/pipeline/balance/account-tx-roles";
 import { decodeRoles } from "@src/pipeline/balance/account-tx-roles";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+import { MESSAGE_LIST_COLUMNS } from "@src/services/transaction-mapping/message-list-columns";
+import type { MessageRow } from "@src/services/transaction-mapping/transaction-mapping";
 import { groupMessagesByTransaction, toBlockTransaction } from "@src/services/transaction-mapping/transaction-mapping";
 
 interface Page {
@@ -60,7 +62,7 @@ export class AddressTransactionsService {
         .innerJoin(Blocks, eq(Blocks.height, Transactions.height))
         .where(inPairs(Transactions.height, Transactions.index, pairs)),
       this.#db
-        .select({ height: Messages.height, txIndex: Messages.txIndex, index: Messages.index, type: MessageTypes.type })
+        .select(MESSAGE_LIST_COLUMNS)
         .from(Messages)
         .innerJoin(MessageTypes, eq(Messages.typeId, MessageTypes.id))
         .where(inPairs(Messages.height, Messages.txIndex, pairs))
@@ -98,7 +100,7 @@ function toAddressTransaction(
   transaction: typeof Transactions.$inferSelect,
   datetime: Date,
   roles: AccountTxRole[],
-  messages: AddressTransaction["messages"]
+  messages: MessageRow[]
 ): AddressTransaction {
   const { index: _index, ...blockTransaction } = toBlockTransaction(transaction, messages);
   return { height: transaction.height, datetime: datetime.toISOString(), roles, ...blockTransaction };

@@ -15,7 +15,9 @@ export const ListBlocksQuerySchema = z.object({
 export const ProposerSchema = z.object({
   address: z.string().openapi({ description: "Consensus (hex) address of the proposer" }),
   operatorAddress: z.string().nullable(),
-  moniker: z.string().nullable()
+  accountAddress: z.string().nullable().openapi({ description: "Account address of the validator's operator" }),
+  moniker: z.string().nullable(),
+  avatarUrl: z.string().nullable().openapi({ description: "Keybase picture of the validator's identity" })
 });
 
 export const BlockSummarySchema = z.object({
@@ -26,8 +28,12 @@ export const BlockSummarySchema = z.object({
   transactionCount: z.number()
 });
 
+export const ListedBlockSchema = BlockSummarySchema.extend({
+  totalTransactionCount: z.number().openapi({ description: "Transactions on the chain up to and including this block" })
+});
+
 export const ListBlocksResponseSchema = z.object({
-  data: z.array(BlockSummarySchema)
+  data: z.array(ListedBlockSchema)
 });
 
 export const GetBlockParamsSchema = z.object({
@@ -44,14 +50,22 @@ export const TransactionMessageSchema = z.object({
   type: z.string()
 });
 
+export const MessageWithAmountSchema = TransactionMessageSchema.extend({
+  amount: CoinSchema.nullable().openapi({
+    description: "The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message"
+  })
+});
+
 export const BlockTransactionSchema = z.object({
   index: z.number(),
   hash: z.string(),
-  code: z.number(),
+  code: z.number().openapi({ description: "0 when the transaction succeeded" }),
+  error: z.string().nullable().openapi({ description: "The chain's log for a failed transaction" }),
   gasUsed: z.number(),
   gasWanted: z.number(),
   fee: z.array(CoinSchema),
-  messages: z.array(TransactionMessageSchema)
+  memo: z.string().nullable(),
+  messages: z.array(MessageWithAmountSchema)
 });
 
 export const GetBlockResponseSchema = z.object({
@@ -63,6 +77,7 @@ export const GetBlockResponseSchema = z.object({
 
 export type ListBlocksQuery = z.infer<typeof ListBlocksQuerySchema>;
 export type BlockSummary = z.infer<typeof BlockSummarySchema>;
+export type ListedBlock = z.infer<typeof ListedBlockSchema>;
 export type ListBlocksResponse = z.infer<typeof ListBlocksResponseSchema>;
 export type GetBlockResponse = z.infer<typeof GetBlockResponseSchema>;
 export type BlockTransaction = z.infer<typeof BlockTransactionSchema>;
