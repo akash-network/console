@@ -115,6 +115,7 @@ describe("http normalizers", () => {
     });
     const v2 = normalizeV2AddressTransactions({
       total: 1,
+      hasMore: false,
       transactions: [
         {
           height: 9,
