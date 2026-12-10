@@ -1,4 +1,5 @@
 import { faker } from "@faker-js/faker";
+import { subDays } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +13,9 @@ import { AccountStatusEventRepository } from "@src/user/repositories/account-sta
 import { UserRepository } from "@src/user/repositories/user/user.repository";
 import { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
 
-import { seedOwnWalletOf, seedPersonalOrganizationIdOf } from "@test/seeders/db/user-with-wallet.seeder";
+import { seedOwnWalletOf, seedPersonalOrganizationIdOf, seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
+
+type HoldConfig = Partial<Record<Parameters<WorkloadAbuseConfigService["get"]>[0], unknown>>;
 
 describe("Stripe transactions confirm", () => {
   const userRepository = container.resolve(UserRepository);
@@ -179,9 +182,12 @@ describe("Stripe transactions confirm", () => {
       expect(await stripeTransactionRepository.find({ userId: user.id })).toEqual([]);
     });
 
-    it("charges a user whose trial is held, whose wallet has not been activated", async () => {
+    it.each([
+      ["accounts recently active on their device", "recentlyActiveAccounts"],
+      ["an earlier trial on their device", "earlierDeviceTrial"]
+    ] as const)("charges a user whose trial is held for %s, whose wallet has not been activated", async (_, reason) => {
       const { user, token, stripeCustomerId, paymentMethodId, holdTrial } = await setup({ isWalletActivated: false });
-      await holdTrial();
+      await holdTrial(reason);
       const paymentIntentId = `pi_${faker.string.alphanumeric(24)}`;
       nock("https://api.stripe.com")
         .get(`/v1/payment_methods/${paymentMethodId}`)
@@ -253,15 +259,35 @@ describe("Stripe transactions confirm", () => {
 
     vi.spyOn(userAuthTokenService, "getValidUserId").mockImplementation(async received => (received.replace(/^Bearer +/i, "") === token ? user.userId! : null));
 
-    async function holdTrial() {
+    async function seedRecentlyActiveAccounts(): Promise<HoldConfig> {
       await Promise.all([1, 2].map(async () => await userRepository.create({ userId: faker.string.uuid(), lastFingerprint, lastActiveAt: new Date() })));
-      const workloadAbuseConfig = container.resolve(WorkloadAbuseConfigService);
-      const readWorkloadAbuseConfig = workloadAbuseConfig.get.bind(workloadAbuseConfig);
-      const overrides: Partial<Record<Parameters<typeof readWorkloadAbuseConfig>[0], unknown>> = {
+
+      return {
         WORKLOAD_ABUSE_SIGNUP_HOLD_MODE: "enforce",
         WORKLOAD_ABUSE_SIGNUP_HOLD_MIN_LINKED_ACCOUNTS: 2,
         WORKLOAD_ABUSE_SIGNUP_REVIEW_WINDOW_MINUTES: 45
       };
+    }
+
+    async function seedEarlierDeviceTrial(): Promise<HoldConfig> {
+      const fiveDaysAgo = subDays(new Date(), 5);
+      await seedUserWithWallet({
+        user: { userId: faker.string.uuid(), lastFingerprint, lastActiveAt: fiveDaysAgo },
+        isTrialing: true,
+        activatedAt: fiveDaysAgo
+      });
+
+      return {
+        WORKLOAD_ABUSE_SIGNUP_HOLD_MODE: "off",
+        WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_MODE: "enforce",
+        WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS: 30
+      };
+    }
+
+    async function holdTrial(reason: "recentlyActiveAccounts" | "earlierDeviceTrial") {
+      const overrides = reason === "earlierDeviceTrial" ? await seedEarlierDeviceTrial() : await seedRecentlyActiveAccounts();
+      const workloadAbuseConfig = container.resolve(WorkloadAbuseConfigService);
+      const readWorkloadAbuseConfig = workloadAbuseConfig.get.bind(workloadAbuseConfig);
       vi.spyOn(workloadAbuseConfig, "get").mockImplementation((key =>
         key in overrides ? overrides[key] : readWorkloadAbuseConfig(key)) as typeof workloadAbuseConfig.get);
     }

@@ -407,6 +407,34 @@ describe("workload abuse env config", () => {
     ]).toEqual(["report", 60, "report", 60]);
   });
 
+  it("reports a trial asked for on a device that got one in the last 30 days unless told otherwise", () => {
+    const blank = setup({ WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_MODE: " ", WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS: " " });
+
+    expect([
+      setup().WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_MODE,
+      setup().WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS,
+      blank.WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_MODE,
+      blank.WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS
+    ]).toEqual(["report", 30, "report", 30]);
+  });
+
+  it.each(["off", "report", "enforce"])("reads the device trial hold mode %s", mode => {
+    expect(setup({ WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_MODE: mode }).WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_MODE).toBe(mode);
+  });
+
+  it.each(["1", "365"])("reads a device trial hold window of %s days", days => {
+    expect(setup({ WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS: days }).WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS).toBe(Number(days));
+  });
+
+  it.each([
+    ["WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_MODE", "on"],
+    ["WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS", "0"],
+    ["WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS", "1.5"],
+    ["WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS", "366"]
+  ])("rejects %s set to %s", (name, value) => {
+    expect(() => setup({ [name]: value })).toThrow(new RegExp(name));
+  });
+
   it("reports the domain block of a terminated account unless told otherwise", () => {
     expect(setup().WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE).toBe("report");
     expect(setup({ WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE: " " }).WORKLOAD_ABUSE_TERMINATED_ACCOUNT_DOMAIN_BLOCK_MODE).toBe("report");

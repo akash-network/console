@@ -75,6 +75,23 @@ export function buildNewEmailDomainReviewMessage(input: {
   return { text: messageLines.join("\n") };
 }
 
+export function buildDeviceTrialHoldReviewMessage(input: {
+  account: ReviewedAccount;
+  windowDays: number;
+  trialAccounts: ReviewedAccount[];
+  adminUrl?: string;
+}): TrialSignupReviewMessage {
+  const trialLines = input.trialAccounts.map(trialAccount => `• ${describeAccount(trialAccount, input.adminUrl)}`);
+  const messageLines = [
+    ":no_entry: *Trial held for a device that already got a trial*",
+    describeAccount(input.account, input.adminUrl),
+    `Accounts on this device that got a trial in the last ${input.windowDays} d (${input.trialAccounts.length}):`,
+    ...trialLines
+  ];
+
+  return { text: messageLines.join("\n") };
+}
+
 export function buildTrialAfterRefusedSignupReviewMessage(input: {
   account: ReviewedAccount;
   windowMinutes: number;
