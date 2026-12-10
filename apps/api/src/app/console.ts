@@ -13,6 +13,7 @@ import { WalletController } from "@src/billing/controllers/wallet/wallet.control
 import { CustomerEmailBackfillService } from "@src/billing/services/customer-email-backfill/customer-email-backfill.service";
 import { GpuWinBackCatchUpService } from "@src/billing/services/gpu-win-back-catch-up/gpu-win-back-catch-up.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import { FrozenWalletSnapshotService } from "@src/dashboard/services/frozen-wallet-snapshot/frozen-wallet-snapshot.service";
 import { TrialCreditSpendBackfillService } from "@src/dashboard/services/trial-credit-spend-backfill/trial-credit-spend-backfill.service";
 import { TrialCreditSpendRollupService } from "@src/dashboard/services/trial-credit-spend-rollup/trial-credit-spend-rollup.service";
 import { TopUpDeploymentsController } from "@src/deployment/controllers/deployment/top-up-deployments.controller";
@@ -138,6 +139,32 @@ program
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
       return container.resolve(TrialCreditSpendRollupService).rollUp({ dryRun: options.dryRun });
+    });
+  });
+
+program
+  .command("snapshot-frozen-wallets")
+  .description("Store how many wallets are frozen through the hold module and the AKT they own, as the figures of the current day")
+  .option("-d, --dry-run", "Compute and log the figures without storing them", false)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container.resolve(FrozenWalletSnapshotService).takeSnapshot({ dryRun: options.dryRun });
+    });
+  });
+
+program
+  .command("backfill-frozen-wallets")
+  .description(
+    "Store how many wallets were frozen and the AKT they owned at the end of past days, read from a chain node that still keeps the state of those days"
+  )
+  .option("-f, --from <date>", "First day to store, as YYYY-MM-DD; defaults to 2026-12-09, the day mainnet froze its first wallets", value =>
+    z.coerce.date().parse(value)
+  )
+  .option("-t, --to <date>", "Last day to store, as YYYY-MM-DD; defaults to the latest completed day", value => z.coerce.date().parse(value))
+  .option("-d, --dry-run", "Compute and log the figures without storing them", false)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container.resolve(FrozenWalletSnapshotService).backfill({ from: options.from, to: options.to, dryRun: options.dryRun });
     });
   });
 

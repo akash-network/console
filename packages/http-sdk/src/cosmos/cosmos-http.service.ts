@@ -1,4 +1,5 @@
 import { extractData } from "../http/http.service";
+import { type ChainHeight, getAtHeight } from "../utils/getAtHeight";
 import type { HttpClient } from "../utils/httpClient";
 import type {
   CosmosBankSupplyResponse,
@@ -13,6 +14,7 @@ import type {
   RestCosmosDistributionDelegatorsRewardsResponse,
   RestCosmosStakingDelegationsResponse,
   RestCosmosStakingDelegatorsRedelegationsResponse,
+  RestCosmosStakingUnbondingDelegationsResponse,
   RestCosmosStakingValidatorListResponse,
   RestCosmosStakingValidatorResponse,
   RestGovProposalsTallyResponse
@@ -61,12 +63,26 @@ export class CosmosHttpService {
     return extractData(await this.httpClient.get<RestCosmosStakingValidatorResponse>(`/cosmos/staking/v1beta1/validators/${address}`));
   }
 
-  async getBankBalancesByAddress(address: string): Promise<RestCosmosBankBalancesResponse> {
-    return extractData(await this.httpClient.get<RestCosmosBankBalancesResponse>(`/cosmos/bank/v1beta1/balances/${address}?pagination.limit=1000`));
+  async getBankBalancesByAddress(address: string, at?: ChainHeight): Promise<RestCosmosBankBalancesResponse> {
+    return extractData(
+      await getAtHeight<RestCosmosBankBalancesResponse>(this.httpClient, `/cosmos/bank/v1beta1/balances/${address}?pagination.limit=1000`, at)
+    );
   }
 
-  async getStakingDelegationsByAddress(address: string): Promise<RestCosmosStakingDelegationsResponse> {
-    return extractData(await this.httpClient.get<RestCosmosStakingDelegationsResponse>(`/cosmos/staking/v1beta1/delegations/${address}?pagination.limit=1000`));
+  async getStakingDelegationsByAddress(address: string, at?: ChainHeight): Promise<RestCosmosStakingDelegationsResponse> {
+    return extractData(
+      await getAtHeight<RestCosmosStakingDelegationsResponse>(this.httpClient, `/cosmos/staking/v1beta1/delegations/${address}?pagination.limit=1000`, at)
+    );
+  }
+
+  async getStakingUnbondingDelegationsByAddress(address: string, at?: ChainHeight): Promise<RestCosmosStakingUnbondingDelegationsResponse> {
+    return extractData(
+      await getAtHeight<RestCosmosStakingUnbondingDelegationsResponse>(
+        this.httpClient,
+        `/cosmos/staking/v1beta1/delegators/${address}/unbonding_delegations?pagination.limit=1000`,
+        at
+      )
+    );
   }
 
   async getDistributionDelegatorsRewardsByAddress(address: string): Promise<RestCosmosDistributionDelegatorsRewardsResponse> {

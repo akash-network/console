@@ -1170,6 +1170,13 @@
       "when": 1796912604598,
       "tag": "0166_gpu_bid_checks_deployer",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1796930091601,
+      "tag": "0167_frozen_wallet_days",
+      "breakpoints": true
     }
   ]
 }

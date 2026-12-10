@@ -30,6 +30,7 @@ export const ROUTES_OPEN_WITHOUT_SIGN_IN = [
   "GET /v1/deployment-funding-config",
   "GET /v1/deployment/:owner/:dseq",
   "GET /v1/doc",
+  "GET /v1/frozen-wallets/dashboard-data",
   "GET /v1/gpu",
   "GET /v1/gpu-breakdown",
   "GET /v1/gpu-models",

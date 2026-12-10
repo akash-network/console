@@ -14,6 +14,7 @@ import type { StatsRepository } from "../../repositories/stats";
 import type { SinkDashboardTotalsRow, SinkTransferRow } from "../../repositories/stats/stats.repository";
 import type { TrialCreditSpendDayRepository } from "../../repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import type { ConsoleTrialCreditSpendService, SpendWindow } from "../console-trial-credit-spend/console-trial-credit-spend.service";
+import type { FrozenWalletStatsService } from "../frozen-wallet-stats/frozen-wallet-stats.service";
 import { StatsService } from "./stats.service";
 import { isValidGraphDataName } from "./stats.types";
 
@@ -860,6 +861,29 @@ describe(StatsService.name, () => {
     });
   });
 
+  describe("getGraphData for the frozen wallets", () => {
+    it.each([
+      "frozenWalletCount",
+      "frozenByOwnerWalletCount",
+      "frozenByUpgradeWalletCount",
+      "frozenUakt",
+      "frozenLiquidUakt",
+      "frozenStakedUakt",
+      "frozenUnbondingUakt",
+      "frozenHeldUakt"
+    ] as const)("returns %s from the stored frozen wallet days", async dataName => {
+      const { service, statsRepository, frozenWalletStatsService } = setup();
+      const graph = { currentValue: 5751, compareValue: 5750, snapshots: [{ date: new Date("2026-12-09T00:00:00.000Z"), value: 5751 }] };
+      frozenWalletStatsService.getGraphData.mockResolvedValue(graph);
+
+      const result = await service.getGraphData(dataName);
+
+      expect(result).toEqual(graph);
+      expect(frozenWalletStatsService.getGraphData).toHaveBeenCalledExactlyOnceWith(dataName);
+      expect(statsRepository.findDailyBlockSnapshots).not.toHaveBeenCalled();
+    });
+  });
+
   describe("getGraphData for the sink totals", () => {
     const day1 = new Date("2026-11-09");
     const day2 = new Date("2026-11-10");
@@ -1641,6 +1665,7 @@ describe(StatsService.name, () => {
     const coreConfig = mockConfigService<CoreConfigService>({ NETWORK: input.network ?? "mainnet" });
     const consoleTrialCreditSpendService = mock<ConsoleTrialCreditSpendService>();
     const dayRepository = mock<DayRepository>();
+    const frozenWalletStatsService = mock<FrozenWalletStatsService>();
 
     statsRepository.findActiveProvidersWithSnapshots.mockResolvedValue([]);
 
@@ -1652,7 +1677,8 @@ describe(StatsService.name, () => {
       trialCreditSpendDayRepository,
       coreConfig,
       consoleTrialCreditSpendService,
-      dayRepository
+      dayRepository,
+      frozenWalletStatsService
     );
 
     return {
@@ -1662,7 +1688,8 @@ describe(StatsService.name, () => {
       denomExchangeService,
       trialCreditSpendDayRepository,
       consoleTrialCreditSpendService,
-      dayRepository
+      dayRepository,
+      frozenWalletStatsService
     };
   }
 
