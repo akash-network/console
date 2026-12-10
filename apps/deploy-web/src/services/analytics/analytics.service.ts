@@ -127,6 +127,7 @@ export type AnalyticsEvent =
   | "github_star_prompt_shown"
   | "github_star_prompt_clicked"
   | "github_star_prompt_dismissed"
+  | "trial_unavailable_notice_shown"
   | "add_credits_opened"
   | "add_credits_payment_form_ready"
   | "add_credits_payment_form_load_failed"
