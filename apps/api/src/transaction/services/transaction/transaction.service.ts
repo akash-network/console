@@ -1,22 +1,48 @@
+import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { singleton } from "tsyringe";
 
 import { GetAddressTransactionsResponse } from "@src/address/http-schemas/address.schema";
 import { Memoize } from "@src/caching/helpers";
+import { ChainIndexerAddressTransactionsService } from "@src/chain-indexer/services/address-transactions/chain-indexer-address-transactions.service";
+import { ChainIndexerDelegationService } from "@src/chain-indexer/services/delegation/chain-indexer-delegation.service";
+import { ChainIndexerTransactionsService } from "@src/chain-indexer/services/transactions/chain-indexer-transactions.service";
 import { GetTransactionByHashResponse, ListTransactionsResponse } from "@src/transaction/http-schemas/transaction.schema";
 import { TransactionRepository } from "@src/transaction/repositories/transaction/transaction.repository";
 import { averageBlockTime } from "@src/utils/constants";
 
+const logger = createOtelLogger({ context: "TransactionService" });
+
+/** The legacy repository stays the fallback while delegated, so a chain-indexer outage degrades to the old data source instead of a 500. */
 @singleton()
 export class TransactionService {
-  constructor(private readonly transactionRepository: TransactionRepository) {}
+  constructor(
+    private readonly transactionRepository: TransactionRepository,
+    private readonly chainIndexerDelegation: ChainIndexerDelegationService,
+    private readonly chainIndexerTransactions: ChainIndexerTransactionsService,
+    private readonly chainIndexerAddressTransactions: ChainIndexerAddressTransactionsService
+  ) {}
 
   @Memoize({ ttlInSeconds: averageBlockTime, maxEntries: 500 })
   async getTransactions(limit: number): Promise<ListTransactionsResponse> {
+    if (this.chainIndexerDelegation.isEnabled("transactions")) {
+      try {
+        return await this.chainIndexerTransactions.getTransactions(limit);
+      } catch (error) {
+        logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "transactions", error });
+      }
+    }
     return await this.transactionRepository.getTransactions(limit);
   }
 
   @Memoize({ ttlInSeconds: 60, maxEntries: 500 })
   async getTransactionByHash(hash: string): Promise<GetTransactionByHashResponse | null> {
+    if (this.chainIndexerDelegation.isEnabled("transactions")) {
+      try {
+        return await this.chainIndexerTransactions.getTransactionByHash(hash);
+      } catch (error) {
+        logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "transactions", hash, error });
+      }
+    }
     return await this.transactionRepository.getTransactionByHash(hash);
   }
 
@@ -28,6 +54,13 @@ export class TransactionService {
   }
 
   async getLatestTransactionsByAddress(address: string, limit: number): Promise<GetAddressTransactionsResponse["results"]> {
+    if (this.chainIndexerDelegation.isEnabled("addressTransactions")) {
+      try {
+        return (await this.chainIndexerAddressTransactions.getTransactionsByAddress(address, 0, limit)).results;
+      } catch (error) {
+        logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "addressTransactions", address, error });
+      }
+    }
     return await this.transactionRepository.findTransactionsByAddress(address, 0, limit);
   }
 }

@@ -18,13 +18,15 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
             datetime: "2026-09-25T21:44:19.314Z",
             hash: "AB12",
             code: 0,
+            error: null,
             gasUsed: 50,
             gasWanted: 70,
             fee: [{ denom: "uakt", amount: "1250" }],
+            memo: "rent",
             roles: ["signer", "sender"],
             messages: [
-              { index: 0, type: "/cosmos.bank.v1beta1.MsgSend" },
-              { index: 1, type: "/akash.deployment.v1beta4.MsgCloseDeployment" }
+              { index: 0, type: "/cosmos.bank.v1beta1.MsgSend", amount: { denom: "uakt", amount: "2500" } },
+              { index: 1, type: "/akash.deployment.v1beta4.MsgCloseDeployment", amount: null }
             ]
           }
         ]
@@ -45,10 +47,10 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
           gasUsed: 50,
           gasWanted: 70,
           fee: 1250,
-          memo: null,
+          memo: "rent",
           isSigner: true,
           messages: [
-            { id: "AB12-0", type: "/cosmos.bank.v1beta1.MsgSend", amount: 0, isReceiver: false },
+            { id: "AB12-0", type: "/cosmos.bank.v1beta1.MsgSend", amount: 2500, isReceiver: false },
             { id: "AB12-1", type: "/akash.deployment.v1beta4.MsgCloseDeployment", amount: 0, isReceiver: false }
           ]
         }
@@ -61,14 +63,26 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
       data: {
         hasMore: false,
         transactions: [
-          { height: 5, datetime: "d", hash: "CD", code: 11, gasUsed: 1, gasWanted: 2, fee: [], roles: ["receiver"], messages: [{ index: 0, type: "/m" }] }
+          {
+            height: 5,
+            datetime: "d",
+            hash: "CD",
+            code: 11,
+            error: "out of gas",
+            gasUsed: 1,
+            gasWanted: 2,
+            fee: [],
+            memo: null,
+            roles: ["receiver"],
+            messages: [{ index: 0, type: "/m", amount: null }]
+          }
         ]
       }
     });
 
     const result = await service.getTransactionsByAddress("akash1a", 0, 20);
 
-    expect(result.results[0]).toMatchObject({ isSuccess: false, fee: 0, isSigner: false, messages: [{ isReceiver: true }] });
+    expect(result.results[0]).toMatchObject({ isSuccess: false, error: "out of gas", memo: null, fee: 0, isSigner: false, messages: [{ isReceiver: true }] });
   });
 
   it("sums only the uakt part of a fee, as the legacy column held uakt", async () => {
@@ -81,8 +95,10 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
             datetime: "d",
             hash: "CD",
             code: 0,
+            error: null,
             gasUsed: 1,
             gasWanted: 2,
+            memo: null,
             fee: [
               { denom: "uakt", amount: "300" },
               { denom: "uusdc", amount: "999" },
@@ -104,7 +120,9 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
     const { service } = setup({
       data: {
         hasMore: false,
-        transactions: [{ height: 5, datetime: "d", hash: "CD", code: 0, gasUsed: 1, gasWanted: 2, fee: [], roles: ["signer"], messages: [] }]
+        transactions: [
+          { height: 5, datetime: "d", hash: "CD", code: 0, error: null, gasUsed: 1, gasWanted: 2, fee: [], memo: null, roles: ["signer"], messages: [] }
+        ]
       }
     });
 
