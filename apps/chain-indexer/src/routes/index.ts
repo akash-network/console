@@ -4,6 +4,7 @@ import { deploymentDepositsRouter } from "@src/routes/deployment-deposits/deploy
 import { deploymentMessagesRouter } from "@src/routes/deployment-messages/deployment-messages.router";
 import { grantChangesRouter } from "@src/routes/grant-changes/grant-changes.router";
 import { healthzRouter } from "@src/routes/healthz/healthz.router";
+import { messagesRouter } from "@src/routes/messages/messages.router";
 import { networkStatsRouter } from "@src/routes/network-stats/network-stats.router";
 import { statusRouter } from "@src/routes/status/status.router";
 import { transactionsRouter } from "@src/routes/transactions/transactions.router";
@@ -15,6 +16,7 @@ export {
   deploymentMessagesRouter,
   grantChangesRouter,
   healthzRouter,
+  messagesRouter,
   networkStatsRouter,
   statusRouter,
   transactionsRouter
@@ -26,6 +28,7 @@ export const apiHandlers = [
   statusRouter,
   blocksRouter,
   transactionsRouter,
+  messagesRouter,
   addressTransactionsRouter,
   deploymentMessagesRouter,
   deploymentDepositsRouter,

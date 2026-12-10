@@ -7,6 +7,7 @@ import {
   deploymentMessagesRouter,
   grantChangesRouter,
   healthzRouter,
+  messagesRouter,
   networkStatsRouter,
   statusRouter,
   transactionsRouter
@@ -20,6 +21,7 @@ describe(handlersForRole.name, () => {
       statusRouter,
       blocksRouter,
       transactionsRouter,
+      messagesRouter,
       addressTransactionsRouter,
       deploymentMessagesRouter,
       deploymentDepositsRouter,

@@ -57,6 +57,19 @@ describe(AddressTransactionsService.name, () => {
     expect(await service.list("akash1nobody0000000000000000000000000000000", { skip: 0, limit: 10 })).toEqual({ hasMore: false, transactions: [] });
   });
 
+  it("finds the block an address first appears in, whatever part it played there", async () => {
+    const { service } = await setup();
+
+    expect(await service.findFirstHeight(ALICE)).toBe(2);
+    expect(await service.findFirstHeight(BOB)).toBe(3);
+  });
+
+  it("finds no first block for an address the chain never touched", async () => {
+    const { service } = await setup();
+
+    expect(await service.findFirstHeight("akash1nobody0000000000000000000000000000000")).toBeNull();
+  });
+
   async function setup() {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     await db.delete(AccountTxs);
