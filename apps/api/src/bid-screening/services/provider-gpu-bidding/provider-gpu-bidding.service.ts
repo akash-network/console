@@ -89,15 +89,22 @@ export class ProviderGpuBiddingService {
     };
   }
 
+  /** Flags no provider when the user deployments cannot be read, so the pricing-bot flag still reaches the screening. */
   async #findProvidersSilentOnUserDeployments(providers: string[], models: CheckedGpuModel[], now: Date): Promise<string[]> {
     const mode = this.config.PROVIDER_SILENT_ON_USER_DEPLOYMENTS_MODE;
     if (mode === "off") return [];
 
-    const misses = await this.gpuBidCheckRepository.findUserDeploymentMissesSinceLastBid({
-      providers,
-      models,
-      since: subHours(now, USER_DEPLOYMENT_MISSES_WINDOW_HOURS)
-    });
+    let misses: UserDeploymentMisses[];
+    try {
+      misses = await this.gpuBidCheckRepository.findUserDeploymentMissesSinceLastBid({
+        providers,
+        models,
+        since: subHours(now, USER_DEPLOYMENT_MISSES_WINDOW_HOURS)
+      });
+    } catch (error) {
+      this.#logger.warn({ event: "USER_DEPLOYMENT_MISSES_UNAVAILABLE", error });
+      return [];
+    }
     const silent = providers.filter(provider => isSilentOnUserDeployments(misses.filter(({ provider: owner }) => owner === provider)));
     if (silent.length) this.#logger.info({ event: "PROVIDERS_SILENT_ON_USER_DEPLOYMENTS", providers: silent, models, mode });
 

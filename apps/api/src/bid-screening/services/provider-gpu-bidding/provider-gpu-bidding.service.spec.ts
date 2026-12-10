@@ -293,13 +293,20 @@ describe(ProviderGpuBiddingService.name, () => {
       expect(logger.warn).toHaveBeenCalledWith({ event: "PROVIDER_GPU_BIDDING_UNAVAILABLE", error: new Error("database unavailable") });
     });
 
-    it("returns the screening as it is when the missed user deployments cannot be read", async () => {
+    it("still flags a provider silent on checks when the missed user deployments cannot be read", async () => {
       const { service, gpuBidCheckRepository, logger } = setup({ history: [aHistory({ checks: 3, screenedChecks: 3 })] });
       gpuBidCheckRepository.findUserDeploymentMissesSinceLastBid.mockRejectedValue(new Error("database unavailable"));
-      const screening = aScreening("akash1provider");
 
-      expect(await service.addBidding(screening, [H100])).toBe(screening);
-      expect(logger.warn).toHaveBeenCalledWith({ event: "PROVIDER_GPU_BIDDING_UNAVAILABLE", error: new Error("database unavailable") });
+      expect(await service.addBidding(aScreening("akash1provider"), [H100])).toEqual(withBidding({ isNotBidding: true, lastCheckBidAt: null }));
+      expect(logger.warn).toHaveBeenCalledWith({ event: "USER_DEPLOYMENT_MISSES_UNAVAILABLE", error: new Error("database unavailable") });
+      expect(logger.warn).not.toHaveBeenCalledWith(expect.objectContaining({ event: "PROVIDER_GPU_BIDDING_UNAVAILABLE" }));
+    });
+
+    it("does not flag a provider when the missed user deployments cannot be read in enforce mode", async () => {
+      const { service, gpuBidCheckRepository } = setup({ history: [aHistory({ checks: 2, screenedChecks: 2 })] });
+      gpuBidCheckRepository.findUserDeploymentMissesSinceLastBid.mockRejectedValue(new Error("database unavailable"));
+
+      expect(await service.addBidding(aScreening("akash1provider"), [H100])).toEqual(withBidding({ isNotBidding: false, lastCheckBidAt: null }));
     });
   });
 
