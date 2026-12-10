@@ -118,6 +118,26 @@ describe(useGpuSelection.name, () => {
     expect(result.current.selection.canSelect({ kind: "no-gpu" })).toBe(true);
   });
 
+  it("leaves the gpu count alone while every GPU is locked for the trial", () => {
+    const { result, profile, analyticsService } = setup({
+      isRestricted: true,
+      isGpuLocked: true,
+      services: [gpuService("web", "p1", 1, { vendor: "nvidia", name: "h100" })]
+    });
+
+    expect(result.current.selection.canSelectGpuCount).toBe(false);
+    act(() => result.current.selection.selectGpuCount(4));
+
+    expect(profile(0).gpu).toBe(1);
+    expect(analyticsService.track).not.toHaveBeenCalled();
+  });
+
+  it("lets the gpu count change while GPUs aren't locked", () => {
+    const { result } = setup({ isRestricted: true, services: [] });
+
+    expect(result.current.selection.canSelectGpuCount).toBe(true);
+  });
+
   it("lets a paying user pick any model", () => {
     const { result } = setup({ isRestricted: false, services: [] });
 

@@ -56,10 +56,11 @@ export function useGpuSelection(placementId: string, dependencies: typeof DEPEND
   }
 
   function selectGpuCount(count: number) {
+    if (isGpuLocked) return;
     const values = getValues();
     writeChangedGpuProfiles(values, withGpuCount(values, placementId, count));
     analyticsService.track("configure_gpu_count_changed", { category: "deployments", count, source: ANALYTICS_SOURCE });
   }
 
-  return { canSelect, select, selectGpuCount };
+  return { canSelect, canSelectGpuCount: !isGpuLocked, select, selectGpuCount };
 }

@@ -103,7 +103,7 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
           {isEveryGpuLocked ? "GPUs aren't included in your free trial" : "Your free trial can't use this GPU"}
         </h3>
         <p className="text-xs leading-5 text-muted-foreground">
-          {isEveryGpuLocked ? "Add credits to deploy on a GPU, or run the model on AkashML." : "Here are your other options."}
+          {isEveryGpuLocked ? describeLockedGpuOptions(!!akashMlModel) : "Here are your other options."}
         </p>
       </div>
       <ul className="flex flex-col gap-2">
@@ -119,6 +119,10 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
       </ul>
     </section>
   );
+}
+
+function describeLockedGpuOptions(offersAkashMl: boolean) {
+  return offersAkashMl ? "Add credits to deploy on a GPU, or run the model on AkashML." : "Add credits to deploy on a GPU.";
 }
 
 function describeAkashMlAlternative(model: AkashMlModel, href: string, onOpen: () => void): Alternative {

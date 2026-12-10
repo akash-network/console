@@ -121,8 +121,16 @@ describe(BlockedGpuAlternatives.name, () => {
     setup({ templateId: LLAMA_70B_TEMPLATE_ID, models: RUNNABLE_MODELS, isEveryGpuLocked: true });
 
     expect(screen.getByRole("heading", { name: "GPUs aren't included in your free trial" })).toBeInTheDocument();
+    expect(screen.getByText("Add credits to deploy on a GPU, or run the model on AkashML.")).toBeInTheDocument();
     expect(listOptionTitles()).toEqual(["Add credits to unlock GPUs", "Run Llama 3.3 70B on AkashML"]);
     expect(screen.getByRole("button", { name: "Add credits" })).toHaveClass("bg-primary");
+  });
+
+  it("leaves AkashML out of the locked summary for a template AkashML doesn't host", () => {
+    setup({ templateId: COMFYUI_TEMPLATE_ID, models: RUNNABLE_MODELS, isEveryGpuLocked: true });
+
+    expect(screen.getByText("Add credits to deploy on a GPU.")).toBeInTheDocument();
+    expect(listOptionTitles()).toEqual(["Add credits to unlock GPUs"]);
   });
 
   it("opens the add credits sheet for the locked gpus while every gpu is locked for the trial", () => {

@@ -3,12 +3,12 @@
 import { Button, Skeleton } from "@akashnetwork/ui/components";
 import { ExternalLink, Info, Lock } from "lucide-react";
 
+import { useTrialGate } from "@src/components/deployments/ConfigureDeployment/ConfigurationPane/HardwareSection/useTrialGate/useTrialGate";
 import { DeploymentTemplatePickerCard } from "@src/components/deployments/DeploymentTemplatePickerCard/DeploymentTemplatePickerCard";
 import { describeModelGpu } from "@src/components/onboarding-picker/onboarding-catalog/onboarding-catalog";
 import { useTrialRunnableModels } from "@src/components/onboarding-picker/onboarding-catalog/useTrialRunnableModels";
 import { useServices } from "@src/context/ServicesProvider";
 import { useAddCredits } from "@src/hooks/useAddCredits";
-import { useFlag } from "@src/hooks/useFlag";
 
 export const AKASHML_ONBOARDING_URL = "https://playground.akashml.com?utm_source=akash-console&utm_medium=onboarding&utm_campaign=trial-onboarding";
 
@@ -19,7 +19,7 @@ const LOCKED_GPU_ADD_CREDITS_DESCRIPTION =
 
 export const DEPENDENCIES = {
   useServices,
-  useFlag,
+  useTrialGate,
   useAddCredits,
   useTrialRunnableModels,
   DeploymentTemplatePickerCard
@@ -33,12 +33,12 @@ type RunModelPathProps = {
 
 export function RunModelPath({ isOutOfCredit, onDeployTemplate, dependencies: d = DEPENDENCIES }: RunModelPathProps) {
   const { analyticsService } = d.useServices();
-  const isTrialGpuDisabled = d.useFlag("trial_gpu_disabled");
+  const { isGpuLocked } = d.useTrialGate();
   const openAddCredits = d.useAddCredits();
   const runnableModels = d.useTrialRunnableModels();
-  const models = isTrialGpuDisabled ? [] : runnableModels.models;
-  const isChecking = !isTrialGpuDisabled && runnableModels.isChecking;
-  const hasNoRunnableModel = !isTrialGpuDisabled && !isChecking && models.length === 0;
+  const models = isGpuLocked ? [] : runnableModels.models;
+  const isChecking = !isGpuLocked && runnableModels.isChecking;
+  const hasNoRunnableModel = !isGpuLocked && !isChecking && models.length === 0;
 
   function trackAkashMlClick() {
     analyticsService.track("akashml_link_click", { category: "onboarding", placement: "onboarding_model" });
@@ -51,7 +51,7 @@ export function RunModelPath({ isOutOfCredit, onDeployTemplate, dependencies: d 
 
   return (
     <>
-      {isTrialGpuDisabled && (
+      {isGpuLocked && (
         <div
           role="status"
           className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-border bg-card px-3 py-2.5 text-[13px] leading-5 text-muted-foreground"

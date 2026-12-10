@@ -83,7 +83,7 @@ describe(RunModelPath.name, () => {
 
   it("locks the model cards and offers credits and AkashML while every GPU is locked for the trial", () => {
     const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
-    setup({ models: [{ template: GEMMA, freeUnits: 8 }], isChecking: true, isTrialGpuDisabled: true, dependencies: { DeploymentTemplatePickerCard } });
+    setup({ models: [{ template: GEMMA, freeUnits: 8 }], isChecking: true, isGpuLocked: true, dependencies: { DeploymentTemplatePickerCard } });
 
     expect(screen.getByRole("status")).toHaveTextContent(
       "GPUs aren't included in your free trial. Add credits to run your own model on a GPU, or use a hosted model on AkashML."
@@ -95,7 +95,7 @@ describe(RunModelPath.name, () => {
   });
 
   it("opens the add credits sheet for the locked GPUs", () => {
-    const { openAddCredits, analyticsService } = setup({ models: [], isTrialGpuDisabled: true });
+    const { openAddCredits, analyticsService } = setup({ models: [], isGpuLocked: true });
 
     fireEvent.click(screen.getByRole("button", { name: "Add credits" }));
 
@@ -154,7 +154,7 @@ describe(RunModelPath.name, () => {
     isChecking?: boolean;
     hasCheckFailed?: boolean;
     isOutOfCredit?: boolean;
-    isTrialGpuDisabled?: boolean;
+    isGpuLocked?: boolean;
     dependencies?: Partial<typeof DEPENDENCIES>;
   }) {
     const onDeployTemplate = vi.fn();
@@ -174,7 +174,7 @@ describe(RunModelPath.name, () => {
         dependencies={MockComponents(DEPENDENCIES, {
           useServices,
           useTrialRunnableModels,
-          useFlag: flag => flag === "trial_gpu_disabled" && !!input.isTrialGpuDisabled,
+          useTrialGate: () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: !!input.isGpuLocked }),
           useAddCredits: () => openAddCredits,
           ...input.dependencies
         })}
