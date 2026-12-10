@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildAssistantSystemPrompt } from "./assistant-system-prompt";
+import { ASSISTANT_TRIAL_GPU_DISABLED_RULES, buildAssistantSystemPrompt } from "./assistant-system-prompt";
 
 describe(buildAssistantSystemPrompt.name, () => {
   it("states the rules with the support link and the paid status", () => {
@@ -127,5 +127,26 @@ describe(buildAssistantSystemPrompt.name, () => {
     expect(prompt).not.toContain("free trial.");
     expect(prompt).not.toContain("paid account");
     expect(prompt.split("\n").at(-1)).toMatch(/^Keep answers short/);
+  });
+
+  it("adds the trial GPU lock rules for a trial user while GPUs are turned off for the trial", () => {
+    const prompt = buildAssistantSystemPrompt({ supportUrl: "https://discord.example", isTrialing: true, isTrialGpuDisabled: true });
+
+    expect(prompt).toContain(ASSISTANT_TRIAL_GPU_DISABLED_RULES.join("\n"));
+  });
+
+  it.each([
+    { case: "a paying user", isTrialing: false },
+    { case: "an unknown account", isTrialing: null }
+  ])("leaves the trial GPU lock rules out for $case", ({ isTrialing }) => {
+    const prompt = buildAssistantSystemPrompt({ supportUrl: "https://discord.example", isTrialing, isTrialGpuDisabled: true });
+
+    expect(prompt).not.toContain(ASSISTANT_TRIAL_GPU_DISABLED_RULES[0]);
+  });
+
+  it("leaves the trial GPU lock rules out while trial GPUs are on", () => {
+    const prompt = buildAssistantSystemPrompt({ supportUrl: "https://discord.example", isTrialing: true, isTrialGpuDisabled: false });
+
+    expect(prompt).not.toContain(ASSISTANT_TRIAL_GPU_DISABLED_RULES[0]);
   });
 });

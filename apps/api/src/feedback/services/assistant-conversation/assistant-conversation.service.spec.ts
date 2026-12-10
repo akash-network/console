@@ -9,6 +9,7 @@ import type { CreateLogger } from "@src/core";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { TxService } from "@src/core/services/tx/tx.service";
+import type { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
 import { envSchema } from "@src/feedback/config/env.config";
 import { ASSISTANT_ERROR_CODES } from "@src/feedback/lib/assistant-errors/assistant-errors";
 import { ACTION_RESULT_TOOL_NAME } from "@src/feedback/lib/assistant-history/assistant-history";
@@ -359,6 +360,31 @@ describe(AssistantConversationService.name, () => {
       expect(turn.messages[0].content).toContain('deployment "42"');
       expect(turn.messages[0].content).toContain("https://discord.example");
       expect(turn.messages[0].content).toContain("free trial");
+    });
+
+    it("tells the assistant GPUs are locked when a trial user talks to it while GPUs are turned off for the trial", async () => {
+      const { service, turnService } = setup({ wallet: createUserWallet({ isTrialing: true }), isEveryGpuBlocked: true });
+
+      await (
+        await service.prepareMessage(CONVERSATION_ID, { content: "run llama", history: [] })
+      )(vi.fn(), new AbortController().signal);
+
+      const [turn] = turnService.run.mock.calls[0];
+      expect(turn.messages[0].content).toContain("GPUs are not available on the free trial");
+    });
+
+    it.each([
+      { case: "a paying user while GPUs are turned off for the trial", isTrialing: false, isEveryGpuBlocked: true },
+      { case: "a trial user while trial GPUs are on", isTrialing: true, isEveryGpuBlocked: false }
+    ])("leaves the GPU lock out of the prompt for $case", async ({ isTrialing, isEveryGpuBlocked }) => {
+      const { service, turnService } = setup({ wallet: createUserWallet({ isTrialing }), isEveryGpuBlocked });
+
+      await (
+        await service.prepareMessage(CONVERSATION_ID, { content: "run llama", history: [] })
+      )(vi.fn(), new AbortController().signal);
+
+      const [turn] = turnService.run.mock.calls[0];
+      expect(turn.messages[0].content).not.toContain("GPUs are not available on the free trial");
     });
 
     it("offers the configure form tools and rules while the browser has the form open", async () => {
@@ -964,6 +990,7 @@ describe(AssistantConversationService.name, () => {
       wallet?: ReturnType<typeof createUserWallet>;
       withoutSigningKey?: boolean;
       userUsageRepository?: AssistantUserUsageRepository;
+      isEveryGpuBlocked?: boolean;
     } = {}
   ) {
     const authService = mock<AuthService>({ currentUser: mock<UserOutput>({ id: "user-1" }), ability: mock<MongoAbility>() });
@@ -1023,6 +1050,7 @@ describe(AssistantConversationService.name, () => {
       userBlockService,
       jobQueueService,
       txService,
+      mock<BlockedGpuService>({ isEveryGpuBlocked: () => input.isEveryGpuBlocked ?? false }),
       config,
       createLogger
     );

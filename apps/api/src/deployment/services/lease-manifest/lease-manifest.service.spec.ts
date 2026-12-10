@@ -10,6 +10,7 @@ import type { BillingConfig } from "@src/billing/providers";
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";
 import type { CreateLogger } from "@src/core";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { DeploymentSettingsOutput } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import type { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
@@ -419,7 +420,10 @@ describe(LeaseManifestService.name, () => {
         MANAGED_WALLET_TRIAL_MAX_CPU: input.trialMaxCpu ?? 0,
         MANAGED_WALLET_TRIAL_MAX_MEMORY_GI: input.trialMaxMemoryGi ?? 0
       }),
-      new BlockedGpuService(mockConfigService<BillingConfigService>({ MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: input.blockedGpuModels ?? [] })),
+      new BlockedGpuService(
+        mockConfigService<BillingConfigService>({ MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: input.blockedGpuModels ?? [] }),
+        mock<FeatureFlagsService>()
+      ),
       sdlReferenceService,
       denomExchangeService,
       createLogger

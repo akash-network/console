@@ -1,7 +1,10 @@
 import { Provider, ProviderAttributeSignature } from "@akashnetwork/database/dbSchemas/akash";
 import { faker } from "@faker-js/faker";
-import { describe, expect, it } from "vitest";
+import { container } from "tsyringe";
+import { describe, expect, it, vi } from "vitest";
 
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { TrialGpuAvailability } from "@src/gpu/http-schemas/gpu.schema";
 import { app, initDb } from "@src/rest-app";
 
@@ -32,6 +35,15 @@ describe("Trial GPU availability API", () => {
       });
     });
 
+    it("returns no gpu while GPUs are turned off for the trial", async () => {
+      await setup({ isTrialGpuDisabled: true });
+
+      const response = await app.request("/v1/trial-gpu-availability");
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ data: [] });
+    });
+
     it("lets clients and the cdn cache the answer for a minute", async () => {
       await setup();
 
@@ -41,7 +53,11 @@ describe("Trial GPU availability API", () => {
     });
   });
 
-  async function setup() {
+  async function setup(input: { isTrialGpuDisabled?: boolean } = {}) {
+    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(
+      flag => flag !== FeatureFlags.TRIAL_GPU_DISABLED || !!input.isTrialGpuDisabled
+    );
+
     if (isDbInitialized) return;
 
     await initDb();

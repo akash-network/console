@@ -7,6 +7,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
 import type { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
 import type { UserRepository } from "@src/user/repositories";
@@ -84,6 +85,32 @@ describe(TrialValidationService.name, () => {
         message: expect.stringContaining("Referenced lease bid not found")
       });
     });
+
+    it("rejects lease with 402 for any GPU bid when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({
+        blockedGpuModels: [],
+        isEveryGpuBlocked: true,
+        bid: createBidWithGpu("nvidia", "rtx-4090", { dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })
+      });
+
+      await expect(
+        service.validateLeaseGpuModels([createLeaseMessage({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })], wallet)
+      ).rejects.toMatchObject({ status: 402, message: "GPUs not available on free trial: Add funds to unlock GPU access" });
+    });
+
+    it("allows a CPU-only lease when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({
+        blockedGpuModels: [],
+        isEveryGpuBlocked: true,
+        bid: createBid({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })
+      });
+
+      await expect(
+        service.validateLeaseGpuModels([createLeaseMessage({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })], wallet)
+      ).resolves.toBeUndefined();
+    });
   });
 
   describe("validateDeploymentGpuModels", () => {
@@ -123,6 +150,30 @@ describe(TrialValidationService.name, () => {
       const { service } = setupGpu({ blockedGpuModels: ["nvidia/h100"] });
 
       await expect(service.validateDeploymentGpuModels([createLeaseMessage()], wallet)).resolves.toBeUndefined();
+    });
+
+    it("rejects deployment with 402 for any GPU, even one without a model, when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({ blockedGpuModels: [], isEveryGpuBlocked: true });
+
+      await expect(service.validateDeploymentGpuModels([createDeploymentMessageWithGpuAttributes([])], wallet)).rejects.toMatchObject({
+        status: 402,
+        message: "GPUs not available on free trial: Add funds to unlock GPU access"
+      });
+    });
+
+    it("allows a CPU-only deployment when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({ blockedGpuModels: [], isEveryGpuBlocked: true });
+
+      await expect(service.validateDeploymentGpuModels([createDeploymentMessage()], wallet)).resolves.toBeUndefined();
+    });
+
+    it("allows a GPU deployment for a paying wallet when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: false });
+      const { service } = setupGpu({ blockedGpuModels: [], isEveryGpuBlocked: true });
+
+      await expect(service.validateDeploymentGpuModels([createDeploymentMessageWithGpu("nvidia", "h100")], wallet)).resolves.toBeUndefined();
     });
   });
 
@@ -533,7 +584,7 @@ describe(TrialValidationService.name, () => {
     return { service };
   }
 
-  function setupGpu(input: { blockedGpuModels: string[]; bid?: ReturnType<typeof createBid> }) {
+  function setupGpu(input: { blockedGpuModels: string[]; bid?: ReturnType<typeof createBid>; isEveryGpuBlocked?: boolean }) {
     const config = mock<BillingConfigService>();
     const providerRepository = mock<ProviderRepository>();
     const bidHttpService = mock<BidHttpService>();
@@ -541,7 +592,7 @@ describe(TrialValidationService.name, () => {
     const blockedGpuConfig = mockConfigService<BillingConfigService>({
       MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: input.blockedGpuModels
     });
-    const blockedGpuService = new BlockedGpuService(blockedGpuConfig);
+    const blockedGpuService = new BlockedGpuService(blockedGpuConfig, mock<FeatureFlagsService>({ isEnabled: () => input.isEveryGpuBlocked ?? false }));
     const service = new TrialValidationService(
       config,
       providerRepository,

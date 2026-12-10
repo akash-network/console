@@ -14,6 +14,7 @@ import { BillingConfigService } from "@src/billing/services/billing-config/billi
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { AUDITOR, TRIAL_ATTRIBUTE, TRIAL_REGISTERED_ATTRIBUTE } from "@src/deployment/config/provider.config";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
+import { bidOffersGpu, groupSpecsRequestGpu, TRIAL_GPU_DISABLED_MESSAGE } from "@src/deployment/utils/blocked-gpu/blocked-gpu";
 import { groupSpecsRequestGpuInterconnect } from "@src/deployment/utils/gpu-interconnect/gpu-interconnect";
 import { findTrialResourceViolation } from "@src/deployment/utils/group-resources/group-resources";
 import { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
@@ -114,6 +115,8 @@ export class TrialValidationService {
 
     for (const message of deploymentMessages) {
       const groups = (message.value as MsgCreateDeployment).groups;
+      assert(!(groupSpecsRequestGpu(groups) && this.blockedGpuService.isEveryGpuBlocked()), 402, TRIAL_GPU_DISABLED_MESSAGE);
+
       const blocked = this.blockedGpuService.findInGroupSpecs(groups);
       if (blocked.length === 0) continue;
 
@@ -181,10 +184,12 @@ export class TrialValidationService {
   @Trace()
   async validateLeaseGpuModels(messages: EncodeObject[], userWallet: UserWalletOutput) {
     if (!userWallet.isTrialing) return;
-    if (!this.blockedGpuService.hasBlockedModels()) return;
 
     const leaseBidIds = this.getLeaseBidIds(messages);
     if (leaseBidIds.length === 0) return;
+
+    const isEveryGpuBlocked = this.blockedGpuService.isEveryGpuBlocked();
+    if (!isEveryGpuBlocked && !this.blockedGpuService.hasBlockedModels()) return;
 
     const uniqueDseqs = Array.from(new Set(leaseBidIds.map(id => id.dseq.toString())));
     const owner = userWallet.address!;
@@ -206,6 +211,8 @@ export class TrialValidationService {
         403,
         `Referenced lease bid not found: dseq=${bidId.dseq}, gseq=${bidId.gseq}, oseq=${bidId.oseq}, provider=${bidId.provider}, bseq=${bidId.bseq}`
       );
+
+      assert(!(isEveryGpuBlocked && bidOffersGpu(bid)), 402, TRIAL_GPU_DISABLED_MESSAGE);
 
       const blocked = this.blockedGpuService.findInBid(bid);
       if (blocked.length === 0) continue;

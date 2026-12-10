@@ -1,8 +1,19 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
-import type { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { type GroupSpec, MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { describe, expect, it } from "vitest";
 
-import { extractRequestedGpusFromGroupSpecs, extractRequestedGpusFromSdl, findBlockedGpus, formatGpuLabel, toBlockedGpuSet } from "./blocked-gpu";
+import {
+  bidOffersGpu,
+  extractRequestedGpusFromGroupSpecs,
+  extractRequestedGpusFromSdl,
+  findBlockedGpus,
+  formatGpuLabel,
+  groupSpecsRequestGpu,
+  sdlRequestsGpu,
+  toBlockedGpuSet
+} from "./blocked-gpu";
+
+import { createBid } from "@test/seeders/bid.seeder";
 
 describe("blocked-gpu helpers", () => {
   describe("extractRequestedGpusFromSdl", () => {
@@ -122,6 +133,70 @@ describe("blocked-gpu helpers", () => {
       expect(findBlockedGpus(requested, toBlockedGpuSet(["nvidia/h100", "nvidia/h200"]))).toEqual([{ vendor: "nvidia", model: "h100" }]);
     });
   });
+
+  describe("sdlRequestsGpu", () => {
+    it("is true when a compute profile asks for at least one GPU, with or without a model", () => {
+      expect(sdlRequestsGpu(buildSdl({ gpu: { web: [{ vendor: "nvidia", models: [] }] } }))).toBe(true);
+    });
+
+    it("is true when only one of several compute profiles asks for a GPU", () => {
+      const sdl = buildSdl({ gpu: { web: [{ vendor: "nvidia", models: [] }] } });
+      sdl.profiles.compute.worker = {
+        resources: { cpu: { units: 1 }, memory: { size: "512Mi" }, storage: { size: "1Gi" } }
+      } as SDLInput["profiles"]["compute"][string];
+
+      expect(sdlRequestsGpu(sdl)).toBe(true);
+    });
+
+    it("is false when no compute profile asks for a GPU", () => {
+      expect(sdlRequestsGpu(buildSdl({}))).toBe(false);
+      expect(sdlRequestsGpu(null)).toBe(false);
+    });
+
+    it("is false when the GPU block asks for zero units", () => {
+      const sdl = buildSdl({ gpu: { web: [{ vendor: "nvidia", models: [] }] } });
+      sdl.profiles.compute.web.resources.gpu = { units: 0 } as SDLInput["profiles"]["compute"][string]["resources"]["gpu"];
+
+      expect(sdlRequestsGpu(sdl)).toBe(false);
+    });
+  });
+
+  describe("groupSpecsRequestGpu", () => {
+    it("is true when a resource unit asks for at least one GPU", () => {
+      expect(groupSpecsRequestGpu(buildGroupSpecsWithGpuUnits(1))).toBe(true);
+    });
+
+    it("is true when only one of several resource units asks for a GPU", () => {
+      expect(groupSpecsRequestGpu(buildGroupSpecsWithGpuUnits(0, 1))).toBe(true);
+    });
+
+    it("is false when every resource unit asks for zero GPUs", () => {
+      expect(groupSpecsRequestGpu(buildGroupSpecsWithGpuUnits(0))).toBe(false);
+      expect(groupSpecsRequestGpu(undefined)).toBe(false);
+    });
+  });
+
+  describe("bidOffersGpu", () => {
+    it("is true when the bid offers at least one GPU", () => {
+      const bid = createBid();
+      bid.bid.resources_offer[0].resources.gpu.units.val = "2";
+
+      expect(bidOffersGpu(bid)).toBe(true);
+    });
+
+    it("is true when only one of several offers carries a GPU", () => {
+      const bid = createBid();
+      const gpuOffer = structuredClone(bid.bid.resources_offer[0]);
+      gpuOffer.resources.gpu.units.val = "1";
+      bid.bid.resources_offer.push(gpuOffer);
+
+      expect(bidOffersGpu(bid)).toBe(true);
+    });
+
+    it("is false when the bid offers no GPU", () => {
+      expect(bidOffersGpu(createBid())).toBe(false);
+    });
+  });
 });
 
 type GpuEntry = { vendor: string; models: { model?: string; ram?: string }[] };
@@ -179,4 +254,15 @@ function buildGroupSpecs(resourceAttrs: { key: string; value: string }[][]): Gro
       }))
     } as unknown as GroupSpec
   ];
+}
+
+function buildGroupSpecsWithGpuUnits(...unitsPerResource: number[]): GroupSpec[] {
+  return MsgCreateDeployment.fromPartial({
+    groups: [
+      {
+        name: "test",
+        resources: unitsPerResource.map((units, index) => ({ resource: { id: index + 1, gpu: { units: { val: BigInt(units) } } }, count: 1 }))
+      }
+    ]
+  }).groups;
 }

@@ -7,6 +7,7 @@ import { mock } from "vitest-mock-extended";
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { UserWalletRepository } from "@src/billing/repositories";
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
 import type { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
 import { BidService } from "./bid.service";
@@ -222,9 +223,30 @@ describe(BidService.name, () => {
 
       expect(result).toEqual([blockedBid]);
     });
+
+    it("drops every bid offering a GPU for a trialing wallet when GPUs are turned off for the trial", async () => {
+      const { service, bidHttpService } = setup({ isEveryGpuBlocked: true });
+      const gpuBid = createBidWithGpu("nvidia", "rtx-4090");
+      const cpuBid = createBid();
+      bidHttpService.list.mockResolvedValue([gpuBid, cpuBid]);
+
+      const result = await service.listForWallet({ address: "akash1owner", isTrialing: true }, "123456");
+
+      expect(result).toEqual([cpuBid]);
+    });
+
+    it("keeps bids offering a GPU for a paying wallet when GPUs are turned off for the trial", async () => {
+      const { service, bidHttpService } = setup({ isEveryGpuBlocked: true });
+      const gpuBid = createBidWithGpu("nvidia", "rtx-4090");
+      bidHttpService.list.mockResolvedValue([gpuBid]);
+
+      const result = await service.listForWallet({ address: "akash1owner", isTrialing: false }, "123456");
+
+      expect(result).toEqual([gpuBid]);
+    });
   });
 
-  function setup(config: { allowedAuditors?: string[]; blockedGpuModels?: string[] }) {
+  function setup(config: { allowedAuditors?: string[]; blockedGpuModels?: string[]; isEveryGpuBlocked?: boolean }) {
     const bidHttpService = mock<BidHttpService>();
     const authService = mock<AuthService>();
     const userWalletRepository = mock<UserWalletRepository>();
@@ -234,7 +256,7 @@ describe(BidService.name, () => {
     const blockedGpuConfig = mockConfigService<BillingConfigService>({
       MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: config.blockedGpuModels || []
     });
-    const blockedGpuService = new BlockedGpuService(blockedGpuConfig);
+    const blockedGpuService = new BlockedGpuService(blockedGpuConfig, mock<FeatureFlagsService>({ isEnabled: () => config.isEveryGpuBlocked ?? false }));
     const providerRepository = mock<ProviderRepository>();
 
     const service = new BidService(bidHttpService, authService, userWalletRepository, billingConfig, providerRepository, blockedGpuService);
