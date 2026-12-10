@@ -42,9 +42,15 @@ export function toSeries(graph: GraphResponse, scale: (value: number) => number 
   return [...completed, { time: now, value: scale(graph.currentValue) }];
 }
 
-/** For a graph with no figure for today: its last snapshot is a completed day, so every snapshot is kept under its own date. */
-export function toCompletedDaysSeries(graph: GraphResponse, scale: (value: number) => number = value => value): SeriesPoint[] {
-  return graph.snapshots.map(snapshot => ({ time: new Date(snapshot.date).getTime(), value: scale(snapshot.value) }));
+/** For a graph whose snapshots stop at the last completed day: every snapshot is kept, and the rolling current value is added after them. */
+export function toSeriesAfterCompletedDays(graph: GraphResponse, scale: (value: number) => number = value => value, now = Date.now()): SeriesPoint[] {
+  if (!graph.snapshots.length) {
+    return [];
+  }
+
+  const completed = graph.snapshots.map(snapshot => ({ time: new Date(snapshot.date).getTime(), value: scale(snapshot.value) }));
+
+  return [...completed, { time: now, value: scale(graph.currentValue) }];
 }
 
 export function daysOf(range: RangeKey) {
