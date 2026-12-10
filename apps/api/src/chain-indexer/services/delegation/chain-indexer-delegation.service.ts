@@ -5,14 +5,15 @@ import { CHAIN_INDEXER_CONFIG } from "@src/chain-indexer/providers/chain-indexer
 import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 
-export type DelegatedEndpoint = "addressTransactions" | "dashboardStats" | "blocks" | "transactions" | "deploymentMessages";
+export type DelegatedEndpoint = "addressTransactions" | "dashboardStats" | "blocks" | "transactions" | "deploymentMessages" | "deploymentDeposits";
 
 const FLAG_BY_ENDPOINT: Record<DelegatedEndpoint, FeatureFlagValue> = {
   addressTransactions: FeatureFlags.CHAIN_INDEXER_ADDRESS_TRANSACTIONS,
   dashboardStats: FeatureFlags.CHAIN_INDEXER_DASHBOARD_STATS,
   blocks: FeatureFlags.CHAIN_INDEXER_BLOCKS,
   transactions: FeatureFlags.CHAIN_INDEXER_TRANSACTIONS,
-  deploymentMessages: FeatureFlags.CHAIN_INDEXER_DEPLOYMENT_MESSAGES
+  deploymentMessages: FeatureFlags.CHAIN_INDEXER_DEPLOYMENT_MESSAGES,
+  deploymentDeposits: FeatureFlags.CHAIN_INDEXER_DEPLOYMENT_DEPOSITS
 };
 
 /** One flag per endpoint so a cutover is a flag flip and a rollback is the same flip back, with the legacy path always available. */

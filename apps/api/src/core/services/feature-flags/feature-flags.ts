@@ -12,7 +12,8 @@ export const FeatureFlags = {
   CHAIN_INDEXER_DASHBOARD_STATS: "chain_indexer_dashboard_stats",
   CHAIN_INDEXER_BLOCKS: "chain_indexer_blocks",
   CHAIN_INDEXER_TRANSACTIONS: "chain_indexer_transactions",
-  CHAIN_INDEXER_DEPLOYMENT_MESSAGES: "chain_indexer_deployment_messages"
+  CHAIN_INDEXER_DEPLOYMENT_MESSAGES: "chain_indexer_deployment_messages",
+  CHAIN_INDEXER_DEPLOYMENT_DEPOSITS: "chain_indexer_deployment_deposits"
 } as const;
 
 export type FeatureFlagValue = (typeof FeatureFlags)[keyof typeof FeatureFlags];

@@ -31,7 +31,8 @@ describe(ChainIndexerDelegationService.name, () => {
     ["dashboardStats", FeatureFlags.CHAIN_INDEXER_DASHBOARD_STATS],
     ["blocks", FeatureFlags.CHAIN_INDEXER_BLOCKS],
     ["transactions", FeatureFlags.CHAIN_INDEXER_TRANSACTIONS],
-    ["deploymentMessages", FeatureFlags.CHAIN_INDEXER_DEPLOYMENT_MESSAGES]
+    ["deploymentMessages", FeatureFlags.CHAIN_INDEXER_DEPLOYMENT_MESSAGES],
+    ["deploymentDeposits", FeatureFlags.CHAIN_INDEXER_DEPLOYMENT_DEPOSITS]
   ] as const)("asks the flag service for the %s endpoint's own flag", (endpoint, flag) => {
     const { service, featureFlags } = setup({ baseUrl: "https://chain-indexer.test", flagsOn: true });
 
