@@ -83,6 +83,7 @@ export const AvailabilityPane: FC<Props> = ({
   const notifiableGpu = notifyMe.isEnabled && isGpuWhyNothingFits ? gpuAvailability.notifiableGpu : null;
   const canSourceNoFit = gpuAvailability.requestsGpu;
   const notBiddingCount = screened.isLoading || screened.isInvalid ? 0 : countNotBiddingProviders(screened.providers);
+  const biddingAlternative = gpuAvailability.biddingAlternatives.find(({ vendor, name }) => gpuSelection.canSelect({ kind: "model", vendor, name }));
 
   return (
     <section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col">
@@ -104,6 +105,13 @@ export const AvailabilityPane: FC<Props> = ({
             <d.NotBiddingNotice
               notBiddingCount={notBiddingCount}
               providerCount={screened.providers.length}
+              biddingAlternative={
+                biddingAlternative && {
+                  label: biddingAlternative.label,
+                  biddingProviderCount: biddingAlternative.biddingProviderCount,
+                  onSwitch: () => gpuSelection.select({ kind: "model", vendor: biddingAlternative.vendor, name: biddingAlternative.name }, "not_bidding_notice")
+                }
+              }
               onRequestCompute={onRequestComputeForUnlikelyBids}
             />
           )}
@@ -137,20 +145,13 @@ export const AvailabilityPane: FC<Props> = ({
             </div>
           )}
           {hasPlacementWithoutProviders && notifiableGpu && (
-            <NotifyNoFitCard
-              placementCount={placementCount}
-              gpu={notifiableGpu}
-              notifyMe={notifyMe}
-              onReserve={onRequestComputeForNoFit}
-            />
+            <NotifyNoFitCard placementCount={placementCount} gpu={notifiableGpu} notifyMe={notifyMe} onReserve={onRequestComputeForNoFit} />
           )}
           {hasPlacementWithoutProviders && !notifiableGpu && canSourceNoFit && (
             <NoFitCard placementCount={placementCount} onRequest={onRequestComputeForNoFit} />
           )}
           {hasPlacementWithoutProviders && !notifiableGpu && !canSourceNoFit && (
-            <p className="text-sm text-muted-foreground">
-              {describeNoFit(placementCount)} Change the resources or widen the region.
-            </p>
+            <p className="text-sm text-muted-foreground">{describeNoFit(placementCount)} Change the resources or widen the region.</p>
           )}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-3">
             <FooterAction

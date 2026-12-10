@@ -11,6 +11,8 @@ export const DEPENDENCIES = { useServices, useTrialGate };
 
 const ANALYTICS_SOURCE = "availability_pane";
 
+export type GpuSelectionSource = typeof ANALYTICS_SOURCE | "not_bidding_notice";
+
 export type GpuSelectionActions = ReturnType<typeof useGpuSelection>;
 
 /** Applies a pick through the same form change its count screened, so the picked count becomes the one the pane then shows as current. */
@@ -33,13 +35,13 @@ export function useGpuSelection(placementId: string, dependencies: typeof DEPEND
     return selection.kind === "no-gpu" || !(isRestricted && isTrialBlockedGpuSelection(selection.vendor, selection.name));
   }
 
-  function select(selection: GpuSelection) {
+  function select(selection: GpuSelection, source: GpuSelectionSource = ANALYTICS_SOURCE) {
     if (!canSelect(selection)) return;
     const values = getValues();
 
     if (selection.kind === "no-gpu") {
       writeChangedGpuProfiles(values, withoutGpu(values, placementId));
-      analyticsService.track("configure_gpu_count_changed", { category: "deployments", count: 0, source: ANALYTICS_SOURCE });
+      analyticsService.track("configure_gpu_count_changed", { category: "deployments", count: 0, source });
       return;
     }
 
@@ -48,7 +50,7 @@ export function useGpuSelection(placementId: string, dependencies: typeof DEPEND
       category: "deployments",
       model: selection.name,
       vendor: selection.vendor,
-      source: ANALYTICS_SOURCE
+      source
     });
   }
 

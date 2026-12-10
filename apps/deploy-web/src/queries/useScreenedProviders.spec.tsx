@@ -444,8 +444,8 @@ describe(useScreenedProviderCounts.name, () => {
 
     await waitFor(() =>
       expect(result.current.counts).toEqual([
-        { count: 2, gpuCount: 4, notBiddingCount: 0, isLoading: false },
-        { count: 0, gpuCount: 0, notBiddingCount: 0, isLoading: false }
+        { count: 2, gpuCount: 4, notBiddingCount: 0, isStale: false, isLoading: false },
+        { count: 0, gpuCount: 0, notBiddingCount: 0, isStale: false, isLoading: false }
       ])
     );
   });
@@ -462,8 +462,8 @@ describe(useScreenedProviderCounts.name, () => {
 
     await waitFor(() =>
       expect(result.current.counts).toEqual([
-        { count: 2, gpuCount: 4, notBiddingCount: 0, isLoading: false },
-        { count: 4, gpuCount: 8, notBiddingCount: 0, isLoading: false }
+        { count: 2, gpuCount: 4, notBiddingCount: 0, isStale: false, isLoading: false },
+        { count: 4, gpuCount: 8, notBiddingCount: 0, isStale: false, isLoading: false }
       ])
     );
   });
@@ -479,16 +479,34 @@ describe(useScreenedProviderCounts.name, () => {
   it("reports a request as loading until it is screened", () => {
     const { result } = setup({ requests: [keyed("a", "west")], providersByRegion: {}, pendingRegions: ["west"] });
 
-    expect(result.current.counts).toEqual([{ count: null, gpuCount: null, isLoading: true }]);
+    expect(result.current.counts).toEqual([{ count: null, gpuCount: null, isStale: false, isLoading: true }]);
   });
 
-  it("keeps a key's last count while its changed request is screened", async () => {
+  it("keeps a key's last count, marked stale, while its changed request is screened", async () => {
     const { result, rerender } = setup({ requests: [keyed("a", "west")], providersByRegion: { west: 2 }, pendingRegions: ["east"] });
     await waitFor(() => expect(result.current.counts[0].count).toBe(2));
 
     rerender([keyed("a", "east")]);
 
-    await waitFor(() => expect(result.current.counts).toEqual([{ count: 2, gpuCount: 4, notBiddingCount: 0, isLoading: true }]));
+    await waitFor(() => expect(result.current.counts).toEqual([{ count: 2, gpuCount: 4, notBiddingCount: 0, isStale: true, isLoading: true }]));
+  });
+
+  it("keeps a key's last count marked stale after its changed request fails", async () => {
+    const { result, rerender } = setup({ requests: [keyed("a", "west")], providersByRegion: { west: 2 }, failingRegions: ["east"] });
+    await waitFor(() => expect(result.current.counts[0].count).toBe(2));
+
+    rerender([keyed("a", "east")]);
+
+    await waitFor(() => expect(result.current.counts).toEqual([{ count: 2, gpuCount: 4, notBiddingCount: 0, isStale: true, isLoading: false }]));
+  });
+
+  it("counts a key's changed request as current once it is screened", async () => {
+    const { result, rerender } = setup({ requests: [keyed("a", "west")], providersByRegion: { west: 2, east: 1 } });
+    await waitFor(() => expect(result.current.counts[0].count).toBe(2));
+
+    rerender([keyed("a", "east")]);
+
+    await waitFor(() => expect(result.current.counts).toEqual([{ count: 1, gpuCount: 2, notBiddingCount: 0, isStale: false, isLoading: false }]));
   });
 
   it("gives a new key no count until its request is screened", async () => {
@@ -497,7 +515,7 @@ describe(useScreenedProviderCounts.name, () => {
 
     rerender([keyed("b", "east")]);
 
-    await waitFor(() => expect(result.current.counts).toEqual([{ count: null, gpuCount: null, isLoading: true }]));
+    await waitFor(() => expect(result.current.counts).toEqual([{ count: null, gpuCount: null, isStale: false, isLoading: true }]));
   });
 
   it("forgets the count of a request that can no longer be screened", async () => {
@@ -512,13 +530,13 @@ describe(useScreenedProviderCounts.name, () => {
   it("counts the providers flagged for not bidding on the requested gpu", async () => {
     const { result } = setup({ requests: [keyed("a", "west")], providersByRegion: { west: 3 }, notBiddingProviders: 2 });
 
-    await waitFor(() => expect(result.current.counts).toEqual([{ count: 3, gpuCount: 6, notBiddingCount: 2, isLoading: false }]));
+    await waitFor(() => expect(result.current.counts).toEqual([{ count: 3, gpuCount: 6, notBiddingCount: 2, isStale: false, isLoading: false }]));
   });
 
   it("counts no free gpus while a provider comes from a screening api that predates them", async () => {
     const { result } = setup({ requests: [keyed("a", "west")], providersByRegion: { west: 2 }, withoutGpuCounts: true });
 
-    await waitFor(() => expect(result.current.counts).toEqual([{ count: 2, gpuCount: null, notBiddingCount: 0, isLoading: false }]));
+    await waitFor(() => expect(result.current.counts).toEqual([{ count: 2, gpuCount: null, notBiddingCount: 0, isStale: false, isLoading: false }]));
   });
 
   it("reuses the screening the provider count already ran for the same spec", async () => {
@@ -550,6 +568,7 @@ describe(useScreenedProviderCounts.name, () => {
     requests: KeyedScreeningRequest[];
     providersByRegion: Record<string, number>;
     pendingRegions?: string[];
+    failingRegions?: string[];
     alongsideHeadline?: string;
     providerLocations?: (string | null)[];
     withoutGpuCounts?: boolean;
@@ -558,6 +577,7 @@ describe(useScreenedProviderCounts.name, () => {
     const screenProviders = vi.fn(async (request: ScreeningRequest): Promise<ScreenedProvidersResponse> => {
       const region = (request.requirements?.attributes ?? []).find(attribute => attribute.key === "location-region")!.value;
       if (input.pendingRegions?.includes(region)) return new Promise(() => {});
+      if (input.failingRegions?.includes(region)) throw new Error("screening unavailable");
       return {
         providers: Array.from({ length: input.providersByRegion[region] }, (_, index) => {
           const provider = buildScreenedProvider({
