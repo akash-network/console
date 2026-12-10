@@ -3,8 +3,9 @@ import { useMemo } from "react";
 
 import { useUser } from "@src/hooks/useUser";
 import { useAssistantPrivacyQuery } from "@src/queries/useAssistantQueries";
-import { ORGANIZATIONS_RELEASE_ID, ORGANIZATIONS_RELEASED_AT } from "./organizationsRelease";
+import { ORGANIZATIONS_RELEASE_ID } from "./organizationsRelease";
 import type { WhatsNewAudience, WhatsNewReleaseId } from "./releases";
+import { WHATS_NEW_RELEASED_AT } from "./releases";
 import { SIDEKICK_RELEASE_ID } from "./sidekickRelease";
 
 export const DEPENDENCIES = { useUser, useAssistantPrivacyQuery };
@@ -20,8 +21,9 @@ export function useWhatsNewAudience(d: typeof DEPENDENCIES = DEPENDENCIES): What
 
   return useMemo(() => {
     if (!accountCreatedAt || isSidekickNews === null) return { available: AVAILABLE_RELEASES, news: null };
-    const isOrganizationsNews = new Date(accountCreatedAt) < ORGANIZATIONS_RELEASED_AT;
-    return { available: AVAILABLE_RELEASES, news: AVAILABLE_RELEASES.filter(id => (id === SIDEKICK_RELEASE_ID ? isSidekickNews : isOrganizationsNews)) };
+    const accountCreation = new Date(accountCreatedAt);
+    const shippedAfterAccountCreation = AVAILABLE_RELEASES.filter(id => accountCreation < WHATS_NEW_RELEASED_AT[id]);
+    return { available: AVAILABLE_RELEASES, news: shippedAfterAccountCreation.filter(id => id !== SIDEKICK_RELEASE_ID || isSidekickNews) };
   }, [accountCreatedAt, isSidekickNews]);
 }
 
