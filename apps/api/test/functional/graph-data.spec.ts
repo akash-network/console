@@ -165,16 +165,19 @@ describe("Graph Data", () => {
     await Promise.all([
       createAkashBlock({
         datetime: threeDaysAgo,
-        height: 100
+        height: 100,
+        totalUUsdSpent: 1000
       }),
       createAkashBlock({
         datetime: twoDaysAgo,
-        height: 200
+        height: 200,
+        totalUUsdSpent: 3000
       }),
       createAkashBlock({
         datetime: yesterday,
         height: 300,
-        isProcessed: true
+        isProcessed: true,
+        totalUUsdSpent: 6000
       })
     ]);
 
@@ -222,7 +225,7 @@ describe("Graph Data", () => {
   });
 
   describe("GET /v1/graph-data/{dataName}", () => {
-    AuthorizedGraphDataNames.forEach(dataName => {
+    AuthorizedGraphDataNames.filter(dataName => dataName !== "dailyUUsdSpentNetOfTrialCredits").forEach(dataName => {
       it(`returns graph data for ${dataName}`, async () => {
         const response = await app.request(`/v1/graph-data/${dataName}`);
 
@@ -239,6 +242,21 @@ describe("Graph Data", () => {
             { date: formatUTCDate(yesterday) + "T00:00:00.000Z", value: data.currentValue }
           ]
         });
+      });
+    });
+
+    it("returns daily spend net of trial credits per completed day, and over the last 24 hours as the current value", async () => {
+      const response = await app.request("/v1/graph-data/dailyUUsdSpentNetOfTrialCredits");
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        currentValue: 3000,
+        compareValue: 2000,
+        snapshots: [
+          { date: formatUTCDate(threeDaysAgo) + "T00:00:00.000Z", value: 999 },
+          { date: formatUTCDate(twoDaysAgo) + "T00:00:00.000Z", value: 1999 },
+          { date: formatUTCDate(yesterday) + "T00:00:00.000Z", value: 2999 }
+        ]
       });
     });
 
