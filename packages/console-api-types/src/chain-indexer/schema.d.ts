@@ -147,6 +147,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/deployments/{owner}/{dseq}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the messages that created, funded, leased, settled or closed a deployment */
+        get: operations["listDeploymentMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/network-stats": {
         parameters: {
             query?: never;
@@ -522,6 +539,48 @@ export interface operations {
                         };
                     };
                 };
+            };
+        };
+    };
+    listDeploymentMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Deployment owner */
+                owner: string;
+                /** @description Deployment sequence */
+                dseq: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deployment's messages, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            height: number;
+                            datetime: string;
+                            txHash: string;
+                            txIndex: number;
+                            /** @description Position of the message in its transaction */
+                            index: number;
+                            type: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description No indexed deployment has that owner and dseq */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

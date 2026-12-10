@@ -9,6 +9,7 @@ export const operations = {
     "listTransactions": { path: "/v1/transactions", method: "get", operationId: "listTransactions", pathParams: [], queryParams: ["limit"], hasBody: false },
     "getTransaction": { path: "/v1/transactions/{hash}", method: "get", operationId: "getTransaction", pathParams: ["hash"], queryParams: [], hasBody: false },
     "listAddressTransactions": { path: "/v1/addresses/{address}/transactions", method: "get", operationId: "listAddressTransactions", pathParams: ["address"], queryParams: ["skip","limit"], hasBody: false },
+    "listDeploymentMessages": { path: "/v1/deployments/{owner}/{dseq}/messages", method: "get", operationId: "listDeploymentMessages", pathParams: ["owner","dseq"], queryParams: [], hasBody: false },
     "getNetworkStats": { path: "/v1/network-stats", method: "get", operationId: "getNetworkStats", pathParams: [], queryParams: ["days"], hasBody: false },
   },
 } as const;

@@ -1080,6 +1080,96 @@
         }
       }
     },
+    "/v1/deployments/{owner}/{dseq}/messages": {
+      "get": {
+        "operationId": "listDeploymentMessages",
+        "summary": "List the messages that created, funded, leased, settled or closed a deployment",
+        "tags": [
+          "Deployments"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Deployment owner",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Deployment owner",
+            "name": "owner",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,20}$",
+              "description": "Deployment sequence",
+              "example": "1234567"
+            },
+            "required": true,
+            "description": "Deployment sequence",
+            "name": "dseq",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The deployment's messages, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "height": {
+                            "type": "number"
+                          },
+                          "datetime": {
+                            "type": "string"
+                          },
+                          "txHash": {
+                            "type": "string"
+                          },
+                          "txIndex": {
+                            "type": "number"
+                          },
+                          "index": {
+                            "type": "number",
+                            "description": "Position of the message in its transaction"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "height",
+                          "datetime",
+                          "txHash",
+                          "txIndex",
+                          "index",
+                          "type"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed deployment has that owner and dseq"
+          }
+        }
+      }
+    },
     "/v1/network-stats": {
       "get": {
         "operationId": "getNetworkStats",
