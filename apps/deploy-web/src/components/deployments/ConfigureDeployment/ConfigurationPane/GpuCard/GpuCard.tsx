@@ -726,7 +726,7 @@ function AvailabilityColumnLabels() {
 type AvailabilityHintProps = {
   providerCount: number | null;
   gpuCount: number | null;
-  /** Flags only a model none of whose providers bid on recent test deployments, so a few silent ones among many never deter. */
+  /** Flags only a model none of whose providers bid on recent deployments, so a few silent ones among many never deter. */
   bidsUnlikely?: boolean;
   CustomTooltip?: typeof DEPENDENCIES.CustomTooltip;
 };

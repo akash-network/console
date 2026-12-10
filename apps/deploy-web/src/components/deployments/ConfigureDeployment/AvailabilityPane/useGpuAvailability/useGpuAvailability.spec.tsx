@@ -33,6 +33,15 @@ describe(useGpuAvailability.name, () => {
     );
   });
 
+  it("lists the other models that have a provider not flagged as silent, the most such providers first", () => {
+    const { result } = setup({ gpuModel: "h100", screened: { a100: 5, t4: 2, [NO_GPU]: 25 }, notBidding: { a100: 4, [NO_GPU]: 0 } });
+
+    expect(result.current.biddingAlternatives).toEqual([
+      { vendor: "nvidia", name: "t4", label: "T4", biddingProviderCount: 2 },
+      { vendor: "nvidia", name: "a100", label: "A100", biddingProviderCount: 1 }
+    ]);
+  });
+
   it("counts no gpu by screening the configuration with the gpu turned off", () => {
     const { result } = setup({ gpuModel: "h100", screened: { a100: 2, t4: 1, [NO_GPU]: 25 } });
 
@@ -101,6 +110,7 @@ describe(useGpuAvailability.name, () => {
     interconnect?: boolean;
     withoutOptions?: boolean;
     screened: Record<string, number>;
+    notBidding?: Record<string, number>;
     loading?: string[];
     regions?: string[];
   }) {
@@ -157,7 +167,12 @@ describe(useGpuAvailability.name, () => {
       requests.map(({ request }) => {
         const model = request ? modelOf(request) : NO_GPU;
         const count = input.screened[model] ?? null;
-        return { count, gpuCount: count === null ? null : count * 4, isLoading: input.loading?.includes(model) ?? false };
+        return {
+          count,
+          gpuCount: count === null ? null : count * 4,
+          notBiddingCount: input.notBidding?.[model],
+          isLoading: input.loading?.includes(model) ?? false
+        };
       })
     );
     const dependencies: typeof DEPENDENCIES = {

@@ -502,7 +502,7 @@ describe(GpuCard.name, () => {
 
       await user.click(screen.getByRole("combobox", { name: "GPU model" }));
 
-      const unlikelyBids = "Bids are unlikely. None of the 2 providers bid on recent test deployments of this GPU.";
+      const unlikelyBids = "Bids are unlikely. None of the 2 providers bid on recent deployments of this GPU.";
       expect(await screen.findByRole("option", { name: "NVIDIA a100" })).toHaveAccessibleDescription(`14 free GPUs on 2 providers. ${unlikelyBids}`);
       expect(new Set(CustomTooltip.mock.calls.map(([props]) => props.title))).toEqual(new Set([unlikelyBids]));
     });

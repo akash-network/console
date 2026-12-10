@@ -4,6 +4,7 @@ import { mock } from "vitest-mock-extended";
 import type { ScreenedProvider } from "@src/queries/useScreenedProviders";
 import type { AccountStatus } from "@src/types/user";
 import { defaultPlacement } from "@src/utils/sdl/data";
+import type { BiddingAlternative } from "./NotBiddingNotice/NotBiddingNotice";
 import type { GpuAvailability } from "./useGpuAvailability/useGpuAvailability";
 import type { GpuQuantityAvailability } from "./useGpuQuantityAvailability/useGpuQuantityAvailability";
 import type { GpuSelectionActions } from "./useGpuSelection/useGpuSelection";
@@ -336,9 +337,40 @@ describe(AvailabilityPane.name, () => {
     const { NotBiddingNotice, onRequestComputeForUnlikelyBids } = setup({ eligibleCount: 4, notBiddingCount: 2 });
 
     expect(NotBiddingNotice).toHaveBeenCalledWith(
-      { notBiddingCount: 2, providerCount: 4, onRequestCompute: onRequestComputeForUnlikelyBids },
+      { notBiddingCount: 2, providerCount: 4, biddingAlternative: undefined, onRequestCompute: onRequestComputeForUnlikelyBids },
       expect.anything()
     );
+  });
+
+  it("points the warning at the other model with the most bidding providers that the user may pick, and switches to it", () => {
+    const { NotBiddingNotice, gpuSelection } = setup({
+      eligibleCount: 1,
+      notBiddingCount: 1,
+      gpuAvailability: {
+        biddingAlternatives: [
+          { vendor: "nvidia", name: "h100", label: "H100", biddingProviderCount: 9 },
+          { vendor: "nvidia", name: "rtx4090", label: "RTX 4090", biddingProviderCount: 4 },
+          { vendor: "nvidia", name: "t4", label: "T4", biddingProviderCount: 2 }
+        ]
+      },
+      canSelect: selection => selection.kind === "model" && selection.name !== "h100"
+    });
+
+    const { biddingAlternative } = NotBiddingNotice.mock.lastCall?.[0] as { biddingAlternative: BiddingAlternative };
+    expect(biddingAlternative).toEqual({ label: "RTX 4090", biddingProviderCount: 4, onSwitch: expect.any(Function) });
+    biddingAlternative.onSwitch();
+    expect(gpuSelection.select).toHaveBeenCalledWith({ kind: "model", vendor: "nvidia", name: "rtx4090" });
+  });
+
+  it("points the warning at no other model when the user may pick none of those getting bids", () => {
+    const { NotBiddingNotice } = setup({
+      eligibleCount: 1,
+      notBiddingCount: 1,
+      gpuAvailability: { biddingAlternatives: [{ vendor: "nvidia", name: "h100", label: "H100", biddingProviderCount: 9 }] },
+      canSelect: () => false
+    });
+
+    expect(NotBiddingNotice).toHaveBeenCalledWith(expect.objectContaining({ biddingAlternative: undefined }), expect.anything());
   });
 
   it("warns about nothing when no listed provider is flagged, as against an API without the flag", () => {
@@ -582,6 +614,7 @@ describe(AvailabilityPane.name, () => {
           { key: "nvidia/rtx4090", vendor: "nvidia", name: "rtx4090", label: "RTX 4090", providerCount: 9, gpuCount: 36 },
           { key: "nvidia/h100", vendor: "nvidia", name: "h100", label: "H100", providerCount: 4, gpuCount: 12 }
         ],
+        biddingAlternatives: [],
         noGpuCount: null,
         isChecking: false,
         noOtherModelFits: false,

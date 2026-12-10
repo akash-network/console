@@ -28,6 +28,13 @@ export interface GpuAvailabilityModel {
   gpuCount: number | null;
 }
 
+export interface BiddingGpuAlternative {
+  vendor: string;
+  name: string;
+  label: string;
+  biddingProviderCount: number;
+}
+
 export type GpuSelection = { kind: "model"; vendor: string; name: string } | { kind: "no-gpu" };
 
 export interface GpuAvailabilityRow {
@@ -109,6 +116,23 @@ export function rankGpuAlternatives(
     .filter(model => model.providerCount > 0)
     .sort((left, right) => right.providerCount - left.providerCount || left.label.localeCompare(right.label))
     .slice(0, MAX_TOP_GPU_MODELS);
+}
+
+/** Not cut to the busiest few, so the few models a trial may pick are not crowded out by ones it may not. */
+export function listBiddingGpuAlternatives(
+  candidates: GpuModelCandidate[],
+  counts: ScreenedProviderCount[],
+  catalog: GpuVendor[] | undefined
+): BiddingGpuAlternative[] {
+  return candidates
+    .map((candidate, index) => ({
+      vendor: candidate.vendor,
+      name: candidate.name,
+      label: gpuDisplayName(candidate.vendor, candidate.name, catalog),
+      biddingProviderCount: (counts[index]?.count ?? 0) - (counts[index]?.notBiddingCount ?? 0)
+    }))
+    .filter(model => model.biddingProviderCount > 0)
+    .sort((left, right) => right.biddingProviderCount - left.biddingProviderCount || left.label.localeCompare(right.label));
 }
 
 type GpuAvailabilityRowsInput = {
