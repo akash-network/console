@@ -11,6 +11,7 @@ import {
   BmeCanceledRecords,
   BmeLedgerRecords,
   BmeStatusChanges,
+  BmeSupplyTotals,
   DeploymentEvents,
   DeploymentGroupResources,
   DeploymentGroups,
@@ -59,6 +60,6 @@ export const MODULE_OWNERSHIP: Record<ReplayableModule, ModuleOwnership> = {
     statePatterns: ["act-migration:%"]
   },
   provider: { tables: [Providers, ProviderAuditSignatures], statePatterns: [] },
-  bme: { tables: [BmeLedgerRecords, BmeStatusChanges, BmeCanceledRecords], statePatterns: [] },
+  bme: { tables: [BmeLedgerRecords, BmeStatusChanges, BmeCanceledRecords, BmeSupplyTotals], statePatterns: [] },
   events: { tables: [BlockEvents], statePatterns: [] }
 };

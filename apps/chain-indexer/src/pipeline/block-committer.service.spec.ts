@@ -7,6 +7,7 @@ import type { AkashWriter } from "@src/akash/akash-writer.service";
 import type { NetworkBlockDelta } from "@src/akash/network-delta";
 import type { ProviderWriter } from "@src/akash/provider-writer.service";
 import type { ActMigrationSegment, ActMigrationService } from "@src/bme/act-migration.service";
+import type { BmeSupplyWriter } from "@src/bme/bme-supply-writer.service";
 import type { BmeWriter } from "@src/bme/bme-writer.service";
 import type { BulkInserter, BulkInsertOptions } from "@src/db/bulk-inserter.service";
 import { AccountTxs, Blocks, IndexerState, MessageDeadLetters, Messages, MessageTypes, Transactions } from "@src/db/schema";
@@ -385,6 +386,42 @@ describe(BlockCommitterService.name, () => {
       expect(accountIds.get("akash1bmeminter")).toBeDefined();
     });
 
+    it("hands the bme supply writer one delta per block that moved the supply, after the bme writer", async () => {
+      const { committer, bmeWriter, bmeSupplyWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+      const vaultFunded = {
+        type: "akash.bme.v1.EventVaultFunded",
+        attributes: { new_vault_balance: '{"denom":"uakt","amount":"300"}' }
+      };
+
+      await committer.commitBatch([buildBlock([MSG_SEND], 10), buildBlock([MSG_SEND], 11, { blockEvents: [vaultFunded] })], { stream: "sync" });
+
+      expect(bmeSupplyWriter.write).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ height: 11, vaultUaktReported: 300n })]);
+      expect(bmeSupplyWriter.write.mock.invocationCallOrder[0]).toBeGreaterThan(bmeWriter.write.mock.invocationCallOrder[0]);
+    });
+
+    it("derives a block's supply delta from the ledger records of that same block", async () => {
+      const { committer, bmeSupplyWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+      const executed = (sequence: number, amount: string) => ({
+        type: "akash.bme.v1.EventLedgerRecordExecuted",
+        attributes: {
+          id: `{"denom":"uakt","to_denom":"uact","source":"bme","height":9,"sequence":${sequence}}`,
+          burned_from: '"akash1bmeburner"',
+          minted_to: '"akash1bmeminter"',
+          minted: `{"coin":{"denom":"uact","amount":"${amount}"},"price":"1.000000000000000000"}`
+        }
+      });
+
+      await committer.commitBatch(
+        [buildBlock([MSG_SEND], 10, { blockEvents: [executed(1, "100")] }), buildBlock([MSG_SEND], 11, { blockEvents: [executed(2, "7")] })],
+        { stream: "sync" }
+      );
+
+      expect(bmeSupplyWriter.write).toHaveBeenCalledWith(expect.anything(), [
+        expect.objectContaining({ height: 10, uactMinted: 100n }),
+        expect.objectContaining({ height: 11, uactMinted: 7n })
+      ]);
+    });
+
     it("hands the network stats writer the batch blocks and the akash writer's deltas", async () => {
       const { committer, akashWriter, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
       const deltas = [mock<NetworkBlockDelta>({ height: 10 })];
@@ -409,7 +446,7 @@ describe(BlockCommitterService.name, () => {
     });
 
     it("skips the writers of modules under replay and reports them", async () => {
-      const { committer, providerWriter, bmeWriter, akashWriter, balanceWriter, govWriter, networkStatsWriter } = setup({
+      const { committer, providerWriter, bmeWriter, bmeSupplyWriter, akashWriter, balanceWriter, govWriter, networkStatsWriter } = setup({
         selectResults: [[{ id: 7, type: MSG_SEND }]],
         replayMarkers: ["provider", "bme"]
       });
@@ -419,6 +456,7 @@ describe(BlockCommitterService.name, () => {
       expect(result.modulesSkipped).toEqual(["bme", "provider"]);
       expect(providerWriter.write).not.toHaveBeenCalled();
       expect(bmeWriter.write).not.toHaveBeenCalled();
+      expect(bmeSupplyWriter.write).not.toHaveBeenCalled();
       expect(akashWriter.write).toHaveBeenCalledTimes(1);
       expect(balanceWriter.write).toHaveBeenCalledTimes(1);
       expect(govWriter.writeForBlocks).toHaveBeenCalledTimes(1);
@@ -667,6 +705,7 @@ describe(BlockCommitterService.name, () => {
     akashWriter.write.mockResolvedValue({ networkDeltas: [] });
     const providerWriter = mock<ProviderWriter>();
     const bmeWriter = mock<BmeWriter>();
+    const bmeSupplyWriter = mock<BmeSupplyWriter>();
     const eventsWriter = mock<EventsWriter>();
     eventsWriter.internTypes.mockResolvedValue(new Map([["transfer", 3]]));
     const networkStatsWriter = mock<NetworkStatsWriter>();
@@ -683,6 +722,7 @@ describe(BlockCommitterService.name, () => {
       akashWriter,
       providerWriter,
       bmeWriter,
+      bmeSupplyWriter,
       eventsWriter,
       networkStatsWriter,
       actMigration,
@@ -701,6 +741,7 @@ describe(BlockCommitterService.name, () => {
       akashWriter,
       providerWriter,
       bmeWriter,
+      bmeSupplyWriter,
       eventsWriter,
       networkStatsWriter,
       actMigration,

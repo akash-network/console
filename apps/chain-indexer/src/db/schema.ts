@@ -707,6 +707,16 @@ export const BmeCanceledRecords = akashSchema.table(
   t => [primaryKey({ columns: [t.recordHeight, t.sequence, t.denom, t.toDenom, t.source] }), index("bme_canceled_records_height_idx").on(t.height)]
 );
 
+/** The BME supply totals after each block that changed them, so the totals at any height are the latest row at or below it; outstanding uact is minted less burned. */
+export const BmeSupplyTotals = akashSchema.table("bme_supply_totals", {
+  height: bigint("height", { mode: "number" }).primaryKey(),
+  vaultUakt: numeric("vault_uakt", { precision: 38, scale: 0 }).notNull(),
+  totalUaktBurnedForUact: numeric("total_uakt_burned_for_uact", { precision: 38, scale: 0 }).notNull(),
+  totalUactMinted: numeric("total_uact_minted", { precision: 38, scale: 0 }).notNull(),
+  totalUactBurnedForUakt: numeric("total_uact_burned_for_uakt", { precision: 38, scale: 0 }).notNull(),
+  totalUaktReminted: numeric("total_uakt_reminted", { precision: 38, scale: 0 }).notNull()
+});
+
 /**
  * The BME upgrade's deferred uakt→uact conversion queue, mirroring the chain's
  * `pendingDenomMigrations`: seeded at the upgrade block with every open uakt deployment in the

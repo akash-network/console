@@ -10,6 +10,8 @@ import type { ActMigrationOutcome, ActMigrationSegment } from "@src/bme/act-migr
 import { ActMigrationService } from "@src/bme/act-migration.service";
 import type { BmeBlockChanges } from "@src/bme/bme-deriver";
 import { collectBmeAddresses, deriveBmeChanges } from "@src/bme/bme-deriver";
+import { deriveBmeSupplyDelta } from "@src/bme/bme-supply-deriver";
+import { BmeSupplyWriter } from "@src/bme/bme-supply-writer.service";
 import { BmeWriter } from "@src/bme/bme-writer.service";
 import { BulkInserter } from "@src/db/bulk-inserter.service";
 import { AccountTxs, Blocks, IndexerState, MessageDeadLetters, Messages, MessageTypes, Transactions } from "@src/db/schema";
@@ -80,6 +82,7 @@ export class BlockCommitterService {
   readonly #akashWriter: AkashWriter;
   readonly #providerWriter: ProviderWriter;
   readonly #bmeWriter: BmeWriter;
+  readonly #bmeSupplyWriter: BmeSupplyWriter;
   readonly #networkStatsWriter: NetworkStatsWriter;
   readonly #actMigration: ActMigrationService;
   readonly #logger: LoggerService;
@@ -96,6 +99,7 @@ export class BlockCommitterService {
     @inject(AkashWriter) akashWriter: AkashWriter,
     @inject(ProviderWriter) providerWriter: ProviderWriter,
     @inject(BmeWriter) bmeWriter: BmeWriter,
+    @inject(BmeSupplyWriter) bmeSupplyWriter: BmeSupplyWriter,
     @inject(EventsWriter) eventsWriter: EventsWriter,
     @inject(NetworkStatsWriter) networkStatsWriter: NetworkStatsWriter,
     @inject(ActMigrationService) actMigration: ActMigrationService,
@@ -109,6 +113,7 @@ export class BlockCommitterService {
     this.#akashWriter = akashWriter;
     this.#providerWriter = providerWriter;
     this.#bmeWriter = bmeWriter;
+    this.#bmeSupplyWriter = bmeSupplyWriter;
     this.#eventsWriter = eventsWriter;
     this.#messageTypes = new TypeInterner(db, MessageTypes);
     this.#networkStatsWriter = networkStatsWriter;
@@ -220,6 +225,7 @@ export class BlockCommitterService {
     const accountTxs = blocks.flatMap(block => deriveAccountTxs(block));
     const akashChanges = blocks.map(block => deriveAkashChanges(block));
     const bmeChanges = blocks.map(block => deriveBmeChanges(block));
+    const bmeSupplyDeltas = blocks.flatMap((block, index) => deriveBmeSupplyDelta(block, bmeChanges[index].changes) ?? []);
     const accountIds = await this.#internAccounts(balanceChanges, accountTxs, akashChanges, bmeChanges);
     const balanceIntents = this.#resolveBalanceChanges(balanceChanges, accountIds);
     const accountTxRows = this.#resolveAccountTxs(accountTxs, accountIds);
@@ -267,6 +273,7 @@ export class BlockCommitterService {
       }
       if (writes("bme")) {
         await this.#bmeWriter.write(tx, bmeChanges, accountIds);
+        await this.#bmeSupplyWriter.write(tx, bmeSupplyDeltas);
       }
       if (writes("events")) {
         await this.#eventsWriter.write(tx, blocks, eventTypeIds);
