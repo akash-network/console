@@ -7,6 +7,7 @@ import type { AkashBlockChanges, AkashChangeBody } from "@src/akash/akash-change
 import { AkashWriter } from "@src/akash/akash-writer.service";
 import { decFromInt } from "@src/akash/dec";
 import { Bids, DeploymentEvents, DeploymentGroupResources, DeploymentGroups, Deployments, Leases } from "@src/db/schema";
+import type { EnvConfig } from "@src/providers/app-config.provider";
 import type { ChainTransaction } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
 
@@ -147,6 +148,40 @@ describe(AkashWriter.name, () => {
     expect(lease).toMatchObject({ withdrawnAmount: "400" });
   });
 
+  it("settles in whole units from the network's v1.1.0 upgrade height", async () => {
+    const { writer, tx, inserts } = setup({ network: "sandbox" });
+
+    await writer.write(
+      tx,
+      [
+        block(747_190, [create(), bidCreated("1.7")]),
+        block(747_196, [{ kind: "leaseCreated", key: LEASE_KEY }]),
+        block(747_200, [{ kind: "leaseWithdrawn", key: LEASE_KEY }])
+      ],
+      ACCOUNT_IDS
+    );
+
+    expect(rowsFor(inserts, Leases)).toEqual([expect.objectContaining({ withdrawnAmount: "6", balance: "0" })]);
+    expect(rowsFor(inserts, Deployments)).toEqual([expect.objectContaining({ balance: "4999994" })]);
+  });
+
+  it("keeps fractional accrual at those heights on a network that upgrades later", async () => {
+    const { writer, tx, inserts } = setup({ network: "mainnet" });
+
+    await writer.write(
+      tx,
+      [
+        block(747_190, [create(), bidCreated("1.7")]),
+        block(747_196, [{ kind: "leaseCreated", key: LEASE_KEY }]),
+        block(747_200, [{ kind: "leaseWithdrawn", key: LEASE_KEY }])
+      ],
+      ACCOUNT_IDS
+    );
+
+    expect(rowsFor(inserts, Leases)).toEqual([expect.objectContaining({ withdrawnAmount: "6", balance: "0.8" })]);
+    expect(rowsFor(inserts, Deployments)).toEqual([expect.objectContaining({ balance: "4999993.2" })]);
+  });
+
   it("rewrites the close of an overdrawn deployment, lease and bid at the block of the chain's later close events", async () => {
     const overdrawTime = new Date("2026-08-12T23:00:00Z");
     const { writer, tx, inserts } = setup({
@@ -167,12 +202,24 @@ describe(AkashWriter.name, () => {
 
     const { networkDeltas } = await writer.write(
       tx,
-      [block(409, [{ kind: "deploymentClosedEvent", key: KEY }, { kind: "leaseClosedEvent", key: KEY, gseq: 1, oseq: 1, bseq: 0, provider: PROVIDER }])],
+      [
+        block(409, [
+          { kind: "deploymentClosedEvent", key: KEY },
+          { kind: "leaseClosedEvent", key: KEY, gseq: 1, oseq: 1, bseq: 0, provider: PROVIDER }
+        ])
+      ],
       ACCOUNT_IDS
     );
 
     expect(rowsFor(inserts, Deployments)).toEqual([
-      expect.objectContaining({ closedHeight: 409, closedAt: BLOCK_TIME, closeReason: "overdrawn", balance: "0", withdrawnAmount: "1000", lastProcessedHeight: 409 })
+      expect.objectContaining({
+        closedHeight: 409,
+        closedAt: BLOCK_TIME,
+        closeReason: "overdrawn",
+        balance: "0",
+        withdrawnAmount: "1000",
+        lastProcessedHeight: 409
+      })
     ]);
     expect(rowsFor(inserts, Leases)).toEqual([expect.objectContaining({ closedHeight: 409, closedAt: BLOCK_TIME, withdrawnAmount: "1000" })]);
     expect(rowsFor(inserts, Bids)).toEqual([expect.objectContaining({ state: "closed", closedHeight: 409 })]);
@@ -197,6 +244,7 @@ describe(AkashWriter.name, () => {
     bids?: Record<string, unknown>[];
     leases?: Record<string, unknown>[];
     returningEmpty?: boolean;
+    network?: EnvConfig["NETWORK"];
   }) {
     const inserts: { table: unknown; rows: Record<string, unknown>[] }[] = [];
     const upserts: { table: unknown; config: Record<string, SQL | unknown> }[] = [];
@@ -264,7 +312,8 @@ describe(AkashWriter.name, () => {
     };
 
     const logger = mock<LoggerService>();
-    return { writer: new AkashWriter(logger), tx: tx as unknown as ChainTransaction, inserts, upserts, selects, logger };
+    const config = mock<EnvConfig>({ NETWORK: input?.network ?? "sandbox" });
+    return { writer: new AkashWriter(logger, config), tx: tx as unknown as ChainTransaction, inserts, upserts, selects, logger };
   }
 
   function deploymentRow(overrides: Record<string, unknown>) {

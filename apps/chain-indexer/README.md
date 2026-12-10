@@ -155,6 +155,15 @@ Every committed block also derives a balance ledger and an address activity log,
 
 The reason heuristic is deliberately MVP: coincident mint/burn/slash win first, then the module account on the holder's side of the movement (falling back to the counterparty's), then the denom. Per-deployment/lease attribution of escrow movements is left for later.
 
+## Escrow settlement
+
+Deployment balances and lease payouts are not read from the chain; they are replayed from the deployment and market messages with a port of the chain's escrow keeper (`src/akash/settlement.ts`). The keeper's arithmetic changed with the akash-node v1.1.0 upgrade, so the port follows the height of that upgrade on each network (`src/akash/escrow-rules.ts`: 24,332,547 on mainnet, 747,200 on sandbox):
+
+- Before it, a settlement accrues each lease's exact rate for the blocks elapsed, and a deployment that runs out splits what is left between its leases by rate.
+- From it, a settlement owes each lease only the whole units of its rate times the blocks elapsed, and the fraction is dropped. A deployment that cannot cover that pays its leases in the order of their escrow payment keys (`gseq/oseq/provider`) until the balance is gone.
+
+A lease's `withdrawn_amount` therefore equals the chain's escrow payment `withdrawn` for the same lease. Changing these rules means rebuilding the deployment tables with an `akash` module replay.
+
 ## ACT denom migration
 
 The BME network upgrade converted every open escrow in place — axlUSDC to uact at par in the upgrade block itself, uakt to uact at the oracle AKT/USD rate over the following blocks — without emitting per-account events. The pipeline replays that conversion from what the blocks do show (`src/bme/act-migration.service.ts`): the first native `akash.bme.v1.*` event marks the upgrade block, where axlUSDC deployments convert and every open uakt deployment is queued in the chain's drain order (owner address, then dseq). Each later block whose BME module account burned uakt and minted uact was a drain block: queue entries are consumed in order, converting deployments, their open leases, open/active bids and open/paused group resource prices, until the computed totals equal the block's burn/mint events exactly. The rate is the latest `EventPriceData` from strictly earlier blocks, matching the one-block lag of the oracle's stored aggregate. Overshooting the block's totals aborts the commit — a wrong rate cannot corrupt silently — and running out of queue first logs `ACT_MIGRATION_DRAIN_SHORTFALL`, which is expected on partial-window backfills and a red flag on a full sync.

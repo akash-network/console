@@ -7,13 +7,17 @@ import { isProviderChange } from "@src/akash/akash-changes";
 import { decFromString, decToString } from "@src/akash/dec";
 import type { BidStateValue, DeploymentAggState, GroupStateValue, ReducerWarning } from "@src/akash/deployment-reducer";
 import { applyBlockChanges, stateKey } from "@src/akash/deployment-reducer";
+import { escrowRulesOf } from "@src/akash/escrow-rules";
 import type { NetworkBlockDelta } from "@src/akash/network-delta";
 import { diffNetworkDelta, isEmptyNetworkDelta, snapshotNetworkState } from "@src/akash/network-delta";
+import type { EscrowRules } from "@src/akash/settlement";
 import { sumLeaseRate } from "@src/akash/settlement";
 import { insertChunked } from "@src/db/insert-chunked";
 import { Accounts, Bids, DeploymentEvents, DeploymentGroupResources, DeploymentGroups, Deployments, Leases } from "@src/db/schema";
 import { sqlExcluded } from "@src/db/sql-excluded";
 import { requireAccountId } from "@src/pipeline/balance/account-interner.service";
+import type { EnvConfig } from "@src/providers/app-config.provider";
+import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { ChainTransaction } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 
@@ -33,8 +37,10 @@ interface KeyedDeployment {
 @singleton()
 export class AkashWriter {
   readonly #logger: LoggerService;
+  readonly #escrowRules: EscrowRules;
 
-  constructor(@inject(LoggerService) logger: LoggerService) {
+  constructor(@inject(LoggerService) logger: LoggerService, @inject(APP_CONFIG) config: EnvConfig) {
+    this.#escrowRules = escrowRulesOf(config.NETWORK);
     this.#logger = logger;
     this.#logger.setContext("AKASH_WRITER");
   }
@@ -55,7 +61,7 @@ export class AkashWriter {
     const networkDeltas: NetworkBlockDelta[] = [];
     for (const block of withChanges) {
       const before = snapshotNetworkState(states, block);
-      warnings.push(...applyBlockChanges(states, block));
+      warnings.push(...applyBlockChanges(states, block, this.#escrowRules));
       const delta = diffNetworkDelta(before, states, block);
       if (!isEmptyNetworkDelta(delta)) {
         networkDeltas.push(delta);
