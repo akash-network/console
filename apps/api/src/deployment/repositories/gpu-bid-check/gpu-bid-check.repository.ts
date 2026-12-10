@@ -27,7 +27,7 @@ export interface PricingBotCheckHistory extends CheckedGpuModel {
 
 export interface UserDeploymentMisses extends CheckedGpuModel {
   provider: string;
-  /** User deployments since the provider's last bid on the model that screening listed it for and it did not bid on. */
+  /** User deployments, told apart by deployer and dseq, since the provider's last bid on the model that screening listed it for and it did not bid on. */
   missedDeployments: number;
   /** The accounts behind those deployments, leaving out any recorded without one. */
   missedDeployers: number;
@@ -116,6 +116,7 @@ export class GpuBidCheckRepository extends BaseRepository<Table, GpuBidCheckInpu
       .groupBy(this.table.provider, this.table.vendor, this.table.model, modelChecks.checks);
   }
 
+  /** Lowercases the requested models rather than the columns, since user deployment checks record them lowercased and the index covers the raw columns. */
   async findUserDeploymentMissesSinceLastBid({
     providers,
     models,
@@ -129,7 +130,7 @@ export class GpuBidCheckRepository extends BaseRepository<Table, GpuBidCheckInpu
 
     const isRequestedCheckSinceCutoff = and(
       inArray(this.table.provider, providers),
-      or(...models.map(({ vendor, model }) => and(eq(this.table.vendor, vendor), eq(this.table.model, model)))),
+      or(...models.map(({ vendor, model }) => and(eq(this.table.vendor, vendor.toLowerCase()), eq(this.table.model, model.toLowerCase())))),
       gte(this.table.checkedAt, since)
     );
 
@@ -152,7 +153,7 @@ export class GpuBidCheckRepository extends BaseRepository<Table, GpuBidCheckInpu
         provider: this.table.provider,
         vendor: this.table.vendor,
         model: this.table.model,
-        missedDeployments: sql<number>`count(distinct ${this.table.dseq}) filter (where ${isMissSinceLastBid})`.mapWith(Number),
+        missedDeployments: sql<number>`count(distinct (${this.table.deployer}, ${this.table.dseq})) filter (where ${isMissSinceLastBid})`.mapWith(Number),
         missedDeployers: sql<number>`count(distinct ${this.table.deployer}) filter (where ${isMissSinceLastBid})`.mapWith(Number),
         bidSinceCutoff: sql<boolean>`${lastBids.lastBidAt} is not null`
       })

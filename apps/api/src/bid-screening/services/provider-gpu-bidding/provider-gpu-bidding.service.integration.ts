@@ -120,7 +120,7 @@ describe(ProviderGpuBiddingService.name, () => {
       container.resolve(LOGGER_FACTORY)
     );
     const provider = createAkashAddress();
-    const model = `rtx3060-${faker.string.alphanumeric(8)}`;
+    const model = `rtx3060-${faker.string.alphanumeric({ length: 8, casing: "lower" })}`;
 
     function aCheck(overrides: Partial<GpuBidCheckInsert> = {}): GpuBidCheckInsert {
       return {

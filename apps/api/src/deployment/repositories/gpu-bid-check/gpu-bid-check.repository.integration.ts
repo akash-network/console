@@ -312,6 +312,40 @@ describe(GpuBidCheckRepository.name, () => {
       expect(misses).toHaveLength(3);
     });
 
+    it("counts the deployments of two deployers sharing a dseq apart", async () => {
+      const { repository, aMiss } = setup();
+      const model = aModel();
+      const provider = createAkashAddress();
+      const [first, second] = [createAkashAddress(), createAkashAddress()];
+      await repository.insertMany([
+        aMiss({ provider, model, dseq: "100", deployer: first }),
+        aMiss({ provider, model, dseq: "100", deployer: second }),
+        aMiss({ provider, model, dseq: "101", deployer: second })
+      ]);
+
+      const misses = await repository.findUserDeploymentMissesSinceLastBid({ providers: [provider], models: [{ vendor: "nvidia", model }], since: CUTOFF });
+
+      expect(misses).toEqual([expect.objectContaining({ missedDeployments: 3, missedDeployers: 2 })]);
+    });
+
+    it("matches a requested model written in upper case against the lowercased user deployment checks", async () => {
+      const { repository, aCheck, aMiss } = setup();
+      const model = aModel();
+      const provider = createAkashAddress();
+      await repository.insertMany([
+        aCheck({ source: "user-deployment", provider, model, dseq: "1", checkedAt: new Date("2026-10-18T00:00:00Z") }),
+        aMiss({ provider, model, dseq: "2", deployer: createAkashAddress() })
+      ]);
+
+      const misses = await repository.findUserDeploymentMissesSinceLastBid({
+        providers: [provider],
+        models: [{ vendor: "NVIDIA", model: model.toUpperCase() }],
+        since: CUTOFF
+      });
+
+      expect(misses).toEqual([{ provider, vendor: "nvidia", model, missedDeployments: 1, missedDeployers: 1, bidSinceCutoff: true }]);
+    });
+
     it("counts a miss recorded without a deployer as a deployment and as nobody's", async () => {
       const { repository, aMiss } = setup();
       const model = aModel();
@@ -389,7 +423,7 @@ describe(GpuBidCheckRepository.name, () => {
   });
 
   function aModel() {
-    return `h100-${faker.string.alphanumeric(8)}`;
+    return `h100-${faker.string.alphanumeric({ length: 8, casing: "lower" })}`;
   }
 
   function setup() {
