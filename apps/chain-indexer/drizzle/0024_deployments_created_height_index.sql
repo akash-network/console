@@ -1,0 +1,1 @@
+CREATE INDEX "deployments_created_height_idx" ON "akash"."deployments" USING btree ("created_height");

@@ -5,6 +5,7 @@ import {
   blocksRouter,
   deploymentDepositsRouter,
   deploymentMessagesRouter,
+  gpuDeploymentBidsRouter,
   grantChangesRouter,
   healthzRouter,
   messagesRouter,
@@ -25,6 +26,7 @@ describe(handlersForRole.name, () => {
       addressTransactionsRouter,
       deploymentMessagesRouter,
       deploymentDepositsRouter,
+      gpuDeploymentBidsRouter,
       grantChangesRouter,
       networkStatsRouter
     ]);

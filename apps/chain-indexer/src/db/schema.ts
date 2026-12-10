@@ -212,10 +212,7 @@ export const BalanceChanges = cosmosSchema.table(
     eventIndex: integer("event_index").notNull(),
     counterpartyAccountId: integer("counterparty_account_id").references(() => Accounts.id)
   },
-  t => [
-    primaryKey({ columns: [t.height, t.eventIndex] }),
-    index("balance_changes_account_denom_height_idx").on(t.accountId, t.denom, t.height)
-  ]
+  t => [primaryKey({ columns: [t.height, t.eventIndex] }), index("balance_changes_account_denom_height_idx").on(t.accountId, t.denom, t.height)]
 );
 
 /** Consensus bond status, mirroring cosmos `BondStatus` minus the never-valid `UNSPECIFIED`. Written by the staking snapshot. */
@@ -466,7 +463,8 @@ export const Deployments = akashSchema.table(
     index("deployments_owner_created_idx").on(t.ownerAccountId, t.createdHeight),
     index("deployments_owner_open_idx")
       .on(t.ownerAccountId, t.createdHeight)
-      .where(sql`${t.closedHeight} IS NULL`)
+      .where(sql`${t.closedHeight} IS NULL`),
+    index("deployments_created_height_idx").on(t.createdHeight)
   ]
 );
 

@@ -169,6 +169,13 @@
       "when": 1796874031251,
       "tag": "0023_staking_unbonding_log",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796916514395,
+      "tag": "0024_deployments_created_height_index",
+      "breakpoints": true
     }
   ]
 }
