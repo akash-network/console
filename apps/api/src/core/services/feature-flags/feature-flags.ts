@@ -7,7 +7,9 @@ export const FeatureFlags = {
   AFFILIATE_OPEN_ENROLLMENT: "affiliate_open_enrollment",
   TEMPLATE_MARKETPLACE: "template_marketplace",
   GPU_AVAILABILITY_ALERTS: "gpu_availability_alerts",
-  GIT_DEPLOYMENTS: "git_deployments"
+  GIT_DEPLOYMENTS: "git_deployments",
+  CHAIN_INDEXER_ADDRESS_TRANSACTIONS: "chain_indexer_address_transactions",
+  CHAIN_INDEXER_DASHBOARD_STATS: "chain_indexer_dashboard_stats"
 } as const;
 
 export type FeatureFlagValue = (typeof FeatureFlags)[keyof typeof FeatureFlags];
