@@ -1,7 +1,8 @@
 import type { FC } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useController, useFormContext, useFormState, useWatch } from "react-hook-form";
 import {
+  Button,
   Checkbox,
   CollapsibleCard,
   Field,
@@ -19,19 +20,21 @@ import {
 } from "@akashnetwork/ui/components";
 import { BoxIcon, EyeClosedIcon, EyeIcon, MonitorIcon } from "lucide-react";
 
+import { useServices } from "@src/context/ServicesProvider";
 import type { ExposeType, SdlBuilderFormValuesType } from "@src/types";
 import { CUSTOM_HOST_ID } from "@src/types";
-import { DEFAULT_HTTP_PORT } from "@src/utils/sdl/data";
+import { DEFAULT_HTTP_PORT, exampleImageServiceOverrides } from "@src/utils/sdl/data";
 import { normalizeDockerImage } from "@src/utils/sdl/normalizeDockerImage";
 import { isSdlReference } from "@src/utils/sdl/sdlSecrets";
 import { takesSshKey } from "@src/utils/sdl/sshKey";
 import { isVmImage, SSH_VM_IMAGES } from "@src/utils/sdl/vmImages";
 import { HELLO_WORLD_IMAGE, HELLO_WORLD_PORT } from "@src/utils/templates";
+import { useImageFieldCue } from "../../ImageFieldCueProvider/ImageFieldCueProvider";
 import { dockerImageTooltip, operatingSystemTooltip } from "../cardTooltips";
 import { SELECT_TRUNCATE_VALUE } from "../selectStyles";
 import { SshPublicKeyField } from "../SshPublicKeyField/SshPublicKeyField";
 
-export const DEPENDENCIES = { CollapsibleCard, SshPublicKeyField };
+export const DEPENDENCIES = { CollapsibleCard, SshPublicKeyField, useImageFieldCue, useServices };
 
 type Props = {
   serviceIndex: number;
@@ -52,6 +55,8 @@ export const supportedHosts = [
 ];
 
 const defaultCredentials = { host: "docker.io", username: "", password: "" };
+
+const FILLED_IN_FIELD_OPTIONS = { shouldDirty: true, shouldValidate: true } as const;
 
 /** Shown in place of a credential the deployment holds as a secret reference, which has no value to show and is replaced by typing. */
 const KEPT_CREDENTIAL_PLACEHOLDER = "Kept from your deployment. Type to replace.";
@@ -79,6 +84,9 @@ export const ImageCard: FC<Props> = ({ serviceIndex, locked = false, dependencie
   const seededService = defaultValues?.services?.find(seeded => seeded?.id === services?.[serviceIndex]?.id);
   const showsSshKeyOnDockerCard = !!seededService && takesSshKey(seededService) && !services?.some(service => isVmImage(service.image ?? ""));
   const hasSshKeyError = formState.isSubmitted && !!formState.errors.services?.[serviceIndex]?.sshPubKey;
+  const { cue } = d.useImageFieldCue();
+  const serviceId = services?.[serviceIndex]?.id;
+  const [isOpen, setIsOpen] = useState(true);
 
   useEffect(
     function clearCredentialsOnVmImage() {
@@ -90,9 +98,18 @@ export const ImageCard: FC<Props> = ({ serviceIndex, locked = false, dependencie
     [isVm, hasCredentials.field, setValue, serviceIndex]
   );
 
+  useEffect(
+    function openForImageFieldCue() {
+      if (cue && cue.serviceId === serviceId) setIsOpen(true);
+    },
+    [cue, serviceId]
+  );
+
   return (
     <d.CollapsibleCard
       locked={locked}
+      open={isOpen}
+      onOpenChange={setIsOpen}
       title={isVm ? "Operating System" : "Docker"}
       icon={isVm ? <MonitorIcon className="h-4 w-4" /> : <BoxIcon className="h-4 w-4" />}
       infoTooltip={isVm ? operatingSystemTooltip : dockerImageTooltip}
@@ -107,7 +124,12 @@ export const ImageCard: FC<Props> = ({ serviceIndex, locked = false, dependencie
           </>
         ) : (
           <>
-            <ImageField serviceIndex={serviceIndex} hasCredentials={!!hasCredentials.field.value} onToggleCredentials={hasCredentials.field.onChange} />
+            <ImageField
+              serviceIndex={serviceIndex}
+              hasCredentials={!!hasCredentials.field.value}
+              onToggleCredentials={hasCredentials.field.onChange}
+              dependencies={d}
+            />
 
             {hasCredentials.field.value && <CredentialsFields serviceIndex={serviceIndex} />}
 
@@ -151,22 +173,60 @@ type ImageFieldProps = {
   serviceIndex: number;
   hasCredentials: boolean;
   onToggleCredentials: (checked: boolean) => void;
+  dependencies: typeof DEPENDENCIES;
 };
 
-const ImageField: FC<ImageFieldProps> = ({ serviceIndex, hasCredentials, onToggleCredentials }) => {
-  const { control, getValues, setValue } = useFormContext<SdlBuilderFormValuesType>();
-  const image = useController({ control, name: `services.${serviceIndex}.image` });
+const ImageField: FC<ImageFieldProps> = ({ serviceIndex, hasCredentials, onToggleCredentials, dependencies: d }) => {
+  const { control, getValues, setValue, setFocus } = useFormContext<SdlBuilderFormValuesType>();
+  const { analyticsService } = d.useServices();
+  const { cue, onCueFollowed } = d.useImageFieldCue();
+  const imageFieldName = `services.${serviceIndex}.image` as const;
+  const image = useController({ control, name: imageFieldName });
+  const serviceId = useWatch({ control, name: `services.${serviceIndex}.id` });
   const exposes = useWatch({ control, name: `services.${serviceIndex}.expose` });
   const isExampleImage = image.field.value === HELLO_WORLD_IMAGE;
   const deploysExampleAsIs = isExampleImage && !!exposes?.some(isExamplePortMapping);
   const exampleImageHintId = `image-${serviceIndex}-example-hint`;
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  /** The field the page opened on is not flagged for being left empty before the user has typed in it. */
+  const isAwaitingFirstEdit = useRef(false);
+
+  function attachImageInput(input: HTMLInputElement | null) {
+    imageInputRef.current = input;
+    image.field.ref(input);
+  }
+
+  useEffect(
+    function followImageFieldCue() {
+      if (!cue || cue.serviceId !== serviceId) return;
+      if (cue.reason === "refused_submit") imageInputRef.current?.scrollIntoView({ block: "center" });
+      isAwaitingFirstEdit.current = cue.reason === "arrival";
+      setFocus(imageFieldName);
+      onCueFollowed();
+    },
+    [cue, serviceId, imageFieldName, setFocus, onCueFollowed]
+  );
 
   /** The example's port only fits the example, so replacing it hands the image the port a blank start would have exposed. */
   function changeImage(nextImage: string) {
+    isAwaitingFirstEdit.current = false;
     if (isExampleImage && nextImage !== HELLO_WORLD_IMAGE) {
       restoreDefaultPortOfExampleMapping();
     }
     image.field.onChange(nextImage);
+  }
+
+  function leaveImageField() {
+    if (!isAwaitingFirstEdit.current) image.field.onBlur();
+  }
+
+  /** Takes the ports with the image, because the example only answers on its own port. */
+  function fillInExampleImage() {
+    const example = exampleImageServiceOverrides();
+    setValue(`services.${serviceIndex}.expose`, example.expose, FILLED_IN_FIELD_OPTIONS);
+    setValue(imageFieldName, example.image, FILLED_IN_FIELD_OPTIONS);
+    analyticsService.track("configure_example_image_used", { category: "deployments" });
+    setFocus(imageFieldName);
   }
 
   function restoreDefaultPortOfExampleMapping() {
@@ -198,16 +258,26 @@ const ImageField: FC<ImageFieldProps> = ({ serviceIndex, hasCredentials, onToggl
       </FieldLabel>
       <FieldContent>
         <Input
+          ref={attachImageInput}
           id={`image-${serviceIndex}`}
           aria-label="Docker image"
+          aria-required
           placeholder="e.g. ghcr.io/your-org/app:latest"
           value={image.field.value ?? ""}
           onChange={event => changeImage(normalizeDockerImage(event.target.value || ""))}
-          onBlur={image.field.onBlur}
+          onBlur={leaveImageField}
           error={!!image.fieldState.error}
           aria-describedby={deploysExampleAsIs ? exampleImageHintId : undefined}
-          inputClassName="h-9"
+          inputClassName={image.fieldState.error ? "h-9 focus-visible:ring-destructive" : "h-9"}
         />
+        {!image.field.value && (
+          <FieldDescription className="text-xs">
+            No image yet?{" "}
+            <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={fillInExampleImage}>
+              Use the example image
+            </Button>
+          </FieldDescription>
+        )}
         {deploysExampleAsIs && (
           <FieldDescription id={exampleImageHintId} className="text-xs">
             You can deploy this example as is or replace it with your own image.
