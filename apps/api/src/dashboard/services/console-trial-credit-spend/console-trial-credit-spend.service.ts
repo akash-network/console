@@ -28,7 +28,7 @@ export class ConsoleTrialCreditSpendService {
     const lastTrialHeights = new Map<string, number>();
 
     for (const addresses of chunk(owners, WALLET_LOOKUP_CHUNK_SIZE)) {
-      const wallets = await this.userWalletRepository.findByAddresses(addresses);
+      const wallets = await this.userWalletRepository.unscoped("platform-statistics").findByAddresses(addresses);
 
       for (const wallet of wallets) {
         const lastTrialHeight = await this.#findLastTrialHeight(wallet, window);
@@ -44,7 +44,7 @@ export class ConsoleTrialCreditSpendService {
   async #findLastTrialHeight(wallet: Pick<UserWalletOutput, "isTrialing" | "trialEndedAt">, window: SpendWindow): Promise<number | undefined> {
     if (wallet.isTrialing) return window.lastBlockHeight;
     if (!wallet.trialEndedAt || wallet.trialEndedAt < window.startsAt) return undefined;
-    if (wallet.trialEndedAt >= window.endsAt) return window.lastBlockHeight;
+    if (wallet.trialEndedAt > window.endsAt) return window.lastBlockHeight;
 
     const firstBlockAfterTrial = await this.statsRepository.findFirstBlockSince(wallet.trialEndedAt);
 

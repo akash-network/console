@@ -87,10 +87,11 @@ describe(TrialCreditSpendRollupService.name, () => {
     it("counts the whole day of a wallet whose trial ended on a later day", async () => {
       const endedNextMidnight = createUserWallet({ isTrialing: false, trialEndedAt: new Date("2026-12-03T00:00:00.000Z") });
       const endedLater = createUserWallet({ isTrialing: false, trialEndedAt: new Date("2026-12-09T10:00:00.000Z") });
-      const { service, trialCreditSpendDayRepository, statsRepository } = setup({
+      const { service, trialCreditSpendDayRepository } = setup({
         latestStoredDate: "2026-12-01",
         days: [DEC_2],
         wallets: [endedNextMidnight, endedLater],
+        firstHeightSince: DEC_3.firstBlockHeight,
         spendByDay: {
           "2026-12-02": [
             { owner: endedNextMidnight.address as string, uusdSpent: 10 },
@@ -102,7 +103,6 @@ describe(TrialCreditSpendRollupService.name, () => {
       await service.rollUp();
 
       expect(trialCreditSpendDayRepository.upsert).toHaveBeenCalledWith({ network: "mainnet", date: "2026-12-02", uusdSpent: 15 });
-      expect(statsRepository.findFirstBlockSince).not.toHaveBeenCalled();
     });
 
     it("counts a wallet whose trial ended during the day up to the block before the first one after its end", async () => {
@@ -285,6 +285,7 @@ describe(TrialCreditSpendRollupService.name, () => {
       const day = [...days, input.latestCompletedDay].find(candidate => candidate?.firstBlockHeight === firstHeight);
       return (day && input.spendByDay?.[day.date.toISOString().slice(0, 10)]) || [];
     });
+    userWalletRepository.unscoped.mockReturnValue(userWalletRepository);
     userWalletRepository.findByAddresses.mockImplementation(async addresses =>
       (input.wallets ?? []).filter(wallet => addresses.includes(wallet.address as string))
     );

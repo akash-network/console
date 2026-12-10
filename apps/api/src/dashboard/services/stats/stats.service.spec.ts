@@ -1041,28 +1041,33 @@ describe(StatsService.name, () => {
     });
 
     it("reports what was spent over the dashboard's last 24 hours, net of trial credit spend, as the current value", async () => {
-      const { service, consoleTrialCreditSpendService } = setupNetSpend({
-        trialCreditSpend: window => (window.lastBlockHeight === 19_400 ? 300 : 100)
-      });
+      const trialCreditSpendByFirstHeight: Record<number, number> = { 5_001: 200, 12_001: 100, 1_001: 60, 2_001: 40 };
+      const { service } = setupNetSpend({ trialCreditSpend: window => trialCreditSpendByFirstHeight[window.firstBlockHeight] });
 
       const result = await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
 
-      expect(result.currentValue).toBe(9_000 - 6_000 - 300);
-      expect(result.compareValue).toBe(6_000 - 2_500 - 100);
-      expect(consoleTrialCreditSpendService.sum).toHaveBeenCalledWith({
-        firstBlockHeight: 5_001,
-        lastBlockHeight: 19_400,
-        aktPrice: 0.6,
-        startsAt: COMPARE_BLOCK.datetime,
-        endsAt: LATEST_BLOCK.datetime
-      });
-      expect(consoleTrialCreditSpendService.sum).toHaveBeenCalledWith({
-        firstBlockHeight: 1,
-        lastBlockHeight: 5_000,
-        aktPrice: 0.6,
-        startsAt: SECOND_COMPARE_BLOCK.datetime,
-        endsAt: COMPARE_BLOCK.datetime
-      });
+      expect(result.currentValue).toBe(9_000 - 6_000 - 200 - 100);
+      expect(result.compareValue).toBe(6_000 - 2_500 - 60 - 40);
+    });
+
+    it("prices the trial credit spend of each window day by day, at each day's AKT price", async () => {
+      const { service, consoleTrialCreditSpendService, dayRepository } = setupNetSpend();
+
+      await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
+
+      expect(dayRepository.getDaysAfter).toHaveBeenCalledWith(new Date("2026-12-07T00:00:00.000Z"));
+      expect(consoleTrialCreditSpendService.sum.mock.calls.map(([window]) => window)).toEqual([
+        { firstBlockHeight: 5_001, lastBlockHeight: 12_000, aktPrice: 0.6, startsAt: COMPARE_BLOCK.datetime, endsAt: new Date("2026-12-09T00:00:00.000Z") },
+        { firstBlockHeight: 12_001, lastBlockHeight: 19_400, aktPrice: null, startsAt: new Date("2026-12-09T00:00:00.000Z"), endsAt: LATEST_BLOCK.datetime },
+        {
+          firstBlockHeight: 1_001,
+          lastBlockHeight: 2_000,
+          aktPrice: 0.5,
+          startsAt: SECOND_COMPARE_BLOCK.datetime,
+          endsAt: new Date("2026-12-08T00:00:00.000Z")
+        },
+        { firstBlockHeight: 2_001, lastBlockHeight: 5_000, aktPrice: 0.6, startsAt: new Date("2026-12-08T00:00:00.000Z"), endsAt: COMPARE_BLOCK.datetime }
+      ]);
     });
 
     it("reports zero for a window whose trial credit spend exceeds what was spent", async () => {
@@ -1080,7 +1085,7 @@ describe(StatsService.name, () => {
       await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
       await service.getGraphData("dailyUUsdSpentNetOfTrialCredits");
 
-      expect(consoleTrialCreditSpendService.sum).toHaveBeenCalledTimes(2);
+      expect(consoleTrialCreditSpendService.sum).toHaveBeenCalledTimes(4);
     });
 
     function setupNetSpend(input: { network?: "mainnet" | "sandbox" | "testnet"; trialCreditSpend?: (window: SpendWindow) => number } = {}) {
@@ -1091,7 +1096,11 @@ describe(StatsService.name, () => {
       mocks.trialCreditSpendDayRepository.findAllOf.mockResolvedValue([]);
       mocks.statsRepository.findLatestProcessedBlock.mockResolvedValue(LATEST_BLOCK);
       mocks.statsRepository.findFirstBlockSince.mockImplementation(async since => blocksSince.find(block => block.datetime >= since) ?? null);
-      mocks.dayRepository.getLatestAktPrice.mockResolvedValue(0.6);
+      mocks.dayRepository.getDaysAfter.mockResolvedValue([
+        dayOfBlocks("2026-12-07", { firstBlockHeight: 1, lastBlockHeight: 2_000, aktPrice: 0.5 }),
+        dayOfBlocks("2026-12-08", { firstBlockHeight: 2_001, lastBlockHeight: 12_000, aktPrice: 0.6 }),
+        dayOfBlocks("2026-12-09", { firstBlockHeight: 12_001, lastBlockHeight: undefined, aktPrice: undefined })
+      ]);
       mocks.consoleTrialCreditSpendService.sum.mockImplementation(async window => input.trialCreditSpend?.(window) ?? 0);
 
       return mocks;
@@ -1683,7 +1692,11 @@ describe(StatsService.name, () => {
 
 const LATEST_BLOCK = Object.assign(mock<Block>(), { height: 19_400, datetime: new Date("2026-12-09T18:44:00.000Z"), totalUUsdSpent: 9_000 });
 const COMPARE_BLOCK = Object.assign(mock<Block>(), { height: 5_000, datetime: new Date("2026-12-08T18:44:00.000Z"), totalUUsdSpent: 6_000 });
-const SECOND_COMPARE_BLOCK = Object.assign(mock<Block>(), { height: 0, datetime: new Date("2026-12-07T18:44:00.000Z"), totalUUsdSpent: 2_500 });
+const SECOND_COMPARE_BLOCK = Object.assign(mock<Block>(), { height: 1_000, datetime: new Date("2026-12-07T18:44:00.000Z"), totalUUsdSpent: 2_500 });
+
+function dayOfBlocks(date: string, blocks: Pick<Day, "firstBlockHeight" | "lastBlockHeight" | "aktPrice">) {
+  return Object.assign(mock<Day>(), { date: new Date(date), ...blocks });
+}
 
 function dayEndingAtSpendTotal(date: string, totalUUsdSpent: number) {
   return Object.assign(mock<Day>(), { date: new Date(date), lastBlock: Object.assign(mock<Block>(), { totalUUsdSpent }) });

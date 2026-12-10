@@ -58,15 +58,29 @@ describe(ConsoleTrialCreditSpendService.name, () => {
       expect(statsRepository.findFirstBlockSince).not.toHaveBeenCalled();
     });
 
-    it("counts the whole window of a wallet whose trial ended when the window ends", async () => {
-      const endedAtWindowEnd = createUserWallet({ isTrialing: false, trialEndedAt: LAST_24_HOURS.endsAt });
+    it("counts the whole window of a wallet whose trial ended after the window ends", async () => {
+      const endedAfterWindow = createUserWallet({ isTrialing: false, trialEndedAt: new Date("2026-12-09T18:44:00.001Z") });
       const { service, statsRepository } = setup({
-        wallets: [endedAtWindowEnd],
-        windowSpends: [{ owner: endedAtWindowEnd.address as string, uusdSpent: 10 }]
+        wallets: [endedAfterWindow],
+        windowSpends: [{ owner: endedAfterWindow.address as string, uusdSpent: 10 }]
       });
 
       expect(await service.sum(LAST_24_HOURS)).toBe(10);
       expect(statsRepository.findFirstBlockSince).not.toHaveBeenCalled();
+    });
+
+    it("leaves out the last block of the window for a wallet whose trial ended right as that block was made", async () => {
+      const endedAtWindowEnd = createUserWallet({ isTrialing: false, trialEndedAt: LAST_24_HOURS.endsAt });
+      const owner = endedAtWindowEnd.address as string;
+      const { service, statsRepository } = setup({
+        wallets: [endedAtWindowEnd],
+        windowSpends: [{ owner, uusdSpent: 10 }],
+        firstHeightSince: 19400,
+        spendsUpTo: [{ owner, lastHeight: 19399, uusdSpent: 9 }]
+      });
+
+      expect(await service.sum(LAST_24_HOURS)).toBe(9);
+      expect(statsRepository.findFirstBlockSince).toHaveBeenCalledWith(LAST_24_HOURS.endsAt);
     });
 
     it("counts a wallet whose trial ended inside the window up to the block before the first one after its end", async () => {
@@ -105,6 +119,14 @@ describe(ConsoleTrialCreditSpendService.name, () => {
       expect(await service.sum(LAST_24_HOURS)).toBe(900);
     });
 
+    it("looks wallets up across every organization, since the figure is network-wide", async () => {
+      const { service, userWalletRepository } = setup({ windowSpends: [{ owner: createAkashAddress(), uusdSpent: 1 }] });
+
+      await service.sum(LAST_24_HOURS);
+
+      expect(userWalletRepository.unscoped).toHaveBeenCalledWith("platform-statistics");
+    });
+
     it("looks wallets up a thousand owners at a time", async () => {
       const owners = Array.from({ length: 1001 }, () => createAkashAddress());
       const { service, userWalletRepository } = setup({ windowSpends: owners.map(owner => ({ owner, uusdSpent: 1 })) });
@@ -131,6 +153,7 @@ describe(ConsoleTrialCreditSpendService.name, () => {
 
       return (input.spendsUpTo ?? []).filter(spend => spend.owner === owner && spend.lastHeight === lastHeight).map(({ uusdSpent }) => ({ owner, uusdSpent }));
     });
+    userWalletRepository.unscoped.mockReturnValue(userWalletRepository);
     userWalletRepository.findByAddresses.mockImplementation(async addresses =>
       (input.wallets ?? []).filter(wallet => addresses.includes(wallet.address as string))
     );

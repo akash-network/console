@@ -1,7 +1,8 @@
 import { AkashBlock as Block } from "@akashnetwork/database/dbSchemas/akash";
+import type { Day } from "@akashnetwork/database/dbSchemas/base";
 import { CosmosHttpService } from "@akashnetwork/http-sdk";
 import { createOtelLogger } from "@akashnetwork/logging/otel";
-import { differenceInSeconds, minutesToSeconds, subHours } from "date-fns";
+import { addHours, differenceInSeconds, max, min, minutesToSeconds, subHours } from "date-fns";
 import assert from "http-assert";
 import uniqBy from "lodash/uniqBy";
 import { inject, singleton } from "tsyringe";
@@ -41,7 +42,7 @@ import {
   type TrialCreditSpendDayOutput,
   TrialCreditSpendDayRepository
 } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
-import { ConsoleTrialCreditSpendService } from "@src/dashboard/services/console-trial-credit-spend/console-trial-credit-spend.service";
+import { ConsoleTrialCreditSpendService, type SpendWindow } from "@src/dashboard/services/console-trial-credit-spend/console-trial-credit-spend.service";
 import { DayRepository } from "@src/gpu/repositories/day.repository";
 import { ProviderCapacityStats, StatsItem } from "@src/types/provider";
 import { forEachInChunks } from "@src/utils/array/array";
@@ -313,26 +314,20 @@ export class StatsService {
   /** Spans the same blocks as the dashboard's daily spend, so gross and net cover one window. */
   @Memoize({ ttlInSeconds: minutesToSeconds(5) })
   private async findNetUsdSpentOfLast24Hours(): Promise<{ now: number; compare: number }> {
-    const [{ latestBlockStats, compareBlockStats, secondCompareBlockStats }, aktPrice] = await Promise.all([
-      this.findLast48HoursBlocks(),
-      this.dayRepository.getLatestAktPrice()
-    ]);
+    const { latestBlockStats, compareBlockStats, secondCompareBlockStats } = await this.findLast48HoursBlocks();
+    const days = await this.dayRepository.getDaysAfter(startOfUtcDay(secondCompareBlockStats.datetime));
     const [now, compare] = await Promise.all([
-      this.sumNetUsdSpentBetween(compareBlockStats, latestBlockStats, aktPrice),
-      this.sumNetUsdSpentBetween(secondCompareBlockStats, compareBlockStats, aktPrice)
+      this.sumNetUsdSpentBetween(compareBlockStats, latestBlockStats, days),
+      this.sumNetUsdSpentBetween(secondCompareBlockStats, compareBlockStats, days)
     ]);
 
     return { now, compare };
   }
 
-  private async sumNetUsdSpentBetween(from: Block, to: Block, aktPrice: number | null): Promise<number> {
-    const trialCreditSpend = await this.consoleTrialCreditSpendService.sum({
-      firstBlockHeight: from.height + 1,
-      lastBlockHeight: to.height,
-      aktPrice,
-      startsAt: from.datetime,
-      endsAt: to.datetime
-    });
+  /** Trial credit spend is priced per day, at the AKT price the indexer used for that day's gross spend. */
+  private async sumNetUsdSpentBetween(from: Block, to: Block, days: Day[]): Promise<number> {
+    const trialCreditSpends = await Promise.all(splitIntoDays(from, to, days).map(window => this.consoleTrialCreditSpendService.sum(window)));
+    const trialCreditSpend = trialCreditSpends.reduce((total, spend) => total + spend, 0);
 
     return Math.max(0, numberOrZero(to.totalUUsdSpent) - numberOrZero(from.totalUUsdSpent) - trialCreditSpend);
   }
@@ -790,6 +785,29 @@ export class StatsService {
       leases
     };
   }
+}
+
+function startOfUtcDay(date: Date): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function splitIntoDays(from: Block, to: Block, days: Day[]): SpendWindow[] {
+  return days.flatMap(day => {
+    const firstBlockHeight = Math.max(from.height + 1, day.firstBlockHeight);
+    const lastBlockHeight = Math.min(to.height, day.lastBlockHeight ?? to.height);
+
+    if (firstBlockHeight > lastBlockHeight) return [];
+
+    return [
+      {
+        firstBlockHeight,
+        lastBlockHeight,
+        aktPrice: day.aktPrice ?? null,
+        startsAt: max([from.datetime, day.date]),
+        endsAt: min([to.datetime, addHours(day.date, 24)])
+      }
+    ];
+  });
 }
 
 function stripLeadingZeros(stats: DateValue[]): DateValue[] {
