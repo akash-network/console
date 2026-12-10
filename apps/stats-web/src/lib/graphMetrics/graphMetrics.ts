@@ -1,6 +1,6 @@
 import type { SeriesPoint } from "@/lib/series/series";
 import { toCompletedDaysSeries, toSeries } from "@/lib/series/series";
-import { formatBytes, formatCompact, formatNumber, formatUsd } from "@/lib/statsFormat/statsFormat";
+import { formatBytes, formatCompact, formatLongDate, formatNumber, formatUsd } from "@/lib/statsFormat/statsFormat";
 import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
 import type { FeatureFlag } from "@/types/feature-flags";
 import type { GraphResponse } from "@/types/snapshots";
@@ -37,6 +37,8 @@ export type GraphMetric = {
   formatAxisValue: (value: number) => string;
   readCurrent: (sources: GraphSources) => number | undefined;
   endsOnCompletedDay?: boolean;
+  measuresLast24Hours?: boolean;
+  measuresSinceUtcMidnight?: boolean;
   featureFlag?: FeatureFlag;
 };
 
@@ -82,7 +84,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     label: "Daily spend",
     title: "Daily spend (USD)",
     description: "USD paid to providers per day across all leases, with ACT and AKT converted to USD.",
-    readCurrent: fromNow(now => fromMicro(now.dailyUUsdSpent))
+    readCurrent: fromNow(now => fromMicro(now.dailyUUsdSpent)),
+    measuresLast24Hours: true
   },
   {
     ...graph(SnapshotsUrlParam.dailyNetUsdSpent, Snapshots.dailyUUsdSpentNetOfTrialCredits),
@@ -111,7 +114,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     label: "Daily ACT spend",
     title: "Daily ACT spent",
     description: "ACT paid to providers per day. Includes historical USDC at 1:1.",
-    readCurrent: fromNow(now => fromMicro(now.dailyUActSpent))
+    readCurrent: fromNow(now => fromMicro(now.dailyUActSpent)),
+    measuresLast24Hours: true
   },
   {
     ...graph(SnapshotsUrlParam.totalACTSpent, Snapshots.totalUActSpent),
@@ -129,7 +133,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     label: "Daily AKT spend",
     title: "Daily AKT spent",
     description: "AKT paid to providers per day.",
-    readCurrent: fromNow(now => fromMicro(now.dailyUAktSpent))
+    readCurrent: fromNow(now => fromMicro(now.dailyUAktSpent)),
+    measuresLast24Hours: true
   },
   {
     ...graph(SnapshotsUrlParam.totalAKTSpent, Snapshots.totalUAktSpent),
@@ -156,7 +161,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     label: "New leases / day",
     title: "New leases per day",
     description: "Fresh deployments matched with providers each day.",
-    readCurrent: fromNow(now => now.dailyLeaseCount)
+    readCurrent: fromNow(now => now.dailyLeaseCount),
+    measuresLast24Hours: true
   },
   {
     ...graph(SnapshotsUrlParam.allTimeDeploymentCount, Snapshots.totalLeaseCount),
@@ -269,6 +275,14 @@ function bmeMetrics(): GraphMetric[] {
     [BmeSnapshotsUrlParam.totalAktReminted, BmeSnapshots.totalAktReminted, "AKT", "Total AKT reminted", "AKT reminted from burned ACT, all-time."]
   ];
 
+  const dailyUrlParams = new Set([
+    BmeSnapshotsUrlParam.dailyNetAktBurned,
+    BmeSnapshotsUrlParam.dailyAktBurnedForAct,
+    BmeSnapshotsUrlParam.dailyActMinted,
+    BmeSnapshotsUrlParam.dailyActBurnedForAkt,
+    BmeSnapshotsUrlParam.dailyAktReminted
+  ]);
+
   return definitions.map(([urlParam, snapshot, unit, title, description]) => ({
     ...bmeGraph(urlParam, snapshot),
     ...(unit === "ratio" ? ratio : tokens(unit)),
@@ -276,6 +290,7 @@ function bmeMetrics(): GraphMetric[] {
     label: title,
     title,
     description,
+    measuresSinceUtcMidnight: dailyUrlParams.has(urlParam),
     readCurrent: (sources: GraphSources) => {
       const value = fromBme(snapshot)(sources);
 
@@ -297,6 +312,8 @@ function solanaMigrationMetrics(): GraphMetric[] {
     ["uniqueSenders", "count", "Migrating addresses", "Addresses migrating to Solana", "Akash addresses that have started a migration transfer, all-time."]
   ];
 
+  const dailyKeys = new Set<keyof typeof SinkSnapshots>(["dailyMintedUakt", "dailyMintedTransfers"]);
+
   return definitions.map(([key, unit, label, title, description]) => ({
     ...solanaMigrationGraph(key),
     ...(unit === "count" ? count : tokens(unit)),
@@ -304,6 +321,7 @@ function solanaMigrationMetrics(): GraphMetric[] {
     label,
     title,
     description,
+    measuresLast24Hours: dailyKeys.has(key),
     readCurrent: (sources: GraphSources) => {
       const value = sources.sink?.now?.[key];
 
@@ -322,6 +340,20 @@ export function findGraphMetric(kind: GraphKind, urlParam: string, metrics: Grap
 
 export function toMetricSeries(metric: Pick<GraphMetric, "scale" | "endsOnCompletedDay">, graph: GraphResponse): SeriesPoint[] {
   return metric.endsOnCompletedDay ? toCompletedDaysSeries(graph, metric.scale) : toSeries(graph, metric.scale);
+}
+
+export function describeLatestWindow(
+  metric: Pick<GraphMetric, "endsOnCompletedDay" | "measuresLast24Hours" | "measuresSinceUtcMidnight">,
+  series: SeriesPoint[]
+) {
+  const latest = series[series.length - 1];
+
+  if (!latest) return undefined;
+  if (metric.endsOnCompletedDay) return `Full day · ${formatLongDate(latest.time)} UTC`;
+  if (metric.measuresLast24Hours) return "Last 24h · live";
+  if (metric.measuresSinceUtcMidnight) return "Since 00:00 UTC · live";
+
+  return undefined;
 }
 
 export function graphMetricHref(metric: Pick<GraphMetric, "kind" | "urlParam">) {

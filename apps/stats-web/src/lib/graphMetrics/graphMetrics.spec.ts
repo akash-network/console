@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { GraphMetric } from "./graphMetrics";
-import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics, selectEnabledGraphMetrics, toMetricSeries } from "./graphMetrics";
+import {
+  describeLatestWindow,
+  findGraphMetric,
+  GRAPH_METRICS,
+  graphMetricHref,
+  groupGraphMetrics,
+  selectEnabledGraphMetrics,
+  toMetricSeries
+} from "./graphMetrics";
 
 import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
 import { BmeSnapshotsUrlParam, ProviderSnapshotsUrlParam, SinkSnapshotsUrlParam, SnapshotsUrlParam } from "@/types/snapshots";
@@ -240,6 +248,57 @@ describe("graphMetrics", () => {
 
     it("finds nothing for an unknown url", () => {
       expect(findGraphMetric("graph", "nope")).toBeUndefined();
+    });
+  });
+
+  describe(describeLatestWindow.name, () => {
+    const latestPoint = [{ time: Date.UTC(2026, 11, 8), value: 11_331 }];
+
+    it.each([SnapshotsUrlParam.dailyUsdSpent, SnapshotsUrlParam.dailyActSpent, SnapshotsUrlParam.dailyAktSpent, SnapshotsUrlParam.dailyDeploymentCount])(
+      "marks %s as covering the last 24 hours up to now",
+      urlParam => {
+        expect(describeLatestWindow(findGraphMetric("graph", urlParam)!, latestPoint)).toBe("Last 24h · live");
+      }
+    );
+
+    it.each([SinkSnapshotsUrlParam.dailyMintedUakt, SinkSnapshotsUrlParam.dailyMintedTransfers])(
+      "marks the Solana migration graph %s as covering the last 24 hours up to now",
+      urlParam => {
+        expect(describeLatestWindow(findGraphMetric("solana-migration-graph", urlParam)!, latestPoint)).toBe("Last 24h · live");
+      }
+    );
+
+    it.each([
+      BmeSnapshotsUrlParam.dailyNetAktBurned,
+      BmeSnapshotsUrlParam.dailyAktBurnedForAct,
+      BmeSnapshotsUrlParam.dailyActMinted,
+      BmeSnapshotsUrlParam.dailyActBurnedForAkt,
+      BmeSnapshotsUrlParam.dailyAktReminted
+    ])("marks the BME graph %s as covering the UTC day so far", urlParam => {
+      expect(describeLatestWindow(findGraphMetric("bme-graph", urlParam)!, latestPoint)).toBe("Since 00:00 UTC · live");
+    });
+
+    it("names the completed UTC day daily net spend ends on", () => {
+      expect(describeLatestWindow(findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!, latestPoint)).toBe("Full day · Dec 8, 2026 UTC");
+    });
+
+    it.each([
+      ["graph", SnapshotsUrlParam.totalUSDSpent],
+      ["graph", SnapshotsUrlParam.activeLeases],
+      ["bme-graph", BmeSnapshotsUrlParam.netAktBurned],
+      ["bme-graph", BmeSnapshotsUrlParam.collateralRatio],
+      ["solana-migration-graph", SinkSnapshotsUrlParam.mintedUakt],
+      ["solana-migration-graph", SinkSnapshotsUrlParam.pendingUakt]
+    ] as const)("says nothing about the window of the %s %s, which is not a daily figure", (kind, urlParam) => {
+      expect(describeLatestWindow(findGraphMetric(kind, urlParam)!, latestPoint)).toBeUndefined();
+    });
+
+    it.each([
+      ["graph", SnapshotsUrlParam.dailyUsdSpent],
+      ["graph", SnapshotsUrlParam.dailyNetUsdSpent],
+      ["bme-graph", BmeSnapshotsUrlParam.dailyNetAktBurned]
+    ] as const)("says nothing about the %s %s before its series loads", (kind, urlParam) => {
+      expect(describeLatestWindow(findGraphMetric(kind, urlParam)!, [])).toBeUndefined();
     });
   });
 
