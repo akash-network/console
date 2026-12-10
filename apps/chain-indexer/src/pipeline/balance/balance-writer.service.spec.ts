@@ -84,22 +84,16 @@ describe(BalanceWriter.name, () => {
     expect(calls()).toBe(0);
   });
 
-  it("reads the baseline in chunks so a batch touching more accounts than the chunk size stays under the bind-parameter limit", async () => {
-    const chunkSize = 2000;
-    const accountIds = Array.from({ length: chunkSize + 1 }, (_, index) => index + 1);
-    const { writer, tx, balanceChangeRows, baselineSelects } = setup({
-      baselineByChunk: [[{ accountId: 1, denom: "uakt", balanceAfter: "100" }], [{ accountId: chunkSize + 1, denom: "uakt", balanceAfter: "500" }]]
-    });
+  it("reads the last balance before the batch once per touched account and denom", async () => {
+    const { writer, tx, baselineQueries } = setup();
 
-    await writer.write(
-      tx,
-      accountIds.map((accountId, index) => change({ accountId, delta: 10n, eventIndex: index }))
-    );
+    await writer.write(tx, [
+      change({ accountId: 1, denom: "uakt", height: 12, eventIndex: 0 }),
+      change({ accountId: 2, denom: "uact", height: 10, eventIndex: 3 }),
+      change({ accountId: 1, denom: "uakt", height: 10, eventIndex: 4 })
+    ]);
 
-    expect(baselineSelects()).toBe(2);
-    const balanceAfterByAccount = new Map(balanceChangeRows().map(row => [row.accountId, row.balanceAfter]));
-    expect(balanceAfterByAccount.get(1)).toBe("110");
-    expect(balanceAfterByAccount.get(chunkSize + 1)).toBe("510");
+    expect(baselineQueries().map(query => new PgDialect().sqlToQuery(query).params)).toEqual([[["2", "1"], ["uact", "uakt"], 10]]);
   });
 
   function change(input: Partial<ResolvedBalanceChange>): ResolvedBalanceChange {
@@ -118,28 +112,20 @@ describe(BalanceWriter.name, () => {
 
   function setup(input?: {
     baseline?: Array<{ accountId: number; denom: string; balanceAfter: string }>;
-    baselineByChunk?: Array<Array<{ accountId: number; denom: string; balanceAfter: string }>>;
     insertReturning?: Array<{ accountId: number; denom: string; delta: string }>;
   }) {
     const balanceChangeInserts: Record<string, unknown>[] = [];
     const balanceBalanceUpserts: Record<string, unknown>[] = [];
-    const baselineByChunk = [...(input?.baselineByChunk ?? [])];
+    const baselineQueries: SQL[] = [];
     let conflictSet: SQL | undefined;
     let calls = 0;
-    let baselineSelects = 0;
 
     const txFake = {
-      selectDistinctOn: () => ({
-        from: () => ({
-          where: () => ({
-            orderBy: () => {
-              calls++;
-              baselineSelects++;
-              return Promise.resolve(baselineByChunk.length > 0 ? baselineByChunk.shift()! : input?.baseline ?? []);
-            }
-          })
-        })
-      })
+      execute: (query: SQL) => {
+        calls++;
+        baselineQueries.push(query);
+        return Promise.resolve(input?.baseline ?? []);
+      }
     };
 
     const bulkInserter = mock<BulkInserter>();
@@ -163,7 +149,7 @@ describe(BalanceWriter.name, () => {
       balanceUpserts: () => balanceBalanceUpserts,
       conflictSet: () => conflictSet,
       calls: () => calls,
-      baselineSelects: () => baselineSelects
+      baselineQueries: () => baselineQueries
     };
   }
 });
