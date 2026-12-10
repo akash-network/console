@@ -9,6 +9,7 @@ import type {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { BlockRepository } from "@src/chain/repositories/block.repository";
 import type { CreateLogger } from "@src/core";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type { FrozenWalletDayRepository } from "@src/dashboard/repositories/frozen-wallet-day/frozen-wallet-day.repository";
@@ -27,6 +28,8 @@ type WalletOnChain = {
 };
 
 type PastDay = { date: string; lastBlockHeight: number; wallets?: WalletOnChain[]; heldBalances?: HeldBalance[]; ownerFreezeCount?: number };
+
+const LATEST_PROCESSED_HEIGHT = 29_911_350;
 
 describe(FrozenWalletSnapshotService.name, () => {
   afterEach(() => {
@@ -122,7 +125,23 @@ describe(FrozenWalletSnapshotService.name, () => {
       await service.takeSnapshot();
 
       expect(frozenWalletDayRepository.upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ walletCount: 3, ownerFrozenWalletCount: 2 }));
-      expect(ownerFreezeRepository.countBetweenHeights).toHaveBeenCalledExactlyOnceWith({ firstHeight: 29_880_227, lastHeight: undefined });
+      expect(ownerFreezeRepository.countBetweenHeights).toHaveBeenCalledExactlyOnceWith({ firstHeight: 29_880_227, lastHeight: LATEST_PROCESSED_HEIGHT });
+    });
+
+    it("reads every figure at the latest block the indexer has processed", async () => {
+      const wallet = aWallet({ balances: [{ denom: "uakt", amount: "4" }] });
+      const height = 29_912_004;
+      const { service, holdHttpService, cosmosHttpService, ownerFreezeRepository } = setup({ latestProcessedHeight: height, wallets: [wallet] });
+
+      const snapshot = await service.takeSnapshot();
+
+      expect(snapshot).toMatchObject({ walletCount: 1, liquidUakt: 4 });
+      expect(holdHttpService.getFrozenWallets).toHaveBeenCalledExactlyOnceWith({ height });
+      expect(holdHttpService.getHeldBalances).toHaveBeenCalledExactlyOnceWith({ height });
+      expect(cosmosHttpService.getBankBalancesByAddress).toHaveBeenCalledExactlyOnceWith(wallet.address, { height });
+      expect(cosmosHttpService.getStakingDelegationsByAddress).toHaveBeenCalledExactlyOnceWith(wallet.address, { height });
+      expect(cosmosHttpService.getStakingUnbondingDelegationsByAddress).toHaveBeenCalledExactlyOnceWith(wallet.address, { height });
+      expect(ownerFreezeRepository.countBetweenHeights).toHaveBeenCalledExactlyOnceWith({ firstHeight: 29_880_227, lastHeight: height });
     });
 
     it("stores zeros when no wallet is frozen and nothing is held", async () => {
@@ -199,6 +218,7 @@ describe(FrozenWalletSnapshotService.name, () => {
         stakedUakt: 0,
         unbondingUakt: 0,
         heldUakt: 0,
+        height: LATEST_PROCESSED_HEIGHT,
         dryRun: true
       });
     });
@@ -208,7 +228,9 @@ describe(FrozenWalletSnapshotService.name, () => {
 
       await service.takeSnapshot();
 
-      expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "FROZEN_WALLETS_SNAPSHOT_TAKEN", date: "2026-12-09", dryRun: false }));
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "FROZEN_WALLETS_SNAPSHOT_TAKEN", date: "2026-12-09", height: LATEST_PROCESSED_HEIGHT, dryRun: false })
+      );
     });
   });
 
@@ -362,6 +384,7 @@ describe(FrozenWalletSnapshotService.name, () => {
   function setup(
     input: {
       now?: string;
+      latestProcessedHeight?: number;
       network?: "mainnet" | "sandbox" | "testnet";
       wallets?: WalletOnChain[];
       heldBalances?: HeldBalance[];
@@ -372,10 +395,12 @@ describe(FrozenWalletSnapshotService.name, () => {
     if (input.now) vi.useFakeTimers({ now: new Date(input.now) });
 
     const completedDays = input.completedDays ?? [];
-    const stateAt = (at?: { height: number }) => (at ? completedDays.find(day => day.lastBlockHeight === at.height) : input);
+    const latestProcessedHeight = input.latestProcessedHeight ?? LATEST_PROCESSED_HEIGHT;
+    const stateAt = (at?: { height: number }) => (at?.height === latestProcessedHeight ? input : completedDays.find(day => day.lastBlockHeight === at?.height));
     const walletsAt = (at?: { height: number }) => stateAt(at)?.wallets ?? [];
     const findWallet = (address: string, at?: { height: number }) => walletsAt(at).find(wallet => wallet.address === address);
     const dayRepository = mock<DayRepository>();
+    const blockRepository = mock<BlockRepository>();
     const holdHttpService = mock<HoldHttpService>();
     const cosmosHttpService = mock<CosmosHttpService>();
     const frozenWalletDayRepository = mock<FrozenWalletDayRepository>();
@@ -392,9 +417,8 @@ describe(FrozenWalletSnapshotService.name, () => {
         aktPrice: null
       }))
     );
-    ownerFreezeRepository.countBetweenHeights.mockImplementation(
-      async ({ lastHeight }) => stateAt(lastHeight === undefined ? undefined : { height: lastHeight })?.ownerFreezeCount ?? 0
-    );
+    blockRepository.getLatestProcessedHeight.mockResolvedValue(latestProcessedHeight);
+    ownerFreezeRepository.countBetweenHeights.mockImplementation(async ({ lastHeight }) => stateAt({ height: lastHeight })?.ownerFreezeCount ?? 0);
     holdHttpService.getFrozenWallets.mockImplementation(async at => walletsAt(at).map(wallet => wallet.address));
     holdHttpService.getHeldBalances.mockImplementation(async at => stateAt(at)?.heldBalances ?? []);
     cosmosHttpService.getBankBalancesByAddress.mockImplementation(async (address, at) =>
@@ -429,6 +453,7 @@ describe(FrozenWalletSnapshotService.name, () => {
       frozenWalletDayRepository,
       ownerFreezeRepository,
       dayRepository,
+      blockRepository,
       coreConfig,
       createLogger
     );

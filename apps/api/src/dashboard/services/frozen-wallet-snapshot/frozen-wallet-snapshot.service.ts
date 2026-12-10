@@ -2,6 +2,7 @@ import { CosmosHttpService, HoldHttpService } from "@akashnetwork/http-sdk";
 import { chunk, sumBy } from "lodash";
 import { inject, singleton } from "tsyringe";
 
+import { BlockRepository } from "@src/chain/repositories/block.repository";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { FrozenWalletDayRepository, type FrozenWalletsOfDay } from "@src/dashboard/repositories/frozen-wallet-day/frozen-wallet-day.repository";
@@ -29,6 +30,7 @@ export class FrozenWalletSnapshotService {
     private readonly frozenWalletDayRepository: FrozenWalletDayRepository,
     private readonly ownerFreezeRepository: OwnerFreezeRepository,
     private readonly dayRepository: DayRepository,
+    private readonly blockRepository: BlockRepository,
     private readonly coreConfig: CoreConfigService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
@@ -37,10 +39,12 @@ export class FrozenWalletSnapshotService {
 
   /** Each run replaces the figures of the current UTC day, so a day ends up holding its last snapshot. */
   async takeSnapshot({ dryRun = false }: { dryRun?: boolean } = {}): Promise<FrozenWalletsOfDay> {
-    const snapshot = await this.#readSnapshot(toDateString(new Date()));
+    const date = toDateString(new Date());
+    const height = await this.blockRepository.getLatestProcessedHeight();
+    const snapshot = await this.#readSnapshot(date, { height });
 
     if (!dryRun) await this.frozenWalletDayRepository.upsert(snapshot);
-    this.#logger.info({ event: "FROZEN_WALLETS_SNAPSHOT_TAKEN", ...snapshot, dryRun });
+    this.#logger.info({ event: "FROZEN_WALLETS_SNAPSHOT_TAKEN", ...snapshot, height, dryRun });
 
     return snapshot;
   }
@@ -59,11 +63,12 @@ export class FrozenWalletSnapshotService {
     return { dayCount: days.length };
   }
 
-  async #readSnapshot(date: string, at?: ChainHeight): Promise<FrozenWalletsOfDay> {
+  /** Every figure comes from one block the indexer has processed, so the chain state and the indexed freezes agree. */
+  async #readSnapshot(date: string, at: ChainHeight): Promise<FrozenWalletsOfDay> {
     const [wallets, heldBalances, ownerFrozenWalletCount] = await Promise.all([
       this.holdHttpService.getFrozenWallets(at),
       this.holdHttpService.getHeldBalances(at),
-      this.ownerFreezeRepository.countBetweenHeights({ firstHeight: FIRST_FREEZE_HEIGHT, lastHeight: at?.height })
+      this.ownerFreezeRepository.countBetweenHeights({ firstHeight: FIRST_FREEZE_HEIGHT, lastHeight: at.height })
     ]);
 
     return {
@@ -76,7 +81,7 @@ export class FrozenWalletSnapshotService {
     };
   }
 
-  async #sumWalletHoldings(wallets: string[], at?: ChainHeight): Promise<WalletHoldings> {
+  async #sumWalletHoldings(wallets: string[], at: ChainHeight): Promise<WalletHoldings> {
     const total: WalletHoldings = { liquidUakt: 0, stakedUakt: 0, unbondingUakt: 0 };
 
     for (const addresses of chunk(wallets, MAX_CONCURRENT_WALLET_LOOKUPS)) {
@@ -92,7 +97,7 @@ export class FrozenWalletSnapshotService {
     return total;
   }
 
-  async #findWalletHoldings(address: string, at?: ChainHeight): Promise<WalletHoldings> {
+  async #findWalletHoldings(address: string, at: ChainHeight): Promise<WalletHoldings> {
     const [balances, delegations, unbondings] = await Promise.all([
       this.cosmosHttpService.getBankBalancesByAddress(address, at),
       this.cosmosHttpService.getStakingDelegationsByAddress(address, at),

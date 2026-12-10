@@ -1,4 +1,4 @@
-import { minutesToSeconds } from "date-fns";
+import { differenceInCalendarDays, minutesToSeconds } from "date-fns";
 import { singleton } from "tsyringe";
 
 import { Memoize } from "@src/caching/helpers";
@@ -31,7 +31,9 @@ export class FrozenWalletStatsService {
 
   async getDashboardData(): Promise<FrozenWalletsDashboardDataResponse> {
     const days = await this.findDays();
-    const [compare, now] = days.length > 1 ? days.slice(-2) : [undefined, days.at(-1)];
+    const now = days.at(-1);
+    const previous = days.at(-2);
+    const compare = now && previous && isDayBefore(previous, now) ? previous : undefined;
 
     return { now: now ? toPeriodData(now) : null, compare: compare ? toPeriodData(compare) : null };
   }
@@ -48,6 +50,10 @@ export class FrozenWalletStatsService {
   private async findDays(): Promise<FrozenWalletDaySnapshot[]> {
     return this.frozenWalletDayRepository.findAllOf(this.coreConfig.get("NETWORK"));
   }
+}
+
+function isDayBefore(day: FrozenWalletDaySnapshot, nextDay: FrozenWalletDaySnapshot): boolean {
+  return differenceInCalendarDays(new Date(nextDay.date), new Date(day.date)) === 1;
 }
 
 function toPeriodData(day: FrozenWalletDaySnapshot): FrozenWalletsPeriodData {

@@ -78,6 +78,15 @@ describe(FrozenWalletStatsService.name, () => {
       expect(data.compare).toBeNull();
     });
 
+    it("has nothing to compare with when the day before the latest one has no snapshot", async () => {
+      const { service } = setup({ days: [DEC_9, DEC_11] });
+
+      const data = await service.getDashboardData();
+
+      expect(data.now).toMatchObject({ date: "2026-12-11T08:51:09.000Z", walletCount: 5790 });
+      expect(data.compare).toBeNull();
+    });
+
     it("returns no figures before the first snapshot", async () => {
       const { service } = setup({ days: [] });
 

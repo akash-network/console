@@ -4,6 +4,10 @@ import { inject, singleton } from "tsyringe";
 import { CHAIN_DB } from "@src/chain";
 
 const MSG_FREEZE_TYPE_URL = "/akash.hold.v1.MsgFreeze";
+/** The indexer keeps the inner messages of a MsgExec only in its encoded data, which names their type URLs. */
+const MSG_EXEC_TYPE_URL = "/cosmos.authz.v1beta1.MsgExec";
+/** Event types have no index, so the events are read per transaction, since a join lets the planner scan the whole event table instead. */
+const WALLET_FROZEN_EVENT_TYPE = "akash.hold.v1.EventPendingWalletAdded";
 
 @singleton()
 export class OwnerFreezeRepository {
@@ -13,18 +17,32 @@ export class OwnerFreezeRepository {
     this.#chainDb = chainDb;
   }
 
-  /** A wallet can freeze itself only once, so each successful freeze is one wallet; the first height keeps the lookup on the message height index. */
-  async countBetweenHeights({ firstHeight, lastHeight }: { firstHeight: number; lastHeight?: number }): Promise<number> {
+  /** A wallet freezes only once and upgrade freezes emit their event outside any transaction, so each freeze event of a successful transaction is one wallet frozen by its owner or a grantee. */
+  async countBetweenHeights({ firstHeight, lastHeight }: { firstHeight: number; lastHeight: number }): Promise<number> {
     const [row] = await this.#chainDb.query<{ count: string }>(
       `/* owner-freeze:countBetweenHeights */
-      SELECT COUNT(*) AS count
-      FROM message m
-      INNER JOIN transaction t ON t.id = m."txId"
-      WHERE m.height >= :firstHeight
-        AND (:lastHeight::integer IS NULL OR m.height <= :lastHeight)
-        AND m.type = :type
-        AND NOT t."hasProcessingError"`,
-      { type: QueryTypes.SELECT, replacements: { firstHeight, lastHeight: lastHeight ?? null, type: MSG_FREEZE_TYPE_URL } }
+      SELECT COALESCE(SUM(wallet_frozen_event.count), 0) AS count
+      FROM (
+        SELECT DISTINCT m."txId" AS id
+        FROM message m
+        WHERE m.height BETWEEN :firstHeight AND :lastHeight
+          AND (
+            m.type = :freezeType
+            OR (m.type = :execType AND position(convert_to(:freezeType, 'UTF8') IN m.data) > 0)
+          )
+      ) freeze_transaction
+      INNER JOIN transaction t ON t.id = freeze_transaction.id
+      CROSS JOIN LATERAL (
+        SELECT COUNT(*) AS count
+        FROM transaction_event e
+        WHERE e.tx_id = freeze_transaction.id
+          AND e.type = :eventType
+      ) wallet_frozen_event
+      WHERE NOT t."hasProcessingError"`,
+      {
+        type: QueryTypes.SELECT,
+        replacements: { firstHeight, lastHeight, freezeType: MSG_FREEZE_TYPE_URL, execType: MSG_EXEC_TYPE_URL, eventType: WALLET_FROZEN_EVENT_TYPE }
+      }
     );
 
     return Number(row.count);
