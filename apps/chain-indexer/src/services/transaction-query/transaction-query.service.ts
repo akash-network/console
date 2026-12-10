@@ -10,9 +10,12 @@ import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
 import { deriveMessageAmount } from "@src/services/transaction-mapping/message-amount";
 import { MESSAGE_LIST_COLUMNS } from "@src/services/transaction-mapping/message-list-columns";
 import { toProtoJson } from "@src/services/transaction-mapping/message-proto-json";
+import type { RawMessage } from "@src/services/transaction-mapping/raw-message-proto-json";
+import { rawMessageToProtoJson } from "@src/services/transaction-mapping/raw-message-proto-json";
 import { findRelatedDeployment } from "@src/services/transaction-mapping/related-deployment";
 import type { MessageRow } from "@src/services/transaction-mapping/transaction-mapping";
 import { toBlockTransaction } from "@src/services/transaction-mapping/transaction-mapping";
+import { RawTransactionMessagesService } from "@src/services/transaction-query/raw-transaction-messages.service";
 
 type TransactionRow = typeof Transactions.$inferSelect;
 
@@ -24,10 +27,16 @@ type TransactionRow = typeof Transactions.$inferSelect;
 export class TransactionQueryService {
   readonly #db: ChainDatabase;
   readonly #registry: Registry;
+  readonly #rawMessages: RawTransactionMessagesService;
 
-  constructor(@inject(CHAIN_DB) db: ChainDatabase, @inject(TYPE_REGISTRY) registry: Registry) {
+  constructor(
+    @inject(CHAIN_DB) db: ChainDatabase,
+    @inject(TYPE_REGISTRY) registry: Registry,
+    @inject(RawTransactionMessagesService) rawMessages: RawTransactionMessagesService
+  ) {
     this.#db = db;
     this.#registry = registry;
+    this.#rawMessages = rawMessages;
   }
 
   async listLatest(limit: number): Promise<TransactionSummary[]> {
@@ -79,6 +88,7 @@ export class TransactionQueryService {
       .innerJoin(MessageTypes, eq(Messages.typeId, MessageTypes.id))
       .where(and(eq(Messages.height, transaction.height), eq(Messages.txIndex, transaction.index)))
       .orderBy(asc(Messages.index));
+    const rawMessages = messages.some(message => message.body === null) ? await this.#rawMessages.read(transaction.height, transaction.index) : null;
 
     return {
       ...toSummary(transaction, datetime, []),
@@ -86,7 +96,7 @@ export class TransactionQueryService {
       feeGranter: transaction.feeGranter,
       signers: transaction.signers,
       messages: messages.map(message => {
-        const data = toProtoJson(this.#registry, message.type, message.body);
+        const data = message.body === null ? this.#decodeUnstoredBody(message, rawMessages) : toProtoJson(this.#registry, message.type, message.body);
         return {
           index: message.index,
           type: message.type,
@@ -96,6 +106,11 @@ export class TransactionQueryService {
         };
       })
     };
+  }
+
+  #decodeUnstoredBody(message: { index: number; type: string }, rawMessages: RawMessage[] | null): unknown {
+    const rawMessage = rawMessages?.[message.index];
+    return rawMessage?.typeUrl === message.type ? rawMessageToProtoJson(this.#registry, rawMessage) : null;
   }
 }
 

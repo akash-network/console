@@ -1,10 +1,17 @@
+import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import { Blocks, Messages, MessageTypes, Transactions } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
+import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
+import type { RawMessage } from "@src/services/transaction-mapping/raw-message-proto-json";
+import type { RawTransactionMessagesService } from "@src/services/transaction-query/raw-transaction-messages.service";
 import { TransactionQueryService } from "@src/services/transaction-query/transaction-query.service";
+
+const CONTRACT_CALL_TYPE = "/cosmwasm.wasm.v1.MsgExecuteContract";
 
 describe(TransactionQueryService.name, () => {
   it("lists the most recent transactions newest block first and in block order, with each message's amount", async () => {
@@ -104,7 +111,11 @@ describe(TransactionQueryService.name, () => {
           index: 1,
           type: "/akash.escrow.v1.MsgAccountDeposit",
           amount: { denom: "uact", amount: "500" },
-          data: { id: { scope: "deployment", xid: "akash1owner/42" }, signer: "akash1owner", deposit: { amount: { denom: "uact", amount: "500" }, sources: ["grant"] } },
+          data: {
+            id: { scope: "deployment", xid: "akash1owner/42" },
+            signer: "akash1owner",
+            deposit: { amount: { denom: "uact", amount: "500" }, sources: ["grant"] }
+          },
           relatedDeployment: { owner: "akash1owner", dseq: "42" }
         }
       ]
@@ -122,13 +133,61 @@ describe(TransactionQueryService.name, () => {
     expect(failed).toEqual(expect.objectContaining({ code: 5, error: "insufficient funds", signers: [], feePayer: null }));
   });
 
+  it("decodes a body the indexer did not store from the chain's own bytes, and leaves stored bodies alone", async () => {
+    const contractCall = MsgExecuteContract.encode(
+      MsgExecuteContract.fromPartial({ sender: "akash1feeder", contract: "akash1oracle", msg: Buffer.from("{}") })
+    ).finish();
+    const { service, rawMessages } = await setup({
+      rawMessages: [
+        { typeUrl: CONTRACT_CALL_TYPE, value: contractCall },
+        { typeUrl: "/cosmos.bank.v1beta1.MsgSend", value: new Uint8Array() }
+      ]
+    });
+
+    const transaction = await service.getByHash("EE".repeat(32));
+
+    expect(rawMessages.read).toHaveBeenCalledWith(1, 0);
+    expect(transaction?.messages).toEqual([
+      {
+        index: 0,
+        type: CONTRACT_CALL_TYPE,
+        amount: null,
+        data: { sender: "akash1feeder", contract: "akash1oracle", msg: "e30=", funds: [] },
+        relatedDeployment: null
+      },
+      expect.objectContaining({
+        index: 1,
+        type: "/cosmos.bank.v1beta1.MsgSend",
+        data: { amount: [{ denom: "uakt", amount: "1" }] }
+      })
+    ]);
+  });
+
+  it("serves an unstored body as null when the chain no longer serves the block or holds another message there", async () => {
+    const unavailable = await setup({ rawMessages: null });
+    const shifted = await setup({ rawMessages: [{ typeUrl: "/cosmos.bank.v1beta1.MsgSend", value: new Uint8Array() }] });
+
+    expect((await unavailable.service.getByHash("EE".repeat(32)))?.messages[0]).toMatchObject({ type: CONTRACT_CALL_TYPE, data: null });
+    expect((await shifted.service.getByHash("EE".repeat(32)))?.messages[0]).toMatchObject({ type: CONTRACT_CALL_TYPE, data: null });
+  });
+
+  it("does not read the chain for a transaction whose bodies are all stored", async () => {
+    const { service, rawMessages } = await setup();
+
+    await service.getByHash("aa".repeat(32));
+
+    expect(rawMessages.read).not.toHaveBeenCalled();
+  });
+
   it("returns null for a hash that is not indexed", async () => {
     const { service } = await setup();
 
     expect(await service.getByHash("DD".repeat(32))).toBeNull();
   });
 
-  async function setup() {
+  async function setup(input: { rawMessages?: RawMessage[] | null } = {}) {
+    const rawMessages = mock<RawTransactionMessagesService>();
+    rawMessages.read.mockResolvedValue(input.rawMessages ?? null);
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     await db.delete(Messages);
     await db.delete(MessageTypes);
@@ -170,21 +229,29 @@ describe(TransactionQueryService.name, () => {
         feeGranter: "akash1granter",
         signers: [{ address: "akash1multisig", sequence: "7", multisig: { threshold: 2, members: ["akash1a", "akash1b", "akash1c"] } }]
       },
-      { height: 3, index: 0, hash: Buffer.from("cc".repeat(32), "hex"), code: 0, gasUsed: 10, gasWanted: 20, fee: [] }
+      { height: 3, index: 0, hash: Buffer.from("cc".repeat(32), "hex"), code: 0, gasUsed: 10, gasWanted: 20, fee: [] },
+      { height: 1, index: 0, hash: Buffer.from("ee".repeat(32), "hex"), code: 0, gasUsed: 10, gasWanted: 20, fee: [] }
     ]);
-    const [send, deposit] = await db
+    const [send, deposit, contractCall] = await db
       .insert(MessageTypes)
-      .values([{ type: "/cosmos.bank.v1beta1.MsgSend" }, { type: "/akash.escrow.v1.MsgAccountDeposit" }])
+      .values([{ type: "/cosmos.bank.v1beta1.MsgSend" }, { type: "/akash.escrow.v1.MsgAccountDeposit" }, { type: CONTRACT_CALL_TYPE }])
       .returning();
     const depositBody = { id: { xid: "akash1owner/42", scope: 1 }, signer: "akash1owner", deposit: { amount: { denom: "uact", amount: "500" }, sources: [2] } };
     await db.insert(Messages).values([
       { height: 2, txIndex: 0, index: 1, typeId: deposit.id, body: depositBody },
-      { height: 2, txIndex: 0, index: 0, typeId: send.id, body: { amount: [{ denom: "uakt", amount: "25" }], toAddress: "akash1to", fromAddress: "akash1from" } },
+      {
+        height: 2,
+        txIndex: 0,
+        index: 0,
+        typeId: send.id,
+        body: { amount: [{ denom: "uakt", amount: "25" }], toAddress: "akash1to", fromAddress: "akash1from" }
+      },
       { height: 2, txIndex: 1, index: 0, typeId: deposit.id, body: depositBody },
-      { height: 1, txIndex: 0, index: 0, typeId: send.id, body: { amount: [{ denom: "uakt", amount: "1" }] } }
+      { height: 1, txIndex: 0, index: 0, typeId: contractCall.id, body: null },
+      { height: 1, txIndex: 0, index: 1, typeId: send.id, body: { amount: [{ denom: "uakt", amount: "1" }] } }
     ]);
 
-    const service = container.resolve(TransactionQueryService);
-    return { service, db };
+    const service = new TransactionQueryService(db, container.resolve(TYPE_REGISTRY), rawMessages);
+    return { service, db, rawMessages };
   }
 });
