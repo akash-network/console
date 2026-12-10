@@ -7,7 +7,10 @@ import type { ChainTransaction } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 import type { StakingUnbondingBlockChanges } from "@src/staking/staking-unbonding-deriver";
 
-/** Appends the unbonding log inside the block transaction; rows are keyed by (height, ordinal) and conflict-ignoring, so committing a block again changes nothing. */
+/**
+ * Appends the unbonding log inside the block transaction; rows are keyed by (height, ordinal) and conflict-ignoring, so committing a block again changes nothing.
+ * Malformed events are logged once per batch: chain versions before the `delegator` attribute emit one for every unbonding.
+ */
 @singleton()
 export class StakingUnbondingWriter {
   readonly #logger: LoggerService;
@@ -18,10 +21,9 @@ export class StakingUnbondingWriter {
   }
 
   async write(tx: ChainTransaction, blocks: StakingUnbondingBlockChanges[], accountIds: Map<string, number>): Promise<void> {
-    for (const block of blocks) {
-      for (const warning of block.warnings) {
-        this.#logger.warn({ event: "STAKING_UNBONDING_EVENT_MALFORMED", warning });
-      }
+    const warnings = blocks.flatMap(block => block.warnings);
+    if (warnings.length > 0) {
+      this.#logger.warn({ event: "STAKING_UNBONDING_EVENTS_MALFORMED", count: warnings.length, first: warnings[0] });
     }
 
     await insertChunked(

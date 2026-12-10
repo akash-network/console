@@ -368,6 +368,25 @@ describe(BlockDecoderService.name, () => {
     expect(decoded.blockEvents).toEqual([{ type: "akash.sink.v1.EventTotalsUpdated", attributes: { mode: "EndBlock" } }]);
   });
 
+  it("captures the unbond and unbonding cancellation events of a transaction for the unbonding log", () => {
+    const { decoder } = setup();
+    const txResult = {
+      code: 0,
+      events: [
+        event("unbond", { delegator: "akash1d", amount: "5uakt" }),
+        event("cancel_unbonding_delegation", { delegator: "akash1d", creation_height: "9" }),
+        event("complete_unbonding", { delegator: "akash1d" })
+      ]
+    };
+
+    const decoded = decoder.decode(buildBlock({ txs: [buildMsgSendTx().toString("base64")] }), buildBlockResults([txResult]));
+
+    expect(decoded.transactions[0].events).toEqual([
+      { type: "unbond", attributes: { delegator: "akash1d", amount: "5uakt" } },
+      { type: "cancel_unbonding_delegation", attributes: { delegator: "akash1d", creation_height: "9" } }
+    ]);
+  });
+
   it("captures oracle price events so the ACT migration can track the conversion rate", () => {
     const { decoder } = setup();
 

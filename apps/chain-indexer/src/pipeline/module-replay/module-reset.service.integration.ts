@@ -9,11 +9,13 @@ import {
   BalanceChanges,
   BmeStatusChanges,
   BmeSupplyTotals,
+  Delegations,
   Deployments,
   IndexerState,
   Providers,
   SinkTotalsSnapshots,
-  SinkTransfers
+  SinkTransfers,
+  StakingUnbondings
 } from "@src/db/schema";
 import { ModuleResetService } from "@src/pipeline/module-replay/module-reset.service";
 import type { ChainDatabase } from "@src/providers/db.provider";
@@ -116,6 +118,26 @@ describe(ModuleResetService.name, () => {
     expect(await db.select().from(SinkTransfers)).toEqual([]);
     expect(await db.select().from(SinkTotalsSnapshots)).toEqual([]);
     expect(await db.select().from(Accounts)).toHaveLength(1);
+  });
+
+  it("empties the unbonding log and leaves the staking snapshot's tables alone", async () => {
+    const { service, db, accountId } = await setup();
+    await db.insert(StakingUnbondings).values({
+      height: 5,
+      ordinal: 0,
+      txIndex: 0,
+      type: "unbond",
+      delegatorAccountId: accountId,
+      validatorOperatorAddress: "akashvaloper1validator",
+      amount: "10",
+      completionTime: new Date("2026-12-04T14:50:09Z")
+    });
+    await db.insert(Delegations).values({ delegatorAccountId: accountId, validatorOperatorAddress: "akashvaloper1validator", shares: "10" });
+
+    await db.transaction(tx => service.reset(tx, "staking"));
+
+    expect(await db.select().from(StakingUnbondings)).toEqual([]);
+    expect(await db.select().from(Delegations)).toHaveLength(1);
   });
 
   it("drops the genesis marker with the balance tables so the seed can run again", async () => {

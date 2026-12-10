@@ -7,8 +7,8 @@ const CANCEL_UNBONDING_EVENT_TYPE = "cancel_unbonding_delegation";
 /** Every staking event the handler reads, for the decoder's event filter. */
 export const STAKING_UNBONDING_EVENT_TYPES = [UNBOND_EVENT_TYPE, CANCEL_UNBONDING_EVENT_TYPE];
 
-/** Only the bond denom can be unbonded, and early chain versions left the denom out; the amount column is numeric(38, 0). */
-const UAKT_AMOUNT_PATTERN = /^(\d{1,38})(uakt)?$/;
+/** Only the bond denom can be unbonded, and the amount column is numeric(38, 0). */
+const UAKT_AMOUNT_PATTERN = /^(\d{1,38})uakt$/;
 const INTEGER_PATTERN = /^\d+$/;
 
 export interface StakingUnbonding {
