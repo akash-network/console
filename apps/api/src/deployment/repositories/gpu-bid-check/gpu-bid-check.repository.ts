@@ -25,6 +25,15 @@ export interface PricingBotCheckHistory extends CheckedGpuModel {
   lastBidAt: Date | null;
 }
 
+export interface UserDeploymentMisses extends CheckedGpuModel {
+  provider: string;
+  /** User deployments, told apart by deployer and dseq, since the provider's last bid on the model that screening listed it for and it did not bid on. */
+  missedDeployments: number;
+  /** The accounts behind those deployments, leaving out any recorded without one. */
+  missedDeployers: number;
+  bidSinceCutoff: boolean;
+}
+
 @singleton()
 export class GpuBidCheckRepository extends BaseRepository<Table, GpuBidCheckInput, GpuBidCheckOutput> {
   constructor(
@@ -105,5 +114,63 @@ export class GpuBidCheckRepository extends BaseRepository<Table, GpuBidCheckInpu
       .leftJoin(modelChecks, and(eq(modelChecks.vendor, this.table.vendor), eq(modelChecks.model, this.table.model)))
       .where(and(isPricingBotCheckOfRequestedModel, inArray(this.table.provider, providers)))
       .groupBy(this.table.provider, this.table.vendor, this.table.model, modelChecks.checks);
+  }
+
+  /** Compares models case-insensitively, since user deployment checks record them lowercased and the pricing bot records them as provider inventory names them. */
+  async findUserDeploymentMissesSinceLastBid({
+    providers,
+    models,
+    since
+  }: {
+    providers: string[];
+    models: CheckedGpuModel[];
+    since: Date;
+  }): Promise<UserDeploymentMisses[]> {
+    if (!providers.length || !models.length) return [];
+
+    const lowerVendor = () => sql<string>`lower(${this.table.vendor})`;
+    const lowerModel = () => sql<string>`lower(${this.table.model})`;
+
+    const isRequestedCheckSinceCutoff = and(
+      inArray(this.table.provider, providers),
+      or(...models.map(({ vendor, model }) => and(eq(lowerVendor(), vendor.toLowerCase()), eq(lowerModel(), model.toLowerCase())))),
+      gte(this.table.checkedAt, since)
+    );
+
+    const isUserDeploymentMiss = and(eq(this.table.source, "user-deployment"), eq(this.table.screened, true), eq(this.table.bid, false));
+
+    const requestedChecks = this.cursor
+      .select({
+        provider: this.table.provider,
+        vendor: lowerVendor().as("lower_vendor"),
+        model: lowerModel().as("lower_model"),
+        deployer: this.table.deployer,
+        dseq: this.table.dseq,
+        checkedAt: this.table.checkedAt,
+        isMiss: sql<boolean>`${isUserDeploymentMiss}`.as("is_miss"),
+        lastBidAt:
+          sql<Date | null>`max(${this.table.checkedAt}) filter (where ${this.table.bid}) over (partition by ${this.table.provider}, ${lowerVendor()}, ${lowerModel()})`.as(
+            "last_bid_at"
+          )
+      })
+      .from(this.table)
+      .where(isRequestedCheckSinceCutoff)
+      .as("requested_checks");
+
+    const isMissSinceLastBid = sql`${requestedChecks.isMiss} and (${requestedChecks.lastBidAt} is null or ${requestedChecks.checkedAt} > ${requestedChecks.lastBidAt})`;
+
+    return this.cursor
+      .select({
+        provider: requestedChecks.provider,
+        vendor: requestedChecks.vendor,
+        model: requestedChecks.model,
+        missedDeployments: sql<number>`count(distinct (${requestedChecks.deployer}, ${requestedChecks.dseq})) filter (where ${isMissSinceLastBid})`.mapWith(
+          Number
+        ),
+        missedDeployers: sql<number>`count(distinct ${requestedChecks.deployer}) filter (where ${isMissSinceLastBid})`.mapWith(Number),
+        bidSinceCutoff: sql<boolean>`bool_or(${requestedChecks.lastBidAt} is not null)`
+      })
+      .from(requestedChecks)
+      .groupBy(requestedChecks.provider, requestedChecks.vendor, requestedChecks.model);
   }
 }
