@@ -116,7 +116,7 @@ export class GpuBidCheckRepository extends BaseRepository<Table, GpuBidCheckInpu
       .groupBy(this.table.provider, this.table.vendor, this.table.model, modelChecks.checks);
   }
 
-  /** Lowercases the requested models rather than the columns, since user deployment checks record them lowercased and the index covers the raw columns. */
+  /** Compares models case-insensitively, since user deployment checks record them lowercased and the pricing bot records them as provider inventory names them. */
   async findUserDeploymentMissesSinceLastBid({
     providers,
     models,
@@ -128,17 +128,25 @@ export class GpuBidCheckRepository extends BaseRepository<Table, GpuBidCheckInpu
   }): Promise<UserDeploymentMisses[]> {
     if (!providers.length || !models.length) return [];
 
+    const lowerVendor = () => sql<string>`lower(${this.table.vendor})`;
+    const lowerModel = () => sql<string>`lower(${this.table.model})`;
+
     const isRequestedCheckSinceCutoff = and(
       inArray(this.table.provider, providers),
-      or(...models.map(({ vendor, model }) => and(eq(this.table.vendor, vendor.toLowerCase()), eq(this.table.model, model.toLowerCase())))),
+      or(...models.map(({ vendor, model }) => and(eq(lowerVendor(), vendor.toLowerCase()), eq(lowerModel(), model.toLowerCase())))),
       gte(this.table.checkedAt, since)
     );
 
     const lastBids = this.cursor
-      .select({ provider: this.table.provider, vendor: this.table.vendor, model: this.table.model, lastBidAt: max(this.table.checkedAt).as("last_bid_at") })
+      .select({
+        provider: this.table.provider,
+        vendor: lowerVendor().as("last_bid_vendor"),
+        model: lowerModel().as("last_bid_model"),
+        lastBidAt: max(this.table.checkedAt).as("last_bid_at")
+      })
       .from(this.table)
       .where(and(isRequestedCheckSinceCutoff, eq(this.table.bid, true)))
-      .groupBy(this.table.provider, this.table.vendor, this.table.model)
+      .groupBy(this.table.provider, lowerVendor(), lowerModel())
       .as("last_bids");
 
     const isMissSinceLastBid = and(
@@ -151,15 +159,15 @@ export class GpuBidCheckRepository extends BaseRepository<Table, GpuBidCheckInpu
     return this.cursor
       .select({
         provider: this.table.provider,
-        vendor: this.table.vendor,
-        model: this.table.model,
+        vendor: lowerVendor(),
+        model: lowerModel(),
         missedDeployments: sql<number>`count(distinct (${this.table.deployer}, ${this.table.dseq})) filter (where ${isMissSinceLastBid})`.mapWith(Number),
         missedDeployers: sql<number>`count(distinct ${this.table.deployer}) filter (where ${isMissSinceLastBid})`.mapWith(Number),
         bidSinceCutoff: sql<boolean>`${lastBids.lastBidAt} is not null`
       })
       .from(this.table)
-      .leftJoin(lastBids, and(eq(lastBids.provider, this.table.provider), eq(lastBids.vendor, this.table.vendor), eq(lastBids.model, this.table.model)))
+      .leftJoin(lastBids, and(eq(lastBids.provider, this.table.provider), eq(lastBids.vendor, lowerVendor()), eq(lastBids.model, lowerModel())))
       .where(isRequestedCheckSinceCutoff)
-      .groupBy(this.table.provider, this.table.vendor, this.table.model, lastBids.lastBidAt);
+      .groupBy(this.table.provider, lowerVendor(), lowerModel(), lastBids.lastBidAt);
   }
 }

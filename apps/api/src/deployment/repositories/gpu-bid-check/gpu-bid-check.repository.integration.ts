@@ -346,6 +346,20 @@ describe(GpuBidCheckRepository.name, () => {
       expect(misses).toEqual([{ provider, vendor: "nvidia", model, missedDeployments: 1, missedDeployers: 1, bidSinceCutoff: true }]);
     });
 
+    it("counts no miss before a later bid recorded with the model in upper case", async () => {
+      const { repository, aCheck, aMiss } = setup();
+      const model = aModel();
+      const provider = createAkashAddress();
+      await repository.insertMany([
+        aMiss({ provider, model, dseq: "1", deployer: createAkashAddress() }),
+        aCheck({ provider, vendor: "NVIDIA", model: model.toUpperCase(), dseq: "2", checkedAt: new Date("2026-10-19T12:00:01Z") })
+      ]);
+
+      const misses = await repository.findUserDeploymentMissesSinceLastBid({ providers: [provider], models: [{ vendor: "nvidia", model }], since: CUTOFF });
+
+      expect(misses).toEqual([{ provider, vendor: "nvidia", model, missedDeployments: 0, missedDeployers: 0, bidSinceCutoff: true }]);
+    });
+
     it("counts a miss recorded without a deployer as a deployment and as nobody's", async () => {
       const { repository, aMiss } = setup();
       const model = aModel();

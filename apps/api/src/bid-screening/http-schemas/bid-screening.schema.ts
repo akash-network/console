@@ -181,7 +181,7 @@ const ProviderResultSchema = z.object({
     .openapi({ description: "Per-day downtime over a rolling 7-day window" }),
   isNotBidding: z.boolean().optional().openapi({
     description:
-      "Present when the request asks for a GPU model: true when Console's GPU checks of the requested models listed the provider on every check of the last 48 hours, at least 3 of them, and it bid on none; once Console enforces its user deployment rule, also true when, in the last 2 hours, at least 3 Console deployments of a requested model from at least 2 accounts listed the provider since its last bid on that model and it bid on none, unless it bid on another requested model in that window"
+      "Present when the request asks for a GPU model: true when Console's GPU checks of the requested models listed the provider on every check of the last 48 hours, at least 3 of them, and it bid on none; once Console enforces its user deployment rule, also true when, in the last 2 hours, at least 3 Console deployments of a requested model from at least 2 accounts listed the provider since its last bid on that model and it bid on none, unless, in that window, it bid on another requested model that has not met the same bar since"
   }),
   lastCheckBidAt: isoDateTime().nullable().optional().openapi({
     description:
