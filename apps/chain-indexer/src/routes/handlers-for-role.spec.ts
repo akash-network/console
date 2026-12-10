@@ -1,11 +1,27 @@
 import { describe, expect, it } from "vitest";
 
-import { addressTransactionsRouter, blocksRouter, healthzRouter, networkStatsRouter, statusRouter, transactionsRouter } from "@src/routes";
+import {
+  addressTransactionsRouter,
+  blocksRouter,
+  deploymentMessagesRouter,
+  healthzRouter,
+  networkStatsRouter,
+  statusRouter,
+  transactionsRouter
+} from "@src/routes";
 import { handlersForRole } from "@src/routes/handlers-for-role";
 
 describe(handlersForRole.name, () => {
   it("mounts the query routers on the api role only", () => {
-    expect(handlersForRole("api")).toEqual([healthzRouter, statusRouter, blocksRouter, transactionsRouter, addressTransactionsRouter, networkStatsRouter]);
+    expect(handlersForRole("api")).toEqual([
+      healthzRouter,
+      statusRouter,
+      blocksRouter,
+      transactionsRouter,
+      addressTransactionsRouter,
+      deploymentMessagesRouter,
+      networkStatsRouter
+    ]);
   });
 
   it.each(["sync", "backfill", "jobs"] as const)("serves only health and status on the %s role", role => {
