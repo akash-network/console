@@ -1383,6 +1383,153 @@
         }
       }
     },
+    "/v1/grants/{granter}/{grantee}/changes": {
+      "get": {
+        "operationId": "listGrantChanges",
+        "summary": "List the messages that changed a grant between a block and a transaction",
+        "tags": [
+          "Grants"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "name": "granter",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "example": "akash1hst55aav7mfquv82npu8s7hyfye7sjtjec4qu4"
+            },
+            "required": true,
+            "name": "grantee",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\/[A-Za-z0-9_.]{1,200}$",
+              "description": "The message type the grant authorizes",
+              "example": "/akash.escrow.v1.MsgAccountDeposit"
+            },
+            "required": true,
+            "description": "The message type the grant authorizes",
+            "name": "msgTypeUrl",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "description": "Changes in this block and before it are left out",
+              "example": 1234000
+            },
+            "required": false,
+            "description": "Changes in this block and before it are left out",
+            "name": "afterHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The block of the transaction the changes stop before",
+              "example": 1234100
+            },
+            "required": true,
+            "description": "The block of the transaction the changes stop before",
+            "name": "beforeHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "description": "That transaction's position in its block",
+              "example": 0
+            },
+            "required": false,
+            "description": "That transaction's position in its block",
+            "name": "beforeTxIndex",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The grant's changes, oldest first: its grants and revokes, and the messages that drew on it or returned coins to it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "height": {
+                            "type": "number"
+                          },
+                          "txIndex": {
+                            "type": "number"
+                          },
+                          "msgIndex": {
+                            "type": "number"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "data": {
+                            "nullable": true,
+                            "description": "The message in proto JSON form; null for a message whose body the indexer does not hold"
+                          },
+                          "spentByGranter": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The coins each of the message's bank events took from the granter"
+                          },
+                          "receivedByGranter": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The coins each of the message's bank events gave the granter"
+                          }
+                        },
+                        "required": [
+                          "height",
+                          "txIndex",
+                          "msgIndex",
+                          "type",
+                          "spentByGranter",
+                          "receivedByGranter"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The event log does not reach the block of that transaction yet"
+          }
+        }
+      }
+    },
     "/v1/network-stats": {
       "get": {
         "operationId": "getNetworkStats",
