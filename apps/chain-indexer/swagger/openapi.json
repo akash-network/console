@@ -1170,6 +1170,219 @@
         }
       }
     },
+    "/v1/deployment-deposits": {
+      "get": {
+        "operationId": "listDeploymentDeposits",
+        "summary": "List what owners deposited into their deployments in a window of block time",
+        "tags": [
+          "Deployments"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Deployment owners, comma separated",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Deployment owners, comma separated",
+            "name": "owners",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,20}$",
+              "description": "Only this deployment sequence",
+              "example": "1234567"
+            },
+            "required": false,
+            "description": "Only this deployment sequence",
+            "name": "dseq",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window starts at, inclusive",
+              "example": "2026-12-01T00:00:00.000Z"
+            },
+            "required": true,
+            "description": "Block time the window starts at, inclusive",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window ends at, exclusive",
+              "example": "2026-12-02T00:00:00.000Z"
+            },
+            "required": true,
+            "description": "Block time the window ends at, exclusive",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500,
+              "description": "Deposits to return",
+              "example": 500
+            },
+            "required": false,
+            "description": "Deposits to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,19}-\\d{1,9}-\\d{1,19}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-0-42"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "after",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of top-ups and creates' own deposits, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "deposits": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "owner": {
+                                "type": "string"
+                              },
+                              "dseq": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "deployment_create",
+                                  "top_up"
+                                ]
+                              },
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "txHash": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "denom": {
+                                "type": "string",
+                                "description": "The deployment's denom"
+                              },
+                              "amount": {
+                                "type": "string",
+                                "description": "For a top-up the coins its message deposited; for a create what the deployment holds beyond its top-ups"
+                              },
+                              "microUsd": {
+                                "type": "number",
+                                "description": "The amount in millionths of a dollar: uakt at that day's AKT price, uact and uusdc at par, anything else at zero"
+                              }
+                            },
+                            "required": [
+                              "owner",
+                              "dseq",
+                              "kind",
+                              "height",
+                              "datetime",
+                              "txHash",
+                              "denom",
+                              "amount",
+                              "microUsd"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `after` to read the deposits that follow; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "deposits",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/deployment-deposits/tip": {
+      "get": {
+        "operationId": "getDeploymentDepositsTip",
+        "summary": "Get the newest block whose deposits are indexed",
+        "tags": [
+          "Deployments"
+        ],
+        "responses": {
+          "200": {
+            "description": "The block a deposit missing from the list has to be older than to count as absent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number"
+                        },
+                        "datetime": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "height",
+                        "datetime"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No block is indexed yet"
+          }
+        }
+      }
+    },
     "/v1/network-stats": {
       "get": {
         "operationId": "getNetworkStats",
