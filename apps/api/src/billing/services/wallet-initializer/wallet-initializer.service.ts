@@ -52,7 +52,7 @@ export class WalletInitializerService {
     await this.trialEligibilityService.assertNoDuplicateFingerprint(user);
 
     const userWallet = await this.ensureWallet(userId);
-    if (userWallet.activatedAt) return this.#toPublic({ ...userWallet, userId });
+    if (userWallet.activatedAt) return await this.#forgetRefusedTrialOf(user, userWallet);
 
     await this.trialEligibilityService.assertEmailDomainNotBlocked(user);
     await this.accountStatusGuard.assertMaySpend(user);
@@ -74,6 +74,13 @@ export class WalletInitializerService {
     });
 
     return activatedWallet;
+  }
+
+  /** A refusal written while the activation was still committing outlives it, so it is dropped the next time the activated wallet is seen. */
+  async #forgetRefusedTrialOf(user: UserOutput, activatedWallet: WalletInitialized): Promise<UserWalletPublicOutput> {
+    if (user.trialUnavailableAt) await this.userRepository.clearTrialUnavailable(user.id);
+
+    return this.#toPublic({ ...activatedWallet, userId: user.id });
   }
 
   /** Holds the wallet row until the grant is saved, so an activation running alongside for the same user finds it activated and grants nothing. */

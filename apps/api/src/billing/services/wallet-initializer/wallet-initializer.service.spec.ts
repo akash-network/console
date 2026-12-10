@@ -171,6 +171,20 @@ describe(WalletInitializerService.name, () => {
 
       expect(result.address).toBe(activatedWallet.address);
       expect(di.resolve(TrialSignupHoldService).isHeld).not.toHaveBeenCalled();
+      expect(di.resolve(UserRepository).clearTrialUnavailable).not.toHaveBeenCalled();
+    });
+
+    it("forgets a refused trial still remembered for a user whose wallet is already activated", async () => {
+      const user = createUser({ emailVerified: true, trialUnavailableAt: faker.date.recent() });
+      const activatedWallet = createUserWallet({ userId: user.id, activatedAt: new Date() });
+      const di = setup({ user, getOrCreateWallet: vi.fn().mockResolvedValue({ wallet: activatedWallet, isNew: false }) });
+
+      const result = await di.resolve(WalletInitializerService).initializeAndGrantTrialLimits(user.id);
+
+      expect(di.resolve(UserRepository).clearTrialUnavailable).toHaveBeenCalledTimes(1);
+      expect(di.resolve(UserRepository).clearTrialUnavailable).toHaveBeenCalledWith(user.id);
+      expect(result).toMatchObject({ id: activatedWallet.id, address: activatedWallet.address, userId: user.id });
+      expect(di.resolve(TxService).transaction).not.toHaveBeenCalled();
     });
 
     it("does not activate a trial for a suspended user", async () => {

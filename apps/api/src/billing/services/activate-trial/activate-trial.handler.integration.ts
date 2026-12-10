@@ -104,6 +104,16 @@ describe(ActivateTrialHandler.name, () => {
     expect(await findTrialUnavailableAt()).toBeNull();
   });
 
+  it("forgets a refusal that was written after the wallet was activated, the next time it runs", async () => {
+    const { userId, activateTrial, findTrialUnavailableAt } = await setup();
+    await activateTrial();
+    await container.resolve(UserRepository).updateById(userId, { trialUnavailableAt: new Date() });
+
+    await activateTrial({ again: true });
+
+    expect(await findTrialUnavailableAt()).toBeNull();
+  });
+
   it("leaves the trial of a user it activates unmarked", async () => {
     const { activateTrial, findTrialUnavailableAt } = await setup();
 
