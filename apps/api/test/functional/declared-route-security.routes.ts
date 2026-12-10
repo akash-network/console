@@ -115,6 +115,7 @@ export const ROUTES_REQUIRING_INTERNAL_TOKEN = [
   "POST /internal/affiliates",
   "POST /internal/affiliates/:code/revoke",
   "POST /internal/auth/email-domain-check",
+  "POST /internal/auth/refused-signups",
   "POST /internal/hardware-requests",
   "POST /internal/hardware-requests/:id/notes",
   "POST /internal/hardware-requests/:id/offers",

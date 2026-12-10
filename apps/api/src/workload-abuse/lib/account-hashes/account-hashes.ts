@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { isIPv4, isIPv6 } from "node:net";
 
 import { userAgentMaxLength } from "@src/user/model-schemas/user/user.schema";
 import type { UserOutput } from "@src/user/repositories";
@@ -13,6 +14,7 @@ const IDENTITY_HASH_PURPOSE = "deleted-account-identity";
 const EMAIL_HASH_PURPOSE = "deleted-account-email";
 const FINGERPRINT_HASH_PURPOSE = "deleted-account-fingerprint";
 const BROWSER_HASH_PURPOSE = "refused-signup-browser";
+const IPV4_MAPPED_IPV6_PREFIX = "::ffff:";
 
 export interface Browser {
   ip: string | null | undefined;
@@ -33,11 +35,23 @@ export function hashFingerprint(secret: string, fingerprint: UserOutput["lastFin
   return fingerprint ? keyedHash(secret, FINGERPRINT_HASH_PURPOSE, fingerprint) : null;
 }
 
-/** The user agent is cut to the length an account stores it at, so a refused request and the account created after it hash alike; null without both parts. */
+/** The user agent is cut to the length an account stores it at, so a refused request and the account created after it hash alike; null without an address and a user agent. */
 export function hashBrowser(secret: string, { ip, userAgent }: Browser): string | null {
-  if (!ip || !userAgent) return null;
+  const address = normalizeIpAddress(ip);
+  if (!address || !userAgent) return null;
 
-  return keyedHash(secret, BROWSER_HASH_PURPOSE, `${ip} ${userAgent.slice(0, userAgentMaxLength)}`);
+  return keyedHash(secret, BROWSER_HASH_PURPOSE, `${address} ${userAgent.slice(0, userAgentMaxLength)}`);
+}
+
+/** Auth0 reports the address a sign-up was refused at and Cloudflare the one its account is created from, and the two can spell one address differently. */
+function normalizeIpAddress(ip: Browser["ip"]): string | null {
+  if (!ip) return null;
+
+  const address = ip.trim().toLowerCase();
+  const ipv4 = address.startsWith(IPV4_MAPPED_IPV6_PREFIX) ? address.slice(IPV4_MAPPED_IPV6_PREFIX.length) : address;
+  if (isIPv4(ipv4)) return ipv4;
+
+  return isIPv6(address) ? address : null;
 }
 
 function keyedHash(secret: string, purpose: string, value: string): string {
