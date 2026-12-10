@@ -2,6 +2,7 @@ import { addressTransactionsRouter } from "@src/routes/address-transactions/addr
 import { blocksRouter } from "@src/routes/blocks/blocks.router";
 import { deploymentDepositsRouter } from "@src/routes/deployment-deposits/deployment-deposits.router";
 import { deploymentMessagesRouter } from "@src/routes/deployment-messages/deployment-messages.router";
+import { grantChangesRouter } from "@src/routes/grant-changes/grant-changes.router";
 import { healthzRouter } from "@src/routes/healthz/healthz.router";
 import { networkStatsRouter } from "@src/routes/network-stats/network-stats.router";
 import { statusRouter } from "@src/routes/status/status.router";
@@ -12,6 +13,7 @@ export {
   blocksRouter,
   deploymentDepositsRouter,
   deploymentMessagesRouter,
+  grantChangesRouter,
   healthzRouter,
   networkStatsRouter,
   statusRouter,
@@ -27,5 +29,6 @@ export const apiHandlers = [
   addressTransactionsRouter,
   deploymentMessagesRouter,
   deploymentDepositsRouter,
+  grantChangesRouter,
   networkStatsRouter
 ];
