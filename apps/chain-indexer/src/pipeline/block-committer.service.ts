@@ -48,14 +48,30 @@ export interface CommitOptions {
   stream: string;
   /** Restricts the commit to these modules' writers (a module replay); the core tables and every other module are untouched. */
   modules?: ReadonlySet<ReplayableModule>;
-  /** A module replay's final batch: under the handoff lock, the replay marker comes off when sync's checkpoint is exactly the batch end. */
-  handoff?: boolean;
 }
 
 export interface CommitResult {
   /** Modules a full commit left to an in-progress replay. */
   modulesSkipped: ReplayableModule[];
-  handoffCompleted: boolean;
+}
+
+export interface HandoffTailInput {
+  stream: string;
+  modules: ReadonlySet<ReplayableModule>;
+  nextHeight: number;
+  endWithoutSync?: number;
+  maxBlocks: number;
+  loadBlocks: (fromHeight: number, toHeight: number) => Promise<DecodedBlock[]>;
+}
+
+export interface HandoffTailResult {
+  completed: boolean;
+  lastReplayedHeight: number;
+}
+
+interface AppliedMigrationSegment {
+  segment: ActMigrationSegment;
+  outcome: ActMigrationOutcome | null;
 }
 
 interface SegmentOutcome extends CommitResult {
@@ -149,7 +165,7 @@ export class BlockCommitterService {
    */
   async commitBatch(blocks: DecodedBlock[], options: CommitOptions): Promise<CommitResult> {
     if (blocks.length === 0) {
-      return { modulesSkipped: [], handoffCompleted: false };
+      return { modulesSkipped: [] };
     }
 
     this.#verifyContiguous(blocks);
@@ -159,25 +175,80 @@ export class BlockCommitterService {
     const segments = akashExpected ? await this.#actMigration.segment(blocks) : null;
     const groups = segments ? segments.map(segment => segment.blocks) : [blocks];
 
-    let result: CommitResult = { modulesSkipped: [], handoffCompleted: false };
+    let result: CommitResult = { modulesSkipped: [] };
     for (const [index, group] of groups.entries()) {
       const segment = segments?.[index] ?? null;
-      const segmentOptions = index === groups.length - 1 ? options : { ...options, handoff: false };
-      const outcome = await this.#commitSegment(group, segmentOptions, segment, replayModules);
+      const outcome = await this.#commitSegment(group, options, segment, replayModules);
       if (segment && outcome.akashWritten) {
         this.#actMigration.markCommitted(segment, outcome.migrationOutcome);
       }
-      result = { modulesSkipped: outcome.modulesSkipped, handoffCompleted: outcome.handoffCompleted };
+      result = { modulesSkipped: outcome.modulesSkipped };
     }
 
     return result;
   }
 
+  /** Sync cannot commit while this transaction holds the handoff lock, so the blocks between the replay and sync's checkpoint are written here and the marker comes off with no gap and no overlap. */
+  async commitHandoffTail(input: HandoffTailInput): Promise<HandoffTailResult> {
+    const lastReplayedHeight = input.nextHeight - 1;
+    const applied: AppliedMigrationSegment[] = [];
+
+    const result = await this.#db.transaction(async tx => {
+      await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`));
+      const [sync] = await tx.select().from(IndexerState).where(eq(IndexerState.stream, SYNC_STREAM));
+      const tailEnd = sync?.lastHeight ?? input.endWithoutSync ?? lastReplayedHeight;
+      if (tailEnd < lastReplayedHeight || tailEnd - lastReplayedHeight > input.maxBlocks) {
+        return { completed: false, lastReplayedHeight };
+      }
+
+      if (tailEnd > lastReplayedHeight) {
+        applied.push(...(await this.#writeTail(tx, input, tailEnd)));
+      }
+      await tx.delete(IndexerState).where(eq(IndexerState.stream, input.stream));
+
+      return { completed: true, lastReplayedHeight: tailEnd };
+    });
+
+    for (const { segment, outcome } of applied) {
+      this.#actMigration.markCommitted(segment, outcome);
+    }
+
+    return result;
+  }
+
+  async #writeTail(tx: ChainTransaction, input: HandoffTailInput, tailEnd: number): Promise<AppliedMigrationSegment[]> {
+    const blocks = await input.loadBlocks(input.nextHeight, tailEnd);
+    this.#verifyTailCoversRange(blocks, input.nextHeight, tailEnd);
+
+    const segments = input.modules.has("akash") ? await this.#actMigration.segment(blocks) : null;
+    const groups = segments ? segments.map(segment => segment.blocks) : [blocks];
+    const applied: AppliedMigrationSegment[] = [];
+
+    for (const [index, group] of groups.entries()) {
+      const segment = segments?.[index] ?? null;
+      const outcome = await this.#commitSegment(group, { stream: input.stream, modules: input.modules }, segment, input.modules, tx);
+      if (segment && outcome.akashWritten) {
+        applied.push({ segment, outcome: outcome.migrationOutcome });
+      }
+    }
+
+    return applied;
+  }
+
+  #verifyTailCoversRange(blocks: DecodedBlock[], fromHeight: number, toHeight: number): void {
+    if (blocks.length !== toHeight - fromHeight + 1 || blocks[0].height !== fromHeight) {
+      throw new Error(`The handoff tail must cover ${fromHeight}-${toHeight}`);
+    }
+    this.#verifyContiguous(blocks);
+  }
+
+  /** Inside a handoff tail the rows join the tail's transaction and the replay marker is left for the tail to remove. */
   async #commitSegment(
     blocks: DecodedBlock[],
     options: CommitOptions,
     segment: ActMigrationSegment | null,
-    replayModules: ReadonlySet<ReplayableModule> | null
+    replayModules: ReadonlySet<ReplayableModule> | null,
+    handoffTail?: ChainTransaction
   ): Promise<SegmentOutcome> {
     const includeCore = replayModules === null;
     const typeIds = includeCore ? await this.#internMessageTypes(blocks) : new Map<string, number>();
@@ -246,8 +317,8 @@ export class BlockCommitterService {
 
     const lastHeight = blocks[blocks.length - 1].height;
 
-    const outcome = await this.#db.transaction(async tx => {
-      if (includeCore || options.handoff) {
+    const writeSegment = async (tx: ChainTransaction): Promise<SegmentOutcome> => {
+      if (includeCore) {
         await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`));
       }
       const modulesSkipped = includeCore ? await this.#modulesUnderReplay(tx) : [];
@@ -299,13 +370,13 @@ export class BlockCommitterService {
         await this.#eventsWriter.write(tx, blocks, eventTypeIds);
       }
 
-      const handoffCompleted = options.handoff ? await this.#completeHandoffIfCaughtUp(tx, options.stream, lastHeight) : false;
-      if (!handoffCompleted) {
+      if (!handoffTail) {
         await advanceCheckpoint(tx, options.stream, lastHeight);
       }
 
-      return { persistedDeadLetters: persisted, migrationOutcome, akashWritten, modulesSkipped, handoffCompleted };
-    });
+      return { persistedDeadLetters: persisted, migrationOutcome, akashWritten, modulesSkipped };
+    };
+    const outcome = handoffTail ? await writeSegment(handoffTail) : await this.#db.transaction(writeSegment);
 
     if (outcome.persistedDeadLetters.length > 0) {
       this.#logger.error({
@@ -319,29 +390,6 @@ export class BlockCommitterService {
     }
 
     return outcome;
-  }
-
-  /** A replay that already stands at the sync checkpoint has nothing left to commit; this takes the lock and hands off if that is still true. */
-  async handoffWithoutBlocks(stream: string, lastReplayedHeight: number): Promise<boolean> {
-    return await this.#db.transaction(async tx => {
-      await tx.execute(sql.raw(`SELECT pg_advisory_xact_lock(${REPLAY_HANDOFF_LOCK_KEY})`));
-      return await this.#completeHandoffIfCaughtUp(tx, stream, lastReplayedHeight);
-    });
-  }
-
-  /**
-   * The replay marker comes off only when sync's checkpoint is exactly this batch's end (or sync never
-   * ran), which holds for the whole transaction because sync's next commit is waiting on the handoff
-   * lock: every block below the checkpoint carries the replay's rows and every block above will carry
-   * sync's, with no gap and no overlap.
-   */
-  async #completeHandoffIfCaughtUp(tx: ChainTransaction, stream: string, lastHeight: number): Promise<boolean> {
-    const [sync] = await tx.select().from(IndexerState).where(eq(IndexerState.stream, SYNC_STREAM));
-    if (sync && sync.lastHeight !== lastHeight) {
-      return false;
-    }
-    await tx.delete(IndexerState).where(eq(IndexerState.stream, stream));
-    return true;
   }
 
   async #modulesUnderReplay(executor: ChainDatabase | ChainTransaction): Promise<ReplayableModule[]> {

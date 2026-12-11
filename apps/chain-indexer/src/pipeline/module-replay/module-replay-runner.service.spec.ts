@@ -7,10 +7,10 @@ import type { BlockArchiveService } from "@src/archive/block-archive.service";
 import { envSchema } from "@src/config/env.config";
 import { IndexerState } from "@src/db/schema";
 import type { GenesisImportService } from "@src/genesis/genesis-import.service";
-import type { BlockCommitterService, CommitOptions } from "@src/pipeline/block-committer.service";
+import type { BlockCommitterService, CommitOptions, HandoffTailInput } from "@src/pipeline/block-committer.service";
 import type { BlockDecoderService } from "@src/pipeline/block-decoder.service";
 import type { DecodedBlock } from "@src/pipeline/decoded-block";
-import { ModuleReplayRunnerService } from "@src/pipeline/module-replay/module-replay-runner.service";
+import { MAX_HANDOFF_TAIL_BLOCKS, ModuleReplayRunnerService } from "@src/pipeline/module-replay/module-replay-runner.service";
 import type { ModuleResetService } from "@src/pipeline/module-replay/module-reset.service";
 import type { ReplayableModule } from "@src/pipeline/modules";
 import { REPLAY_HANDOFF_LOCK_KEY } from "@src/pipeline/modules";
@@ -32,6 +32,38 @@ describe(ModuleReplayRunnerService.name, () => {
     expect(resetCallsAtFirstLock()).toBe(0);
   });
 
+  it("refuses to reset the event log from above a stored block, before emptying anything", async () => {
+    const { runner, moduleReset, markerUpserts } = setup({ module: "events", fromHeight: 500, toHeight: 600, reset: true, storedBlockBelowStart: 1 });
+
+    await expect(runner.start()).rejects.toThrow("BACKFILL_FROM_HEIGHT 500 is above stored block 1");
+    expect(moduleReset.reset).not.toHaveBeenCalled();
+    expect(markerUpserts).toEqual([]);
+  });
+
+  it("resets the event log from the first stored block", async () => {
+    const { runner, moduleReset } = setup({ module: "events", fromHeight: 1, toHeight: 3, reset: true });
+
+    await runner.start();
+
+    expect(moduleReset.reset).toHaveBeenCalledWith(expect.anything(), "events");
+  });
+
+  it("replays the event log from above a stored block when it does not reset", async () => {
+    const { runner, tails } = setup({ module: "events", fromHeight: 500, toHeight: 502, storedBlockBelowStart: 1 });
+
+    await runner.start();
+
+    expect(tails.map(tail => tail.loadedHeights)).toEqual([[500, 501, 502]]);
+  });
+
+  it("resets another module from above a stored block, since its rows may start later", async () => {
+    const { runner, moduleReset } = setup({ module: "gov", fromHeight: 500, toHeight: 502, reset: true, storedBlockBelowStart: 1 });
+
+    await runner.start();
+
+    expect(moduleReset.reset).toHaveBeenCalledWith(expect.anything(), "gov");
+  });
+
   it("resumes from the marker without resetting", async () => {
     const { runner, pool, moduleReset, markerUpserts } = setup({ module: "provider", fromHeight: 1, toHeight: 6, marker: 3 });
 
@@ -43,17 +75,47 @@ describe(ModuleReplayRunnerService.name, () => {
     expect(pool.getBlock).toHaveBeenCalledWith(4);
   });
 
-  it("replays to the fixed end and completes when no sync has ever run", async () => {
-    const { runner, commits, logger } = setup({ module: "provider", fromHeight: 1, toHeight: 5, batchSize: 2 });
+  it("fails a resume whose BACKFILL_TO_HEIGHT is below the height already replayed, instead of waiting for a sync that is not running", async () => {
+    const { runner, pool, tails } = setup({ module: "provider", fromHeight: 1, toHeight: 6, marker: 10 });
+
+    await expect(runner.start()).rejects.toThrow("BACKFILL_TO_HEIGHT 6 is below height 10");
+    expect(pool.getBlock).not.toHaveBeenCalled();
+    expect(tails).toEqual([]);
+  });
+
+  it("completes a resume that already stands at BACKFILL_TO_HEIGHT in an empty tail", async () => {
+    const { runner, tails } = setup({ module: "provider", fromHeight: 1, toHeight: 6, marker: 6 });
 
     await runner.start();
 
-    expect(commits.map(commit => [commit.heights, commit.options.handoff ?? false])).toEqual([
-      [[1, 2], false],
-      [[3, 4], false],
-      [[5], true]
+    expect(tails.map(tail => [tail.nextHeight, tail.loadedHeights])).toEqual([[7, []]]);
+  });
+
+  it("replays a long fixed range in batches without the lock and removes the marker in an empty tail", async () => {
+    const { runner, commits, tails, logger } = setup({ module: "provider", fromHeight: 1, toHeight: 120, batchSize: 60 });
+
+    await runner.start();
+
+    expect(commits.map(commit => [commit.heights[0], commit.heights.at(-1)])).toEqual([
+      [1, 60],
+      [61, 120]
     ]);
     expect(commits.every(commit => commit.options.stream === "replay:provider" && [...(commit.options.modules ?? [])].join() === "provider")).toBe(true);
+    expect(tails).toEqual([
+      { stream: "replay:provider", modules: ["provider"], nextHeight: 121, endWithoutSync: 120, maxBlocks: MAX_HANDOFF_TAIL_BLOCKS, loadedHeights: [] }
+    ]);
+    expect(logger.info).toHaveBeenCalledWith({ event: "REPLAY_COMPLETED", module: "provider", fromHeight: 1, handoffHeight: 120 });
+  });
+
+  it("replays a fixed range within the tail bound entirely in the tail", async () => {
+    const { runner, commits, tails, logger } = setup({ module: "provider", fromHeight: 1, toHeight: 5, batchSize: 2 });
+
+    await runner.start();
+
+    expect(commits).toEqual([]);
+    expect(tails).toEqual([
+      { stream: "replay:provider", modules: ["provider"], nextHeight: 1, endWithoutSync: 5, maxBlocks: MAX_HANDOFF_TAIL_BLOCKS, loadedHeights: [1, 2, 3, 4, 5] }
+    ]);
     expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_COMPLETED", module: "provider", handoffHeight: 5 }));
   });
 
@@ -72,77 +134,161 @@ describe(ModuleReplayRunnerService.name, () => {
     expect(moduleReset.reset).not.toHaveBeenCalled();
   });
 
-  it("catches up to the sync checkpoint in batches and hands off the batch that ends there", async () => {
-    const { runner, commits, logger } = setup({ module: "gov", fromHeight: 1, batchSize: 4, syncCheckpoints: [10] });
+  it("catches up to the sync checkpoint in batches and hands off the blocks sync committed meanwhile in the tail", async () => {
+    const { runner, commits, tails, logger } = setup({ module: "gov", fromHeight: 1, batchSize: 40, syncCheckpoints: [100, 100, 103] });
 
     await runner.start();
 
-    expect(commits.map(commit => [commit.heights, commit.options.handoff ?? false])).toEqual([
-      [[1, 2, 3, 4], false],
-      [[5, 6, 7, 8], false],
-      [[9, 10], true]
+    expect(commits.map(commit => [commit.heights[0], commit.heights.at(-1)])).toEqual([
+      [1, 40],
+      [41, 80],
+      [81, 100]
     ]);
-    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_COMPLETED", module: "gov", handoffHeight: 10 }));
+    expect(tails.map(tail => [tail.nextHeight, tail.loadedHeights])).toEqual([[101, [101, 102, 103]]]);
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_COMPLETED", module: "gov", handoffHeight: 103 }));
   });
 
-  it("retries at the new checkpoint when sync moved on during the handoff", async () => {
-    const { runner, commits } = setup({ module: "gov", fromHeight: 1, batchSize: 4, syncCheckpoints: [10, 10, 12], handoffResults: [false, true] });
+  it("catches up in batches when exactly one block more than the tail bound remains", async () => {
+    const { runner, commits, tails } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [10 + MAX_HANDOFF_TAIL_BLOCKS + 1] });
 
     await runner.start();
 
-    expect(commits.map(commit => [commit.heights, commit.options.handoff ?? false])).toEqual([
-      [[1, 2, 3, 4], false],
-      [[5, 6, 7, 8], false],
-      [[9, 10], true],
-      [[11, 12], true]
-    ]);
+    expect(commits.map(commit => [commit.heights[0], commit.heights.at(-1)])).toEqual([[11, 61]]);
+    expect(tails.map(tail => [tail.nextHeight, tail.loadedHeights])).toEqual([[62, []]]);
   });
 
-  it("follows the sync checkpoint when sync starts during a fixed-end replay", async () => {
-    const { runner, commits, logger } = setup({
-      module: "provider",
+  it("hands off a remainder exactly as long as the tail bound without a catch-up batch", async () => {
+    const { runner, commits, tails } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [10 + MAX_HANDOFF_TAIL_BLOCKS] });
+
+    await runner.start();
+
+    expect(commits).toEqual([]);
+    expect(tails.map(tail => [tail.nextHeight, tail.loadedHeights.length])).toEqual([[11, MAX_HANDOFF_TAIL_BLOCKS]]);
+  });
+
+  it("hands off in one tail when sync commits another block before the lock is taken", async () => {
+    const { runner, commits, tails, logger } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [11], syncCheckpointsUnderLock: [12] });
+
+    await runner.start();
+
+    expect(commits).toEqual([]);
+    expect(tails.map(tail => [tail.nextHeight, tail.loadedHeights])).toEqual([[11, [11, 12]]]);
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_COMPLETED", module: "gov", handoffHeight: 12 }));
+  });
+
+  it("catches up again when sync ran past the tail bound before the lock was taken", async () => {
+    const { runner, commits, tails } = setup({
+      module: "gov",
       fromHeight: 1,
-      toHeight: 4,
-      batchSize: 2,
-      syncCheckpoints: [undefined, undefined, 6],
-      handoffResults: [false, true]
+      marker: 10,
+      syncCheckpoints: [20, 20, 100],
+      syncCheckpointsUnderLock: [100]
     });
 
     await runner.start();
 
-    expect(commits.map(commit => [commit.heights, commit.options.handoff ?? false])).toEqual([
-      [[1, 2], false],
-      [[3, 4], true],
-      [[5, 6], true]
+    expect(commits.map(commit => [commit.heights[0], commit.heights.at(-1)])).toEqual([[11, 100]]);
+    expect(tails.map(tail => [tail.nextHeight, tail.refused ?? false])).toEqual([
+      [11, true],
+      [101, false]
     ]);
-    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_COMPLETED", module: "provider", handoffHeight: 6 }));
   });
 
-  it("retries a refused handoff without blocks after the poll interval", async () => {
-    const { runner, committer } = setup({ module: "bme", fromHeight: 1, marker: 10, syncCheckpoints: [10] });
-    committer.handoffWithoutBlocks.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  it("waits a poll interval while sync is still below the replayed height", async () => {
+    const { runner, tails } = setup({ module: "bme", fromHeight: 1, marker: 10, syncCheckpoints: [5, 5, 10], pollIntervalMs: 40 });
+    const startedAt = performance.now();
 
     await runner.start();
 
-    expect(committer.handoffWithoutBlocks).toHaveBeenCalledTimes(2);
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(35);
+    expect(tails.map(tail => [tail.nextHeight, tail.loadedHeights])).toEqual([[11, []]]);
+  });
+
+  it("follows the sync checkpoint when sync starts during a fixed-end replay", async () => {
+    const { runner, commits, tails, logger } = setup({
+      module: "provider",
+      fromHeight: 1,
+      toHeight: 120,
+      batchSize: 60,
+      syncCheckpoints: [undefined, undefined, 125]
+    });
+
+    await runner.start();
+
+    expect(commits.map(commit => [commit.heights[0], commit.heights.at(-1)])).toEqual([
+      [1, 60],
+      [61, 120]
+    ]);
+    expect(tails.map(tail => [tail.nextHeight, tail.endWithoutSync, tail.loadedHeights])).toEqual([[121, 120, [121, 122, 123, 124, 125]]]);
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_COMPLETED", module: "provider", handoffHeight: 125 }));
   });
 
   it("retries a checkpoint read that fails transiently instead of aborting the replay", async () => {
-    const { runner, commits, logger } = setup({ module: "provider", fromHeight: 1, toHeight: 2, batchSize: 2, failCheckpointReadsOnce: true });
+    const { runner, tails, logger } = setup({ module: "provider", fromHeight: 1, toHeight: 2, batchSize: 2, failCheckpointReadsOnce: true });
 
     await runner.start();
 
-    expect(commits.map(commit => commit.heights)).toEqual([[1, 2]]);
+    expect(tails.map(tail => tail.loadedHeights)).toEqual([[1, 2]]);
     expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_CHECKPOINT_READ_RETRY" }));
   });
 
-  it("hands off without blocks when the replay already stands at the sync checkpoint", async () => {
-    const { runner, committer, pool } = setup({ module: "bme", fromHeight: 1, marker: 10, syncCheckpoints: [10] });
+  it("hands off without loading blocks when the replay already stands at the sync checkpoint", async () => {
+    const { runner, tails, pool } = setup({ module: "bme", fromHeight: 1, marker: 10, syncCheckpoints: [10] });
 
     await runner.start();
 
-    expect(committer.handoffWithoutBlocks).toHaveBeenCalledWith("replay:bme", 10);
+    expect(tails).toEqual([
+      { stream: "replay:bme", modules: ["bme"], nextHeight: 11, endWithoutSync: undefined, maxBlocks: MAX_HANDOFF_TAIL_BLOCKS, loadedHeights: [] }
+    ]);
     expect(pool.getBlock).not.toHaveBeenCalled();
+  });
+
+  it("retries a catch-up batch whose commit fails transiently", async () => {
+    const { runner, committer, commits, logger } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [70], batchSize: 60 });
+    committer.commitBatch.mockRejectedValueOnce(new Error("connection reset"));
+
+    await runner.start();
+
+    expect(commits.map(commit => [commit.heights[0], commit.heights.at(-1)])).toEqual([[11, 70]]);
+    expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_COMMIT_RETRY", height: 70 }));
+  });
+
+  it("retries a tail that fails transiently and verifies it from the same block again", async () => {
+    const { runner, committer, tails, logger } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [12], previousBlockHash: "hash-10" });
+    committer.commitHandoffTail.mockImplementationOnce(async tail => {
+      await tail.loadBlocks(11, 12);
+      throw new Error("connection reset");
+    });
+
+    await runner.start();
+
+    expect(tails.map(tail => tail.loadedHeights)).toEqual([[11, 12]]);
+    expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "REPLAY_HANDOFF_RETRY", height: 10 }));
+  });
+
+  it("halts when the tail's first block does not follow the last replayed block", async () => {
+    const { runner, logger } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [12], previousBlockHash: "another-chain" });
+
+    await expect(runner.start()).rejects.toThrow("Parent hash mismatch at height 11; halting replay");
+    expect(logger.error).toHaveBeenCalledWith({
+      event: "REPLAY_CONTINUITY_BROKEN",
+      height: 11,
+      expectedParentHash: Buffer.from("another-chain").toString("hex"),
+      actualParentHash: Buffer.from("hash-10").toString("hex")
+    });
+  });
+
+  it("halts when a block inside the tail does not follow the one before it", async () => {
+    const { runner } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [13], brokenParentAt: 12 });
+
+    await expect(runner.start()).rejects.toThrow("Parent hash mismatch at height 12; halting replay");
+  });
+
+  it("halts a catch-up batch whose block does not follow the one before it", async () => {
+    const { runner, commits } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [200], brokenParentAt: 12, batchSize: 1 });
+
+    await expect(runner.start()).rejects.toThrow("Parent hash mismatch at height 12; halting replay");
+    expect(commits.map(commit => commit.heights)).toEqual([[11]]);
   });
 
   it("seeds genesis for a balance replay when the import is enabled", async () => {
@@ -151,14 +297,33 @@ describe(ModuleReplayRunnerService.name, () => {
     await runner.start();
 
     expect(genesisImport.ensureSeeded).toHaveBeenCalledWith(1);
-    expect(genesisImport.ensureSeeded.mock.invocationCallOrder[0]).toBeLessThan(committer.commitBatch.mock.invocationCallOrder[0]);
+    expect(genesisImport.ensureSeeded.mock.invocationCallOrder[0]).toBeLessThan(committer.commitHandoffTail.mock.invocationCallOrder[0]);
+  });
+
+  it("does not seed genesis for another module's replay", async () => {
+    const { runner, genesisImport } = setup({ module: "gov", fromHeight: 1, toHeight: 2, genesisImportEnabled: true });
+
+    await runner.start();
+
+    expect(genesisImport.ensureSeeded).not.toHaveBeenCalled();
   });
 
   it("rejects with RunnerInterruptedError when stopped before the handoff", async () => {
-    const { runner, committer } = setup({ module: "gov", fromHeight: 1, toHeight: 10, batchSize: 2 });
+    const { runner, committer, tails } = setup({ module: "gov", fromHeight: 1, toHeight: 200, batchSize: 2 });
     committer.commitBatch.mockImplementationOnce(async () => {
       await runner.dispose();
-      return { modulesSkipped: [], handoffCompleted: false };
+      return { modulesSkipped: [] };
+    });
+
+    await expect(runner.start()).rejects.toThrow(RunnerInterruptedError);
+    expect(tails).toEqual([]);
+  });
+
+  it("rejects with RunnerInterruptedError when stopped while the tail fails", async () => {
+    const { runner, committer } = setup({ module: "gov", fromHeight: 1, marker: 10, syncCheckpoints: [12] });
+    committer.commitHandoffTail.mockImplementationOnce(async () => {
+      await runner.dispose();
+      throw new Error("connection ended");
     });
 
     await expect(runner.start()).rejects.toThrow(RunnerInterruptedError);
@@ -175,10 +340,14 @@ describe(ModuleReplayRunnerService.name, () => {
     batchSize?: number;
     reset?: boolean;
     marker?: number;
+    storedBlockBelowStart?: number;
     syncCheckpoints?: (number | undefined)[];
-    handoffResults?: boolean[];
+    syncCheckpointsUnderLock?: number[];
     genesisImportEnabled?: boolean;
     failCheckpointReadsOnce?: boolean;
+    pollIntervalMs?: number;
+    previousBlockHash?: string;
+    brokenParentAt?: number;
   }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
@@ -190,7 +359,7 @@ describe(ModuleReplayRunnerService.name, () => {
       BACKFILL_CONCURRENCY: "4",
       BACKFILL_RESET_MODULE: input.reset ? "true" : "false",
       GENESIS_IMPORT: input.genesisImportEnabled ? "true" : "false",
-      SYNC_POLL_INTERVAL_MS: "1"
+      SYNC_POLL_INTERVAL_MS: String(input.pollIntervalMs ?? 1)
     });
 
     const executed: unknown[] = [];
@@ -198,17 +367,23 @@ describe(ModuleReplayRunnerService.name, () => {
     const moduleReset = mock<ModuleResetService>();
     moduleReset.reset.mockResolvedValue(undefined);
     const syncCheckpoints = [...(input.syncCheckpoints ?? [])];
-    const handoffResults = [...(input.handoffResults ?? [])];
+    const syncCheckpointsUnderLock = [...(input.syncCheckpointsUnderLock ?? [])];
     let markerHeight = input.marker;
+    let lastReadSyncCheckpoint: number | undefined;
 
-    const readSyncCheckpoint = () => (syncCheckpoints.length > 1 ? syncCheckpoints.shift() : syncCheckpoints[0]);
+    const readSyncCheckpoint = () => {
+      lastReadSyncCheckpoint = syncCheckpoints.length > 1 ? syncCheckpoints.shift() : syncCheckpoints[0];
+      return lastReadSyncCheckpoint;
+    };
     let checkpointReadsToFail = input.failCheckpointReadsOnce ? 1 : 0;
     const dbFake = {
       select: () => ({
         from: (table: unknown) => ({
           where: (where: unknown) => {
             if (table !== IndexerState) {
-              return Promise.resolve([]);
+              return Object.assign(Promise.resolve(input.previousBlockHash ? [{ hash: Buffer.from(input.previousBlockHash) }] : []), {
+                limit: () => Promise.resolve(input.storedBlockBelowStart === undefined ? [] : [{ height: input.storedBlockBelowStart }])
+              });
             }
             if (checkpointReadsToFail > 0) {
               checkpointReadsToFail--;
@@ -250,7 +425,10 @@ describe(ModuleReplayRunnerService.name, () => {
     pool.getBlockResults.mockResolvedValue({ height: "0", txs_results: null });
 
     const decoder = mock<BlockDecoderService>();
-    decoder.decode.mockImplementation(block => buildDecodedBlock(parseInt(block.block.header.height)));
+    decoder.decode.mockImplementation(block => {
+      const decoded = buildDecodedBlock(parseInt(block.block.header.height));
+      return decoded.height === input.brokenParentAt ? { ...decoded, parentHash: Buffer.from("fork") } : decoded;
+    });
 
     const archive = mock<BlockArchiveService>();
     archive.isEnabled.mockReturnValue(false);
@@ -259,10 +437,21 @@ describe(ModuleReplayRunnerService.name, () => {
     const committer = mock<BlockCommitterService>();
     committer.commitBatch.mockImplementation(async (blocks, options) => {
       commits.push({ heights: blocks.map(block => block.height), options });
-      const handoffCompleted = options.handoff ? handoffResults.shift() ?? true : false;
-      return { modulesSkipped: [], handoffCompleted };
+      return { modulesSkipped: [] };
     });
-    committer.handoffWithoutBlocks.mockResolvedValue(true);
+
+    const tails: Array<Omit<HandoffTailInput, "loadBlocks" | "modules"> & { modules: string[]; loadedHeights: number[]; refused?: boolean }> = [];
+    committer.commitHandoffTail.mockImplementation(async ({ loadBlocks, modules, ...tail }) => {
+      const lastReplayedHeight = tail.nextHeight - 1;
+      const tailEnd = syncCheckpointsUnderLock.shift() ?? lastReadSyncCheckpoint ?? tail.endWithoutSync ?? lastReplayedHeight;
+      if (tailEnd < lastReplayedHeight || tailEnd - lastReplayedHeight > tail.maxBlocks) {
+        tails.push({ ...tail, modules: [...modules], loadedHeights: [], refused: true });
+        return { completed: false, lastReplayedHeight };
+      }
+      const loaded = tailEnd > lastReplayedHeight ? await loadBlocks(tail.nextHeight, tailEnd) : [];
+      tails.push({ ...tail, modules: [...modules], loadedHeights: loaded.map(block => block.height) });
+      return { completed: true, lastReplayedHeight: tailEnd };
+    });
 
     const genesisImport = mock<GenesisImportService>();
     genesisImport.ensureSeeded.mockResolvedValue(undefined);
@@ -280,7 +469,19 @@ describe(ModuleReplayRunnerService.name, () => {
       logger
     );
 
-    return { runner, pool, committer, commits, genesisImport, moduleReset, logger, executed, markerUpserts, resetCallsAtFirstLock: () => resetCallsPerLock[0] };
+    return {
+      runner,
+      pool,
+      committer,
+      commits,
+      tails,
+      genesisImport,
+      moduleReset,
+      logger,
+      executed,
+      markerUpserts,
+      resetCallsAtFirstLock: () => resetCallsPerLock[0]
+    };
   }
 
   function buildDecodedBlock(height: number): DecodedBlock {
