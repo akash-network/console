@@ -21,6 +21,7 @@ export class UrlService {
   static bmeGraph = (snapshot: string) => `/bme-graph/${snapshot}`;
   static solanaMigration = () => "/solana-migration";
   static solanaMigrationGraph = (snapshot: string) => `/solana-migration-graph/${snapshot}`;
+  static frozenWallets = () => "/frozen-wallets";
 }
 
 export function appendSearchParams(params: { [key: string]: string | number | boolean }) {

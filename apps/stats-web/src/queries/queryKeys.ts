@@ -49,5 +49,6 @@ export class QueryKeys {
   static getSinkDashboardDataKey = () => ["SINK_DASHBOARD_DATA"];
   static getSinkTransfersKey = (sort: string, limit: number) => ["SINK_TRANSFERS", sort, limit];
   static getSinkUnbondingsKey = () => ["SINK_UNBONDINGS"];
+  static getFrozenWalletsDashboardDataKey = () => ["FROZEN_WALLETS_DASHBOARD_DATA"];
   static getGpuPricesKey = () => ["GPU_PRICES"];
 }

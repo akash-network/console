@@ -1,12 +1,14 @@
 import type { SeriesPoint } from "@/lib/series/series";
 import { toSeries, toSeriesAfterCompletedDays } from "@/lib/series/series";
 import { formatBytes, formatCompact, formatNumber, formatUsd } from "@/lib/statsFormat/statsFormat";
-import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
+import type { BmeDashboardData, DashboardData, FrozenWalletsDashboardData, SinkDashboardData } from "@/types";
 import type { FeatureFlag } from "@/types/feature-flags";
 import type { GraphResponse } from "@/types/snapshots";
 import {
   BmeSnapshots,
   BmeSnapshotsUrlParam,
+  FrozenWalletsSnapshots,
+  FrozenWalletsSnapshotsUrlParam,
   ProviderSnapshots,
   ProviderSnapshotsUrlParam,
   SinkSnapshots,
@@ -15,12 +17,13 @@ import {
   SnapshotsUrlParam
 } from "@/types/snapshots";
 
-export type GraphKind = "graph" | "provider-graph" | "bme-graph" | "solana-migration-graph";
+export type GraphKind = "graph" | "provider-graph" | "bme-graph" | "solana-migration-graph" | "frozen-wallets-graph";
 
 export type GraphSources = {
   dashboard?: DashboardData;
   bme?: BmeDashboardData;
   sink?: SinkDashboardData;
+  frozenWallets?: FrozenWalletsDashboardData;
 };
 
 export type GraphMetric = {
@@ -39,6 +42,7 @@ export type GraphMetric = {
   snapshotsEndOnCompletedDay?: boolean;
   measuresLast24Hours?: boolean;
   measuresSinceUtcMidnight?: boolean;
+  hasWholeNumberAxis?: boolean;
   featureFlag?: FeatureFlag;
 };
 
@@ -51,7 +55,7 @@ const usd = {
   formatValue: (value: number) => formatUsd(value),
   formatAxisValue: (value: number) => formatUsd(value, { compact: true })
 };
-const count = { csvUnit: "count", scale: asIs, formatValue: formatNumber, formatAxisValue: formatCompact };
+const count = { csvUnit: "count", scale: asIs, formatValue: formatNumber, formatAxisValue: formatCompact, hasWholeNumberAxis: true };
 const vcpu = { csvUnit: "vCPU", scale: fromMilli, formatValue: (value: number) => `${formatNumber(value)} vCPU`, formatAxisValue: formatCompact };
 const bytes = { csvUnit: "bytes", scale: asIs, formatValue: formatBytes, formatAxisValue: formatBytes };
 const tokens = (denom: string) => ({
@@ -256,7 +260,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     readCurrent: fromCapacity(capacity => capacity.totalStorage)
   },
   ...bmeMetrics(),
-  ...solanaMigrationMetrics()
+  ...solanaMigrationMetrics(),
+  ...frozenWalletsMetrics()
 ];
 
 function bmeMetrics(): GraphMetric[] {
@@ -325,6 +330,47 @@ function solanaMigrationMetrics(): GraphMetric[] {
     measuresLast24Hours: dailyKeys.has(key),
     readCurrent: (sources: GraphSources) => {
       const value = sources.sink?.now?.[key];
+
+      return value === undefined || unit === "count" ? value : fromMicro(value);
+    }
+  }));
+}
+
+function frozenWalletsMetrics(): GraphMetric[] {
+  const definitions: [keyof typeof FrozenWalletsSnapshots, "AKT" | "count", string, string, string][] = [
+    ["walletCount", "count", "Frozen wallets", "Frozen wallets", "Wallets frozen through the hold module, by their owner or by a network upgrade."],
+    [
+      "upgradeFrozenWalletCount",
+      "count",
+      "Frozen by upgrade",
+      "Wallets frozen by a network upgrade",
+      "Compromised wallets a network upgrade froze, with no transaction from their owner."
+    ],
+    [
+      "ownerFrozenWalletCount",
+      "count",
+      "Frozen by owner",
+      "Wallets frozen by their owner",
+      "Wallets whose owner sent the transaction that freezes them for good."
+    ],
+    ["totalUakt", "AKT", "AKT frozen", "AKT frozen", "AKT owned by frozen wallets: unbonding, held for them, liquid and staked."],
+    ["unbondingUakt", "AKT", "AKT unbonding", "Frozen AKT unbonding", "AKT frozen wallets are unbonding, which the hold module takes once it unlocks."],
+    ["heldUakt", "AKT", "AKT held", "AKT held by the hold module", "Unbonded stake and staking rewards the hold module keeps for frozen wallets."],
+    ["liquidUakt", "AKT", "AKT liquid", "Frozen AKT in wallet balances", "AKT sitting in the balances of frozen wallets, which they can no longer send."],
+    ["stakedUakt", "AKT", "AKT staked", "Frozen AKT staked", "AKT frozen wallets still have delegated to validators."]
+  ];
+
+  return definitions.map(([key, unit, label, title, description]) => ({
+    kind: "frozen-wallets-graph" as const,
+    urlParam: FrozenWalletsSnapshotsUrlParam[key],
+    snapshot: FrozenWalletsSnapshots[key],
+    ...(unit === "count" ? count : tokens(unit)),
+    group: "Frozen wallets",
+    label,
+    title,
+    description,
+    readCurrent: (sources: GraphSources) => {
+      const value = sources.frozenWallets?.now?.[key];
 
       return value === undefined || unit === "count" ? value : fromMicro(value);
     }
