@@ -811,6 +811,16 @@ describe(DeploymentUpdate.name, () => {
       expect(replaceInput()).toMatchObject({ dseq: "5678", loadedSdl: undefined, manifestVersion: undefined });
     });
 
+    it("keeps the editor closed when the page returns to the deployment it was opened for", async () => {
+      const { isSdlEditorOpen, showDeployment } = setup();
+      await userEvent.click(editSdlButton());
+
+      showDeployment("5678");
+      showDeployment("1234");
+
+      expect(isSdlEditorOpen()).toBe(false);
+    });
+
     it("starts from the current SDL and version when the editor opens again", async () => {
       const { replaceInput, sdlEditorProps, showDefinition } = setup();
       await userEvent.click(editSdlButton());
