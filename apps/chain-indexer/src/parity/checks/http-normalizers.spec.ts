@@ -22,7 +22,7 @@ describe("http normalizers", () => {
       gasUsed: 5,
       gasWanted: 7,
       proposer: { address: "P" },
-      transactions: [{ hash: "T1", isSuccess: false, fee: 3, messages: [{ type: "/a.Msg", amount: 1 }] }]
+      transactions: [{ hash: "T1", isSuccess: false, error: "failed", fee: 3, messages: [{ type: "/b.Msg" }, { type: "/a.Msg", amount: 1 }] }]
     });
     const v2 = normalizeV2Block({
       height: 10,
@@ -41,7 +41,10 @@ describe("http normalizers", () => {
           gasWanted: 7,
           fee: [],
           memo: null,
-          messages: [{ index: 0, type: "/a.Msg", amount: null }]
+          messages: [
+            { index: 0, type: "/a.Msg", amount: null },
+            { index: 1, type: "/b.Msg", amount: null }
+          ]
         }
       ]
     });
@@ -53,8 +56,21 @@ describe("http normalizers", () => {
       hash: "AB",
       gasUsed: 5,
       gasWanted: 7,
-      transactions: [{ hash: "T1", isSuccess: false, messageTypes: ["/a.Msg"] }]
+      transactions: [{ hash: "T1", isSuccess: false, error: "failed", messageTypes: ["/a.Msg", "/b.Msg"] }]
     });
+  });
+
+  it("reads a legacy transaction without an error as having none", () => {
+    const legacy = normalizeLegacyBlock({
+      height: 10,
+      datetime: "d",
+      hash: "AB",
+      gasUsed: 5,
+      gasWanted: 7,
+      transactions: [{ hash: "T1", isSuccess: true, messages: [] }]
+    });
+
+    expect(legacy.transactions).toEqual([{ hash: "T1", isSuccess: true, error: null, messageTypes: [] }]);
   });
 
   it("sums a block's gas from its transactions on the v2 side", () => {
@@ -74,12 +90,12 @@ describe("http normalizers", () => {
     expect(v2).toMatchObject({ gasUsed: 11, gasWanted: 22 });
   });
 
-  it("keys block summaries by height with their datetime and transaction count", () => {
+  it("keys block summaries by height with their datetime and transaction counts", () => {
     expect(normalizeLegacyBlockSummaries([{ height: 3, datetime: "d3", transactionCount: 2, totalTransactionCount: 9 }])).toEqual(
-      new Map([[3, { height: 3, datetime: "d3", transactionCount: 2 }]])
+      new Map([[3, { height: 3, datetime: "d3", transactionCount: 2, totalTransactionCount: 9 }]])
     );
     expect(normalizeV2BlockSummaries([{ height: 3, datetime: "d3", hash: "H", proposer: V2_PROPOSER, transactionCount: 2, totalTransactionCount: 9 }])).toEqual(
-      new Map([[3, { height: 3, datetime: "d3", transactionCount: 2 }]])
+      new Map([[3, { height: 3, datetime: "d3", transactionCount: 2, totalTransactionCount: 9 }]])
     );
   });
 
@@ -122,13 +138,15 @@ describe("http normalizers", () => {
           datetime: "d",
           hash: "T",
           code: 0,
+          error: null,
           gasUsed: 1,
           gasWanted: 1,
           fee: [],
+          memo: null,
           roles: ["signer"],
           messages: [
-            { index: 0, type: "/a.MsgRevokeAllowance" },
-            { index: 1, type: "/b.MsgRevoke" }
+            { index: 0, type: "/a.MsgRevokeAllowance", amount: null },
+            { index: 1, type: "/b.MsgRevoke", amount: null }
           ]
         }
       ]

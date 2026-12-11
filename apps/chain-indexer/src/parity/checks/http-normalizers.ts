@@ -10,6 +10,7 @@ export interface NormalizedBlockSummary {
   height: number;
   datetime: string;
   transactionCount: number;
+  totalTransactionCount: number;
 }
 
 export interface NormalizedTransaction {
@@ -19,13 +20,17 @@ export interface NormalizedTransaction {
   messageTypes: string[];
 }
 
+export interface NormalizedBlockTransaction extends NormalizedTransaction {
+  error: string | null;
+}
+
 export interface NormalizedBlock {
   height: number;
   datetime: string;
   hash: string;
   gasUsed: number;
   gasWanted: number;
-  transactions: NormalizedTransaction[];
+  transactions: NormalizedBlockTransaction[];
 }
 
 export interface NormalizedAddressTransactions {
@@ -50,7 +55,7 @@ const LegacyMessageSchema = z.object({ type: z.string() });
 
 const LegacyTransactionSchema = z.object({ hash: z.string(), isSuccess: z.boolean(), messages: z.array(LegacyMessageSchema) });
 
-const LegacyBlockSummarySchema = z.object({ height: z.number(), datetime: z.string(), transactionCount: z.number() });
+const LegacyBlockSummarySchema = z.object({ height: z.number(), datetime: z.string(), transactionCount: z.number(), totalTransactionCount: z.number() });
 
 const LegacyBlockSchema = z.object({
   height: z.number(),
@@ -58,7 +63,7 @@ const LegacyBlockSchema = z.object({
   hash: z.string(),
   gasUsed: z.number(),
   gasWanted: z.number(),
-  transactions: z.array(LegacyTransactionSchema)
+  transactions: z.array(LegacyTransactionSchema.extend({ error: z.string().nullish() }))
 });
 
 const LegacyAddressTransactionsSchema = z.object({
@@ -97,7 +102,12 @@ export function normalizeLegacyBlock(body: unknown): NormalizedBlock {
     hash: block.hash,
     gasUsed: block.gasUsed,
     gasWanted: block.gasWanted,
-    transactions: block.transactions.map(tx => ({ hash: tx.hash, isSuccess: tx.isSuccess, messageTypes: tx.messages.map(message => message.type) }))
+    transactions: block.transactions.map(tx => ({
+      hash: tx.hash,
+      isSuccess: tx.isSuccess,
+      error: tx.error ?? null,
+      messageTypes: sortedMessageTypes(tx.messages)
+    }))
   };
 }
 
@@ -109,11 +119,16 @@ export function normalizeV2Block(body: unknown): NormalizedBlock {
     hash: block.hash,
     gasUsed: block.transactions.reduce((sum, tx) => sum + tx.gasUsed, 0),
     gasWanted: block.transactions.reduce((sum, tx) => sum + tx.gasWanted, 0),
-    transactions: block.transactions.map(tx => ({ hash: tx.hash, isSuccess: tx.code === 0, messageTypes: tx.messages.map(message => message.type) }))
+    transactions: block.transactions.map(tx => ({
+      hash: tx.hash,
+      isSuccess: tx.code === 0,
+      error: tx.error,
+      messageTypes: sortedMessageTypes(tx.messages)
+    }))
   };
 }
 
-/** The legacy address history loads a transaction's messages in no particular order, so both sides compare them sorted. */
+/** The legacy API loads a transaction's messages in no particular order, so both sides compare them sorted. */
 function sortedMessageTypes(messages: { type: string }[]): string[] {
   return messages.map(message => message.type).sort();
 }
@@ -178,7 +193,15 @@ export function normalizeV2NetworkStats(body: unknown): NormalizedNetworkStats {
 
 function byHeight(summaries: NormalizedBlockSummary[]): Map<number, NormalizedBlockSummary> {
   return new Map(
-    summaries.map(summary => [summary.height, { height: summary.height, datetime: summary.datetime, transactionCount: summary.transactionCount }])
+    summaries.map(summary => [
+      summary.height,
+      {
+        height: summary.height,
+        datetime: summary.datetime,
+        transactionCount: summary.transactionCount,
+        totalTransactionCount: summary.totalTransactionCount
+      }
+    ])
   );
 }
 
