@@ -11,8 +11,18 @@ describe(findRelatedDeployment.name, () => {
     expect(findRelatedDeployment("/akash.market.v1beta5.MsgCreateLease", data)).toEqual(deployment);
   });
 
-  it("reads the deployment from the escrow account a deposit funds", () => {
-    const data = { id: { xid: "akash1owner/42", scope: "deployment" }, signer: "akash1signer" };
+  it.each([
+    ["a digit string", "42"],
+    ["a number", 42],
+    ["the Long object the legacy codecs store", { low: 42, high: 0, unsigned: true }]
+  ])("reads a dseq given as %s", (_, dseq) => {
+    const data = { bid_id: { owner: "akash1owner", dseq, gseq: 1, oseq: 1, provider: "akash1provider" } };
+
+    expect(findRelatedDeployment("/akash.market.v1beta1.MsgCreateLease", data)).toEqual(deployment);
+  });
+
+  it.each([["deployment"], [1], [undefined]])("reads the deployment from the escrow account a deposit funds when its scope is %s", scope => {
+    const data = { id: { xid: "akash1owner/42", scope }, signer: "akash1signer" };
 
     expect(findRelatedDeployment("/akash.escrow.v1.MsgAccountDeposit", data)).toEqual(deployment);
   });
@@ -21,10 +31,12 @@ describe(findRelatedDeployment.name, () => {
     expect(findRelatedDeployment("/akash.escrow.v1.MsgAccountDeposit", { id: { xid: "akash1owner/42/1/1/akash1provider", scope: "bid" } })).toBeNull();
     expect(findRelatedDeployment("/akash.escrow.v1.MsgAccountDeposit", { id: { xid: "prefix akash1owner/42", scope: "deployment" } })).toBeNull();
     expect(findRelatedDeployment("/akash.escrow.v1.MsgAccountDeposit", { id: { xid: 42 } })).toBeNull();
+    expect(findRelatedDeployment("/akash.escrow.v1.MsgAccountDeposit", { id: { xid: "akash1owner/42", scope: "bid" } })).toBeNull();
+    expect(findRelatedDeployment("/akash.escrow.v1.MsgAccountDeposit", { id: { xid: "akash1owner/42", scope: 2 } })).toBeNull();
   });
 
   it("skips an id that does not name a deployment and reads the next one", () => {
-    const data = { id: { owner: "akash1owner", dseq: { low: 42, high: 0 } }, lease_id: deployment };
+    const data = { id: { owner: "akash1owner", dseq: "not a sequence" }, lease_id: deployment };
 
     expect(findRelatedDeployment("/akash.market.v1beta5.MsgCloseLease", data)).toEqual(deployment);
     expect(findRelatedDeployment("/akash.market.v1beta5.MsgCloseLease", { id: { owner: 1, dseq: "42" } })).toBeNull();
@@ -45,7 +57,7 @@ describe(findRelatedDeployment.name, () => {
         "opaque",
         { typeUrl: "/cosmos.bank.v1beta1.MsgSend", decoded: { id: { owner: "akash1other", dseq: "1" } } },
         { typeUrl: "/akash.deployment.v1beta4.MsgCloseDeployment", decoded: null },
-        { typeUrl: "/akash.deployment.v1beta4.MsgCloseDeployment", decoded: { id: deployment } },
+        { typeUrl: "/akash.deployment.v1beta3.MsgCloseDeployment", decoded: { id: { owner: "akash1owner", dseq: { low: 42, high: 0, unsigned: true } } } },
         { typeUrl: "/akash.deployment.v1beta4.MsgCloseDeployment", decoded: { id: { owner: "akash1later", dseq: "2" } } }
       ]
     };

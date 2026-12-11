@@ -597,7 +597,12 @@ export const DeploymentEvents = akashSchema.table(
     type: deploymentEventType("type").notNull(),
     details: jsonb("details")
   },
-  t => [primaryKey({ columns: [t.deploymentId, t.height, t.ordinal] })]
+  t => [
+    primaryKey({ columns: [t.deploymentId, t.height, t.ordinal] }),
+    index("deployment_events_lease_created_idx")
+      .on(t.height, t.txIndex, t.msgIndex)
+      .where(sql`${t.type} = 'lease_created'`)
+  ]
 );
 
 /**

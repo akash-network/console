@@ -41,6 +41,15 @@ describe("messagesRouter", () => {
     expect(messageQuery.listByType).not.toHaveBeenCalled();
   });
 
+  it("rejects a range that ends before it starts and accepts one of a single block", async () => {
+    const { app, messageQuery } = setup();
+    messageQuery.listByType.mockResolvedValue({ messages: [], nextCursor: null });
+
+    expect((await app.request(`/v1/messages?${TYPE}&fromHeight=200&toHeight=199`)).status).toBe(400);
+    expect(messageQuery.listByType).not.toHaveBeenCalled();
+    expect((await app.request(`/v1/messages?${TYPE}&fromHeight=200&toHeight=200`)).status).toBe(200);
+  });
+
   it("rejects a malformed type, range, page size and cursor", async () => {
     const { app, messageQuery } = setup();
     const range = "fromHeight=100&toHeight=200";

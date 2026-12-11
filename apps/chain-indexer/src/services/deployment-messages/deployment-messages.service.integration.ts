@@ -15,6 +15,7 @@ const CREATE_BID = "/akash.market.v1beta5.MsgCreateBid";
 const CREATE_LEASE = "/akash.market.v1beta5.MsgCreateLease";
 const WITHDRAW = "/akash.market.v1beta5.MsgWithdrawLease";
 const LEGACY_WITHDRAW = "/akash.market.v1beta2.MsgWithdrawLease";
+const PAUSE_GROUP = "/akash.deployment.v1beta4.MsgPauseGroup";
 
 describe(DeploymentMessagesService.name, () => {
   it("lists the messages behind a deployment's events newest first, once per message", async () => {
@@ -41,6 +42,15 @@ describe(DeploymentMessagesService.name, () => {
     expect(messages.map(message => message.type)).not.toContain(UPDATE);
     expect(messages.map(message => message.type)).not.toContain(LEGACY_WITHDRAW);
     expect(messages.filter(message => message.height === 17)).toEqual([]);
+  });
+
+  it("leaves out a group message together with the lease closes it caused", async () => {
+    const { service } = await setup();
+
+    const messages = (await service.list(OWNER, "7")) ?? [];
+
+    expect(messages.map(message => message.type)).not.toContain(PAUSE_GROUP);
+    expect(messages.filter(message => message.height === 13)).toEqual([]);
   });
 
   it("keeps each deployment's messages apart", async () => {
@@ -90,6 +100,7 @@ describe(DeploymentMessagesService.name, () => {
       [11, 1],
       [12, 0],
       [13, 0],
+      [13, 1],
       [14, 0],
       [15, 0],
       [16, 0]
@@ -100,7 +111,7 @@ describe(DeploymentMessagesService.name, () => {
         transactions.map(([height, index]) => ({ height, index, hash: Buffer.from(`${height}0${index}`, "hex"), code: 0, gasUsed: 1, gasWanted: 1, fee: [] }))
       );
 
-    const typeUrls = [CREATE, UPDATE, CLOSE, DEPOSIT, CREATE_BID, CREATE_LEASE, WITHDRAW, LEGACY_WITHDRAW];
+    const typeUrls = [CREATE, UPDATE, CLOSE, DEPOSIT, CREATE_BID, CREATE_LEASE, WITHDRAW, LEGACY_WITHDRAW, PAUSE_GROUP];
     const types = await db
       .insert(MessageTypes)
       .values(typeUrls.map(type => ({ type })))
@@ -113,6 +124,7 @@ describe(DeploymentMessagesService.name, () => {
       { height: 11, txIndex: 1, index: 0, typeId: typeId(CREATE_BID), body: null },
       { height: 12, txIndex: 0, index: 0, typeId: typeId(CREATE_LEASE), body: null },
       { height: 13, txIndex: 0, index: 0, typeId: typeId(UPDATE), body: null },
+      { height: 13, txIndex: 1, index: 0, typeId: typeId(PAUSE_GROUP), body: null },
       { height: 14, txIndex: 0, index: 0, typeId: typeId(DEPOSIT), body: null },
       { height: 15, txIndex: 0, index: 0, typeId: typeId(LEGACY_WITHDRAW), body: null },
       { height: 15, txIndex: 0, index: 1, typeId: typeId(WITHDRAW), body: null },
@@ -135,6 +147,8 @@ describe(DeploymentMessagesService.name, () => {
       },
       { deploymentId: deployment.id, height: 12, ordinal: 0, txIndex: 0, msgIndex: 0, type: "lease_created", details: acceptedBid },
       { deploymentId: deployment.id, height: 13, ordinal: 0, txIndex: 0, msgIndex: 0, type: "updated" },
+      { deploymentId: deployment.id, height: 13, ordinal: 1, txIndex: 1, msgIndex: 0, type: "group_paused", details: { gseq: 1 } },
+      { deploymentId: deployment.id, height: 13, ordinal: 2, txIndex: 1, msgIndex: 0, type: "lease_closed", details: acceptedBid },
       { deploymentId: deployment.id, height: 14, ordinal: 0, txIndex: 0, msgIndex: 0, type: "deposited" },
       { deploymentId: deployment.id, height: 15, ordinal: 0, txIndex: 0, msgIndex: 0, type: "lease_withdrawn" },
       { deploymentId: deployment.id, height: 15, ordinal: 1, txIndex: 0, msgIndex: 1, type: "lease_withdrawn" },

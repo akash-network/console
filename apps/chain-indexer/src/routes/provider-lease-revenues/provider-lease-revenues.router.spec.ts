@@ -27,6 +27,7 @@ describe("providerLeaseRevenuesRouter", () => {
     expect((await app.request("/v1/provider-lease-revenues?memo=m")).status).toBe(400);
     expect((await app.request("/v1/provider-lease-revenues?memo=m&afterHeight=-1")).status).toBe(400);
     expect((await app.request("/v1/provider-lease-revenues?memo=m&afterHeight=1.5")).status).toBe(400);
+    expect((await app.request("/v1/provider-lease-revenues?memo=managed%00wallet&afterHeight=1")).status).toBe(400);
     expect(providerLeaseRevenues.list).not.toHaveBeenCalled();
   });
 

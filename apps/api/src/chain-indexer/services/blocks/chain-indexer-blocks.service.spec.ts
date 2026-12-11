@@ -114,6 +114,21 @@ describe(ChainIndexerBlocksService.name, () => {
       expect(await service.getBlockWithTransactionsByHeight(99)).toBeNull();
     });
 
+    it.each([0, -5, 2.5, Number.NaN])("returns null for %s without asking chain-indexer, since no block has that height", async height => {
+      const { service, api } = setup({});
+
+      expect(await service.getBlockWithTransactionsByHeight(height)).toBeNull();
+      expect(api.v1.getBlock).not.toHaveBeenCalled();
+    });
+
+    it("asks chain-indexer for the chain's first block", async () => {
+      const { service, api } = setup({ failure: new ApiError(404, {}, "GET /v1/blocks/{height} → 404") });
+
+      await service.getBlockWithTransactionsByHeight(1);
+
+      expect(api.v1.getBlock).toHaveBeenCalledWith({ height: 1 }, { signal: expect.any(AbortSignal) });
+    });
+
     it("passes on any other failure so the caller can fall back", async () => {
       const failure = new ApiError(500, {}, "GET /v1/blocks/{height} → 500");
       const { service } = setup({ failure });
