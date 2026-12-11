@@ -268,6 +268,26 @@ describe(PlacementCard.name, () => {
     expect(screen.queryByText("Provider not responding")).not.toBeInTheDocument();
   });
 
+  it("explains how to recover a lease whose provider is not responding", () => {
+    const ReclamationCard = vi.fn((_props: Parameters<typeof DEPENDENCIES.ReclamationCard>[0]) => <div>recovery</div>);
+    const lease = buildLease();
+    setup({
+      lease,
+      leaseStatusError: new AxiosError("Unavailable", "502", undefined, undefined, { status: 502 } as never),
+      dependencies: { ReclamationCard }
+    });
+
+    expect(screen.getByText("recovery")).toBeInTheDocument();
+    expect(ReclamationCard.mock.calls[0][0]).toEqual(expect.objectContaining({ lease, dseq: "123", cause: "unreachable" }));
+  });
+
+  it("offers no recovery while the provider answers", () => {
+    const ReclamationCard = vi.fn(() => <div>recovery</div>);
+    setup({ dependencies: { ReclamationCard } });
+
+    expect(screen.queryByText("recovery")).not.toBeInTheDocument();
+  });
+
   function setup(input?: {
     lease?: LeaseDto;
     provider?: ApiProviderList;
