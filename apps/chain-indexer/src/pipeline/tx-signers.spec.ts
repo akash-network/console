@@ -1,4 +1,4 @@
-import { createMultisigThresholdPubkey, encodeSecp256k1Pubkey, pubkeyToAddress } from "@cosmjs/amino";
+import { createMultisigThresholdPubkey, encodeEd25519Pubkey, encodeSecp256k1Pubkey, pubkeyToAddress } from "@cosmjs/amino";
 import { encodePubkey } from "@cosmjs/proto-signing";
 import { SignerInfo } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { describe, expect, it } from "vitest";
@@ -15,12 +15,43 @@ describe(deriveTxSigners.name, () => {
     expect(signers).toEqual([{ address: pubkeyToAddress(pubkey, "akash"), sequence: "42" }]);
   });
 
-  it("names a multisig signer by its own account rather than its member keys", () => {
-    const multisig = createMultisigThresholdPubkey([encodeSecp256k1Pubkey(compressedKey(1)), encodeSecp256k1Pubkey(compressedKey(2))], 2);
+  it("names a multisig signer by its own account and records its threshold and member accounts", () => {
+    const members = [encodeSecp256k1Pubkey(compressedKey(1)), encodeSecp256k1Pubkey(compressedKey(2)), encodeSecp256k1Pubkey(compressedKey(3))];
+    const multisig = createMultisigThresholdPubkey(members, 2);
 
     const signers = deriveTxSigners([SignerInfo.fromPartial({ publicKey: encodePubkey(multisig), sequence: 3n })], []);
 
-    expect(signers).toEqual([{ address: pubkeyToAddress(multisig, "akash"), sequence: "3" }]);
+    expect(signers).toEqual([
+      {
+        address: pubkeyToAddress(multisig, "akash"),
+        sequence: "3",
+        multisig: { threshold: 2, members: multisig.value.pubkeys.map(member => pubkeyToAddress(member, "akash")) }
+      }
+    ]);
+    expect(signers[0].multisig?.members.toSorted()).toEqual(members.map(member => pubkeyToAddress(member, "akash")).toSorted());
+  });
+
+  it("leaves a multisig member key that is not secp256k1 out of the members", () => {
+    const secp256k1Member = encodeSecp256k1Pubkey(compressedKey(1));
+    const multisig = createMultisigThresholdPubkey([secp256k1Member, encodeEd25519Pubkey(new Uint8Array(32).fill(7))], 1);
+
+    const [signer] = deriveTxSigners([SignerInfo.fromPartial({ publicKey: encodePubkey(multisig), sequence: 0n })], []);
+
+    expect(signer.multisig).toEqual({ threshold: 1, members: [pubkeyToAddress(secp256k1Member, "akash")] });
+  });
+
+  it("records no multisig facts for a single-key signer", () => {
+    const [signer] = deriveTxSigners([SignerInfo.fromPartial({ publicKey: encodePubkey(encodeSecp256k1Pubkey(compressedKey(1))), sequence: 1n })], []);
+
+    expect(signer).not.toHaveProperty("multisig");
+  });
+
+  it("keeps a signer whose public key cannot be decoded, falling back to its account sequence event", () => {
+    const undecodable = { typeUrl: "/cosmos.crypto.unknown.PubKey", value: new Uint8Array([1, 2, 3]) };
+
+    const signers = deriveTxSigners([SignerInfo.fromPartial({ publicKey: undecodable, sequence: 4n })], [accountSequenceEvent("akash1unknown/4")]);
+
+    expect(signers).toEqual([{ address: "akash1unknown", sequence: "4" }]);
   });
 
   it("falls back to the ante handler's account sequence event for a signer without a public key", () => {
