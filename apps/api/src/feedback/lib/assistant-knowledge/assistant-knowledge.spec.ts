@@ -100,7 +100,9 @@ describe("assistant knowledge", () => {
       ["when does my API key expire", "console-basics#api-keys-deploying-from-ci"],
       ["conversation privacy stored", "console-basics#assistant-conversations-privacy"],
       ["which GPUs can I rent", "console-basics#finding-gpus-providers"],
-      ["delete my account", "console-basics#account-organization-project-deletion"]
+      ["delete my account", "console-basics#account-organization-project-deletion"],
+      ['This deployment shows "Provider not responding". What went wrong, and how do I fix it?', "troubleshooting-runtime#provider-not-responding"],
+      ["pull model manifest: 412: requires a newer version of Ollama", "troubleshooting-runtime#model-download-never-finishes"]
     ])("finds the right chunk for %s", (query, chunkId) => {
       expect(assistantKnowledge.search(query).results[0].id).toBe(chunkId);
     });
