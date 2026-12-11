@@ -72,10 +72,11 @@ const { data } = await api.v1.listAddressTransactions({ address, skip: 0, limit:
 
 ## Jobs role
 
-`INDEXER_ROLE=jobs` runs the two deliberate off-chain tasks on their own schedules, in their own process, so a slow scrape never delays ingestion:
+`INDEXER_ROLE=jobs` runs the side tasks on their own schedules, in their own process, so a slow scrape never delays ingestion:
 
 - `price-history` (every `PRICE_SYNC_INTERVAL_MS`, default hourly) fetches CoinGecko's daily USD close for `PRICE_COINGECKO_ID` (default `akash-network`; set it empty to disable) over the last 360 days into `akash.daily_prices`, then restates `daily_usd_spent` on exactly the rollup days whose price moved.
 - `keybase-identities` (every `KEYBASE_SYNC_INTERVAL_MS`, default six hours) resolves each validator's on-chain `identity` (a Keybase key suffix) to `keybase_username` and `keybase_avatar_url`, and clears both once the identity is removed, malformed or unknown to Keybase, so a rotated identity never keeps its old name. A failed lookup is logged and retried next run.
+- `escrow-check` (every `ESCROW_CHECK_INTERVAL_MS`, default daily) compares the escrow funds of every open deployment and the withdrawn amount and balance of every open lease with the chain's own state at the `sync` checkpoint height. Each difference is logged as `ESCROW_CHECK_DIFFERENCE` and the run is recorded as failed; a clean run logs `ESCROW_CHECK_OK`. Deployments the settlement closed at an overdraw and the chain has not closed yet (`closed_by_settlement`) are left out, and the check is skipped while an `akash` replay runs. It needs a node that still serves the checkpoint height.
 
 Each job runs one at a time: a tick that finds the previous run still going is skipped (`JOB_TICK_SKIPPED`), and a run past `JOB_TIMEOUT_MS` (default five minutes) is aborted and recorded as failed. Every run logs `JOB_STARTED` and `JOB_COMPLETED` or `JOB_FAILED` with its duration, increments the `indexer_job_runs_total` counter (by job and outcome) and records `indexer_job_duration_ms`, and updates `job_runs`, which `GET /v1/status` lists as `jobs` with the last status, error and counts. A failure to record an outcome (the `job_runs` write itself, failing or stalling past 30 s) is logged as `JOB_OBSERVER_FAILED` and never stops scheduling. On shutdown the scheduler gives in-flight runs ten seconds to finish, then aborts them and records them as failed with the shutdown as the error. A run that ignores its abort keeps the job's slot until it settles, so two runs of one job never overlap.
 
