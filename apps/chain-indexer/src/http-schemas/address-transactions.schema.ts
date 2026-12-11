@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
-import { CoinSchema, TransactionMessageSchema } from "@src/http-schemas/blocks.schema";
+import { BlockTransactionSchema } from "@src/http-schemas/blocks.schema";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -27,16 +27,10 @@ export const ListAddressTransactionsQuerySchema = z.object({
 
 export const AccountTxRoleSchema = z.enum(["signer", "sender", "receiver"]);
 
-export const AddressTransactionSchema = z.object({
+export const AddressTransactionSchema = BlockTransactionSchema.omit({ index: true }).extend({
   height: z.number(),
   datetime: z.string(),
-  hash: z.string(),
-  code: z.number(),
-  gasUsed: z.number(),
-  gasWanted: z.number(),
-  fee: z.array(CoinSchema),
-  roles: z.array(AccountTxRoleSchema).openapi({ description: "How the address took part: it signed the transaction, or sent or received coins in it" }),
-  messages: z.array(TransactionMessageSchema)
+  roles: z.array(AccountTxRoleSchema).openapi({ description: "How the address took part: it signed the transaction, or sent or received coins in it" })
 });
 
 export const ListAddressTransactionsResponseSchema = z.object({

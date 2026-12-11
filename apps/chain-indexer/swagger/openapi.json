@@ -250,19 +250,35 @@
                                 "type": "string",
                                 "nullable": true
                               },
+                              "accountAddress": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Account address of the validator's operator"
+                              },
                               "moniker": {
                                 "type": "string",
                                 "nullable": true
+                              },
+                              "avatarUrl": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Keybase picture of the validator's identity"
                               }
                             },
                             "required": [
                               "address",
                               "operatorAddress",
-                              "moniker"
+                              "accountAddress",
+                              "moniker",
+                              "avatarUrl"
                             ]
                           },
                           "transactionCount": {
                             "type": "number"
+                          },
+                          "totalTransactionCount": {
+                            "type": "number",
+                            "description": "Transactions on the chain up to and including this block"
                           }
                         },
                         "required": [
@@ -270,7 +286,8 @@
                           "datetime",
                           "hash",
                           "proposer",
-                          "transactionCount"
+                          "transactionCount",
+                          "totalTransactionCount"
                         ]
                       }
                     }
@@ -338,15 +355,27 @@
                               "type": "string",
                               "nullable": true
                             },
+                            "accountAddress": {
+                              "type": "string",
+                              "nullable": true,
+                              "description": "Account address of the validator's operator"
+                            },
                             "moniker": {
                               "type": "string",
                               "nullable": true
+                            },
+                            "avatarUrl": {
+                              "type": "string",
+                              "nullable": true,
+                              "description": "Keybase picture of the validator's identity"
                             }
                           },
                           "required": [
                             "address",
                             "operatorAddress",
-                            "moniker"
+                            "accountAddress",
+                            "moniker",
+                            "avatarUrl"
                           ]
                         },
                         "transactionCount": {
@@ -368,7 +397,13 @@
                                 "type": "string"
                               },
                               "code": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "0 when the transaction succeeded"
+                              },
+                              "error": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The chain's log for a failed transaction"
                               },
                               "gasUsed": {
                                 "type": "number"
@@ -394,6 +429,10 @@
                                   ]
                                 }
                               },
+                              "memo": {
+                                "type": "string",
+                                "nullable": true
+                              },
                               "messages": {
                                 "type": "array",
                                 "items": {
@@ -404,11 +443,29 @@
                                     },
                                     "type": {
                                       "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "object",
+                                      "nullable": true,
+                                      "properties": {
+                                        "denom": {
+                                          "type": "string"
+                                        },
+                                        "amount": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "denom",
+                                        "amount"
+                                      ],
+                                      "description": "The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message"
                                     }
                                   },
                                   "required": [
                                     "index",
-                                    "type"
+                                    "type",
+                                    "amount"
                                   ]
                                 }
                               }
@@ -417,9 +474,11 @@
                               "index",
                               "hash",
                               "code",
+                              "error",
                               "gasUsed",
                               "gasWanted",
                               "fee",
+                              "memo",
                               "messages"
                             ]
                           }
@@ -485,14 +544,8 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "height": {
-                            "type": "number"
-                          },
                           "index": {
                             "type": "number"
-                          },
-                          "datetime": {
-                            "type": "string"
                           },
                           "hash": {
                             "type": "string"
@@ -500,10 +553,6 @@
                           "code": {
                             "type": "number",
                             "description": "0 when the transaction succeeded"
-                          },
-                          "codespace": {
-                            "type": "string",
-                            "nullable": true
                           },
                           "error": {
                             "type": "string",
@@ -573,21 +622,31 @@
                                 "amount"
                               ]
                             }
+                          },
+                          "height": {
+                            "type": "number"
+                          },
+                          "datetime": {
+                            "type": "string"
+                          },
+                          "codespace": {
+                            "type": "string",
+                            "nullable": true
                           }
                         },
                         "required": [
-                          "height",
                           "index",
-                          "datetime",
                           "hash",
                           "code",
-                          "codespace",
                           "error",
                           "gasUsed",
                           "gasWanted",
                           "fee",
                           "memo",
-                          "messages"
+                          "messages",
+                          "height",
+                          "datetime",
+                          "codespace"
                         ]
                       }
                     }
@@ -634,14 +693,8 @@
                     "data": {
                       "type": "object",
                       "properties": {
-                        "height": {
-                          "type": "number"
-                        },
                         "index": {
                           "type": "number"
-                        },
-                        "datetime": {
-                          "type": "string"
                         },
                         "hash": {
                           "type": "string"
@@ -649,10 +702,6 @@
                         "code": {
                           "type": "number",
                           "description": "0 when the transaction succeeded"
-                        },
-                        "codespace": {
-                          "type": "string",
-                          "nullable": true
                         },
                         "error": {
                           "type": "string",
@@ -745,6 +794,16 @@
                             ]
                           }
                         },
+                        "height": {
+                          "type": "number"
+                        },
+                        "datetime": {
+                          "type": "string"
+                        },
+                        "codespace": {
+                          "type": "string",
+                          "nullable": true
+                        },
                         "feePayer": {
                           "type": "string",
                           "nullable": true
@@ -793,18 +852,18 @@
                         }
                       },
                       "required": [
-                        "height",
                         "index",
-                        "datetime",
                         "hash",
                         "code",
-                        "codespace",
                         "error",
                         "gasUsed",
                         "gasWanted",
                         "fee",
                         "memo",
                         "messages",
+                        "height",
+                        "datetime",
+                        "codespace",
                         "feePayer",
                         "feeGranter",
                         "signers"
@@ -894,17 +953,17 @@
                           "items": {
                             "type": "object",
                             "properties": {
-                              "height": {
-                                "type": "number"
-                              },
-                              "datetime": {
-                                "type": "string"
-                              },
                               "hash": {
                                 "type": "string"
                               },
                               "code": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "0 when the transaction succeeded"
+                              },
+                              "error": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The chain's log for a failed transaction"
                               },
                               "gasUsed": {
                                 "type": "number"
@@ -930,17 +989,9 @@
                                   ]
                                 }
                               },
-                              "roles": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "signer",
-                                    "sender",
-                                    "receiver"
-                                  ]
-                                },
-                                "description": "How the address took part: it signed the transaction, or sent or received coins in it"
+                              "memo": {
+                                "type": "string",
+                                "nullable": true
                               },
                               "messages": {
                                 "type": "array",
@@ -952,25 +1003,63 @@
                                     },
                                     "type": {
                                       "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "object",
+                                      "nullable": true,
+                                      "properties": {
+                                        "denom": {
+                                          "type": "string"
+                                        },
+                                        "amount": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "denom",
+                                        "amount"
+                                      ],
+                                      "description": "The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message"
                                     }
                                   },
                                   "required": [
                                     "index",
-                                    "type"
+                                    "type",
+                                    "amount"
                                   ]
                                 }
+                              },
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "roles": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "signer",
+                                    "sender",
+                                    "receiver"
+                                  ]
+                                },
+                                "description": "How the address took part: it signed the transaction, or sent or received coins in it"
                               }
                             },
                             "required": [
-                              "height",
-                              "datetime",
                               "hash",
                               "code",
+                              "error",
                               "gasUsed",
                               "gasWanted",
                               "fee",
-                              "roles",
-                              "messages"
+                              "memo",
+                              "messages",
+                              "height",
+                              "datetime",
+                              "roles"
                             ]
                           }
                         }

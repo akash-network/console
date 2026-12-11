@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
-import { CoinSchema, TransactionMessageSchema } from "@src/http-schemas/blocks.schema";
+import { BlockTransactionSchema, MessageWithAmountSchema } from "@src/http-schemas/blocks.schema";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -14,25 +14,10 @@ export const ListTransactionsQuerySchema = z.object({
   })
 });
 
-export const MessageWithAmountSchema = TransactionMessageSchema.extend({
-  amount: CoinSchema.nullable().openapi({
-    description: "The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message"
-  })
-});
-
-export const TransactionSummarySchema = z.object({
+export const TransactionSummarySchema = BlockTransactionSchema.extend({
   height: z.number(),
-  index: z.number(),
   datetime: z.string(),
-  hash: z.string(),
-  code: z.number().openapi({ description: "0 when the transaction succeeded" }),
-  codespace: z.string().nullable(),
-  error: z.string().nullable().openapi({ description: "The chain's log for a failed transaction" }),
-  gasUsed: z.number(),
-  gasWanted: z.number(),
-  fee: z.array(CoinSchema),
-  memo: z.string().nullable(),
-  messages: z.array(MessageWithAmountSchema)
+  codespace: z.string().nullable()
 });
 
 export const ListTransactionsResponseSchema = z.object({
@@ -57,10 +42,7 @@ export const TransactionSignerSchema = z.object({
 
 export const TransactionDetailMessageSchema = MessageWithAmountSchema.extend({
   data: z.unknown().openapi({ description: "The message in proto JSON form; null for a message type the indexer does not decode" }),
-  relatedDeployment: z
-    .object({ owner: z.string(), dseq: z.string() })
-    .nullable()
-    .openapi({ description: "The deployment an Akash message is about" })
+  relatedDeployment: z.object({ owner: z.string(), dseq: z.string() }).nullable().openapi({ description: "The deployment an Akash message is about" })
 });
 
 export const GetTransactionResponseSchema = z.object({

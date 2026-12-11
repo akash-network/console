@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { createApp } from "@src/app";
-import type { BlockSummary } from "@src/http-schemas/blocks.schema";
+import type { ListedBlock } from "@src/http-schemas/blocks.schema";
 import { BlockQueryService } from "@src/services/block-query/block-query.service";
 
 describe("blocksRouter", () => {
@@ -55,13 +55,14 @@ describe("blocksRouter", () => {
     return { app: createApp("api"), blockQuery };
   }
 
-  function buildSummary(height: number): BlockSummary {
+  function buildSummary(height: number): ListedBlock {
     return {
       height,
       datetime: "2026-08-11T00:00:00.000Z",
       hash: "AA",
-      proposer: { address: "PROP", operatorAddress: null, moniker: null },
-      transactionCount: 0
+      proposer: { address: "PROP", operatorAddress: null, accountAddress: null, moniker: null, avatarUrl: null },
+      transactionCount: 0,
+      totalTransactionCount: 7
     };
   }
 });

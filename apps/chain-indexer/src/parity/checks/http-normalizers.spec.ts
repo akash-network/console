@@ -11,6 +11,8 @@ import {
   normalizeV2NetworkStats
 } from "@src/parity/checks/http-normalizers";
 
+const V2_PROPOSER = { address: "P", operatorAddress: null, accountAddress: null, moniker: null, avatarUrl: null };
+
 describe("http normalizers", () => {
   it("reduces both block detail shapes to the same fields", () => {
     const legacy = normalizeLegacyBlock({
@@ -27,9 +29,21 @@ describe("http normalizers", () => {
       datetime: "2026-09-25T21:44:19.314Z",
       hash: "AB",
       parentHash: null,
-      proposer: { address: "P", operatorAddress: null, moniker: null },
+      proposer: V2_PROPOSER,
       transactionCount: 1,
-      transactions: [{ index: 0, hash: "T1", code: 11, gasUsed: 5, gasWanted: 7, fee: [], messages: [{ index: 0, type: "/a.Msg" }] }]
+      transactions: [
+        {
+          index: 0,
+          hash: "T1",
+          code: 11,
+          gasUsed: 5,
+          error: "failed",
+          gasWanted: 7,
+          fee: [],
+          memo: null,
+          messages: [{ index: 0, type: "/a.Msg", amount: null }]
+        }
+      ]
     });
 
     expect(legacy).toEqual(v2);
@@ -49,11 +63,11 @@ describe("http normalizers", () => {
       datetime: "d",
       hash: "H",
       parentHash: null,
-      proposer: { address: "P", operatorAddress: null, moniker: null },
+      proposer: V2_PROPOSER,
       transactionCount: 2,
       transactions: [
-        { index: 0, hash: "A", code: 0, gasUsed: 1, gasWanted: 2, fee: [], messages: [] },
-        { index: 1, hash: "B", code: 0, gasUsed: 10, gasWanted: 20, fee: [], messages: [] }
+        { index: 0, hash: "A", code: 0, gasUsed: 1, error: null, gasWanted: 2, fee: [], memo: null, messages: [] },
+        { index: 1, hash: "B", code: 0, gasUsed: 10, error: null, gasWanted: 20, fee: [], memo: null, messages: [] }
       ]
     });
 
@@ -64,11 +78,9 @@ describe("http normalizers", () => {
     expect(normalizeLegacyBlockSummaries([{ height: 3, datetime: "d3", transactionCount: 2, totalTransactionCount: 9 }])).toEqual(
       new Map([[3, { height: 3, datetime: "d3", transactionCount: 2 }]])
     );
-    expect(
-      normalizeV2BlockSummaries([
-        { height: 3, datetime: "d3", hash: "H", proposer: { address: "P", operatorAddress: null, moniker: null }, transactionCount: 2 }
-      ])
-    ).toEqual(new Map([[3, { height: 3, datetime: "d3", transactionCount: 2 }]]));
+    expect(normalizeV2BlockSummaries([{ height: 3, datetime: "d3", hash: "H", proposer: V2_PROPOSER, transactionCount: 2, totalTransactionCount: 9 }])).toEqual(
+      new Map([[3, { height: 3, datetime: "d3", transactionCount: 2 }]])
+    );
   });
 
   it("reduces both address history shapes to the same fields", () => {
@@ -76,7 +88,19 @@ describe("http normalizers", () => {
     const v2 = normalizeV2AddressTransactions({
       hasMore: true,
       transactions: [
-        { height: 9, datetime: "d", hash: "T", code: 0, gasUsed: 1, gasWanted: 1, fee: [], roles: ["signer"], messages: [{ index: 0, type: "/x" }] }
+        {
+          height: 9,
+          datetime: "d",
+          hash: "T",
+          code: 0,
+          gasUsed: 1,
+          error: null,
+          gasWanted: 1,
+          fee: [],
+          memo: null,
+          roles: ["signer"],
+          messages: [{ index: 0, type: "/x", amount: null }]
+        }
       ]
     });
 
