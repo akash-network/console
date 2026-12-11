@@ -1,3 +1,4 @@
+import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
@@ -41,7 +42,7 @@ const DEPOSIT_MESSAGE_TYPES = [
 
 /**
  * What a set of owners put into their deployments in a window of block time, read from each deployment's event log: every top-up, and
- * for a deployment created in the window what it holds beyond its top-ups.
+ * for a deployment created in the window its first deposit with any later deposit that was not a top-up.
  */
 @singleton()
 export class DeploymentDepositsService {
@@ -51,58 +52,57 @@ export class DeploymentDepositsService {
     this.#db = db;
   }
 
+  /** The window is narrowed to block heights before anything is joined, so a page costs what happened in the window rather than the owners' whole history. */
   async list({ owners, dseq, from, to, limit, after }: DeploymentDepositsFilter): Promise<ListDeploymentDepositsResponse["data"]> {
-    const depositTypes = sql.join(
-      DEPOSIT_MESSAGE_TYPES.map(type => sql`${type}`),
-      sql`, `
-    );
     const ownerAddresses = sql.join(
       owners.map(owner => sql`${owner}`),
       sql`, `
     );
     const onlyThatDeployment = dseq === undefined ? sql`` : sql`AND ${Deployments.dseq} = ${dseq}`;
-    const onlyAfterCursor = after === undefined ? sql`` : sql`AND (deposits.height, deposits.ordinal, owned.id) > (${sql.join(toCursorKey(after), sql`, `)})`;
+    const onlyAfterCursor =
+      after === undefined ? sql`` : sql`WHERE (deposits.height, deposits.ordinal, deposits.id) > (${sql.join(toCursorKey(after), sql`, `)})`;
 
     const rows = await this.#db.execute<DeploymentDepositRow>(sql`
       WITH owned AS (
-        SELECT ${Deployments.id} AS id, ${Accounts.address} AS owner, ${Deployments.dseq} AS dseq, ${Deployments.denom} AS denom, ${Deployments.deposit} AS deposit
+        SELECT ${Deployments.id} AS id, ${Accounts.address} AS owner, ${Deployments.dseq} AS dseq
         FROM ${Deployments}
         INNER JOIN ${Accounts} ON ${Accounts.id} = ${Deployments.ownerAccountId}
         WHERE ${Accounts.address} IN (${ownerAddresses}) ${onlyThatDeployment}
       ),
-      top_ups AS (
-        SELECT owned.id, ${DeploymentEvents.height} AS height, ${DeploymentEvents.ordinal} AS ordinal, ${DeploymentEvents.txIndex} AS tx_index,
-               (${DeploymentEvents.details} ->> 'amount')::numeric AS amount
+      funding AS (
+        SELECT owned.id, owned.owner, owned.dseq, funded.type, funded.height, funded.ordinal, funded.tx_index, funded.msg_index, funded.details
         FROM owned
-        INNER JOIN ${DeploymentEvents} ON ${DeploymentEvents.deploymentId} = owned.id AND ${DeploymentEvents.type} = 'deposited'
-        INNER JOIN ${Messages}
-          ON ${Messages.height} = ${DeploymentEvents.height} AND ${Messages.txIndex} = ${DeploymentEvents.txIndex} AND ${Messages.index} = ${DeploymentEvents.msgIndex}
-        INNER JOIN ${MessageTypes} ON ${MessageTypes.id} = ${Messages.typeId} AND ${MessageTypes.type} IN (${depositTypes})
+        INNER JOIN ${DeploymentEvents} funded ON funded.deployment_id = owned.id AND funded.type IN ('created', 'deposited')
+        WHERE funded.height >= ${firstHeightAtOrAfter(from)} AND funded.height < ${firstHeightAtOrAfter(to)}
       ),
       deposits AS (
-        SELECT owned.id, 'top_up' AS kind, top_ups.height, top_ups.ordinal, top_ups.tx_index, top_ups.amount
-        FROM owned
-        INNER JOIN top_ups ON top_ups.id = owned.id
+        SELECT funding.id, funding.owner, funding.dseq, funding.details ->> 'denom' AS denom, 'top_up' AS kind, funding.height, funding.ordinal, funding.tx_index,
+               (funding.details ->> 'amount')::numeric AS amount
+        FROM funding
+        WHERE funding.type = 'deposited' AND ${isSentByDepositMessage(sql`funding`)}
         UNION ALL
-        SELECT owned.id, 'deployment_create', ${DeploymentEvents.height}, ${DeploymentEvents.ordinal}, ${DeploymentEvents.txIndex},
-               trunc(owned.deposit) - COALESCE((SELECT sum(top_ups.amount) FROM top_ups WHERE top_ups.id = owned.id), 0)
-        FROM owned
-        INNER JOIN ${DeploymentEvents} ON ${DeploymentEvents.deploymentId} = owned.id AND ${DeploymentEvents.type} = 'created'
+        SELECT funding.id, funding.owner, funding.dseq, funding.details ->> 'denom', 'deployment_create', funding.height, funding.ordinal, funding.tx_index,
+               (funding.details ->> 'deposit')::numeric + COALESCE((
+                 SELECT sum((deposited.details ->> 'amount')::numeric)
+                 FROM ${DeploymentEvents} deposited
+                 WHERE deposited.deployment_id = funding.id AND deposited.type = 'deposited' AND NOT ${isSentByDepositMessage(sql`deposited`)}
+               ), 0)
+        FROM funding
+        WHERE funding.type = 'created'
       )
-      SELECT owned.id AS deployment_id, deposits.ordinal, owned.owner, owned.dseq::text AS dseq, deposits.kind, deposits.height, ${Blocks.datetime} AS datetime, ${Transactions.hash} AS hash, owned.denom,
+      SELECT deposits.id AS deployment_id, deposits.ordinal, deposits.owner, deposits.dseq::text AS dseq, deposits.kind, deposits.height, ${Blocks.datetime} AS datetime, ${Transactions.hash} AS hash, deposits.denom,
              deposits.amount::text AS amount,
-             (GREATEST(deposits.amount, 0) * CASE
-               WHEN owned.denom = 'uakt' THEN COALESCE(${DailyPrices.price}::double precision, 0)
-               WHEN owned.denom IN ('uusdc', 'uact') THEN 1
+             (deposits.amount * CASE
+               WHEN deposits.denom = 'uakt' THEN COALESCE(${DailyPrices.price}::double precision, 0)
+               WHEN deposits.denom IN ('uusdc', 'uact') THEN 1
                ELSE 0
              END)::double precision AS micro_usd
       FROM deposits
-      INNER JOIN owned ON owned.id = deposits.id
       INNER JOIN ${Blocks} ON ${Blocks.height} = deposits.height
       LEFT JOIN ${Transactions} ON ${Transactions.height} = deposits.height AND ${Transactions.index} = deposits.tx_index
       LEFT JOIN ${DailyPrices} ON ${DailyPrices.date} = (${Blocks.datetime} AT TIME ZONE 'UTC')::date AND ${DailyPrices.denom} = 'uakt'
-      WHERE ${Blocks.datetime} >= ${from.toISOString()}::timestamptz AND ${Blocks.datetime} < ${to.toISOString()}::timestamptz ${onlyAfterCursor}
-      ORDER BY deposits.height, deposits.ordinal, owned.id
+      ${onlyAfterCursor}
+      ORDER BY deposits.height, deposits.ordinal, deposits.id
       LIMIT ${limit + 1}
     `);
     const page = rows.slice(0, limit);
@@ -125,6 +125,29 @@ export class DeploymentDepositsService {
 
     return row ? { height: Number(row.height), datetime: new Date(row.datetime).toISOString() } : null;
   }
+}
+
+const NO_SUCH_HEIGHT = sql`9223372036854775807`;
+
+/** Block times only grow with height, so a window of block time is a range of heights. */
+function firstHeightAtOrAfter(time: Date): SQL {
+  return sql`COALESCE((
+    SELECT ${Blocks.height} FROM ${Blocks} WHERE ${Blocks.datetime} >= ${time.toISOString()}::timestamptz ORDER BY ${Blocks.datetime} LIMIT 1
+  ), ${NO_SUCH_HEIGHT})`;
+}
+
+function isSentByDepositMessage(event: SQL): SQL {
+  const depositTypes = sql.join(
+    DEPOSIT_MESSAGE_TYPES.map(type => sql`${type}`),
+    sql`, `
+  );
+  return sql`EXISTS (
+    SELECT 1
+    FROM ${Messages}
+    INNER JOIN ${MessageTypes} ON ${MessageTypes.id} = ${Messages.typeId}
+    WHERE ${Messages.height} = ${event}.height AND ${Messages.txIndex} = ${event}.tx_index AND ${Messages.index} = ${event}.msg_index
+      AND ${MessageTypes.type} IN (${depositTypes})
+  )`;
 }
 
 /** While a replay rebuilds the deployment events, live sync leaves them to it, so they reach only as far as the replay has got. */
