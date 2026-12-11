@@ -4,6 +4,7 @@ import { inject, singleton } from "tsyringe";
 import { AccountBalances, Accounts, IndexerState } from "@src/db/schema";
 import { mapWithConcurrency } from "@src/lib/map-with-concurrency/map-with-concurrency";
 import type { CoinAmount } from "@src/pipeline/balance/coin-amount";
+import { UNTRACKED_ACCOUNT_ADDRESSES } from "@src/pipeline/balance/module-address-registry";
 import { SYNC_STREAM } from "@src/pipeline/block-committer.service";
 import { readModulesUnderReplay } from "@src/pipeline/module-replay/replay-markers";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
@@ -33,8 +34,9 @@ interface AccountBalance {
 
 /**
  * Proves the ledger matches the chain. At the indexer's `sync` checkpoint height it compares each sampled
- * account's current balance against the node's bank balance, and the ledger's total per denom against the
- * chain's supply. Querying at the checkpoint (not the moving tip) keeps the comparison race-free.
+ * account's current balance against the node's bank balance, and the ledger's total per denom, plus the
+ * untracked system accounts' balances read from the chain, against the chain's supply. Querying at the
+ * checkpoint (not the moving tip) keeps the comparison race-free.
  */
 @singleton()
 export class ReconcileService {
@@ -70,7 +72,7 @@ export class ReconcileService {
     this.#logger.info({ event: "RECONCILE_START", height, accounts: balances.length, sampled: sampled.length });
 
     const accountMatches = await mapWithConcurrency(sampled, RECONCILE_CONCURRENCY, async account => {
-      const chain = decodeAllBalances((await this.#rpc.abciQuery(ALL_BALANCES_PATH, encodeAllBalancesRequest(account.address), height)).value);
+      const chain = await this.#chainBalance(account.address, height);
       const diffs = diffCoins(chain, account.coins);
       if (diffs.length === 0) return true;
       this.#logger.error({ event: "RECONCILE_ACCOUNT_MISMATCH", address: account.address, diffs: format(diffs) });
@@ -80,7 +82,8 @@ export class ReconcileService {
     let mismatches = accountMatches.filter(matched => !matched).length;
 
     const chainSupply = decodeTotalSupply((await this.#rpc.abciQuery(TOTAL_SUPPLY_PATH, encodeTotalSupplyRequest(), height)).value);
-    const supplyDiffs = diffCoins(chainSupply, totals(balances));
+    const untracked = await Promise.all([...UNTRACKED_ACCOUNT_ADDRESSES].map(async address => ({ address, coins: await this.#chainBalance(address, height) })));
+    const supplyDiffs = diffCoins(chainSupply, totals([...balances, ...untracked]));
     if (supplyDiffs.length > 0) {
       mismatches++;
       this.#logger.error({ event: "RECONCILE_SUPPLY_MISMATCH", diffs: format(supplyDiffs) });
@@ -128,6 +131,10 @@ export class ReconcileService {
     }
 
     return [...byAddress.entries()].map(([address, coins]) => ({ address, coins }));
+  }
+
+  async #chainBalance(address: string, height: number): Promise<CoinAmount[]> {
+    return decodeAllBalances((await this.#rpc.abciQuery(ALL_BALANCES_PATH, encodeAllBalancesRequest(address), height)).value);
   }
 
   /** Samples the highest-balance accounts, which carry the most reconciliation signal, capping RPC round-trips at `sampleSize`. */

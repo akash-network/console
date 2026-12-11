@@ -39,6 +39,11 @@ export function deriveModuleAddress(moduleName: string, prefix: string): string 
   return toBech32(prefix, digest.subarray(0, 20));
 }
 
+/** Module accounts whose balance moves every block or transaction and that no one browses, so they get no ledger, balance or activity rows. */
+export const UNTRACKED_ACCOUNT_ADDRESSES: ReadonlySet<string> = new Set(
+  ["fee_collector", "distribution"].map(moduleName => deriveModuleAddress(moduleName, AKASH_ADDRESS_PREFIX))
+);
+
 export interface ModuleAddressRegistry {
   roleOf(address: string): ModuleRole | undefined;
 }
