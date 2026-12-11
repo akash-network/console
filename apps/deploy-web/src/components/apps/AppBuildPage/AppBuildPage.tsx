@@ -8,6 +8,7 @@ import { NextSeo } from "next-seo";
 
 import Layout from "@src/components/layout/Layout";
 import { NotFoundPage } from "@src/components/shared/NotFoundPage/NotFoundPage";
+import { ViewPanel } from "@src/components/shared/ViewPanel";
 import { useAppBuildQuery, useAppQuery } from "@src/queries/useAppsQuery";
 import { UrlService } from "@src/utils/urlUtils";
 import type { AppBuildStatus as Status } from "../appBuild/appBuild";
@@ -15,7 +16,7 @@ import { commitTitleOf, durationSecondsOf, formatDuration, isUnfinishedBuild, sh
 import { AppBuildStatus } from "../AppBuildStatus/AppBuildStatus";
 import { AppsPageHeader } from "../AppsPageHeader/AppsPageHeader";
 
-export const DEPENDENCIES = { Layout, NotFoundPage, NextSeo, useAppQuery, useAppBuildQuery };
+export const DEPENDENCIES = { Layout, NotFoundPage, NextSeo, ViewPanel, useAppQuery, useAppBuildQuery };
 
 const STEPS: ReadonlyArray<{ status: Status; label: string }> = [
   { status: "queued", label: "Queued" },
@@ -129,10 +130,16 @@ export function AppBuildPage({ appId, buildId, dependencies: d = DEPENDENCIES }:
           <h2 id="build-log" className="mb-3 text-base font-semibold">
             Build log
           </h2>
-          <div className="max-h-[560px] overflow-auto rounded-xl border bg-neutral-950 p-4 font-mono text-[12.5px] leading-5 text-neutral-200">
-            {build.logs ? <pre className="whitespace-pre-wrap break-words">{build.logs}</pre> : <p className="text-neutral-400">{emptyLogMessageOf(build)}</p>}
-            <div ref={logEnd} />
-          </div>
+          <d.ViewPanel stickToBottom>
+            <div className="h-full overflow-auto rounded-xl border bg-neutral-950 p-4 font-mono text-[12.5px] leading-5 text-neutral-200">
+              {build.logs ? (
+                <pre className="whitespace-pre-wrap break-words">{build.logs}</pre>
+              ) : (
+                <p className="text-neutral-400">{emptyLogMessageOf(build)}</p>
+              )}
+              <div ref={logEnd} />
+            </div>
+          </d.ViewPanel>
         </section>
       </div>
     </d.Layout>

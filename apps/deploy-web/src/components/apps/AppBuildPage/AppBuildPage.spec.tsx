@@ -209,6 +209,13 @@ describe(AppBuildPage.name, () => {
       expect(within(log).getByText(/Step 1\/4 : FROM node:22\s+Step 2\/4 : COPY \. \./)).toBeInTheDocument();
     });
 
+    it("fits the log to the window, so only the log scrolls", () => {
+      const { ViewPanel } = setup({ build: buildAppBuildWithLogs({ logs: "Step 1/4 : FROM node:22" }) });
+
+      expect(ViewPanel).toHaveBeenCalledWith(expect.objectContaining({ stickToBottom: true }), {});
+      expect(within(screen.getByRole("region", { name: "Build log" })).getByText("Step 1/4 : FROM node:22")).toBeInTheDocument();
+    });
+
     it("explains that a rollback has nothing to build", () => {
       setup({ build: buildAppBuildWithLogs({ trigger: "rollback", status: "deploying", logs: "" }) });
 
@@ -283,7 +290,8 @@ describe(AppBuildPage.name, () => {
         isLoading: input.isBuildLoading ?? false
       })
     );
-    const dependencies = MockComponents(DEPENDENCIES, { Layout, NotFoundPage, NextSeo, useAppQuery, useAppBuildQuery });
+    const ViewPanel = vi.fn<typeof DEPENDENCIES.ViewPanel>(({ children }) => <>{children}</>);
+    const dependencies = MockComponents(DEPENDENCIES, { Layout, NotFoundPage, NextSeo, ViewPanel, useAppQuery, useAppBuildQuery });
     const page = () => <AppBuildPage appId="app-1" buildId="build-1" dependencies={dependencies} />;
     const view = render(page());
 
@@ -292,6 +300,6 @@ describe(AppBuildPage.name, () => {
       view.rerender(page());
     }
 
-    return { Layout, NotFoundPage, NextSeo, useAppQuery, useAppBuildQuery, scrollIntoView, showBuild };
+    return { Layout, NotFoundPage, NextSeo, ViewPanel, useAppQuery, useAppBuildQuery, scrollIntoView, showBuild };
   }
 });
