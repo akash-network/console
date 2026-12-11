@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle, buttonVariants } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import { Check, ExternalLink, GitBranch } from "lucide-react";
@@ -33,14 +33,14 @@ export function AppBuildPage({ appId, buildId, dependencies: d = DEPENDENCIES }:
   const buildQuery = d.useAppBuildQuery(appId, buildId);
   const app = appQuery.data;
   const build = buildQuery.data;
-  const logEnd = useRef<HTMLDivElement>(null);
+  const [logEnd, setLogEnd] = useState<HTMLDivElement | null>(null);
   const logLength = build?.logs.length ?? 0;
 
   useEffect(
     function followLog() {
-      logEnd.current?.scrollIntoView({ block: "nearest" });
+      logEnd?.scrollIntoView({ block: "nearest" });
     },
-    [logLength]
+    [logEnd, logLength]
   );
 
   if (appQuery.isLoading || buildQuery.isLoading) return <d.Layout background="dots" isLoading disableContainer />;
@@ -137,7 +137,7 @@ export function AppBuildPage({ appId, buildId, dependencies: d = DEPENDENCIES }:
               ) : (
                 <p className="text-neutral-400">{emptyLogMessageOf(build)}</p>
               )}
-              <div ref={logEnd} />
+              <div ref={setLogEnd} />
             </div>
           </d.ViewPanel>
         </section>
