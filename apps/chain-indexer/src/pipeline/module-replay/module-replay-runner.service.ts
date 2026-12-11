@@ -115,6 +115,11 @@ export class ModuleReplayRunnerService {
       await this.#begin(stream, module, fromHeight);
       cursor = fromHeight;
     }
+    if (fixedEnd !== undefined && fixedEnd < cursor - 1) {
+      throw new Error(
+        `BACKFILL_TO_HEIGHT ${fixedEnd} is below height ${cursor - 1}, which this module replay already reached; with no sync checkpoint it would wait forever`
+      );
+    }
 
     if (module === "balance" && this.#config.GENESIS_IMPORT) {
       await this.#genesisImport.ensureSeeded(fromHeight);

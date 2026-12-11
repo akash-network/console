@@ -678,6 +678,7 @@ describe(BlockCommitterService.name, () => {
       expect(providerWriter.write).not.toHaveBeenCalled();
       expect(bmeWriter.write).not.toHaveBeenCalled();
       expect(actMigration.segment).not.toHaveBeenCalled();
+      expect(actMigration.markCommitted).not.toHaveBeenCalled();
       expect(insertedRows.map(call => call.table)).toEqual([HANDOFF_LOCK]);
       expect(deletions.map(deletion => [deletion.table, renderSql(deletion.where).params])).toEqual([[IndexerState, ["replay:gov"]]]);
     });

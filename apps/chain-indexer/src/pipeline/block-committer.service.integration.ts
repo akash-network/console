@@ -68,7 +68,8 @@ describe(BlockCommitterService.name, () => {
       parentHash: Buffer.from(`hash-${height - 1}`),
       proposerAddress: "PROPOSER",
       transactions: [],
-      blockEvents: []
+      blockEvents: [],
+      explorerBlockEvents: []
     };
   }
 

@@ -43,6 +43,22 @@ describe(ModuleReplayRunnerService.name, () => {
     expect(pool.getBlock).toHaveBeenCalledWith(4);
   });
 
+  it("fails a resume whose BACKFILL_TO_HEIGHT is below the height already replayed, instead of waiting for a sync that is not running", async () => {
+    const { runner, pool, tails } = setup({ module: "provider", fromHeight: 1, toHeight: 6, marker: 10 });
+
+    await expect(runner.start()).rejects.toThrow("BACKFILL_TO_HEIGHT 6 is below height 10");
+    expect(pool.getBlock).not.toHaveBeenCalled();
+    expect(tails).toEqual([]);
+  });
+
+  it("completes a resume that already stands at BACKFILL_TO_HEIGHT in an empty tail", async () => {
+    const { runner, tails } = setup({ module: "provider", fromHeight: 1, toHeight: 6, marker: 6 });
+
+    await runner.start();
+
+    expect(tails.map(tail => [tail.nextHeight, tail.loadedHeights])).toEqual([[7, []]]);
+  });
+
   it("replays a long fixed range in batches without the lock and removes the marker in an empty tail", async () => {
     const { runner, commits, tails, logger } = setup({ module: "provider", fromHeight: 1, toHeight: 120, batchSize: 60 });
 
@@ -189,7 +205,9 @@ describe(ModuleReplayRunnerService.name, () => {
 
     await runner.start();
 
-    expect(tails).toEqual([{ stream: "replay:bme", modules: ["bme"], nextHeight: 11, endWithoutSync: undefined, maxBlocks: MAX_HANDOFF_TAIL_BLOCKS, loadedHeights: [] }]);
+    expect(tails).toEqual([
+      { stream: "replay:bme", modules: ["bme"], nextHeight: 11, endWithoutSync: undefined, maxBlocks: MAX_HANDOFF_TAIL_BLOCKS, loadedHeights: [] }
+    ]);
     expect(pool.getBlock).not.toHaveBeenCalled();
   });
 
@@ -416,7 +434,19 @@ describe(ModuleReplayRunnerService.name, () => {
       logger
     );
 
-    return { runner, pool, committer, commits, tails, genesisImport, moduleReset, logger, executed, markerUpserts, resetCallsAtFirstLock: () => resetCallsPerLock[0] };
+    return {
+      runner,
+      pool,
+      committer,
+      commits,
+      tails,
+      genesisImport,
+      moduleReset,
+      logger,
+      executed,
+      markerUpserts,
+      resetCallsAtFirstLock: () => resetCallsPerLock[0]
+    };
   }
 
   function buildDecodedBlock(height: number): DecodedBlock {
