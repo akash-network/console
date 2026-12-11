@@ -304,6 +304,7 @@ export class AppBuildService {
       image: this.imageRegistryService.pushReferenceOf({ appId: app.id, buildId: build.id }),
       registryCredentials: this.imageRegistryService.credentials,
       insecureRegistryHost: this.imageRegistryService.insecureHost,
+      runImage: this.config.GIT_DEPLOYMENTS_RUN_IMAGE,
       reportUrl: `${callbackBaseUrl}/v1/app-builds/${build.id}`,
       reportToken,
       timeoutSeconds: this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES * 60,
