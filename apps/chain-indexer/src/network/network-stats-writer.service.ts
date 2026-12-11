@@ -19,6 +19,7 @@ export interface NetworkWriteOptions {
 export interface NetworkBlockRef {
   height: number;
   datetime: Date;
+  transactions: readonly unknown[];
 }
 
 interface RunningNetworkState {
@@ -26,6 +27,7 @@ interface RunningNetworkState {
   lastAggregatedAt: Date;
   activeLeaseCount: number;
   totalLeaseCount: number;
+  totalTxCount: number;
   activeProviderCount: number;
   activeCpuUnits: number;
   activeGpuUnits: number;
@@ -61,8 +63,9 @@ function utcDay(datetime: Date): string {
 /**
  * Maintains the singleton current-network-state row and the append-only daily rollups inside the
  * block transaction, from the per-block deltas the akash writer measured across its reducer fold.
- * Every aggregated block also drops the leases whose predicted close height it reaches and accrues
- * one block of spend at the active leases' summed price, as the legacy dashboard did.
+ * Every aggregated block also drops the leases whose predicted close height it reaches, accrues
+ * one block of spend at the active leases' summed price, as the legacy dashboard did, and adds its
+ * transactions to the running transaction count.
  * The row is locked FOR UPDATE and `last_aggregated_height` is the replay watermark, so duplicate
  * commits and overlapping writers fold each block exactly once. A UTC day is closed atomically with
  * the first block of the following day; the closed day's USD is filled immediately when its price is
@@ -118,6 +121,7 @@ export class NetworkStatsWriter {
         this.#applyContribution(state, expiring, -1, block.height);
       }
       this.#accrueSpend(state);
+      state.totalTxCount += block.transactions.length;
       state.lastAggregatedHeight = block.height;
       state.lastAggregatedAt = block.datetime;
     }
@@ -176,6 +180,7 @@ export class NetworkStatsWriter {
       lastAggregatedAt: row.lastAggregatedAt,
       activeLeaseCount: row.activeLeaseCount,
       totalLeaseCount: row.totalLeaseCount,
+      totalTxCount: row.totalTxCount,
       activeProviderCount: row.activeProviderCount,
       activeCpuUnits: row.activeCpuUnits,
       activeGpuUnits: row.activeGpuUnits,
@@ -251,6 +256,7 @@ export class NetworkStatsWriter {
         closeAt: state.lastAggregatedAt,
         activeLeaseCount: state.activeLeaseCount,
         totalLeaseCount: state.totalLeaseCount,
+        totalTxCount: state.totalTxCount,
         dailyLeaseCount: state.totalLeaseCount - previousTotals.totalLeaseCount,
         activeProviderCount: options.providerCountFrozen ? state.activeProviderCount : await this.#countProviders(tx, state.lastAggregatedHeight),
         activeCpuUnits: state.activeCpuUnits,
@@ -290,6 +296,7 @@ export class NetworkStatsWriter {
         lastAggregatedAt: state.lastAggregatedAt,
         activeLeaseCount: state.activeLeaseCount,
         totalLeaseCount: state.totalLeaseCount,
+        totalTxCount: state.totalTxCount,
         activeProviderCount: state.activeProviderCount,
         activeCpuUnits: state.activeCpuUnits,
         activeGpuUnits: state.activeGpuUnits,

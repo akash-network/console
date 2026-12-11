@@ -45,6 +45,7 @@ export class NetworkStatsService {
           datetime: state.lastAggregatedAt.toISOString(),
           activeLeaseCount: state.activeLeaseCount,
           totalLeaseCount: state.totalLeaseCount,
+          transactionCount: state.totalTxCount,
           activeProviderCount: state.activeProviderCount,
           active: {
             cpuUnits: state.activeCpuUnits,
@@ -97,6 +98,7 @@ function toNetworkDay(rollup: RollupWithUsd): NetworkDay {
     closeHeight: rollup.closeHeight,
     activeLeaseCount: rollup.activeLeaseCount,
     totalLeaseCount: rollup.totalLeaseCount,
+    totalTransactionCount: rollup.totalTxCount,
     dailyLeaseCount: rollup.dailyLeaseCount,
     activeProviderCount: rollup.activeProviderCount,
     active: {

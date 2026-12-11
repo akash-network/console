@@ -249,6 +249,7 @@ describe(HttpCheck.name, () => {
       datetime: `d${height}`,
       activeLeaseCount: 1,
       totalLeaseCount: 2,
+      transactionCount: 0,
       activeProviderCount: 1,
       active: { cpuUnits: 3, gpuUnits: 0, memoryBytes: 4, ephemeralStorageBytes: 5, persistentStorageBytes: 0 },
       totalSpent: { uakt: "6", uusdc: "7", uact: "8" },

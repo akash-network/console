@@ -360,6 +360,8 @@ export interface operations {
               datetime: string;
               activeLeaseCount: number;
               totalLeaseCount: number;
+              /** @description Transactions in every block through the aggregation height */
+              transactionCount: number;
               activeProviderCount: number;
               active: {
                 cpuUnits: number;
@@ -380,6 +382,8 @@ export interface operations {
                 closeHeight: number;
                 activeLeaseCount: number;
                 totalLeaseCount: number;
+                /** @description Transactions in every block through this day's close */
+                totalTransactionCount: number;
                 dailyLeaseCount: number;
                 activeProviderCount: number;
                 active: {

@@ -107,6 +107,7 @@ describe("Chain indexer delegation", () => {
             datetime: "2026-09-25T23:39:08.746Z",
             activeLeaseCount: 12,
             totalLeaseCount: 1000,
+            transactionCount: 0,
             activeProviderCount: 5,
             active: { cpuUnits: 4000, gpuUnits: 2, memoryBytes: 8192, ephemeralStorageBytes: 4000, persistentStorageBytes: 96 },
             totalSpent: { uakt: "5000.000000000000000000", uusdc: "200", uact: "100" },

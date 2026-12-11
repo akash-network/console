@@ -1,8 +1,8 @@
-import { desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import { decFromString } from "@src/akash/dec";
-import { IndexerState, Leases, NetworkLeaseExpiries, NetworkRollups, NetworkState, Providers } from "@src/db/schema";
+import { Blocks, IndexerState, Leases, NetworkLeaseExpiries, NetworkRollups, NetworkState, Providers } from "@src/db/schema";
 import { activeLeaseFilter, selectActiveLeaseExpiries } from "@src/network/active-lease-expiries";
 import { SYNC_STREAM } from "@src/pipeline/block-committer.service";
 import { readModulesUnderReplay } from "@src/pipeline/module-replay/replay-markers";
@@ -50,7 +50,8 @@ interface Mismatch {
  * inside one REPEATABLE READ snapshot so the comparison cannot straddle a commit. The current
  * `network_state` row is checked in full against the leases active at its watermark (open, with a
  * predicted close height above it): counts, resources, per-denom rates, provider count and the
- * watermark vs the sync checkpoint, plus the expiry schedule those leases imply. Accrued spend and
+ * watermark vs the sync checkpoint, plus the expiry schedule those leases imply. The running
+ * transaction count is checked against the blocks since the last day close. Accrued spend and
  * the historical active figures depend on predicted close heights that later deposits overwrite, so
  * sampled rollups only re-derive their lease total.
  */
@@ -104,6 +105,7 @@ export class NetworkStatsReconciler {
       ...(await this.#checkCurrentState(tx, state)),
       ...(await this.#checkRates(tx, state)),
       ...(await this.#checkExpiries(tx, state)),
+      ...(await this.#checkTransactionCount(tx, state)),
       ...(await this.#checkRollups(tx, rollupSampleSize))
     ];
   }
@@ -176,6 +178,24 @@ export class NetworkStatsReconciler {
       }
     }
     return mismatches;
+  }
+
+  /** Only the blocks after the last day close are summed, so the check stays cheap however long the chain is. */
+  async #checkTransactionCount(tx: ChainTransaction, state: typeof NetworkState.$inferSelect): Promise<Mismatch[]> {
+    const [lastClose] = await tx
+      .select({ closeHeight: NetworkRollups.closeHeight, totalTxCount: NetworkRollups.totalTxCount })
+      .from(NetworkRollups)
+      .orderBy(desc(NetworkRollups.date))
+      .limit(1);
+    const [sinceClose] = await tx
+      .select({ value: sql<number>`COALESCE(SUM(${Blocks.txCount}), 0)`.mapWith(Number) })
+      .from(Blocks)
+      .where(and(gt(Blocks.height, lastClose?.closeHeight ?? 0), lte(Blocks.height, state.lastAggregatedHeight)));
+
+    const expected = (lastClose?.totalTxCount ?? 0) + sinceClose.value;
+    return state.totalTxCount === expected
+      ? []
+      : [{ scope: "network_state", field: "totalTxCount", expected: String(expected), actual: String(state.totalTxCount) }];
   }
 
   async #checkRollups(tx: ChainTransaction, rollupSampleSize: number): Promise<Mismatch[]> {
