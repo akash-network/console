@@ -38,6 +38,9 @@ import { LoggerService } from "@src/providers/logging.provider";
 import type { SinkBlockChanges } from "@src/sink/sink-deriver";
 import { collectSinkAddresses, deriveSinkChanges } from "@src/sink/sink-deriver";
 import { SinkWriter } from "@src/sink/sink-writer.service";
+import type { StakingUnbondingBlockChanges } from "@src/staking/staking-unbonding-deriver";
+import { collectStakingUnbondingAddresses, deriveStakingUnbondings } from "@src/staking/staking-unbonding-deriver";
+import { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writer.service";
 
 export const SYNC_STREAM = "sync";
 
@@ -87,6 +90,7 @@ export class BlockCommitterService {
   readonly #bmeWriter: BmeWriter;
   readonly #bmeSupplyWriter: BmeSupplyWriter;
   readonly #sinkWriter: SinkWriter;
+  readonly #stakingUnbondingWriter: StakingUnbondingWriter;
   readonly #networkStatsWriter: NetworkStatsWriter;
   readonly #actMigration: ActMigrationService;
   readonly #logger: LoggerService;
@@ -105,6 +109,7 @@ export class BlockCommitterService {
     @inject(BmeWriter) bmeWriter: BmeWriter,
     @inject(BmeSupplyWriter) bmeSupplyWriter: BmeSupplyWriter,
     @inject(SinkWriter) sinkWriter: SinkWriter,
+    @inject(StakingUnbondingWriter) stakingUnbondingWriter: StakingUnbondingWriter,
     @inject(EventsWriter) eventsWriter: EventsWriter,
     @inject(NetworkStatsWriter) networkStatsWriter: NetworkStatsWriter,
     @inject(ActMigrationService) actMigration: ActMigrationService,
@@ -120,6 +125,7 @@ export class BlockCommitterService {
     this.#bmeWriter = bmeWriter;
     this.#bmeSupplyWriter = bmeSupplyWriter;
     this.#sinkWriter = sinkWriter;
+    this.#stakingUnbondingWriter = stakingUnbondingWriter;
     this.#eventsWriter = eventsWriter;
     this.#messageTypes = new TypeInterner(db, MessageTypes);
     this.#networkStatsWriter = networkStatsWriter;
@@ -233,7 +239,8 @@ export class BlockCommitterService {
     const bmeChanges = blocks.map(block => deriveBmeChanges(block));
     const bmeSupplyDeltas = blocks.flatMap((block, index) => deriveBmeSupplyDelta(block, bmeChanges[index].changes) ?? []);
     const sinkChanges = blocks.map(block => deriveSinkChanges(block));
-    const accountIds = await this.#internAccounts(balanceChanges, accountTxs, akashChanges, bmeChanges, sinkChanges);
+    const stakingUnbondings = blocks.map(block => deriveStakingUnbondings(block));
+    const accountIds = await this.#internAccounts(balanceChanges, accountTxs, akashChanges, bmeChanges, sinkChanges, stakingUnbondings);
     const balanceIntents = this.#resolveBalanceChanges(balanceChanges, accountIds);
     const accountTxRows = this.#resolveAccountTxs(accountTxs, accountIds);
 
@@ -284,6 +291,9 @@ export class BlockCommitterService {
       }
       if (writes("sink")) {
         await this.#sinkWriter.write(tx, sinkChanges, accountIds);
+      }
+      if (writes("staking")) {
+        await this.#stakingUnbondingWriter.write(tx, stakingUnbondings, accountIds);
       }
       if (writes("events")) {
         await this.#eventsWriter.write(tx, blocks, eventTypeIds);
@@ -411,7 +421,7 @@ export class BlockCommitterService {
 
   /**
    * Interns every address the batch touches — spenders, receivers, correlated counterparties, tx signers,
-   * the deployment owners/providers/depositors of the akash changes, the parties of the bme changes and the sink transfer owners —
+   * the deployment owners/providers/depositors of the akash changes, the parties of the bme changes, the sink transfer owners and the unbonding delegators —
    * on the base connection before the commit transaction, so the derived rows can reference their
    * account ids by foreign key.
    */
@@ -420,7 +430,8 @@ export class BlockCommitterService {
     accountTxs: DerivedAccountTx[],
     akashChanges: AkashBlockChanges[],
     bmeChanges: BmeBlockChanges[],
-    sinkChanges: SinkBlockChanges[]
+    sinkChanges: SinkBlockChanges[],
+    stakingUnbondings: StakingUnbondingBlockChanges[]
   ): Promise<Map<string, number>> {
     const addresses = new Set<string>();
 
@@ -440,6 +451,9 @@ export class BlockCommitterService {
       addresses.add(address);
     }
     for (const address of collectSinkAddresses(sinkChanges)) {
+      addresses.add(address);
+    }
+    for (const address of collectStakingUnbondingAddresses(stakingUnbondings)) {
       addresses.add(address);
     }
 

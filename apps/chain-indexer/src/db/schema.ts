@@ -291,6 +291,36 @@ export const UnbondingDelegations = cosmosSchema.table(
   t => [primaryKey({ columns: [t.delegatorAccountId, t.validatorOperatorAddress, t.creationHeight] })]
 );
 
+export const stakingUnbondingType = cosmosSchema.enum("staking_unbonding_type", ["unbond", "cancel"]);
+
+/**
+ * One row per started or cancelled unbonding, read from the transaction events so authz-wrapped messages are included.
+ * `ordinal` is the event's position among the block's unbonding events, so committing a block again conflicts instead of duplicating.
+ */
+export const StakingUnbondings = cosmosSchema.table(
+  "staking_unbondings",
+  {
+    height: bigint("height", { mode: "number" }).notNull(),
+    ordinal: integer("ordinal").notNull(),
+    txIndex: integer("tx_index").notNull(),
+    type: stakingUnbondingType("type").notNull(),
+    delegatorAccountId: integer("delegator_account_id")
+      .notNull()
+      .references(() => Accounts.id),
+    validatorOperatorAddress: text("validator_operator_address").notNull(),
+    amount: numeric("amount", { precision: 38, scale: 0 }).notNull(),
+    /** Set on an unbond: when the unbonded stake becomes liquid. */
+    completionTime: timestamp("completion_time", { withTimezone: true }),
+    /** Set on a cancellation: the height of the unbonding entry it takes stake back from. */
+    creationHeight: bigint("creation_height", { mode: "number" })
+  },
+  t => [
+    primaryKey({ columns: [t.height, t.ordinal] }),
+    index("staking_unbondings_delegator_account_id_idx").on(t.delegatorAccountId),
+    index("staking_unbondings_completion_time_idx").on(t.completionTime)
+  ]
+);
+
 /**
  * Address activity log: one row per (address, tx), with `roles` the bit set of how the address took part (see `account-tx-roles`).
  * The leading `(accountId, height)` of the primary key serves "list an address's activity newest-first".

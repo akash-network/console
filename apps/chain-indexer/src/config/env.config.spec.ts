@@ -93,7 +93,11 @@ describe("envSchema", () => {
     });
 
     it("rejects an unknown module", () => {
-      expect(() => setup({ INDEXER_ROLE: "backfill", BACKFILL_FROM_HEIGHT: "1", BACKFILL_MODULE: "staking" })).toThrow();
+      expect(() => setup({ INDEXER_ROLE: "backfill", BACKFILL_FROM_HEIGHT: "1", BACKFILL_MODULE: "distribution" })).toThrow();
+    });
+
+    it.each(["sink", "staking"])("accepts the %s module", module => {
+      expect(setup({ INDEXER_ROLE: "backfill", BACKFILL_FROM_HEIGHT: "1", BACKFILL_MODULE: module }).BACKFILL_MODULE).toBe(module);
     });
 
     it("rejects a module reset without a module", () => {

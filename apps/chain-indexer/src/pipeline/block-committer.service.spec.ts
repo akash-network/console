@@ -23,6 +23,7 @@ import { REPLAY_HANDOFF_LOCK_KEY } from "@src/pipeline/modules";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
 import type { SinkWriter } from "@src/sink/sink-writer.service";
+import type { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writer.service";
 
 const MSG_SEND = "/cosmos.bank.v1beta1.MsgSend";
 const BALANCE_WRITE = Symbol("balance_write");
@@ -461,6 +462,40 @@ describe(BlockCommitterService.name, () => {
       expect(replaying.bmeWriter.write).not.toHaveBeenCalled();
     });
 
+    it("hands the unbonding writer every block's unbondings with the delegators interned", async () => {
+      const { committer, stakingUnbondingWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+      const unbond = {
+        type: "unbond",
+        attributes: { validator: "akashvaloper1validator", delegator: "akash1unbonder", amount: "70uakt", completion_time: "2026-12-04T14:50:09Z" }
+      };
+
+      await committer.commitBatch([buildBlock([MSG_SEND], 10), buildBlock([MSG_SEND], 11, { events: [unbond] })], { stream: "sync" });
+
+      expect(stakingUnbondingWriter.write).toHaveBeenCalledWith(
+        expect.anything(),
+        [
+          { height: 10, unbondings: [], warnings: [] },
+          expect.objectContaining({ height: 11, unbondings: [expect.objectContaining({ type: "unbond", delegator: "akash1unbonder", amount: "70" })] })
+        ],
+        expect.any(Map)
+      );
+      expect(stakingUnbondingWriter.write.mock.calls[0][2].get("akash1unbonder")).toBeDefined();
+    });
+
+    it("leaves the unbonding log to a staking replay and writes only it for its batches", async () => {
+      const underReplay = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers: ["staking"] });
+      const replaying = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+
+      const result = await underReplay.committer.commit(buildBlock([MSG_SEND]));
+      await replaying.committer.commitBatch([buildBlock([MSG_SEND])], { stream: "replay:staking", modules: new Set(["staking"]) });
+
+      expect(result.modulesSkipped).toEqual(["staking"]);
+      expect(underReplay.stakingUnbondingWriter.write).not.toHaveBeenCalled();
+      expect(underReplay.sinkWriter.write).toHaveBeenCalledTimes(1);
+      expect(replaying.stakingUnbondingWriter.write).toHaveBeenCalledTimes(1);
+      expect(replaying.sinkWriter.write).not.toHaveBeenCalled();
+    });
+
     it("hands the network stats writer the batch blocks and the akash writer's deltas", async () => {
       const { committer, akashWriter, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
       const deltas = [mock<NetworkBlockDelta>({ height: 10 })];
@@ -746,6 +781,7 @@ describe(BlockCommitterService.name, () => {
     const bmeWriter = mock<BmeWriter>();
     const bmeSupplyWriter = mock<BmeSupplyWriter>();
     const sinkWriter = mock<SinkWriter>();
+    const stakingUnbondingWriter = mock<StakingUnbondingWriter>();
     const eventsWriter = mock<EventsWriter>();
     eventsWriter.internTypes.mockResolvedValue(new Map([["transfer", 3]]));
     const networkStatsWriter = mock<NetworkStatsWriter>();
@@ -764,6 +800,7 @@ describe(BlockCommitterService.name, () => {
       bmeWriter,
       bmeSupplyWriter,
       sinkWriter,
+      stakingUnbondingWriter,
       eventsWriter,
       networkStatsWriter,
       actMigration,
@@ -784,6 +821,7 @@ describe(BlockCommitterService.name, () => {
       bmeWriter,
       bmeSupplyWriter,
       sinkWriter,
+      stakingUnbondingWriter,
       eventsWriter,
       networkStatsWriter,
       actMigration,
