@@ -6,7 +6,7 @@ export interface KnowledgeDocument {
 }
 
 /** Bump on every content change, so a stored conversation can tell which pack answered it. */
-export const ASSISTANT_KNOWLEDGE_PACK_VERSION = "2026-11-27.1";
+export const ASSISTANT_KNOWLEDGE_PACK_VERSION = "2026-12-11.1";
 
 export const ASSISTANT_KNOWLEDGE_DOCUMENTS: KnowledgeDocument[] = [
   {
@@ -168,6 +168,12 @@ Events show \`CrashLoopBackOff\` or repeated restarts. Read the last log lines: 
 
 ## Out of memory
 Events show \`OOMKilled\`. The container used more memory than the profile grants. Memory cannot change on a running deployment, so redeploy with more memory.
+
+## Model download never finishes
+Templates that download a model at startup, such as Ollama, retry the download until it succeeds, so a download that can never succeed leaves the service starting forever. Read the logs. \`requires a newer version of Ollama\` (a 412 on \`pull model manifest\`) means the image is older than the model: change the image to a recent \`ollama/ollama\` tag and redeploy. \`file does not exist\` or \`manifest not found\` means the model name or tag is wrong. A download that keeps making progress only needs time and enough storage for the model.
+
+## Provider not responding
+The deployment page shows "Provider not responding" when Console cannot reach the provider holding the lease. Console then cannot read the services' status, logs, events or URLs, and the workload is most likely down as well. Console cannot fix a provider outage. Short outages often clear on their own, so check again in a few minutes. If it lasts, close the deployment to get the remaining funds back, then redeploy so another provider can bid. If the outage lasts for days, Console emails the owner, and later closes the deployment itself and returns what is left.
 
 ## URI unreachable or 502
 The provider's ingress reached the service but nothing answered. Check that the application listens on the exposed container port, on 0.0.0.0 rather than 127.0.0.1, and that the service is ready in the lease status. A wrong port can be fixed by updating the exposed port. If the service is ready and listening and the URI still fails, the provider may have an issue: ask on Discord.
