@@ -5385,7 +5385,15 @@ export interface paths {
             | "sinkVoidedUakt"
             | "sinkRefundPendingUakt"
             | "sinkRefundedUakt"
-            | "sinkUniqueSenders";
+            | "sinkUniqueSenders"
+            | "frozenWalletCount"
+            | "frozenByOwnerWalletCount"
+            | "frozenByUpgradeWalletCount"
+            | "frozenUakt"
+            | "frozenLiquidUakt"
+            | "frozenStakedUakt"
+            | "frozenUnbondingUakt"
+            | "frozenHeldUakt";
         };
         cookie?: never;
       };
@@ -5756,6 +5764,65 @@ export interface paths {
                 /** @description AKT sent to Solana, capped per delegator at its liquid unbonded AKT */
                 sentFromLiquidUakt: number;
               }[];
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/frozen-wallets/dashboard-data": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the number of wallets frozen through the hold module and the AKT they own */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Returns the latest frozen wallet figures and those of the day before, each null until a snapshot exists for it */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              now: {
+                date: string;
+                walletCount: number;
+                ownerFrozenWalletCount: number;
+                upgradeFrozenWalletCount: number;
+                totalUakt: number;
+                liquidUakt: number;
+                stakedUakt: number;
+                unbondingUakt: number;
+                heldUakt: number;
+              } | null;
+              compare: {
+                date: string;
+                walletCount: number;
+                ownerFrozenWalletCount: number;
+                upgradeFrozenWalletCount: number;
+                totalUakt: number;
+                liquidUakt: number;
+                stakedUakt: number;
+                unbondingUakt: number;
+                heldUakt: number;
+              } | null;
             };
           };
         };

@@ -43,12 +43,13 @@ import {
   TrialCreditSpendDayRepository
 } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { ConsoleTrialCreditSpendService, type SpendWindow } from "@src/dashboard/services/console-trial-credit-spend/console-trial-credit-spend.service";
+import { FrozenWalletStatsService } from "@src/dashboard/services/frozen-wallet-stats/frozen-wallet-stats.service";
 import { DayRepository } from "@src/gpu/repositories/day.repository";
 import { ProviderCapacityStats, StatsItem } from "@src/types/provider";
 import { forEachInChunks } from "@src/utils/array/array";
 import { createLoggingExecutor } from "@src/utils/logging";
-import type { AuthorizedGraphDataName, DashboardGraphDataName, SinkGraphDataName } from "./stats.types";
-import { isSinkGraphDataName } from "./stats.types";
+import type { AuthorizedGraphDataName, DashboardGraphDataName, FrozenWalletGraphDataName, SinkGraphDataName } from "./stats.types";
+import { isFrozenWalletGraphDataName, isSinkGraphDataName } from "./stats.types";
 
 const numberOrZero: (x: number | undefined | null) => number = (x: number | undefined | null) => (typeof x === "number" ? x : 0);
 
@@ -209,7 +210,8 @@ export class StatsService {
     private readonly trialCreditSpendDayRepository: TrialCreditSpendDayRepository,
     private readonly coreConfig: CoreConfigService,
     private readonly consoleTrialCreditSpendService: ConsoleTrialCreditSpendService,
-    private readonly dayRepository: DayRepository
+    private readonly dayRepository: DayRepository,
+    private readonly frozenWalletStatsService: FrozenWalletStatsService
   ) {}
 
   async getDashboardData() {
@@ -281,6 +283,10 @@ export class StatsService {
   async getGraphData(dataName: AuthorizedGraphDataName): Promise<GraphDataResponse> {
     if (isSinkGraphDataName(dataName)) {
       return this.getSinkGraphData(dataName);
+    }
+
+    if (isFrozenWalletGraphDataName(dataName)) {
+      return this.frozenWalletStatsService.getGraphData(dataName);
     }
 
     switch (dataName) {
@@ -400,7 +406,10 @@ export class StatsService {
   }
 
   private async getBlockGraphData(
-    dataName: Exclude<AuthorizedGraphDataName, "gpuUtilization" | "collateralRatio" | "dailyUUsdSpentNetOfTrialCredits" | SinkGraphDataName>
+    dataName: Exclude<
+      AuthorizedGraphDataName,
+      "gpuUtilization" | "collateralRatio" | "dailyUUsdSpentNetOfTrialCredits" | SinkGraphDataName | FrozenWalletGraphDataName
+    >
   ): Promise<GraphDataResponse> {
     const config = blockMetrics[dataName];
     if (!config) {

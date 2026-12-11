@@ -16699,6 +16699,121 @@ services:
         ],
       },
     },
+    "/v1/frozen-wallets/dashboard-data": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "compare": {
+                      "nullable": true,
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                        },
+                        "heldUakt": {
+                          "type": "number",
+                        },
+                        "liquidUakt": {
+                          "type": "number",
+                        },
+                        "ownerFrozenWalletCount": {
+                          "type": "number",
+                        },
+                        "stakedUakt": {
+                          "type": "number",
+                        },
+                        "totalUakt": {
+                          "type": "number",
+                        },
+                        "unbondingUakt": {
+                          "type": "number",
+                        },
+                        "upgradeFrozenWalletCount": {
+                          "type": "number",
+                        },
+                        "walletCount": {
+                          "type": "number",
+                        },
+                      },
+                      "required": [
+                        "date",
+                        "walletCount",
+                        "ownerFrozenWalletCount",
+                        "upgradeFrozenWalletCount",
+                        "totalUakt",
+                        "liquidUakt",
+                        "stakedUakt",
+                        "unbondingUakt",
+                        "heldUakt",
+                      ],
+                      "type": "object",
+                    },
+                    "now": {
+                      "nullable": true,
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                        },
+                        "heldUakt": {
+                          "type": "number",
+                        },
+                        "liquidUakt": {
+                          "type": "number",
+                        },
+                        "ownerFrozenWalletCount": {
+                          "type": "number",
+                        },
+                        "stakedUakt": {
+                          "type": "number",
+                        },
+                        "totalUakt": {
+                          "type": "number",
+                        },
+                        "unbondingUakt": {
+                          "type": "number",
+                        },
+                        "upgradeFrozenWalletCount": {
+                          "type": "number",
+                        },
+                        "walletCount": {
+                          "type": "number",
+                        },
+                      },
+                      "required": [
+                        "date",
+                        "walletCount",
+                        "ownerFrozenWalletCount",
+                        "upgradeFrozenWalletCount",
+                        "totalUakt",
+                        "liquidUakt",
+                        "stakedUakt",
+                        "unbondingUakt",
+                        "heldUakt",
+                      ],
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "now",
+                    "compare",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Returns the latest frozen wallet figures and those of the day before, each null until a snapshot exists for it",
+          },
+        },
+        "security": [],
+        "summary": "Get the number of wallets frozen through the hold module and the AKT they own",
+        "tags": [
+          "Analytics",
+        ],
+      },
+    },
     "/v1/gpu": {
       "get": {
         "parameters": [
@@ -17178,6 +17293,14 @@ services:
                 "sinkRefundPendingUakt",
                 "sinkRefundedUakt",
                 "sinkUniqueSenders",
+                "frozenWalletCount",
+                "frozenByOwnerWalletCount",
+                "frozenByUpgradeWalletCount",
+                "frozenUakt",
+                "frozenLiquidUakt",
+                "frozenStakedUakt",
+                "frozenUnbondingUakt",
+                "frozenHeldUakt",
               ],
               "example": "dailyUAktSpent",
               "type": "string",

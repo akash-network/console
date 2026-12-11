@@ -4,6 +4,7 @@ import { container } from "tsyringe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
+import { FrozenWalletDayRepository } from "@src/dashboard/repositories/frozen-wallet-day/frozen-wallet-day.repository";
 import { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { AuthorizedGraphDataNames } from "@src/dashboard/services/stats/stats.types";
 import { app, initDb } from "@src/rest-app";
@@ -217,6 +218,22 @@ describe("Graph Data", () => {
     const trialCreditSpendDayRepository = container.resolve(TrialCreditSpendDayRepository);
     await Promise.all(
       [threeDaysAgo, twoDaysAgo, yesterday].map(day => trialCreditSpendDayRepository.upsert({ network, date: formatUTCDate(day), uusdSpent: 1 }))
+    );
+
+    const frozenWalletDayRepository = container.resolve(FrozenWalletDayRepository);
+    await Promise.all(
+      [threeDaysAgo, twoDaysAgo, yesterday].map((day, index) =>
+        frozenWalletDayRepository.upsert({
+          network,
+          date: formatUTCDate(day),
+          walletCount: 5750 + index,
+          ownerFrozenWalletCount: index,
+          liquidUakt: 10 + index,
+          stakedUakt: 20 + index,
+          unbondingUakt: 3000 - index,
+          heldUakt: 400 + index
+        })
+      )
     );
   });
 

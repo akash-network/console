@@ -22545,7 +22545,15 @@
                 "sinkVoidedUakt",
                 "sinkRefundPendingUakt",
                 "sinkRefundedUakt",
-                "sinkUniqueSenders"
+                "sinkUniqueSenders",
+                "frozenWalletCount",
+                "frozenByOwnerWalletCount",
+                "frozenByUpgradeWalletCount",
+                "frozenUakt",
+                "frozenLiquidUakt",
+                "frozenStakedUakt",
+                "frozenUnbondingUakt",
+                "frozenHeldUakt"
               ]
             },
             "required": true,
@@ -23295,6 +23303,121 @@
                     "daily",
                     "milestones",
                     "cohorts"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/frozen-wallets/dashboard-data": {
+      "get": {
+        "summary": "Get the number of wallets frozen through the hold module and the AKT they own",
+        "tags": [
+          "Analytics"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Returns the latest frozen wallet figures and those of the day before, each null until a snapshot exists for it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "now": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "date": {
+                          "type": "string"
+                        },
+                        "walletCount": {
+                          "type": "number"
+                        },
+                        "ownerFrozenWalletCount": {
+                          "type": "number"
+                        },
+                        "upgradeFrozenWalletCount": {
+                          "type": "number"
+                        },
+                        "totalUakt": {
+                          "type": "number"
+                        },
+                        "liquidUakt": {
+                          "type": "number"
+                        },
+                        "stakedUakt": {
+                          "type": "number"
+                        },
+                        "unbondingUakt": {
+                          "type": "number"
+                        },
+                        "heldUakt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "date",
+                        "walletCount",
+                        "ownerFrozenWalletCount",
+                        "upgradeFrozenWalletCount",
+                        "totalUakt",
+                        "liquidUakt",
+                        "stakedUakt",
+                        "unbondingUakt",
+                        "heldUakt"
+                      ]
+                    },
+                    "compare": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "date": {
+                          "type": "string"
+                        },
+                        "walletCount": {
+                          "type": "number"
+                        },
+                        "ownerFrozenWalletCount": {
+                          "type": "number"
+                        },
+                        "upgradeFrozenWalletCount": {
+                          "type": "number"
+                        },
+                        "totalUakt": {
+                          "type": "number"
+                        },
+                        "liquidUakt": {
+                          "type": "number"
+                        },
+                        "stakedUakt": {
+                          "type": "number"
+                        },
+                        "unbondingUakt": {
+                          "type": "number"
+                        },
+                        "heldUakt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "date",
+                        "walletCount",
+                        "ownerFrozenWalletCount",
+                        "upgradeFrozenWalletCount",
+                        "totalUakt",
+                        "liquidUakt",
+                        "stakedUakt",
+                        "unbondingUakt",
+                        "heldUakt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "now",
+                    "compare"
                   ]
                 }
               }
