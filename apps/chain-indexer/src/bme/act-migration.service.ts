@@ -291,7 +291,7 @@ export class ActMigrationService {
         tx
           .select()
           .from(Leases)
-          .where(and(inArray(Leases.deploymentId, deploymentIds), LEASE_HAS_OPEN_PAYMENT, eq(Leases.denom, "uakt")))
+          .where(and(inArray(Leases.deploymentId, deploymentIds), eq(Leases.denom, "uakt")))
       ]);
       const deploymentById = new Map(deployments.map(deployment => [deployment.id, deployment]));
       const leasesByDeployment = new Map<number, typeof leases>();
@@ -301,13 +301,13 @@ export class ActMigrationService {
 
       for (const slot of slots) {
         const deployment = deploymentById.get(slot.deploymentId);
-        if (!deployment || deployment.closedHeight !== null || deployment.denom !== "uakt") {
+        if (!deployment || !hasConvertibleEscrow(deployment) || deployment.denom !== "uakt") {
           skippedClosed += 1;
           consumedPositions.push(slot.position);
           continue;
         }
 
-        const deploymentLeases = leasesByDeployment.get(slot.deploymentId) ?? [];
+        const deploymentLeases = (leasesByDeployment.get(slot.deploymentId) ?? []).filter(lease => hasConvertiblePayment(lease, deployment));
         const contribution = conversionBankContribution({ balance: deployment.balance, leaseBalances: deploymentLeases.map(lease => lease.balance) }, rate);
         if (burned + contribution.burned > step.bankTotals.burnedUakt || minted + contribution.minted > step.bankTotals.mintedUact) {
           throw new Error(
@@ -582,6 +582,20 @@ export class ActMigrationService {
 
     this.#loaded = true;
   }
+}
+
+/** The chain converts an escrow account that is open or overdrawn, and skips one closed for good. */
+function hasConvertibleEscrow(deployment: { closedHeight: number | null; closeReason: string | null }): boolean {
+  return deployment.closedHeight === null || deployment.closeReason === "overdrawn";
+}
+
+/** The chain converts the payments still open and the ones an overdraw closed, which share the deployment's close height. */
+function hasConvertiblePayment(
+  lease: { closedHeight: number | null; paymentLeftOpen: boolean },
+  deployment: { closedHeight: number | null; closeReason: string | null }
+): boolean {
+  const closedByOverdraw = deployment.closeReason === "overdrawn" && lease.closedHeight === deployment.closedHeight;
+  return lease.closedHeight === null || lease.paymentLeftOpen || closedByOverdraw;
 }
 
 /**
