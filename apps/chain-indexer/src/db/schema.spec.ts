@@ -7,6 +7,7 @@ import {
   AccountTxs,
   BalanceChanges,
   Bids,
+  Blocks,
   Delegations,
   DeploymentEvents,
   DeploymentGroupResources,
@@ -14,6 +15,7 @@ import {
   Deployments,
   Leases,
   MessageDeadLetters,
+  NetworkRollups,
   ProposalDeposits,
   Proposals,
   ProposalVotes,
@@ -225,5 +227,25 @@ describe("akash provider schema", () => {
     expect(config.foreignKeys).toHaveLength(2);
     config.foreignKeys.forEach(foreignKey => expect(foreignKey.reference().foreignColumns[0].name).toBe("id"));
     expect(config.columns.map(column => column.name)).toEqual(expect.arrayContaining(["value", "height"]));
+  });
+
+  it("orders blocks by time in a b-tree, so the first block after an instant is one index lookup", () => {
+    const indexes = getTableConfig(Blocks).indexes.map(index => ({
+      name: index.config.name,
+      columns: index.config.columns.map(column => ("name" in column ? column.name : undefined)),
+      method: index.config.method
+    }));
+
+    expect(indexes).toEqual([{ name: "blocks_datetime_idx", columns: ["datetime"], method: "btree" }]);
+  });
+
+  it("lets a block be matched to the day it closes through a unique index on the close height", () => {
+    const indexes = getTableConfig(NetworkRollups).indexes.map(index => ({
+      name: index.config.name,
+      columns: index.config.columns.map(column => ("name" in column ? column.name : undefined)),
+      isUnique: index.config.unique
+    }));
+
+    expect(indexes).toEqual([{ name: "network_rollups_close_height_idx", columns: ["close_height"], isUnique: true }]);
   });
 });

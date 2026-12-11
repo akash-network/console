@@ -189,10 +189,20 @@ The table belongs to the `staking` module: `BACKFILL_MODULE=staking BACKFILL_RES
 
 `apps/api` keeps serving its legacy chain endpoints unchanged while, one endpoint at a time, the data behind them comes from this indexer. Each endpoint has its own Unleash flag, so a cutover is a flag flip and a rollback is the same flip back; the legacy path stays in place until decommission. `apps/api` needs `CHAIN_INDEXER_API_BASE_URL` pointing at an api role; without it every flag is ignored, and a malformed value fails its boot. A delegated request gives up after `CHAIN_INDEXER_REQUEST_TIMEOUT_MS` (10 s by default), and a failed or timed-out delegated request falls back to the legacy data source (logged as `CHAIN_INDEXER_DELEGATION_FAILED`), so an unresponsive api role degrades instead of failing the endpoint.
 
-| Legacy endpoint                                            | Flag                                 | Served from                                |
-| ---------------------------------------------------------- | ------------------------------------ | ------------------------------------------ |
-| `GET /v1/addresses/{address}/transactions/{skip}/{limit}`  | `chain_indexer_address_transactions` | `GET /v1/addresses/{address}/transactions` |
-| `GET /v1/dashboard-data` (`now` and `compare` blocks only) | `chain_indexer_dashboard_stats`      | `GET /v1/network-stats`                    |
+| Legacy read in `apps/api`                                         | Flag                                    | Served from                                                         |
+| ----------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------- |
+| `GET /v1/addresses/{address}/transactions/{skip}/{limit}`         | `chain_indexer_address_transactions`    | `GET /v1/addresses/{address}/transactions`                          |
+| `GET /v1/dashboard-data` (`now` and `compare` blocks only)        | `chain_indexer_dashboard_stats`         | `GET /v1/network-stats`                                             |
+| `GET /v1/blocks`, `GET /v1/blocks/{height}`                       | `chain_indexer_blocks`                  | `GET /v1/blocks`, `GET /v1/blocks/{height}`                         |
+| `GET /v1/transactions`, `GET /v1/transactions/{hash}`             | `chain_indexer_transactions`            | `GET /v1/transactions`, `GET /v1/transactions/{hash}`               |
+| The messages of a deployment (deployment detail and its events)   | `chain_indexer_deployment_messages`     | `GET /v1/deployments/{owner}/{dseq}/messages`                       |
+| Deployment deposits (deposit reconcile job, project spend report) | `chain_indexer_deployment_deposits`     | `GET /v1/deployment-deposits`, `GET /v1/deployment-deposits/tip`    |
+| Grant history (allowance reconcile job)                           | `chain_indexer_grant_changes`           | `GET /v1/grants/{granter}/{grantee}/changes`                        |
+| Grant messages (`backfill-trial-credit-spend`)                    | `chain_indexer_grant_messages`          | `GET /v1/messages`, `GET /v1/addresses/{address}/first-transaction` |
+| Bids on single-GPU deployments (GPU prices)                       | `chain_indexer_gpu_deployment_bids`     | `GET /v1/gpu-deployment-bids`                                       |
+| Provider revenue (`GET /internal/financial`)                      | `chain_indexer_provider_lease_revenues` | `GET /v1/provider-lease-revenues`                                   |
+
+Apart from the dashboard, these are every read `apps/api` makes of the legacy `transaction`, `message`, `addressReference` and `transaction_event` tables, which this database has no equivalent of. The rest of its chain reads go through the compatibility views below. The dashboard runs on the views too, and more exactly: there `compare` is the first block 24 hours before the newest one, as in the legacy database, while `chain_indexer_dashboard_stats` answers it from the nearest day close. Leave that flag off once `apps/api` reads the views.
 
 The adapters in `apps/api/src/chain-indexer` reduce this indexer's responses to the legacy shapes. Three things differ in content, not shape, and have to be accepted before a flag is flipped: address history lists transactions where the address only received coins (the legacy endpoint did not); `isReceiver` is set per transaction rather than per message, since this indexer records an address's roles per transaction; and the memo, error log and per-message amounts are not stored here yet and come back empty (see CON-835). The dashboard's `compare` block is the day close nearest to 24 hours before the latest block rather than the first block after that instant.
 
@@ -239,6 +249,23 @@ npm run lint -- --quiet
 ```
 
 `npm test` runs the unit project and the integration project. Integration specs (`*.integration.ts`) create a migrated database per spec file on the Postgres at `POSTGRES_URI` (default `postgres://postgres:password@localhost:5432`); `npm run test:ci-setup` starts one with Docker when there is no local server.
+
+## Legacy compatibility views
+
+The `legacy_compat` schema serves the legacy indexer's chain tables as read-only views over this database, under the legacy table and column names: `deployment`, `deploymentGroup`, `deploymentGroupResource`, `lease`, `bid`, `provider`, `providerAttribute`, `providerAttributeSignature`, `day`, `block`, `validator`, `bme_ledger_record`, `bme_status_change`, `sink_transfer`, `sink_totals_snapshot` and `staking_unbonding`. `apps/api` reads them by putting the schema on its chain connection's search path, with a role that can only read:
+
+```
+CHAIN_INDEXER_POSTGRES_DB_URI=postgres://<api role>@<host>/<database>?options=-c%20search_path%3Dlegacy_compat
+```
+
+The views are a bridge for the cutover, not an API: new code reads the tables or the routes above. Four things differ from the legacy tables.
+
+- Ids are not the legacy ones. A deployment's `id` is this database's own, a lease's, a bid's and an attribute signature's are built from their chain key, and a day's `id` is its UTC date. They join the views to each other, and must never be compared with an id read from the legacy database.
+- `block` carries the network totals (active leases and resources, spend) on the block that closes a day, on the last aggregated block and on every block of the last three days, which is as far back as the dashboard compares; on any older block they are null. `totalTxCount` and the BME supply totals are served for every block.
+- `provider` has no off-chain data: `isOnline`, the uptime, the IP location, the versions and the snapshot ids are null, and there are no `providerSnapshot*` views. That data belongs to `apps/provider-inventory` (CON-829).
+- There is no `transaction`, `message`, `addressReference` or `transaction_event` view. Those reads are the delegated ones in the table above, so their flags have to be on before `apps/api` is pointed at this database.
+
+A view pins the columns it reads, so a migration that drops or retypes one of them has to drop and recreate the view in the same migration. `src/db/legacy-compat-views.integration.ts` fails when a view loses a legacy column.
 
 ## Schema changes
 
