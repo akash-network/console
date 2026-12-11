@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle, buttonVariants } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import { Check, ExternalLink, GitBranch } from "lucide-react";
@@ -8,6 +8,7 @@ import { NextSeo } from "next-seo";
 
 import Layout from "@src/components/layout/Layout";
 import { NotFoundPage } from "@src/components/shared/NotFoundPage/NotFoundPage";
+import { ViewPanel } from "@src/components/shared/ViewPanel";
 import { useAppBuildQuery, useAppQuery } from "@src/queries/useAppsQuery";
 import { UrlService } from "@src/utils/urlUtils";
 import type { AppBuildStatus as Status } from "../appBuild/appBuild";
@@ -15,7 +16,7 @@ import { commitTitleOf, durationSecondsOf, formatDuration, isUnfinishedBuild, sh
 import { AppBuildStatus } from "../AppBuildStatus/AppBuildStatus";
 import { AppsPageHeader } from "../AppsPageHeader/AppsPageHeader";
 
-export const DEPENDENCIES = { Layout, NotFoundPage, NextSeo, useAppQuery, useAppBuildQuery };
+export const DEPENDENCIES = { Layout, NotFoundPage, NextSeo, ViewPanel, useAppQuery, useAppBuildQuery };
 
 const STEPS: ReadonlyArray<{ status: Status; label: string }> = [
   { status: "queued", label: "Queued" },
@@ -32,14 +33,14 @@ export function AppBuildPage({ appId, buildId, dependencies: d = DEPENDENCIES }:
   const buildQuery = d.useAppBuildQuery(appId, buildId);
   const app = appQuery.data;
   const build = buildQuery.data;
-  const logEnd = useRef<HTMLDivElement>(null);
+  const [logEnd, setLogEnd] = useState<HTMLDivElement | null>(null);
   const logLength = build?.logs.length ?? 0;
 
   useEffect(
     function followLog() {
-      logEnd.current?.scrollIntoView({ block: "nearest" });
+      logEnd?.scrollIntoView({ block: "nearest" });
     },
-    [logLength]
+    [logEnd, logLength]
   );
 
   if (appQuery.isLoading || buildQuery.isLoading) return <d.Layout background="dots" isLoading disableContainer />;
@@ -129,10 +130,16 @@ export function AppBuildPage({ appId, buildId, dependencies: d = DEPENDENCIES }:
           <h2 id="build-log" className="mb-3 text-base font-semibold">
             Build log
           </h2>
-          <div className="max-h-[560px] overflow-auto rounded-xl border bg-neutral-950 p-4 font-mono text-[12.5px] leading-5 text-neutral-200">
-            {build.logs ? <pre className="whitespace-pre-wrap break-words">{build.logs}</pre> : <p className="text-neutral-400">{emptyLogMessageOf(build)}</p>}
-            <div ref={logEnd} />
-          </div>
+          <d.ViewPanel stickToBottom>
+            <div className="h-full overflow-auto rounded-xl border bg-neutral-950 p-4 font-mono text-[12.5px] leading-5 text-neutral-200">
+              {build.logs ? (
+                <pre className="whitespace-pre-wrap break-words">{build.logs}</pre>
+              ) : (
+                <p className="text-neutral-400">{emptyLogMessageOf(build)}</p>
+              )}
+              <div ref={setLogEnd} />
+            </div>
+          </d.ViewPanel>
         </section>
       </div>
     </d.Layout>
