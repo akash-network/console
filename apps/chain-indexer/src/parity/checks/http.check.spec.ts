@@ -103,7 +103,7 @@ describe(HttpCheck.name, () => {
     const { check } = setup({
       addresses: ["akash1a"],
       v2Overrides: {
-        [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { total: 6, transactions: [v2Tx(13, "N1"), v2Tx(12, "T9")] } }
+        [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { hasMore: true, transactions: [v2Tx(13, "N1"), v2Tx(12, "T9")] } }
       }
     });
 
@@ -117,7 +117,7 @@ describe(HttpCheck.name, () => {
     const { check } = setup({
       addresses: ["akash1a"],
       v2Overrides: {
-        [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { total: 6, transactions: [v2Tx(12, "T9"), v2Tx(11, "X1"), v2Tx(11, "T8")] } }
+        [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { hasMore: true, transactions: [v2Tx(12, "T9"), v2Tx(11, "X1"), v2Tx(11, "T8")] } }
       }
     });
 
@@ -151,17 +151,6 @@ describe(HttpCheck.name, () => {
 
     expect(result.status).toBe("pass");
     expect(result.summary).toContain("address-transactions: 1 address agrees, 1 not comparable");
-  });
-
-  it("ignores the api role's address total, which the legacy page no longer reports", async () => {
-    const { check } = setup({
-      addresses: ["akash1a"],
-      v2Overrides: { [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { total: 7, transactions: [v2Tx(12, "T9"), v2Tx(11, "T8")] } } }
-    });
-
-    const result = await check.run();
-
-    expect(result.mismatches).toEqual([]);
   });
 
   it("skips network stats when the two sides are at different heights", async () => {
@@ -276,7 +265,7 @@ describe(HttpCheck.name, () => {
       [`${LEGACY}/v1/dashboard-data`]: { now: legacyStats(12), chainStats: { height: 12 } },
       [`${V2}/v1/blocks?limit=2`]: { data: [v2Summary(12, 1), v2Summary(11, 0)] },
       [`${V2}/v1/blocks/10`]: { data: v2Block(10, ["T1", "T2"]) },
-      [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { total: 5, transactions: [v2Tx(12, "T9"), v2Tx(11, "T8")] } },
+      [`${V2}/v1/addresses/akash1a/transactions?skip=0&limit=2`]: { data: { hasMore: true, transactions: [v2Tx(12, "T9"), v2Tx(11, "T8")] } },
       [`${V2}/v1/network-stats?days=0`]: { data: v2Stats(12) },
       ...input.legacyOverrides,
       ...input.v2Overrides

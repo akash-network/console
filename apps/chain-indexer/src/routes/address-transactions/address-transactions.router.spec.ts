@@ -10,7 +10,7 @@ const ADDRESS = "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv";
 describe("addressTransactionsRouter", () => {
   it("returns the address's page of transactions", async () => {
     const { app, addressTransactions } = setup();
-    const page = { total: 1, transactions: [] };
+    const page = { hasMore: true, transactions: [] };
     addressTransactions.list.mockResolvedValue(page);
 
     const response = await app.request(`/v1/addresses/${ADDRESS}/transactions?skip=10&limit=5`);
@@ -22,7 +22,7 @@ describe("addressTransactionsRouter", () => {
 
   it("defaults to the first 20 transactions", async () => {
     const { app, addressTransactions } = setup();
-    addressTransactions.list.mockResolvedValue({ total: 0, transactions: [] });
+    addressTransactions.list.mockResolvedValue({ hasMore: false, transactions: [] });
 
     await app.request(`/v1/addresses/${ADDRESS}/transactions`);
 

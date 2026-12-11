@@ -18,8 +18,8 @@ interface Page {
 
 /**
  * Address history off the activity log: `account_txs` is keyed `(account_id, height, tx_index)`, so one
- * backward scan of that key orders a page newest-first. Transactions and messages are then fetched by their
- * own primary keys for just the page.
+ * backward scan of that key orders a page newest-first, reading one row past it to tell whether more follow
+ * instead of counting the address's whole history. Transactions and messages are then fetched by their own primary keys for just the page.
  */
 @singleton()
 export class AddressTransactionsService {
@@ -32,25 +32,21 @@ export class AddressTransactionsService {
   async list(address: string, page: Page): Promise<ListAddressTransactionsResponse["data"]> {
     const [account] = await this.#db.select({ id: Accounts.id }).from(Accounts).where(eq(Accounts.address, address));
     if (!account) {
-      return { total: 0, transactions: [] };
+      return { hasMore: false, transactions: [] };
     }
 
-    const [[{ total }], hits] = await Promise.all([
-      this.#db
-        .select({ total: sql<number>`count(*)::int` })
-        .from(AccountTxs)
-        .where(eq(AccountTxs.accountId, account.id)),
-      this.#db
-        .select({ height: AccountTxs.height, txIndex: AccountTxs.txIndex, roles: AccountTxs.roles })
-        .from(AccountTxs)
-        .where(eq(AccountTxs.accountId, account.id))
-        .orderBy(desc(AccountTxs.height), desc(AccountTxs.txIndex))
-        .limit(page.limit)
-        .offset(page.skip)
-    ]);
+    const rows = await this.#db
+      .select({ height: AccountTxs.height, txIndex: AccountTxs.txIndex, roles: AccountTxs.roles })
+      .from(AccountTxs)
+      .where(eq(AccountTxs.accountId, account.id))
+      .orderBy(desc(AccountTxs.height), desc(AccountTxs.txIndex))
+      .limit(page.limit + 1)
+      .offset(page.skip);
+    const hasMore = rows.length > page.limit;
+    const hits = rows.slice(0, page.limit);
 
     if (hits.length === 0) {
-      return { total, transactions: [] };
+      return { hasMore, transactions: [] };
     }
 
     const pairs = sql.join(
@@ -78,7 +74,7 @@ export class AddressTransactionsService {
     }
 
     return {
-      total,
+      hasMore,
       transactions: hits.map(hit => {
         const row = transactionByKey.get(pairKey(hit.height, hit.txIndex));
         if (!row) {

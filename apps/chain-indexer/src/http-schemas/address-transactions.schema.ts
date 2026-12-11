@@ -41,7 +41,7 @@ export const AddressTransactionSchema = z.object({
 
 export const ListAddressTransactionsResponseSchema = z.object({
   data: z.object({
-    total: z.number(),
+    hasMore: z.boolean().openapi({ description: "Whether older transactions follow this page" }),
     transactions: z.array(AddressTransactionSchema)
   })
 });

@@ -16,7 +16,7 @@ describe(AddressTransactionsService.name, () => {
 
     const page = await service.list(ALICE, { skip: 0, limit: 10 });
 
-    expect(page.total).toBe(3);
+    expect(page.hasMore).toBe(false);
     expect(page.transactions).toEqual([
       {
         height: 3,
@@ -34,19 +34,20 @@ describe(AddressTransactionsService.name, () => {
     ]);
   });
 
-  it("pages with skip and limit while keeping the total", async () => {
+  it("pages with skip and limit and says whether older transactions follow", async () => {
     const { service } = await setup();
 
-    const page = await service.list(ALICE, { skip: 1, limit: 1 });
+    const middle = await service.list(ALICE, { skip: 1, limit: 1 });
+    const last = await service.list(ALICE, { skip: 2, limit: 1 });
 
-    expect(page.total).toBe(3);
-    expect(page.transactions.map(tx => tx.hash)).toEqual(["BB01"]);
+    expect(middle).toMatchObject({ hasMore: true, transactions: [expect.objectContaining({ hash: "BB01" })] });
+    expect(last).toMatchObject({ hasMore: false, transactions: [expect.objectContaining({ hash: "BB00" })] });
   });
 
   it("returns an empty page for an address the chain never touched", async () => {
     const { service } = await setup();
 
-    expect(await service.list("akash1nobody0000000000000000000000000000000", { skip: 0, limit: 10 })).toEqual({ total: 0, transactions: [] });
+    expect(await service.list("akash1nobody0000000000000000000000000000000", { skip: 0, limit: 10 })).toEqual({ hasMore: false, transactions: [] });
   });
 
   async function setup() {

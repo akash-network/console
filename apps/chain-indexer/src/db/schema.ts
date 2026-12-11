@@ -27,14 +27,18 @@ import type { TxSigner } from "@src/pipeline/tx-signers";
 
 export const cosmosSchema = pgSchema("cosmos");
 
-export const Blocks = cosmosSchema.table("blocks", {
-  height: bigint("height", { mode: "number" }).primaryKey(),
-  datetime: timestamp("datetime", { withTimezone: true }).notNull(),
-  hash: bytea("hash").notNull(),
-  parentHash: bytea("parent_hash"),
-  proposerAddress: text("proposer_address").notNull(),
-  txCount: integer("tx_count").notNull()
-});
+export const Blocks = cosmosSchema.table(
+  "blocks",
+  {
+    height: bigint("height", { mode: "number" }).primaryKey(),
+    datetime: timestamp("datetime", { withTimezone: true }).notNull(),
+    hash: bytea("hash").notNull(),
+    parentHash: bytea("parent_hash"),
+    proposerAddress: text("proposer_address").notNull(),
+    txCount: integer("tx_count").notNull()
+  },
+  t => [index("blocks_datetime_idx").using("brin", t.datetime)]
+);
 
 export interface FeeCoin {
   denom: string;
