@@ -188,7 +188,7 @@ After the fill, enable the nightly workflow (`CHAIN_INDEXER_PARITY_ENABLED=true`
 
 When a handler is fixed or a module gains a derived table after the cutover, replay just that module while sync keeps running:
 
-Before an `akash` replay turn `chain_indexer_deployment_deposits` off in Unleash, and back on after `REPLAY_COMPLETED`. While the replay runs, the deposit tip the reconcile job reads stands at the replay's height, and a deposit newer than that is given up on after about an hour of retries.
+With `chain_indexer_deployment_deposits` on, a deposit made during an `akash` replay stays pending until `REPLAY_COMPLETED`: the deposit tip the reconcile job reads stands at the replay's height and reports `rebuilding`, so the job waits instead of giving the deposit up. Turn the flag off before the replay only when deposits must not wait for it.
 
 1. Deploy the fixed version to the sync role first, so every block from now on carries the new rows.
 2. Run one Job with `BACKFILL_MODULE=<module>`, `BACKFILL_RESET_MODULE=true` and `BACKFILL_FROM_HEIGHT` at the module's first height (1 for `akash`, `balance` with `GENESIS_IMPORT=true`, `provider`, `bme`; the first proposal's height is enough for `gov`). Leave `BACKFILL_TO_HEIGHT` unset: the replay hands off at the sync checkpoint.

@@ -79,12 +79,12 @@ describe("deploymentDepositsRouter", () => {
 
   it("serves the newest block whose deposits are indexed", async () => {
     const { app, deploymentDeposits } = setup();
-    deploymentDeposits.findTip.mockResolvedValue({ height: 16, datetime: "2026-12-01T00:01:36.000Z" });
+    deploymentDeposits.findTip.mockResolvedValue({ height: 16, datetime: "2026-12-01T00:01:36.000Z", rebuilding: true });
 
     const response = await app.request("/v1/deployment-deposits/tip");
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: { height: 16, datetime: "2026-12-01T00:01:36.000Z" } });
+    expect(await response.json()).toEqual({ data: { height: 16, datetime: "2026-12-01T00:01:36.000Z", rebuilding: true } });
   });
 
   it("answers 404 for the tip while no block is indexed", async () => {

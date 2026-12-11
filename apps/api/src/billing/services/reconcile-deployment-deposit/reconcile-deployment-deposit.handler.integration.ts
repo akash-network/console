@@ -93,6 +93,26 @@ describe(ReconcileDeploymentDepositHandler.name, () => {
       expect(await findDeploymentDeposit(pending.id)).toMatchObject({ status: "void" });
     });
 
+    it("keeps waiting past the last wait while the index is rebuilding, then lets the index decide", async () => {
+      const { txHash, pending, handler, answerChainWith } = await setupHash();
+      answerChainWith(null);
+      const rebuild = rebuildIndexBehind(pending.createdAt);
+
+      await handler.handle({ txHash, indexLagRetries: 6, version: 1 }, { id: faker.string.uuid(), ...LAST_ATTEMPT });
+
+      expect(await findDeploymentDeposit(pending.id)).toMatchObject({ status: "pending" });
+      expect(await findJobRows(ReconcileDeploymentDeposit[JOB_NAME], { singletonKey: `${ReconcileDeploymentDeposit[JOB_NAME]}.${txHash}.6` })).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ txHash, indexLagRetries: 6 }) })
+      ]);
+
+      rebuild.finish();
+      await indexTx(txHash, { hasProcessingError: false, at: secondsAfter(pending.createdAt, 30) });
+      await indexTip(secondsAfter(pending.createdAt, 3600));
+      await handler.handle({ txHash, indexLagRetries: 6, version: 1 }, { id: faker.string.uuid(), ...LAST_ATTEMPT });
+
+      expect(await findDeploymentDeposit(pending.id)).toMatchObject({ status: "confirmed", txHash });
+    });
+
     it("voids the deposits when the wait for the index cannot be queued", async () => {
       const { txHash, pending, handler, answerChainWith } = await setupHash();
       answerChainWith(null);
@@ -285,6 +305,19 @@ describe(ReconcileDeploymentDepositHandler.name, () => {
       expect(await findDeploymentDeposit(topUp.id)).toMatchObject({ status: "void" });
     });
 
+    it("keeps waiting past the last wait while the index is rebuilding", async () => {
+      const { organization, owner, recordedAt, handler } = await setupIndex();
+      const topUp = await seedPending({ organizationId: organization.id, owner, kind: "top_up", createdAt: recordedAt });
+      rebuildIndexBehind(recordedAt);
+
+      await handler.handle({ depositIds: [topUp.id], indexLagRetries: 6, version: 1 }, { id: faker.string.uuid(), ...LAST_ATTEMPT });
+
+      expect(await findDeploymentDeposit(topUp.id)).toMatchObject({ status: "pending" });
+      expect(await findJobRows(ReconcileDeploymentDeposit[JOB_NAME], { singletonKey: `${ReconcileDeploymentDeposit[JOB_NAME]}.${topUp.id}.6` })).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ depositIds: [topUp.id], indexLagRetries: 6 }) })
+      ]);
+    });
+
     it("leaves a pending row that holds a hash to its check by that hash, even on the last attempt", async () => {
       const { organization, owner, recordedAt, handler } = await setupIndex();
       const txHash = faker.string.hexadecimal({ length: 64, prefix: "" }).toUpperCase();
@@ -337,6 +370,14 @@ describe(ReconcileDeploymentDepositHandler.name, () => {
       expect(await findDeploymentDeposit(topUp.id)).toMatchObject({ status: "void" });
     });
   });
+
+  function rebuildIndexBehind(depositRecordedAt: Date) {
+    const rebuilding = vi
+      .spyOn(container.resolve(DeploymentSpendRepository), "findDepositIndexTip")
+      .mockResolvedValue({ latestBlockTime: secondsAfter(depositRecordedAt, -3600), isRebuilding: true });
+
+    return { finish: () => rebuilding.mockRestore() };
+  }
 
   function catchUpIndexRightAfterTipRead<T>(catchUp: () => Promise<T>): Promise<T> {
     const repository = container.resolve(DeploymentSpendRepository);

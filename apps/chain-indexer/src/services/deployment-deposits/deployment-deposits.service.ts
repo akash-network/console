@@ -112,8 +112,11 @@ export class DeploymentDepositsService {
 
   /** The newest block whose deposits `list` can see, which tells a caller whether a deposit it did not find is missing or only not indexed yet. */
   async findTip(): Promise<DeploymentDepositsTip | null> {
-    const [row] = await this.#db.execute<{ height: string | number; datetime: Date | string }>(sql`
-      SELECT ${Blocks.height} AS height, ${Blocks.datetime} AS datetime
+    const [row] = await this.#db.execute<{ height: string | number; datetime: Date | string; rebuilding: boolean }>(sql`
+      SELECT
+        ${Blocks.height} AS height,
+        ${Blocks.datetime} AS datetime,
+        EXISTS (SELECT 1 FROM ${IndexerState} WHERE ${IndexerState.stream} = ${DEPLOYMENT_EVENTS_REPLAY_STREAM}) AS rebuilding
       FROM ${Blocks}
       WHERE ${Blocks.height} <= COALESCE(
         (SELECT ${IndexerState.lastHeight} FROM ${IndexerState} WHERE ${IndexerState.stream} = ${DEPLOYMENT_EVENTS_REPLAY_STREAM}),
@@ -123,7 +126,7 @@ export class DeploymentDepositsService {
       LIMIT 1
     `);
 
-    return row ? { height: Number(row.height), datetime: new Date(row.datetime).toISOString() } : null;
+    return row ? { height: Number(row.height), datetime: new Date(row.datetime).toISOString(), rebuilding: row.rebuilding } : null;
   }
 }
 

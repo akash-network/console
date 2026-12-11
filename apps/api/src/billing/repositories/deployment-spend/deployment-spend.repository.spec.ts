@@ -75,7 +75,7 @@ describe(DeploymentSpendRepository.name, () => {
     });
   });
 
-  describe("findLatestDepositIndexBlockTime", () => {
+  describe("findDepositIndexTip", () => {
     const EARLIER = new Date("2026-12-01T00:09:00Z");
     const LATER = new Date("2026-12-01T00:10:00Z");
 
@@ -83,40 +83,49 @@ describe(DeploymentSpendRepository.name, () => {
       const { repository, chainDb, chainIndexerDeposits } = setup({ delegated: false });
       chainDb.query.mockResolvedValueOnce([{ datetime: LATER }] as never);
 
-      expect(await repository.findLatestDepositIndexBlockTime()).toEqual(LATER);
-      expect(chainIndexerDeposits.findTipTime).not.toHaveBeenCalled();
+      expect(await repository.findDepositIndexTip()).toEqual({ latestBlockTime: LATER, isRebuilding: false });
+      expect(chainIndexerDeposits.findTip).not.toHaveBeenCalled();
     });
 
     it("returns the earlier of the two tips once delegated, whichever source is behind", async () => {
       const { repository, chainDb, chainIndexerDeposits } = setup({ delegated: true });
 
       chainDb.query.mockResolvedValueOnce([{ datetime: LATER }] as never);
-      chainIndexerDeposits.findTipTime.mockResolvedValueOnce(EARLIER);
-      expect(await repository.findLatestDepositIndexBlockTime()).toEqual(EARLIER);
+      chainIndexerDeposits.findTip.mockResolvedValueOnce({ time: EARLIER, isRebuilding: false });
+      expect(await repository.findDepositIndexTip()).toEqual({ latestBlockTime: EARLIER, isRebuilding: false });
 
       chainDb.query.mockResolvedValueOnce([{ datetime: EARLIER }] as never);
-      chainIndexerDeposits.findTipTime.mockResolvedValueOnce(LATER);
-      expect(await repository.findLatestDepositIndexBlockTime()).toEqual(EARLIER);
+      chainIndexerDeposits.findTip.mockResolvedValueOnce({ time: LATER, isRebuilding: false });
+      expect(await repository.findDepositIndexTip()).toEqual({ latestBlockTime: EARLIER, isRebuilding: false });
 
       chainDb.query.mockResolvedValueOnce([{ datetime: LATER }] as never);
-      chainIndexerDeposits.findTipTime.mockResolvedValueOnce(LATER);
-      expect(await repository.findLatestDepositIndexBlockTime()).toEqual(LATER);
+      chainIndexerDeposits.findTip.mockResolvedValueOnce({ time: LATER, isRebuilding: false });
+      expect(await repository.findDepositIndexTip()).toEqual({ latestBlockTime: LATER, isRebuilding: false });
+    });
+
+    it("tells when chain-indexer is rebuilding its deposits", async () => {
+      const { repository, chainDb, chainIndexerDeposits } = setup({ delegated: true });
+      chainDb.query.mockResolvedValueOnce([{ datetime: LATER }] as never);
+      chainIndexerDeposits.findTip.mockResolvedValueOnce({ time: EARLIER, isRebuilding: true });
+
+      expect(await repository.findDepositIndexTip()).toEqual({ latestBlockTime: EARLIER, isRebuilding: true });
     });
 
     it("returns no tip once delegated while either source has none or chain-indexer cannot tell its own", async () => {
       const { repository, chainDb, chainIndexerDeposits } = setup({ delegated: true });
+      const unknownTip = { latestBlockTime: undefined, isRebuilding: false };
 
       chainDb.query.mockResolvedValueOnce([{ datetime: LATER }] as never);
-      chainIndexerDeposits.findTipTime.mockResolvedValueOnce(undefined);
-      expect(await repository.findLatestDepositIndexBlockTime()).toBeUndefined();
+      chainIndexerDeposits.findTip.mockResolvedValueOnce(undefined);
+      expect(await repository.findDepositIndexTip()).toEqual(unknownTip);
 
       chainDb.query.mockResolvedValueOnce([] as never);
-      chainIndexerDeposits.findTipTime.mockResolvedValueOnce(LATER);
-      expect(await repository.findLatestDepositIndexBlockTime()).toBeUndefined();
+      chainIndexerDeposits.findTip.mockResolvedValueOnce({ time: LATER, isRebuilding: true });
+      expect(await repository.findDepositIndexTip()).toEqual(unknownTip);
 
       chainDb.query.mockResolvedValueOnce([{ datetime: LATER }] as never);
-      chainIndexerDeposits.findTipTime.mockRejectedValueOnce(new Error("chain-indexer is down"));
-      expect(await repository.findLatestDepositIndexBlockTime()).toBeUndefined();
+      chainIndexerDeposits.findTip.mockRejectedValueOnce(new Error("chain-indexer is down"));
+      expect(await repository.findDepositIndexTip()).toEqual(unknownTip);
     });
   });
 

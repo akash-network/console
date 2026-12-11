@@ -21,6 +21,9 @@ export type DeploymentGpuUsage = { dseq: string; gpuHours: number; gpuModels: st
 
 export type LandingWindow = { since: Date; until: Date };
 
+/** A rebuilding index is behind on purpose and catches up, where one that is only behind may be stuck. */
+export type DepositIndexTip = { latestBlockTime: Date | undefined; isRebuilding: boolean };
+
 const DEPOSIT_MESSAGE_TYPES = [
   "/akash.deployment.v1beta1.MsgDepositDeployment",
   "/akash.deployment.v1beta2.MsgDepositDeployment",
@@ -277,18 +280,19 @@ export class DeploymentSpendRepository {
    * How far the deposit lookups can see. While delegated a lookup is answered by chain-indexer or, when that fails, by the legacy
    * database, so the tip is the earlier of the two and unknown when chain-indexer cannot tell its own.
    */
-  async findLatestDepositIndexBlockTime(): Promise<Date | undefined> {
+  async findDepositIndexTip(): Promise<DepositIndexTip> {
     const legacyTipTime = await this.findLatestBlockTime();
-    if (!this.#chainIndexerDelegation.isEnabled("deploymentDeposits")) return legacyTipTime;
+    if (!this.#chainIndexerDelegation.isEnabled("deploymentDeposits")) return { latestBlockTime: legacyTipTime, isRebuilding: false };
 
     try {
-      const chainIndexerTipTime = await this.#chainIndexerDeposits.findTipTime();
-      if (!legacyTipTime || !chainIndexerTipTime) return undefined;
+      const chainIndexerTip = await this.#chainIndexerDeposits.findTip();
+      if (!legacyTipTime || !chainIndexerTip) return { latestBlockTime: undefined, isRebuilding: false };
 
-      return chainIndexerTipTime < legacyTipTime ? chainIndexerTipTime : legacyTipTime;
+      const latestBlockTime = chainIndexerTip.time < legacyTipTime ? chainIndexerTip.time : legacyTipTime;
+      return { latestBlockTime, isRebuilding: chainIndexerTip.isRebuilding };
     } catch (error) {
       logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "deploymentDeposits", error });
-      return undefined;
+      return { latestBlockTime: undefined, isRebuilding: false };
     }
   }
 

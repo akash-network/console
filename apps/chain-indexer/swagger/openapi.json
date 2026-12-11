@@ -1556,11 +1556,16 @@
                         },
                         "datetime": {
                           "type": "string"
+                        },
+                        "rebuilding": {
+                          "type": "boolean",
+                          "description": "True while the deposits are being rebuilt, so the tip is behind the newest block and will catch up"
                         }
                       },
                       "required": [
                         "height",
-                        "datetime"
+                        "datetime",
+                        "rebuilding"
                       ]
                     }
                   },

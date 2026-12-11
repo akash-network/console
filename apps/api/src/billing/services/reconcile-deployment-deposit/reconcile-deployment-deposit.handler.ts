@@ -2,7 +2,7 @@ import { addMilliseconds, addMinutes, subMinutes } from "date-fns";
 import { inject, singleton } from "tsyringe";
 
 import { type DeploymentDepositOutput, DeploymentDepositRepository } from "@src/billing/repositories/deployment-deposit/deployment-deposit.repository";
-import { DeploymentSpendRepository, type LandingWindow } from "@src/billing/repositories/deployment-spend/deployment-spend.repository";
+import { DeploymentSpendRepository, type DepositIndexTip, type LandingWindow } from "@src/billing/repositories/deployment-spend/deployment-spend.repository";
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { type LandedTx, TxPresenceService } from "@src/chain/services/tx-presence/tx-presence.service";
 import {
@@ -22,7 +22,7 @@ import { COSMOS_TX_CODE_OK } from "@src/utils/constants";
 /** Clock-skew and create-to-sign slack on a bound that holds only while TX_SIGNER_REQUEST_TIMEOUT_MS stays above tx-signer's SIGN_AND_BROADCAST_DEADLINE_MS, which every attempt it signs expires within. */
 const LANDING_MARGIN_IN_MIN = 1;
 
-/** How often a check waits for a chain index that has not reached the deposits' window yet before it voids them. */
+/** How often a check waits for a chain index that has not reached the deposits' window yet before it voids them; an index that is rebuilding is waited on until it is done. */
 const MAX_INDEX_LAG_RETRIES = 6;
 
 const INDEX_LAG_RETRY_DELAY_IN_MIN = 10;
@@ -89,10 +89,10 @@ export class ReconcileDeploymentDepositHandler implements JobHandler<ReconcileDe
       throw new Error(`Deposit transaction ${txHash} is not visible on chain yet`);
     }
 
-    const latestBlockTime = await this.deploymentSpendRepository.findLatestDepositIndexBlockTime();
+    const indexTip = await this.deploymentSpendRepository.findDepositIndexTip();
     const result = await this.deploymentSpendRepository.findTxResult(txHash);
 
-    if (!result && (await this.#waitForIndexToPassHash(txHash, latestBlockTime, indexLagRetries))) return;
+    if (!result && (await this.#waitForIndexToPassHash(txHash, indexTip, indexLagRetries))) return;
 
     await this.#settleByHash(txHash, result);
   }
@@ -117,14 +117,15 @@ export class ReconcileDeploymentDepositHandler implements JobHandler<ReconcileDe
   }
 
   /** The pooled endpoint can miss a landed tx on every attempt, so its absence voids the rows only once the chain index has passed their window without it. */
-  async #waitForIndexToPassHash(txHash: string, latestBlockTime: Date | undefined, indexLagRetries: number): Promise<boolean> {
+  async #waitForIndexToPassHash(txHash: string, indexTip: DepositIndexTip, indexLagRetries: number): Promise<boolean> {
     const pending = await this.deploymentDepositRepository.findPendingByTxHash(txHash);
 
-    if (!this.#isIndexBehind(pending, latestBlockTime) || indexLagRetries >= MAX_INDEX_LAG_RETRIES) return false;
+    if (!this.#isIndexBehind(pending, indexTip.latestBlockTime) || !this.#canWaitForIndex(indexTip, indexLagRetries)) return false;
 
+    const nextIndexLagRetries = this.#nextIndexLagRetries(indexLagRetries);
     try {
-      await this.jobQueueService.enqueue(new ReconcileDeploymentDeposit({ txHash, indexLagRetries: indexLagRetries + 1 }), {
-        singletonKey: `${ReconcileDeploymentDeposit[JOB_NAME]}.${txHash}.${indexLagRetries + 1}`,
+      await this.jobQueueService.enqueue(new ReconcileDeploymentDeposit({ txHash, indexLagRetries: nextIndexLagRetries }), {
+        singletonKey: `${ReconcileDeploymentDeposit[JOB_NAME]}.${txHash}.${nextIndexLagRetries}`,
         startAfter: addMinutes(new Date(), INDEX_LAG_RETRY_DELAY_IN_MIN).toISOString()
       });
     } catch (error) {
@@ -132,8 +133,17 @@ export class ReconcileDeploymentDepositHandler implements JobHandler<ReconcileDe
       return false;
     }
 
-    this.logger.warn({ event: "DEPLOYMENT_DEPOSIT_INDEX_BEHIND", txHash, latestBlockTime, indexLagRetries: indexLagRetries + 1 });
+    this.logger.warn({ event: "DEPLOYMENT_DEPOSIT_INDEX_BEHIND", txHash, ...indexTip, indexLagRetries: nextIndexLagRetries });
     return true;
+  }
+
+  /** A rebuild of the index takes as long as it takes and ends with the index at the chain's tip, so it does not use up the waits meant for an index that may be stuck. */
+  #canWaitForIndex(indexTip: DepositIndexTip, indexLagRetries: number): boolean {
+    return indexTip.isRebuilding || indexLagRetries < MAX_INDEX_LAG_RETRIES;
+  }
+
+  #nextIndexLagRetries(indexLagRetries: number): number {
+    return Math.min(indexLagRetries + 1, MAX_INDEX_LAG_RETRIES);
   }
 
   /** The tip must be read before the lookup it judges, since the index stores a block with its transactions, so a tip past the window means that lookup saw them all. */
@@ -143,7 +153,7 @@ export class ReconcileDeploymentDepositHandler implements JobHandler<ReconcileDe
 
   /** Rows are matched one at a time, so the chain deposit one row claims is no longer there for the next; a row holding a hash is left to its check by that hash. */
   async #reconcileByIndex({ depositIds, indexLagRetries = 0 }: IndexCheck, isAbsenceFinal: boolean): Promise<void> {
-    const latestBlockTime = await this.deploymentSpendRepository.findLatestDepositIndexBlockTime();
+    const indexTip = await this.deploymentSpendRepository.findDepositIndexTip();
     const unseen: DeploymentDepositOutput[] = [];
 
     for (const deposit of await this.deploymentDepositRepository.findPendingByIds(depositIds)) {
@@ -160,16 +170,17 @@ export class ReconcileDeploymentDepositHandler implements JobHandler<ReconcileDe
       throw new Error(`Deposits ${unseen.map(({ id }) => id).join(", ")} are not in the chain index yet`);
     }
 
-    await this.#voidUnlessIndexBehind(unseen, latestBlockTime, indexLagRetries);
+    await this.#voidUnlessIndexBehind(unseen, indexTip, indexLagRetries);
   }
 
   /** A row the chain index has not reached yet waits for it a bounded number of times, so a landed deposit is not voided by index lag. */
-  async #voidUnlessIndexBehind(unseen: DeploymentDepositOutput[], latestBlockTime: Date | undefined, indexLagRetries: number): Promise<void> {
+  async #voidUnlessIndexBehind(unseen: DeploymentDepositOutput[], indexTip: DepositIndexTip, indexLagRetries: number): Promise<void> {
     const depositIds = unseen.map(({ id }) => id);
-    const isIndexBehind = this.#isIndexBehind(unseen, latestBlockTime);
+    const isIndexBehind = this.#isIndexBehind(unseen, indexTip.latestBlockTime);
+    const nextIndexLagRetries = this.#nextIndexLagRetries(indexLagRetries);
 
-    if (isIndexBehind && indexLagRetries < MAX_INDEX_LAG_RETRIES && (await this.#waitForIndex(depositIds, indexLagRetries + 1))) {
-      this.logger.warn({ event: "DEPLOYMENT_DEPOSIT_INDEX_BEHIND", depositIds, latestBlockTime, indexLagRetries: indexLagRetries + 1 });
+    if (isIndexBehind && this.#canWaitForIndex(indexTip, indexLagRetries) && (await this.#waitForIndex(depositIds, nextIndexLagRetries))) {
+      this.logger.warn({ event: "DEPLOYMENT_DEPOSIT_INDEX_BEHIND", depositIds, ...indexTip, indexLagRetries: nextIndexLagRetries });
       return;
     }
 

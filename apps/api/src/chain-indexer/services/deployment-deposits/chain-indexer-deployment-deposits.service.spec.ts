@@ -101,28 +101,34 @@ describe(ChainIndexerDeploymentDepositsService.name, () => {
     });
   });
 
-  describe("findTipTime", () => {
+  describe("findTip", () => {
     it("returns the block time chain-indexer's deposits reach", async () => {
       const { service, api } = setup({ tipDatetime: "2026-12-01T00:09:54.000Z" });
 
-      expect(await service.findTipTime()).toEqual(new Date("2026-12-01T00:09:54.000Z"));
+      expect(await service.findTip()).toEqual({ time: new Date("2026-12-01T00:09:54.000Z"), isRebuilding: false });
       expect(api.v1.getDeploymentDepositsTip).toHaveBeenCalledWith({}, { signal: expect.any(AbortSignal) });
+    });
+
+    it("tells when chain-indexer is rebuilding its deposits", async () => {
+      const { service } = setup({ tipDatetime: "2026-12-01T00:09:54.000Z", isRebuilding: true });
+
+      expect(await service.findTip()).toEqual({ time: new Date("2026-12-01T00:09:54.000Z"), isRebuilding: true });
     });
 
     it("returns nothing while chain-indexer has no block", async () => {
       const { service } = setup({ failure: new ApiError(404, {}, "GET /v1/deployment-deposits/tip → 404") });
 
-      expect(await service.findTipTime()).toBeUndefined();
+      expect(await service.findTip()).toBeUndefined();
     });
 
     it("passes on any other failure", async () => {
       const failure = new ApiError(503, {}, "GET /v1/deployment-deposits/tip → 503");
       const { service } = setup({ failure });
-      await expect(service.findTipTime()).rejects.toBe(failure);
+      await expect(service.findTip()).rejects.toBe(failure);
 
       const notAResponse = Object.assign(new Error("socket hang up"), { status: 404 });
       const hungUp = setup({ failure: notAResponse });
-      await expect(hungUp.service.findTipTime()).rejects.toBe(notAResponse);
+      await expect(hungUp.service.findTip()).rejects.toBe(notAResponse);
     });
   });
 
@@ -186,7 +192,7 @@ describe(ChainIndexerDeploymentDepositsService.name, () => {
 
     await service.findDeposits({ owners: [OWNER], from: SINCE, to: UNTIL });
     await service.findTxResult(HASH);
-    await service.findTipTime();
+    await service.findTip();
     await new Promise(resolve => setTimeout(resolve, 20));
 
     expect(api.v1.listDeploymentDeposits.mock.calls[0][1]?.signal?.aborted).toBe(true);
@@ -194,7 +200,14 @@ describe(ChainIndexerDeploymentDepositsService.name, () => {
     expect(api.v1.getDeploymentDepositsTip.mock.calls[0][1]?.signal?.aborted).toBe(true);
   });
 
-  function setup(input: { pages?: DepositsPage[]; transactionCode?: number; tipDatetime?: string; failure?: Error; timeoutMs?: number }) {
+  function setup(input: {
+    pages?: DepositsPage[];
+    transactionCode?: number;
+    tipDatetime?: string;
+    isRebuilding?: boolean;
+    failure?: Error;
+    timeoutMs?: number;
+  }) {
     const api = mockDeep<ChainIndexerApiClient>();
     const pages = input.pages ?? [];
     pages.slice(0, -1).forEach(page => api.v1.listDeploymentDeposits.mockResolvedValueOnce({ data: page }));
@@ -203,7 +216,9 @@ describe(ChainIndexerDeploymentDepositsService.name, () => {
       api.v1.getTransaction.mockRejectedValue(input.failure);
       api.v1.getDeploymentDepositsTip.mockRejectedValue(input.failure);
     } else {
-      api.v1.getDeploymentDepositsTip.mockResolvedValue({ data: { height: 16, datetime: input.tipDatetime ?? "2026-12-01T00:00:00.000Z" } });
+      api.v1.getDeploymentDepositsTip.mockResolvedValue({
+        data: { height: 16, datetime: input.tipDatetime ?? "2026-12-01T00:00:00.000Z", rebuilding: input.isRebuilding ?? false }
+      });
       api.v1.getTransaction.mockResolvedValue({ data: mockDeep<Transaction>({ code: input.transactionCode ?? 0 }) });
     }
     const config: ChainIndexerConfig = {
