@@ -71,13 +71,16 @@ export class FrozenWalletSnapshotService {
       this.ownerFreezeRepository.countBetweenHeights({ firstHeight: FIRST_FREEZE_HEIGHT, lastHeight: at.height })
     ]);
 
+    const frozenWallets = new Set(wallets);
+    const heldForFrozenWallets = heldBalances.filter(balance => frozenWallets.has(balance.address));
+
     return {
       network: this.coreConfig.get("NETWORK"),
       date,
       walletCount: wallets.length,
       ownerFrozenWalletCount,
       ...(await this.#sumWalletHoldings(wallets, at)),
-      heldUakt: sumBy(heldBalances, balance => sumUakt(balance.coins))
+      heldUakt: sumBy(heldForFrozenWallets, balance => sumUakt(balance.coins))
     };
   }
 
