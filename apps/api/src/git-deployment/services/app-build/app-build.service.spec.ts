@@ -419,6 +419,19 @@ describe(AppBuildService.name, () => {
       });
     });
 
+    it("builds on the registry copy of the run image when one is configured", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "queued" });
+      const { service, runtime } = setup({ build, app, config: { GIT_DEPLOYMENTS_RUN_IMAGE: `${REGISTRY_HOST}/base/heroku-24:24` } });
+
+      await service.start(build.id);
+
+      expect(runtime.startBuild).toHaveBeenCalledWith(
+        app,
+        expect.objectContaining({ env: expect.objectContaining({ CONSOLE_CREATOR_FLAGS: `-run-image=${REGISTRY_HOST}/base/heroku-24:24` }) })
+      );
+    });
+
     it("schedules the expiry after the configured build time limit", async () => {
       freezeTime(NOW);
       const app = createApp();

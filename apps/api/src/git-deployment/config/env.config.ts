@@ -36,6 +36,8 @@ export const envSchema = z.object({
   GIT_DEPLOYMENTS_REGISTRY_USERNAME: optionalString(),
   GIT_DEPLOYMENTS_REGISTRY_PASSWORD: optionalString(),
   GIT_DEPLOYMENTS_REGISTRY_INSECURE: booleanFlag(),
+  /** A copy of the builder's run image in the registry above: a new App's first build then links its base layers instead of downloading and uploading them again. */
+  GIT_DEPLOYMENTS_RUN_IMAGE: optionalString(),
   /** Where a build reports its logs and result when it cannot reach this API at `SERVER_ORIGIN`, as a build in a local container cannot. */
   GIT_DEPLOYMENTS_CALLBACK_BASE_URL: z.preprocess(blankToUndefined, z.string().url().optional()),
   GITHUB_APP_ID: optionalString(),

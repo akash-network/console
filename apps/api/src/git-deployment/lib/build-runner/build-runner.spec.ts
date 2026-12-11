@@ -8,7 +8,8 @@ describe(buildRunnerEnv.name, () => {
       createInput({
         gitToken: "ghs_installation-token",
         registryCredentials: { host: "registry.example.com", username: "builder", password: "s3cret" },
-        insecureRegistryHost: "registry.example.com:5000"
+        insecureRegistryHost: "registry.example.com:5000",
+        runImage: "registry.example.com:5000/base/heroku-24:24"
       })
     );
 
@@ -19,7 +20,7 @@ describe(buildRunnerEnv.name, () => {
       CONSOLE_COMMIT: "0123456789abcdef0123456789abcdef01234567",
       CONSOLE_IMAGE: "registry.example.com/apps/app-1:build-1",
       CONSOLE_REGISTRY_AUTH: '{"registry.example.com":"Basic YnVpbGRlcjpzM2NyZXQ="}',
-      CONSOLE_CREATOR_FLAGS: "-insecure-registry=registry.example.com:5000",
+      CONSOLE_CREATOR_FLAGS: "-insecure-registry=registry.example.com:5000 -run-image=registry.example.com:5000/base/heroku-24:24",
       CONSOLE_REPORT_URL: "https://console-api.example.com/v1/app-builds/build-1",
       CONSOLE_REPORT_TOKEN: "report-token",
       CONSOLE_BUILD_TIMEOUT_SECONDS: "1800",
@@ -39,6 +40,12 @@ describe(buildRunnerEnv.name, () => {
         CONSOLE_KEEP_ALIVE: "false"
       })
     );
+  });
+
+  it("builds on the registry copy of the run image through a registry with a certificate", () => {
+    const env = buildRunnerEnv(createInput({ runImage: "registry.example.com/base/heroku-24:24" }));
+
+    expect(env.CONSOLE_CREATOR_FLAGS).toBe("-run-image=registry.example.com/base/heroku-24:24");
   });
 
   it("sets every variable the script reads, since the script stops on an unset one", () => {
