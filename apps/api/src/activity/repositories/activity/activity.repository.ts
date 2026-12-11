@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import type { ActivityPosition } from "@src/activity/lib/activity-cursor/activity-cursor";
@@ -7,6 +7,7 @@ import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@
 import { type AbilityParams, BaseRepository, getPostgresError, isUniqueViolation } from "@src/core/repositories/base.repository";
 import { TxService } from "@src/core/services";
 import { DeploymentSettings } from "@src/deployment/model-schemas";
+import { AppBuilds, Apps } from "@src/git-deployment/model-schemas";
 import type { OrganizationContext } from "@src/organization/types/organization-context";
 
 type Table = ApiPgTables["Activities"];
@@ -176,6 +177,21 @@ export class ActivityRepository extends BaseRepository<Table, ActivityInput, Act
   }
 
   #isListedIn(feed: ActivityFeed | undefined) {
+    return and(this.#isNotAboutBuildLease(), this.#isFiledInFeed(feed));
+  }
+
+  /** A git build runs in a lease of its own that the build page already reports, so its create, lease and close would only crowd out the App's own update. */
+  #isNotAboutBuildLease() {
+    return notExists(
+      this.cursor
+        .select({ id: AppBuilds.id })
+        .from(AppBuilds)
+        .innerJoin(Apps, eq(Apps.id, AppBuilds.appId))
+        .where(and(eq(AppBuilds.buildRef, sql`${this.table.meta} ->> 'dseq'`), eq(Apps.userId, this.table.userId)))
+    );
+  }
+
+  #isFiledInFeed(feed: ActivityFeed | undefined) {
     if (!feed) return undefined;
 
     const isFiledIn = eq(this.table.organizationId, feed.organizationId);
