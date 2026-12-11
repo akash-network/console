@@ -131,7 +131,7 @@ export const PlacementCard: FC<PlacementCardProps> = ({
         </div>
       </div>
 
-      {isProviderUnreachable && (
+      {isProviderUnreachable && !isReclaimed && (
         <div className="px-6 pt-6">
           <d.ReclamationCard lease={lease} dseq={dseq} cause="unreachable" onClosed={onClosed} />
         </div>

@@ -281,6 +281,18 @@ describe(PlacementCard.name, () => {
     expect(ReclamationCard.mock.calls[0][0]).toEqual(expect.objectContaining({ lease, dseq: "123", cause: "unreachable" }));
   });
 
+  it("explains only the reclamation when a reclaimed lease's provider is also not responding", () => {
+    const ReclamationCard = vi.fn((_props: Parameters<typeof DEPENDENCIES.ReclamationCard>[0]) => <div>recovery</div>);
+    setup({
+      lease: buildLease({ groupState: "paused" }),
+      leaseStatusError: new AxiosError("Unavailable", "503", undefined, undefined, { status: 503 } as never),
+      dependencies: { ReclamationCard }
+    });
+
+    expect(ReclamationCard).toHaveBeenCalledTimes(1);
+    expect(ReclamationCard.mock.calls[0][0]).not.toHaveProperty("cause");
+  });
+
   it("offers no recovery while the provider answers", () => {
     const ReclamationCard = vi.fn(() => <div>recovery</div>);
     setup({ dependencies: { ReclamationCard } });
