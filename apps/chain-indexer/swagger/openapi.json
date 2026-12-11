@@ -883,6 +883,144 @@
         }
       }
     },
+    "/v1/messages": {
+      "get": {
+        "operationId": "listMessages",
+        "summary": "List the messages of one type that succeeded in a range of blocks",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\/[A-Za-z0-9_.]{1,200}$",
+              "description": "The message type to list",
+              "example": "/cosmos.authz.v1beta1.MsgGrant"
+            },
+            "required": true,
+            "description": "The message type to list",
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "First block to list from, inclusive",
+              "example": 1234000
+            },
+            "required": true,
+            "description": "First block to list from, inclusive",
+            "name": "fromHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Last block to list from, inclusive",
+              "example": 1634000
+            },
+            "required": true,
+            "description": "Last block to list from, inclusive",
+            "name": "toHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500,
+              "description": "Messages to return",
+              "example": 500
+            },
+            "required": false,
+            "description": "Messages to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,19}-\\d{1,9}-\\d{1,9}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-0-1"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "after",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the messages, in chain order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "messages": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "txIndex": {
+                                "type": "number"
+                              },
+                              "index": {
+                                "type": "number"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "data": {
+                                "nullable": true,
+                                "description": "The message in proto JSON form; null for a message whose body the indexer does not hold"
+                              }
+                            },
+                            "required": [
+                              "height",
+                              "datetime",
+                              "txIndex",
+                              "index",
+                              "type"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `after` to read the messages that follow; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "messages",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/addresses/{address}/transactions": {
       "get": {
         "operationId": "listAddressTransactions",
@@ -1076,6 +1214,62 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/addresses/{address}/first-transaction": {
+      "get": {
+        "operationId": "getAddressFirstTransaction",
+        "summary": "Get where an address first appears on chain",
+        "tags": [
+          "Addresses",
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The block of the address's first transaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number",
+                          "description": "The block of the first transaction the address signed or moved coins in"
+                        }
+                      },
+                      "required": [
+                        "height"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The address has no indexed transaction"
           }
         }
       }

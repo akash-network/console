@@ -40,6 +40,12 @@ export const ListAddressTransactionsResponseSchema = z.object({
   })
 });
 
+export const GetAddressFirstTransactionResponseSchema = z.object({
+  data: z.object({
+    height: z.number().openapi({ description: "The block of the first transaction the address signed or moved coins in" })
+  })
+});
+
 export type ListAddressTransactionsQuery = z.infer<typeof ListAddressTransactionsQuerySchema>;
 export type AddressTransaction = z.infer<typeof AddressTransactionSchema>;
 export type ListAddressTransactionsResponse = z.infer<typeof ListAddressTransactionsResponseSchema>;

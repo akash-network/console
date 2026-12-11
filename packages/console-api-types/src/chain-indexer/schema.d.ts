@@ -130,6 +130,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the messages of one type that succeeded in a range of blocks */
+        get: operations["listMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/addresses/{address}/transactions": {
         parameters: {
             query?: never;
@@ -139,6 +156,23 @@ export interface paths {
         };
         /** List the transactions an address signed or moved coins in */
         get: operations["listAddressTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/addresses/{address}/first-transaction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get where an address first appears on chain */
+        get: operations["getAddressFirstTransaction"];
         put?: never;
         post?: never;
         delete?: never;
@@ -533,6 +567,51 @@ export interface operations {
             };
         };
     };
+    listMessages: {
+        parameters: {
+            query: {
+                /** @description The message type to list */
+                type: string;
+                /** @description First block to list from, inclusive */
+                fromHeight: number;
+                /** @description Last block to list from, inclusive */
+                toHeight: number;
+                /** @description Messages to return */
+                limit?: number;
+                /** @description The `nextCursor` of the previous page */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the messages, in chain order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            messages: {
+                                height: number;
+                                datetime: string;
+                                txIndex: number;
+                                index: number;
+                                type: string;
+                                /** @description The message in proto JSON form; null for a message whose body the indexer does not hold */
+                                data?: unknown;
+                            }[];
+                            /** @description Pass as `after` to read the messages that follow; null on the last page */
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+            };
+        };
+    };
     listAddressTransactions: {
         parameters: {
             query?: {
@@ -590,6 +669,41 @@ export interface operations {
                         };
                     };
                 };
+            };
+        };
+    };
+    getAddressFirstTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Account address */
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The block of the address's first transaction */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description The block of the first transaction the address signed or moved coins in */
+                            height: number;
+                        };
+                    };
+                };
+            };
+            /** @description The address has no indexed transaction */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

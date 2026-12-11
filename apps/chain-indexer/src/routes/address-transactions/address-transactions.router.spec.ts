@@ -38,6 +38,34 @@ describe("addressTransactionsRouter", () => {
     expect(addressTransactions.list).not.toHaveBeenCalled();
   });
 
+  it("serves the block of the address's first transaction", async () => {
+    const { app, addressTransactions } = setup();
+    addressTransactions.findFirstHeight.mockResolvedValue(1234);
+
+    const response = await app.request(`/v1/addresses/${ADDRESS}/first-transaction`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { height: 1234 } });
+    expect(addressTransactions.findFirstHeight).toHaveBeenCalledWith(ADDRESS);
+  });
+
+  it("answers 404 for the first transaction of an address that has none", async () => {
+    const { app, addressTransactions } = setup();
+    addressTransactions.findFirstHeight.mockResolvedValue(null);
+
+    const response = await app.request(`/v1/addresses/${ADDRESS}/first-transaction`);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(expect.objectContaining({ code: "not_found", message: "Address has no transaction" }));
+  });
+
+  it("rejects a first transaction lookup for an address that is not an akash account address", async () => {
+    const { app, addressTransactions } = setup();
+
+    expect((await app.request("/v1/addresses/cosmos1abc/first-transaction")).status).toBe(400);
+    expect(addressTransactions.findFirstHeight).not.toHaveBeenCalled();
+  });
+
   function setup() {
     const addressTransactions = mock<AddressTransactionsService>();
     container.registerInstance(AddressTransactionsService, addressTransactions);

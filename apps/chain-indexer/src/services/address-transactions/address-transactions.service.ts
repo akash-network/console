@@ -31,6 +31,19 @@ export class AddressTransactionsService {
     this.#db = db;
   }
 
+  /** The block of the first transaction the address signed or moved coins in; null for an address that has none. */
+  async findFirstHeight(address: string): Promise<number | null> {
+    const [first] = await this.#db
+      .select({ height: AccountTxs.height })
+      .from(AccountTxs)
+      .innerJoin(Accounts, eq(Accounts.id, AccountTxs.accountId))
+      .where(eq(Accounts.address, address))
+      .orderBy(asc(AccountTxs.height))
+      .limit(1);
+
+    return first?.height ?? null;
+  }
+
   async list(address: string, page: Page): Promise<ListAddressTransactionsResponse["data"]> {
     const [account] = await this.#db.select({ id: Accounts.id }).from(Accounts).where(eq(Accounts.address, address));
     if (!account) {
