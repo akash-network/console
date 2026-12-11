@@ -8,6 +8,7 @@ import type { OrganizationContext } from "@src/organization/types/organization-c
 import type { UserOutput } from "@src/user/repositories";
 import { type OrganizationActivityOutput, OrganizationActivityRepository, type OrganizationActivityWithActor } from "./organization-activity.repository";
 
+import { seedApp, seedAppBuild } from "@test/seeders/db/git-deployment.seeder";
 import { seedOrganizationActivity, seedOrganizationInvitation, seedOrganizationWithOwner, seedProject } from "@test/seeders/db/organization.seeder";
 import { seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 import { createOrganizationContext, createProjectsScope } from "@test/seeders/organization-context.seeder";
@@ -81,6 +82,47 @@ describe(OrganizationActivityRepository.name, () => {
       );
 
       expect(page.map(({ id }) => id)).toEqual([closed.id, created.id]);
+    });
+
+    it("leaves out what concerns the lease a git build ran in", async () => {
+      const { repository, organization, owner, runIn, seedBuildLease } = await setup();
+      const { dseq } = await seedBuildLease({ organizationId: organization.id, userId: owner.id });
+      const otherDeployment = await seedOrganizationActivity({
+        organizationId: organization.id,
+        type: "deployment_created",
+        payload: { dseq: faker.string.numeric(8), name: null }
+      });
+      await Promise.all([
+        seedOrganizationActivity({ organizationId: organization.id, type: "deployment_created", payload: { dseq, name: null } }),
+        seedOrganizationActivity({ organizationId: organization.id, type: "deployment_closed", payload: { dseq, name: null, reason: null } })
+      ]);
+
+      const page = await runIn({ user: owner, organizationId: organization.id }, ability => repository.accessibleBy(ability, "read").findPage({ limit: 10 }));
+
+      expect(page.map(({ id }) => id)).toEqual([otherDeployment.id]);
+    });
+
+    it("keeps a deployment that shares its dseq with a git build of another organization", async () => {
+      const { repository, organization, owner, runIn, seedBuildLease } = await setup();
+      const { organization: foreign, user: foreignOwner } = await seedOrganizationWithOwner();
+      const { dseq } = await seedBuildLease({ organizationId: foreign.id, userId: foreignOwner.id });
+      const created = await seedOrganizationActivity({ organizationId: organization.id, type: "deployment_created", payload: { dseq, name: null } });
+
+      const page = await runIn({ user: owner, organizationId: organization.id }, ability => repository.accessibleBy(ability, "read").findPage({ limit: 10 }));
+
+      expect(page.map(({ id }) => id)).toEqual([created.id]);
+    });
+
+    it("still lists the lease a git build ran in when narrowed to that deployment", async () => {
+      const { repository, organization, owner, runIn, seedBuildLease } = await setup();
+      const { dseq } = await seedBuildLease({ organizationId: organization.id, userId: owner.id });
+      const created = await seedOrganizationActivity({ organizationId: organization.id, type: "deployment_created", payload: { dseq, name: null } });
+
+      const page = await runIn({ user: owner, organizationId: organization.id }, ability =>
+        repository.accessibleBy(ability, "read").findPage({ limit: 10, dseq })
+      );
+
+      expect(page.map(({ id }) => id)).toEqual([created.id]);
     });
 
     it("keeps to the type it is given", async () => {
@@ -289,6 +331,14 @@ describe(OrganizationActivityRepository.name, () => {
     const payloadsOf = async (activities: OrganizationActivityOutput[]) =>
       await Promise.all(activities.map(async ({ id }) => (await repository.findById(id))?.payload));
 
-    return { repository, organization, owner, member, runIn, redactInOtherOrganization, payloadsOf };
+    const seedBuildLease = async ({ organizationId, userId }: { organizationId: string; userId: string }) => {
+      const app = await seedApp({ organizationId, userId });
+      const dseq = faker.string.numeric(8);
+      await seedAppBuild({ appId: app.id, buildRef: dseq });
+
+      return { dseq };
+    };
+
+    return { repository, organization, owner, member, runIn, redactInOtherOrganization, payloadsOf, seedBuildLease };
   }
 });
