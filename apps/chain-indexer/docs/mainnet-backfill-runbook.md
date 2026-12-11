@@ -68,7 +68,7 @@ Mount the GCS key the same way as the sync pod when the Job reads or writes the 
 
 ## Phase 1: build the archive in parallel
 
-Every Job runs the backfill role with `BACKFILL_ARCHIVE_ONLY=true` over a disjoint range. Nothing is written to the database except an `archive:<from>-<to>` checkpoint, so the Jobs are independent and the ranges can be sized to the nodes available. Align ranges to 1,000-block chunk boundaries (`from` a multiple of 1,000, `to` one less than a multiple of 1,000) so no chunk straddles two Jobs; a straddled chunk is still correct, it just gets staged as singles and compacted later.
+Every Job runs the backfill role with `BACKFILL_ARCHIVE_ONLY=true` over a disjoint range. Nothing is written to the database except an `archive:<from>-<to>` checkpoint, so the Jobs are independent and the ranges can be sized to the nodes available. Align ranges to 1,000-block chunk boundaries (`from` 1 or a multiple of 1,000, `to` one less than a multiple of 1,000) so no chunk straddles two Jobs; a straddled chunk is still correct, it just gets staged as singles and compacted later.
 
 ```
 INDEXER_ROLE=backfill
