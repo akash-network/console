@@ -1089,23 +1089,38 @@ describe(DeploymentUpdate.name, () => {
   });
 
   describe("variables the console protected when the deployment was created", () => {
-    it("explains why their values are hidden and offers no restore", () => {
+    it("explains beside the service's secrets why their values are hidden, and offers no restore", async () => {
       setup({ definition: { sdl: PROTECTED_SDL } });
+      await openTab("web", /Vars & secrets/);
 
-      expect(screen.getByText(/so their values can't be shown/)).toBeInTheDocument();
+      expect(within(serviceSection("web")).getByText(/so their values can't be shown/)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Restore/ })).not.toBeInTheDocument();
     });
 
-    it("says nothing about a secret the user named", () => {
-      setup();
+    it("leaves the explanation out of the placements list", () => {
+      setup({ definition: { sdl: PROTECTED_SDL } });
 
-      expect(screen.queryByText(/kept this deployment's variables as secrets/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/so their values can't be shown/)).not.toBeInTheDocument();
     });
 
-    it("says nothing on a closed deployment, which cannot be updated", () => {
-      setup({ deploymentState: "closed", definition: { sdl: PROTECTED_SDL } });
+    it("says nothing about a secret the user named", async () => {
+      setup();
+      await openTab("web", /Vars & secrets/);
 
-      expect(screen.queryByText(/kept this deployment's variables as secrets/)).not.toBeInTheDocument();
+      expect(within(serviceSection("web")).queryByText(/so their values can't be shown/)).not.toBeInTheDocument();
+    });
+
+    it("says nothing about a new secret whose value looks like one the console named", async () => {
+      setup();
+      await openTab("web", /Vars & secrets/);
+      const web = serviceSection("web");
+
+      await userEvent.click(within(web).getByRole("button", { name: "Add" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: /Secret/ }));
+      await userEvent.type(within(web).getByLabelText("Secret 2 name"), "COPIED");
+      await userEvent.type(within(web).getByLabelText("COPIED value"), "ac-secret://s0_e0");
+
+      expect(within(web).queryByText(/so their values can't be shown/)).not.toBeInTheDocument();
     });
   });
 

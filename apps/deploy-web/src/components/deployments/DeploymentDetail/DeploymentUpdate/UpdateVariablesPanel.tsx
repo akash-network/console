@@ -9,12 +9,14 @@ import { nanoid } from "nanoid";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { RESERVED_ENV_KEYS as RESERVED_ENV_KEY_LIST } from "@src/types/sdlBuilder/sdlBuilder";
 import { copyTextToClipboard } from "@src/utils/copyClipboard";
-import { isSdlReference, secretNameOf } from "@src/utils/sdl/sdlSecrets";
+import { isProtectedByDefault, isSdlReference, secretNameOf } from "@src/utils/sdl/sdlSecrets";
 import type { DeploymentUpdateFormValues } from "./deploymentUpdateFormSchema";
 
 const RESERVED_ENV_KEYS = new Set<string>(RESERVED_ENV_KEY_LIST);
 const EMPTY_STATE = "No variables or secrets yet. Add a variable for a plain key/value pair, or a secret for a value that stays encrypted.";
 const SECRET_TAKES_EFFECT_NOTE = "A new value takes effect when you update the deployment. Until then, the running workload keeps its current value.";
+const PROTECTED_BY_DEFAULT_NOTE =
+  "The console turned some of this service's variables into secrets when the deployment was created, so their values can't be shown. To make one a plain variable again, remove it and add it back as a variable.";
 
 export interface UpdateVariablesPanelProps {
   serviceIndex: number;
@@ -44,6 +46,7 @@ export const UpdateVariablesPanel: FC<UpdateVariablesPanelProps> = ({ serviceInd
   const visibleRows = rows.filter(row => !RESERVED_ENV_KEYS.has(row.key));
   const variables = visibleRows.filter(row => !row.isSecret);
   const secrets = visibleRows.filter(row => row.isSecret);
+  const holdsSecretsProtectedByDefault = secrets.some(row => row.keptName && isProtectedByDefault(env[row.envIndex]?.value ?? ""));
 
   function add(isSecret: boolean) {
     append({ id: nanoid(), key: "", value: "", isSecret });
@@ -64,6 +67,7 @@ export const UpdateVariablesPanel: FC<UpdateVariablesPanelProps> = ({ serviceInd
       {secrets.length > 0 && (
         <RowGroup title="Secrets" icon={<LockIcon className="h-4 w-4" aria-hidden="true" />}>
           <p className="text-xs text-muted-foreground">{SECRET_TAKES_EFFECT_NOTE}</p>
+          {holdsSecretsProtectedByDefault && <p className="text-xs text-muted-foreground">{PROTECTED_BY_DEFAULT_NOTE}</p>}
           {secrets.map((row: EnvRow, position) =>
             row.keptName ? (
               <KeptSecretRow

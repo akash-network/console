@@ -20,7 +20,6 @@ import { DeploymentTabHeader } from "../DeploymentTabHeader";
 import { DefinitionImport } from "./DefinitionImport";
 import type { DeploymentUpdateFormValues } from "./deploymentUpdateFormSchema";
 import { deploymentUpdateFormSchemaFor } from "./deploymentUpdateFormSchema";
-import { ProtectedVariablesNotice } from "./ProtectedVariablesNotice";
 import { UpdatePlacementCard } from "./UpdatePlacementCard";
 import { useDeploymentSdlReplace } from "./useDeploymentSdlReplace";
 import { useDeploymentUpdateSubmit } from "./useDeploymentUpdateSubmit";
@@ -229,8 +228,6 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
         </DeploymentTabHeader>
 
         <div className="flex flex-col gap-4">
-          {!isClosed && <ProtectedVariablesNotice />}
-
           {baseline.values.placements.map((placement, position) => {
             const lease = leases?.find((candidate, index) => getPlacementName(candidate.group, index) === placement.name);
             return (
