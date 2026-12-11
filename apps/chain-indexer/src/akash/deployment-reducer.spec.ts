@@ -579,6 +579,38 @@ describe("applyBlockChanges", () => {
     expect(state.events.filter(event => event.height === 500)).toEqual([expect.objectContaining({ type: "closed", details: { reason: "close_event" } })]);
   });
 
+  it("leaves a lease closed before the forced close out of it", () => {
+    const { states } = setup();
+    const secondLease = { ...LEASE_KEY, gseq: 2 };
+
+    applyBlockChanges(
+      states,
+      block(100, [create({ deposit: "50000", denom: AXL_USDC, groups: twoGroups() }), bidCreated("8.25"), { ...bidCreated("4.33"), key: secondLease }]),
+      USDC_FORCED_CLOSE_AT_500
+    );
+    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), USDC_FORCED_CLOSE_AT_500);
+    applyBlockChanges(states, block(150, [{ kind: "bidClosed", key: secondLease }]), USDC_FORCED_CLOSE_AT_500);
+
+    applyBlockChanges(states, block(500, [{ kind: "deploymentClosedEvent", key: KEY }]), USDC_FORCED_CLOSE_AT_500);
+
+    const state = get(states);
+    expect(state.leases.map(lease => ({ gseq: lease.gseq, closedHeight: lease.closedHeight, withdrawn: lease.withdrawn, balance: lease.balance }))).toEqual([
+      { gseq: 1, closedHeight: 500, withdrawn: 0n, balance: 0n },
+      { gseq: 2, closedHeight: 150, withdrawn: decFromInt(173), balance: decFromString("0.2") }
+    ]);
+    expect(state.balance).toBe(decFromString("44134.3"));
+  });
+
+  it("leaves an axlUSDC deployment closed before the forced-close height as it was", () => {
+    const { states } = setupLeaseWithdrawnAt200({ denom: AXL_USDC, deposit: "50000", rules: USDC_FORCED_CLOSE_AT_500 });
+    applyBlockChanges(states, block(300, [{ kind: "deploymentClosed", key: KEY }]), USDC_FORCED_CLOSE_AT_500);
+    const closedByMessage = JSON.stringify(get(states), stringifyBigInt);
+
+    applyBlockChanges(states, block(500, [{ kind: "deploymentClosedEvent", key: KEY }]), USDC_FORCED_CLOSE_AT_500);
+
+    expect(JSON.stringify({ ...get(states), lastProcessedHeight: 300 }, stringifyBigInt)).toBe(closedByMessage);
+  });
+
   it.each([
     ["a deployment in uakt at the forced-close height", "uakt", 500, USDC_FORCED_CLOSE_AT_500],
     ["an axlUSDC deployment one block before the forced-close height", AXL_USDC, 499, USDC_FORCED_CLOSE_AT_500],
