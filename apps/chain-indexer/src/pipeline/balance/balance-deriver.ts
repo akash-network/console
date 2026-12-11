@@ -149,7 +149,32 @@ export function deriveBalanceChanges(block: DecodedBlock, registry: ModuleAddres
     }
   }
 
-  return changes;
+  return dropCancellingBlockLevelPairs(changes);
+}
+
+/**
+ * Every block passes the new mint through the mint module and the fee collector, whose block-level legs come in exact
+ * +X/−X pairs per (address, denom, reason); a pair leaves the balance unchanged, so it is not stored.
+ */
+function dropCancellingBlockLevelPairs(changes: DerivedBalanceChange[]): DerivedBalanceChange[] {
+  const unmatched = new Map<string, number[]>();
+  const cancelled = new Set<number>();
+
+  changes.forEach((change, position) => {
+    if (change.txIndex !== null) {
+      return;
+    }
+    const legKey = (delta: bigint) => `${change.address}|${change.denom}|${change.reason}|${delta}`;
+    const opposite = unmatched.get(legKey(-change.delta));
+    const partner = opposite?.shift();
+    if (partner === undefined) {
+      unmatched.set(legKey(change.delta), [...(unmatched.get(legKey(change.delta)) ?? []), position]);
+      return;
+    }
+    cancelled.add(partner).add(position);
+  });
+
+  return changes.filter((_, position) => !cancelled.has(position));
 }
 
 function msgTypeByIndexOf(tx: DecodedTransaction): Map<number, string> {

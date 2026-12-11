@@ -1,56 +1,57 @@
 import { describe, expect, it } from "vitest";
 
+import type { DerivedAccountTx } from "@src/pipeline/balance/account-tx-deriver";
 import { deriveAccountTxs } from "@src/pipeline/balance/account-tx-deriver";
+import { decodeRoles } from "@src/pipeline/balance/account-tx-roles";
 import type { DecodedBlock, DecodedEvent, DecodedTransaction } from "@src/pipeline/decoded-block";
 
 describe("deriveAccountTxs", () => {
   it("records each signer of a transaction with the signer role", () => {
     const block = buildBlock([buildTx({ index: 0, signerAddresses: ["akash1signer1", "akash1signer2"] })]);
 
-    expect(deriveAccountTxs(block)).toEqual([
-      { address: "akash1signer1", height: 10, txIndex: 0, role: "signer" },
-      { address: "akash1signer2", height: 10, txIndex: 0, role: "signer" }
+    expect(readable(deriveAccountTxs(block))).toEqual([
+      { address: "akash1signer1", height: 10, txIndex: 0, roles: ["signer"] },
+      { address: "akash1signer2", height: 10, txIndex: 0, roles: ["signer"] }
     ]);
   });
 
   it("records the sender and recipient of a transfer event with their roles", () => {
     const block = buildBlock([buildTx({ index: 0, events: [event("transfer", { sender: "akash1a", recipient: "akash1b", amount: "1uakt" })] })]);
 
-    expect(deriveAccountTxs(block)).toEqual([
-      { address: "akash1a", height: 10, txIndex: 0, role: "sender" },
-      { address: "akash1b", height: 10, txIndex: 0, role: "receiver" }
+    expect(readable(deriveAccountTxs(block))).toEqual([
+      { address: "akash1a", height: 10, txIndex: 0, roles: ["sender"] },
+      { address: "akash1b", height: 10, txIndex: 0, roles: ["receiver"] }
     ]);
   });
 
-  it("dedups a repeated (address, tx, role) so the primary key never conflicts within a block", () => {
+  it("folds every role an address played in a transaction into one row", () => {
     const block = buildBlock([
       buildTx({
         index: 0,
         signerAddresses: ["akash1a", "akash1a"],
         events: [
           event("transfer", { sender: "akash1a", recipient: "akash1b", amount: "1uakt" }),
-          event("transfer", { sender: "akash1a", recipient: "akash1b", amount: "2uakt" })
+          event("transfer", { sender: "akash1b", recipient: "akash1a", amount: "2uakt" })
         ]
       })
     ]);
 
-    expect(deriveAccountTxs(block)).toEqual([
-      { address: "akash1a", height: 10, txIndex: 0, role: "signer" },
-      { address: "akash1a", height: 10, txIndex: 0, role: "sender" },
-      { address: "akash1b", height: 10, txIndex: 0, role: "receiver" }
+    expect(readable(deriveAccountTxs(block))).toEqual([
+      { address: "akash1a", height: 10, txIndex: 0, roles: ["receiver", "sender", "signer"] },
+      { address: "akash1b", height: 10, txIndex: 0, roles: ["receiver", "sender"] }
     ]);
   });
 
-  it("keeps the same address distinct across roles and transactions", () => {
+  it("keeps the same address distinct across transactions", () => {
     const block = buildBlock([
       buildTx({ index: 0, signerAddresses: ["akash1a"] }),
       buildTx({ index: 1, events: [event("transfer", { sender: "akash1a", recipient: "akash1b", amount: "1uakt" })] })
     ]);
 
-    expect(deriveAccountTxs(block)).toEqual([
-      { address: "akash1a", height: 10, txIndex: 0, role: "signer" },
-      { address: "akash1a", height: 10, txIndex: 1, role: "sender" },
-      { address: "akash1b", height: 10, txIndex: 1, role: "receiver" }
+    expect(readable(deriveAccountTxs(block))).toEqual([
+      { address: "akash1a", height: 10, txIndex: 0, roles: ["signer"] },
+      { address: "akash1a", height: 10, txIndex: 1, roles: ["sender"] },
+      { address: "akash1b", height: 10, txIndex: 1, roles: ["receiver"] }
     ]);
   });
 
@@ -97,5 +98,9 @@ describe("deriveAccountTxs", () => {
 
   function event(type: string, attributes: Record<string, string>): DecodedEvent {
     return { type, attributes };
+  }
+
+  function readable(rows: DerivedAccountTx[]) {
+    return rows.map(row => ({ ...row, roles: decodeRoles(row.roles) }));
   }
 });

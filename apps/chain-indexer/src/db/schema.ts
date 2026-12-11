@@ -14,6 +14,7 @@ import {
   pgTable,
   primaryKey,
   serial,
+  smallint,
   text,
   timestamp,
   uniqueIndex
@@ -58,7 +59,7 @@ export const Transactions = cosmosSchema.table(
     codespace: text("codespace"),
     errorLog: text("error_log")
   },
-  t => [primaryKey({ columns: [t.height, t.index] }), index("transactions_hash_idx").on(t.hash)]
+  t => [primaryKey({ columns: [t.height, t.index] }), index("transactions_hash_idx").using("hash", t.hash)]
 );
 
 export const MessageTypes = cosmosSchema.table(
@@ -195,7 +196,6 @@ export const AccountBalances = cosmosSchema.table(
 export const BalanceChanges = cosmosSchema.table(
   "balance_changes",
   {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
     accountId: integer("account_id")
       .notNull()
       .references(() => Accounts.id),
@@ -209,8 +209,8 @@ export const BalanceChanges = cosmosSchema.table(
     counterpartyAccountId: integer("counterparty_account_id").references(() => Accounts.id)
   },
   t => [
-    index("balance_changes_account_denom_height_idx").on(t.accountId, t.denom, t.height),
-    uniqueIndex("balance_changes_height_event_index_idx").on(t.height, t.eventIndex)
+    primaryKey({ columns: [t.height, t.eventIndex] }),
+    index("balance_changes_account_denom_height_idx").on(t.accountId, t.denom, t.height)
   ]
 );
 
@@ -287,12 +287,9 @@ export const UnbondingDelegations = cosmosSchema.table(
   t => [primaryKey({ columns: [t.delegatorAccountId, t.validatorOperatorAddress, t.creationHeight] })]
 );
 
-/** How an address participated in a transaction: it signed it, or it was the sender/recipient of a coin movement. */
-export const accountTxRole = cosmosSchema.enum("account_tx_role", ["signer", "sender", "receiver"]);
-
 /**
- * Address activity log: one row per (address, tx, role). The leading `(accountId, height)` of the primary
- * key serves "list an address's activity newest-first"; the composite key makes re-committing a block idempotent.
+ * Address activity log: one row per (address, tx), with `roles` the bit set of how the address took part (see `account-tx-roles`).
+ * The leading `(accountId, height)` of the primary key serves "list an address's activity newest-first".
  */
 export const AccountTxs = cosmosSchema.table(
   "account_txs",
@@ -302,9 +299,9 @@ export const AccountTxs = cosmosSchema.table(
       .references(() => Accounts.id),
     height: bigint("height", { mode: "number" }).notNull(),
     txIndex: integer("tx_index").notNull(),
-    role: accountTxRole("role").notNull()
+    roles: smallint("roles").notNull()
   },
-  t => [primaryKey({ columns: [t.accountId, t.height, t.txIndex, t.role] })]
+  t => [primaryKey({ columns: [t.accountId, t.height, t.txIndex] })]
 );
 
 /** Proposal lifecycle. `deposit_period` on submission; the EndBlock gov events drive the terminal states. */
@@ -433,8 +430,8 @@ export const Deployments = akashSchema.table(
   t => [
     uniqueIndex("deployments_owner_dseq_idx").on(t.ownerAccountId, t.dseq),
     index("deployments_owner_created_idx").on(t.ownerAccountId, t.createdHeight),
-    index("deployments_open_idx")
-      .on(t.createdHeight)
+    index("deployments_owner_open_idx")
+      .on(t.ownerAccountId, t.createdHeight)
       .where(sql`${t.closedHeight} IS NULL`)
   ]
 );
@@ -657,7 +654,7 @@ export const BmeLedgerRecords = akashSchema.table(
     primaryKey({ columns: [t.recordHeight, t.sequence, t.denom, t.toDenom, t.source] }),
     index("bme_ledger_records_height_idx").on(t.height),
     index("bme_ledger_records_burned_denom_height_idx").on(t.burnedDenom, t.height),
-    index("bme_ledger_records_minted_denom_height_idx").on(t.mintedDenom, t.height)
+    index("bme_ledger_records_minted_to_denom_height_idx").on(t.mintedToAccountId, t.mintedDenom, t.height)
   ]
 );
 

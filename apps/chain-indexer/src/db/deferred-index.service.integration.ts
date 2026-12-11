@@ -27,7 +27,7 @@ describe(DeferredIndexService.name, () => {
       expect.arrayContaining([
         "transactions_height_index_pk",
         "accounts_address_idx",
-        "balance_changes_height_event_index_idx",
+        "balance_changes_height_event_index_pk",
         "balance_changes_account_denom_height_idx"
       ])
     );

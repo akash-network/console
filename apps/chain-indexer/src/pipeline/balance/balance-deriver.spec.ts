@@ -89,6 +89,45 @@ describe("deriveBalanceChanges", () => {
     ]);
   });
 
+  it("leaves out the block-level legs that pass the mint through the mint module and the fee collector", () => {
+    const mintModule = deriveModuleAddress("mint", AKASH_ADDRESS_PREFIX);
+    const feeCollector = deriveModuleAddress("fee_collector", AKASH_ADDRESS_PREFIX);
+    const distribution = deriveModuleAddress("distribution", AKASH_ADDRESS_PREFIX);
+    const block = buildBlock({
+      transactions: [],
+      blockEvents: [
+        event("coin_spent", { spender: feeCollector, amount: "1000uakt" }, undefined),
+        event("coin_received", { receiver: distribution, amount: "1000uakt" }, undefined),
+        event("transfer", { sender: feeCollector, recipient: distribution, amount: "1000uakt" }, undefined),
+        event("coinbase", { minter: mintModule, amount: "1000uakt" }, undefined),
+        event("coin_received", { receiver: mintModule, amount: "1000uakt" }, undefined),
+        event("coin_spent", { spender: mintModule, amount: "1000uakt" }, undefined),
+        event("coin_received", { receiver: feeCollector, amount: "1000uakt" }, undefined),
+        event("transfer", { sender: mintModule, recipient: feeCollector, amount: "1000uakt" }, undefined)
+      ]
+    });
+
+    const changes = deriveBalanceChanges(block, registry);
+
+    expect(changes.map(({ address, delta, eventIndex }) => ({ address, delta, eventIndex }))).toEqual([{ address: distribution, delta: 1000n, eventIndex: 1 }]);
+  });
+
+  it("keeps a transaction's legs that cancel each other out", () => {
+    const block = buildBlock({
+      transactions: [
+        buildTx({
+          index: 0,
+          events: [
+            event("coin_spent", { spender: "akash1self", amount: "5uakt" }, undefined),
+            event("coin_received", { receiver: "akash1self", amount: "5uakt" }, undefined)
+          ]
+        })
+      ]
+    });
+
+    expect(deriveBalanceChanges(block, registry).map(change => change.delta)).toEqual([-5n, 5n]);
+  });
+
   it("classifies a debit coincident with a burn event as a burn", () => {
     const block = buildBlock({
       transactions: [
