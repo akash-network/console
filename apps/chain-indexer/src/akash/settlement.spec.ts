@@ -82,6 +82,15 @@ describe("settle", () => {
     expect(leases[1].closedHeight).toBe(110);
   });
 
+  it("keeps the close height of a lease that closed before the overdraw while its payment stayed open", () => {
+    const { deployment, leases } = setup({ balance: "100", leasePrices: ["10", "30"], lastWithdrawHeight: 100 });
+    leases[0].closedHeight = 101;
+
+    settle(deployment, leases, 110, FRACTIONAL_SETTLEMENT);
+
+    expect(leases.map(lease => lease.closedHeight)).toEqual([101, 110]);
+  });
+
   it("leaves at most one unit of rounding dust on an overdraw with uneven weights", () => {
     const { deployment, leases } = setup({ balance: "100", leasePrices: ["1", "1", "1"], lastWithdrawHeight: 0 });
 

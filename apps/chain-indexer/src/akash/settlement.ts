@@ -61,7 +61,7 @@ export function settle(deployment: SettlementDeployment, openLeases: SettlementL
   if (overdrawn) {
     deployment.closedHeight = height;
     for (const lease of openLeases) {
-      lease.closedHeight = height;
+      lease.closedHeight ??= height;
     }
   }
 

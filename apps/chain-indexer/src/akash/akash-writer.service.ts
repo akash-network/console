@@ -208,6 +208,7 @@ export class AkashWriter {
           balance: decFromString(lease.balance),
           withdrawn: decFromString(lease.withdrawnAmount),
           unsettled: decFromString(lease.unsettledAmount),
+          paymentLeftOpen: lease.paymentLeftOpen,
           predictedClosedHeight: BigInt(lease.predictedClosedHeight),
           createdHeight: lease.createdHeight,
           createdAt: lease.createdAt,
@@ -429,6 +430,7 @@ export class AkashWriter {
         balance: decToString(lease.balance),
         withdrawnAmount: decToString(lease.withdrawn),
         unsettledAmount: decToString(lease.unsettled),
+        paymentLeftOpen: lease.paymentLeftOpen,
         predictedClosedHeight: lease.predictedClosedHeight.toString(),
         createdHeight: lease.createdHeight,
         createdAt: lease.createdAt,
@@ -454,6 +456,7 @@ export class AkashWriter {
           balance: sqlExcluded("balance"),
           withdrawnAmount: sqlExcluded("withdrawn_amount"),
           unsettledAmount: sqlExcluded("unsettled_amount"),
+          paymentLeftOpen: sqlExcluded("payment_left_open"),
           predictedClosedHeight: sqlExcluded("predicted_closed_height"),
           closedHeight: sqlExcluded("closed_height"),
           closedAt: sqlExcluded("closed_at")

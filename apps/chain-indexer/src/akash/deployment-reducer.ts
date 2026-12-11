@@ -51,6 +51,8 @@ export interface LeaseAggState extends ResourceTotals {
   withdrawn: bigint;
   /** What an overdraw left owed to the lease, mirroring the on-chain payment's unsettled amount. */
   unsettled: bigint;
+  /** The akash-node v1.1.0 to v2.2.0 keeper closed no payment in a block that had already settled the deployment, so this closed lease kept accruing until the deployment closed. */
+  paymentLeftOpen: boolean;
   predictedClosedHeight: bigint;
   createdHeight: number;
   createdAt: Date;
@@ -160,6 +162,7 @@ function shouldApply(decided: Map<string, boolean>, state: DeploymentAggState | 
 }
 
 function applyChange(state: DeploymentAggState, change: AkashChange, block: AkashBlockChanges, escrowRules: EscrowRules, warnings: ReducerWarning[]): void {
+  closePaymentsLeftOpen(state, block.height, escrowRules);
   switch (change.kind) {
     case "deploymentDeposited":
       return applyDeposit(state, change, block);
@@ -233,9 +236,8 @@ function applyDeposit(state: DeploymentAggState, change: Extract<AkashChange, { 
   state.balance += deposited;
   payUnsettledLeases(state, deposited);
 
-  const openLeases = state.leases.filter(lease => lease.closedHeight === null);
-  const blockRate = sumLeaseRate(openLeases);
-  for (const lease of openLeases) {
+  const blockRate = sumLeaseRate(state.leases.filter(hasOpenPayment));
+  for (const lease of state.leases.filter(candidate => candidate.closedHeight === null)) {
     lease.predictedClosedHeight = predictClosedHeight(state.lastWithdrawHeight ?? lease.createdHeight, state.balance, blockRate);
   }
 
@@ -279,6 +281,26 @@ function applyDeploymentClose(
 function keeperSkipsPayout(state: DeploymentAggState, height: number, escrowRules: EscrowRules): boolean {
   const settledInThisBlock = state.lastWithdrawHeight === height;
   return settledInThisBlock && height >= escrowRules.paymentOrderSettlementHeight && height < escrowRules.sameBlockPayoutHeight;
+}
+
+/** Between akash-node v1.1.0 and v2.2.0 a lease close in a block that had already settled the deployment found no payment to close, so the payment stayed open, unpaid and accruing. */
+function keeperLeavesPaymentOpen(state: DeploymentAggState, height: number, escrowRules: EscrowRules): boolean {
+  const settledInThisBlock = state.lastWithdrawHeight === height;
+  return settledInThisBlock && height >= escrowRules.wholeUnitSettlementHeight && height < escrowRules.sameBlockPayoutHeight;
+}
+
+/** The akash-node v2.2.0 upgrade closed every payment left open on a closed lease as it stood, without settling or paying it. */
+function closePaymentsLeftOpen(state: DeploymentAggState, height: number, escrowRules: EscrowRules): void {
+  if (height < escrowRules.sameBlockPayoutHeight) {
+    return;
+  }
+  for (const lease of state.leases) {
+    lease.paymentLeftOpen = false;
+  }
+}
+
+function hasOpenPayment(lease: LeaseAggState): boolean {
+  return lease.closedHeight === null || lease.paymentLeftOpen;
 }
 
 /**
@@ -397,6 +419,7 @@ function applyLeaseCreated(
     balance: 0n,
     withdrawn: 0n,
     unsettled: 0n,
+    paymentLeftOpen: false,
     predictedClosedHeight: predicted,
     createdHeight: block.height,
     createdAt: block.datetime,
@@ -507,19 +530,24 @@ function moveLeaseCloseToChainEvent(state: DeploymentAggState, lease: LeaseAggSt
  * actual deployment closes always arrive as a message, an overdraw, or a close event.
  */
 function closeLease(state: DeploymentAggState, lease: LeaseAggState, change: AkashChange, block: AkashBlockChanges, escrowRules: EscrowRules): void {
-  const { blockRate } = settleState(state, block, change, escrowRules);
+  const paymentStaysOpen = keeperLeavesPaymentOpen(state, block.height, escrowRules);
+  settleState(state, block, change, escrowRules);
 
   if (lease.closedHeight === null) {
     lease.closedHeight = block.height;
     lease.closedAt = block.datetime;
-    withdrawFromLease(state, lease);
+    if (paymentStaysOpen) {
+      lease.paymentLeftOpen = true;
+    } else {
+      withdrawFromLease(state, lease);
+    }
   }
 
   if (state.closedHeight !== null) {
     return;
   }
 
-  const remainingRate = blockRate - lease.price;
+  const remainingRate = sumLeaseRate(state.leases.filter(hasOpenPayment));
   for (const openLease of state.leases.filter(candidate => candidate.closedHeight === null)) {
     openLease.predictedClosedHeight = predictClosedHeight(state.lastWithdrawHeight ?? openLease.createdHeight, state.balance, remainingRate);
   }
@@ -527,13 +555,14 @@ function closeLease(state: DeploymentAggState, lease: LeaseAggState, change: Aka
 
 /** Runs the escrow settlement and, when it overdraws, records the chain's forced close of the deployment and every open lease. */
 function settleState(state: DeploymentAggState, block: AkashBlockChanges, change: AkashChange, escrowRules: EscrowRules): { blockRate: bigint } {
-  const openLeases = inEscrowPaymentOrder(state.leases.filter(lease => lease.closedHeight === null));
-  const settleOpenLeases = change.kind === "leaseCreated" ? settleOnLeaseCreation : settle;
-  const { blockRate, overdrawn } = settleOpenLeases(state, openLeases, block.height, escrowRules);
+  const openPayments = inEscrowPaymentOrder(state.leases.filter(hasOpenPayment));
+  const settleOpenPayments = change.kind === "leaseCreated" ? settleOnLeaseCreation : settle;
+  const { blockRate, overdrawn } = settleOpenPayments(state, openPayments, block.height, escrowRules);
 
   if (overdrawn) {
-    for (const lease of openLeases) {
-      lease.closedAt = block.datetime;
+    for (const lease of openPayments) {
+      lease.closedAt ??= block.datetime;
+      lease.paymentLeftOpen = false;
       withdrawFromLease(state, lease);
     }
     state.closedAt = block.datetime;
@@ -563,10 +592,11 @@ function withdrawFromLease(state: DeploymentAggState, lease: LeaseAggState): voi
 }
 
 function closeDeployment(state: DeploymentAggState, block: AkashBlockChanges, reason: DeploymentCloseReason, payoutSkipped: boolean): void {
-  for (const lease of state.leases.filter(candidate => candidate.closedHeight === null)) {
-    lease.closedHeight = block.height;
-    lease.closedAt = block.datetime;
+  for (const lease of state.leases.filter(hasOpenPayment)) {
+    lease.closedHeight ??= block.height;
+    lease.closedAt ??= block.datetime;
     if (!payoutSkipped) {
+      lease.paymentLeftOpen = false;
       withdrawFromLease(state, lease);
     }
   }

@@ -229,6 +229,42 @@ describe(AkashWriter.name, () => {
     expect(networkDeltas).toEqual([]);
   });
 
+  it("stores a lease's payment as left open when the lease closes in a block that already settled the deployment", async () => {
+    const { writer, tx, inserts, upserts } = setup({
+      network: "sandbox",
+      deployments: [deploymentRow({ lastProcessedHeight: 1_000_000, lastWithdrawHeight: 1_000_000 })],
+      leases: [leaseRow()]
+    });
+
+    await writer.write(
+      tx,
+      [
+        block(1_000_050, [
+          { kind: "leaseWithdrawn", key: LEASE_KEY },
+          { kind: "leaseClosed", key: LEASE_KEY }
+        ])
+      ],
+      ACCOUNT_IDS
+    );
+
+    expect(rowsFor(inserts, Leases)).toEqual([expect.objectContaining({ closedHeight: 1_000_050, paymentLeftOpen: true, withdrawnAmount: "500" })]);
+    const leaseUpsert = upserts.find(upsert => upsert.table === Leases);
+    expect(whereSql((leaseUpsert?.config.set as Record<string, SQL>).paymentLeftOpen)).toBe("excluded.payment_left_open");
+  });
+
+  it("pays a stored payment left open what it accrued since, when its deployment closes", async () => {
+    const { writer, tx, inserts } = setup({
+      network: "sandbox",
+      deployments: [deploymentRow({ lastProcessedHeight: 1_000_000, lastWithdrawHeight: 1_000_000 })],
+      leases: [{ ...leaseRow(), closedHeight: 1_000_000, closedAt: BLOCK_TIME, paymentLeftOpen: true }]
+    });
+
+    await writer.write(tx, [block(1_000_010, [{ kind: "deploymentClosed", key: KEY }])], ACCOUNT_IDS);
+
+    expect(rowsFor(inserts, Leases)).toEqual([expect.objectContaining({ closedHeight: 1_000_000, paymentLeftOpen: false, withdrawnAmount: "100" })]);
+    expect(rowsFor(inserts, Deployments)).toEqual([expect.objectContaining({ balance: "900", closedHeight: 1_000_010 })]);
+  });
+
   it("re-selects the deployment id when a guarded upsert returns no row", async () => {
     const { writer, tx, inserts } = setup({ returningEmpty: true });
 
@@ -355,6 +391,7 @@ describe(AkashWriter.name, () => {
       balance: "0.000000000000000000",
       withdrawnAmount: "0.000000000000000000",
       unsettledAmount: "0.000000000000000000",
+      paymentLeftOpen: false,
       predictedClosedHeight: "210",
       createdHeight: 110,
       createdAt: BLOCK_TIME,
