@@ -8,6 +8,8 @@ on:
       - "apps/chain-indexer/**"
       - "packages/**"
       - "package-lock.json"
+      - ".helm/chain-indexer-*"
+      - ".helm/chart-versions.yaml"
       - ".github/workflows/chain-indexer-deploy-beta.yml"
 
 permissions:

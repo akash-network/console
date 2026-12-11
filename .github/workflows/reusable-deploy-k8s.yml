@@ -301,6 +301,14 @@ jobs:
           APP_ENV: ${{ needs.deployment-prerequisites.outputs.environment }}
           GH_REF: ${{ inputs.app }}/v${{ inputs.appVersion }}
         run: |
+          # An image built outside a release (chain-indexer's beta builds) has no release tag, and GitHub refuses a deployment on a missing ref.
+          lookup_status=0
+          git ls-remote --exit-code "$GITHUB_SERVER_URL/$REPOSITORY" "refs/tags/$GH_REF" > /dev/null || lookup_status=$?
+          if [ "$lookup_status" -eq 2 ]; then
+            echo "::warning::No $GH_REF tag found, recording the deployment against $GITHUB_SHA instead"
+            GH_REF="$GITHUB_SHA"
+          fi
+
           DEPLOYMENT_ID=$(
             gh api -X POST "repos/$REPOSITORY/deployments" \
               --input - --jq '.id' <<EOF
