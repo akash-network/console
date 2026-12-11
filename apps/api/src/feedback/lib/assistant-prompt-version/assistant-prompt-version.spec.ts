@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { ASSISTANT_KNOWLEDGE_VERSION } from "@src/feedback/lib/assistant-knowledge/assistant-knowledge";
-import { ASSISTANT_CONFIGURE_FORM_RULES, ASSISTANT_RULES } from "@src/feedback/lib/assistant-system-prompt/assistant-system-prompt";
+import {
+  ASSISTANT_CONFIGURE_FORM_RULES,
+  ASSISTANT_RULES,
+  ASSISTANT_TRIAL_GPU_DISABLED_RULES
+} from "@src/feedback/lib/assistant-system-prompt/assistant-system-prompt";
 import { ASSISTANT_PROMPT_VERSION, assistantPromptVersionOf } from "./assistant-prompt-version";
 
 describe(assistantPromptVersionOf.name, () => {
@@ -12,7 +16,10 @@ describe(assistantPromptVersionOf.name, () => {
 
   it("is computed from every assistant rule and the knowledge version", () => {
     expect(ASSISTANT_PROMPT_VERSION).toBe(
-      assistantPromptVersionOf({ rules: [...ASSISTANT_RULES, ...ASSISTANT_CONFIGURE_FORM_RULES], knowledgeVersion: ASSISTANT_KNOWLEDGE_VERSION })
+      assistantPromptVersionOf({
+        rules: [...ASSISTANT_RULES, ...ASSISTANT_CONFIGURE_FORM_RULES, ...ASSISTANT_TRIAL_GPU_DISABLED_RULES],
+        knowledgeVersion: ASSISTANT_KNOWLEDGE_VERSION
+      })
     );
   });
 

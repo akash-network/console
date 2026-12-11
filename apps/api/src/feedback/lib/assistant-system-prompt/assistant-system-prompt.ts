@@ -1,6 +1,7 @@
 export interface AssistantPromptContext {
   supportUrl: string;
   isTrialing: boolean | null;
+  isTrialGpuDisabled?: boolean;
   page?: string;
   dseq?: string;
   configureFormOpen?: boolean;
@@ -42,6 +43,11 @@ export const ASSISTANT_CONFIGURE_FORM_RULES = [
   "After the user applies a form edit, read the form again before saying whether providers can bid."
 ];
 
+export const ASSISTANT_TRIAL_GPU_DISABLED_RULES = [
+  "GPUs are not available on the free trial: Console refuses any deployment, redeploy or form edit that requests a GPU until the user buys credits. Never propose one that requests a GPU, and never screen one with check_availability.",
+  "When the user wants a GPU workload, such as an AI model, say in one sentence that GPUs unlock once they buy credits and propose buy_credits in the same turn. When a CPU-only template or setup fits their goal, offer it as well."
+];
+
 /** Kept in one place so a reviewer can read every rule the assistant runs under. */
 export function buildAssistantSystemPrompt(context: AssistantPromptContext): string {
   const facts = [
@@ -53,7 +59,11 @@ export function buildAssistantSystemPrompt(context: AssistantPromptContext): str
       : null
   ].filter((fact): fact is string => fact !== null);
 
-  const rules = [...ASSISTANT_RULES, ...(context.configureFormOpen ? ASSISTANT_CONFIGURE_FORM_RULES : [])];
+  const rules = [
+    ...ASSISTANT_RULES,
+    ...(context.configureFormOpen ? ASSISTANT_CONFIGURE_FORM_RULES : []),
+    ...(context.isTrialing && context.isTrialGpuDisabled ? ASSISTANT_TRIAL_GPU_DISABLED_RULES : [])
+  ];
 
   return [...rules.map(rule => rule.replace("{supportUrl}", context.supportUrl)), ...facts].join("\n");
 }

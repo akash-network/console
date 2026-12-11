@@ -6,6 +6,7 @@ import { AuthService } from "@src/auth/services/auth.service";
 import { UserWalletRepository } from "@src/billing/repositories";
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
+import { bidOffersGpu } from "@src/deployment/utils/blocked-gpu/blocked-gpu";
 import { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
 
 @singleton()
@@ -37,7 +38,13 @@ export class BidService {
   }
 
   private filterBidsByBlockedGpuModels(bids: Bid[]): Bid[] {
-    if (bids.length === 0 || !this.blockedGpuService.hasBlockedModels()) {
+    if (bids.length === 0) return bids;
+
+    if (this.blockedGpuService.isEveryGpuBlocked()) {
+      return bids.filter(bid => !bidOffersGpu(bid));
+    }
+
+    if (!this.blockedGpuService.hasBlockedModels()) {
       return bids;
     }
     return bids.filter(bid => this.blockedGpuService.findInBid(bid).length === 0);

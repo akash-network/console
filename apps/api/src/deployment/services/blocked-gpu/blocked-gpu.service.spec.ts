@@ -1,8 +1,11 @@
 import type { SDLInput } from "@akashnetwork/chain-sdk";
 import { MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { BlockedGpuService } from "./blocked-gpu.service";
 
 import { mockConfigService } from "@test/mocks/config-service.mock";
@@ -120,6 +123,20 @@ describe(BlockedGpuService.name, () => {
     });
   });
 
+  describe("isEveryGpuBlocked", () => {
+    it("is true when the trial GPU flag is on", () => {
+      const { service } = setup({ blockedGpuModels: [], isEveryGpuBlocked: true });
+
+      expect(service.isEveryGpuBlocked()).toBe(true);
+    });
+
+    it("is false when the trial GPU flag is off", () => {
+      const { service } = setup({ blockedGpuModels: ["nvidia/h100"] });
+
+      expect(service.isEveryGpuBlocked()).toBe(false);
+    });
+  });
+
   describe("formatList", () => {
     it("renders a comma-separated label list", () => {
       const { service } = setup({ blockedGpuModels: [] });
@@ -139,11 +156,13 @@ describe(BlockedGpuService.name, () => {
     });
   });
 
-  function setup(input: { blockedGpuModels: string[] }) {
+  function setup(input: { blockedGpuModels: string[]; isEveryGpuBlocked?: boolean }) {
     const billingConfig = mockConfigService<BillingConfigService>({
       MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: input.blockedGpuModels
     });
-    const service = new BlockedGpuService(billingConfig);
+    const featureFlags = mock<FeatureFlagsService>();
+    featureFlags.isEnabled.mockImplementation(flag => flag === FeatureFlags.TRIAL_GPU_DISABLED && !!input.isEveryGpuBlocked);
+    const service = new BlockedGpuService(billingConfig, featureFlags);
     return { service, billingConfig };
   }
 

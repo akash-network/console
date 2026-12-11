@@ -10,6 +10,7 @@ import { MAX_SUBMITTED_SDL_LENGTH } from "@src/deployment/config/sdl.config";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
 import { SdlReferenceService } from "@src/deployment/services/sdl-reference/sdl-reference.service";
 import type { SdlSecrets } from "@src/deployment/services/sdl-secrets-unsealer/sdl-secrets-unsealer.service";
+import { sdlRequestsGpu, TRIAL_GPU_DISABLED_MESSAGE } from "@src/deployment/utils/blocked-gpu/blocked-gpu";
 import { sdlRequestsGpuInterconnect } from "@src/deployment/utils/gpu-interconnect/gpu-interconnect";
 import { findTrialResourceViolation } from "@src/deployment/utils/group-resources/group-resources";
 import { restatePricesInGrantDenom } from "@src/deployment/utils/price-denom/price-denom";
@@ -164,6 +165,13 @@ export class SdlService {
     }
 
     if (options.isTrialing) {
+      if (sdlRequestsGpu(potentiallyInvalidSDL) && this.blockedGpuService.isEveryGpuBlocked()) {
+        return {
+          ok: false,
+          value: [{ schemaPath: "", instancePath: "/profiles/compute", keyword: "gpu", params: {}, message: TRIAL_GPU_DISABLED_MESSAGE }]
+        };
+      }
+
       const blockedRequested = this.blockedGpuService.findInSdl(potentiallyInvalidSDL);
       if (blockedRequested.length > 0) {
         return {

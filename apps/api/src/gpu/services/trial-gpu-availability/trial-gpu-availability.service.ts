@@ -17,7 +17,13 @@ export class TrialGpuAvailabilityService {
     private readonly blockedGpuService: BlockedGpuService
   ) {}
 
-  readonly getFreeTrialGpus = memoizeAsync(() => this.#countFreeTrialGpus(), {
+  async getFreeTrialGpus(): Promise<TrialGpuAvailability[]> {
+    if (this.blockedGpuService.isEveryGpuBlocked()) return [];
+
+    return await this.#getCachedFreeTrialGpus();
+  }
+
+  readonly #getCachedFreeTrialGpus = memoizeAsync(() => this.#countFreeTrialGpus(), {
     cacheItemLimit: 1,
     ttl: minutesToMilliseconds(1),
     name: "TrialGpuAvailabilityService#getFreeTrialGpus"
