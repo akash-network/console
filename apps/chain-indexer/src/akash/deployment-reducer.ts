@@ -36,6 +36,8 @@ export interface BidAggState {
   state: BidStateValue;
   createdHeight: number;
   closedHeight: number | null;
+  /** The settlement closed this bid at an overdraw and the chain has not confirmed the close yet, so a later chain close event moves it. */
+  closedBySettlement: boolean;
 }
 
 export interface LeaseAggState extends ResourceTotals {
@@ -58,6 +60,8 @@ export interface LeaseAggState extends ResourceTotals {
   createdAt: Date;
   closedHeight: number | null;
   closedAt: Date | null;
+  /** The settlement closed this lease at an overdraw and the chain has not confirmed the close yet, so a later chain close event moves it. */
+  closedBySettlement: boolean;
 }
 
 export interface DeploymentEventDraft {
@@ -318,8 +322,22 @@ function applyDeploymentCloseEvent(state: DeploymentAggState, change: AkashChang
     applyDeploymentClose(state, change, block, escrowRules, "close_event");
     return;
   }
-  if (state.closeReason === "overdrawn" && state.closedHeight < block.height) {
+  if (state.closeReason !== "overdrawn") {
+    return;
+  }
+  if (state.closedHeight < block.height) {
     moveOverdrawCloseToChainEvent(state, change, block, state.closedHeight);
+  }
+  confirmSettlementCloses(state);
+}
+
+/** The chain's close event for the deployment settles where every lease and bid the settlement closed stands. */
+function confirmSettlementCloses(state: DeploymentAggState): void {
+  for (const lease of state.leases) {
+    lease.closedBySettlement = false;
+  }
+  for (const bid of state.bids) {
+    bid.closedBySettlement = false;
   }
 }
 
@@ -336,11 +354,11 @@ function closeWithoutSettlement(state: DeploymentAggState, block: AkashBlockChan
 
 /** The current escrow keeper leaves an account drained by a shortfall under one whole unit open until a later transaction closes it, so the chain's close event outranks the close the settlement computed earlier. */
 function moveOverdrawCloseToChainEvent(state: DeploymentAggState, change: AkashChange, block: AkashBlockChanges, overdrawHeight: number): void {
-  for (const lease of state.leases.filter(candidate => candidate.closedHeight === overdrawHeight)) {
+  for (const lease of state.leases.filter(candidate => candidate.closedBySettlement)) {
     lease.closedHeight = block.height;
     lease.closedAt = block.datetime;
   }
-  for (const bid of state.bids.filter(candidate => candidate.closedHeight === overdrawHeight)) {
+  for (const bid of state.bids.filter(candidate => candidate.closedBySettlement)) {
     bid.closedHeight = block.height;
   }
   state.closedHeight = block.height;
@@ -376,7 +394,8 @@ function applyBidCreated(state: DeploymentAggState, change: Extract<AkashChange,
     denom: change.priceDenom,
     state: "open",
     createdHeight: block.height,
-    closedHeight: null
+    closedHeight: null,
+    closedBySettlement: false
   };
 
   const existingIndex = state.bids.findIndex(candidate => sameLeaseKey(candidate, bid));
@@ -401,9 +420,10 @@ function applyBidClosed(
   }
 
   const bid = state.bids.find(candidate => sameLeaseKey(candidate, change.key));
-  if (bid && bid.state !== "closed") {
+  if (bid && (bid.state !== "closed" || bid.closedBySettlement)) {
     bid.state = "closed";
     bid.closedHeight = block.height;
+    bid.closedBySettlement = false;
   }
   addEvent(state, block, change, "bid_closed", bidEventDetails(change.key));
 }
@@ -441,6 +461,7 @@ function applyLeaseCreated(
     createdAt: block.datetime,
     closedHeight: null,
     closedAt: null,
+    closedBySettlement: false,
     ...sumResourceTotals(group?.resources ?? [])
   };
   state.leases.push(lease);
@@ -507,15 +528,18 @@ function applyLeaseClosedEvent(
       (change.bseq === null || candidate.bseq === change.bseq)
   );
   const openLease = matching.find(candidate => candidate.closedHeight === null);
-  const lease = openLease ?? matching.find(candidate => isClosedByEarlierOverdraw(state, candidate, block.height));
+  const lease = openLease ?? matching.find(candidate => candidate.closedBySettlement);
   if (!lease) {
     return;
   }
 
   if (openLease) {
     closeLease(state, openLease, change, block, escrowRules);
-  } else {
+  } else if (isClosedBefore(lease, block.height)) {
     moveLeaseCloseToChainEvent(state, lease, block);
+  } else {
+    confirmCloseByThisChange(state, lease);
+    return;
   }
   addEvent(state, block, change, "lease_closed", {
     gseq: change.gseq,
@@ -525,18 +549,18 @@ function applyLeaseClosedEvent(
   });
 }
 
-/** An overdraw closes the deployment and its open leases at one height, so a lease still closed at the deployment's height is one the settlement closed and the chain has not confirmed yet. */
-function isClosedByEarlierOverdraw(state: DeploymentAggState, lease: LeaseAggState, height: number): boolean {
-  return state.closeReason === "overdrawn" && lease.closedHeight !== null && lease.closedHeight === state.closedHeight && lease.closedHeight < height;
+function isClosedBefore(lease: LeaseAggState, height: number): boolean {
+  return lease.closedHeight !== null && lease.closedHeight < height;
 }
 
 function moveLeaseCloseToChainEvent(state: DeploymentAggState, lease: LeaseAggState, block: AkashBlockChanges): void {
   const bid = state.bids.find(candidate => sameLeaseKey(candidate, lease));
-  if (bid) {
+  if (bid?.closedBySettlement) {
     bid.closedHeight = block.height;
   }
   lease.closedHeight = block.height;
   lease.closedAt = block.datetime;
+  confirmCloseByThisChange(state, lease);
 }
 
 /**
@@ -548,6 +572,7 @@ function moveLeaseCloseToChainEvent(state: DeploymentAggState, lease: LeaseAggSt
 function closeLease(state: DeploymentAggState, lease: LeaseAggState, change: AkashChange, block: AkashBlockChanges, escrowRules: EscrowRules): void {
   const paymentStaysOpen = keeperLeavesPaymentOpen(state, block.height, escrowRules);
   settleState(state, block, change, escrowRules);
+  confirmCloseByThisChange(state, lease);
 
   if (lease.closedHeight === null) {
     lease.closedHeight = block.height;
@@ -569,20 +594,33 @@ function closeLease(state: DeploymentAggState, lease: LeaseAggState, change: Aka
   }
 }
 
+/** A lease the change names is closed on the chain at this block, also when the settlement that change triggered overdrew first. */
+function confirmCloseByThisChange(state: DeploymentAggState, lease: LeaseAggState): void {
+  lease.closedBySettlement = false;
+  const bid = state.bids.find(candidate => sameLeaseKey(candidate, lease));
+  if (bid) {
+    bid.closedBySettlement = false;
+  }
+}
+
 /** Runs the escrow settlement and, when it overdraws, records the chain's forced close of the deployment and every open lease. */
 function settleState(state: DeploymentAggState, block: AkashBlockChanges, change: AkashChange, escrowRules: EscrowRules): { blockRate: bigint } {
   const openPayments = inEscrowPaymentOrder(state.leases.filter(hasOpenPayment));
+  const leasesOpenBeforeSettlement = openPayments.filter(lease => lease.closedHeight === null);
   const settleOpenPayments = change.kind === "leaseCreated" ? settleOnLeaseCreation : settle;
   const { blockRate, overdrawn } = settleOpenPayments(state, openPayments, block.height, escrowRules);
 
   if (overdrawn) {
+    for (const lease of leasesOpenBeforeSettlement) {
+      lease.closedBySettlement = true;
+    }
     for (const lease of openPayments) {
       lease.closedAt ??= block.datetime;
       withdrawFromLease(state, lease);
     }
     state.closedAt = block.datetime;
     state.closeReason = "overdrawn";
-    closeOpenBids(state, block.height);
+    closeOpenBids(state, block.height, true);
     addEvent(state, block, change, "closed", { reason: "overdrawn" });
   }
 
@@ -615,18 +653,19 @@ function closeDeployment(state: DeploymentAggState, block: AkashBlockChanges, re
       withdrawFromLease(state, lease);
     }
   }
-  closeOpenBids(state, block.height);
+  closeOpenBids(state, block.height, false);
   state.closedHeight = block.height;
   state.closedAt = block.datetime;
   state.closeReason = reason;
 }
 
 /** The chain closes a deployment's open bids with it; the legacy indexer deleted bid rows instead, so this is state the rewrite adds. */
-function closeOpenBids(state: DeploymentAggState, height: number): void {
+function closeOpenBids(state: DeploymentAggState, height: number, closedBySettlement: boolean): void {
   for (const bid of state.bids) {
     if (bid.state !== "closed") {
       bid.state = "closed";
       bid.closedHeight = height;
+      bid.closedBySettlement = closedBySettlement;
     }
   }
 }

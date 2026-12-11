@@ -196,8 +196,8 @@ describe(AkashWriter.name, () => {
           closeReason: "overdrawn"
         })
       ],
-      bids: [bidRow({ state: "closed", closedHeight: 300 })],
-      leases: [{ ...leaseRow(), withdrawnAmount: "1000.000000000000000000", closedHeight: 300, closedAt: overdrawTime }]
+      bids: [bidRow({ state: "closed", closedHeight: 300, closedBySettlement: true })],
+      leases: [{ ...leaseRow(), withdrawnAmount: "1000.000000000000000000", closedHeight: 300, closedAt: overdrawTime, closedBySettlement: true }]
     });
 
     const { networkDeltas } = await writer.write(
@@ -221,12 +221,32 @@ describe(AkashWriter.name, () => {
         lastProcessedHeight: 409
       })
     ]);
-    expect(rowsFor(inserts, Leases)).toEqual([expect.objectContaining({ closedHeight: 409, closedAt: BLOCK_TIME, withdrawnAmount: "1000" })]);
-    expect(rowsFor(inserts, Bids)).toEqual([expect.objectContaining({ state: "closed", closedHeight: 409 })]);
+    expect(rowsFor(inserts, Leases)).toEqual([
+      expect.objectContaining({ closedHeight: 409, closedAt: BLOCK_TIME, withdrawnAmount: "1000", closedBySettlement: false })
+    ]);
+    expect(rowsFor(inserts, Bids)).toEqual([expect.objectContaining({ state: "closed", closedHeight: 409, closedBySettlement: false })]);
     expect(rowsFor(inserts, DeploymentEvents)).toEqual([
       expect.objectContaining({ height: 409, type: "closed", details: { reason: "overdrawn", overdrawnAtHeight: 300 } })
     ]);
     expect(networkDeltas).toEqual([]);
+  });
+
+  it("stores which lease and bid the settlement closed at an overdraw", async () => {
+    const { writer, tx, inserts, upserts } = setup({
+      deployments: [deploymentRow({ lastProcessedHeight: 110, lastWithdrawHeight: 110 })],
+      bids: [bidRow({})],
+      leases: [leaseRow()]
+    });
+
+    await writer.write(tx, [block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }])], ACCOUNT_IDS);
+
+    expect(rowsFor(inserts, Leases)).toEqual([expect.objectContaining({ closedHeight: 300, closedBySettlement: true })]);
+    expect(rowsFor(inserts, Bids)).toEqual([expect.objectContaining({ closedHeight: 300, closedBySettlement: true })]);
+    const [leaseUpdates, bidUpdates] = [Leases, Bids].map(table => upserts.find(candidate => candidate.table === table)?.config.set as Record<string, SQL>);
+    expect(whereSql(leaseUpdates.closedBySettlement)).toBe("excluded.closed_by_settlement");
+    expect(whereSql(leaseUpdates.closedAt)).toBe("excluded.closed_at");
+    expect(whereSql(bidUpdates.closedBySettlement)).toBe("excluded.closed_by_settlement");
+    expect(whereSql(bidUpdates.closedHeight)).toBe("excluded.closed_height");
   });
 
   it("stores a lease's payment as left open when the lease closes in a block that already settled the deployment", async () => {
@@ -397,6 +417,7 @@ describe(AkashWriter.name, () => {
       createdAt: BLOCK_TIME,
       closedHeight: null,
       closedAt: null,
+      closedBySettlement: false,
       cpuUnits: 2000,
       gpuUnits: 0,
       memoryBytes: 0,
@@ -417,6 +438,7 @@ describe(AkashWriter.name, () => {
       state: "active",
       createdHeight: 100,
       closedHeight: null,
+      closedBySettlement: false,
       ...overrides
     };
   }

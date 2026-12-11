@@ -211,6 +211,13 @@
       "when": 1796998121862,
       "tag": "0029_lease_payment_left_open",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797018275733,
+      "tag": "0030_settlement_close_marker",
+      "breakpoints": true
     }
   ]
 }

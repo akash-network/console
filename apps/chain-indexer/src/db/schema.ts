@@ -523,7 +523,8 @@ export const Bids = akashSchema.table(
     denom: text("denom").notNull(),
     state: bidState("state").notNull().default("open"),
     createdHeight: bigint("created_height", { mode: "number" }).notNull(),
-    closedHeight: bigint("closed_height", { mode: "number" })
+    closedHeight: bigint("closed_height", { mode: "number" }),
+    closedBySettlement: boolean("closed_by_settlement").notNull().default(false)
   },
   t => [primaryKey({ columns: [t.deploymentId, t.gseq, t.oseq, t.bseq, t.providerAccountId] })]
 );
@@ -562,6 +563,7 @@ export const Leases = akashSchema.table(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     closedHeight: bigint("closed_height", { mode: "number" }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedBySettlement: boolean("closed_by_settlement").notNull().default(false),
     cpuUnits: bigint("cpu_units", { mode: "number" }).notNull(),
     gpuUnits: bigint("gpu_units", { mode: "number" }).notNull(),
     memoryBytes: bigint("memory_bytes", { mode: "number" }).notNull(),
