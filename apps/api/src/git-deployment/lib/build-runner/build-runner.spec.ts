@@ -47,6 +47,10 @@ describe(buildRunnerEnv.name, () => {
     expect(Object.keys(buildRunnerEnv(createInput({}))).sort()).toEqual([...readByScript].sort());
   });
 
+  it("strips NUL bytes from the build output without buffering it, so the log reaches Console while the build runs", () => {
+    expect(BUILD_RUNNER_SCRIPT).toContain(") 2>&1 | stdbuf -o0 tr -d '\\000' | tee -a \"$LOG\"");
+  });
+
   function createInput(overrides: Partial<BuildRunnerInput>): BuildRunnerInput {
     return {
       repository: "akash-network/console",
