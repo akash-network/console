@@ -18,6 +18,31 @@ describe("parseGenesis", () => {
     expect(balanceTotal).toBe(supplyTotal);
   });
 
+  it("moves each gentx self-delegation from its delegator into the bonded pool, keeping the supply", () => {
+    const genesis = parseGenesis(
+      gentxGenesis([{ delegator_address: "akash1val", validator_address: "akashvaloper1x", value: { denom: "uakt", amount: "300" } }])
+    );
+
+    expect(genesis.balances).toEqual([
+      { address: "akash1val", coins: [{ denom: "uakt", amount: "700" }] },
+      { address: "akash1fl48vsnmsdzcv85q5d2q4z5ajdha8yu3cqygqd", coins: [{ denom: "uakt", amount: "300" }] }
+    ]);
+  });
+
+  it("drops a delegator's coin that its self-delegation empties", () => {
+    const genesis = parseGenesis(
+      gentxGenesis([{ delegator_address: "akash1val", validator_address: "akashvaloper1x", value: { denom: "uakt", amount: "1000" } }])
+    );
+
+    expect(genesis.balances[0]).toEqual({ address: "akash1val", coins: [] });
+  });
+
+  it("leaves balances alone for a gentx without a self-delegation amount", () => {
+    const genesis = parseGenesis(gentxGenesis([{ delegator_address: "akash1val", validator_address: "akashvaloper1x" }]));
+
+    expect(genesis.balances).toEqual([{ address: "akash1val", coins: [{ denom: "uakt", amount: "1000" }] }]);
+  });
+
   it("collects unmodeled account types instead of failing", () => {
     const raw = {
       chain_id: "sandbox-2",
@@ -126,4 +151,22 @@ describe("parseGenesis", () => {
   it("throws when a required top-level field is missing", () => {
     expect(() => parseGenesis({ app_state: {} })).toThrow();
   });
+
+  function gentxGenesis(messages: Record<string, unknown>[]) {
+    return {
+      chain_id: "sandbox-2",
+      app_state: {
+        bank: { balances: [{ address: "akash1val", coins: [{ denom: "uakt", amount: "1000" }] }], supply: [{ denom: "uakt", amount: "1000" }] },
+        genutil: {
+          gen_txs: [
+            {
+              body: {
+                messages: messages.map(message => ({ "@type": "/cosmos.staking.v1beta1.MsgCreateValidator", description: { moniker: "v" }, ...message }))
+              }
+            }
+          ]
+        }
+      }
+    };
+  }
 });

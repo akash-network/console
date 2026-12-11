@@ -1,7 +1,8 @@
 import { z } from "zod";
 
-import { consensusHexAddress, operatorToAccountAddress } from "@src/genesis/genesis-address";
+import { AKASH_ADDRESS_PREFIX, consensusHexAddress, operatorToAccountAddress } from "@src/genesis/genesis-address";
 import { stripNulCharacters } from "@src/lib/strip-nul-characters";
+import { deriveModuleAddress } from "@src/pipeline/balance/module-address-registry";
 
 const BASE_ACCOUNT_TYPE = "/cosmos.auth.v1beta1.BaseAccount";
 const MODULE_ACCOUNT_TYPE = "/cosmos.auth.v1beta1.ModuleAccount";
@@ -109,7 +110,8 @@ const createValidatorMsgSchema = z
     pubkey: pubkeySchema.nullish(),
     description: descriptionSchema,
     commission: commissionRatesSchema.optional(),
-    min_self_delegation: z.string().optional()
+    min_self_delegation: z.string().optional(),
+    value: coinSchema.optional()
   })
   .passthrough();
 
@@ -179,7 +181,10 @@ export function parseGenesis(raw: unknown): ParsedGenesis {
     bondDenom: appState.staking?.params?.bond_denom ?? null,
     accounts,
     unknownAccountTypes: [...unknownAccountTypes],
-    balances: (appState.bank?.balances ?? []).map(balance => ({ address: balance.address, coins: balance.coins })),
+    balances: applyGentxSelfDelegations(
+      (appState.bank?.balances ?? []).map(balance => ({ address: balance.address, coins: balance.coins })),
+      gentxCreateValidatorMessages(appState.genutil?.gen_txs ?? [])
+    ),
     supply: appState.bank?.supply ?? [],
     validators: [...(appState.staking?.validators ?? []).map(toValidatorFromStaking), ...gentxValidators(appState.genutil?.gen_txs ?? [])],
     delegations: (appState.staking?.delegations ?? []).map(delegation => ({
@@ -225,10 +230,39 @@ function toValidatorFromStaking(validator: RawStakingValidator): ParsedValidator
 }
 
 function gentxValidators(genTxs: { body: { messages: Record<string, unknown>[] } }[]): ParsedValidator[] {
+  return gentxCreateValidatorMessages(genTxs).map(toValidatorFromGentx);
+}
+
+function gentxCreateValidatorMessages(genTxs: { body: { messages: Record<string, unknown>[] } }[]): RawCreateValidatorMsg[] {
   return genTxs
     .flatMap(genTx => genTx.body.messages)
     .filter(message => message["@type"] === MSG_CREATE_VALIDATOR_TYPE)
-    .map(message => toValidatorFromGentx(createValidatorMsgSchema.parse(message)));
+    .map(message => createValidatorMsgSchema.parse(message));
+}
+
+/** A gentx self-delegation moves its stake into the bonded pool during InitChain, which no block's events record, so the opening balances apply it up front. */
+function applyGentxSelfDelegations(balances: ParsedBalance[], messages: RawCreateValidatorMsg[]): ParsedBalance[] {
+  const amounts = new Map(balances.map(balance => [balance.address, new Map(balance.coins.map(coin => [coin.denom, BigInt(coin.amount)]))]));
+  const adjust = (address: string, denom: string, delta: bigint) => {
+    const coins = amounts.get(address) ?? new Map<string, bigint>();
+    coins.set(denom, (coins.get(denom) ?? 0n) + delta);
+    amounts.set(address, coins);
+  };
+
+  const bondedPool = deriveModuleAddress("bonded_tokens_pool", AKASH_ADDRESS_PREFIX);
+  for (const message of messages) {
+    const delegator = message.delegator_address ?? safeOperatorToAccountAddress(message.validator_address);
+    if (!message.value || !delegator) {
+      continue;
+    }
+    adjust(delegator, message.value.denom, -BigInt(message.value.amount));
+    adjust(bondedPool, message.value.denom, BigInt(message.value.amount));
+  }
+
+  return [...amounts].map(([address, coins]) => ({
+    address,
+    coins: [...coins].filter(([, amount]) => amount !== 0n).map(([denom, amount]) => ({ denom, amount: amount.toString() }))
+  }));
 }
 
 function toValidatorFromGentx(message: RawCreateValidatorMsg): ParsedValidator {
