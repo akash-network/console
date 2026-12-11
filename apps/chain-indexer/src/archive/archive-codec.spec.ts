@@ -34,6 +34,24 @@ describe(decodeRecords.name, () => {
     expect(decodeRecords(buffer)).toEqual([record]);
   });
 
+  it("reads a last record that has no trailing newline", () => {
+    const records = [buildRawBlockRecord(7), buildRawBlockRecord(8)];
+    const buffer = zstdCompressSync(Buffer.from(records.map(record => JSON.stringify(record)).join("\n")));
+
+    expect(decodeRecords(buffer)).toEqual(records);
+  });
+
+  it("skips blank lines between and before records", () => {
+    const records = [buildRawBlockRecord(7), buildRawBlockRecord(8)];
+    const buffer = zstdCompressSync(Buffer.from(`\n${JSON.stringify(records[0])}\n\n${JSON.stringify(records[1])}\n\n`));
+
+    expect(decodeRecords(buffer)).toEqual(records);
+  });
+
+  it("reads no records from an empty chunk", () => {
+    expect(decodeRecords(zstdCompressSync(Buffer.alloc(0)))).toEqual([]);
+  });
+
   it("throws on a buffer that is not zstd", () => {
     expect(() => decodeRecords(Buffer.from("not zstd at all"))).toThrow();
   });
