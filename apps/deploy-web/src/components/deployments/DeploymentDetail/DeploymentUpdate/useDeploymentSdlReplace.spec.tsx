@@ -54,6 +54,30 @@ describe(useDeploymentSdlReplace.name, () => {
     });
   });
 
+  it("keeps a secret variable secret when its value is edited", async () => {
+    const { result, replaceMutate } = setup();
+
+    await act(() => result.current.replace(LOADED_SDL.replaceAll("API_TOKEN=ac-secret://API_TOKEN", "API_TOKEN=rotated")));
+
+    expect(replaceMutate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ secretEnv: ["API_TOKEN", "QUEUE_PASSWORD"] }) }));
+  });
+
+  it("names no secret variable the edited sdl no longer sets", async () => {
+    const { result, replaceMutate } = setup();
+
+    await act(() => result.current.replace(LOADED_SDL.replace("      - QUEUE_PASSWORD=ac-secret://QUEUE_PASSWORD\n", "")));
+
+    expect(replaceMutate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ secretEnv: ["API_TOKEN"] }) }));
+  });
+
+  it("names no secret variable the edited sdl renamed", async () => {
+    const { result, replaceMutate } = setup();
+
+    await act(() => result.current.replace(LOADED_SDL.replaceAll("API_TOKEN=", "API_KEY=")));
+
+    expect(replaceMutate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ secretEnv: ["QUEUE_PASSWORD"] }) }));
+  });
+
   it("names no secret variables when no sdl was loaded", async () => {
     const { result, replaceMutate } = setup({ loadedSdl: undefined });
 
@@ -112,12 +136,13 @@ describe(useDeploymentSdlReplace.name, () => {
 
   describe("when the api refuses the sdl", () => {
     it("hands the refusal back for the editor to show, leaving the editor open", async () => {
-      const { result, enqueueSnackbar, onReplaced, analyticsService } = setup({ outcome: RESOURCES_CHANGED });
+      const { result, enqueueSnackbar, onReplaced, analyticsService, refetchBalances } = setup({ outcome: RESOURCES_CHANGED });
 
       await act(() => result.current.replace(EDITED_SDL));
 
       expect(result.current.refusal).toBe("The network cannot change a running deployment's compute resources");
       expect(result.current.isReplacing).toBe(false);
+      expect(refetchBalances).toHaveBeenCalled();
       expect(enqueueSnackbar).not.toHaveBeenCalled();
       expect(onReplaced).not.toHaveBeenCalled();
       expect(analyticsService.track).not.toHaveBeenCalledWith("failed_tx", expect.anything());
@@ -160,7 +185,7 @@ describe(useDeploymentSdlReplace.name, () => {
 
   describe("when the deployment was updated elsewhere since the sdl was loaded", () => {
     it("reloads the definition and says so in the editor", async () => {
-      const { result, queryClient, api, onReplaced } = setup({ outcome: DEFINITION_CHANGED });
+      const { result, queryClient, api, onReplaced, refetchBalances } = setup({ outcome: DEFINITION_CHANGED });
 
       await act(() => result.current.replace(EDITED_SDL));
 
@@ -169,12 +194,13 @@ describe(useDeploymentSdlReplace.name, () => {
         "This deployment was updated elsewhere since this SDL was loaded, so nothing was changed. Copy your edits, then close and reopen the editor to start from the current SDL."
       );
       expect(onReplaced).not.toHaveBeenCalled();
+      expect(refetchBalances).not.toHaveBeenCalled();
     });
   });
 
   describe("when the provider has yet to apply the recorded sdl", () => {
     it("warns, reloads the definition and tells the tab", async () => {
-      const { result, enqueueSnackbar, queryClient, onReplaced } = setup({ outcome: PROVIDER_BEHIND });
+      const { result, enqueueSnackbar, queryClient, onReplaced, refetchBalances } = setup({ outcome: PROVIDER_BEHIND });
 
       await act(() => result.current.replace(EDITED_SDL));
 
@@ -191,6 +217,7 @@ describe(useDeploymentSdlReplace.name, () => {
       expect(queryClient.invalidateQueries).toHaveBeenCalled();
       expect(onReplaced).toHaveBeenCalled();
       expect(result.current.refusal).toBeNull();
+      expect(refetchBalances).toHaveBeenCalled();
     });
 
     it("falls back to its own words when the api gave none", async () => {
@@ -211,7 +238,7 @@ describe(useDeploymentSdlReplace.name, () => {
 
   describe("when the account is out of credits", () => {
     it("offers to add credits, with a link that dismisses the notice", async () => {
-      const { result, enqueueSnackbar, closeSnackbar } = setup({ outcome: OUT_OF_CREDITS });
+      const { result, enqueueSnackbar, closeSnackbar, refetchBalances } = setup({ outcome: OUT_OF_CREDITS });
 
       await act(() => result.current.replace(EDITED_SDL));
 
@@ -224,12 +251,13 @@ describe(useDeploymentSdlReplace.name, () => {
       notice.props.subTitle.props.onAction();
       expect(closeSnackbar).toHaveBeenCalledWith("snackbar-key");
       expect(result.current.refusal).toBeNull();
+      expect(refetchBalances).toHaveBeenCalled();
     });
   });
 
   describe("when the update fails for any other reason", () => {
     it("keeps the failure on screen and counts it", async () => {
-      const { result, enqueueSnackbar, analyticsService, onReplaced } = setup({ outcome: SERVER_FAILURE });
+      const { result, enqueueSnackbar, analyticsService, onReplaced, refetchBalances } = setup({ outcome: SERVER_FAILURE });
 
       await act(() => result.current.replace(EDITED_SDL));
 
@@ -242,6 +270,7 @@ describe(useDeploymentSdlReplace.name, () => {
       expect(analyticsService.track).toHaveBeenCalledWith("failed_tx", { category: "transactions", label: "Failed transaction" });
       expect(onReplaced).not.toHaveBeenCalled();
       expect(result.current.isReplacing).toBe(false);
+      expect(refetchBalances).toHaveBeenCalled();
     });
 
     it("falls back to its own words when the api gave none", async () => {

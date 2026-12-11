@@ -92,7 +92,7 @@ export const ImportSdlDialog: FC<Props> = ({
   }
 
   function loadFile(file: File | null | undefined) {
-    if (!file) return;
+    if (!file || isApplying) return;
     fileReadGenerationRef.current += 1;
     const generation = fileReadGenerationRef.current;
     if (file.size > MAX_SDL_FILE_BYTES) {
@@ -125,6 +125,7 @@ export const ImportSdlDialog: FC<Props> = ({
   }
 
   function applySdl() {
+    fileReadGenerationRef.current += 1;
     const meta: ImportMeta = { method: source.method };
 
     if ("onImportSdl" in target) {
@@ -165,7 +166,7 @@ export const ImportSdlDialog: FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <d.FileButton onFileSelect={loadFile} accept=".yml,.yaml,.txt" size="sm" variant="outline" className="shrink-0 gap-1.5">
+            <d.FileButton onFileSelect={loadFile} accept=".yml,.yaml,.txt" size="sm" variant="outline" className="shrink-0 gap-1.5" disabled={isApplying}>
               <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
               Attach a file
             </d.FileButton>
@@ -184,6 +185,7 @@ export const ImportSdlDialog: FC<Props> = ({
             <button
               type="button"
               onClick={() => replaceText(exampleSdl, { method: "example" })}
+              disabled={isApplying}
               className="text-[12.5px] text-muted-foreground underline underline-offset-[3px] transition-colors hover:text-foreground sm:mr-auto"
             >
               Use an example

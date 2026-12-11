@@ -370,6 +370,38 @@ describe(ImportSdlDialog.name, () => {
     expect(screen.getByRole("button", { name: "Apply SDL" })).toBeDisabled();
   });
 
+  describe("while the caller applies the sdl", () => {
+    it("keeps a dropped file out of the box", () => {
+      const reads = captureFileReads();
+      setup({ initialSdl: VALID_SDL, takesSdlAsWritten: true, isApplying: true });
+
+      fireEvent.drop(screen.getByLabelText("SDL"), { dataTransfer: { files: [sdlFile("other: sdl")] } });
+
+      expect(reads).toHaveLength(0);
+      expect(screen.getByLabelText("SDL")).toHaveValue(VALID_SDL);
+    });
+
+    it("offers no file to attach and no example", () => {
+      setup({ initialSdl: VALID_SDL, takesSdlAsWritten: true, isApplying: true, exampleSdl: TWO_PLACEMENT_SDL });
+
+      expect(screen.getByLabelText("Attach a file")).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Use an example" })).toBeDisabled();
+    });
+  });
+
+  it("ignores a file read still running when the sdl is applied", async () => {
+    const reads = captureFileReads();
+    const { onImportSdl } = setup({ initialSdl: VALID_SDL, takesSdlAsWritten: true });
+    await userEvent.type(screen.getByLabelText("SDL"), "\n");
+    await userEvent.upload(screen.getByLabelText("Attach a file"), sdlFile("other: sdl"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Apply SDL" }));
+    act(() => reads[0].emitLoad("other: sdl"));
+
+    expect(onImportSdl).toHaveBeenCalledWith(`${VALID_SDL}\n`, { method: "paste" });
+    expect(screen.getByLabelText("SDL")).toHaveValue(`${VALID_SDL}\n`);
+  });
+
   it("shows why the caller refused the sdl last applied", () => {
     setup({ refusal: "The network cannot change a running deployment's compute resources" });
 
@@ -437,10 +469,10 @@ describe(ImportSdlDialog.name, () => {
     const onImportSdl = vi.fn();
     const importDeploymentState = vi.fn(input.importResult ?? (() => IMPORTED_STATE));
 
-    const FileButton: typeof DEPENDENCIES.FileButton = ({ onFileSelect, children }) => (
+    const FileButton: typeof DEPENDENCIES.FileButton = ({ onFileSelect, children, disabled }) => (
       <label>
         {children}
-        <input type="file" onChange={event => onFileSelect?.(event.currentTarget.files?.[0] ?? null)} />
+        <input type="file" disabled={disabled} onChange={event => onFileSelect?.(event.currentTarget.files?.[0] ?? null)} />
       </label>
     );
 

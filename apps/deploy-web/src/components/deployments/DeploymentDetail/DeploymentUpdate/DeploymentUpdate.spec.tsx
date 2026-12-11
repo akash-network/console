@@ -235,6 +235,7 @@ const SDL_WITH_SSH_CONTAINER = SDL_WITH_SSH.replace("ubuntu-2404-ssh:2", "ubuntu
 const RECORDED_VERSION = "cmVjb3JkZWQ=";
 
 const PROTECTED_SDL = STORED_SDL.replace("MODE=dev", "MODE=ac-secret://s0_e0");
+const UPDATED_ELSEWHERE_SDL = STORED_SDL.replace("storefront-web:2.8.1", "storefront-web:3.0.0");
 
 describe(DeploymentUpdate.name, () => {
   describe("the placements it shows", () => {
@@ -781,10 +782,35 @@ describe(DeploymentUpdate.name, () => {
       expect(replace).toHaveBeenCalledWith("version: edited");
     });
 
-    it("guards the replace on the SDL and version the form holds", () => {
+    it("guards the replace on the SDL and version the editor opened with", async () => {
       const { replaceInput } = setup();
+      expect(replaceInput()).toMatchObject({ dseq: "1234", loadedSdl: undefined, manifestVersion: undefined });
+
+      await userEvent.click(editSdlButton());
 
       expect(replaceInput()).toMatchObject({ dseq: "1234", loadedSdl: STORED_SDL, manifestVersion: RECORDED_VERSION });
+    });
+
+    it("keeps the SDL and version the editor opened with when the deployment is updated elsewhere meanwhile", async () => {
+      const { replaceInput, sdlEditorProps, showDefinition } = setup();
+      await userEvent.click(editSdlButton());
+
+      showDefinition({ sdl: UPDATED_ELSEWHERE_SDL, manifestVersion: "bmV3" });
+
+      expect(replaceInput()).toMatchObject({ loadedSdl: STORED_SDL, manifestVersion: RECORDED_VERSION });
+      expect(sdlEditorProps().initialSdl).toBe(STORED_SDL);
+    });
+
+    it("starts from the current SDL and version when the editor opens again", async () => {
+      const { replaceInput, sdlEditorProps, showDefinition } = setup();
+      await userEvent.click(editSdlButton());
+      showDefinition({ sdl: UPDATED_ELSEWHERE_SDL, manifestVersion: "bmV3" });
+      act(() => sdlEditorProps().onClose());
+
+      await userEvent.click(editSdlButton());
+
+      expect(replaceInput()).toMatchObject({ loadedSdl: UPDATED_ELSEWHERE_SDL, manifestVersion: "bmV3" });
+      expect(sdlEditorProps().initialSdl).toBe(UPDATED_ELSEWHERE_SDL);
     });
 
     it("closes the editor and tells the page once the replace lands", async () => {

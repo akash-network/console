@@ -44,11 +44,12 @@ export interface DeploymentSdlReplaceInput {
   onReplaced: () => void;
 }
 
-/** A variable whose stored value is a secret stays one when its value is edited, rather than being saved readable. */
-function secretVariableNamesOf(loadedSdl: string | undefined): string[] {
+/** A variable whose stored value is a secret stays one when its value is edited, and is left out once the edited SDL no longer sets it, which the api refuses. */
+function secretVariableNamesOf(loadedSdl: string | undefined, editedSdl: string): string[] {
   if (!loadedSdl) return [];
+  const editedNames = new Set(importableServicesOf(editedSdl).flatMap(service => service.variables.map(variable => variable.key)));
   const names = importableServicesOf(loadedSdl).flatMap(service =>
-    service.variables.filter(variable => variable.referenceName !== null).map(variable => variable.key)
+    service.variables.filter(variable => variable.referenceName !== null && editedNames.has(variable.key)).map(variable => variable.key)
   );
   return [...new Set(names)];
 }
@@ -81,7 +82,7 @@ export function useDeploymentSdlReplace({ dseq, loadedSdl, manifestVersion, onRe
   async function send(sdl: string) {
     forgetEarlierOutcomes("deployment_update", dseq);
     try {
-      const secretEnv = secretVariableNamesOf(loadedSdl);
+      const secretEnv = secretVariableNamesOf(loadedSdl, sdl);
       const response = await replaceDefinition.mutateAsync({ dseq, async: "true", data: { sdl, secretEnv, ifManifestVersion: manifestVersion } });
       if (!("activityId" in response.data)) markOutcomeHandled("deployment_update", dseq, "succeeded");
       return response;
@@ -122,14 +123,15 @@ export function useDeploymentSdlReplace({ dseq, loadedSdl, manifestVersion, onRe
   }
 
   function reportFailure(cause: unknown) {
-    if (isStaleProviderVersion(cause)) {
-      reportUpdateTheProviderHasYetToApply(cause);
-      return;
-    }
-
     if (isDefinitionChanged(cause)) {
       refetchDefinition();
       setRefusal(DEFINITION_CHANGED_MESSAGE);
+      return;
+    }
+
+    refetchBalances();
+    if (isStaleProviderVersion(cause)) {
+      reportUpdateTheProviderHasYetToApply(cause);
       return;
     }
 

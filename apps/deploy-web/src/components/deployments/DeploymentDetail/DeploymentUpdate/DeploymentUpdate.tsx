@@ -52,9 +52,12 @@ type DeploymentUpdateSeed =
   | { kind: "importable"; browserSdl: string | undefined }
   | { kind: "unavailable" }
   | { kind: "unreadable" }
-  | { kind: "ready"; values: SdlBuilderFormValuesType; manifestVersion: string };
+  | { kind: "ready"; values: SdlBuilderFormValuesType; manifestVersion: string; sdl: string };
 
 type ReadySeed = Extract<DeploymentUpdateSeed, { kind: "ready" }>;
+
+/** Held from the moment the editor opens, so an update made elsewhere meanwhile is refused rather than overwritten by edits made to the older SDL. */
+type SdlEditorSession = { sdl: string; manifestVersion: string };
 
 /** Only the api's own copy can be patched, since the patch is applied to the document it stores and guarded on the version it recorded. */
 function seedOf(definition: DeploymentDefinition): DeploymentUpdateSeed {
@@ -63,7 +66,7 @@ function seedOf(definition: DeploymentDefinition): DeploymentUpdateSeed {
   if (definition.source !== "api" || !definition.sdl || !definition.manifestVersion) return { kind: "unavailable" };
 
   try {
-    return { kind: "ready", values: importDeploymentState(definition.sdl).values, manifestVersion: definition.manifestVersion };
+    return { kind: "ready", values: importDeploymentState(definition.sdl).values, manifestVersion: definition.manifestVersion, sdl: definition.sdl };
   } catch {
     return { kind: "unreadable" };
   }
@@ -116,14 +119,13 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
   const { isDirty } = form.formState;
   const isApplyingInBackground = d.useUpdatingDeployments().has(deployment.dseq);
   const failedUpdate = d.useFailedDeploymentUpdate(deployment.dseq);
-  const [isEditingSdl, setIsEditingSdl] = useState(false);
-  const loadedSdl = seed.kind === "ready" ? definition.sdl : undefined;
+  const [sdlEditorSession, setSdlEditorSession] = useState<SdlEditorSession | null>(null);
   const sdlReplace = d.useDeploymentSdlReplace({
     dseq: deployment.dseq,
-    loadedSdl,
-    manifestVersion: seed.kind === "ready" ? seed.manifestVersion : undefined,
+    loadedSdl: sdlEditorSession?.sdl,
+    manifestVersion: sdlEditorSession?.manifestVersion,
     onReplaced: function closeTheEditorAndReload() {
-      setIsEditingSdl(false);
+      setSdlEditorSession(null);
       onUpdated();
     }
   });
@@ -199,10 +201,10 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
   const canEditSdl = !isDirty && !isBusy && !isReloading && !secretsUnreadable && isFormCaughtUp;
   const isRetryable = !!failedUpdate && failedUpdate.meta.manifestVersion === baseline.manifestVersion;
 
-  function openTheSdlEditor() {
+  const openTheSdlEditor = () => {
     sdlReplace.clearRefusal();
-    setIsEditingSdl(true);
-  }
+    setSdlEditorSession({ sdl: seed.sdl, manifestVersion: seed.manifestVersion });
+  };
 
   return (
     <FormProvider {...form}>
@@ -304,15 +306,15 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
         </div>
       </form>
 
-      {isEditingSdl && (
+      {sdlEditorSession && (
         <d.ImportSdlDialog
           title="Edit this deployment's SDL"
           description={EDIT_SDL_DESCRIPTION}
-          initialSdl={loadedSdl}
+          initialSdl={sdlEditorSession.sdl}
           applyLabel={sdlReplace.isReplacing ? "Updating…" : "Update deployment"}
           isApplying={sdlReplace.isReplacing}
           refusal={sdlReplace.refusal}
-          onClose={() => setIsEditingSdl(false)}
+          onClose={() => setSdlEditorSession(null)}
           onImportSdl={sdl => void sdlReplace.replace(sdl)}
         />
       )}
