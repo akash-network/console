@@ -56,7 +56,7 @@ flusher=$!
 (
   build
   echo $? > "$STATE/status"
-) 2>&1 | tr -d '\\000' | tee -a "$LOG"
+) 2>&1 | tee -a "$LOG"
 
 status=failed
 [ "$(cat "$STATE/status" 2>/dev/null)" = "0" ] && status=succeeded
