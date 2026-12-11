@@ -42,7 +42,8 @@ export const TransactionSignerSchema = z.object({
 
 export const TransactionDetailMessageSchema = MessageWithAmountSchema.extend({
   data: z.unknown().openapi({
-    description: "The message in proto JSON form; null when the indexer cannot decode the message, or does not store its body and no node serves its block"
+    description:
+      "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null when the indexer cannot decode the message, or does not store its body and no node serves its block"
   }),
   relatedDeployment: z.object({ owner: z.string(), dseq: z.string() }).nullable().openapi({ description: "The deployment an Akash message is about" })
 });

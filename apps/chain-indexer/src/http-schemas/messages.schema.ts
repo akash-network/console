@@ -37,7 +37,12 @@ export const ListedMessageSchema = z.object({
   txIndex: z.number(),
   index: z.number(),
   type: z.string(),
-  data: z.unknown().openapi({ description: "The message in proto JSON form; null for a message whose body the indexer does not hold" })
+  data: z
+    .unknown()
+    .openapi({
+      description:
+        "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold"
+    })
 });
 
 export const ListMessagesResponseSchema = z.object({
