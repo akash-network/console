@@ -1,0 +1,1 @@
+CREATE INDEX "deployment_events_lease_created_idx" ON "akash"."deployment_events" USING btree ("height","tx_index","msg_index") WHERE "akash"."deployment_events"."type" = 'lease_created';

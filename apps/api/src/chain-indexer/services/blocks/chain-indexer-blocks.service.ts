@@ -34,7 +34,7 @@ export class ChainIndexerBlocksService {
   }
 
   async getBlockWithTransactionsByHeight(height: number): Promise<GetBlockByHeightResponse | null> {
-    const block = await this.#findBlock(height);
+    const block = isBlockHeight(height) ? await this.#findBlock(height) : null;
     if (!block) return null;
 
     return {
@@ -67,6 +67,11 @@ export class ChainIndexerBlocksService {
   #deadline(): AbortSignal {
     return AbortSignal.timeout(this.#config.CHAIN_INDEXER_REQUEST_TIMEOUT_MS);
   }
+}
+
+/** chain-indexer answers 400 to anything else, which would be logged as a failed delegation though no block can be there. */
+function isBlockHeight(height: number): boolean {
+  return Number.isSafeInteger(height) && height >= 1;
 }
 
 /** The legacy list only held blocks whose proposer it knew, so its fields were never empty; an unknown proposer is served with empty names instead of dropping the block. */

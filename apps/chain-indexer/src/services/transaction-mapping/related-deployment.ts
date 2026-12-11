@@ -1,3 +1,5 @@
+import { asUint64String } from "@src/akash/uint64";
+
 export interface RelatedDeployment {
   owner: string;
   dseq: string;
@@ -7,6 +9,8 @@ const AKASH_TYPE_PREFIX = "/akash.";
 const MSG_EXEC_TYPE = "/cosmos.authz.v1beta1.MsgExec";
 const DEPLOYMENT_ID_FIELDS = ["id", "bid_id", "bidId", "lease_id", "leaseId", "order", "deployment_id", "deploymentId"] as const;
 const ESCROW_ACCOUNT_ID_PATTERN = /^(akash1[0-9a-z]+)\/(\d+)$/;
+/** The escrow account scope of a deployment, as proto JSON names it and as a stored body numbers it. */
+const DEPLOYMENT_ESCROW_SCOPES: unknown[] = [undefined, "deployment", 1];
 
 /**
  * The deployment an Akash message is about, read from the deployment, group, order, bid or lease id in its body or proto JSON, or
@@ -27,10 +31,11 @@ export function findRelatedDeployment(type: string, data: unknown): RelatedDeplo
     if (!isRecord(id)) {
       continue;
     }
-    if (typeof id.owner === "string" && typeof id.dseq === "string") {
-      return { owner: id.owner, dseq: id.dseq };
+    const dseq = asUint64String(id.dseq);
+    if (typeof id.owner === "string" && dseq !== null) {
+      return { owner: id.owner, dseq };
     }
-    const escrowAccount = typeof id.xid === "string" ? id.xid.match(ESCROW_ACCOUNT_ID_PATTERN) : null;
+    const escrowAccount = typeof id.xid === "string" && DEPLOYMENT_ESCROW_SCOPES.includes(id.scope) ? id.xid.match(ESCROW_ACCOUNT_ID_PATTERN) : null;
     if (escrowAccount) {
       return { owner: escrowAccount[1], dseq: escrowAccount[2] };
     }

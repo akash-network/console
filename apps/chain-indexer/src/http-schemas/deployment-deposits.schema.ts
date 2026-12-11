@@ -40,8 +40,10 @@ export const DeploymentDepositSchema = z.object({
   height: z.number(),
   datetime: z.string(),
   txHash: z.string().nullable(),
-  denom: z.string().openapi({ description: "The deployment's denom" }),
-  amount: z.string().openapi({ description: "For a top-up the coins its message deposited; for a create what the deployment holds beyond its top-ups" }),
+  denom: z.string().openapi({ description: "The denom the deposit was made in, which for a deployment migrated to ACT is not its current denom" }),
+  amount: z.string().openapi({
+    description: "For a top-up the coins its message deposited; for a create its creation deposit plus later deposits no deposit message sent, such as through authz exec"
+  }),
   microUsd: z
     .number()
     .openapi({ description: "The amount in millionths of a dollar: uakt at that day's AKT price, uact and uusdc at par, anything else at zero" })

@@ -566,7 +566,7 @@ export interface operations {
                                     denom: string;
                                     amount: string;
                                 } | null;
-                                /** @description The message in proto JSON form; null for a message type the indexer does not decode */
+                                /** @description The message in proto JSON form; null when the indexer cannot decode the message, or does not store its body and no node serves its block */
                                 data?: unknown;
                                 /** @description The deployment an Akash message is about */
                                 relatedDeployment: {
@@ -821,9 +821,9 @@ export interface operations {
                                 height: number;
                                 datetime: string;
                                 txHash: string | null;
-                                /** @description The deployment's denom */
+                                /** @description The denom the deposit was made in, which for a deployment migrated to ACT is not its current denom */
                                 denom: string;
-                                /** @description For a top-up the coins its message deposited; for a create what the deployment holds beyond its top-ups */
+                                /** @description For a top-up the coins its message deposited; for a create its creation deposit plus later deposits no deposit message sent, such as through authz exec */
                                 amount: string;
                                 /** @description The amount in millionths of a dollar: uakt at that day's AKT price, uact and uusdc at par, anything else at zero */
                                 microUsd: number;

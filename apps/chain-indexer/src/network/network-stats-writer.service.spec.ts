@@ -394,7 +394,8 @@ describe(NetworkStatsWriter.name, () => {
             memoryBytes: "64",
             ephemeralStorageBytes: "8",
             persistentStorageBytes: "4",
-            uaktRate: "3"
+            uaktRate: "3",
+            uusdcRate: "7"
           })
         ]
       });
@@ -414,7 +415,10 @@ describe(NetworkStatsWriter.name, () => {
               memoryBytes: 64,
               ephemeralStorageBytes: 8,
               persistentStorageBytes: 4,
-              rateByDenom: new Map([["uakt", decFromInt(3)]])
+              rateByDenom: new Map([
+                ["uakt", decFromInt(3)],
+                ["uusdc", decFromInt(7)]
+              ])
             }
           ]
         ])
@@ -428,7 +432,7 @@ describe(NetworkStatsWriter.name, () => {
           activeEphemeralStorageBytes: 8,
           activePersistentStorageBytes: 4,
           activeUaktRate: decToString(decFromInt(3)),
-          activeUusdcRate: decToString(0n),
+          activeUusdcRate: decToString(decFromInt(7)),
           activeUactRate: decToString(decFromString("2.349334"))
         }
       ]);

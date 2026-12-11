@@ -18,7 +18,8 @@ interface DeploymentMessageRow extends Record<string, unknown> {
 
 /**
  * The messages that created, funded, bid on, leased, settled or closed a deployment, read from its event log, which is keyed by
- * deployment. Updates and group changes are left out, and so is a bid that never became a lease, as the legacy explorer listed them.
+ * deployment. Updates and group changes are left out with the lease closes they cause, and so is a bid that never became a lease, as
+ * the legacy explorer listed them.
  */
 @singleton()
 export class DeploymentMessagesService {
@@ -47,6 +48,14 @@ export class DeploymentMessagesService {
           AND ${DeploymentEvents.txIndex} IS NOT NULL
           AND ${DeploymentEvents.msgIndex} IS NOT NULL
           AND ${DeploymentEvents.type} NOT IN ('updated', 'group_closed', 'group_paused', 'group_started')
+          AND NOT EXISTS (
+            SELECT 1 FROM ${DeploymentEvents} group_event
+            WHERE group_event.deployment_id = ${deployment.id}
+              AND group_event.type IN ('group_closed', 'group_paused', 'group_started')
+              AND group_event.height = ${DeploymentEvents.height}
+              AND group_event.tx_index = ${DeploymentEvents.txIndex}
+              AND group_event.msg_index = ${DeploymentEvents.msgIndex}
+          )
       ),
       related AS (
         SELECT DISTINCT event.height, event.tx_index, event.msg_index

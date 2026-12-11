@@ -25,6 +25,7 @@ export const ListMessagesQuerySchema = z
       .optional()
       .openapi({ description: "The `nextCursor` of the previous page", example: "1234567-0-1" })
   })
+  .refine(query => query.fromHeight <= query.toHeight, { path: ["toHeight"], message: "toHeight must not be below fromHeight" })
   .refine(query => query.toHeight - query.fromHeight < MAX_MESSAGES_BLOCK_SPAN, {
     path: ["fromHeight"],
     message: `At most ${MAX_MESSAGES_BLOCK_SPAN} blocks from fromHeight to toHeight`

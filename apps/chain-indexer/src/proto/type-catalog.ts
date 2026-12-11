@@ -44,7 +44,7 @@ const COSMOS_SDK_MODULES: readonly object[] = [cosmosV1, cosmosV1beta1, cosmosV1
  * without dead-lettering. Every entry needs a reason here, and the exact-match set is checked
  * against the installed SDK by `akash-type-coverage.spec.ts` so stale entries fail CI.
  *
- * - `/cosmwasm.`: cosmwasm runs on sandbox only and no consumer reads contract call bodies yet.
+ * - `/cosmwasm.`: contract call bodies would take several GB on sandbox alone, so the transaction detail reads them back from a node on demand.
  */
 export const IGNORED_TYPE_URL_PREFIXES: readonly string[] = ["/cosmwasm."];
 
