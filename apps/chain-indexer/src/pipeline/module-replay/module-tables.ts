@@ -24,7 +24,9 @@ import {
   Proposals,
   ProposalVotes,
   ProviderAuditSignatures,
-  Providers
+  Providers,
+  SinkTotalsSnapshots,
+  SinkTransfers
 } from "@src/db/schema";
 import { GENESIS_STREAM } from "@src/genesis/genesis-import.service";
 import type { ReplayableModule } from "@src/pipeline/modules";
@@ -61,5 +63,6 @@ export const MODULE_OWNERSHIP: Record<ReplayableModule, ModuleOwnership> = {
   },
   provider: { tables: [Providers, ProviderAuditSignatures], statePatterns: [] },
   bme: { tables: [BmeLedgerRecords, BmeStatusChanges, BmeCanceledRecords, BmeSupplyTotals], statePatterns: [] },
+  sink: { tables: [SinkTransfers, SinkTotalsSnapshots], statePatterns: [] },
   events: { tables: [BlockEvents], statePatterns: [] }
 };

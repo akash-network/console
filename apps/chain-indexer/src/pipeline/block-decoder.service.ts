@@ -17,6 +17,7 @@ import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { Registry } from "@src/providers/type-registry.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
 import type { RpcBlockResult, RpcBlockResultsResult, RpcEvent, RpcTxResult } from "@src/rpc/rpc-types";
+import { SINK_EVENT_TYPES } from "@src/sink/sink-deriver";
 
 /**
  * The ledger derives balances and reasons from the coin/transfer/mint/burn/slash events; the gov events carry
@@ -26,7 +27,8 @@ import type { RpcBlockResult, RpcBlockResultsResult, RpcEvent, RpcTxResult } fro
  * carry the executed/canceled ledger records and mint status transitions the BME handler derives from;
  * EventVaultFunded contributes nothing to the balance ledger (the vault's balance is already exact there)
  * but it is the only native BME event the upgrade block emits, so the ACT denom migration needs it to
- * detect the upgrade. The oracle price events supply that migration's conversion rate. Capturing the rest
+ * detect the upgrade. The oracle price events supply that migration's conversion rate. The sink events carry
+ * the Solana transfers and their totals. Capturing the rest
  * would waste memory across backfill batches.
  */
 const RELEVANT_EVENT_TYPES = new Set([
@@ -46,7 +48,8 @@ const RELEVANT_EVENT_TYPES = new Set([
   "akash.bme.v1.EventMintStatusChange",
   "akash.bme.v1.EventLedgerRecordCanceled",
   "akash.bme.v1.EventVaultFunded",
-  "akash.oracle.v1.EventPriceData"
+  "akash.oracle.v1.EventPriceData",
+  ...SINK_EVENT_TYPES
 ]);
 
 const MSG_INDEX_ATTRIBUTE = "msg_index";

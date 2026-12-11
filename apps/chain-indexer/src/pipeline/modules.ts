@@ -1,5 +1,5 @@
 /** The writer groups a backfill stream can replay on their own; `core` (blocks, transactions, messages) is what every module derives from and is never replayed this way. */
-export const REPLAYABLE_MODULES = ["balance", "gov", "akash", "provider", "bme", "events"] as const;
+export const REPLAYABLE_MODULES = ["balance", "gov", "akash", "provider", "bme", "sink", "events"] as const;
 
 export type ReplayableModule = (typeof REPLAYABLE_MODULES)[number];
 

@@ -22,6 +22,7 @@ import type { ReplayableModule } from "@src/pipeline/modules";
 import { REPLAY_HANDOFF_LOCK_KEY } from "@src/pipeline/modules";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
+import type { SinkWriter } from "@src/sink/sink-writer.service";
 
 const MSG_SEND = "/cosmos.bank.v1beta1.MsgSend";
 const BALANCE_WRITE = Symbol("balance_write");
@@ -422,6 +423,44 @@ describe(BlockCommitterService.name, () => {
       ]);
     });
 
+    it("hands the sink writer every block's sink changes with the transfer owners interned", async () => {
+      const { committer, sinkWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+      const transferCreated = {
+        type: "akash.sink.v1.EventTransferCreated",
+        attributes: {
+          id: '{"owner":"akash1sinkowner","height":"11","sequence":"1"}',
+          recipient: '"CA7haEbmqKYBY7XtQLQzhDYHH1fNrf7Gop3Xshq7Qa8v"',
+          amount: '{"denom":"uakt","amount":"10000000"}'
+        }
+      };
+
+      await committer.commitBatch([buildBlock([MSG_SEND], 10), buildBlock([MSG_SEND], 11, { events: [transferCreated] })], { stream: "sync" });
+
+      expect(sinkWriter.write).toHaveBeenCalledWith(
+        expect.anything(),
+        [
+          { height: 10, totals: null, transferChanges: [], warnings: [] },
+          expect.objectContaining({ height: 11, transferChanges: [expect.objectContaining({ kind: "created", owner: "akash1sinkowner" })] })
+        ],
+        expect.any(Map)
+      );
+      expect(sinkWriter.write.mock.calls[0][2].get("akash1sinkowner")).toBeDefined();
+    });
+
+    it("leaves the sink tables to a sink replay and writes only them for its batches", async () => {
+      const underReplay = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers: ["sink"] });
+      const replaying = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+
+      const result = await underReplay.committer.commit(buildBlock([MSG_SEND]));
+      await replaying.committer.commitBatch([buildBlock([MSG_SEND])], { stream: "replay:sink", modules: new Set(["sink"]) });
+
+      expect(result.modulesSkipped).toEqual(["sink"]);
+      expect(underReplay.sinkWriter.write).not.toHaveBeenCalled();
+      expect(underReplay.bmeWriter.write).toHaveBeenCalledTimes(1);
+      expect(replaying.sinkWriter.write).toHaveBeenCalledTimes(1);
+      expect(replaying.bmeWriter.write).not.toHaveBeenCalled();
+    });
+
     it("hands the network stats writer the batch blocks and the akash writer's deltas", async () => {
       const { committer, akashWriter, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
       const deltas = [mock<NetworkBlockDelta>({ height: 10 })];
@@ -706,6 +745,7 @@ describe(BlockCommitterService.name, () => {
     const providerWriter = mock<ProviderWriter>();
     const bmeWriter = mock<BmeWriter>();
     const bmeSupplyWriter = mock<BmeSupplyWriter>();
+    const sinkWriter = mock<SinkWriter>();
     const eventsWriter = mock<EventsWriter>();
     eventsWriter.internTypes.mockResolvedValue(new Map([["transfer", 3]]));
     const networkStatsWriter = mock<NetworkStatsWriter>();
@@ -723,6 +763,7 @@ describe(BlockCommitterService.name, () => {
       providerWriter,
       bmeWriter,
       bmeSupplyWriter,
+      sinkWriter,
       eventsWriter,
       networkStatsWriter,
       actMigration,
@@ -742,6 +783,7 @@ describe(BlockCommitterService.name, () => {
       providerWriter,
       bmeWriter,
       bmeSupplyWriter,
+      sinkWriter,
       eventsWriter,
       networkStatsWriter,
       actMigration,

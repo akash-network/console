@@ -344,6 +344,30 @@ describe(BlockDecoderService.name, () => {
     ]);
   });
 
+  it("captures the sink events of a transaction and of the block, so the Solana transfers can be derived", () => {
+    const { decoder } = setup();
+    const sinkEventTypes = [
+      "EventTotalsUpdated",
+      "EventTransferCreated",
+      "EventVoidOrdered",
+      "EventMintConfirmed",
+      "EventVoidConfirmed",
+      "EventReportConflict",
+      "EventOutcomeReported",
+      "EventTransferResolved",
+      "EventTransferRefunded"
+    ].map(name => `akash.sink.v1.${name}`);
+    const txResult = { code: 0, events: [...sinkEventTypes.map(type => event(type, { id: "{}" })), event("akash.sink.v1.EventVoidVetoed", { id: "{}" })] };
+
+    const decoded = decoder.decode(
+      buildBlock({ txs: [buildMsgSendTx().toString("base64")] }),
+      buildBlockResults([txResult], { finalize_block_events: [event("akash.sink.v1.EventTotalsUpdated", { mode: "EndBlock" })] })
+    );
+
+    expect(decoded.transactions[0].events.map(e => e.type)).toEqual(sinkEventTypes);
+    expect(decoded.blockEvents).toEqual([{ type: "akash.sink.v1.EventTotalsUpdated", attributes: { mode: "EndBlock" } }]);
+  });
+
   it("captures oracle price events so the ACT migration can track the conversion rate", () => {
     const { decoder } = setup();
 
