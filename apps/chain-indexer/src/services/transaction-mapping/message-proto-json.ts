@@ -5,9 +5,12 @@ interface ProtoJsonCodec {
   toJSON(message: unknown): unknown;
 }
 
+/** Generated types name an enum number they do not know with this placeholder, which would hide the value a newer chain version stored. */
+const UNKNOWN_ENUM_NAME = "UNRECOGNIZED";
+
 /**
  * Stored bodies are the decoded message as plain JSON (camelCase fields, enums as numbers), while explorers expect each type's own
- * proto JSON, which the chain SDK types read and write in snake_case; a body the installed types cannot rebuild is served as stored.
+ * proto JSON, which the chain SDK types read and write in snake_case; a body the installed types cannot rebuild in full is served as stored.
  */
 export function toProtoJson(registry: Registry, typeUrl: string, body: unknown): unknown {
   const codec = registry.lookupType(typeUrl);
@@ -15,10 +18,22 @@ export function toProtoJson(registry: Registry, typeUrl: string, body: unknown):
     return body ?? null;
   }
   try {
-    return codec.toJSON(codec.fromJSON(withSnakeCaseAliases(body)));
+    const protoJson = codec.toJSON(codec.fromJSON(withSnakeCaseAliases(body)));
+    return losesAnEnumValue(protoJson, body) ? body : protoJson;
   } catch {
     return body;
   }
+}
+
+function losesAnEnumValue(protoJson: unknown, body: unknown): boolean {
+  return holdsString(protoJson, UNKNOWN_ENUM_NAME) && !holdsString(body, UNKNOWN_ENUM_NAME);
+}
+
+function holdsString(value: unknown, wanted: string): boolean {
+  if (typeof value === "object" && value !== null) {
+    return Object.values(value).some(entry => holdsString(entry, wanted));
+  }
+  return value === wanted;
 }
 
 function isProtoJsonCodec(codec: unknown): codec is ProtoJsonCodec {
