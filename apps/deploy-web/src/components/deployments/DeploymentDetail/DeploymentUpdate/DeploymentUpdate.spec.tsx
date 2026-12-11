@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { useState } from "react";
 import { TooltipProvider } from "@akashnetwork/ui/components";
 import { describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import type { ApiProviderList } from "@src/types/provider";
 import type { DefinitionImportProps } from "./DefinitionImport";
 import { DEPENDENCIES, DeploymentUpdate } from "./DeploymentUpdate";
 import type { DeploymentUpdateFormValues } from "./deploymentUpdateFormSchema";
+import type { DeploymentSdlReplaceInput } from "./useDeploymentSdlReplace";
 import type { DeploymentUpdateSubmitInput } from "./useDeploymentUpdateSubmit";
 
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -233,6 +235,7 @@ const SDL_WITH_SSH_CONTAINER = SDL_WITH_SSH.replace("ubuntu-2404-ssh:2", "ubuntu
 const RECORDED_VERSION = "cmVjb3JkZWQ=";
 
 const PROTECTED_SDL = STORED_SDL.replace("MODE=dev", "MODE=ac-secret://s0_e0");
+const UPDATED_ELSEWHERE_SDL = STORED_SDL.replace("storefront-web:2.8.1", "storefront-web:3.0.0");
 
 describe(DeploymentUpdate.name, () => {
   describe("the placements it shows", () => {
@@ -754,6 +757,163 @@ describe(DeploymentUpdate.name, () => {
     });
   });
 
+  describe("editing the SDL", () => {
+    it("opens an editor holding the SDL the deployment runs", async () => {
+      const { sdlEditorProps } = setup();
+
+      await userEvent.click(editSdlButton());
+
+      expect(sdlEditorProps()).toMatchObject({
+        title: "Edit this deployment's SDL",
+        description: expect.stringContaining("Leave each ac-secret:// reference as it is to keep its stored secret."),
+        initialSdl: STORED_SDL,
+        applyLabel: "Update deployment",
+        isApplying: false,
+        refusal: null
+      });
+    });
+
+    it("replaces the deployment's SDL with the one applied in the editor", async () => {
+      const { sdlEditorProps, replace } = setup();
+      await userEvent.click(editSdlButton());
+
+      act(() => sdlEditorProps().onImportSdl("version: edited"));
+
+      expect(replace).toHaveBeenCalledWith("version: edited");
+    });
+
+    it("guards the replace on the SDL and version the editor opened with", async () => {
+      const { replaceInput } = setup();
+      expect(replaceInput()).toMatchObject({ dseq: "1234", loadedSdl: undefined, manifestVersion: undefined });
+
+      await userEvent.click(editSdlButton());
+
+      expect(replaceInput()).toMatchObject({ dseq: "1234", loadedSdl: STORED_SDL, manifestVersion: RECORDED_VERSION });
+    });
+
+    it("keeps the SDL and version the editor opened with when the deployment is updated elsewhere meanwhile", async () => {
+      const { replaceInput, sdlEditorProps, showDefinition } = setup();
+      await userEvent.click(editSdlButton());
+
+      showDefinition({ sdl: UPDATED_ELSEWHERE_SDL, manifestVersion: "bmV3" });
+
+      expect(replaceInput()).toMatchObject({ loadedSdl: STORED_SDL, manifestVersion: RECORDED_VERSION });
+      expect(sdlEditorProps().initialSdl).toBe(STORED_SDL);
+    });
+
+    it("closes the editor when the page moves to another deployment", async () => {
+      const { replaceInput, isSdlEditorOpen, showDeployment } = setup();
+      await userEvent.click(editSdlButton());
+
+      showDeployment("5678");
+
+      expect(isSdlEditorOpen()).toBe(false);
+      expect(replaceInput()).toMatchObject({ dseq: "5678", loadedSdl: undefined, manifestVersion: undefined });
+    });
+
+    it("keeps the editor closed when the page returns to the deployment it was opened for", async () => {
+      const { isSdlEditorOpen, showDeployment } = setup();
+      await userEvent.click(editSdlButton());
+
+      showDeployment("5678");
+      showDeployment("1234");
+
+      expect(isSdlEditorOpen()).toBe(false);
+    });
+
+    it("starts from the current SDL and version when the editor opens again", async () => {
+      const { replaceInput, sdlEditorProps, showDefinition } = setup();
+      await userEvent.click(editSdlButton());
+      showDefinition({ sdl: UPDATED_ELSEWHERE_SDL, manifestVersion: "bmV3" });
+      act(() => sdlEditorProps().onClose());
+
+      await userEvent.click(editSdlButton());
+
+      expect(replaceInput()).toMatchObject({ loadedSdl: UPDATED_ELSEWHERE_SDL, manifestVersion: "bmV3" });
+      expect(sdlEditorProps().initialSdl).toBe(UPDATED_ELSEWHERE_SDL);
+    });
+
+    it("closes the editor and tells the page once the replace lands", async () => {
+      const { replaceInput, onUpdated, isSdlEditorOpen } = setup();
+      await userEvent.click(editSdlButton());
+
+      act(() => replaceInput().onReplaced());
+
+      expect(isSdlEditorOpen()).toBe(false);
+      expect(onUpdated).toHaveBeenCalled();
+    });
+
+    it("closes the editor when it is dismissed", async () => {
+      const { sdlEditorProps, isSdlEditorOpen } = setup();
+      await userEvent.click(editSdlButton());
+
+      act(() => sdlEditorProps().onClose());
+
+      expect(isSdlEditorOpen()).toBe(false);
+    });
+
+    it("hands the editor the refusal of the SDL last applied", async () => {
+      const { sdlEditorProps } = setup({ replaceRefusal: "The network cannot change a running deployment's compute resources" });
+
+      await userEvent.click(editSdlButton());
+
+      expect(sdlEditorProps().refusal).toBe("The network cannot change a running deployment's compute resources");
+    });
+
+    it("holds the editor and the form while a replace runs", async () => {
+      const { sdlEditorProps, rerenderWith } = setup();
+      await userEvent.click(editSdlButton());
+
+      rerenderWith({ isReplacing: true });
+
+      expect(sdlEditorProps()).toMatchObject({ applyLabel: "Updating…", isApplying: true });
+      expect(within(serviceSection("web")).getByLabelText("Image")).toBeDisabled();
+    });
+
+    it("drops the refusal of an earlier attempt when the editor opens again", async () => {
+      const { clearRefusal } = setup();
+
+      await userEvent.click(editSdlButton());
+
+      expect(clearRefusal).toHaveBeenCalled();
+    });
+
+    it("keeps Edit SDL disabled while the form holds unsaved edits, and says why", async () => {
+      setup();
+      expect(editSdlButton()).not.toHaveAttribute("title");
+
+      await userEvent.type(within(serviceSection("web")).getByLabelText("Image"), "-hotfix");
+
+      expect(editSdlButton()).toBeDisabled();
+      expect(editSdlButton()).toHaveAttribute("title", "Update or discard the changes in the form first.");
+    });
+
+    it("keeps Edit SDL disabled until the definition catches up with an update the form landed", async () => {
+      const { submit, submitInput, showDefinition } = setup();
+      await userEvent.type(within(serviceSection("web")).getByLabelText("Image"), "-hotfix");
+      await userEvent.click(updateButton());
+      act(() => submitInput().onUpdated({ values: submittedValues(submit), manifestVersion: "bmV3" }));
+
+      expect(editSdlButton()).toBeDisabled();
+
+      showDefinition({ manifestVersion: "bmV3" });
+
+      expect(editSdlButton()).toBeEnabled();
+    });
+
+    it("keeps Edit SDL disabled when the stored secrets can no longer be read", () => {
+      setup({ secretsUnreadable: true });
+
+      expect(editSdlButton()).toBeDisabled();
+    });
+
+    it("offers no SDL editing on a closed deployment", () => {
+      setup({ deploymentState: "closed" });
+
+      expect(screen.queryByRole("button", { name: "Edit SDL" })).not.toBeInTheDocument();
+    });
+  });
+
   describe("ssh key", () => {
     it("shows the key a vm service runs with, and no key field on a service without one", () => {
       setup({ definition: { sdl: SDL_WITH_SSH } });
@@ -1182,6 +1342,10 @@ describe(DeploymentUpdate.name, () => {
     return screen.getByRole("region", { name: title });
   }
 
+  function editSdlButton() {
+    return screen.getByRole("button", { name: "Edit SDL" });
+  }
+
   function updateButton() {
     return screen.getByRole("button", { name: "Update deployment" });
   }
@@ -1236,9 +1400,19 @@ describe(DeploymentUpdate.name, () => {
       updatingDseqs?: string[];
       failedUpdate?: Activity["meta"];
       offersSaveAsTemplate?: boolean;
+      replaceRefusal?: string;
     } = {}
   ) {
     const submit = vi.fn();
+    const replace = vi.fn(async (_sdl: string) => undefined);
+    const clearRefusal = vi.fn();
+    let isReplacing = false;
+    let capturedReplaceInput: DeploymentSdlReplaceInput | undefined;
+    const useDeploymentSdlReplace: typeof DEPENDENCIES.useDeploymentSdlReplace = replaceInput => {
+      capturedReplaceInput = replaceInput;
+      return { replace, isReplacing, refusal: input.replaceRefusal ?? null, clearRefusal };
+    };
+    const ImportSdlDialog = vi.fn((_props: ComponentProps<typeof DEPENDENCIES.ImportSdlDialog>) => <div>sdl-editor</div>);
     let capturedSubmitInput: DeploymentUpdateSubmitInput | undefined;
     const useDeploymentUpdateSubmit: typeof DEPENDENCIES.useDeploymentUpdateSubmit = submitInput => {
       capturedSubmitInput = submitInput;
@@ -1281,10 +1455,32 @@ describe(DeploymentUpdate.name, () => {
         onRedeployWithNewSecrets={onRedeployWithNewSecrets}
         onSaveAsTemplate={input.offersSaveAsTemplate ? onSaveAsTemplate : undefined}
         fallback={<RawEditor />}
-        dependencies={{ ...DEPENDENCIES, useDeploymentUpdateSubmit, useUpdatingDeployments, useFailedDeploymentUpdate, DefinitionImport }}
+        dependencies={{
+          ...DEPENDENCIES,
+          useDeploymentUpdateSubmit,
+          useDeploymentSdlReplace,
+          useUpdatingDeployments,
+          useFailedDeploymentUpdate,
+          DefinitionImport,
+          ImportSdlDialog
+        }}
       />
     );
     const { rerender } = render(tabFor(definitionOf({})), { wrapper: TooltipProvider });
+
+    const rerenderWith = (state: { isReplacing: boolean }) => {
+      isReplacing = state.isReplacing;
+      rerender(tabFor(definitionOf({})));
+    };
+    const replaceInput = () => {
+      if (!capturedReplaceInput) throw new Error("the replace hook was never called");
+      return capturedReplaceInput;
+    };
+    const sdlEditorProps = () => {
+      const lastCall = ImportSdlDialog.mock.lastCall;
+      if (!lastCall) throw new Error("the sdl editor never opened");
+      return lastCall[0] as ComponentProps<typeof DEPENDENCIES.ImportSdlDialog> & { onImportSdl: (sdl: string) => void };
+    };
 
     const showDefinition = (overrides: Partial<DeploymentDefinition>) => rerender(tabFor(definitionOf(overrides)));
     const showDeployment = (dseq: string) => rerender(tabFor(definitionOf({}), mock<DeploymentDto>({ dseq, state: deployment.state })));
@@ -1303,6 +1499,12 @@ describe(DeploymentUpdate.name, () => {
       showDefinition,
       showDeployment,
       submitInput,
+      replace,
+      clearRefusal,
+      replaceInput,
+      rerenderWith,
+      sdlEditorProps,
+      isSdlEditorOpen: () => screen.queryByText("sdl-editor") !== null,
       rawEditorRenders: () => RawEditor.mock.calls.length
     };
   }
