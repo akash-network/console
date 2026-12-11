@@ -258,6 +258,9 @@ export class BlockCommitterService {
         const { networkDeltas } = await this.#akashWriter.write(tx, akashChanges, accountIds);
         await this.#networkStatsWriter.write(tx, blocks, networkDeltas, { providerCountFrozen: modulesSkipped.includes("provider") });
         migrationOutcome = segment ? await this.#actMigration.applySegment(tx, segment) : null;
+        if (migrationOutcome) {
+          await this.#networkStatsWriter.resyncActive(tx);
+        }
       }
       if (writes("provider")) {
         await this.#providerWriter.write(tx, akashChanges, accountIds);

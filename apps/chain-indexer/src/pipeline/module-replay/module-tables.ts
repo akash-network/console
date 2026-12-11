@@ -16,13 +16,15 @@ import {
   DeploymentGroups,
   Deployments,
   Leases,
+  NetworkLeaseExpiries,
   NetworkRollups,
   NetworkState,
   ProposalDeposits,
   Proposals,
   ProposalVotes,
   ProviderAuditSignatures,
-  Providers } from "@src/db/schema";
+  Providers
+} from "@src/db/schema";
 import { GENESIS_STREAM } from "@src/genesis/genesis-import.service";
 import type { ReplayableModule } from "@src/pipeline/modules";
 
@@ -49,6 +51,7 @@ export const MODULE_OWNERSHIP: Record<ReplayableModule, ModuleOwnership> = {
       DeploymentGroups,
       ActMigrationQueue,
       Deployments,
+      NetworkLeaseExpiries,
       NetworkState,
       NetworkRollups,
       ActMigrationState

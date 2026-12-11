@@ -2,7 +2,8 @@ import { desc, eq, isNull, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import { decFromString } from "@src/akash/dec";
-import { IndexerState, Leases, NetworkRollups, NetworkState, Providers } from "@src/db/schema";
+import { IndexerState, Leases, NetworkLeaseExpiries, NetworkRollups, NetworkState, Providers } from "@src/db/schema";
+import { activeLeaseFilter, selectActiveLeaseExpiries } from "@src/network/active-lease-expiries";
 import { SYNC_STREAM } from "@src/pipeline/block-committer.service";
 import { readModulesUnderReplay } from "@src/pipeline/module-replay/replay-markers";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
@@ -11,7 +12,21 @@ import { LoggerService } from "@src/providers/logging.provider";
 
 const DEFAULT_ROLLUP_SAMPLE_SIZE = 5;
 
-const TRACKED_SPEND_DENOMS = ["uakt", "uusdc", "uact"] as const;
+const RATE_FIELD_BY_DENOM = { uakt: "activeUaktRate", uusdc: "activeUusdcRate", uact: "activeUactRate" } as const;
+
+const EXPIRY_FIELDS = [
+  "leaseCount",
+  "cpuUnits",
+  "gpuUnits",
+  "memoryBytes",
+  "ephemeralStorageBytes",
+  "persistentStorageBytes",
+  "uaktRate",
+  "uusdcRate",
+  "uactRate"
+] as const;
+
+type ExpiryRow = Record<(typeof EXPIRY_FIELDS)[number], string>;
 
 interface LeaseAggregates {
   activeLeaseCount: number;
@@ -33,11 +48,11 @@ interface Mismatch {
 /**
  * Proves the incremental network aggregates match a manual recomputation from the leases table,
  * inside one REPEATABLE READ snapshot so the comparison cannot straddle a commit. The current
- * `network_state` row is checked in full — counts, active resources, provider count, watermark vs
- * the sync checkpoint, and settlement-exact spend (Σ withdrawn + balance per denom). Sampled rollup
- * rows are re-derived at their `close_height` from lease created/closed heights; historical spend
- * and provider counts are not re-derivable from current rows and are covered by the current-state
- * checks instead.
+ * `network_state` row is checked in full against the leases active at its watermark (open, with a
+ * predicted close height above it): counts, resources, per-denom rates, provider count and the
+ * watermark vs the sync checkpoint, plus the expiry schedule those leases imply. Accrued spend and
+ * the historical active figures depend on predicted close heights that later deposits overwrite, so
+ * sampled rollups only re-derive their lease total.
  */
 @singleton()
 export class NetworkStatsReconciler {
@@ -76,7 +91,7 @@ export class NetworkStatsReconciler {
 
     const [state] = await tx.select().from(NetworkState);
     if (!state) {
-      const { totalLeaseCount } = await this.#leaseAggregates(tx);
+      const { totalLeaseCount } = await this.#leaseAggregates(tx, 0);
       if (totalLeaseCount === 0) {
         this.#logger.info({ event: "NETWORK_RECONCILE_EMPTY" });
         return [];
@@ -85,12 +100,17 @@ export class NetworkStatsReconciler {
       return undefined;
     }
 
-    return [...(await this.#checkCurrentState(tx, state)), ...(await this.#checkSpends(tx, state)), ...(await this.#checkRollups(tx, rollupSampleSize))];
+    return [
+      ...(await this.#checkCurrentState(tx, state)),
+      ...(await this.#checkRates(tx, state)),
+      ...(await this.#checkExpiries(tx, state)),
+      ...(await this.#checkRollups(tx, rollupSampleSize))
+    ];
   }
 
   async #checkCurrentState(tx: ChainTransaction, state: typeof NetworkState.$inferSelect): Promise<Mismatch[]> {
     const mismatches: Mismatch[] = [];
-    const recomputed = await this.#leaseAggregates(tx);
+    const recomputed = await this.#leaseAggregates(tx, state.lastAggregatedHeight);
 
     for (const field of Object.keys(recomputed) as (keyof LeaseAggregates)[]) {
       if (state[field] !== recomputed[field]) {
@@ -119,24 +139,40 @@ export class NetworkStatsReconciler {
     return mismatches;
   }
 
-  async #checkSpends(tx: ChainTransaction, state: typeof NetworkState.$inferSelect): Promise<Mismatch[]> {
+  async #checkRates(tx: ChainTransaction, state: typeof NetworkState.$inferSelect): Promise<Mismatch[]> {
     const rows = await tx
-      .select({ denom: Leases.denom, earned: sql<string>`SUM(${Leases.withdrawnAmount} + ${Leases.balance})` })
+      .select({ denom: Leases.denom, rate: sql<string>`SUM(${Leases.price})` })
       .from(Leases)
+      .where(activeLeaseFilter(state.lastAggregatedHeight))
       .groupBy(Leases.denom);
-    const earnedByDenom = new Map(rows.map(row => [row.denom, decFromString(row.earned)]));
-
-    const stateByDenom = {
-      uakt: decFromString(state.totalUaktSpent),
-      uusdc: decFromString(state.totalUusdcSpent),
-      uact: decFromString(state.totalUactSpent)
-    };
+    const rateByDenom = new Map(rows.map(row => [row.denom, decFromString(row.rate)]));
 
     const mismatches: Mismatch[] = [];
-    for (const denom of TRACKED_SPEND_DENOMS) {
-      const expected = earnedByDenom.get(denom) ?? 0n;
-      if (stateByDenom[denom] !== expected) {
-        mismatches.push({ scope: "network_state", field: `total_${denom}_spent`, expected: expected.toString(), actual: stateByDenom[denom].toString() });
+    for (const [denom, field] of Object.entries(RATE_FIELD_BY_DENOM)) {
+      const expected = rateByDenom.get(denom) ?? 0n;
+      const actual = decFromString(state[field]);
+      if (actual !== expected) {
+        mismatches.push({ scope: "network_state", field, expected: expected.toString(), actual: actual.toString() });
+      }
+    }
+    return mismatches;
+  }
+
+  async #checkExpiries(tx: ChainTransaction, state: typeof NetworkState.$inferSelect): Promise<Mismatch[]> {
+    const expectedRows = await selectActiveLeaseExpiries(tx, state.lastAggregatedHeight);
+    const actualRows = await tx.select().from(NetworkLeaseExpiries);
+
+    const expected = new Map(expectedRows.map(({ height, ...row }) => [BigInt(height), normalizeExpiry(row)]));
+    const actual = new Map(actualRows.map(({ height, ...row }) => [BigInt(height), normalizeExpiry(row)]));
+
+    const mismatches: Mismatch[] = [];
+    for (const height of new Set([...expected.keys(), ...actual.keys()])) {
+      for (const field of EXPIRY_FIELDS) {
+        const want = expected.get(height)?.[field] ?? "0";
+        const got = actual.get(height)?.[field] ?? "0";
+        if (want !== got) {
+          mismatches.push({ scope: `network_lease_expiries:${height}`, field, expected: want, actual: got });
+        }
       }
     }
     return mismatches;
@@ -147,27 +183,28 @@ export class NetworkStatsReconciler {
 
     const mismatches: Mismatch[] = [];
     for (const rollup of rollups) {
-      const recomputed = await this.#leaseAggregates(tx, rollup.closeHeight);
-      for (const field of Object.keys(recomputed) as (keyof LeaseAggregates)[]) {
-        if (rollup[field] !== recomputed[field]) {
-          mismatches.push({ scope: `network_rollups:${rollup.date}`, field, expected: String(recomputed[field]), actual: String(rollup[field]) });
-        }
+      const [row] = await tx
+        .select({ value: sql<number>`COUNT(*)`.mapWith(Number) })
+        .from(Leases)
+        .where(sql`${Leases.createdHeight} <= ${rollup.closeHeight}`);
+      if (rollup.totalLeaseCount !== row.value) {
+        mismatches.push({
+          scope: `network_rollups:${rollup.date}`,
+          field: "totalLeaseCount",
+          expected: String(row.value),
+          actual: String(rollup.totalLeaseCount)
+        });
       }
     }
     return mismatches;
   }
 
-  async #leaseAggregates(tx: ChainTransaction, atHeight?: number): Promise<LeaseAggregates> {
-    const active =
-      atHeight === undefined
-        ? sql`${Leases.closedHeight} IS NULL`
-        : sql`${Leases.createdHeight} <= ${atHeight} AND (${Leases.closedHeight} IS NULL OR ${Leases.closedHeight} > ${atHeight})`;
-    const created = atHeight === undefined ? sql`TRUE` : sql`${Leases.createdHeight} <= ${atHeight}`;
-
+  async #leaseAggregates(tx: ChainTransaction, height: number): Promise<LeaseAggregates> {
+    const active = activeLeaseFilter(height);
     const [row] = await tx
       .select({
         activeLeaseCount: sql<number>`COUNT(*) FILTER (WHERE ${active})`.mapWith(Number),
-        totalLeaseCount: sql<number>`COUNT(*) FILTER (WHERE ${created})`.mapWith(Number),
+        totalLeaseCount: sql<number>`COUNT(*)`.mapWith(Number),
         activeCpuUnits: sql<number>`COALESCE(SUM(${Leases.cpuUnits}) FILTER (WHERE ${active}), 0)`.mapWith(Number),
         activeGpuUnits: sql<number>`COALESCE(SUM(${Leases.gpuUnits}) FILTER (WHERE ${active}), 0)`.mapWith(Number),
         activeMemoryBytes: sql<number>`COALESCE(SUM(${Leases.memoryBytes}) FILTER (WHERE ${active}), 0)`.mapWith(Number),
@@ -177,4 +214,10 @@ export class NetworkStatsReconciler {
       .from(Leases);
     return row;
   }
+}
+
+function normalizeExpiry(row: Record<(typeof EXPIRY_FIELDS)[number], string | number>): ExpiryRow {
+  return Object.fromEntries(
+    EXPIRY_FIELDS.map(field => [field, field.endsWith("Rate") ? decFromString(String(row[field])).toString() : BigInt(row[field]).toString()])
+  ) as ExpiryRow;
 }

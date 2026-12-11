@@ -3,10 +3,11 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { decFromInt, decToString } from "@src/akash/dec";
-import type { NetworkBlockDelta } from "@src/akash/network-delta";
-import { NetworkRollups, NetworkState, Providers } from "@src/db/schema";
+import { decFromInt, decFromString, decToString } from "@src/akash/dec";
+import type { NetworkBlockDelta, NetworkContribution } from "@src/akash/network-delta";
+import { Leases, NetworkRollups, NetworkState, Providers } from "@src/db/schema";
 import type { DayCloseUsdService } from "@src/network/day-close-usd.service";
+import type { LeaseExpiryStore } from "@src/network/lease-expiry-store.service";
 import { NetworkStatsWriter } from "@src/network/network-stats-writer.service";
 import type { ChainTransaction } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
@@ -40,7 +41,7 @@ describe(NetworkStatsWriter.name, () => {
           memoryBytesDelta: 1024,
           ephemeralStorageBytesDelta: 100,
           persistentStorageBytesDelta: 50,
-          earnedDeltaByDenom: new Map([
+          rateDeltaByDenom: new Map([
             ["uakt", decFromInt(900)],
             ["uusdc", decFromInt(30)]
           ])
@@ -62,15 +63,96 @@ describe(NetworkStatsWriter.name, () => {
         activePersistentStorageBytes: 1050,
         totalUaktSpent: decToString(decFromInt(1900)),
         totalUusdcSpent: decToString(decFromInt(30)),
-        totalUactSpent: decToString(0n)
+        totalUactSpent: decToString(0n),
+        activeUaktRate: decToString(decFromInt(900)),
+        activeUusdcRate: decToString(decFromInt(30)),
+        activeUactRate: decToString(0n)
       }
     ]);
   });
 
-  it("warns and drops earnings in an unknown denom", async () => {
+  it("accrues one block of spend at the active leases' price for every aggregated block", async () => {
+    const { writer, tx, updates } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100, activeUactRate: decToString(decFromInt(7)) }) });
+
+    await writer.write(tx, [block(101, "2026-08-13T10:00:00Z"), block(102, "2026-08-13T10:00:06Z"), block(103, "2026-08-13T10:00:12Z")], []);
+
+    expect(updates[0]).toMatchObject({ totalUactSpent: decToString(decFromInt(21)), activeUactRate: decToString(decFromInt(7)) });
+  });
+
+  it("drops the leases scheduled to expire at a block even when nothing happens on chain there", async () => {
+    const { writer, tx, updates, expiries } = setup({
+      stateRow: stateRow({ lastAggregatedHeight: 100, activeUaktRate: decToString(decFromInt(10)) }),
+      schedule: new Map([[102n, contribution({ leaseCount: 1, cpuUnits: 2000, uakt: 4 })]])
+    });
+
+    await writer.write(tx, [block(101, "2026-08-13T10:00:00Z"), block(102, "2026-08-13T10:00:06Z"), block(103, "2026-08-13T10:00:12Z")], []);
+
+    expect(expiries.load).toHaveBeenCalledWith(tx, 100, 103);
+    expect(updates[0]).toMatchObject({
+      activeLeaseCount: 2,
+      activeCpuUnits: 8000,
+      activeUaktRate: decToString(decFromInt(6)),
+      totalUaktSpent: decToString(decFromInt(1000 + 10 + 6 + 6))
+    });
+  });
+
+  it("expires a lease scheduled within the same batch and saves later expiries for the next batches", async () => {
+    const { writer, tx, updates, expiries } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }) });
+    const lease = contribution({ leaseCount: 1, cpuUnits: 500, uakt: 3 });
+    const laterLease = contribution({ leaseCount: 1, cpuUnits: 100, uakt: 1 });
+
+    await writer.write(
+      tx,
+      [block(101, "2026-08-13T10:00:00Z"), block(102, "2026-08-13T10:00:06Z")],
+      [
+        delta(101, {
+          activeLeaseDelta: 2,
+          cpuUnitsDelta: 600,
+          rateDeltaByDenom: new Map([["uakt", decFromInt(4)]]),
+          expiryAdjustments: new Map([
+            [102n, lease],
+            [900n, laterLease]
+          ])
+        })
+      ]
+    );
+
+    expect(updates[0]).toMatchObject({
+      activeLeaseCount: 4,
+      activeCpuUnits: 10100,
+      activeUaktRate: decToString(decFromInt(1)),
+      totalUaktSpent: decToString(decFromInt(1005))
+    });
+    expect(expiries.save).toHaveBeenCalledWith(tx, 100, 102, new Map([[900n, laterLease]]));
+  });
+
+  it("saves nothing for a later height whose adjustments cancel out within the batch", async () => {
+    const { writer, tx, expiries } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }) });
+    const lease = contribution({ leaseCount: 1, cpuUnits: 500, uakt: 3 });
+    const cancelled = contribution({ leaseCount: -1, cpuUnits: -500, uakt: -3 });
+
+    await writer.write(
+      tx,
+      [block(101, "2026-08-13T10:00:00Z"), block(102, "2026-08-13T10:00:06Z")],
+      [delta(101, { expiryAdjustments: new Map([[900n, lease]]) }), delta(102, { expiryAdjustments: new Map([[900n, cancelled]]) })]
+    );
+
+    expect(expiries.save).toHaveBeenCalledWith(tx, 100, 102, new Map());
+  });
+
+  it("skips a block at exactly the watermark", async () => {
+    const { writer, tx, updates, expiries } = setup({ stateRow: stateRow({ lastAggregatedHeight: 101 }) });
+
+    await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], [delta(101, { activeLeaseDelta: 1 })]);
+
+    expect(updates).toEqual([]);
+    expect(expiries.load).not.toHaveBeenCalled();
+  });
+
+  it("warns and drops a price in an unknown denom", async () => {
     const { writer, tx, updates, logger } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }) });
 
-    await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], [delta(101, { earnedDeltaByDenom: new Map([["ibc/deadbeef", decFromInt(5)]]) })]);
+    await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], [delta(101, { rateDeltaByDenom: new Map([["ibc/deadbeef", decFromInt(5)]]) })]);
 
     expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "NETWORK_STATS_UNKNOWN_SPEND_DENOM", denom: "ibc/deadbeef" }));
     expect(updates[0]).toMatchObject({ totalUaktSpent: decToString(decFromInt(1000)) });
@@ -82,7 +164,7 @@ describe(NetworkStatsWriter.name, () => {
     await writer.write(
       tx,
       [block(101, "2026-08-13T23:59:55Z"), block(102, "2026-08-14T00:00:05Z")],
-      [delta(101, { leasesCreated: 1, activeLeaseDelta: 1, earnedDeltaByDenom: new Map([["uakt", decFromInt(100)]]) })]
+      [delta(101, { leasesCreated: 1, activeLeaseDelta: 1, rateDeltaByDenom: new Map([["uakt", decFromInt(100)]]) })]
     );
 
     expect(rowsFor(inserts, NetworkRollups)).toEqual([
@@ -171,20 +253,103 @@ describe(NetworkStatsWriter.name, () => {
   });
 
   it("does nothing beyond locking when every block is at or below the watermark", async () => {
-    const { writer, tx, inserts, updates, dayCloseUsd } = setup({ stateRow: stateRow({ lastAggregatedHeight: 200 }) });
+    const { writer, tx, inserts, updates, dayCloseUsd, expiries } = setup({ stateRow: stateRow({ lastAggregatedHeight: 200 }) });
 
     await writer.write(tx, [block(101, "2026-08-14T10:00:00Z")], [delta(101, { activeLeaseDelta: 1 })]);
 
     expect(rowsFor(inserts, NetworkRollups)).toEqual([]);
     expect(updates).toEqual([]);
     expect(dayCloseUsd.recompute).not.toHaveBeenCalled();
+    expect(expiries.load).not.toHaveBeenCalled();
+    expect(expiries.save).not.toHaveBeenCalled();
+  });
+
+  describe("resyncActive", () => {
+    it("overwrites the active side and rebuilds the expiry schedule from the leases active at the watermark", async () => {
+      const { writer, tx, updates, expiries, conditions } = setup({
+        stateRow: stateRow({ lastAggregatedHeight: 300, activeUaktRate: decToString(decFromInt(13)), activeUactRate: decToString(decFromInt(-5)) }),
+        activeExpiryRows: [
+          expiryRow({ height: "400", leaseCount: "1", cpuUnits: "500", uactRate: "2.349334" }),
+          expiryRow({
+            height: "900",
+            leaseCount: "2",
+            cpuUnits: "100",
+            gpuUnits: "1",
+            memoryBytes: "64",
+            ephemeralStorageBytes: "8",
+            persistentStorageBytes: "4",
+            uaktRate: "3"
+          })
+        ]
+      });
+
+      await writer.resyncActive(tx);
+
+      expect(expiries.replaceAll).toHaveBeenCalledWith(
+        tx,
+        new Map([
+          [400n, { ...contribution({ leaseCount: 1, cpuUnits: 500, uakt: 0 }), rateByDenom: new Map([["uact", decFromString("2.349334")]]) }],
+          [
+            900n,
+            {
+              leaseCount: 2,
+              cpuUnits: 100,
+              gpuUnits: 1,
+              memoryBytes: 64,
+              ephemeralStorageBytes: 8,
+              persistentStorageBytes: 4,
+              rateByDenom: new Map([["uakt", decFromInt(3)]])
+            }
+          ]
+        ])
+      );
+      expect(updates).toEqual([
+        {
+          activeLeaseCount: 3,
+          activeCpuUnits: 600,
+          activeGpuUnits: 1,
+          activeMemoryBytes: 64,
+          activeEphemeralStorageBytes: 8,
+          activePersistentStorageBytes: 4,
+          activeUaktRate: decToString(decFromInt(3)),
+          activeUusdcRate: decToString(0n),
+          activeUactRate: decToString(decFromString("2.349334"))
+        }
+      ]);
+      const leaseFilter = conditions.find(condition => condition.table === Leases);
+      expect(renderSql(leaseFilter?.where).params).toEqual([300]);
+    });
+
+    it("empties the active side when no lease is active", async () => {
+      const { writer, tx, updates, expiries } = setup({ stateRow: stateRow({ lastAggregatedHeight: 300 }), activeExpiryRows: [] });
+
+      await writer.resyncActive(tx);
+
+      expect(expiries.replaceAll).toHaveBeenCalledWith(tx, new Map());
+      expect(updates[0]).toMatchObject({ activeLeaseCount: 0, activeCpuUnits: 0, activeUaktRate: decToString(0n), activeUactRate: decToString(0n) });
+    });
+
+    it("does nothing before the network state exists", async () => {
+      const { writer, tx, updates, expiries } = setup({});
+
+      await writer.resyncActive(tx);
+
+      expect(expiries.replaceAll).not.toHaveBeenCalled();
+      expect(updates).toEqual([]);
+    });
   });
 
   function renderSql(query: unknown) {
     return new PgDialect().sqlToQuery(query as SQL);
   }
 
-  function setup(input?: { stateRow?: Record<string, unknown>; rollups?: Record<string, unknown>[]; providerCounts?: number[] }) {
+  function setup(input?: {
+    stateRow?: Record<string, unknown>;
+    rollups?: Record<string, unknown>[];
+    providerCounts?: number[];
+    schedule?: Map<bigint, NetworkContribution>;
+    activeExpiryRows?: Record<string, string>[];
+  }) {
     const inserts: { table: unknown; rows: Record<string, unknown>[] }[] = [];
     const conditions: { table: unknown; where: unknown }[] = [];
     const updates: Record<string, unknown>[] = [];
@@ -199,6 +364,9 @@ describe(NetworkStatsWriter.name, () => {
       if (table === NetworkRollups) {
         return [...rollupRows].sort((a, b) => String(b.date).localeCompare(String(a.date)));
       }
+      if (table === Leases) {
+        return input?.activeExpiryRows ?? [];
+      }
       return [{ value: providerCounts.shift() ?? 5 }];
     };
 
@@ -210,6 +378,7 @@ describe(NetworkStatsWriter.name, () => {
         },
         orderBy: () => chain,
         limit: () => chain,
+        groupBy: () => chain,
         for: () => chain,
         then: (resolve: (rows: unknown[]) => unknown, reject?: (error: unknown) => unknown) => Promise.resolve(rowsFromTable(table)).then(resolve, reject)
       };
@@ -241,9 +410,11 @@ describe(NetworkStatsWriter.name, () => {
     };
 
     const dayCloseUsd = mock<DayCloseUsdService>();
+    const expiries = mock<LeaseExpiryStore>();
+    expiries.load.mockResolvedValue(new Map(input?.schedule ?? []));
     const logger = mock<LoggerService>();
-    const writer = new NetworkStatsWriter(dayCloseUsd, logger);
-    return { writer, tx: tx as unknown as ChainTransaction, inserts, updates, conditions, dayCloseUsd, logger };
+    const writer = new NetworkStatsWriter(dayCloseUsd, expiries, logger);
+    return { writer, tx: tx as unknown as ChainTransaction, inserts, updates, conditions, dayCloseUsd, expiries, logger };
   }
 
   function block(height: number, datetime: string) {
@@ -260,8 +431,37 @@ describe(NetworkStatsWriter.name, () => {
       memoryBytesDelta: 0,
       ephemeralStorageBytesDelta: 0,
       persistentStorageBytesDelta: 0,
-      earnedDeltaByDenom: new Map(),
+      rateDeltaByDenom: new Map(),
+      expiryAdjustments: new Map(),
       ...overrides
+    };
+  }
+
+  function expiryRow(overrides: Record<string, string>) {
+    return {
+      height: "0",
+      leaseCount: "0",
+      cpuUnits: "0",
+      gpuUnits: "0",
+      memoryBytes: "0",
+      ephemeralStorageBytes: "0",
+      persistentStorageBytes: "0",
+      uaktRate: "0",
+      uusdcRate: "0",
+      uactRate: "0",
+      ...overrides
+    };
+  }
+
+  function contribution(input: { leaseCount: number; cpuUnits: number; uakt: number }): NetworkContribution {
+    return {
+      leaseCount: input.leaseCount,
+      cpuUnits: input.cpuUnits,
+      gpuUnits: 0,
+      memoryBytes: 0,
+      ephemeralStorageBytes: 0,
+      persistentStorageBytes: 0,
+      rateByDenom: new Map([["uakt", decFromInt(input.uakt)]])
     };
   }
 
@@ -281,6 +481,9 @@ describe(NetworkStatsWriter.name, () => {
       totalUaktSpent: decToString(decFromInt(1000)),
       totalUusdcSpent: decToString(0n),
       totalUactSpent: decToString(0n),
+      activeUaktRate: decToString(0n),
+      activeUusdcRate: decToString(0n),
+      activeUactRate: decToString(0n),
       ...overrides
     };
   }
@@ -324,7 +527,10 @@ describe(NetworkStatsWriter.name, () => {
       activePersistentStorageBytes: 0,
       totalUaktSpent: "0",
       totalUusdcSpent: "0",
-      totalUactSpent: "0"
+      totalUactSpent: "0",
+      activeUaktRate: "0",
+      activeUusdcRate: "0",
+      activeUactRate: "0"
     };
   }
 

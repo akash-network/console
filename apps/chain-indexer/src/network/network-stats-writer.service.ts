@@ -2,9 +2,12 @@ import { and, count, desc, eq, gt, isNull, lte, or } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import { decFromString, decToString } from "@src/akash/dec";
-import type { NetworkBlockDelta } from "@src/akash/network-delta";
+import type { NetworkBlockDelta, NetworkContribution } from "@src/akash/network-delta";
+import { addContribution, emptyContribution, isEmptyContribution } from "@src/akash/network-delta";
 import { NetworkRollups, NetworkState, Providers } from "@src/db/schema";
+import { expiryRowToContribution, selectActiveLeaseExpiries } from "@src/network/active-lease-expiries";
 import { DayCloseUsdService } from "@src/network/day-close-usd.service";
+import { LeaseExpiryStore } from "@src/network/lease-expiry-store.service";
 import type { ChainTransaction } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 
@@ -32,15 +35,24 @@ interface RunningNetworkState {
   totalUaktSpent: bigint;
   totalUusdcSpent: bigint;
   totalUactSpent: bigint;
+  activeUaktRate: bigint;
+  activeUusdcRate: bigint;
+  activeUactRate: bigint;
 }
 
 const SINGLETON_ID = 1;
 
-const SPENT_FIELD_BY_DENOM = {
-  uakt: "totalUaktSpent",
-  uusdc: "totalUusdcSpent",
-  uact: "totalUactSpent"
+const TRACKED_DENOMS = {
+  uakt: { rate: "activeUaktRate", spent: "totalUaktSpent" },
+  uusdc: { rate: "activeUusdcRate", spent: "totalUusdcSpent" },
+  uact: { rate: "activeUactRate", spent: "totalUactSpent" }
 } as const;
+
+type TrackedDenom = keyof typeof TRACKED_DENOMS;
+
+function isTrackedDenom(denom: string): denom is TrackedDenom {
+  return Object.hasOwn(TRACKED_DENOMS, denom);
+}
 
 function utcDay(datetime: Date): string {
   return datetime.toISOString().slice(0, 10);
@@ -49,6 +61,8 @@ function utcDay(datetime: Date): string {
 /**
  * Maintains the singleton current-network-state row and the append-only daily rollups inside the
  * block transaction, from the per-block deltas the akash writer measured across its reducer fold.
+ * Every aggregated block also drops the leases whose predicted close height it reaches and accrues
+ * one block of spend at the active leases' summed price, as the legacy dashboard did.
  * The row is locked FOR UPDATE and `last_aggregated_height` is the replay watermark, so duplicate
  * commits and overlapping writers fold each block exactly once. A UTC day is closed atomically with
  * the first block of the following day; the closed day's USD is filled immediately when its price is
@@ -57,10 +71,16 @@ function utcDay(datetime: Date): string {
 @singleton()
 export class NetworkStatsWriter {
   readonly #dayCloseUsd: DayCloseUsdService;
+  readonly #expiries: LeaseExpiryStore;
   readonly #logger: LoggerService;
 
-  constructor(@inject(DayCloseUsdService) dayCloseUsd: DayCloseUsdService, @inject(LoggerService) logger: LoggerService) {
+  constructor(
+    @inject(DayCloseUsdService) dayCloseUsd: DayCloseUsdService,
+    @inject(LeaseExpiryStore) expiries: LeaseExpiryStore,
+    @inject(LoggerService) logger: LoggerService
+  ) {
     this.#dayCloseUsd = dayCloseUsd;
+    this.#expiries = expiries;
     this.#logger = logger;
     this.#logger.setContext("NETWORK_STATS");
   }
@@ -73,32 +93,73 @@ export class NetworkStatsWriter {
     await this.#ensureStateRow(tx, blocks[0]);
     const state = await this.#lockState(tx);
     const deltaByHeight = new Map(deltas.map(delta => [delta.height, delta]));
+    const pending = blocks.filter(block => block.height > state.lastAggregatedHeight);
+    if (pending.length === 0) {
+      return;
+    }
 
-    let aggregated = false;
-    for (const block of blocks) {
-      if (block.height <= state.lastAggregatedHeight) {
-        continue;
-      }
+    const watermark = state.lastAggregatedHeight;
+    const lastHeight = pending[pending.length - 1].height;
+    const schedule = await this.#expiries.load(tx, watermark, lastHeight);
+    const adjustments = new Map<bigint, NetworkContribution>();
+
+    for (const block of pending) {
       if (utcDay(block.datetime) > utcDay(state.lastAggregatedAt)) {
         await this.#closeDay(tx, state, options);
       }
       const delta = deltaByHeight.get(block.height);
       if (delta) {
         this.#applyDelta(state, delta);
+        mergeInto(schedule, delta.expiryAdjustments);
+        mergeInto(adjustments, delta.expiryAdjustments);
       }
+      const expiring = schedule.get(BigInt(block.height));
+      if (expiring) {
+        this.#applyContribution(state, expiring, -1, block.height);
+      }
+      this.#accrueSpend(state);
       state.lastAggregatedHeight = block.height;
       state.lastAggregatedAt = block.datetime;
-      aggregated = true;
     }
 
-    if (!aggregated) {
-      return;
-    }
+    await this.#expiries.save(tx, watermark, lastHeight, new Map([...adjustments].filter(([height]) => height > BigInt(lastHeight))));
 
     if (!options.providerCountFrozen) {
       state.activeProviderCount = await this.#countProviders(tx);
     }
     await this.#flushState(tx, state);
+  }
+
+  /** The ACT migration rewrites lease denoms and prices in SQL, outside the deltas, so the active side is re-read from the leases it left behind. */
+  async resyncActive(tx: ChainTransaction): Promise<void> {
+    const [state] = await tx.select().from(NetworkState).where(eq(NetworkState.id, SINGLETON_ID));
+    if (!state) {
+      return;
+    }
+
+    const expiries = new Map(
+      (await selectActiveLeaseExpiries(tx, state.lastAggregatedHeight)).map(expiry => [BigInt(expiry.height), expiryRowToContribution(expiry)])
+    );
+    await this.#expiries.replaceAll(tx, expiries);
+
+    const active = emptyContribution();
+    for (const contribution of expiries.values()) {
+      addContribution(active, contribution);
+    }
+    await tx
+      .update(NetworkState)
+      .set({
+        activeLeaseCount: active.leaseCount,
+        activeCpuUnits: active.cpuUnits,
+        activeGpuUnits: active.gpuUnits,
+        activeMemoryBytes: active.memoryBytes,
+        activeEphemeralStorageBytes: active.ephemeralStorageBytes,
+        activePersistentStorageBytes: active.persistentStorageBytes,
+        activeUaktRate: decToString(active.rateByDenom.get("uakt") ?? 0n),
+        activeUusdcRate: decToString(active.rateByDenom.get("uusdc") ?? 0n),
+        activeUactRate: decToString(active.rateByDenom.get("uact") ?? 0n)
+      })
+      .where(eq(NetworkState.id, SINGLETON_ID));
   }
 
   async #ensureStateRow(tx: ChainTransaction, firstBlock: NetworkBlockRef): Promise<void> {
@@ -123,26 +184,51 @@ export class NetworkStatsWriter {
       activePersistentStorageBytes: row.activePersistentStorageBytes,
       totalUaktSpent: decFromString(row.totalUaktSpent),
       totalUusdcSpent: decFromString(row.totalUusdcSpent),
-      totalUactSpent: decFromString(row.totalUactSpent)
+      totalUactSpent: decFromString(row.totalUactSpent),
+      activeUaktRate: decFromString(row.activeUaktRate),
+      activeUusdcRate: decFromString(row.activeUusdcRate),
+      activeUactRate: decFromString(row.activeUactRate)
     };
   }
 
   #applyDelta(state: RunningNetworkState, delta: NetworkBlockDelta): void {
-    state.activeLeaseCount += delta.activeLeaseDelta;
     state.totalLeaseCount += delta.leasesCreated;
-    state.activeCpuUnits += delta.cpuUnitsDelta;
-    state.activeGpuUnits += delta.gpuUnitsDelta;
-    state.activeMemoryBytes += delta.memoryBytesDelta;
-    state.activeEphemeralStorageBytes += delta.ephemeralStorageBytesDelta;
-    state.activePersistentStorageBytes += delta.persistentStorageBytesDelta;
+    this.#applyContribution(
+      state,
+      {
+        leaseCount: delta.activeLeaseDelta,
+        cpuUnits: delta.cpuUnitsDelta,
+        gpuUnits: delta.gpuUnitsDelta,
+        memoryBytes: delta.memoryBytesDelta,
+        ephemeralStorageBytes: delta.ephemeralStorageBytesDelta,
+        persistentStorageBytes: delta.persistentStorageBytesDelta,
+        rateByDenom: delta.rateDeltaByDenom
+      },
+      1,
+      delta.height
+    );
+  }
 
-    for (const [denom, earned] of delta.earnedDeltaByDenom) {
-      const field = SPENT_FIELD_BY_DENOM[denom as keyof typeof SPENT_FIELD_BY_DENOM];
-      if (!field) {
-        this.#logger.warn({ event: "NETWORK_STATS_UNKNOWN_SPEND_DENOM", denom, height: delta.height, earned: decToString(earned) });
+  #applyContribution(state: RunningNetworkState, contribution: NetworkContribution, sign: 1 | -1, height: number): void {
+    state.activeLeaseCount += sign * contribution.leaseCount;
+    state.activeCpuUnits += sign * contribution.cpuUnits;
+    state.activeGpuUnits += sign * contribution.gpuUnits;
+    state.activeMemoryBytes += sign * contribution.memoryBytes;
+    state.activeEphemeralStorageBytes += sign * contribution.ephemeralStorageBytes;
+    state.activePersistentStorageBytes += sign * contribution.persistentStorageBytes;
+
+    for (const [denom, rate] of contribution.rateByDenom) {
+      if (!isTrackedDenom(denom)) {
+        this.#logger.warn({ event: "NETWORK_STATS_UNKNOWN_SPEND_DENOM", denom, height, rate: decToString(rate) });
         continue;
       }
-      state[field] += earned;
+      state[TRACKED_DENOMS[denom].rate] += BigInt(sign) * rate;
+    }
+  }
+
+  #accrueSpend(state: RunningNetworkState): void {
+    for (const { rate, spent } of Object.values(TRACKED_DENOMS)) {
+      state[spent] += state[rate];
     }
   }
 
@@ -212,8 +298,23 @@ export class NetworkStatsWriter {
         activePersistentStorageBytes: state.activePersistentStorageBytes,
         totalUaktSpent: decToString(state.totalUaktSpent),
         totalUusdcSpent: decToString(state.totalUusdcSpent),
-        totalUactSpent: decToString(state.totalUactSpent)
+        totalUactSpent: decToString(state.totalUactSpent),
+        activeUaktRate: decToString(state.activeUaktRate),
+        activeUusdcRate: decToString(state.activeUusdcRate),
+        activeUactRate: decToString(state.activeUactRate)
       })
       .where(eq(NetworkState.id, SINGLETON_ID));
+  }
+}
+
+function mergeInto(target: Map<bigint, NetworkContribution>, source: Map<bigint, NetworkContribution>): void {
+  for (const [height, contribution] of source) {
+    const entry = target.get(height) ?? emptyContribution();
+    addContribution(entry, contribution);
+    if (isEmptyContribution(entry)) {
+      target.delete(height);
+    } else {
+      target.set(height, entry);
+    }
   }
 }
