@@ -103,16 +103,19 @@ describe(FrozenWalletSnapshotService.name, () => {
       expect(snapshot).toMatchObject({ liquidUakt: 5, stakedUakt: 3, unbondingUakt: 0, heldUakt: 40 });
     });
 
-    it("counts AKT held for a wallet that is no longer frozen", async () => {
+    it("leaves out AKT the hold module keeps for a wallet that is not frozen", async () => {
       const frozen = aWallet({});
       const { service } = setup({
         wallets: [frozen],
-        heldBalances: [{ address: createAkashAddress(), coins: [{ denom: "uakt", amount: "24553094068" }] }]
+        heldBalances: [
+          { address: frozen.address, coins: [{ denom: "uakt", amount: "319005975237" }] },
+          { address: createAkashAddress(), coins: [{ denom: "uakt", amount: "24553094068" }] }
+        ]
       });
 
       const snapshot = await service.takeSnapshot();
 
-      expect(snapshot).toMatchObject({ walletCount: 1, heldUakt: 24553094068 });
+      expect(snapshot).toMatchObject({ walletCount: 1, heldUakt: 319005975237 });
     });
 
     it("stores how many wallets their owners have frozen since mainnet allowed it", async () => {
