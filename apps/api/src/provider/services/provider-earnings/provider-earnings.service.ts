@@ -42,7 +42,6 @@ export class ProviderEarningsService {
         order: [["datetime", "ASC"]],
         where: {
           isProcessed: true,
-          totalUUsdSpent: { [Op.not]: null },
           datetime: { [Op.gte]: from }
         }
       }),
@@ -50,7 +49,6 @@ export class ProviderEarningsService {
         order: [["datetime", "ASC"]],
         where: {
           isProcessed: true,
-          totalUUsdSpent: { [Op.not]: null },
           datetime: { [Op.gte]: to }
         }
       })
