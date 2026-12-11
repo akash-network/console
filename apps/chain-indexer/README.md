@@ -162,6 +162,8 @@ Deployment balances and lease payouts are not read from the chain; they are repl
 - Before it, a settlement accrues each lease's exact rate for the blocks elapsed, and a deployment that runs out splits what is left between its leases by rate.
 - From it, a settlement owes each lease only the whole units of its rate times the blocks elapsed, and the fraction is dropped. A deployment that cannot cover that pays its leases in the order of their escrow payment keys (`gseq/oseq/provider`) until the balance is gone.
 
+Under both rules a payout moves only whole units to the provider. The fraction stays in the lease's `balance`, also once the lease is closed, and never returns to the deployment; the ACT denom migration below counts open leases only, so its totals depend on this.
+
 A lease's `withdrawn_amount` therefore equals the chain's escrow payment `withdrawn` for the same lease. Changing these rules means rebuilding the deployment tables with an `akash` module replay.
 
 ## ACT denom migration

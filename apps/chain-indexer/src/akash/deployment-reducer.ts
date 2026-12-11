@@ -483,7 +483,7 @@ function closeLease(state: DeploymentAggState, lease: LeaseAggState, change: Aka
   if (lease.closedHeight === null) {
     lease.closedHeight = block.height;
     lease.closedAt = block.datetime;
-    payOutClosedLease(state, lease);
+    withdrawFromLease(state, lease);
   }
 
   if (state.closedHeight !== null) {
@@ -504,7 +504,7 @@ function settleState(state: DeploymentAggState, block: AkashBlockChanges, change
   if (overdrawn) {
     for (const lease of openLeases) {
       lease.closedAt = block.datetime;
-      payOutClosedLease(state, lease);
+      withdrawFromLease(state, lease);
     }
     state.closedAt = block.datetime;
     state.closeReason = "overdrawn";
@@ -524,10 +524,7 @@ function escrowPaymentKey(lease: LeaseAggState): string {
   return `${lease.gseq}/${lease.oseq}/${lease.provider}`;
 }
 
-/**
- * Mirrors the keeper's payout on withdraw: the whole-unit part of the accrued balance moves to the
- * lease's withdrawn total, the fraction stays accrued until the lease closes.
- */
+/** The keeper pays out whole units only, and the fraction stays in the lease's balance for good, also once the lease is closed. */
 function withdrawFromLease(state: DeploymentAggState, lease: LeaseAggState): void {
   const paid = decFromInt(decTruncateInt(lease.balance));
   lease.balance -= paid;
@@ -535,19 +532,12 @@ function withdrawFromLease(state: DeploymentAggState, lease: LeaseAggState): voi
   state.withdrawn += paid;
 }
 
-/** On lease close the keeper pays out the whole units and refunds the fractional remainder to the account funds. */
-function payOutClosedLease(state: DeploymentAggState, lease: LeaseAggState): void {
-  withdrawFromLease(state, lease);
-  state.balance += lease.balance;
-  lease.balance = 0n;
-}
-
 function closeDeployment(state: DeploymentAggState, block: AkashBlockChanges, reason: DeploymentCloseReason): void {
   for (const lease of state.leases) {
     if (lease.closedHeight === null) {
       lease.closedHeight = block.height;
       lease.closedAt = block.datetime;
-      payOutClosedLease(state, lease);
+      withdrawFromLease(state, lease);
     }
   }
   closeOpenBids(state, block.height);
