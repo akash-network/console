@@ -32,6 +32,38 @@ describe(ModuleReplayRunnerService.name, () => {
     expect(resetCallsAtFirstLock()).toBe(0);
   });
 
+  it("refuses to reset the event log from above a stored block, before emptying anything", async () => {
+    const { runner, moduleReset, markerUpserts } = setup({ module: "events", fromHeight: 500, toHeight: 600, reset: true, storedBlockBelowStart: 1 });
+
+    await expect(runner.start()).rejects.toThrow("BACKFILL_FROM_HEIGHT 500 is above stored block 1");
+    expect(moduleReset.reset).not.toHaveBeenCalled();
+    expect(markerUpserts).toEqual([]);
+  });
+
+  it("resets the event log from the first stored block", async () => {
+    const { runner, moduleReset } = setup({ module: "events", fromHeight: 1, toHeight: 3, reset: true });
+
+    await runner.start();
+
+    expect(moduleReset.reset).toHaveBeenCalledWith(expect.anything(), "events");
+  });
+
+  it("replays the event log from above a stored block when it does not reset", async () => {
+    const { runner, tails } = setup({ module: "events", fromHeight: 500, toHeight: 502, storedBlockBelowStart: 1 });
+
+    await runner.start();
+
+    expect(tails.map(tail => tail.loadedHeights)).toEqual([[500, 501, 502]]);
+  });
+
+  it("resets another module from above a stored block, since its rows may start later", async () => {
+    const { runner, moduleReset } = setup({ module: "gov", fromHeight: 500, toHeight: 502, reset: true, storedBlockBelowStart: 1 });
+
+    await runner.start();
+
+    expect(moduleReset.reset).toHaveBeenCalledWith(expect.anything(), "gov");
+  });
+
   it("resumes from the marker without resetting", async () => {
     const { runner, pool, moduleReset, markerUpserts } = setup({ module: "provider", fromHeight: 1, toHeight: 6, marker: 3 });
 
@@ -308,6 +340,7 @@ describe(ModuleReplayRunnerService.name, () => {
     batchSize?: number;
     reset?: boolean;
     marker?: number;
+    storedBlockBelowStart?: number;
     syncCheckpoints?: (number | undefined)[];
     syncCheckpointsUnderLock?: number[];
     genesisImportEnabled?: boolean;
@@ -348,7 +381,9 @@ describe(ModuleReplayRunnerService.name, () => {
         from: (table: unknown) => ({
           where: (where: unknown) => {
             if (table !== IndexerState) {
-              return Promise.resolve(input.previousBlockHash ? [{ hash: Buffer.from(input.previousBlockHash) }] : []);
+              return Object.assign(Promise.resolve(input.previousBlockHash ? [{ hash: Buffer.from(input.previousBlockHash) }] : []), {
+                limit: () => Promise.resolve(input.storedBlockBelowStart === undefined ? [] : [{ height: input.storedBlockBelowStart }])
+              });
             }
             if (checkpointReadsToFail > 0) {
               checkpointReadsToFail--;

@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
 import { setTimeout as delay } from "node:timers/promises";
 import { inject, singleton } from "tsyringe";
 
@@ -106,6 +106,9 @@ export class ModuleReplayRunnerService {
     if (syncCheckpoint !== null && fixedEnd !== undefined) {
       throw new Error("BACKFILL_TO_HEIGHT must be unset for a module replay while a sync checkpoint exists; the replay hands off at the sync checkpoint");
     }
+    if (module === "events" && this.#config.BACKFILL_RESET_MODULE) {
+      await this.#assertNoStoredBlockBelow(fromHeight);
+    }
 
     let cursor: number;
     if (marker !== null && !this.#config.BACKFILL_RESET_MODULE) {
@@ -155,6 +158,16 @@ export class ModuleReplayRunnerService {
     }
 
     return false;
+  }
+
+  /** A reset empties the whole event log, so a replay starting above a stored block would leave that block without events for good, and every read of it would report none. */
+  async #assertNoStoredBlockBelow(fromHeight: number): Promise<void> {
+    const [earlierBlock] = await this.#db.select({ height: Blocks.height }).from(Blocks).where(lt(Blocks.height, fromHeight)).limit(1);
+    if (earlierBlock) {
+      throw new Error(
+        `BACKFILL_FROM_HEIGHT ${fromHeight} is above stored block ${earlierBlock.height}; a reset replay of the event log must start at the first stored block`
+      );
+    }
   }
 
   /** The marker is written (and the module emptied) under the handoff lock, so no full commit already past its marker read can write the module after the reset. */
