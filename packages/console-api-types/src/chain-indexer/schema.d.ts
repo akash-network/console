@@ -266,6 +266,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/provider-lease-revenues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List what each provider earned from the leases of deployments leased through transactions with a memo */
+        get: operations["listProviderLeaseRevenues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/network-stats": {
         parameters: {
             query?: never;
@@ -946,6 +963,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listProviderLeaseRevenues: {
+        parameters: {
+            query: {
+                /** @description The memo of the transactions that created the leases */
+                memo: string;
+                /** @description Leases created in this block and before it are left out */
+                afterHeight?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each provider's earnings in dollars, highest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            hostUri: string;
+                            /** @description What the provider's uusdc and uact leases cost up to now or their close, in dollars */
+                            usdEarned: string;
+                        }[];
+                    };
+                };
             };
         };
     };

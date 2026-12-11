@@ -1858,6 +1858,79 @@
         }
       }
     },
+    "/v1/provider-lease-revenues": {
+      "get": {
+        "operationId": "listProviderLeaseRevenues",
+        "summary": "List what each provider earned from the leases of deployments leased through transactions with a memo",
+        "tags": [
+          "Providers"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "description": "The memo of the transactions that created the leases",
+              "example": "managed wallet tx"
+            },
+            "required": true,
+            "description": "The memo of the transactions that created the leases",
+            "name": "memo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "description": "Leases created in this block and before it are left out",
+              "example": 18515430
+            },
+            "required": false,
+            "description": "Leases created in this block and before it are left out",
+            "name": "afterHeight",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each provider's earnings in dollars, highest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "hostUri": {
+                            "type": "string"
+                          },
+                          "usdEarned": {
+                            "type": "string",
+                            "description": "What the provider's uusdc and uact leases cost up to now or their close, in dollars"
+                          }
+                        },
+                        "required": [
+                          "hostUri",
+                          "usdEarned"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/network-stats": {
       "get": {
         "operationId": "getNetworkStats",
