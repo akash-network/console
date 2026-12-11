@@ -169,13 +169,15 @@ Deployment balances and lease payouts are not read from the chain; they are repl
 - From v1.0.0, a deployment that cannot cover what its leases are owed pays them in the order of their escrow payment keys (`gseq/oseq/provider`) until the balance is gone.
 - From v1.0.0, creating a lease settles the deployment without crediting its other open leases: what they were owed since the last settlement leaves the deployment's balance and reaches no lease.
 - From v1.0.0 until v2.2.0, a withdrawal or a deployment close pays nothing out when the deployment was already settled in the same block. A withdrawal's amount stays in the lease's balance for the next payout; a lease still open at such a deployment close is never paid what it had accrued.
-- From v1.1.0, a settlement owes each lease only the whole units of its rate times the blocks elapsed, and the fraction is dropped. What a short balance could not pay is kept as the lease's `unsettled_amount`. A later deposit that covers the unsettled amounts of all the deployment's leases pays them; a smaller one is returned whole.
+- From v1.1.0, a settlement owes each lease only the whole units of its rate times the blocks elapsed, and the fraction is dropped. What a short balance could not pay is kept as the lease's `unsettled_amount`. A later deposit pays those amounts in payment order, as far as it goes, and what it does not cover stays unsettled.
 
 Several of these are defects of the keeper rather than intended rules. The port reproduces them because they decided what providers were paid.
 
 Under all of these a payout moves only whole units to the provider. The fraction stays in the lease's `balance`, also once the lease is closed, and never returns to the deployment; the ACT denom migration below counts open leases only, so its totals depend on this.
 
 A lease's `withdrawn_amount` therefore equals the chain's escrow payment `withdrawn` for the same lease, with one known exception. From v1.0.0 until v2.2.0, a lease closed in a block that had already settled its deployment kept its escrow payment open on the chain: the payment went on accruing and was paid when the deployment closed. The port closes and pays such a lease when the chain closed the lease, so it shows less than the chain paid. One lease of the 15,461 on sandbox is affected.
+
+One more difference is expected on mainnet only and has not been checked against mainnet state. The v1.1.0 upgrade handler closed every open escrow account funded in axlUSDC at its upgrade block, zeroing its leases' balances instead of paying them. The port sees only the close events of that block and settles and pays those leases like any other close, so it can show up to one settlement more per such lease than the chain paid.
 
 Changing these rules means rebuilding the deployment tables with an `akash` module replay.
 

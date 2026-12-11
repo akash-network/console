@@ -299,7 +299,7 @@ describe("applyBlockChanges", () => {
     expect(state.closedHeight).toBe(115);
   });
 
-  it("returns a later deposit whole when it does not cover what the overdraw left owed", () => {
+  it("pays a lease as much of what the overdraw left owed as a smaller later deposit covers", () => {
     const { states } = setup();
 
     applyBlockChanges(states, block(100, [create({ deposit: "100" }), bidCreated("30")]), WHOLE_UNIT_SETTLEMENT);
@@ -308,9 +308,42 @@ describe("applyBlockChanges", () => {
     applyBlockChanges(states, block(120, [{ kind: "deploymentDeposited", key: KEY, amount: "49" }]), WHOLE_UNIT_SETTLEMENT);
 
     const state = get(states);
-    expect(state.leases[0]).toMatchObject({ withdrawn: decFromInt(100), unsettled: decFromInt(50) });
-    expect(state.withdrawn).toBe(decFromInt(100));
-    expect(state.balance).toBe(decFromInt(49));
+    expect(state.leases[0]).toMatchObject({ withdrawn: decFromInt(149), unsettled: decFromInt(1), balance: 0n });
+    expect(state.withdrawn).toBe(decFromInt(149));
+    expect(state.balance).toBe(0n);
+  });
+
+  it.each([
+    ["created in that order", [1, 2]],
+    ["created in the opposite order", [2, 1]]
+  ])("spends a later deposit that covers only part of what leases %s are owed by their escrow payment keys", (_, creationOrder) => {
+    const { states } = setup();
+    const leaseKeys = creationOrder.map(gseq => ({ ...LEASE_KEY, gseq }));
+    const priceByGroup = new Map([
+      [1, "60"],
+      [2, "70"]
+    ]);
+
+    applyBlockChanges(
+      states,
+      block(100, [
+        create({ deposit: "100", groups: twoGroups() }),
+        ...leaseKeys.map(key => ({ kind: "bidCreated" as const, key, price: priceByGroup.get(key.gseq) ?? "0", priceDenom: "uakt" }))
+      ]),
+      WHOLE_UNIT_SETTLEMENT
+    );
+    applyBlockChanges(states, block(110, leaseKeys.map(key => ({ kind: "leaseCreated" as const, key }))), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(112, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(120, [{ kind: "deploymentDeposited", key: KEY, amount: "50" }]), WHOLE_UNIT_SETTLEMENT);
+
+    const state = get(states);
+    expect(new Map(state.leases.map(lease => [lease.gseq, { withdrawn: lease.withdrawn, unsettled: lease.unsettled }]))).toEqual(
+      new Map([
+        [1, { withdrawn: decFromInt(120), unsettled: 0n }],
+        [2, { withdrawn: decFromInt(30), unsettled: decFromInt(110) }]
+      ])
+    );
+    expect(state.balance).toBe(0n);
   });
 
   it("pays every lease an overdraw left owed when one deposit covers them together", () => {

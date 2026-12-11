@@ -1,6 +1,6 @@
 import type { AkashBlockChanges, AkashChange, DeploymentKey, LeaseSlot, NormalizedGroup, NormalizedResource } from "@src/akash/akash-changes";
 import { isProviderChange } from "@src/akash/akash-changes";
-import { decCeilInt, decFromInt, decFromString, decQuo, decToString, decTruncateInt } from "@src/akash/dec";
+import { decCeilInt, decFromInt, decFromString, decQuo, decToString, decTruncateInt, minBigInt } from "@src/akash/dec";
 import { normalizeDenom } from "@src/akash/denom";
 import type { EscrowRules } from "@src/akash/settlement";
 import { settle, settleOnLeaseCreation, sumLeaseRate } from "@src/akash/settlement";
@@ -242,18 +242,16 @@ function applyDeposit(state: DeploymentAggState, change: Extract<AkashChange, { 
   addEvent(state, block, change, "deposited", { amount: change.amount, denom: state.denom, ...(change.depositor ? { depositor: change.depositor } : {}) });
 }
 
-/** The keeper settles an overdrawn account only when one deposit covers everything its leases are still owed; a smaller deposit is returned whole. */
+/** The keeper clears an overdrawn account's negative funds before adding a deposit, so only that deposit pays what the leases are still owed, in payment order and as far as it goes. */
 function payUnsettledLeases(state: DeploymentAggState, deposited: bigint): void {
-  const owedLeases = state.leases.filter(lease => lease.unsettled > 0n);
-  const totalUnsettled = owedLeases.reduce((sum, lease) => sum + lease.unsettled, 0n);
-  if (deposited < totalUnsettled) {
-    return;
-  }
+  let available = deposited;
 
-  for (const lease of owedLeases) {
-    lease.balance += lease.unsettled;
-    state.balance -= lease.unsettled;
-    lease.unsettled = 0n;
+  for (const lease of inEscrowPaymentOrder(state.leases.filter(candidate => candidate.unsettled > 0n))) {
+    const paid = minBigInt(lease.unsettled, available);
+    available -= paid;
+    lease.unsettled -= paid;
+    lease.balance += paid;
+    state.balance -= paid;
     withdrawFromLease(state, lease);
   }
 }
