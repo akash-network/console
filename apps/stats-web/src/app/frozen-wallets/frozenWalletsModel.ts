@@ -65,20 +65,21 @@ export function toFrozenWalletsSummaryCards(data: FrozenWalletsDashboardData | u
     walletsCard(
       "Frozen wallets",
       "walletCount",
-      "Wallets frozen through the hold module, by their owner or by a network upgrade. A frozen wallet can no longer send or receive funds."
+      "Wallets frozen through the hold module, by their owner or by a network upgrade. A freeze is permanent: the wallet can never send AKT again, and transfers to it are rejected."
     ),
     walletsCard(
       "Frozen by upgrade",
       "upgradeFrozenWalletCount",
-      "Wallets hit by an earlier compromise that a network upgrade froze, with no transaction from their owner"
+      "Wallets exposed by an earlier compromise that a network upgrade froze, with no transaction from their owner"
     ),
-    walletsCard("Frozen by owner", "ownerFrozenWalletCount", "Wallets whose owner sent the transaction that freezes them for good"),
+    walletsCard("Frozen by owner", "ownerFrozenWalletCount", "Wallets whose owner sent the transaction that freezes them. It can't be undone."),
     {
       label: "AKT frozen",
       value: formatCompact(now && toAkt(now.totalUakt)),
       unit: "AKT",
       detail: now && aktPrice > 0 ? formatUsd(toAkt(now.totalUakt) * aktPrice, { compact: true }) : undefined,
-      tooltip: "AKT owned by frozen wallets: unbonding, held for them by the hold module, liquid and staked",
+      tooltip:
+        "Everything frozen wallets own: unbonding, held by the hold module, liquid and staked. Held AKT, and unbonding AKT once it unlocks, is meant to go back to owners through a claim a future governance proposal will set up. Liquid and staked AKT stays locked.",
       graphPath: graphPathOf("totalUakt"),
       diffPercent: now && compare ? percIncrease(compare.totalUakt, now.totalUakt) : undefined
     }
@@ -97,10 +98,14 @@ export function toFrozenWalletsBreakdownCards(data: FrozenWalletsDashboardData |
   });
 
   return [
-    card("Unbonding", "unbondingUakt", "AKT frozen wallets are unbonding. The hold module takes it once it unlocks."),
-    card("Held by the hold module", "heldUakt", "Unbonded stake and staking rewards the hold module keeps for frozen wallets until they are claimed"),
-    card("Liquid", "liquidUakt", "AKT sitting in the balances of frozen wallets, which they can no longer send"),
-    card("Staked", "stakedUakt", "AKT frozen wallets still have delegated to validators")
+    card("Unbonding", "unbondingUakt", "AKT frozen wallets are unbonding. Once it unlocks, the hold module takes it and keeps it for a future claim."),
+    card(
+      "Held by the hold module",
+      "heldUakt",
+      "Staking rewards and unbonded AKT the hold module keeps for frozen wallets. A future governance proposal is meant to set up a claim that returns it to owners. No claim exists yet."
+    ),
+    card("Liquid", "liquidUakt", "AKT in the balances of frozen wallets. It can never be sent, and the planned claim only covers held AKT."),
+    card("Staked", "stakedUakt", "AKT frozen wallets still have delegated to validators. They can't undelegate it, and its rewards go to the hold module.")
   ];
 }
 

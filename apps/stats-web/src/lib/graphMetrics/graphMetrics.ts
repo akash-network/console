@@ -338,7 +338,13 @@ function solanaMigrationMetrics(): GraphMetric[] {
 
 function frozenWalletsMetrics(): GraphMetric[] {
   const definitions: [keyof typeof FrozenWalletsSnapshots, "AKT" | "count", string, string, string][] = [
-    ["walletCount", "count", "Frozen wallets", "Frozen wallets", "Wallets frozen through the hold module, by their owner or by a network upgrade."],
+    [
+      "walletCount",
+      "count",
+      "Frozen wallets",
+      "Frozen wallets",
+      "Wallets frozen through the hold module, by their owner or by a network upgrade. A freeze is permanent."
+    ],
     [
       "upgradeFrozenWalletCount",
       "count",
@@ -351,13 +357,43 @@ function frozenWalletsMetrics(): GraphMetric[] {
       "count",
       "Frozen by owner",
       "Wallets frozen by their owner",
-      "Wallets whose owner sent the transaction that freezes them for good."
+      "Wallets whose owner sent the transaction that freezes them. It can't be undone."
     ],
-    ["totalUakt", "AKT", "AKT frozen", "AKT frozen", "AKT owned by frozen wallets: unbonding, held for them, liquid and staked."],
-    ["unbondingUakt", "AKT", "AKT unbonding", "Frozen AKT unbonding", "AKT frozen wallets are unbonding, which the hold module takes once it unlocks."],
-    ["heldUakt", "AKT", "AKT held", "AKT held by the hold module", "Unbonded stake and staking rewards the hold module keeps for frozen wallets."],
-    ["liquidUakt", "AKT", "AKT liquid", "Frozen AKT in wallet balances", "AKT sitting in the balances of frozen wallets, which they can no longer send."],
-    ["stakedUakt", "AKT", "AKT staked", "Frozen AKT staked", "AKT frozen wallets still have delegated to validators."]
+    [
+      "totalUakt",
+      "AKT",
+      "AKT frozen",
+      "AKT frozen",
+      "Everything frozen wallets own: unbonding, held by the hold module, liquid and staked. Held and unbonding AKT is meant to go back to owners through a future claim; liquid and staked AKT stays locked."
+    ],
+    [
+      "unbondingUakt",
+      "AKT",
+      "AKT unbonding",
+      "Frozen AKT unbonding",
+      "AKT frozen wallets are unbonding. Once it unlocks, the hold module keeps it for a future claim."
+    ],
+    [
+      "heldUakt",
+      "AKT",
+      "AKT held",
+      "AKT held by the hold module",
+      "Staking rewards and unbonded AKT the hold module keeps for frozen wallets, for a claim a future governance proposal will set up."
+    ],
+    [
+      "liquidUakt",
+      "AKT",
+      "AKT liquid",
+      "Frozen AKT in wallet balances",
+      "AKT in the balances of frozen wallets. It can never be sent, and the planned claim only covers held AKT."
+    ],
+    [
+      "stakedUakt",
+      "AKT",
+      "AKT staked",
+      "Frozen AKT staked",
+      "AKT frozen wallets still have delegated to validators. They can't undelegate it, and its rewards go to the hold module."
+    ]
   ];
 
   return definitions.map(([key, unit, label, title, description]) => ({
