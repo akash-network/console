@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { AkashBlockChanges, AkashChangeBody, NormalizedGroup } from "@src/akash/akash-changes";
-import { decFromInt } from "@src/akash/dec";
+import { decFromInt, decFromString } from "@src/akash/dec";
 import type { DeploymentAggState } from "@src/akash/deployment-reducer";
 import { applyBlockChanges, stateKey } from "@src/akash/deployment-reducer";
+import type { EscrowRules } from "@src/akash/settlement";
 
 const OWNER = "akash1owner";
 const PROVIDER = "akash1prov";
@@ -11,12 +12,19 @@ const KEY = { owner: OWNER, dseq: "42" };
 const LEASE_KEY = { ...KEY, gseq: 1, oseq: 1, bseq: 0, provider: PROVIDER };
 const BLOCK_TIME = new Date("2026-08-13T00:00:00Z");
 const CHAIN_CLOSE_TIME = new Date("2026-08-13T00:10:54Z");
+const FRACTIONAL_SETTLEMENT: EscrowRules = {
+  paymentOrderSettlementHeight: Number.POSITIVE_INFINITY,
+  wholeUnitSettlementHeight: Number.POSITIVE_INFINITY,
+  sameBlockPayoutHeight: Number.POSITIVE_INFINITY
+};
+const WHOLE_UNIT_SETTLEMENT: EscrowRules = { paymentOrderSettlementHeight: 0, wholeUnitSettlementHeight: 0, sameBlockPayoutHeight: 0 };
+const NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200: EscrowRules = { paymentOrderSettlementHeight: 100, wholeUnitSettlementHeight: 100, sameBlockPayoutHeight: 200 };
 
 describe("applyBlockChanges", () => {
   it("creates a deployment whose totals are the sum of its group resources", () => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({ groups: twoGroups() })]));
+    applyBlockChanges(states, block(100, [create({ groups: twoGroups() })]), FRACTIONAL_SETTLEMENT);
 
     const state = get(states);
     expect(state.deposit).toBe(5000000n);
@@ -39,7 +47,8 @@ describe("applyBlockChanges", () => {
       block(100, [
         create({ denom: "ibc/170C677610AC31DF0904FFE09CD3B5C657492170E7E52372E48756B71E56F2F1" }),
         { ...create({ denom: "ibc/deadbeef" }), key: { owner: OWNER, dseq: "43" } }
-      ])
+      ]),
+      FRACTIONAL_SETTLEMENT
     );
 
     expect(get(states).denom).toBe("uusdc");
@@ -50,10 +59,10 @@ describe("applyBlockChanges", () => {
   it("runs the full lifecycle: create, bid, lease, withdraw, close", () => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({}), bidCreated("10")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
-    applyBlockChanges(states, block(150, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]));
-    applyBlockChanges(states, block(200, [{ kind: "deploymentClosed", key: KEY }]));
+    applyBlockChanges(states, block(100, [create({}), bidCreated("10")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(150, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(200, [{ kind: "deploymentClosed", key: KEY }]), FRACTIONAL_SETTLEMENT);
 
     const state = get(states);
     const lease = state.leases[0];
@@ -74,12 +83,12 @@ describe("applyBlockChanges", () => {
   it("computes the lease predicted close height from the bid price and re-predicts on deposit", () => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
+    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
 
     expect(get(states).leases[0].predictedClosedHeight).toBe(110n + 100n);
 
-    applyBlockChanges(states, block(120, [{ kind: "deploymentDeposited", key: KEY, amount: "1000", depositor: "akash1grantee" }]));
+    applyBlockChanges(states, block(120, [{ kind: "deploymentDeposited", key: KEY, amount: "1000", depositor: "akash1grantee" }]), FRACTIONAL_SETTLEMENT);
 
     const state = get(states);
     expect(state.deposit).toBe(2000n);
@@ -91,9 +100,9 @@ describe("applyBlockChanges", () => {
   it("closes everything with reason overdrawn when a settlement exhausts the balance", () => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
-    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]));
+    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT);
 
     const state = get(states);
     expect(state.balance).toBe(0n);
@@ -110,9 +119,13 @@ describe("applyBlockChanges", () => {
     const { states } = setup();
     const secondLease = { ...LEASE_KEY, gseq: 2 };
 
-    applyBlockChanges(states, block(100, [create({ groups: twoGroups() }), bidCreated("10"), { ...bidCreated("30"), key: secondLease }]));
-    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]));
-    applyBlockChanges(states, block(120, [{ kind: "leaseClosed", key: secondLease }]));
+    applyBlockChanges(
+      states,
+      block(100, [create({ groups: twoGroups() }), bidCreated("10"), { ...bidCreated("30"), key: secondLease }]),
+      FRACTIONAL_SETTLEMENT
+    );
+    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(120, [{ kind: "leaseClosed", key: secondLease }]), FRACTIONAL_SETTLEMENT);
 
     let state = get(states);
     expect(state.closedHeight).toBeNull();
@@ -120,7 +133,7 @@ describe("applyBlockChanges", () => {
     expect(state.balance).toBe(decFromInt(5000000 - 400));
     expect(state.leases[0].predictedClosedHeight).toBe(120n + 499960n);
 
-    applyBlockChanges(states, block(130, [{ kind: "leaseClosed", key: LEASE_KEY }]));
+    applyBlockChanges(states, block(130, [{ kind: "leaseClosed", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT);
 
     state = get(states);
     expect(state.closedHeight).toBeNull();
@@ -128,40 +141,315 @@ describe("applyBlockChanges", () => {
     expect(state.withdrawn).toBe(decFromInt(300 + 200));
   });
 
-  it("truncates payouts to whole units and refunds the fraction to the deployment on lease close", () => {
+  it("leaves a lease closed earlier as it is when the deployment closes", () => {
+    const { states } = setup();
+    const secondLease = { ...LEASE_KEY, gseq: 2 };
+    const leaseCloseTime = new Date("2026-08-13T00:02:00Z");
+
+    applyBlockChanges(
+      states,
+      block(100, [create({ groups: twoGroups() }), bidCreated("10"), { ...bidCreated("30"), key: secondLease }]),
+      FRACTIONAL_SETTLEMENT
+    );
+    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(120, [{ kind: "leaseClosed", key: secondLease }], leaseCloseTime), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(130, [{ kind: "deploymentClosed", key: KEY }]), FRACTIONAL_SETTLEMENT);
+
+    const state = get(states);
+    expect(state.leases.map(lease => ({ gseq: lease.gseq, closedHeight: lease.closedHeight, closedAt: lease.closedAt, withdrawn: lease.withdrawn }))).toEqual([
+      { gseq: 1, closedHeight: 130, closedAt: BLOCK_TIME, withdrawn: decFromInt(200) },
+      { gseq: 2, closedHeight: 120, closedAt: leaseCloseTime, withdrawn: decFromInt(300) }
+    ]);
+  });
+
+  it.each<[string, AkashChangeBody]>([
+    ["its close message", { kind: "leaseClosed", key: LEASE_KEY }],
+    ["the deployment's close message", { kind: "deploymentClosed", key: KEY }]
+  ])("pays a lease closed by %s whole units and leaves the fraction in its balance", (_, closeChange) => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({ deposit: "500000" }), bidCreated("2.349334")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
-    applyBlockChanges(states, block(122, [{ kind: "leaseClosed", key: LEASE_KEY }]));
+    applyBlockChanges(states, block(100, [create({ deposit: "500000" }), bidCreated("2.349334")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(122, [closeChange]), FRACTIONAL_SETTLEMENT);
 
     const state = get(states);
     expect(state.leases[0].withdrawn).toBe(decFromInt(28));
-    expect(state.leases[0].balance).toBe(0n);
+    expect(state.leases[0].balance).toBe(decFromString("0.192008"));
     expect(state.withdrawn).toBe(decFromInt(28));
-    expect(state.balance).toBe(decFromInt(500000 - 28));
+    expect(state.balance).toBe(decFromString("499971.807992"));
+  });
+
+  it("leaves each lease its fraction when an overdraw closes them", () => {
+    const { states } = setup();
+    const secondLease = { ...LEASE_KEY, gseq: 2 };
+
+    applyBlockChanges(
+      states,
+      block(100, [create({ deposit: "100", groups: twoGroups() }), bidCreated("3"), { ...bidCreated("4"), key: secondLease }]),
+      FRACTIONAL_SETTLEMENT
+    );
+    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(200, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT);
+
+    const state = get(states);
+    expect(state.closeReason).toBe("overdrawn");
+    expect(state.leases.map(lease => ({ gseq: lease.gseq, withdrawn: lease.withdrawn, balance: lease.balance }))).toEqual([
+      { gseq: 1, withdrawn: decFromInt(42), balance: decFromString("0.857142857142857143") },
+      { gseq: 2, withdrawn: decFromInt(57), balance: decFromString("0.142857142857142857") }
+    ]);
+    expect(state.balance).toBe(0n);
+  });
+
+  it("pays out the whole units each settlement owes once the chain settles in whole units", () => {
+    const { states } = setup();
+
+    applyBlockChanges(states, block(100, [create({ deposit: "500000" }), bidCreated("1.5")]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(113, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(116, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(119, [{ kind: "leaseClosed", key: LEASE_KEY }]), WHOLE_UNIT_SETTLEMENT);
+
+    const state = get(states);
+    expect(state.leases[0].withdrawn).toBe(decFromInt(4 + 4 + 4));
+    expect(state.leases[0].balance).toBe(0n);
+    expect(state.balance).toBe(decFromInt(500000 - 12));
+  });
+
+  it.each([
+    ["created in that order", [1, 2]],
+    ["created in the opposite order", [2, 1]]
+  ])("hands a short balance to leases %s by their escrow payment keys", (_, creationOrder) => {
+    const { states } = setup();
+    const leaseKeys = creationOrder.map(gseq => ({ ...LEASE_KEY, gseq }));
+    const priceByGroup = new Map([
+      [1, "10"],
+      [2, "30"]
+    ]);
+
+    applyBlockChanges(
+      states,
+      block(100, [
+        create({ deposit: "100", groups: twoGroups() }),
+        ...leaseKeys.map(key => ({ kind: "bidCreated" as const, key, price: priceByGroup.get(key.gseq) ?? "0", priceDenom: "uakt" }))
+      ]),
+      WHOLE_UNIT_SETTLEMENT
+    );
+    applyBlockChanges(
+      states,
+      block(
+        110,
+        leaseKeys.map(key => ({ kind: "leaseCreated" as const, key }))
+      ),
+      WHOLE_UNIT_SETTLEMENT
+    );
+    applyBlockChanges(states, block(113, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), WHOLE_UNIT_SETTLEMENT);
+
+    const state = get(states);
+    expect(state.closeReason).toBe("overdrawn");
+    expect(new Map(state.leases.map(lease => [lease.gseq, lease.withdrawn]))).toEqual(
+      new Map([
+        [1, decFromInt(30)],
+        [2, decFromInt(70)]
+      ])
+    );
+    expect(state.balance).toBe(0n);
+  });
+
+  it("takes an open lease's accrual from the deployment without paying it when another lease is created", () => {
+    const { states } = setup();
+    const secondLease = { ...LEASE_KEY, gseq: 2 };
+
+    applyBlockChanges(
+      states,
+      block(100, [create({ deposit: "5000000", groups: twoGroups() }), bidCreated("1.688177"), { ...bidCreated("1.688177"), key: secondLease }]),
+      WHOLE_UNIT_SETTLEMENT
+    );
+    applyBlockChanges(states, block(110, [leaseCreated()]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(111, [{ kind: "leaseCreated", key: secondLease }]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(113, [{ kind: "deploymentClosed", key: KEY }]), WHOLE_UNIT_SETTLEMENT);
+
+    const state = get(states);
+    expect(state.leases.map(lease => ({ gseq: lease.gseq, withdrawn: lease.withdrawn }))).toEqual([
+      { gseq: 1, withdrawn: decFromInt(3) },
+      { gseq: 2, withdrawn: decFromInt(3) }
+    ]);
+    expect(state.balance).toBe(decFromInt(5000000 - 7));
+  });
+
+  it.each([
+    ["covers it exactly", "50"],
+    ["covers more than it", "500"]
+  ])("pays a lease what an overdraw left it owed from a later deposit that %s", (_, depositAmount) => {
+    const { states } = setup();
+
+    applyBlockChanges(states, block(100, [create({ deposit: "100" }), bidCreated("30")]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(115, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), WHOLE_UNIT_SETTLEMENT);
+
+    expect(get(states)).toMatchObject({ closeReason: "overdrawn", closedHeight: 115, withdrawn: decFromInt(100), balance: 0n });
+    expect(get(states).leases[0]).toMatchObject({ withdrawn: decFromInt(100), unsettled: decFromInt(50) });
+
+    applyBlockChanges(states, block(120, [{ kind: "deploymentDeposited", key: KEY, amount: depositAmount }]), WHOLE_UNIT_SETTLEMENT);
+
+    const state = get(states);
+    expect(state.leases[0]).toMatchObject({ withdrawn: decFromInt(150), unsettled: 0n, balance: 0n, closedHeight: 115 });
+    expect(state.withdrawn).toBe(decFromInt(150));
+    expect(state.deposit).toBe(100n + BigInt(depositAmount));
+    expect(state.balance).toBe(decFromInt(Number(depositAmount) - 50));
+    expect(state.closedHeight).toBe(115);
+  });
+
+  it("pays a lease as much of what the overdraw left owed as a smaller later deposit covers", () => {
+    const { states } = setup();
+
+    applyBlockChanges(states, block(100, [create({ deposit: "100" }), bidCreated("30")]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(115, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(120, [{ kind: "deploymentDeposited", key: KEY, amount: "49" }]), WHOLE_UNIT_SETTLEMENT);
+
+    const state = get(states);
+    expect(state.leases[0]).toMatchObject({ withdrawn: decFromInt(149), unsettled: decFromInt(1), balance: 0n });
+    expect(state.withdrawn).toBe(decFromInt(149));
+    expect(state.balance).toBe(0n);
+  });
+
+  it.each([
+    ["created in that order", [1, 2]],
+    ["created in the opposite order", [2, 1]]
+  ])("spends a later deposit that covers only part of what leases %s are owed by their escrow payment keys", (_, creationOrder) => {
+    const { states } = setup();
+    const leaseKeys = creationOrder.map(gseq => ({ ...LEASE_KEY, gseq }));
+    const priceByGroup = new Map([
+      [1, "60"],
+      [2, "70"]
+    ]);
+
+    applyBlockChanges(
+      states,
+      block(100, [
+        create({ deposit: "100", groups: twoGroups() }),
+        ...leaseKeys.map(key => ({ kind: "bidCreated" as const, key, price: priceByGroup.get(key.gseq) ?? "0", priceDenom: "uakt" }))
+      ]),
+      WHOLE_UNIT_SETTLEMENT
+    );
+    applyBlockChanges(states, block(110, leaseKeys.map(key => ({ kind: "leaseCreated" as const, key }))), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(112, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(120, [{ kind: "deploymentDeposited", key: KEY, amount: "50" }]), WHOLE_UNIT_SETTLEMENT);
+
+    const state = get(states);
+    expect(new Map(state.leases.map(lease => [lease.gseq, { withdrawn: lease.withdrawn, unsettled: lease.unsettled }]))).toEqual(
+      new Map([
+        [1, { withdrawn: decFromInt(120), unsettled: 0n }],
+        [2, { withdrawn: decFromInt(30), unsettled: decFromInt(110) }]
+      ])
+    );
+    expect(state.balance).toBe(0n);
+  });
+
+  it("pays every lease an overdraw left owed when one deposit covers them together", () => {
+    const { states } = setup();
+    const secondLease = { ...LEASE_KEY, gseq: 2 };
+
+    applyBlockChanges(
+      states,
+      block(100, [create({ deposit: "100", groups: twoGroups() }), bidCreated("30"), { ...bidCreated("40"), key: secondLease }]),
+      WHOLE_UNIT_SETTLEMENT
+    );
+    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(112, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), WHOLE_UNIT_SETTLEMENT);
+    applyBlockChanges(states, block(120, [{ kind: "deploymentDeposited", key: KEY, amount: "40" }]), WHOLE_UNIT_SETTLEMENT);
+
+    const state = get(states);
+    expect(state.leases.map(lease => ({ gseq: lease.gseq, withdrawn: lease.withdrawn, unsettled: lease.unsettled }))).toEqual([
+      { gseq: 1, withdrawn: decFromInt(60), unsettled: 0n },
+      { gseq: 2, withdrawn: decFromInt(80), unsettled: 0n }
+    ]);
+    expect(state.balance).toBe(0n);
+  });
+
+  it.each([
+    ["at the first height the keeper skips it", 100, 0, 240],
+    ["at the last height the keeper skips it", 199, 0, 240],
+    ["one block before the keeper starts skipping it", 99, 240, 0],
+    ["at the height the keeper pays it again", 200, 240, 0]
+  ])("closes a deployment already settled in the block %s", (_, closeHeight, expectedWithdrawn, expectedLeaseBalance) => {
+    const { states } = setup();
+    const secondLease = { ...LEASE_KEY, gseq: 2 };
+
+    applyBlockChanges(
+      states,
+      block(10, [create({ deposit: "5000", groups: twoGroups() }), bidCreated("8"), { ...bidCreated("8"), key: secondLease }]),
+      NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200
+    );
+    applyBlockChanges(states, block(closeHeight - 30, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200);
+    applyBlockChanges(
+      states,
+      block(closeHeight, [
+        { kind: "leaseWithdrawn", key: secondLease },
+        { kind: "deploymentClosed", key: KEY }
+      ]),
+      NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200
+    );
+
+    const state = get(states);
+    expect(state.closedHeight).toBe(closeHeight);
+    expect(state.leases.map(lease => ({ gseq: lease.gseq, closedHeight: lease.closedHeight, withdrawn: lease.withdrawn, balance: lease.balance }))).toEqual([
+      { gseq: 1, closedHeight: closeHeight, withdrawn: decFromInt(expectedWithdrawn), balance: decFromInt(expectedLeaseBalance) },
+      { gseq: 2, closedHeight: closeHeight, withdrawn: decFromInt(240), balance: 0n }
+    ]);
+    expect(state.balance).toBe(decFromInt(5000 - 480));
+  });
+
+  it.each([
+    ["pays nothing while the keeper skips it", 150, 0, 240],
+    ["pays out once the keeper pays it again", 200, 240, 0]
+  ])("a withdrawal in a block that already settled the deployment %s", (_, withdrawHeight, expectedWithdrawn, expectedLeaseBalance) => {
+    const { states } = setup();
+    const secondLease = { ...LEASE_KEY, gseq: 2 };
+
+    applyBlockChanges(
+      states,
+      block(10, [create({ deposit: "5000", groups: twoGroups() }), bidCreated("8"), { ...bidCreated("8"), key: secondLease }]),
+      NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200
+    );
+    applyBlockChanges(states, block(withdrawHeight - 30, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200);
+    applyBlockChanges(
+      states,
+      block(withdrawHeight, [
+        { kind: "leaseWithdrawn", key: secondLease },
+        { kind: "leaseWithdrawn", key: LEASE_KEY }
+      ]),
+      NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200
+    );
+
+    const state = get(states);
+    expect(state.leases.map(lease => ({ gseq: lease.gseq, withdrawn: lease.withdrawn, balance: lease.balance }))).toEqual([
+      { gseq: 1, withdrawn: decFromInt(expectedWithdrawn), balance: decFromInt(expectedLeaseBalance) },
+      { gseq: 2, withdrawn: decFromInt(240), balance: 0n }
+    ]);
+    expect(state.events.filter(event => event.type === "lease_withdrawn")).toHaveLength(2);
   });
 
   it("skips a duplicate block per deployment via the watermark but applies later blocks", () => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({}), bidCreated("10")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
+    applyBlockChanges(states, block(100, [create({}), bidCreated("10")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
     const snapshot = JSON.stringify(get(states), stringifyBigInt);
 
-    applyBlockChanges(states, block(110, [leaseCreated()]));
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
 
     expect(JSON.stringify(get(states), stringifyBigInt)).toBe(snapshot);
     expect(get(states).leases).toHaveLength(1);
 
-    applyBlockChanges(states, block(150, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]));
+    applyBlockChanges(states, block(150, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT);
     expect(get(states).lastWithdrawHeight).toBe(150);
   });
 
   it("reports orphan references without mutating state", () => {
     const { states } = setup();
 
-    const warnings = applyBlockChanges(states, block(100, [{ kind: "deploymentDeposited", key: KEY, amount: "5", depositor: null }]));
+    const warnings = applyBlockChanges(states, block(100, [{ kind: "deploymentDeposited", key: KEY, amount: "5", depositor: null }]), FRACTIONAL_SETTLEMENT);
 
     expect(states.size).toBe(0);
     expect(warnings).toEqual([{ code: "AKASH_ORPHAN_REFERENCE", kind: "deploymentDeposited", owner: OWNER, dseq: "42", height: 100 }]);
@@ -170,7 +458,7 @@ describe("applyBlockChanges", () => {
   it("ignores provider changes without warning or mutating state", () => {
     const { states } = setup();
 
-    const warnings = applyBlockChanges(states, block(100, [{ kind: "providerDeleted", owner: OWNER }]));
+    const warnings = applyBlockChanges(states, block(100, [{ kind: "providerDeleted", owner: OWNER }]), FRACTIONAL_SETTLEMENT);
 
     expect(states.size).toBe(0);
     expect(warnings).toEqual([]);
@@ -179,42 +467,42 @@ describe("applyBlockChanges", () => {
   it("applies close-event fallbacks with settlement, only when not already closed", () => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({ deposit: "10000" }), bidCreated("10")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
-    applyBlockChanges(states, block(120, [{ kind: "leaseClosedEvent", key: KEY, gseq: 1, oseq: 1, bseq: null, provider: PROVIDER }]));
+    applyBlockChanges(states, block(100, [create({ deposit: "10000" }), bidCreated("10")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(120, [{ kind: "leaseClosedEvent", key: KEY, gseq: 1, oseq: 1, bseq: null, provider: PROVIDER }]), FRACTIONAL_SETTLEMENT);
 
     let state = get(states);
     expect(state.leases[0].closedHeight).toBe(120);
     expect(state.leases[0].withdrawn).toBe(decFromInt(100));
     expect(state.closedHeight).toBeNull();
 
-    applyBlockChanges(states, block(130, [{ kind: "deploymentClosedEvent", key: KEY }]));
+    applyBlockChanges(states, block(130, [{ kind: "deploymentClosedEvent", key: KEY }]), FRACTIONAL_SETTLEMENT);
     state = get(states);
     expect(state.closedHeight).toBe(130);
     expect(state.closeReason).toBe("close_event");
 
-    applyBlockChanges(states, block(140, [{ kind: "deploymentClosedEvent", key: KEY }]));
+    applyBlockChanges(states, block(140, [{ kind: "deploymentClosedEvent", key: KEY }]), FRACTIONAL_SETTLEMENT);
     expect(get(states).closedHeight).toBe(130);
   });
 
   it("tracks group lifecycle transitions without reopening a closed group", () => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({})]));
-    applyBlockChanges(states, block(110, [{ kind: "groupPaused", key: KEY, gseq: 1 }]));
+    applyBlockChanges(states, block(100, [create({})]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [{ kind: "groupPaused", key: KEY, gseq: 1 }]), FRACTIONAL_SETTLEMENT);
     expect(get(states).groups[0].state).toBe("paused");
 
-    applyBlockChanges(states, block(120, [{ kind: "groupClosed", key: KEY, gseq: 1 }]));
+    applyBlockChanges(states, block(120, [{ kind: "groupClosed", key: KEY, gseq: 1 }]), FRACTIONAL_SETTLEMENT);
     expect(get(states).groups[0]).toMatchObject({ state: "closed", closedHeight: 120 });
 
-    applyBlockChanges(states, block(130, [{ kind: "groupStarted", key: KEY, gseq: 1 }]));
+    applyBlockChanges(states, block(130, [{ kind: "groupStarted", key: KEY, gseq: 1 }]), FRACTIONAL_SETTLEMENT);
     expect(get(states).groups[0].state).toBe("closed");
   });
 
   it("assigns sequential event ordinals within a block", () => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({}), { kind: "deploymentUpdated", key: KEY }, bidCreated("10")]));
+    applyBlockChanges(states, block(100, [create({}), { kind: "deploymentUpdated", key: KEY }, bidCreated("10")]), FRACTIONAL_SETTLEMENT);
 
     expect(get(states).events.map(event => [event.type, event.ordinal])).toEqual([
       ["created", 0],
@@ -226,10 +514,10 @@ describe("applyBlockChanges", () => {
   it("tolerates a zero-rate lease from an unparseable bid price without dividing by zero", () => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("not-a-number")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
+    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("not-a-number")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
 
-    expect(() => applyBlockChanges(states, block(150, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]))).not.toThrow();
+    expect(() => applyBlockChanges(states, block(150, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT)).not.toThrow();
 
     const state = get(states);
     expect(state.leases[0].price).toBe(0n);
@@ -241,8 +529,8 @@ describe("applyBlockChanges", () => {
   it("warns and creates a zero-rate lease when the matching bid is missing", () => {
     const { states } = setup();
 
-    applyBlockChanges(states, block(100, [create({})]));
-    const warnings = applyBlockChanges(states, block(110, [leaseCreated()]));
+    applyBlockChanges(states, block(100, [create({})]), FRACTIONAL_SETTLEMENT);
+    const warnings = applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
 
     expect(warnings).toEqual([{ code: "AKASH_ORPHAN_REFERENCE", kind: "leaseCreated", owner: OWNER, dseq: "42", height: 110 }]);
     expect(get(states).leases).toHaveLength(1);
@@ -253,8 +541,12 @@ describe("applyBlockChanges", () => {
     const { states } = setup();
     const rivalBid = { ...LEASE_KEY, provider: "akash1rival" };
 
-    applyBlockChanges(states, block(100, [create({}), bidCreated("10"), { kind: "bidCreated", key: rivalBid, price: "9", priceDenom: "uakt" }]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
+    applyBlockChanges(
+      states,
+      block(100, [create({}), bidCreated("10"), { kind: "bidCreated", key: rivalBid, price: "9", priceDenom: "uakt" }]),
+      FRACTIONAL_SETTLEMENT
+    );
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
 
     const state = get(states);
     expect(state.bids.find(bid => bid.provider === PROVIDER)).toMatchObject({ state: "active" });
@@ -263,14 +555,15 @@ describe("applyBlockChanges", () => {
 
   it("moves an overdraw close to the block of the chain's later close events without touching the money", () => {
     const { states } = setup();
-    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
-    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]));
+    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT);
     const overdrawn = structuredClone(get(states));
 
     applyBlockChanges(
       states,
-      block(409, [{ kind: "leaseWithdrawn", key: LEASE_KEY }, { kind: "deploymentClosedEvent", key: KEY }, leaseClosedEvent({ bseq: 0 })], CHAIN_CLOSE_TIME)
+      block(409, [{ kind: "leaseWithdrawn", key: LEASE_KEY }, { kind: "deploymentClosedEvent", key: KEY }, leaseClosedEvent({ bseq: 0 })], CHAIN_CLOSE_TIME),
+      FRACTIONAL_SETTLEMENT
     );
 
     const state = get(states);
@@ -299,11 +592,15 @@ describe("applyBlockChanges", () => {
   it("moves only the lease and bid a later chain lease-close event names, then the rest with the deployment's close event", () => {
     const { states } = setup();
     const secondLease = { ...LEASE_KEY, gseq: 2 };
-    applyBlockChanges(states, block(100, [create({ deposit: "1000", groups: twoGroups() }), bidCreated("10"), { ...bidCreated("30"), key: secondLease }]));
-    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]));
-    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]));
+    applyBlockChanges(
+      states,
+      block(100, [create({ deposit: "1000", groups: twoGroups() }), bidCreated("10"), { ...bidCreated("30"), key: secondLease }]),
+      FRACTIONAL_SETTLEMENT
+    );
+    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT);
 
-    applyBlockChanges(states, block(409, [leaseClosedEvent({ gseq: 2 })], CHAIN_CLOSE_TIME));
+    applyBlockChanges(states, block(409, [leaseClosedEvent({ gseq: 2 })], CHAIN_CLOSE_TIME), FRACTIONAL_SETTLEMENT);
 
     let state = get(states);
     expect(state).toMatchObject({ closedHeight: 300, closedAt: BLOCK_TIME });
@@ -319,7 +616,7 @@ describe("applyBlockChanges", () => {
       { height: 409, ordinal: 0, txIndex: 0, msgIndex: 0, type: "lease_closed", details: { gseq: 2, oseq: 1, bseq: 0, provider: PROVIDER } }
     ]);
 
-    applyBlockChanges(states, block(500, [{ kind: "deploymentClosedEvent", key: KEY }]));
+    applyBlockChanges(states, block(500, [{ kind: "deploymentClosedEvent", key: KEY }]), FRACTIONAL_SETTLEMENT);
 
     state = get(states);
     expect(state.closedHeight).toBe(500);
@@ -330,11 +627,11 @@ describe("applyBlockChanges", () => {
 
   it("matches a later legacy lease-close event, which carries no bseq, to the overdrawn lease", () => {
     const { states } = setup();
-    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
-    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]));
+    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT);
 
-    applyBlockChanges(states, block(409, [leaseClosedEvent({})]));
+    applyBlockChanges(states, block(409, [leaseClosedEvent({})]), FRACTIONAL_SETTLEMENT);
 
     expect(get(states).leases[0].closedHeight).toBe(409);
   });
@@ -342,11 +639,11 @@ describe("applyBlockChanges", () => {
   it("moves an overdrawn lease that never had a bid on a later chain lease-close event", () => {
     const { states } = setup();
     const bidlessLease = { ...LEASE_KEY, gseq: 2 };
-    applyBlockChanges(states, block(100, [create({ deposit: "1000", groups: twoGroups() }), bidCreated("10")]));
-    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: bidlessLease }]));
-    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]));
+    applyBlockChanges(states, block(100, [create({ deposit: "1000", groups: twoGroups() }), bidCreated("10")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: bidlessLease }]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT);
 
-    applyBlockChanges(states, block(409, [leaseClosedEvent({ gseq: 2 })]));
+    applyBlockChanges(states, block(409, [leaseClosedEvent({ gseq: 2 })]), FRACTIONAL_SETTLEMENT);
 
     const state = get(states);
     expect(state.leases.map(lease => lease.closedHeight)).toEqual([300, 409]);
@@ -355,10 +652,14 @@ describe("applyBlockChanges", () => {
 
   it("ignores chain close events that arrive in the block of the overdraw", () => {
     const { states } = setup();
-    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
+    applyBlockChanges(states, block(100, [create({ deposit: "1000" }), bidCreated("10")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
 
-    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }, { kind: "deploymentClosedEvent", key: KEY }, leaseClosedEvent({ bseq: 0 })]));
+    applyBlockChanges(
+      states,
+      block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }, { kind: "deploymentClosedEvent", key: KEY }, leaseClosedEvent({ bseq: 0 })]),
+      FRACTIONAL_SETTLEMENT
+    );
 
     const state = get(states);
     expect(state.closedHeight).toBe(300);
@@ -368,12 +669,12 @@ describe("applyBlockChanges", () => {
 
   it("leaves a close made by a message where it is when chain close events arrive later", () => {
     const { states } = setup();
-    applyBlockChanges(states, block(100, [create({}), bidCreated("10")]));
-    applyBlockChanges(states, block(110, [leaseCreated()]));
-    applyBlockChanges(states, block(200, [{ kind: "deploymentClosed", key: KEY }]));
+    applyBlockChanges(states, block(100, [create({}), bidCreated("10")]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(110, [leaseCreated()]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(200, [{ kind: "deploymentClosed", key: KEY }]), FRACTIONAL_SETTLEMENT);
     const eventCount = get(states).events.length;
 
-    applyBlockChanges(states, block(409, [{ kind: "deploymentClosedEvent", key: KEY }, leaseClosedEvent({ bseq: 0 })]));
+    applyBlockChanges(states, block(409, [{ kind: "deploymentClosedEvent", key: KEY }, leaseClosedEvent({ bseq: 0 })]), FRACTIONAL_SETTLEMENT);
 
     const state = get(states);
     expect(state).toMatchObject({ closedHeight: 200, closeReason: "close_message" });
@@ -385,20 +686,24 @@ describe("applyBlockChanges", () => {
   it("leaves a lease closed by message before the overdraw where it is", () => {
     const { states } = setup();
     const secondLease = { ...LEASE_KEY, gseq: 2 };
-    applyBlockChanges(states, block(100, [create({ deposit: "1000", groups: twoGroups() }), bidCreated("10"), { ...bidCreated("30"), key: secondLease }]));
-    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]));
-    applyBlockChanges(states, block(120, [{ kind: "leaseClosed", key: secondLease }]));
-    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]));
+    applyBlockChanges(
+      states,
+      block(100, [create({ deposit: "1000", groups: twoGroups() }), bidCreated("10"), { ...bidCreated("30"), key: secondLease }]),
+      FRACTIONAL_SETTLEMENT
+    );
+    applyBlockChanges(states, block(110, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(120, [{ kind: "leaseClosed", key: secondLease }]), FRACTIONAL_SETTLEMENT);
+    applyBlockChanges(states, block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), FRACTIONAL_SETTLEMENT);
     const eventCount = get(states).events.length;
 
-    applyBlockChanges(states, block(409, [leaseClosedEvent({ gseq: 2 })]));
+    applyBlockChanges(states, block(409, [leaseClosedEvent({ gseq: 2 })]), FRACTIONAL_SETTLEMENT);
 
     const state = get(states);
     expect(state.closedHeight).toBe(300);
     expect(state.leases.map(lease => lease.closedHeight)).toEqual([300, 120]);
     expect(state.events).toHaveLength(eventCount);
 
-    applyBlockChanges(states, block(500, [{ kind: "deploymentClosedEvent", key: KEY }]));
+    applyBlockChanges(states, block(500, [{ kind: "deploymentClosedEvent", key: KEY }]), FRACTIONAL_SETTLEMENT);
 
     expect(get(states).leases.map(lease => lease.closedHeight)).toEqual([500, 120]);
   });

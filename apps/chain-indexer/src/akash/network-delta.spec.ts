@@ -6,12 +6,18 @@ import type { DeploymentAggState } from "@src/akash/deployment-reducer";
 import { applyBlockChanges } from "@src/akash/deployment-reducer";
 import type { NetworkBlockDelta, NetworkContribution } from "@src/akash/network-delta";
 import { addContribution, diffNetworkDelta, emptyContribution, isEmptyContribution, isEmptyNetworkDelta, snapshotNetworkState } from "@src/akash/network-delta";
+import type { EscrowRules } from "@src/akash/settlement";
 
 const OWNER = "akash1owner";
 const PROVIDER = "akash1prov";
 const KEY = { owner: OWNER, dseq: "42" };
 const LEASE_KEY = { ...KEY, gseq: 1, oseq: 1, bseq: 0, provider: PROVIDER };
 const BLOCK_TIME = new Date("2026-08-13T00:00:00Z");
+const FRACTIONAL_SETTLEMENT: EscrowRules = {
+  paymentOrderSettlementHeight: Number.POSITIVE_INFINITY,
+  wholeUnitSettlementHeight: Number.POSITIVE_INFINITY,
+  sameBlockPayoutHeight: Number.POSITIVE_INFINITY
+};
 
 describe("networkDelta", () => {
   it("counts a created lease with its own group's resource totals, its price and its scheduled expiry", () => {
@@ -186,7 +192,7 @@ describe("networkDelta", () => {
     const { states } = setup();
 
     const before = snapshotNetworkState(states, block(100, [{ kind: "providerDeleted", owner: OWNER }]));
-    applyBlockChanges(states, block(100, [{ kind: "providerDeleted", owner: OWNER }]));
+    applyBlockChanges(states, block(100, [{ kind: "providerDeleted", owner: OWNER }]), FRACTIONAL_SETTLEMENT);
     const delta = diffNetworkDelta(before, states, block(100, []));
 
     expect(before.size).toBe(0);
@@ -207,7 +213,7 @@ describe("networkDelta", () => {
     const states = new Map<string, DeploymentAggState>();
     const fold = (blockChanges: AkashBlockChanges): NetworkBlockDelta => {
       const before = snapshotNetworkState(states, blockChanges);
-      applyBlockChanges(states, blockChanges);
+      applyBlockChanges(states, blockChanges, FRACTIONAL_SETTLEMENT);
       return diffNetworkDelta(before, states, blockChanges);
     };
     return { states, fold };

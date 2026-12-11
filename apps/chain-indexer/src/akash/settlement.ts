@@ -1,4 +1,13 @@
-import { decMul, decMulInt, decQuo, decTruncateInt, minBigInt } from "@src/akash/dec";
+import { decFromInt, decMul, decMulInt, decQuo, decTruncateInt, minBigInt } from "@src/akash/dec";
+
+export interface EscrowRules {
+  /** The akash-node v1.0.0 upgrade height, from which the keeper pays a short balance out in payment order and a lease creation no longer credits the leases it settles. */
+  paymentOrderSettlementHeight: number;
+  /** The akash-node v1.1.0 upgrade height, from which the keeper owes each lease whole units at every settlement. */
+  wholeUnitSettlementHeight: number;
+  /** The akash-node v2.2.0 upgrade height, from which a withdrawal or a deployment close pays out again when the deployment was already settled in that block. */
+  sameBlockPayoutHeight: number;
+}
 
 export interface SettlementDeployment {
   /** Escrow funds in Dec atomics (10^-18 of the u-denom unit). */
@@ -12,6 +21,8 @@ export interface SettlementLease {
   price: bigint;
   /** Accrued-but-unwithdrawn earnings (the on-chain payment balance); payouts truncate from here. */
   balance: bigint;
+  /** What an overdraw left owed to the lease (the on-chain payment's unsettled amount), in Dec atomics. */
+  unsettled: bigint;
   closedHeight: number | null;
 }
 
@@ -29,15 +40,8 @@ export function sumLeaseRate<T extends { price: bigint }>(leases: T[]): bigint {
   return leases.reduce((sum, lease) => sum + lease.price, 0n);
 }
 
-/**
- * Port of akash-node x/escrow account settlement (x/escrow/keeper, accountSettle) on exact LegacyDec
- * math. Mutates the passed state objects: moves the exact Dec accrual since the last settlement from
- * the account funds into each open lease's unwithdrawn balance, and on overdraw distributes the
- * remaining funds by rate weight and closes the deployment with all open leases. Payouts (which
- * truncate to whole units, with the fraction refunded on lease close) are the caller's concern —
- * settlement only accrues.
- */
-export function settle(deployment: SettlementDeployment, openLeases: SettlementLease[], height: number): SettlementResult {
+/** Port of akash-node x/escrow accountSettle on exact LegacyDec math; mutates the passed states, and expects the open leases in escrow payment order. */
+export function settle(deployment: SettlementDeployment, openLeases: SettlementLease[], height: number, rules: EscrowRules): SettlementResult {
   const blockRate = sumLeaseRate(openLeases);
 
   if (height === deployment.lastWithdrawHeight) return { blockRate, overdrawn: false };
@@ -49,6 +53,62 @@ export function settle(deployment: SettlementDeployment, openLeases: SettlementL
 
   if (blockRate <= 0n) return { blockRate, overdrawn: false };
 
+  const overdrawn =
+    height >= rules.paymentOrderSettlementHeight
+      ? accrueInPaymentOrder(deployment, openLeases, heightDelta, height >= rules.wholeUnitSettlementHeight)
+      : accrueFullBlocksThenByRateWeight(deployment, openLeases, blockRate, heightDelta, height);
+
+  if (overdrawn) {
+    deployment.closedHeight = height;
+    for (const lease of openLeases) {
+      lease.closedHeight = height;
+    }
+  }
+
+  return { blockRate, overdrawn };
+}
+
+/** From akash-node v1.0.0 the keeper's PaymentCreate settles the account and saves only the account, so the open leases never receive what that settlement took from the deployment. */
+export function settleOnLeaseCreation(deployment: SettlementDeployment, openLeases: SettlementLease[], height: number, rules: EscrowRules): SettlementResult {
+  const leaseBalancesBefore = openLeases.map(lease => lease.balance);
+  const result = settle(deployment, openLeases, height, rules);
+
+  if (height >= rules.paymentOrderSettlementHeight && !result.overdrawn) {
+    openLeases.forEach((lease, index) => {
+      lease.balance = leaseBalancesBefore[index];
+    });
+  }
+
+  return result;
+}
+
+/** The v1.0.0 keeper zeroes the unsettled amount it computes, so a shortfall is only remembered once settlement is in whole units. */
+function accrueInPaymentOrder(deployment: SettlementDeployment, openLeases: SettlementLease[], heightDelta: bigint, inWholeUnits: boolean): boolean {
+  let overdrawn = false;
+
+  for (const lease of openLeases) {
+    const exactlyOwed = decMulInt(lease.price, heightDelta);
+    const owed = inWholeUnits ? decFromInt(decTruncateInt(exactlyOwed)) : exactlyOwed;
+    const paid = minBigInt(owed, deployment.balance);
+    lease.balance += paid;
+    deployment.balance -= paid;
+
+    if (paid < owed) {
+      overdrawn = true;
+      lease.unsettled += inWholeUnits ? owed - paid : 0n;
+    }
+  }
+
+  return overdrawn;
+}
+
+function accrueFullBlocksThenByRateWeight(
+  deployment: SettlementDeployment,
+  openLeases: SettlementLease[],
+  blockRate: bigint,
+  heightDelta: bigint,
+  height: number
+): boolean {
   const numFullBlocks = minBigInt(decTruncateInt(decQuo(deployment.balance, blockRate)), heightDelta);
 
   for (const lease of openLeases) {
@@ -56,10 +116,10 @@ export function settle(deployment: SettlementDeployment, openLeases: SettlementL
   }
   deployment.balance -= decMulInt(blockRate, numFullBlocks);
 
-  if (numFullBlocks === heightDelta) return { blockRate, overdrawn: false };
+  if (numFullBlocks === heightDelta) return false;
 
   distributeWeighted(deployment, openLeases, blockRate, height);
-  return { blockRate, overdrawn: true };
+  return true;
 }
 
 function distributeWeighted(deployment: SettlementDeployment, openLeases: SettlementLease[], blockRate: bigint, height: number): void {
@@ -77,10 +137,5 @@ function distributeWeighted(deployment: SettlementDeployment, openLeases: Settle
   const dust = deployment.balance < 0n ? -deployment.balance : deployment.balance;
   if (dust > MAX_SETTLEMENT_DUST) {
     throw new Error(`Invalid settlement at height ${height}: ${deployment.balance} atomics remain after weighted distribution`);
-  }
-
-  deployment.closedHeight = height;
-  for (const lease of openLeases) {
-    lease.closedHeight = height;
   }
 }

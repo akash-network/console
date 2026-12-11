@@ -555,6 +555,7 @@ export const Leases = akashSchema.table(
     denom: text("denom").notNull(),
     balance: numeric("balance", { precision: 38, scale: 18 }).notNull().default("0"),
     withdrawnAmount: numeric("withdrawn_amount", { precision: 38, scale: 18 }).notNull().default("0"),
+    unsettledAmount: numeric("unsettled_amount", { precision: 38, scale: 18 }).notNull().default("0"),
     predictedClosedHeight: numeric("predicted_closed_height", { precision: 30, scale: 0 }).notNull(),
     createdHeight: bigint("created_height", { mode: "number" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),

@@ -155,6 +155,32 @@ Every committed block also derives a balance ledger and an address activity log,
 
 The reason heuristic is deliberately MVP: coincident mint/burn/slash win first, then the module account on the holder's side of the movement (falling back to the counterparty's), then the denom. Per-deployment/lease attribution of escrow movements is left for later.
 
+## Escrow settlement
+
+Deployment balances and lease payouts are not read from the chain; they are replayed from the deployment and market messages with a port of the chain's escrow keeper (`src/akash/settlement.ts`, `src/akash/deployment-reducer.ts`). The keeper's behaviour changed with three akash-node upgrades, so the port follows the height of each on every network (`src/akash/escrow-rules.ts`):
+
+| Upgrade | Mainnet | Sandbox |
+| --- | --- | --- |
+| v1.0.0 | 23,939,793 | 202,555 |
+| v1.1.0 | 24,332,547 | 747,200 |
+| v2.2.0 | 29,399,482 | 6,081,150 |
+
+- Before v1.0.0, a settlement accrues each lease's exact rate for the blocks elapsed, and a deployment that runs out splits what is left between its leases by rate.
+- From v1.0.0, a deployment that cannot cover what its leases are owed pays them in the order of their escrow payment keys (`gseq/oseq/provider`) until the balance is gone.
+- From v1.0.0, creating a lease settles the deployment without crediting its other open leases: what they were owed since the last settlement leaves the deployment's balance and reaches no lease.
+- From v1.0.0 until v2.2.0, a withdrawal or a deployment close pays nothing out when the deployment was already settled in the same block. A withdrawal's amount stays in the lease's balance for the next payout; a lease still open at such a deployment close is never paid what it had accrued.
+- From v1.1.0, a settlement owes each lease only the whole units of its rate times the blocks elapsed, and the fraction is dropped. What a short balance could not pay is kept as the lease's `unsettled_amount`. A later deposit pays those amounts in payment order, as far as it goes, and what it does not cover stays unsettled.
+
+Several of these are defects of the keeper rather than intended rules. The port reproduces them because they decided what providers were paid.
+
+Under all of these a payout moves only whole units to the provider. The fraction stays in the lease's `balance`, also once the lease is closed, and never returns to the deployment; the ACT denom migration below counts open leases only, so its totals depend on this.
+
+A lease's `withdrawn_amount` therefore equals the chain's escrow payment `withdrawn` for the same lease, with one known exception. From v1.0.0 until v2.2.0, a lease closed in a block that had already settled its deployment kept its escrow payment open on the chain: the payment went on accruing and was paid when the deployment closed. The port closes and pays such a lease when the chain closed the lease, so it shows less than the chain paid. One lease of the 15,461 on sandbox is affected.
+
+One more difference is expected on mainnet only and has not been checked against mainnet state. The v1.1.0 upgrade handler closed every open escrow account funded in axlUSDC at its upgrade block, zeroing its leases' balances instead of paying them. The port sees only the close events of that block and settles and pays those leases like any other close, so it can show up to one settlement more per such lease than the chain paid.
+
+Changing these rules means rebuilding the deployment tables with an `akash` module replay.
+
 ## ACT denom migration
 
 The BME network upgrade converted every open escrow in place — axlUSDC to uact at par in the upgrade block itself, uakt to uact at the oracle AKT/USD rate over the following blocks — without emitting per-account events. The pipeline replays that conversion from what the blocks do show (`src/bme/act-migration.service.ts`): the first native `akash.bme.v1.*` event marks the upgrade block, where axlUSDC deployments convert and every open uakt deployment is queued in the chain's drain order (owner address, then dseq). Each later block whose BME module account burned uakt and minted uact was a drain block: queue entries are consumed in order, converting deployments, their open leases, open/active bids and open/paused group resource prices, until the computed totals equal the block's burn/mint events exactly. The rate is the latest `EventPriceData` from strictly earlier blocks, matching the one-block lag of the oracle's stored aggregate. Overshooting the block's totals aborts the commit — a wrong rate cannot corrupt silently — and running out of queue first logs `ACT_MIGRATION_DRAIN_SHORTFALL`, which is expected on partial-window backfills and a red flag on a full sync.
