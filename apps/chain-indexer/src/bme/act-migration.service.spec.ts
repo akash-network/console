@@ -206,7 +206,7 @@ describe(ActMigrationService.name, () => {
           { id: 12, denom: "uakt", balance: "50", deposit: "50", withdrawnAmount: "0", blockRate: "0", closedHeight: 2552655 },
           { id: 11, denom: "uakt", balance: "100.5", deposit: "100", withdrawnAmount: "10", blockRate: "10", closedHeight: null }
         ],
-        drainLeases: [{ deploymentId: 11, gseq: 1, oseq: 1, bseq: 0, providerAccountId: 7, price: "10", balance: "8", withdrawnAmount: "7" }],
+        drainLeases: [drainLease({ deploymentId: 11, price: "10", balance: "8", withdrawnAmount: "7" })],
         remainingAfter: 0
       });
       const step = drainStep({ height: 2552660, aktUsdRate: "0.5", bankTotals: { burnedUakt: 108n, burnedUsdc: 0n, mintedUact: 54n } });
@@ -217,7 +217,7 @@ describe(ActMigrationService.name, () => {
       const deploymentUpdate = recorded.updates.find(update => update.table === Deployments);
       expect(deploymentUpdate?.set).toEqual({ denom: "uact", balance: "50.25", deposit: "50", withdrawnAmount: "5", blockRate: "5" });
       const leaseUpdate = recorded.updates.find(update => update.table === Leases);
-      expect(leaseUpdate?.set).toEqual({ denom: "uact", price: "5", balance: "4", withdrawnAmount: "3" });
+      expect(leaseUpdate?.set).toEqual({ denom: "uact", price: "5", balance: "4", unsettledAmount: "0", withdrawnAmount: "3" });
       const queueUpdate = recorded.updates.find(update => update.table === ActMigrationQueue);
       expect(queueUpdate?.set).toEqual({ convertedAtHeight: 2552660 });
       expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "ACT_MIGRATION_DRAIN_APPLIED", converted: 1, skippedClosed: 1 }));
@@ -225,6 +225,55 @@ describe(ActMigrationService.name, () => {
         ACT_MIGRATION_STREAMS.drainAt(2552660),
         ACT_MIGRATION_STREAMS.drained
       ]);
+    });
+
+    it("converts a queued deployment that overdrew before its slot, with the leases the overdraw closed and a payment left open before it", async () => {
+      const { service, tx, recorded, logger } = setup({
+        queuePending: 1,
+        queueSlots: [{ position: 0, deploymentId: 11 }],
+        drainDeployments: [
+          { id: 11, denom: "uakt", balance: "0", deposit: "100", withdrawnAmount: "100", blockRate: "0", closedHeight: 2552655, closeReason: "overdrawn" }
+        ],
+        drainLeases: [
+          drainLease({ deploymentId: 11, gseq: 1, balance: "0.75", unsettledAmount: "6", closedHeight: 2552655 }),
+          drainLease({ deploymentId: 11, gseq: 2, balance: "0.75", closedHeight: 2552655 }),
+          drainLease({ deploymentId: 11, gseq: 3, balance: "0.9", closedHeight: 2552000 }),
+          drainLease({ deploymentId: 11, gseq: 4, balance: "0.5", closedHeight: 2552000, paymentLeftOpen: true })
+        ],
+        remainingAfter: 0
+      });
+      const step = drainStep({ height: 2552660, aktUsdRate: "0.5", bankTotals: { burnedUakt: 2n, burnedUsdc: 0n, mintedUact: 1n } });
+
+      const outcome = await service.applySegment(tx, segmentWith(step));
+
+      expect(outcome).toEqual({ queueRemaining: 0, drained: true });
+      expect(recorded.updates.find(update => update.table === Deployments)?.set).toMatchObject({ denom: "uact", balance: "0" });
+      expect(recorded.updates.filter(update => update.table === Leases).map(update => update.set)).toEqual([
+        { denom: "uact", price: "5", balance: "0.375", unsettledAmount: "3", withdrawnAmount: "0" },
+        { denom: "uact", price: "5", balance: "0.375", unsettledAmount: "0", withdrawnAmount: "0" },
+        { denom: "uact", price: "5", balance: "0.25", unsettledAmount: "0", withdrawnAmount: "0" }
+      ]);
+      expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "ACT_MIGRATION_DRAIN_APPLIED", converted: 1, skippedClosed: 0 }));
+    });
+
+    it.each([
+      ["closed by a message", "close_message"],
+      ["closed by a chain event", "close_event"]
+    ])("spends the slot of a queued deployment %s without converting it", async (_, closeReason) => {
+      const { service, tx, recorded, logger } = setup({
+        queuePending: 1,
+        queueSlots: [{ position: 0, deploymentId: 11 }],
+        drainDeployments: [{ id: 11, denom: "uakt", balance: "40", deposit: "100", withdrawnAmount: "60", blockRate: "0", closedHeight: 2552655, closeReason }],
+        drainLeases: [drainLease({ deploymentId: 11, balance: "0.75", closedHeight: 2552655 })],
+        extraEmptySlotReads: 1,
+        remainingAfter: 0
+      });
+      const step = drainStep({ height: 2552660, aktUsdRate: "0.5", bankTotals: { burnedUakt: 40n, burnedUsdc: 0n, mintedUact: 20n } });
+
+      await service.applySegment(tx, segmentWith(step));
+
+      expect(recorded.updates.filter(update => update.table === Deployments || update.table === Leases)).toEqual([]);
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "ACT_MIGRATION_DRAIN_SHORTFALL", converted: 0, skippedClosed: 1 }));
     });
 
     it("aborts the block when converting the next queue entry would overshoot the chain's totals", async () => {
@@ -341,6 +390,23 @@ describe(ActMigrationService.name, () => {
       blocks: [block({ height: 20 })],
       step: null,
       observations: { lastAktUsdPrice: observations.lastAktUsdPrice ?? null }
+    };
+  }
+
+  function drainLease(overrides: Record<string, unknown>) {
+    return {
+      deploymentId: 11,
+      gseq: 1,
+      oseq: 1,
+      bseq: 0,
+      providerAccountId: 7,
+      price: "10",
+      balance: "0",
+      unsettledAmount: "0",
+      withdrawnAmount: "0",
+      closedHeight: null,
+      paymentLeftOpen: false,
+      ...overrides
     };
   }
 

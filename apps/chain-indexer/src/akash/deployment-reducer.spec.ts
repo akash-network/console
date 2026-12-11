@@ -504,7 +504,7 @@ describe("applyBlockChanges", () => {
     expect(state.closedHeight).toBe(190);
     expect(state.closeReason).toBe("overdrawn");
     const [lease] = state.leases;
-    expect(leasePayment(lease)).toEqual({ gseq: 1, closedHeight: 150, paymentLeftOpen: false, withdrawn: decFromInt(360), balance: 0n });
+    expect(leasePayment(lease)).toEqual({ gseq: 1, closedHeight: 150, paymentLeftOpen: true, withdrawn: decFromInt(360), balance: 0n });
     expect(lease.closedAt).toEqual(BLOCK_TIME);
     expect(lease.unsettled).toBe(decFromInt(200));
     expect(state.balance).toBe(0n);

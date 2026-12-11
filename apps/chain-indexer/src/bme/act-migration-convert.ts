@@ -29,12 +29,13 @@ export function convertDeploymentAmounts(
 
 /** `withdrawn` mirrors the on-chain integer Coin: convert its integral value, truncating like the chain. */
 export function convertLeaseAmounts(
-  input: { price: string; balance: string; withdrawnAmount: string },
+  input: { price: string; balance: string; unsettledAmount: string; withdrawnAmount: string },
   rate: bigint
-): { price: string; balance: string; withdrawnAmount: string } {
+): { price: string; balance: string; unsettledAmount: string; withdrawnAmount: string } {
   return {
     price: decToString(decMul(decFromString(input.price), rate)),
     balance: decToString(decMul(decFromString(input.balance), rate)),
+    unsettledAmount: decToString(decMul(decFromString(input.unsettledAmount), rate)),
     withdrawnAmount: convertIntCoinAmount(decTruncateInt(decFromString(input.withdrawnAmount)).toString(), rate)
   };
 }

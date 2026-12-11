@@ -50,11 +50,12 @@ describe("act-migration-convert", () => {
   });
 
   describe("convertLeaseAmounts", () => {
-    it("scales price and balance as Decs and the withdrawn amount as a truncated integer Coin", () => {
-      const converted = convertLeaseAmounts({ price: "1000", balance: "500.5", withdrawnAmount: "999999" }, SANDBOX_RATE);
+    it("scales price, balance and unsettled amount as Decs and the withdrawn amount as a truncated integer Coin", () => {
+      const converted = convertLeaseAmounts({ price: "1000", balance: "500.5", unsettledAmount: "20", withdrawnAmount: "999999" }, SANDBOX_RATE);
 
       expect(converted.price).toBe("626.31048");
       expect(converted.balance).toBe("313.46839524");
+      expect(converted.unsettledAmount).toBe("12.5262096");
       expect(converted.withdrawnAmount).toBe("626309");
     });
   });

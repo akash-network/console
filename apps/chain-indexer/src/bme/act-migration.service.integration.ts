@@ -42,6 +42,27 @@ describe(ActMigrationService.name, () => {
     ]);
   });
 
+  it("drains a deployment that overdrew before its slot, with the lease the overdraw closed and none closed earlier", async () => {
+    const { service, db, deploymentId } = await setup({ denom: "uakt", balance: "0", resourcePriceDenom: "uakt", overdrawnAt: 2552655 });
+    await db.insert(ActMigrationQueue).values({ position: 0, deploymentId });
+
+    const outcome = await db.transaction(tx =>
+      service.applySegment(tx, {
+        blocks: [],
+        step: { kind: "drain", height: 2552660, aktUsdRate: "0.5", bankTotals: { burnedUakt: 14n, burnedUsdc: 0n, mintedUact: 7n }, validatable: true },
+        observations: { lastAktUsdPrice: null }
+      })
+    );
+
+    expect(outcome).toEqual({ queueRemaining: 0, drained: true });
+    expect(await readLeases(db)).toEqual([
+      { gseq: 1, denom: "uact", price: "5.000000000000000000", balance: "4.250000000000000000" },
+      { gseq: 2, denom: "uact", price: "2.000000000000000000", balance: "3.125000000000000000" },
+      { gseq: 3, denom: "uakt", price: "2.000000000000000000", balance: "0.750000000000000000" }
+    ]);
+    expect(await db.select({ denom: Deployments.denom }).from(Deployments)).toEqual([{ denom: "uact" }]);
+  });
+
   it("renames an axlUSDC lease whose payment was left open at the upgrade, and counts its balance in the block's totals", async () => {
     const { service, db, logger } = await setup({ denom: "uusdc", balance: "20.5", resourcePriceDenom: IBC_USDC_DENOMS[0] });
 
@@ -65,7 +86,7 @@ describe(ActMigrationService.name, () => {
     return await db.select({ gseq: Leases.gseq, denom: Leases.denom, price: Leases.price, balance: Leases.balance }).from(Leases).orderBy(asc(Leases.gseq));
   }
 
-  async function setup(input: { denom: string; balance: string; resourcePriceDenom: string }) {
+  async function setup(input: { denom: string; balance: string; resourcePriceDenom: string; overdrawnAt?: number }) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     await db.delete(ActMigrationQueue);
     await db.delete(ActMigrationState);
@@ -92,6 +113,9 @@ describe(ActMigrationService.name, () => {
         lastProcessedHeight: 60,
         createdHeight: 10,
         createdAt: CREATED_AT,
+        closedHeight: input.overdrawnAt ?? null,
+        closedAt: input.overdrawnAt === undefined ? null : CREATED_AT,
+        closeReason: input.overdrawnAt === undefined ? null : "overdrawn",
         cpuUnits: 0,
         gpuUnits: 0,
         memoryBytes: 0,
@@ -117,7 +141,7 @@ describe(ActMigrationService.name, () => {
     });
 
     const leases = [
-      { gseq: 1, price: "10", balance: "8.5", closedHeight: null, paymentLeftOpen: false },
+      { gseq: 1, price: "10", balance: "8.5", closedHeight: input.overdrawnAt ?? null, paymentLeftOpen: false },
       { gseq: 2, price: "4", balance: "6.25", closedHeight: 50, paymentLeftOpen: true },
       { gseq: 3, price: "2", balance: "0.75", closedHeight: 55, paymentLeftOpen: false }
     ];
