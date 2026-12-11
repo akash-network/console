@@ -43,6 +43,10 @@ export const AppBuilds = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
   },
   table => ({
-    appIdCreatedAtIdx: index("app_builds_app_id_created_at_idx").on(table.appId, table.createdAt)
+    appIdCreatedAtIdx: index("app_builds_app_id_created_at_idx").on(table.appId, table.createdAt),
+    /** Backs leaving a build lease's own activities out of the feeds, which looks one up by its dseq for every listed activity. */
+    buildRefIdx: index("app_builds_build_ref_idx")
+      .on(table.buildRef)
+      .where(sql`${table.buildRef} IS NOT NULL`)
   })
 );

@@ -10,6 +10,7 @@ import { UserRepository } from "@src/user/repositories/user/user.repository";
 import { type ActivityFeed, ActivityRepository, isDedupeKeyTaken, isUnknownUser, type PendingActivitySummary } from "./activity.repository";
 
 import { seedDeploymentSetting } from "@test/seeders/db/deployment-setting.seeder";
+import { seedApp, seedAppBuild } from "@test/seeders/db/git-deployment.seeder";
 import { seedOrganization, seedOrganizationWithOwner, seedProject } from "@test/seeders/db/organization.seeder";
 import { createOrganizationContext } from "@test/seeders/organization-context.seeder";
 
@@ -123,6 +124,20 @@ describe(ActivityRepository.name, () => {
       expect(page).toEqual([]);
     });
 
+    it("leaves out what concerns the lease a git build ran in, and keeps another owner's deployment sharing its dseq", async () => {
+      const { repository, createUser, seed, seedBuildLease } = setup();
+      const owner = await createUser();
+      const stranger = await createUser();
+      const { dseq } = await seedBuildLease(owner.id);
+      const aboutApp = await seed(owner.id, { type: "deployment_update" });
+      await seed(owner.id, { type: "deployment_create", meta: { dseq } });
+      await seed(owner.id, { type: "lease_create", meta: { dseq } });
+      const strangersDeployment = await seed(stranger.id, { meta: { dseq } });
+
+      expect((await repository.accessibleBy(owner.ability, "read").findPage({ limit: 10 })).map(activity => activity.id)).toEqual([aboutApp.id]);
+      expect((await repository.accessibleBy(stranger.ability, "read").findPage({ limit: 10 })).map(activity => activity.id)).toEqual([strangersDeployment.id]);
+    });
+
     it("lists nothing in a feed narrowed to no project", async () => {
       const { repository, createUser, seedProjectFeed } = setup();
       const owner = await createUser();
@@ -171,6 +186,16 @@ describe(ActivityRepository.name, () => {
       await seed(stranger.id);
 
       expect(await repository.accessibleBy(owner.ability, "read").countUnseen()).toBe(2);
+    });
+
+    it("leaves out what concerns the lease a git build ran in", async () => {
+      const { repository, createUser, seed, seedBuildLease } = setup();
+      const owner = await createUser();
+      const { dseq } = await seedBuildLease(owner.id);
+      await seed(owner.id);
+      await seed(owner.id, { meta: { dseq } });
+
+      expect(await repository.accessibleBy(owner.ability, "read").countUnseen()).toBe(1);
     });
 
     it("counts only the unseen activities of the feed it is given", async () => {
@@ -646,7 +671,16 @@ describe(ActivityRepository.name, () => {
       return { team, personal, inTeam, inPersonal, unfiled };
     }
 
-    return { repository, createUser, seed, seedFeeds, seedProjectFeed };
+    async function seedBuildLease(userId: string) {
+      const organization = await seedOrganization({ type: "personal", createdByUserId: userId });
+      const app = await seedApp({ userId, organizationId: organization.id });
+      const dseq = faker.string.numeric(7);
+      await seedAppBuild({ appId: app.id, buildRef: dseq });
+
+      return { dseq };
+    }
+
+    return { repository, createUser, seed, seedFeeds, seedProjectFeed, seedBuildLease };
   }
 
   function alertOf(userId: string, { type, dedupeKey, dseq }: { type: AlertActivityType; dedupeKey: string; dseq?: string }) {
