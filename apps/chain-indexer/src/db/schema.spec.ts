@@ -1,4 +1,4 @@
-import { getTableConfig } from "drizzle-orm/pg-core";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -137,6 +137,27 @@ describe("akash deployment schema", () => {
     expect(config.columns.map(column => column.name)).toEqual(
       expect.arrayContaining(["cpu_units", "gpu_units", "memory_bytes", "ephemeral_storage_bytes", "persistent_storage_bytes"])
     );
+  });
+
+  it("indexes deployments by owner, by owner while open, and by the block that created them", () => {
+    const indexes = getTableConfig(Deployments).indexes.map(index => ({
+      name: index.config.name,
+      columns: index.config.columns.map(column => ("name" in column ? column.name : undefined)),
+      isPartial: index.config.where !== undefined
+    }));
+
+    expect(indexes).toEqual([
+      { name: "deployments_owner_dseq_idx", columns: ["owner_account_id", "dseq"], isPartial: false },
+      { name: "deployments_owner_created_idx", columns: ["owner_account_id", "created_height"], isPartial: false },
+      { name: "deployments_owner_open_idx", columns: ["owner_account_id", "created_height"], isPartial: true },
+      { name: "deployments_created_height_idx", columns: ["created_height"], isPartial: false }
+    ]);
+  });
+
+  it("keeps the open-deployments index to rows without a close height", () => {
+    const openIndex = getTableConfig(Deployments).indexes.find(index => index.config.name === "deployments_owner_open_idx");
+
+    expect(new PgDialect().sqlToQuery(openIndex!.config.where!).sql).toBe('"akash"."deployments"."closed_height" IS NULL');
   });
 
   it("tracks escrow state and the replay watermark on the deployment row", () => {

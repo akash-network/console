@@ -1577,6 +1577,140 @@
         }
       }
     },
+    "/v1/gpu-deployment-bids": {
+      "get": {
+        "operationId": "listGpuDeploymentBids",
+        "summary": "List the single-gpu deployments created from a block on, with the bids placed on them",
+        "tags": [
+          "Deployments"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Deployments created before this block, and bids placed before it, are left out",
+              "example": 1234000
+            },
+            "required": true,
+            "description": "Deployments created before this block, and bids placed before it, are left out",
+            "name": "minHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200,
+              "description": "Deployments to return",
+              "example": 200
+            },
+            "required": false,
+            "description": "Deployments to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,19}-\\d{1,19}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-42"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "after",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of deployments, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "deployments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "owner": {
+                                "type": "string"
+                              },
+                              "dseq": {
+                                "type": "string"
+                              },
+                              "createdHeight": {
+                                "type": "number"
+                              },
+                              "bids": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "height": {
+                                      "type": "number"
+                                    },
+                                    "datetime": {
+                                      "type": "string"
+                                    },
+                                    "txHash": {
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "type": "string"
+                                    },
+                                    "data": {
+                                      "nullable": true,
+                                      "description": "The bid message in proto JSON form"
+                                    }
+                                  },
+                                  "required": [
+                                    "height",
+                                    "datetime",
+                                    "txHash",
+                                    "type"
+                                  ]
+                                },
+                                "description": "The bids providers placed on the deployment's orders, oldest first"
+                              }
+                            },
+                            "required": [
+                              "owner",
+                              "dseq",
+                              "createdHeight",
+                              "bids"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `after` to read the deployments that follow; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "deployments",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/grants/{granter}/{grantee}/changes": {
       "get": {
         "operationId": "listGrantChanges",

@@ -466,7 +466,8 @@ export const Deployments = akashSchema.table(
     index("deployments_owner_created_idx").on(t.ownerAccountId, t.createdHeight),
     index("deployments_owner_open_idx")
       .on(t.ownerAccountId, t.createdHeight)
-      .where(sql`${t.closedHeight} IS NULL`)
+      .where(sql`${t.closedHeight} IS NULL`),
+    index("deployments_created_height_idx").on(t.createdHeight)
   ]
 );
 

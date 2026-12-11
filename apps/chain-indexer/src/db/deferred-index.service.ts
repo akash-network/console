@@ -22,6 +22,7 @@ export const DEFERRABLE_INDEXES: ReadonlyArray<{ schema: string; name: string }>
   { schema: "cosmos", name: "block_events_type_ids_idx" },
   { schema: "akash", name: "deployments_owner_created_idx" },
   { schema: "akash", name: "deployments_owner_open_idx" },
+  { schema: "akash", name: "deployments_created_height_idx" },
   { schema: "akash", name: "leases_provider_idx" },
   { schema: "akash", name: "leases_open_idx" },
   { schema: "akash", name: "bme_ledger_records_height_idx" },

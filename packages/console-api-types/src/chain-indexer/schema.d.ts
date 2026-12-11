@@ -232,6 +232,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/gpu-deployment-bids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the single-gpu deployments created from a block on, with the bids placed on them */
+        get: operations["listGpuDeploymentBids"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/grants/{granter}/{grantee}/changes": {
         parameters: {
             query?: never;
@@ -831,6 +848,52 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listGpuDeploymentBids: {
+        parameters: {
+            query: {
+                /** @description Deployments created before this block, and bids placed before it, are left out */
+                minHeight: number;
+                /** @description Deployments to return */
+                limit?: number;
+                /** @description The `nextCursor` of the previous page */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of deployments, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            deployments: {
+                                owner: string;
+                                dseq: string;
+                                createdHeight: number;
+                                /** @description The bids providers placed on the deployment's orders, oldest first */
+                                bids: {
+                                    height: number;
+                                    datetime: string;
+                                    txHash: string;
+                                    type: string;
+                                    /** @description The bid message in proto JSON form */
+                                    data?: unknown;
+                                }[];
+                            }[];
+                            /** @description Pass as `after` to read the deployments that follow; null on the last page */
+                            nextCursor: string | null;
+                        };
+                    };
+                };
             };
         };
     };
