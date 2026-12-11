@@ -110,7 +110,7 @@ export class DeploymentDepositsService {
     return { deposits: page.map(toDeposit), nextCursor: rows.length > limit ? toCursor(page[page.length - 1]) : null };
   }
 
-  /** The newest block whose deposits `list` can see, which tells a caller whether a deposit it did not find is missing or only not indexed yet. */
+  /** The newest block whose deposits `list` can see, which tells a caller whether a deposit it did not find is missing or only not indexed yet; a replay that has committed nothing yet answers with the first block, so its rebuild is still reported. */
   async findTip(): Promise<DeploymentDepositsTip | null> {
     const [row] = await this.#db.execute<{ height: string | number; datetime: Date | string; rebuilding: boolean }>(sql`
       SELECT
@@ -119,7 +119,11 @@ export class DeploymentDepositsService {
         EXISTS (SELECT 1 FROM ${IndexerState} WHERE ${IndexerState.stream} = ${DEPLOYMENT_EVENTS_REPLAY_STREAM}) AS rebuilding
       FROM ${Blocks}
       WHERE ${Blocks.height} <= COALESCE(
-        (SELECT ${IndexerState.lastHeight} FROM ${IndexerState} WHERE ${IndexerState.stream} = ${DEPLOYMENT_EVENTS_REPLAY_STREAM}),
+        (
+          SELECT GREATEST(${IndexerState.lastHeight}, (SELECT MIN(first_block.height) FROM ${Blocks} AS first_block))
+          FROM ${IndexerState}
+          WHERE ${IndexerState.stream} = ${DEPLOYMENT_EVENTS_REPLAY_STREAM}
+        ),
         9223372036854775807
       )
       ORDER BY ${Blocks.height} DESC

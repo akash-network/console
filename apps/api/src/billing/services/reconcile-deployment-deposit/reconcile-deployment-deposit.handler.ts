@@ -122,7 +122,7 @@ export class ReconcileDeploymentDepositHandler implements JobHandler<ReconcileDe
 
     if (!this.#isIndexBehind(pending, indexTip.latestBlockTime) || !this.#canWaitForIndex(indexTip, indexLagRetries)) return false;
 
-    const nextIndexLagRetries = this.#nextIndexLagRetries(indexLagRetries);
+    const nextIndexLagRetries = this.#nextIndexLagRetries(indexTip, indexLagRetries);
     try {
       await this.jobQueueService.enqueue(new ReconcileDeploymentDeposit({ txHash, indexLagRetries: nextIndexLagRetries }), {
         singletonKey: `${ReconcileDeploymentDeposit[JOB_NAME]}.${txHash}.${nextIndexLagRetries}`,
@@ -142,8 +142,9 @@ export class ReconcileDeploymentDepositHandler implements JobHandler<ReconcileDe
     return indexTip.isRebuilding || indexLagRetries < MAX_INDEX_LAG_RETRIES;
   }
 
-  #nextIndexLagRetries(indexLagRetries: number): number {
-    return Math.min(indexLagRetries + 1, MAX_INDEX_LAG_RETRIES);
+  /** A wait on a rebuild starts the count over, so one failed read of the tip during or after it still has waits left. */
+  #nextIndexLagRetries(indexTip: DepositIndexTip, indexLagRetries: number): number {
+    return indexTip.isRebuilding ? 1 : indexLagRetries + 1;
   }
 
   /** The tip must be read before the lookup it judges, since the index stores a block with its transactions, so a tip past the window means that lookup saw them all. */
@@ -177,7 +178,7 @@ export class ReconcileDeploymentDepositHandler implements JobHandler<ReconcileDe
   async #voidUnlessIndexBehind(unseen: DeploymentDepositOutput[], indexTip: DepositIndexTip, indexLagRetries: number): Promise<void> {
     const depositIds = unseen.map(({ id }) => id);
     const isIndexBehind = this.#isIndexBehind(unseen, indexTip.latestBlockTime);
-    const nextIndexLagRetries = this.#nextIndexLagRetries(indexLagRetries);
+    const nextIndexLagRetries = this.#nextIndexLagRetries(indexTip, indexLagRetries);
 
     if (isIndexBehind && this.#canWaitForIndex(indexTip, indexLagRetries) && (await this.#waitForIndex(depositIds, nextIndexLagRetries))) {
       this.logger.warn({ event: "DEPLOYMENT_DEPOSIT_INDEX_BEHIND", depositIds, ...indexTip, indexLagRetries: nextIndexLagRetries });

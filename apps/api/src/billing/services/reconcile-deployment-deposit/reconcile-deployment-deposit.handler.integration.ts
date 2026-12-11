@@ -101,8 +101,8 @@ describe(ReconcileDeploymentDepositHandler.name, () => {
       await handler.handle({ txHash, indexLagRetries: 6, version: 1 }, { id: faker.string.uuid(), ...LAST_ATTEMPT });
 
       expect(await findDeploymentDeposit(pending.id)).toMatchObject({ status: "pending" });
-      expect(await findJobRows(ReconcileDeploymentDeposit[JOB_NAME], { singletonKey: `${ReconcileDeploymentDeposit[JOB_NAME]}.${txHash}.6` })).toEqual([
-        expect.objectContaining({ data: expect.objectContaining({ txHash, indexLagRetries: 6 }) })
+      expect(await findJobRows(ReconcileDeploymentDeposit[JOB_NAME], { singletonKey: `${ReconcileDeploymentDeposit[JOB_NAME]}.${txHash}.1` })).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ txHash, indexLagRetries: 1 }) })
       ]);
 
       rebuild.finish();
@@ -111,6 +111,19 @@ describe(ReconcileDeploymentDepositHandler.name, () => {
       await handler.handle({ txHash, indexLagRetries: 6, version: 1 }, { id: faker.string.uuid(), ...LAST_ATTEMPT });
 
       expect(await findDeploymentDeposit(pending.id)).toMatchObject({ status: "confirmed", txHash });
+    });
+
+    it("keeps waiting when the tip cannot be read on the check a rebuild re-queued", async () => {
+      const { txHash, pending, handler, answerChainWith } = await setupHash();
+      answerChainWith(null);
+      vi.spyOn(container.resolve(DeploymentSpendRepository), "findDepositIndexTip").mockResolvedValue({ latestBlockTime: undefined, isRebuilding: false });
+
+      await handler.handle({ txHash, indexLagRetries: 1, version: 1 }, { id: faker.string.uuid(), ...LAST_ATTEMPT });
+
+      expect(await findDeploymentDeposit(pending.id)).toMatchObject({ status: "pending" });
+      expect(await findJobRows(ReconcileDeploymentDeposit[JOB_NAME], { singletonKey: `${ReconcileDeploymentDeposit[JOB_NAME]}.${txHash}.2` })).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ txHash, indexLagRetries: 2 }) })
+      ]);
     });
 
     it("voids the deposits when the wait for the index cannot be queued", async () => {
@@ -313,8 +326,8 @@ describe(ReconcileDeploymentDepositHandler.name, () => {
       await handler.handle({ depositIds: [topUp.id], indexLagRetries: 6, version: 1 }, { id: faker.string.uuid(), ...LAST_ATTEMPT });
 
       expect(await findDeploymentDeposit(topUp.id)).toMatchObject({ status: "pending" });
-      expect(await findJobRows(ReconcileDeploymentDeposit[JOB_NAME], { singletonKey: `${ReconcileDeploymentDeposit[JOB_NAME]}.${topUp.id}.6` })).toEqual([
-        expect.objectContaining({ data: expect.objectContaining({ depositIds: [topUp.id], indexLagRetries: 6 }) })
+      expect(await findJobRows(ReconcileDeploymentDeposit[JOB_NAME], { singletonKey: `${ReconcileDeploymentDeposit[JOB_NAME]}.${topUp.id}.1` })).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ depositIds: [topUp.id], indexLagRetries: 1 }) })
       ]);
     });
 

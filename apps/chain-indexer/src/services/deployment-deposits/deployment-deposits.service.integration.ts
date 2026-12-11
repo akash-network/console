@@ -198,6 +198,13 @@ describe(DeploymentDepositsService.name, () => {
       expect(await service.findTip()).toEqual({ height: 12, datetime: "2026-08-11T00:01:12.000Z", rebuilding: true });
     });
 
+    it("reports the rebuild from the first block while a replay has not committed its first batch", async () => {
+      const { service, db } = await setup();
+      await db.insert(IndexerState).values([{ stream: "replay:akash", lastHeight: 0, updatedAt: new Date() }]);
+
+      expect(await service.findTip()).toEqual({ height: 10, datetime: "2026-08-11T00:01:00.000Z", rebuilding: true });
+    });
+
     it("returns null while no block is indexed", async () => {
       const { service, db } = await setup();
       await db.delete(DeploymentEvents);
