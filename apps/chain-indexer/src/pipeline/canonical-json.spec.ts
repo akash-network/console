@@ -23,6 +23,14 @@ describe(toCanonicalJson.name, () => {
     expect(toCanonicalJson({ memo: "x".repeat(100) }, 50)).toBeNull();
   });
 
+  it("drops NUL characters from string values and map keys, which Postgres jsonb rejects", () => {
+    expect(toCanonicalJson({ title: "free\u0000money", attributes: { "k\u0000": "v" } }, 1_000)).toEqual({ title: "freemoney", attributes: { k: "v" } });
+  });
+
+  it("keeps a literal backslash-u0000 sequence, which is not a NUL character", () => {
+    expect(toCanonicalJson({ memo: "\\u0000" }, 1_000)).toEqual({ memo: "\\u0000" });
+  });
+
   it("returns null for undefined values", () => {
     expect(toCanonicalJson(undefined, 1_000)).toBeNull();
   });

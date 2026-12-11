@@ -92,6 +92,13 @@
       "when": 1790381553758,
       "tag": "0012_sour_rumiko_fujikawa",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796759532234,
+      "tag": "0013_tiny_hulk",
+      "breakpoints": true
     }
   ]
 }

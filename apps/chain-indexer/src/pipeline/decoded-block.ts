@@ -1,4 +1,5 @@
 import type { FeeCoin } from "@src/db/schema";
+import type { TxSigner } from "@src/pipeline/tx-signers";
 
 export interface DecodedMessage {
   index: number;
@@ -27,6 +28,15 @@ export interface DecodedTransaction {
   gasUsed: number;
   gasWanted: number;
   fee: FeeCoin[];
+  feePayer: string | null;
+  feeGranter: string | null;
+  memo: string | null;
+  /** A uint64 kept as its exact decimal string. */
+  timeoutHeight: string | null;
+  signers: TxSigner[];
+  codespace: string | null;
+  /** The chain's error for a failed transaction; a successful one keeps none, since its log only repeats its events. */
+  errorLog: string | null;
   messages: DecodedMessage[];
   events: DecodedEvent[];
   signerAddresses: string[];

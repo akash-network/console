@@ -101,6 +101,81 @@ describe(BlockDecoderService.name, () => {
     );
   });
 
+  it("records the memo, timeout height, fee payer and granter, and signers of a transaction", () => {
+    const { decoder } = setup();
+    const rawTx = buildMsgSendTx(undefined, undefined, {
+      memo: "invoice 7",
+      timeoutHeight: 2_000n,
+      payer: "akash1payer",
+      granter: "akash1granter",
+      sequences: [9n]
+    });
+    const txResult = { code: 0, gas_used: "1", gas_wanted: "1", events: [event("tx", { acc_seq: "akash1signer/9" })] };
+
+    const [tx] = decoder.decode(buildBlock({ txs: [rawTx.toString("base64")] }), buildBlockResults([txResult])).transactions;
+
+    expect(tx).toMatchObject({
+      memo: "invoice 7",
+      timeoutHeight: "2000",
+      feePayer: "akash1payer",
+      feeGranter: "akash1granter",
+      signers: [{ address: "akash1signer", sequence: "9" }]
+    });
+  });
+
+  it("leaves unset transaction metadata null instead of empty", () => {
+    const { decoder } = setup();
+
+    const [tx] = decoder.decode(buildBlock({ txs: [buildMsgSendTx().toString("base64")] }), buildBlockResults([{ code: 0 }])).transactions;
+
+    expect(tx).toMatchObject({ memo: null, timeoutHeight: null, feePayer: null, feeGranter: null, signers: [], codespace: null, errorLog: null });
+  });
+
+  it("keeps a failed transaction's error and codespace", () => {
+    const { decoder } = setup();
+    const txResult = { code: 5, codespace: "sdk", log: "insufficient funds: 1uakt is smaller than 5uakt", gas_used: "1", gas_wanted: "1" };
+
+    const [tx] = decoder.decode(buildBlock({ txs: [buildMsgSendTx().toString("base64")] }), buildBlockResults([txResult])).transactions;
+
+    expect(tx).toMatchObject({ code: 5, codespace: "sdk", errorLog: "insufficient funds: 1uakt is smaller than 5uakt" });
+  });
+
+  it("keeps a uint64 timeout height exactly and clamps an out-of-range gas value", () => {
+    const { decoder } = setup();
+    const rawTx = buildMsgSendTx(undefined, undefined, { timeoutHeight: 18_446_744_073_709_551_615n });
+    const txResult = { code: 0, gas_used: "1", gas_wanted: "18446744073709551615" };
+
+    const [tx] = decoder.decode(buildBlock({ txs: [rawTx.toString("base64")] }), buildBlockResults([txResult])).transactions;
+
+    expect(tx).toMatchObject({ timeoutHeight: "18446744073709551615", gasWanted: Number.MAX_SAFE_INTEGER });
+  });
+
+  it("drops NUL characters from the memo, the error and event attributes", () => {
+    const { decoder } = setup();
+    const rawTx = buildMsgSendTx(undefined, undefined, { memo: "a\u0000b" });
+    const txResult = {
+      code: 5,
+      codespace: "sd\u0000k",
+      log: "bad\u0000",
+      gas_used: "1",
+      gas_wanted: "1",
+      events: [event("transfer", { recipient: "akash1to\u0000" })]
+    };
+
+    const [tx] = decoder.decode(buildBlock({ txs: [rawTx.toString("base64")] }), buildBlockResults([txResult])).transactions;
+
+    expect(tx).toMatchObject({ memo: "ab", codespace: "sdk", errorLog: "bad", events: [{ type: "transfer", attributes: { recipient: "akash1to" } }] });
+  });
+
+  it("drops a successful transaction's log, which only repeats its events", () => {
+    const { decoder } = setup();
+    const txResult = { code: 0, codespace: "", log: '[{"msg_index":0,"events":[]}]', gas_used: "1", gas_wanted: "1" };
+
+    const [tx] = decoder.decode(buildBlock({ txs: [buildMsgSendTx().toString("base64")] }), buildBlockResults([txResult])).transactions;
+
+    expect(tx).toMatchObject({ codespace: null, errorLog: null });
+  });
+
   it("marks failed transactions with their error code", () => {
     const { decoder } = setup();
     const rawTx = buildMsgSendTx();
@@ -328,10 +403,19 @@ describe(BlockDecoderService.name, () => {
     }).finish();
   }
 
-  function buildMsgSendTx(typeUrl = "/cosmos.bank.v1beta1.MsgSend", messageValue = encodeMsgSendValue()): Buffer {
-    const bodyBytes = TxBody.encode(TxBody.fromPartial({ messages: [{ typeUrl, value: messageValue }] })).finish();
+  function buildMsgSendTx(
+    typeUrl = "/cosmos.bank.v1beta1.MsgSend",
+    messageValue = encodeMsgSendValue(),
+    extras: { memo?: string; timeoutHeight?: bigint; payer?: string; granter?: string; sequences?: bigint[] } = {}
+  ): Buffer {
+    const bodyBytes = TxBody.encode(
+      TxBody.fromPartial({ messages: [{ typeUrl, value: messageValue }], memo: extras.memo ?? "", timeoutHeight: extras.timeoutHeight ?? 0n })
+    ).finish();
     const authInfoBytes = AuthInfo.encode(
-      AuthInfo.fromPartial({ fee: { amount: [{ denom: "uakt", amount: "5000" }], gasLimit: 70_000n, payer: "", granter: "" }, signerInfos: [] })
+      AuthInfo.fromPartial({
+        fee: { amount: [{ denom: "uakt", amount: "5000" }], gasLimit: 70_000n, payer: extras.payer ?? "", granter: extras.granter ?? "" },
+        signerInfos: (extras.sequences ?? []).map(sequence => ({ sequence }))
+      })
     ).finish();
 
     return Buffer.from(TxRaw.encode(TxRaw.fromPartial({ bodyBytes, authInfoBytes, signatures: [new Uint8Array(64)] })).finish());

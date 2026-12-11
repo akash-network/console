@@ -9,13 +9,13 @@ import type { ProviderWriter } from "@src/akash/provider-writer.service";
 import type { ActMigrationSegment, ActMigrationService } from "@src/bme/act-migration.service";
 import type { BmeWriter } from "@src/bme/bme-writer.service";
 import type { BulkInserter, BulkInsertOptions } from "@src/db/bulk-inserter.service";
-import { AccountTxs, Blocks, IndexerState, MessageDeadLetters, Messages, MessageTypes } from "@src/db/schema";
+import { AccountTxs, Blocks, IndexerState, MessageDeadLetters, Messages, MessageTypes, Transactions } from "@src/db/schema";
 import type { GovWriter } from "@src/gov/gov-writer.service";
 import type { NetworkStatsWriter } from "@src/network/network-stats-writer.service";
 import type { AccountInterner } from "@src/pipeline/balance/account-interner.service";
 import type { BalanceWriter } from "@src/pipeline/balance/balance-writer.service";
 import { BlockCommitterService } from "@src/pipeline/block-committer.service";
-import type { DecodedBlock, DecodedEvent, MessageDecodeFailure } from "@src/pipeline/decoded-block";
+import type { DecodedBlock, DecodedEvent, DecodedTransaction, MessageDecodeFailure } from "@src/pipeline/decoded-block";
 import type { ReplayableModule } from "@src/pipeline/modules";
 import { REPLAY_HANDOFF_LOCK_KEY } from "@src/pipeline/modules";
 import type { ChainDatabase } from "@src/providers/db.provider";
@@ -58,6 +58,23 @@ describe(BlockCommitterService.name, () => {
     await committer.commit(buildBlock([MSG_SEND]));
 
     expect(insertedRows.find(call => call.table === Messages)?.rows).toEqual([expect.objectContaining({ typeId: 9 })]);
+  });
+
+  it("writes each transaction's explorer metadata with its row", async () => {
+    const { committer, insertedRows } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+    const metadata = {
+      feePayer: "akash1payer",
+      feeGranter: "akash1granter",
+      memo: "hello",
+      timeoutHeight: "99",
+      signers: [{ address: "akash1signer", sequence: "4" }],
+      codespace: "sdk",
+      errorLog: "insufficient funds"
+    };
+
+    await committer.commit(buildBlock([MSG_SEND], 10, { metadata: { code: 5, ...metadata } }));
+
+    expect(insertedRows.find(call => call.table === Transactions)?.rows).toEqual([expect.objectContaining({ height: 10, index: 0, code: 5, ...metadata })]);
   });
 
   it("advances the sync stream checkpoint when committing a single block", async () => {
@@ -631,7 +648,7 @@ describe(BlockCommitterService.name, () => {
   function buildBlock(
     typeUrls: Array<string | { typeUrl: string; decodeFailure: MessageDecodeFailure }>,
     height = 10,
-    tx?: { events?: DecodedEvent[]; signerAddresses?: string[]; blockEvents?: DecodedEvent[] }
+    tx?: { events?: DecodedEvent[]; signerAddresses?: string[]; blockEvents?: DecodedEvent[]; metadata?: Partial<DecodedTransaction> }
   ): DecodedBlock {
     return {
       height,
@@ -653,7 +670,15 @@ describe(BlockCommitterService.name, () => {
               : { index, typeUrl: entry.typeUrl, body: null, decodeFailure: entry.decodeFailure }
           ),
           events: tx?.events ?? [],
-          signerAddresses: tx?.signerAddresses ?? []
+          signerAddresses: tx?.signerAddresses ?? [],
+          feePayer: null,
+          feeGranter: null,
+          memo: null,
+          timeoutHeight: null,
+          signers: [],
+          codespace: null,
+          errorLog: null,
+          ...tx?.metadata
         }
       ],
       blockEvents: tx?.blockEvents ?? []

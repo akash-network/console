@@ -35,6 +35,7 @@ export interface RpcEvent {
 /** Fields marshaled with proto3 omitempty semantics may be absent when zero (e.g. code 0 on success). */
 export interface RpcTxResult {
   code?: number;
+  codespace?: string;
   log?: string;
   gas_used?: string;
   gas_wanted?: string;

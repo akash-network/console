@@ -229,7 +229,14 @@ describe("deriveAkashChanges", () => {
                 fee: [],
                 messages: messages.map((message, index) => ({ index, typeUrl: message.typeUrl, body: message.body })),
                 events: input.txEvents ?? [],
-                signerAddresses: []
+                signerAddresses: [],
+                feePayer: null,
+                feeGranter: null,
+                memo: null,
+                timeoutHeight: null,
+                signers: [],
+                codespace: null,
+                errorLog: null
               }
             ]
           : [],

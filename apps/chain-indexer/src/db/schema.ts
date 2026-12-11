@@ -21,6 +21,7 @@ import {
 
 import type { ProviderAttribute } from "@src/akash/akash-changes";
 import { bytea } from "@src/db/bytea";
+import type { TxSigner } from "@src/pipeline/tx-signers";
 
 export const cosmosSchema = pgSchema("cosmos");
 
@@ -47,7 +48,14 @@ export const Transactions = cosmosSchema.table(
     code: integer("code").notNull(),
     gasUsed: bigint("gas_used", { mode: "number" }).notNull(),
     gasWanted: bigint("gas_wanted", { mode: "number" }).notNull(),
-    fee: jsonb("fee").$type<FeeCoin[]>().notNull()
+    fee: jsonb("fee").$type<FeeCoin[]>().notNull(),
+    feePayer: text("fee_payer"),
+    feeGranter: text("fee_granter"),
+    memo: text("memo"),
+    timeoutHeight: numeric("timeout_height", { precision: 20, scale: 0 }),
+    signers: jsonb("signers").$type<TxSigner[]>().notNull().default([]),
+    codespace: text("codespace"),
+    errorLog: text("error_log")
   },
   t => [primaryKey({ columns: [t.height, t.index] }), index("transactions_hash_idx").on(t.hash)]
 );
