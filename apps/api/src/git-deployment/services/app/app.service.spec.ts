@@ -54,6 +54,17 @@ describe(AppService.name, () => {
       expect(githubService.readFile).toHaveBeenCalledWith(reference, "package.json", "trunk", undefined);
     });
 
+    it("suggests the name GitHub has now for a repository renamed since the address was copied", async () => {
+      const { service, githubService } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "heroku/nodejs-getting-started", isPrivate: false }));
+      githubService.listBranches.mockResolvedValue(["main"]);
+      githubService.listRootFiles.mockResolvedValue([]);
+
+      const inspection = await service.inspectRepository({ repository: "https://github.com/heroku/node-js-getting-started" });
+
+      expect(inspection).toMatchObject({ repository: "heroku/nodejs-getting-started", suggestedName: "nodejs-getting-started" });
+    });
+
     it("reads a private repository with a token of the connected installation", async () => {
       const installation = createGithubInstallation();
       const { service, githubService, githubInstallationRepository } = setup({ connectedInstallations: [installation] });

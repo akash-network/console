@@ -1,6 +1,8 @@
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
+import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { envSchema } from "@src/git-deployment/config/env.config";
 import { GithubService, MAX_REPOSITORY_FILE_BYTES } from "./github.service";
 
@@ -329,6 +331,38 @@ describe(GithubService.name, () => {
       expect(requests()[0].headers).toEqual({ ...GITHUB_HEADERS, Authorization: "Bearer console-pat" });
     });
 
+    it("reads again anonymously when GitHub refuses Console's own token, and warns about it", async () => {
+      const { service, requests, logger, createLogger } = setup({
+        settings: { GITHUB_PAT: "expired-pat" },
+        responses: [
+          jsonResponse({ message: "Bad credentials" }, 401),
+          jsonResponse({ id: 42, full_name: "heroku/nodejs-getting-started", default_branch: "main", private: false })
+        ]
+      });
+
+      const repository = await service.findRepository(REPOSITORY);
+
+      expect(repository).toEqual({ id: "42", fullName: "heroku/nodejs-getting-started", defaultBranch: "main", isPrivate: false });
+      expect(requests().map(({ headers }) => headers)).toEqual([{ ...GITHUB_HEADERS, Authorization: "Bearer expired-pat" }, GITHUB_HEADERS]);
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "GITHUB_SHARED_TOKEN_REFUSED" }));
+      expect(createLogger).toHaveBeenCalledWith({ context: "GithubService" });
+    });
+
+    it("does not read again anonymously when GitHub refuses a token it was given", async () => {
+      const { service, fetchMock, logger } = setup({ settings: { GITHUB_PAT: "console-pat" }, responses: [jsonResponse({ message: "Bad credentials" }, 401)] });
+
+      await expect(service.findRepository(REPOSITORY, "ghs_revoked")).rejects.toMatchObject({ status: 502, message: "GitHub answered with status 401" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("does not read again when an anonymous read is refused", async () => {
+      const { service, fetchMock } = setup({ responses: [jsonResponse({ message: "Requires authentication" }, 401)] });
+
+      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({ status: 502 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it("reads anonymously when there is no token at all", async () => {
       const { service, requests } = setup({
         responses: [jsonResponse({ id: 42, full_name: "akash-network/console", default_branch: "main", private: false })]
@@ -545,8 +579,10 @@ describe(GithubService.name, () => {
         headers: headers as Record<string, string>,
         ...(body !== undefined && { body: JSON.parse(String(body)) })
       }));
-    const service = new GithubService(config);
+    const logger = mock<ReturnType<CreateLogger>>();
+    const createLogger = vi.fn<CreateLogger>(() => logger);
+    const service = new GithubService(config, createLogger);
 
-    return { service, fetchMock, requests };
+    return { service, fetchMock, requests, logger, createLogger };
   }
 });

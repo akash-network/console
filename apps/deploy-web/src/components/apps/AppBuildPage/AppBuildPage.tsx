@@ -76,7 +76,10 @@ export function AppBuildPage({ appId, buildId, dependencies: d = DEPENDENCIES }:
           <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <dt className="text-xs text-muted-foreground">Commit</dt>
-              <dd className="mt-1 font-mono">{shortShaOf(build.commitSha)}</dd>
+              <dd className="mt-1">
+                <span className="font-mono">{shortShaOf(build.commitSha)}</span>
+                {build.commitAuthor && <span className="text-muted-foreground"> by {build.commitAuthor}</span>}
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Branch</dt>
@@ -86,11 +89,8 @@ export function AppBuildPage({ appId, buildId, dependencies: d = DEPENDENCIES }:
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Started by</dt>
-              <dd className="mt-1">
-                {triggerLabelOf(build.trigger)}
-                {build.commitAuthor && <span className="text-muted-foreground"> · {build.commitAuthor}</span>}
-              </dd>
+              <dt className="text-xs text-muted-foreground">Trigger</dt>
+              <dd className="mt-1">{triggerLabelOf(build.trigger)}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Duration</dt>

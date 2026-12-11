@@ -66,7 +66,7 @@ export class AppService {
       defaultBranch: repository.defaultBranch,
       branches,
       preset,
-      suggestedName: reference.name
+      suggestedName: repositoryNameOf(repository.fullName)
     };
   }
 
@@ -243,6 +243,10 @@ export class AppService {
 
     return await this.githubService.createInstallationToken(installation.installationId, reference);
   }
+}
+
+function repositoryNameOf(fullName: string): string {
+  return fullName.slice(fullName.indexOf("/") + 1);
 }
 
 function repositoryAccessOf(app: AppOutput, connectedInstallationIds: Set<string>): RepositoryAccess {
