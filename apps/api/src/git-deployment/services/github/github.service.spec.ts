@@ -332,15 +332,16 @@ describe(GithubService.name, () => {
     });
 
     it("reads again anonymously when GitHub refuses Console's own token, and warns about it", async () => {
+      const refused = jsonResponse({ message: "Bad credentials" }, 401);
+      const cancelRefusedBody = vi.spyOn(refused.body!, "cancel");
       const { service, requests, logger, createLogger } = setup({
         settings: { GITHUB_PAT: "expired-pat" },
-        responses: [
-          jsonResponse({ message: "Bad credentials" }, 401),
-          jsonResponse({ id: 42, full_name: "heroku/nodejs-getting-started", default_branch: "main", private: false })
-        ]
+        responses: [refused, jsonResponse({ id: 42, full_name: "heroku/nodejs-getting-started", default_branch: "main", private: false })]
       });
 
       const repository = await service.findRepository(REPOSITORY);
+
+      expect(cancelRefusedBody).toHaveBeenCalled();
 
       expect(repository).toEqual({ id: "42", fullName: "heroku/nodejs-getting-started", defaultBranch: "main", isPrivate: false });
       expect(requests().map(({ headers }) => headers)).toEqual([{ ...GITHUB_HEADERS, Authorization: "Bearer expired-pat" }, GITHUB_HEADERS]);

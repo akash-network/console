@@ -214,6 +214,7 @@ export class GithubService {
     if (response.status !== 401 || !sharedToken) return response;
 
     this.#logger.warn({ event: "GITHUB_SHARED_TOKEN_REFUSED", reason: "GitHub answered 401 to GITHUB_PAT, so the read was retried anonymously" });
+    await response.body?.cancel();
 
     return await this.#fetch(url, undefined, headers);
   }
