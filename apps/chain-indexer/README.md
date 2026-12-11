@@ -177,7 +177,7 @@ Several of these are defects of the keeper rather than intended rules. The port 
 
 Under all of these a payout moves only whole units to the provider. The fraction stays in the lease's `balance`, also once the lease is closed, and never returns to the deployment; the ACT denom migration below counts only the leases whose payment is open, so its totals depend on this.
 
-A lease's `withdrawn_amount` therefore equals the chain's escrow payment `withdrawn` for the same lease.
+A lease's `withdrawn_amount` therefore equals the chain's escrow payment `withdrawn` for the same lease. One balance difference remains and changes no payout: the v1.1.0 upgrade also zeroed the funds and payment balances of escrow accounts that were still open on deployments already closed, and the port keeps those balances as they were.
 
 Changing these rules means rebuilding the deployment tables with an `akash` module replay.
 
