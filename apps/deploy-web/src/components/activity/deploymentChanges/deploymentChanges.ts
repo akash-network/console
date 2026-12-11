@@ -71,7 +71,7 @@ function serviceSentenceOf({ service, image, addedEnv = [], changedEnv = [], rem
 
 /** A digest-pinned reference, as Git deployments write, runs past 100 characters, so it is named the way `docker images` names an image ID. */
 function shortImageOf(image: string): string {
-  const digest = image.match(/@sha256:([0-9a-f]{12})/)?.[1];
+  const digest = image.match(/@sha256:([0-9a-f]{12})[0-9a-f]{52}$/)?.[1];
 
   return digest ? `sha256:${digest}` : image;
 }
