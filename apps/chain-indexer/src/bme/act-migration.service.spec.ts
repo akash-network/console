@@ -227,7 +227,7 @@ describe(ActMigrationService.name, () => {
       ]);
     });
 
-    it("converts a queued deployment that overdrew before its slot, with the leases the overdraw closed", async () => {
+    it("converts a queued deployment that overdrew before its slot, with the leases the overdraw closed and a payment left open before it", async () => {
       const { service, tx, recorded, logger } = setup({
         queuePending: 1,
         queueSlots: [{ position: 0, deploymentId: 11 }],
@@ -237,11 +237,12 @@ describe(ActMigrationService.name, () => {
         drainLeases: [
           drainLease({ deploymentId: 11, gseq: 1, balance: "0.75", unsettledAmount: "6", closedHeight: 2552655 }),
           drainLease({ deploymentId: 11, gseq: 2, balance: "0.75", closedHeight: 2552655 }),
-          drainLease({ deploymentId: 11, gseq: 3, balance: "0.9", closedHeight: 2552000 })
+          drainLease({ deploymentId: 11, gseq: 3, balance: "0.9", closedHeight: 2552000 }),
+          drainLease({ deploymentId: 11, gseq: 4, balance: "0.5", closedHeight: 2552000, paymentLeftOpen: true })
         ],
         remainingAfter: 0
       });
-      const step = drainStep({ height: 2552660, aktUsdRate: "0.5", bankTotals: { burnedUakt: 1n, burnedUsdc: 0n, mintedUact: 0n } });
+      const step = drainStep({ height: 2552660, aktUsdRate: "0.5", bankTotals: { burnedUakt: 2n, burnedUsdc: 0n, mintedUact: 1n } });
 
       const outcome = await service.applySegment(tx, segmentWith(step));
 
@@ -249,7 +250,8 @@ describe(ActMigrationService.name, () => {
       expect(recorded.updates.find(update => update.table === Deployments)?.set).toMatchObject({ denom: "uact", balance: "0" });
       expect(recorded.updates.filter(update => update.table === Leases).map(update => update.set)).toEqual([
         { denom: "uact", price: "5", balance: "0.375", unsettledAmount: "3", withdrawnAmount: "0" },
-        { denom: "uact", price: "5", balance: "0.375", unsettledAmount: "0", withdrawnAmount: "0" }
+        { denom: "uact", price: "5", balance: "0.375", unsettledAmount: "0", withdrawnAmount: "0" },
+        { denom: "uact", price: "5", balance: "0.25", unsettledAmount: "0", withdrawnAmount: "0" }
       ]);
       expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "ACT_MIGRATION_DRAIN_APPLIED", converted: 1, skippedClosed: 0 }));
     });

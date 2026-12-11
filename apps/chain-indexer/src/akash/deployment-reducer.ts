@@ -51,7 +51,7 @@ export interface LeaseAggState extends ResourceTotals {
   withdrawn: bigint;
   /** What an overdraw left owed to the lease, mirroring the on-chain payment's unsettled amount. */
   unsettled: bigint;
-  /** The akash-node v1.1.0 to v2.2.0 keeper closed no payment in a block that had already settled the deployment, so this closed lease kept accruing until the deployment closed. */
+  /** The akash-node v1.1.0 to v2.2.0 keeper closed no payment in a block that had already settled the deployment, so this closed lease kept accruing until the deployment closed; an overdraw leaves it set, as the payment turns overdrawn rather than closed. */
   paymentLeftOpen: boolean;
   predictedClosedHeight: bigint;
   createdHeight: number;
@@ -578,7 +578,6 @@ function settleState(state: DeploymentAggState, block: AkashBlockChanges, change
   if (overdrawn) {
     for (const lease of openPayments) {
       lease.closedAt ??= block.datetime;
-      lease.paymentLeftOpen = false;
       withdrawFromLease(state, lease);
     }
     state.closedAt = block.datetime;
