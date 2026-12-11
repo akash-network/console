@@ -16,6 +16,12 @@ describe("deploymentChanges", () => {
       expect(describeDeploymentChanges({ services: [{ service: "web", image: "nginx:1.27" }] })).toBe("Set the image to nginx:1.27 in web.");
     });
 
+    it("names an image pinned by digest by its short digest", () => {
+      const image = "registry.example.com/apps/0a7bdee5-1ce5-449f-9a9a-cbab6eb149a2@sha256:a0671da61e98c10eb3af6d15645dacd27d19619e2cf084885a6e01881244bc90";
+
+      expect(describeDeploymentChanges({ services: [{ service: "app", image }] })).toBe("Set the image to sha256:a0671da61e98 in app.");
+    });
+
     it("names the settings a service changed in words", () => {
       const detail = describeDeploymentChanges({
         services: [{ service: "web", settings: ["command", "args", "credentials", "expose", "storage"] }]
