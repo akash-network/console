@@ -143,6 +143,22 @@ describe("networkDelta", () => {
     expect(delta.expiryAdjustments).toEqual(new Map([[115n, contribution({ leaseCount: -1, cpuUnits: -2000, uakt: -10 })]]));
   });
 
+  it("produces an empty delta when the chain's close events move an earlier overdraw close", () => {
+    const { fold } = setup();
+    fold(block(100, [create({ deposit: "1000" }), bidCreated("10")]));
+    fold(block(110, [leaseCreated()]));
+    fold(block(300, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]));
+
+    const delta = fold(
+      block(409, [
+        { kind: "deploymentClosedEvent", key: KEY },
+        { kind: "leaseClosedEvent", key: KEY, gseq: 1, oseq: 1, bseq: 0, provider: PROVIDER }
+      ])
+    );
+
+    expect(isEmptyNetworkDelta(delta)).toBe(true);
+  });
+
   it("keeps the prices of concurrent deployments separate per denom", () => {
     const { fold } = setup();
     const usdcKey = { owner: OWNER, dseq: "43" };

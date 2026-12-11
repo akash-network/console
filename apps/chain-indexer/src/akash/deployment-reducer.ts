@@ -255,10 +255,27 @@ function applyDeploymentClose(state: DeploymentAggState, change: AkashChange, bl
  * over the legacy indexer, which only stamped the height and let balances drift.
  */
 function applyDeploymentCloseEvent(state: DeploymentAggState, change: AkashChange, block: AkashBlockChanges): void {
-  if (state.closedHeight !== null) {
+  if (state.closedHeight === null) {
+    applyDeploymentClose(state, change, block, "close_event");
     return;
   }
-  applyDeploymentClose(state, change, block, "close_event");
+  if (state.closeReason === "overdrawn" && state.closedHeight < block.height) {
+    moveOverdrawCloseToChainEvent(state, change, block, state.closedHeight);
+  }
+}
+
+/** The current escrow keeper leaves an account drained by a shortfall under one whole unit open until a later transaction closes it, so the chain's close event outranks the close the settlement computed earlier. */
+function moveOverdrawCloseToChainEvent(state: DeploymentAggState, change: AkashChange, block: AkashBlockChanges, overdrawHeight: number): void {
+  for (const lease of state.leases.filter(candidate => candidate.closedHeight === overdrawHeight)) {
+    lease.closedHeight = block.height;
+    lease.closedAt = block.datetime;
+  }
+  for (const bid of state.bids.filter(candidate => candidate.closedHeight === overdrawHeight)) {
+    bid.closedHeight = block.height;
+  }
+  state.closedHeight = block.height;
+  state.closedAt = block.datetime;
+  addEvent(state, block, change, "closed", { reason: "overdrawn", overdrawnAtHeight: overdrawHeight });
 }
 
 function applyGroupChange(
@@ -390,24 +407,44 @@ function applyLeaseWithdrawn(
 
 /** A lease closed by the chain without a direct message (its group closed, the order was revoked). Skipped when the close was already applied by the triggering message. */
 function applyLeaseClosedEvent(state: DeploymentAggState, change: Extract<AkashChange, { kind: "leaseClosedEvent" }>, block: AkashBlockChanges): void {
-  const lease = state.leases.find(
+  const matching = state.leases.filter(
     candidate =>
-      candidate.closedHeight === null &&
       candidate.gseq === change.gseq &&
       candidate.oseq === change.oseq &&
       candidate.provider === change.provider &&
       (change.bseq === null || candidate.bseq === change.bseq)
   );
+  const openLease = matching.find(candidate => candidate.closedHeight === null);
+  const lease = openLease ?? matching.find(candidate => isClosedByEarlierOverdraw(state, candidate, block.height));
   if (!lease) {
     return;
   }
-  closeLease(state, lease, change, block);
+
+  if (openLease) {
+    closeLease(state, openLease, change, block);
+  } else {
+    moveLeaseCloseToChainEvent(state, lease, block);
+  }
   addEvent(state, block, change, "lease_closed", {
     gseq: change.gseq,
     oseq: change.oseq,
     bseq: change.bseq ?? lease.bseq,
     provider: change.provider
   });
+}
+
+/** An overdraw closes the deployment and its open leases at one height, so a lease still closed at the deployment's height is one the settlement closed and the chain has not confirmed yet. */
+function isClosedByEarlierOverdraw(state: DeploymentAggState, lease: LeaseAggState, height: number): boolean {
+  return state.closeReason === "overdrawn" && lease.closedHeight !== null && lease.closedHeight === state.closedHeight && lease.closedHeight < height;
+}
+
+function moveLeaseCloseToChainEvent(state: DeploymentAggState, lease: LeaseAggState, block: AkashBlockChanges): void {
+  const bid = state.bids.find(candidate => sameLeaseKey(candidate, lease));
+  if (bid) {
+    bid.closedHeight = block.height;
+  }
+  lease.closedHeight = block.height;
+  lease.closedAt = block.datetime;
 }
 
 /**
