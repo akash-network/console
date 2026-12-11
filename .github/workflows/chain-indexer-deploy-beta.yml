@@ -1,0 +1,62 @@
+name: Deploy chain-indexer to beta
+
+on:
+  push:
+    branches:
+      - feat/indexer-scaffold-chain-indexer-app
+    paths:
+      - "apps/chain-indexer/**"
+      - "packages/**"
+      - "package-lock.json"
+      - ".helm/chain-indexer-*"
+      - ".helm/chart-versions.yaml"
+      - ".github/workflows/chain-indexer-deploy-beta.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: vars.CHAIN_INDEXER_BETA_DEPLOY_ENABLED == 'true'
+    name: Build Docker image
+    uses: ./.github/workflows/reusable-build-image.yml
+    secrets: inherit
+    permissions:
+      contents: write
+      packages: write
+    with:
+      tag: chain-indexer/0.0.0-${{ github.sha }}
+      tag-latest: false
+
+  deploy-beta-sandbox:
+    needs: build
+    name: Deploy to beta sandbox
+    permissions:
+      contents: read
+      deployments: write
+    uses: ./.github/workflows/reusable-deploy-k8s.yml
+    secrets: inherit
+    with:
+      app: chain-indexer
+      appVersion: ${{ needs.build.outputs.image_tag }}
+      environment: staging
+      chain: sandbox
+
+  deploy-beta-mainnet:
+    if: vars.CHAIN_INDEXER_BETA_MAINNET_ENABLED == 'true'
+    needs: build
+    name: Deploy to beta mainnet
+    permissions:
+      contents: read
+      deployments: write
+    uses: ./.github/workflows/reusable-deploy-k8s.yml
+    secrets: inherit
+    with:
+      app: chain-indexer
+      appVersion: ${{ needs.build.outputs.image_tag }}
+      environment: staging
+      chain: mainnet

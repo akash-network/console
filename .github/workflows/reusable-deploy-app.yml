@@ -13,6 +13,7 @@ on:
           - console-api
           - tx-signer
           - indexer
+          - chain-indexer
           - notifications
           - provider-proxy
           - provider-inventory
@@ -63,6 +64,9 @@ env:
       staging: {}
     indexer:
       prod:
+        chains: [mainnet, sandbox]
+    chain-indexer:
+      staging:
         chains: [mainnet, sandbox]
     notifications:
       prod:
@@ -339,7 +343,7 @@ jobs:
 
   deploy-prod:
     needs: [setup, deploy-beta, test-beta, auto-approve-decision]
-    if: ${{ needs.setup.outputs.skip != 'true' && !failure() && !cancelled() }}
+    if: ${{ needs.setup.outputs.skip != 'true' && needs.setup.outputs.prod_chains != '[]' && !failure() && !cancelled() }}
     name: Deploy to prod
     concurrency:
       group: deploy-${{ inputs.app }}-prod-${{ matrix.chain }}
