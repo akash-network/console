@@ -3,6 +3,9 @@ import type { RpcBlockResult, RpcBlockResultsResult } from "@src/rpc/rpc-types";
 
 export const CHUNK_SIZE = 1_000;
 
+/** Block heights start at 1, so the first chunk holds 999 blocks; aligning it at 0 would leave it forever one block short of complete. */
+const FIRST_BLOCK_HEIGHT = 1;
+
 /** Padding width for heights in object keys; 10 digits keeps keys lexicographically sortable past height 9,999,999,999. */
 const HEIGHT_PAD_WIDTH = 10;
 
@@ -25,8 +28,12 @@ export interface ChunkRange {
 }
 
 export function chunkRangeFor(height: number): ChunkRange {
-  const start = Math.floor(height / CHUNK_SIZE) * CHUNK_SIZE;
-  return { start, end: start + CHUNK_SIZE - 1 };
+  const alignedStart = Math.floor(height / CHUNK_SIZE) * CHUNK_SIZE;
+  return { start: Math.max(alignedStart, FIRST_BLOCK_HEIGHT), end: alignedStart + CHUNK_SIZE - 1 };
+}
+
+export function chunkBlockCount(range: ChunkRange): number {
+  return range.end - range.start + 1;
 }
 
 export function isRangeContained(range: ChunkRange, startHeight: number, endHeight: number): boolean {

@@ -1,12 +1,12 @@
 import type { ChunkRange, RawBlockRecord } from "@src/archive/archive-layout";
-import { CHUNK_SIZE, chunkRangeFor, fetchRawBlock, isRangeContained } from "@src/archive/archive-layout";
+import { CHUNK_SIZE, chunkBlockCount, chunkRangeFor, fetchRawBlock, isRangeContained } from "@src/archive/archive-layout";
 import type { BlockArchiveService } from "@src/archive/block-archive.service";
 import type { LoggerService } from "@src/providers/logging.provider";
 import type { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
 
 interface RangeEntry {
   range: ChunkRange;
-  /** Only a range fully inside the run's bounds can ever fill a 1,000-block buffer, so partial edge ranges stage singles instead. */
+  /** Only a range fully inside the run's bounds can ever fill its chunk, so partial edge ranges stage singles instead. */
   chunkEligible: boolean;
   chunkFetch: Promise<Map<number, RawBlockRecord> | null> | null;
   buffer: Map<number, RawBlockRecord>;
@@ -30,7 +30,7 @@ export class ArchiveBlockSource {
   readonly #startHeight: number;
   readonly #endHeight: number;
 
-  /** Keyed by range start. Consumption is strictly ascending with a bounded fetch window, so at most two ranges are ever live. */
+  /** Keyed by range start. Consumption is strictly ascending with a bounded fetch window, so at most three ranges are ever live. */
   readonly #entries = new Map<number, RangeEntry>();
 
   constructor(params: { archive: BlockArchiveService; pool: RpcClientPool; logger: LoggerService; startHeight: number; endHeight: number }) {
@@ -58,7 +58,7 @@ export class ArchiveBlockSource {
       entry.buffer.set(height, record);
     }
 
-    if (entry.chunkEligible && entry.buffer.size === CHUNK_SIZE) {
+    if (entry.chunkEligible && entry.buffer.size === chunkBlockCount(entry.range)) {
       await this.#flush(entry);
     }
 
