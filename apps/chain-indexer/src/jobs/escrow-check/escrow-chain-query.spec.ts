@@ -6,17 +6,19 @@ import { describe, expect, it } from "vitest";
 import { decFromString } from "@src/akash/dec";
 import {
   ACTIVE_DEPLOYMENTS_PATH,
-  ACTIVE_LEASES_PATH,
   decodeActiveDeployments,
-  decodeActiveLeases,
+  decodeOpenLeases,
   encodeActiveDeploymentsRequest,
-  encodeActiveLeasesRequest
+  encodeOpenLeasesRequest,
+  OPEN_LEASE_STATES,
+  OPEN_LEASES_PATH
 } from "@src/jobs/escrow-check/escrow-chain-query";
 
 describe("escrow chain queries", () => {
-  it("asks the deployment and market modules for their active deployments and leases", () => {
+  it("asks the deployment and market modules for their active deployments and their active and reclaiming leases", () => {
     expect(ACTIVE_DEPLOYMENTS_PATH).toBe("/akash.deployment.v1beta4.Query/Deployments");
-    expect(ACTIVE_LEASES_PATH).toBe("/akash.market.v1beta5.Query/Leases");
+    expect(OPEN_LEASES_PATH).toBe("/akash.market.v1beta5.Query/Leases");
+    expect(OPEN_LEASE_STATES).toEqual(["active", "reclaiming"]);
   });
 
   it("requests a page of active deployments from the given page key", () => {
@@ -26,10 +28,10 @@ describe("escrow chain queries", () => {
     expect(request.pagination).toMatchObject({ key: new Uint8Array([7, 8]), limit: 500n, countTotal: false });
   });
 
-  it("requests a page of active leases from the given page key", () => {
-    const request = QueryLeasesRequest.decode(fromHex(encodeActiveLeasesRequest(new Uint8Array([9]))));
+  it("requests a page of leases in the given state from the given page key", () => {
+    const request = QueryLeasesRequest.decode(fromHex(encodeOpenLeasesRequest("reclaiming", new Uint8Array([9]))));
 
-    expect(request.filters?.state).toBe("active");
+    expect(request.filters?.state).toBe("reclaiming");
     expect(request.pagination).toMatchObject({ key: new Uint8Array([9]), limit: 500n, countTotal: false });
   });
 
@@ -80,7 +82,7 @@ describe("escrow chain queries", () => {
       ).finish()
     );
 
-    expect(decodeActiveLeases(value)).toEqual({
+    expect(decodeOpenLeases(value)).toEqual({
       items: [
         {
           owner: "akash1owner",
@@ -113,11 +115,11 @@ describe("escrow chain queries", () => {
       { owner: "", dseq: "", funds: 0n },
       { owner: "", dseq: "", funds: 0n }
     ]);
-    expect(decodeActiveLeases(leases).items).toEqual([unnamedLease, unnamedLease, unnamedLease]);
+    expect(decodeOpenLeases(leases).items).toEqual([unnamedLease, unnamedLease, unnamedLease]);
   });
 
   it("reads an empty answer as an empty last page", () => {
     expect(decodeActiveDeployments(null)).toEqual({ items: [], nextKey: null });
-    expect(decodeActiveLeases(null)).toEqual({ items: [], nextKey: null });
+    expect(decodeOpenLeases(null)).toEqual({ items: [], nextKey: null });
   });
 });

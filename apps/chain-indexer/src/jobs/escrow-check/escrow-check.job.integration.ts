@@ -1,12 +1,12 @@
 import { QueryDeploymentsResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
-import { QueryLeasesResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import { toBase64 } from "@cosmjs/encoding";
+import { QueryLeasesRequest, QueryLeasesResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
+import { fromHex, toBase64 } from "@cosmjs/encoding";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { Accounts, DeploymentGroups, Deployments, IndexerState, Leases } from "@src/db/schema";
-import { ACTIVE_DEPLOYMENTS_PATH, ACTIVE_LEASES_PATH } from "@src/jobs/escrow-check/escrow-chain-query";
+import { ACTIVE_DEPLOYMENTS_PATH, OPEN_LEASES_PATH } from "@src/jobs/escrow-check/escrow-chain-query";
 import { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
@@ -27,7 +27,13 @@ interface ChainLease {
   balance: string;
 }
 
-const CHAIN_AS_INDEXED: { deployments: ChainDeployment[]; leases: ChainLease[] } = {
+interface ChainState {
+  deployments: ChainDeployment[];
+  leases: ChainLease[];
+  reclaimingLeases?: ChainLease[];
+}
+
+const CHAIN_AS_INDEXED: ChainState = {
   deployments: [
     { dseq: "1", funds: "900.5" },
     { dseq: "2", funds: "500" }
@@ -43,7 +49,7 @@ describe(EscrowCheckJob.name, () => {
 
     expect(logger.info).toHaveBeenCalledWith({ event: "ESCROW_CHECK_OK", height: CHECKPOINT_HEIGHT, deployments: 2, leases: 1, differences: 0 });
     expect(rpc.abciQuery).toHaveBeenCalledWith(ACTIVE_DEPLOYMENTS_PATH, expect.any(String), CHECKPOINT_HEIGHT);
-    expect(rpc.abciQuery).toHaveBeenCalledWith(ACTIVE_LEASES_PATH, expect.any(String), CHECKPOINT_HEIGHT);
+    expect(rpc.abciQuery).toHaveBeenCalledWith(OPEN_LEASES_PATH, expect.any(String), CHECKPOINT_HEIGHT);
   });
 
   it("fails and logs both amounts when a deployment's escrow funds differ from the chain's", async () => {
@@ -114,6 +120,37 @@ describe(EscrowCheckJob.name, () => {
     expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "ESCROW_CHECK_OK", deployments: 2, leases: 1 }));
   });
 
+  it("leaves out a lease created on such a deployment after the overdraw, which both sides hold open", async () => {
+    const { job, logger } = await setup({
+      chain: {
+        deployments: [...CHAIN_AS_INDEXED.deployments, { dseq: "3", funds: "0.4" }],
+        leases: [...CHAIN_AS_INDEXED.leases, { dseq: "3", withdrawn: "0", balance: "2" }]
+      },
+      hasLeaseCreatedAfterOverdraw: true
+    });
+
+    await job.run(new AbortController().signal);
+
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "ESCROW_CHECK_OK", deployments: 2, leases: 1 }));
+  });
+
+  it("matches an open lease with one the chain lists as reclaiming", async () => {
+    const { job, logger } = await setup({ chain: { ...CHAIN_AS_INDEXED, leases: [], reclaimingLeases: CHAIN_AS_INDEXED.leases } });
+
+    await job.run(new AbortController().signal);
+
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "ESCROW_CHECK_OK", deployments: 2, leases: 1 }));
+  });
+
+  it("fails when a reclaiming lease's payment differs from the chain's", async () => {
+    const { job, logger } = await setup({
+      chain: { ...CHAIN_AS_INDEXED, leases: [], reclaimingLeases: [{ dseq: "1", withdrawn: "100", balance: "0.5" }] }
+    });
+
+    await expect(job.run(new AbortController().signal)).rejects.toThrow("Escrow check found 1 difference(s)");
+    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ kind: "payment_differs", dseq: "1" }));
+  });
+
   it("reads every page of the chain's answer", async () => {
     const { job, rpc, logger } = await setup({ chain: CHAIN_AS_INDEXED, deploymentsPerPage: 1 });
 
@@ -171,7 +208,7 @@ describe(EscrowCheckJob.name, () => {
     expect(rpc.abciQuery).not.toHaveBeenCalled();
   });
 
-  async function setup(input: { chain: { deployments: ChainDeployment[]; leases: ChainLease[] }; deploymentsPerPage?: number }) {
+  async function setup(input: { chain: ChainState; deploymentsPerPage?: number; hasLeaseCreatedAfterOverdraw?: boolean }) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     await db.delete(IndexerState);
     await db.delete(Leases);
@@ -192,7 +229,8 @@ describe(EscrowCheckJob.name, () => {
       dseq: "3",
       balance: "0",
       closed: "overdrawn",
-      lease: { withdrawn: "999", balance: "0", closedBySettlement: true }
+      lease: { withdrawn: "999", balance: "0", closedBySettlement: true },
+      hasLeaseCreatedAfterClose: input.hasLeaseCreatedAfterOverdraw
     });
     await seedDeployment(db, {
       ownerId: owner.id,
@@ -206,8 +244,9 @@ describe(EscrowCheckJob.name, () => {
     const rpc = mock<RpcClientPool>();
     const deploymentPages = pagesOf(input.chain.deployments, input.deploymentsPerPage ?? input.chain.deployments.length);
     let deploymentPagesServed = 0;
-    rpc.abciQuery.mockImplementation(async path => {
-      if (path === ACTIVE_LEASES_PATH) return answer(leasesResponse(input.chain.leases));
+    const leasesByState: Record<string, ChainLease[]> = { active: input.chain.leases, reclaiming: input.chain.reclaimingLeases ?? [] };
+    rpc.abciQuery.mockImplementation(async (path, data) => {
+      if (path === OPEN_LEASES_PATH) return answer(leasesResponse(leasesByState[QueryLeasesRequest.decode(fromHex(data)).filters?.state ?? ""]));
 
       const isLastPage = deploymentPagesServed >= deploymentPages.length - 1;
       return answer(deploymentsResponse(deploymentPages[deploymentPagesServed++] ?? [], isLastPage ? undefined : new Uint8Array([deploymentPagesServed])));
@@ -226,6 +265,7 @@ describe(EscrowCheckJob.name, () => {
       balance: string;
       closed?: "overdrawn" | "close_message";
       lease?: { withdrawn: string; balance: string; closedBySettlement?: boolean };
+      hasLeaseCreatedAfterClose?: boolean;
     }
   ) {
     const closedHeight = input.closed ? 50 : null;
@@ -252,7 +292,7 @@ describe(EscrowCheckJob.name, () => {
     if (!input.lease) return;
 
     const [group] = await db.insert(DeploymentGroups).values({ deploymentId: deployment.id, gseq: 1 }).returning();
-    await db.insert(Leases).values({
+    const lease = {
       deploymentId: deployment.id,
       deploymentGroupId: group.id,
       gseq: 1,
@@ -269,7 +309,13 @@ describe(EscrowCheckJob.name, () => {
       closedAt,
       closedBySettlement: input.lease.closedBySettlement ?? false,
       ...noResources
-    });
+    };
+    await db.insert(Leases).values(lease);
+    if (!input.hasLeaseCreatedAfterClose) return;
+
+    await db
+      .insert(Leases)
+      .values({ ...lease, oseq: 2, balance: "2", withdrawnAmount: "0", createdHeight: 51, closedHeight: null, closedAt: null, closedBySettlement: false });
   }
 
   function pagesOf<T>(items: T[], perPage: number): T[][] {

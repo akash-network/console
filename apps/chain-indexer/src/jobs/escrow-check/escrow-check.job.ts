@@ -5,11 +5,12 @@ import { decFromString } from "@src/akash/dec";
 import { Accounts, Deployments, IndexerState, Leases } from "@src/db/schema";
 import {
   ACTIVE_DEPLOYMENTS_PATH,
-  ACTIVE_LEASES_PATH,
   decodeActiveDeployments,
-  decodeActiveLeases,
+  decodeOpenLeases,
   encodeActiveDeploymentsRequest,
-  encodeActiveLeasesRequest
+  encodeOpenLeasesRequest,
+  OPEN_LEASE_STATES,
+  OPEN_LEASES_PATH
 } from "@src/jobs/escrow-check/escrow-chain-query";
 import type { EscrowAccount, EscrowDifference, EscrowPayment, EscrowState } from "@src/jobs/escrow-check/escrow-diff";
 import { deploymentKey, diffEscrow } from "@src/jobs/escrow-check/escrow-diff";
@@ -26,7 +27,7 @@ const MAX_DIFFERENCES_LOGGED = 50;
 interface IndexSnapshot {
   height: number;
   open: EscrowState;
-  /** Deployments the settlement closed at an overdraw that the chain may still hold open until its own close event. */
+  /** Deployments the settlement closed at an overdraw that the chain may still hold open, and may still add leases to, until its own close event. */
   awaitingChainClose: Set<string>;
 }
 
@@ -54,9 +55,10 @@ export class EscrowCheckJob {
       return;
     }
 
-    const { height, open, awaitingChainClose } = snapshot;
-    const chain = await this.#readChain(height, signal);
-    const differences = diffEscrow(withoutDeployments(chain, awaitingChainClose), open);
+    const { height, awaitingChainClose } = snapshot;
+    const open = withoutDeployments(snapshot.open, awaitingChainClose);
+    const chain = withoutDeployments(await this.#readChain(height, signal), awaitingChainClose);
+    const differences = diffEscrow(chain, open);
     const counts = { height, deployments: open.accounts.length, leases: open.payments.length, differences: differences.length };
 
     if (differences.length === 0) {
@@ -142,10 +144,13 @@ export class EscrowCheckJob {
   }
 
   async #readChain(height: number, signal: AbortSignal): Promise<EscrowState> {
-    return {
-      accounts: await this.#fetchAll(height, ACTIVE_DEPLOYMENTS_PATH, encodeActiveDeploymentsRequest, decodeActiveDeployments, signal),
-      payments: await this.#fetchAll(height, ACTIVE_LEASES_PATH, encodeActiveLeasesRequest, decodeActiveLeases, signal)
-    };
+    const accounts = await this.#fetchAll(height, ACTIVE_DEPLOYMENTS_PATH, encodeActiveDeploymentsRequest, decodeActiveDeployments, signal);
+    const payments: EscrowPayment[] = [];
+    for (const state of OPEN_LEASE_STATES) {
+      payments.push(...(await this.#fetchAll(height, OPEN_LEASES_PATH, pageKey => encodeOpenLeasesRequest(state, pageKey), decodeOpenLeases, signal)));
+    }
+
+    return { accounts, payments };
   }
 
   async #fetchAll<T>(
@@ -169,10 +174,10 @@ export class EscrowCheckJob {
   }
 }
 
-function withoutDeployments(chain: EscrowState, excluded: Set<string>): EscrowState {
+function withoutDeployments(state: EscrowState, excluded: Set<string>): EscrowState {
   return {
-    accounts: chain.accounts.filter(account => !excluded.has(deploymentKey(account))),
-    payments: chain.payments.filter(payment => !excluded.has(deploymentKey(payment)))
+    accounts: state.accounts.filter(account => !excluded.has(deploymentKey(account))),
+    payments: state.payments.filter(payment => !excluded.has(deploymentKey(payment)))
   };
 }
 

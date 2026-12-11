@@ -7,7 +7,11 @@ import type { EscrowAccount, EscrowPayment } from "@src/jobs/escrow-check/escrow
 import type { Page } from "@src/staking/staking-query";
 
 export const ACTIVE_DEPLOYMENTS_PATH = "/akash.deployment.v1beta4.Query/Deployments";
-export const ACTIVE_LEASES_PATH = "/akash.market.v1beta5.Query/Leases";
+export const OPEN_LEASES_PATH = "/akash.market.v1beta5.Query/Leases";
+/** A reclaiming lease is paid until its deadline closes it, and the node lists it only under its own state. */
+export const OPEN_LEASE_STATES = ["active", "reclaiming"] as const;
+
+export type OpenLeaseState = (typeof OPEN_LEASE_STATES)[number];
 
 const ACTIVE = "active";
 const PAGE_LIMIT = 500n;
@@ -16,8 +20,8 @@ export function encodeActiveDeploymentsRequest(pageKey: Uint8Array): string {
   return toHex(QueryDeploymentsRequest.encode(QueryDeploymentsRequest.fromPartial({ filters: { state: ACTIVE }, pagination: pageRequest(pageKey) })).finish());
 }
 
-export function encodeActiveLeasesRequest(pageKey: Uint8Array): string {
-  return toHex(QueryLeasesRequest.encode(QueryLeasesRequest.fromPartial({ filters: { state: ACTIVE }, pagination: pageRequest(pageKey) })).finish());
+export function encodeOpenLeasesRequest(state: OpenLeaseState, pageKey: Uint8Array): string {
+  return toHex(QueryLeasesRequest.encode(QueryLeasesRequest.fromPartial({ filters: { state }, pagination: pageRequest(pageKey) })).finish());
 }
 
 export function decodeActiveDeployments(value: string | null): Page<EscrowAccount> {
@@ -35,7 +39,7 @@ export function decodeActiveDeployments(value: string | null): Page<EscrowAccoun
   };
 }
 
-export function decodeActiveLeases(value: string | null): Page<EscrowPayment> {
+export function decodeOpenLeases(value: string | null): Page<EscrowPayment> {
   if (!value) {
     return { items: [], nextKey: null };
   }
