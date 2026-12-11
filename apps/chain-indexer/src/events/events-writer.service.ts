@@ -4,6 +4,7 @@ import { BulkInserter } from "@src/db/bulk-inserter.service";
 import type { BlockEventLog } from "@src/db/schema";
 import { BlockEvents, EventTypes } from "@src/db/schema";
 import { TypeInterner } from "@src/db/type-interner";
+import { encodeEventLog } from "@src/events/event-log-codec";
 import type { ExplorerEvent } from "@src/events/explorer-events";
 import type { DecodedBlock } from "@src/pipeline/decoded-block";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
@@ -29,7 +30,7 @@ export class EventsWriter {
     const rows = blocks
       .map(block => ({ height: block.height, events: toEventLog(block), allEvents: eventsOf(block) }))
       .filter(row => row.allEvents.length > 0)
-      .map(({ height, events, allEvents }) => ({ height, events, typeIds: distinctTypeIds(allEvents, typeIds) }));
+      .map(({ height, events, allEvents }) => ({ height, events: encodeEventLog(events), typeIds: distinctTypeIds(allEvents, typeIds) }));
 
     await this.#bulkInserter.insert(tx, BlockEvents, rows);
   }

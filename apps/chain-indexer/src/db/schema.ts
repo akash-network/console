@@ -103,13 +103,13 @@ export interface BlockEventLog {
   transactions: { index: number; events: ExplorerEvent[] }[];
 }
 
-/** One row per block with any events, because one block-sized value compresses to about half of what per-transaction rows take. */
+/** One row per block with any events; `events` is the brotli-compressed JSON of a {@link BlockEventLog}, about half the size Postgres's own compression reaches. */
 export const BlockEvents = cosmosSchema.table(
   "block_events",
   {
     height: bigint("height", { mode: "number" }).primaryKey(),
     typeIds: integer("type_ids").array().notNull(),
-    events: jsonb("events").$type<BlockEventLog>().notNull()
+    events: bytea("events").notNull()
   },
   t => [index("block_events_type_ids_idx").using("gin", t.typeIds)]
 );
