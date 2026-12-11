@@ -33,8 +33,10 @@ export const FrozenWalletsContainer: React.FunctionComponent = () => {
         {updatedAt && <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-faint">Updated {formatAgo(updatedAt, now)}</span>}
       </div>
       <p className="max-w-[640px] text-[13px] leading-normal text-muted-foreground">
-        Owners can permanently freeze a compromised wallet, and a network upgrade froze the wallets affected by an earlier compromise. A frozen wallet can no
-        longer move its AKT, and its staking payouts are held for a later claim. Figures refresh every hour.
+        A freeze is permanent. Nobody, the owner included, can undo it or move the wallet's AKT again. Owners freeze a wallet whose key leaked, and a network
+        upgrade froze the wallets exposed by an earlier compromise. A frozen wallet can still close its deployments and leases, and nothing else. Its staking
+        rewards and the AKT it finishes unbonding go to the hold module, and a future governance proposal is meant to set up a claim that returns that AKT to
+        owners. No claim exists yet, and AKT left in the wallet or still staked stays locked. Figures refresh every hour.
       </p>
 
       <HeroChartPanel metrics={FROZEN_WALLETS_HERO_METRICS} metricsLabel="Frozen wallets metric" seriesByMetric={seriesByMetric} />
