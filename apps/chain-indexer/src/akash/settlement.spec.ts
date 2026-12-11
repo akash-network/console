@@ -7,12 +7,14 @@ import { settle, settleOnLeaseCreation } from "@src/akash/settlement";
 const FRACTIONAL_SETTLEMENT: EscrowRules = {
   paymentOrderSettlementHeight: Number.POSITIVE_INFINITY,
   wholeUnitSettlementHeight: Number.POSITIVE_INFINITY,
-  sameBlockPayoutHeight: Number.POSITIVE_INFINITY
+  sameBlockPayoutHeight: Number.POSITIVE_INFINITY,
+  usdcForcedCloseHeight: null
 };
 const PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200: EscrowRules = {
   paymentOrderSettlementHeight: 150,
   wholeUnitSettlementHeight: 200,
-  sameBlockPayoutHeight: 200
+  sameBlockPayoutHeight: 200,
+  usdcForcedCloseHeight: null
 };
 
 describe("settle", () => {
@@ -80,6 +82,15 @@ describe("settle", () => {
     expect(deployment.lastWithdrawHeight).toBe(110);
     expect(leases[0].closedHeight).toBe(110);
     expect(leases[1].closedHeight).toBe(110);
+  });
+
+  it("keeps the close height of a lease that closed before the overdraw while its payment stayed open", () => {
+    const { deployment, leases } = setup({ balance: "100", leasePrices: ["10", "30"], lastWithdrawHeight: 100 });
+    leases[0].closedHeight = 101;
+
+    settle(deployment, leases, 110, FRACTIONAL_SETTLEMENT);
+
+    expect(leases.map(lease => lease.closedHeight)).toEqual([101, 110]);
   });
 
   it("leaves at most one unit of rounding dust on an overdraw with uneven weights", () => {

@@ -204,6 +204,13 @@
       "when": 1796971452300,
       "tag": "0028_deployment_events_lease_created_index",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796998121862,
+      "tag": "0029_lease_payment_left_open",
+      "breakpoints": true
     }
   ]
 }

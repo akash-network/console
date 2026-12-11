@@ -16,7 +16,8 @@ const BLOCK_TIME = new Date("2026-08-13T00:00:00Z");
 const FRACTIONAL_SETTLEMENT: EscrowRules = {
   paymentOrderSettlementHeight: Number.POSITIVE_INFINITY,
   wholeUnitSettlementHeight: Number.POSITIVE_INFINITY,
-  sameBlockPayoutHeight: Number.POSITIVE_INFINITY
+  sameBlockPayoutHeight: Number.POSITIVE_INFINITY,
+  usdcForcedCloseHeight: null
 };
 
 describe("networkDelta", () => {

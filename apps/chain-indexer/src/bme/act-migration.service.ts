@@ -34,6 +34,9 @@ export const ACT_MIGRATION_STREAMS = {
   drainAt: (height: number) => `act-migration:drain:${height}`
 } as const;
 
+/** The chain converts every payment still open, which includes one its keeper left open on a closed lease. */
+const LEASE_HAS_OPEN_PAYMENT = or(isNull(Leases.closedHeight), eq(Leases.paymentLeftOpen, true));
+
 /** Queue rows are read in chunks until the block's burn/mint totals are reached. */
 const DRAIN_CHUNK_SIZE = 500;
 
@@ -288,7 +291,7 @@ export class ActMigrationService {
         tx
           .select()
           .from(Leases)
-          .where(and(inArray(Leases.deploymentId, deploymentIds), isNull(Leases.closedHeight), eq(Leases.denom, "uakt")))
+          .where(and(inArray(Leases.deploymentId, deploymentIds), LEASE_HAS_OPEN_PAYMENT, eq(Leases.denom, "uakt")))
       ]);
       const deploymentById = new Map(deployments.map(deployment => [deployment.id, deployment]));
       const leasesByDeployment = new Map<number, typeof leases>();
@@ -397,7 +400,7 @@ export class ActMigrationService {
     const renamedLeases = await tx
       .update(Leases)
       .set({ denom: "uact" })
-      .where(and(eq(Leases.denom, "uusdc"), isNull(Leases.closedHeight), orphanOwnerFilter))
+      .where(and(eq(Leases.denom, "uusdc"), LEASE_HAS_OPEN_PAYMENT, orphanOwnerFilter))
       .returning({ deploymentId: Leases.deploymentId });
 
     return { leases: renamedLeases.length };
@@ -496,7 +499,7 @@ export class ActMigrationService {
       const usdcLeases = await tx
         .select({ deploymentId: Leases.deploymentId, balance: Leases.balance })
         .from(Leases)
-        .where(and(inArray(Leases.deploymentId, usdcIds), isNull(Leases.closedHeight), eq(Leases.denom, "uact")));
+        .where(and(inArray(Leases.deploymentId, usdcIds), LEASE_HAS_OPEN_PAYMENT, eq(Leases.denom, "uact")));
       const leaseBalancesByDeployment = new Map<number, string[]>();
       for (const lease of usdcLeases) {
         leaseBalancesByDeployment.set(lease.deploymentId, [...(leaseBalancesByDeployment.get(lease.deploymentId) ?? []), lease.balance]);
