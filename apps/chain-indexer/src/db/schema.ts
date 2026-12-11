@@ -870,6 +870,23 @@ export const NetworkLeaseExpiries = akashSchema.table("network_lease_expiries", 
   uactRate: numeric("uact_rate", { precision: 38, scale: 18 }).notNull().default("0")
 });
 
+/** The network totals as of each block of the last few days and of the newest aggregated block, for comparisons against a day or two earlier; day closes stay in the rollups. */
+export const NetworkBlockTotals = akashSchema.table("network_block_totals", {
+  height: bigint("height", { mode: "number" }).primaryKey(),
+  datetime: timestamp("datetime", { withTimezone: true }).notNull(),
+  activeLeaseCount: integer("active_lease_count").notNull(),
+  totalLeaseCount: bigint("total_lease_count", { mode: "number" }).notNull(),
+  totalTxCount: bigint("total_tx_count", { mode: "number" }).notNull(),
+  activeCpuUnits: bigint("active_cpu_units", { mode: "number" }).notNull(),
+  activeGpuUnits: bigint("active_gpu_units", { mode: "number" }).notNull(),
+  activeMemoryBytes: bigint("active_memory_bytes", { mode: "number" }).notNull(),
+  activeEphemeralStorageBytes: bigint("active_ephemeral_storage_bytes", { mode: "number" }).notNull(),
+  activePersistentStorageBytes: bigint("active_persistent_storage_bytes", { mode: "number" }).notNull(),
+  totalUaktSpent: numeric("total_uakt_spent", { precision: 38, scale: 18 }).notNull(),
+  totalUusdcSpent: numeric("total_uusdc_spent", { precision: 38, scale: 18 }).notNull(),
+  totalUactSpent: numeric("total_uact_spent", { precision: 38, scale: 18 }).notNull()
+});
+
 /**
  * Append-only daily network rollup, one row per UTC day that had blocks, written atomically with the
  * first block of the following day. Rows carry both close-of-day cumulatives and per-day deltas in

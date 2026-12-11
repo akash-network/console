@@ -2,7 +2,7 @@ import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { Accounts, DeploymentGroups, Deployments, Leases, NetworkLeaseExpiries, NetworkState } from "@src/db/schema";
+import { Accounts, DeploymentGroups, Deployments, Leases, NetworkBlockTotals, NetworkLeaseExpiries, NetworkRollups, NetworkState } from "@src/db/schema";
 import type { DayCloseUsdService } from "@src/network/day-close-usd.service";
 import { LeaseExpiryStore } from "@src/network/lease-expiry-store.service";
 import { NetworkStatsWriter } from "@src/network/network-stats-writer.service";
@@ -43,8 +43,53 @@ describe(NetworkStatsWriter.name, () => {
     ]);
   });
 
+  it("keeps the totals of the block it aggregated and drops the ones a day close leaves more than three days behind", async () => {
+    const { writer, db } = await setup();
+    const dayMs = 24 * 3_600_000;
+    const blockTotals = (height: number, datetime: Date) => ({
+      height,
+      datetime,
+      activeLeaseCount: 1,
+      totalLeaseCount: 1,
+      totalTxCount: 1,
+      activeCpuUnits: 1,
+      activeGpuUnits: 0,
+      activeMemoryBytes: 1,
+      activeEphemeralStorageBytes: 0,
+      activePersistentStorageBytes: 0,
+      totalUaktSpent: "1",
+      totalUusdcSpent: "0",
+      totalUactSpent: "1"
+    });
+    await db.insert(NetworkBlockTotals).values([blockTotals(100, new Date(Date.now() - 5 * dayMs)), blockTotals(200, new Date(Date.now() - dayMs))]);
+    const tomorrow = new Date(Date.now() + dayMs);
+
+    await db.transaction(tx => writer.write(tx, [{ height: 301, datetime: tomorrow, transactions: [{}, {}] }], []));
+
+    expect(await db.select().from(NetworkBlockTotals).orderBy(NetworkBlockTotals.height)).toEqual([
+      expect.objectContaining({ height: 200 }),
+      {
+        height: 301,
+        datetime: tomorrow,
+        activeLeaseCount: 5,
+        totalLeaseCount: 0,
+        totalTxCount: 2,
+        activeCpuUnits: 999,
+        activeGpuUnits: 0,
+        activeMemoryBytes: 0,
+        activeEphemeralStorageBytes: 0,
+        activePersistentStorageBytes: 0,
+        totalUaktSpent: "13.035221000000000000",
+        totalUusdcSpent: "0.000000000000000000",
+        totalUactSpent: "36.185239000000000000"
+      }
+    ]);
+  });
+
   async function setup() {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
+    await db.delete(NetworkBlockTotals);
+    await db.delete(NetworkRollups);
     await db.delete(NetworkLeaseExpiries);
     await db.delete(NetworkState);
     await db.delete(Leases);

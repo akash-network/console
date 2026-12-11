@@ -5,7 +5,7 @@ import { mock } from "vitest-mock-extended";
 
 import { decFromInt, decFromString, decToString } from "@src/akash/dec";
 import type { NetworkBlockDelta, NetworkContribution } from "@src/akash/network-delta";
-import { Leases, NetworkRollups, NetworkState, Providers } from "@src/db/schema";
+import { Leases, NetworkBlockTotals, NetworkRollups, NetworkState, Providers } from "@src/db/schema";
 import type { DayCloseUsdService } from "@src/network/day-close-usd.service";
 import type { LeaseExpiryStore } from "@src/network/lease-expiry-store.service";
 import { NetworkStatsWriter } from "@src/network/network-stats-writer.service";
@@ -293,6 +293,93 @@ describe(NetworkStatsWriter.name, () => {
     expect(expiries.save).not.toHaveBeenCalled();
   });
 
+  it("keeps the totals of the newest aggregated block only, for blocks older than three days", async () => {
+    const { writer, tx, inserts } = setup({
+      stateRow: stateRow({ lastAggregatedHeight: 100, totalTxCount: 40, totalLeaseCount: 10, activeUaktRate: decToString(decFromInt(5)) })
+    });
+
+    await writer.write(
+      tx,
+      [block(101, "2026-08-13T10:00:00Z", 2), block(102, "2026-08-13T10:00:06Z", 1)],
+      [delta(102, { leasesCreated: 1, activeLeaseDelta: 1, cpuUnitsDelta: 500 })]
+    );
+
+    expect(rowsFor(inserts, NetworkBlockTotals)).toEqual([
+      {
+        height: 102,
+        datetime: new Date("2026-08-13T10:00:06Z"),
+        activeLeaseCount: 4,
+        totalLeaseCount: 11,
+        totalTxCount: 43,
+        activeCpuUnits: 10500,
+        activeGpuUnits: 2,
+        activeMemoryBytes: 10000,
+        activeEphemeralStorageBytes: 1000,
+        activePersistentStorageBytes: 1000,
+        totalUaktSpent: decToString(decFromInt(1010)),
+        totalUusdcSpent: decToString(0n),
+        totalUactSpent: decToString(0n)
+      }
+    ]);
+  });
+
+  it("keeps the totals of every block of the last three days as they stood after that block", async () => {
+    const anHourAgo = Date.now() - 3_600_000;
+    const { writer, tx, inserts } = setup({
+      stateRow: stateRow({
+        lastAggregatedHeight: 100,
+        lastAggregatedAt: new Date(anHourAgo - 6_000),
+        totalTxCount: 40,
+        activeUactRate: decToString(decFromInt(7))
+      })
+    });
+
+    await writer.write(tx, [block(101, new Date(anHourAgo).toISOString(), 1), block(102, new Date(anHourAgo + 6_000).toISOString(), 2)], []);
+
+    expect(rowsFor(inserts, NetworkBlockTotals).map(row => [row.height, row.totalTxCount, row.totalUactSpent])).toEqual([
+      [101, 41, decToString(decFromInt(7))],
+      [102, 43, decToString(decFromInt(14))]
+    ]);
+  });
+
+  it("keeps the totals of a block exactly three days old and not of one a moment older", async () => {
+    const threeDaysMs = 3 * 24 * 3_600_000;
+    const startedAt = Date.now();
+    const { writer, tx, inserts } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100, lastAggregatedAt: new Date(startedAt - threeDaysMs - 12_000) }) });
+
+    await writer.write(
+      tx,
+      [
+        block(101, new Date(startedAt - threeDaysMs - 6_000).toISOString()),
+        block(102, new Date(startedAt - threeDaysMs + 60_000).toISOString()),
+        block(103, new Date(startedAt - threeDaysMs + 66_000).toISOString())
+      ],
+      []
+    );
+
+    expect(rowsFor(inserts, NetworkBlockTotals).map(row => row.height)).toEqual([102, 103]);
+  });
+
+  it("drops the block totals that have aged past three days when a day closes", async () => {
+    const { writer, tx, deletes } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100, lastAggregatedAt: new Date("2026-08-13T23:59:55Z") }) });
+
+    await writer.write(tx, [block(101, "2026-08-14T00:00:05Z")], []);
+
+    expect(deletes.map(deleted => deleted.table)).toEqual([NetworkBlockTotals]);
+    expect(renderSql(deletes[0].where)).toMatchObject({
+      sql: '"akash"."network_block_totals"."datetime" < $1',
+      params: ["2026-08-11T00:00:00.000Z"]
+    });
+  });
+
+  it("drops no block totals while the day stays open", async () => {
+    const { writer, tx, deletes } = setup({ stateRow: stateRow({ lastAggregatedHeight: 100 }) });
+
+    await writer.write(tx, [block(101, "2026-08-13T10:00:00Z")], []);
+
+    expect(deletes).toEqual([]);
+  });
+
   describe("resyncActive", () => {
     it("overwrites the active side and rebuilds the expiry schedule from the leases active at the watermark", async () => {
       const { writer, tx, updates, expiries, conditions } = setup({
@@ -382,6 +469,7 @@ describe(NetworkStatsWriter.name, () => {
     const inserts: { table: unknown; rows: Record<string, unknown>[] }[] = [];
     const conditions: { table: unknown; where: unknown }[] = [];
     const updates: Record<string, unknown>[] = [];
+    const deletes: { table: unknown; where: unknown }[] = [];
     const stateRows: Record<string, unknown>[] = input?.stateRow ? [input.stateRow] : [];
     const rollupRows: Record<string, unknown>[] = [...(input?.rollups ?? [])];
     const providerCounts = [...(input?.providerCounts ?? [])];
@@ -429,6 +517,12 @@ describe(NetworkStatsWriter.name, () => {
         }
       }),
       select: () => ({ from: (table: unknown) => selectChain(table) }),
+      delete: (table: unknown) => ({
+        where: (where: unknown) => {
+          deletes.push({ table, where });
+          return Promise.resolve();
+        }
+      }),
       update: (table: unknown) => ({
         set: (values: Record<string, unknown>) => {
           void table;
@@ -443,7 +537,7 @@ describe(NetworkStatsWriter.name, () => {
     expiries.load.mockResolvedValue(new Map(input?.schedule ?? []));
     const logger = mock<LoggerService>();
     const writer = new NetworkStatsWriter(dayCloseUsd, expiries, logger);
-    return { writer, tx: tx as unknown as ChainTransaction, inserts, updates, conditions, dayCloseUsd, expiries, logger };
+    return { writer, tx: tx as unknown as ChainTransaction, inserts, updates, deletes, conditions, dayCloseUsd, expiries, logger };
   }
 
   function block(height: number, datetime: string, transactionCount = 0) {
