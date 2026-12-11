@@ -575,7 +575,10 @@ export const Leases = akashSchema.table(
     index("leases_provider_idx").on(t.providerAccountId, t.closedHeight, t.createdHeight),
     index("leases_open_idx")
       .on(t.deploymentId)
-      .where(sql`${t.closedHeight} IS NULL`)
+      .where(sql`${t.closedHeight} IS NULL`),
+    index("leases_closed_by_settlement_idx")
+      .on(t.deploymentId)
+      .where(sql`${t.closedBySettlement}`)
   ]
 );
 

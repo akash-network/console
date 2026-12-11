@@ -218,6 +218,13 @@
       "when": 1797018275733,
       "tag": "0030_settlement_close_marker",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797019240184,
+      "tag": "0031_leases_closed_by_settlement_index",
+      "breakpoints": true
     }
   ]
 }

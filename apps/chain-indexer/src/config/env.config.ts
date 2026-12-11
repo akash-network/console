@@ -104,6 +104,11 @@ const rawEnvSchema = z.object({
     .int()
     .positive()
     .default(6 * 60 * 60 * 1_000),
+  ESCROW_CHECK_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(24 * 60 * 60 * 1_000),
   /** A job run past this bound is aborted and recorded as failed, so a hanging scrape cannot pin the jobs role. */
   JOB_TIMEOUT_MS: z.coerce
     .number()

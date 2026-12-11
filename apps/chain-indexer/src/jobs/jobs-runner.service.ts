@@ -1,6 +1,7 @@
 import { inject, singleton } from "tsyringe";
 
 import type { EnvConfig } from "@src/config/env.config";
+import { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobScheduler } from "@src/jobs/job-scheduler";
 import { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
@@ -14,6 +15,7 @@ export class JobsRunnerService {
   readonly #recorder: JobRunRecorder;
   readonly #priceHistory: PriceHistoryJob;
   readonly #keybaseIdentities: KeybaseIdentitiesJob;
+  readonly #escrowCheck: EscrowCheckJob;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
 
@@ -26,12 +28,14 @@ export class JobsRunnerService {
     @inject(JobRunRecorder) recorder: JobRunRecorder,
     @inject(PriceHistoryJob) priceHistory: PriceHistoryJob,
     @inject(KeybaseIdentitiesJob) keybaseIdentities: KeybaseIdentitiesJob,
+    @inject(EscrowCheckJob) escrowCheck: EscrowCheckJob,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
   ) {
     this.#recorder = recorder;
     this.#priceHistory = priceHistory;
     this.#keybaseIdentities = keybaseIdentities;
+    this.#escrowCheck = escrowCheck;
     this.#config = config;
     this.#logger = logger;
     this.#logger.setContext("JOBS");
@@ -59,6 +63,14 @@ export class JobsRunnerService {
       run: signal => this.#keybaseIdentities.run(signal)
     });
     jobs.push("keybase-identities");
+    scheduler.register({
+      name: "escrow-check",
+      intervalMs: this.#config.ESCROW_CHECK_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: signal => this.#escrowCheck.run(signal)
+    });
+    jobs.push("escrow-check");
 
     scheduler.start();
     this.#logger.info({ event: "JOBS_STARTED", jobs });
