@@ -1,6 +1,6 @@
 import type { AkashBlockChanges, AkashChange, DeploymentKey, LeaseSlot, NormalizedGroup, NormalizedResource } from "@src/akash/akash-changes";
 import { isProviderChange } from "@src/akash/akash-changes";
-import { decCeilInt, decFromInt, decFromString, decQuo, decToString, decTruncateInt, minBigInt } from "@src/akash/dec";
+import { decCeilInt, decFromInt, decFromString, decMulInt, decQuo, decToString, decTruncateInt, minBigInt } from "@src/akash/dec";
 import { normalizeDenom } from "@src/akash/denom";
 import type { EscrowRules } from "@src/akash/settlement";
 import { settle, settleOnLeaseCreation, sumLeaseRate } from "@src/akash/settlement";
@@ -309,6 +309,11 @@ function hasOpenPayment(lease: LeaseAggState): boolean {
  * over the legacy indexer, which only stamped the height and let balances drift.
  */
 function applyDeploymentCloseEvent(state: DeploymentAggState, change: AkashChange, block: AkashBlockChanges, escrowRules: EscrowRules): void {
+  if (state.closedHeight === null && block.height === escrowRules.usdcForcedCloseHeight && state.denom === "uusdc") {
+    closeWithoutSettlement(state, block);
+    addEvent(state, block, change, "closed", { reason: "close_event" });
+    return;
+  }
   if (state.closedHeight === null) {
     applyDeploymentClose(state, change, block, escrowRules, "close_event");
     return;
@@ -316,6 +321,17 @@ function applyDeploymentCloseEvent(state: DeploymentAggState, change: AkashChang
   if (state.closeReason === "overdrawn" && state.closedHeight < block.height) {
     moveOverdrawCloseToChainEvent(state, change, block, state.closedHeight);
   }
+}
+
+/** The akash-node v1.1.0 upgrade paid no lease of the axlUSDC deployments it closed: it zeroed their balances and took their rate times the sum of the block height and the last settlement height out of the funds. */
+function closeWithoutSettlement(state: DeploymentAggState, block: AkashBlockChanges): void {
+  const openPayments = state.leases.filter(hasOpenPayment);
+  const miscomputedDebt = decMulInt(sumLeaseRate(openPayments), BigInt(block.height + (state.lastWithdrawHeight ?? 0)));
+  state.balance = state.balance > miscomputedDebt ? state.balance - miscomputedDebt : 0n;
+  for (const lease of openPayments) {
+    lease.balance = 0n;
+  }
+  closeDeployment(state, block, "close_event", true);
 }
 
 /** The current escrow keeper leaves an account drained by a shortfall under one whole unit open until a later transaction closes it, so the chain's close event outranks the close the settlement computed earlier. */

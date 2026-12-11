@@ -7,6 +7,8 @@ export interface EscrowRules {
   wholeUnitSettlementHeight: number;
   /** The akash-node v2.2.0 upgrade height, from which a withdrawal or a deployment close pays out again when the deployment was already settled in that block. */
   sameBlockPayoutHeight: number;
+  /** The height at which mainnet's akash-node v1.1.0 upgrade closed every open axlUSDC deployment without settling it; no other network held one. */
+  usdcForcedCloseHeight: number | null;
 }
 
 export interface SettlementDeployment {

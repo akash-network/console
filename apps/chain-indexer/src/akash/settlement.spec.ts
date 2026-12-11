@@ -7,12 +7,14 @@ import { settle, settleOnLeaseCreation } from "@src/akash/settlement";
 const FRACTIONAL_SETTLEMENT: EscrowRules = {
   paymentOrderSettlementHeight: Number.POSITIVE_INFINITY,
   wholeUnitSettlementHeight: Number.POSITIVE_INFINITY,
-  sameBlockPayoutHeight: Number.POSITIVE_INFINITY
+  sameBlockPayoutHeight: Number.POSITIVE_INFINITY,
+  usdcForcedCloseHeight: null
 };
 const PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200: EscrowRules = {
   paymentOrderSettlementHeight: 150,
   wholeUnitSettlementHeight: 200,
-  sameBlockPayoutHeight: 200
+  sameBlockPayoutHeight: 200,
+  usdcForcedCloseHeight: null
 };
 
 describe("settle", () => {
