@@ -2,7 +2,17 @@ import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
-import { AccountBalances, Accounts, ActMigrationQueue, BalanceChanges, Deployments, IndexerState, Providers } from "@src/db/schema";
+import {
+  AccountBalances,
+  Accounts,
+  ActMigrationQueue,
+  BalanceChanges,
+  BmeStatusChanges,
+  BmeSupplyTotals,
+  Deployments,
+  IndexerState,
+  Providers
+} from "@src/db/schema";
 import { ModuleResetService } from "@src/pipeline/module-replay/module-reset.service";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
@@ -52,6 +62,23 @@ describe(ModuleResetService.name, () => {
     expect(await db.select().from(Deployments)).toEqual([]);
     expect(await db.select().from(ActMigrationQueue)).toEqual([]);
     expect((await db.select().from(IndexerState)).map(row => row.stream)).toEqual(["sync"]);
+  });
+
+  it("empties the bme supply totals with the bme events so a replay rebuilds them from zero", async () => {
+    const { service, db } = await setup();
+    await db.delete(BmeSupplyTotals);
+    await db
+      .insert(BmeSupplyTotals)
+      .values({ height: 5, vaultUakt: "9", totalUaktBurnedForUact: "1", totalUactMinted: "2", totalUactBurnedForUakt: "3", totalUaktReminted: "4" });
+    await db
+      .insert(BmeStatusChanges)
+      .values({ height: 5, ordinal: 0, previousStatus: "mint_status_healthy", newStatus: "mint_status_warning", collateralRatio: "1.75" })
+      .onConflictDoNothing();
+
+    await db.transaction(tx => service.reset(tx, "bme"));
+
+    expect(await db.select().from(BmeSupplyTotals)).toEqual([]);
+    expect(await db.select().from(BmeStatusChanges)).toEqual([]);
   });
 
   it("drops the genesis marker with the balance tables so the seed can run again", async () => {
