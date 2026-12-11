@@ -196,7 +196,8 @@ export class AkashWriter {
           denom: bid.denom,
           state: bid.state as BidStateValue,
           createdHeight: bid.createdHeight,
-          closedHeight: bid.closedHeight
+          closedHeight: bid.closedHeight,
+          closedBySettlement: bid.closedBySettlement
         })),
         leases: (leasesByDeployment[row.id] ?? []).map(lease => ({
           gseq: lease.gseq,
@@ -214,6 +215,7 @@ export class AkashWriter {
           createdAt: lease.createdAt,
           closedHeight: lease.closedHeight,
           closedAt: lease.closedAt,
+          closedBySettlement: lease.closedBySettlement,
           cpuUnits: lease.cpuUnits,
           gpuUnits: lease.gpuUnits,
           memoryBytes: lease.memoryBytes,
@@ -387,7 +389,8 @@ export class AkashWriter {
         denom: bid.denom,
         state: bid.state,
         createdHeight: bid.createdHeight,
-        closedHeight: bid.closedHeight
+        closedHeight: bid.closedHeight,
+        closedBySettlement: bid.closedBySettlement
       }));
     });
     if (rows.length === 0) {
@@ -404,7 +407,8 @@ export class AkashWriter {
           denom: sqlExcluded("denom"),
           state: sqlExcluded("state"),
           createdHeight: sqlExcluded("created_height"),
-          closedHeight: sqlExcluded("closed_height")
+          closedHeight: sqlExcluded("closed_height"),
+          closedBySettlement: sqlExcluded("closed_by_settlement")
         }
       });
   }
@@ -436,6 +440,7 @@ export class AkashWriter {
         createdAt: lease.createdAt,
         closedHeight: lease.closedHeight,
         closedAt: lease.closedAt,
+        closedBySettlement: lease.closedBySettlement,
         cpuUnits: lease.cpuUnits,
         gpuUnits: lease.gpuUnits,
         memoryBytes: lease.memoryBytes,
@@ -459,7 +464,8 @@ export class AkashWriter {
           paymentLeftOpen: sqlExcluded("payment_left_open"),
           predictedClosedHeight: sqlExcluded("predicted_closed_height"),
           closedHeight: sqlExcluded("closed_height"),
-          closedAt: sqlExcluded("closed_at")
+          closedAt: sqlExcluded("closed_at"),
+          closedBySettlement: sqlExcluded("closed_by_settlement")
         }
       });
   }
