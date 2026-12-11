@@ -98,8 +98,7 @@ const stakingValidatorSchema = z
     consensus_pubkey: pubkeySchema.nullish(),
     description: descriptionSchema,
     commission: z.object({ commission_rates: commissionRatesSchema.optional() }).partial().optional(),
-    min_self_delegation: z.string().optional(),
-    value: coinSchema.optional()
+    min_self_delegation: z.string().optional()
   })
   .passthrough();
 
