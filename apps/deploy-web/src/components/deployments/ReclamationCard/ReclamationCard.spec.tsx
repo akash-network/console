@@ -4,6 +4,7 @@ import { mock } from "vitest-mock-extended";
 import type { CloseOutcome } from "@src/hooks/useCloseDeployment/useCloseDeployment";
 import type { DeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import type { LeaseDto } from "@src/types/deployment";
+import type { LeaseRecoveryCause } from "./ReclamationCard";
 import { DEPENDENCIES, ReclamationCard } from "./ReclamationCard";
 
 import { render, screen, waitFor } from "@testing-library/react";
@@ -14,6 +15,16 @@ describe("ReclamationCard", () => {
   it("shows the provider close reason as the title", () => {
     setup({ reason: "lease_closed_reason_unstable" });
     expect(screen.getByText("Closed by provider (workloads unstable)")).toBeInTheDocument();
+  });
+
+  it("titles the card by the reclamation reason over the lease close reason", () => {
+    setup({ reason: "lease_closed_reason_unstable", reclamation: { reason: "lease_closed_reason_decommission" } });
+    expect(screen.getByText("Closed by provider (decommissioned)")).toBeInTheDocument();
+  });
+
+  it("titles the card by the lease close reason when the lease carries no reclamation", () => {
+    setup({ reason: "lease_closed_reason_manifest_timeout", reclamation: undefined });
+    expect(screen.getByText("Closed by provider (manifest timeout)")).toBeInTheDocument();
   });
 
   it("offers Close + Redeploy and no restart control", () => {
@@ -41,6 +52,50 @@ describe("ReclamationCard", () => {
 
     expect(screen.getByText(/Redeploy to get back online, or close it to recover any unused funds./)).toBeInTheDocument();
     expect(screen.queryByText(/Ask someone who can deploy into this project to redeploy or close it./)).not.toBeInTheDocument();
+  });
+
+  describe("when the provider is not responding", () => {
+    it("names the outage instead of a close reason", () => {
+      setup({ cause: "unreachable" });
+
+      expect(screen.getByText("Provider not responding")).toBeInTheDocument();
+      expect(screen.queryByText("Closed by provider (workloads unstable)")).not.toBeInTheDocument();
+    });
+
+    it("says the services may be down and to move them if the outage lasts", () => {
+      setup({ cause: "unreachable" });
+
+      expect(
+        screen.getByText(
+          "Console can't reach this provider, so it can't show the status, logs or URLs of these services, and they may be down. Short outages often clear on their own. If it lasts, close this deployment to get the remaining funds back and redeploy it on another provider."
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/stopped by the provider/)).not.toBeInTheDocument();
+    });
+
+    it("offers Close + Redeploy", () => {
+      setup({ cause: "unreachable" });
+
+      expect(screen.getByRole("button", { name: "Close & refund" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Redeploy" })).toBeInTheDocument();
+    });
+
+    it("tells a caller who only views the project to ask someone who can deploy", () => {
+      setup({ cause: "unreachable", canManage: false });
+
+      expect(screen.getByText(/they may be down\. Ask someone who can deploy into this project to redeploy or close it\./)).toBeInTheDocument();
+      expect(screen.queryByText(/Short outages often clear on their own/)).not.toBeInTheDocument();
+    });
+  });
+
+  it("explains that the provider stopped a reclaimed deployment", () => {
+    setup({});
+
+    expect(
+      screen.getByText(
+        "This deployment was stopped by the provider, so it's no longer running. Redeploy to get back online, or close it to recover any unused funds."
+      )
+    ).toBeInTheDocument();
   });
 
   it("keeps telling the caller to redeploy or close while their access is still being read", () => {
@@ -150,6 +205,8 @@ describe("ReclamationCard", () => {
   function setup(
     input: {
       reason?: string;
+      cause?: LeaseRecoveryCause;
+      reclamation?: LeaseDto["reclamation"];
       definition?: Partial<DeploymentDefinition>;
       isConfirmed?: boolean;
       outcome?: CloseOutcome;
@@ -192,13 +249,15 @@ describe("ReclamationCard", () => {
       oseq: 1,
       state: "closed",
       price: { denom: "uakt", amount: "100" },
-      reason: input.reason ?? "lease_closed_reason_unstable"
+      reason: input.reason ?? "lease_closed_reason_unstable",
+      reclamation: input.reclamation
     });
 
     render(
       <ReclamationCard
         lease={lease}
         dseq="123"
+        cause={input.cause}
         onClosed={input.onClosed}
         dependencies={MockComponents(DEPENDENCIES, {
           useCloseDeployment,
