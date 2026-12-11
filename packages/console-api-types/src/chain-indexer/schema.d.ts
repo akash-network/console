@@ -855,6 +855,8 @@ export interface operations {
                         data: {
                             height: number;
                             datetime: string;
+                            /** @description True while the deposits are being rebuilt, so the tip is behind the newest block and will catch up */
+                            rebuilding: boolean;
                         };
                     };
                 };

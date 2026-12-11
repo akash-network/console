@@ -177,7 +177,14 @@ describe(DeploymentDepositsService.name, () => {
     it("returns the newest block", async () => {
       const { service } = await setup();
 
-      expect(await service.findTip()).toEqual({ height: 30, datetime: "2026-08-13T00:00:00.000Z" });
+      expect(await service.findTip()).toEqual({ height: 30, datetime: "2026-08-13T00:00:00.000Z", rebuilding: false });
+    });
+
+    it("reports no rebuild while only other modules are replayed", async () => {
+      const { service, db } = await setup();
+      await db.insert(IndexerState).values([{ stream: "replay:staking", lastHeight: 10, updatedAt: new Date() }]);
+
+      expect(await service.findTip()).toEqual({ height: 30, datetime: "2026-08-13T00:00:00.000Z", rebuilding: false });
     });
 
     it("returns the newest block a running replay of the deployment events has reached", async () => {
@@ -188,7 +195,14 @@ describe(DeploymentDepositsService.name, () => {
         { stream: "sync", lastHeight: 30, updatedAt: new Date() }
       ]);
 
-      expect(await service.findTip()).toEqual({ height: 12, datetime: "2026-08-11T00:01:12.000Z" });
+      expect(await service.findTip()).toEqual({ height: 12, datetime: "2026-08-11T00:01:12.000Z", rebuilding: true });
+    });
+
+    it("reports the rebuild from the first block while a replay has not committed its first batch", async () => {
+      const { service, db } = await setup();
+      await db.insert(IndexerState).values([{ stream: "replay:akash", lastHeight: 0, updatedAt: new Date() }]);
+
+      expect(await service.findTip()).toEqual({ height: 10, datetime: "2026-08-11T00:01:00.000Z", rebuilding: true });
     });
 
     it("returns null while no block is indexed", async () => {

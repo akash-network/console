@@ -51,10 +51,10 @@ export class ChainIndexerDeploymentDepositsService {
   }
 
   /** The block time chain-indexer's deposits reach, which is behind its newest block while it rebuilds its deployment events. */
-  async findTipTime(): Promise<Date | undefined> {
+  async findTip(): Promise<{ time: Date; isRebuilding: boolean } | undefined> {
     try {
       const { data } = await this.#api.v1.getDeploymentDepositsTip({}, { signal: this.#deadline() });
-      return new Date(data.datetime);
+      return { time: new Date(data.datetime), isRebuilding: data.rebuilding };
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return undefined;
       throw error;

@@ -42,7 +42,8 @@ export const DeploymentDepositSchema = z.object({
   txHash: z.string().nullable(),
   denom: z.string().openapi({ description: "The denom the deposit was made in, which for a deployment migrated to ACT is not its current denom" }),
   amount: z.string().openapi({
-    description: "For a top-up the coins its message deposited; for a create its creation deposit plus later deposits no deposit message sent, such as through authz exec"
+    description:
+      "For a top-up the coins its message deposited; for a create its creation deposit plus later deposits no deposit message sent, such as through authz exec"
   }),
   microUsd: z
     .number()
@@ -58,7 +59,8 @@ export const ListDeploymentDepositsResponseSchema = z.object({
 
 export const DeploymentDepositsTipSchema = z.object({
   height: z.number(),
-  datetime: z.string()
+  datetime: z.string(),
+  rebuilding: z.boolean().openapi({ description: "True while the deposits are being rebuilt, so the tip is behind the newest block and will catch up" })
 });
 
 export const GetDeploymentDepositsTipResponseSchema = z.object({
