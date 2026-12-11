@@ -1,4 +1,7 @@
 "use client";
+import { CustomTooltip } from "@akashnetwork/ui/components";
+import { CircleQuestionMark } from "lucide-react";
+
 import { HeroChartPanel } from "../(home)/HeroChartPanel";
 import { StatsCard } from "../(home)/StatsCard";
 import type { FrozenWalletsCard } from "./frozenWalletsModel";
@@ -29,15 +32,16 @@ export const FrozenWalletsContainer: React.FunctionComponent = () => {
   return (
     <div className="flex flex-col gap-4 pt-7">
       <div className="flex items-baseline justify-between gap-4">
-        <h1 className="text-2xl font-semibold leading-tight tracking-[-0.025em]">Frozen wallets</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-semibold leading-tight tracking-[-0.025em]">Frozen wallets</h1>
+          <CustomTooltip title={<FrozenWalletsExplainer />} className="max-w-sm p-4 text-[13px] leading-normal">
+            <button type="button" aria-label="What a freeze means" className="text-faint hover:text-muted-foreground">
+              <CircleQuestionMark className="h-4 w-4" />
+            </button>
+          </CustomTooltip>
+        </div>
         {updatedAt && <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-faint">Updated {formatAgo(updatedAt, now)}</span>}
       </div>
-      <p className="max-w-[640px] text-[13px] leading-normal text-muted-foreground">
-        A freeze is permanent. Nobody, the owner included, can undo it or move the wallet's AKT again. Owners freeze a wallet whose key leaked, and a network
-        upgrade froze the wallets exposed by an earlier compromise. A frozen wallet can still close its deployments and leases, and nothing else. Its staking
-        rewards and the AKT it finishes unbonding go to the hold module, and a future governance proposal is meant to set up a claim that returns that AKT to
-        owners. No claim exists yet, and AKT left in the wallet or still staked stays locked. Figures refresh every hour.
-      </p>
 
       <HeroChartPanel metrics={FROZEN_WALLETS_HERO_METRICS} metricsLabel="Frozen wallets metric" seriesByMetric={seriesByMetric} />
 
@@ -55,6 +59,23 @@ export const FrozenWalletsContainer: React.FunctionComponent = () => {
     </div>
   );
 };
+
+function FrozenWalletsExplainer() {
+  return (
+    <div className="flex flex-col gap-2">
+      <p>
+        A freeze is permanent. Nobody, the owner included, can undo it or move the wallet&apos;s AKT again. Owners freeze a wallet whose key leaked, and a
+        network upgrade froze the wallets exposed by an earlier compromise.
+      </p>
+      <p>
+        A frozen wallet can still close its deployments and leases, and nothing else. Its staking rewards and the AKT it finishes unbonding go to the hold
+        module, and a future governance proposal is meant to set up a claim that returns that AKT to owners. No claim exists yet, and AKT left in the wallet or
+        still staked stays locked.
+      </p>
+      <p>Figures refresh every hour.</p>
+    </div>
+  );
+}
 
 function FrozenWalletsCardGrid({ cards }: { cards: FrozenWalletsCard[] }) {
   return (
