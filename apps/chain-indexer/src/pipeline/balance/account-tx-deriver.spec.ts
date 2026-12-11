@@ -68,7 +68,8 @@ describe("deriveAccountTxs", () => {
       parentHash: null,
       proposerAddress: "PROPOSER",
       transactions,
-      blockEvents: []
+      blockEvents: [],
+      explorerBlockEvents: []
     };
   }
 
@@ -89,7 +90,8 @@ describe("deriveAccountTxs", () => {
       timeoutHeight: null,
       signers: [],
       codespace: null,
-      errorLog: null
+      errorLog: null,
+      explorerEvents: []
     };
   }
 

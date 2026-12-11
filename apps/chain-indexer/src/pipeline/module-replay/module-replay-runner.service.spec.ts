@@ -291,7 +291,8 @@ describe(ModuleReplayRunnerService.name, () => {
       parentHash: Buffer.from(`hash-${height - 1}`),
       proposerAddress: "PROPOSER",
       transactions: [],
-      blockEvents: []
+      blockEvents: [],
+      explorerBlockEvents: []
     };
   }
 });

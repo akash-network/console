@@ -1,4 +1,5 @@
 import type { FeeCoin } from "@src/db/schema";
+import type { ExplorerEvent } from "@src/events/explorer-events";
 import type { TxSigner } from "@src/pipeline/tx-signers";
 
 export interface DecodedMessage {
@@ -39,6 +40,8 @@ export interface DecodedTransaction {
   errorLog: string | null;
   messages: DecodedMessage[];
   events: DecodedEvent[];
+  /** Every event of the transaction, unfiltered and in order, for the explorer's event log. */
+  explorerEvents: ExplorerEvent[];
   signerAddresses: string[];
 }
 
@@ -50,4 +53,5 @@ export interface DecodedBlock {
   proposerAddress: string;
   transactions: DecodedTransaction[];
   blockEvents: DecodedEvent[];
+  explorerBlockEvents: ExplorerEvent[];
 }

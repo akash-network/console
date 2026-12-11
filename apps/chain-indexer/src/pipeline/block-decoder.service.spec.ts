@@ -295,6 +295,17 @@ describe(BlockDecoderService.name, () => {
     expect((message.body as { msgs: Array<{ decoded: unknown }> }).msgs[0].decoded).toBeNull();
   });
 
+  it("keeps every transaction event for the explorer and only the non-recurring block events", () => {
+    const { decoder } = setup();
+    const txResult = { code: 0, events: [event("tx", { acc_seq: "akash1a/1" }), event("transfer", { amount: "1uakt" })] };
+    const blockEvents = { finalize_block_events: [event("commission", { amount: "1uakt" }), event("complete_unbonding", { amount: "5uakt" })] };
+
+    const decoded = decoder.decode(buildBlock({ txs: [buildMsgSendTx().toString("base64")] }), buildBlockResults([txResult], blockEvents));
+
+    expect(decoded.transactions[0].explorerEvents.map(e => e.type)).toEqual(["tx", "transfer"]);
+    expect(decoded.explorerBlockEvents).toEqual([{ index: 1, type: "complete_unbonding", msgIndex: null, attributes: [["amount", "5uakt"]] }]);
+  });
+
   it("prefers finalize_block_events for block-level events", () => {
     const { decoder } = setup();
 

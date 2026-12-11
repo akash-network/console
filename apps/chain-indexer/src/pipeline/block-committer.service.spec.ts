@@ -10,6 +10,7 @@ import type { ActMigrationSegment, ActMigrationService } from "@src/bme/act-migr
 import type { BmeWriter } from "@src/bme/bme-writer.service";
 import type { BulkInserter, BulkInsertOptions } from "@src/db/bulk-inserter.service";
 import { AccountTxs, Blocks, IndexerState, MessageDeadLetters, Messages, MessageTypes, Transactions } from "@src/db/schema";
+import type { EventsWriter } from "@src/events/events-writer.service";
 import type { GovWriter } from "@src/gov/gov-writer.service";
 import type { NetworkStatsWriter } from "@src/network/network-stats-writer.service";
 import type { AccountInterner } from "@src/pipeline/balance/account-interner.service";
@@ -399,6 +400,36 @@ describe(BlockCommitterService.name, () => {
       expect(networkStatsWriter.write).toHaveBeenCalledTimes(1);
     });
 
+    it("interns the batch's event types and writes its events with them", async () => {
+      const { committer, eventsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+      const block = buildBlock([MSG_SEND]);
+
+      await committer.commit(block);
+
+      expect(eventsWriter.internTypes).toHaveBeenCalledWith([block]);
+      expect(eventsWriter.write).toHaveBeenCalledWith(expect.anything(), [block], new Map([["transfer", 3]]));
+    });
+
+    it("leaves the events to the replay while the events module is under replay", async () => {
+      const { committer, eventsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers: ["events"] });
+
+      const result = await committer.commit(buildBlock([MSG_SEND]));
+
+      expect(result.modulesSkipped).toEqual(["events"]);
+      expect(eventsWriter.write).not.toHaveBeenCalled();
+    });
+
+    it("writes only the events for an events replay stream", async () => {
+      const { committer, eventsWriter, govWriter, insertedRows } = setup({ selectResults: [] });
+
+      await committer.commitBatch([buildBlock([MSG_SEND])], { stream: "replay:events", modules: new Set(["events"]) });
+
+      expect(eventsWriter.internTypes).toHaveBeenCalledTimes(1);
+      expect(eventsWriter.write).toHaveBeenCalledTimes(1);
+      expect(govWriter.writeForBlocks).not.toHaveBeenCalled();
+      expect(insertedRows.map(call => call.table)).toEqual([IndexerState]);
+    });
+
     it("skips the network aggregates and the act migration together with the akash module", async () => {
       const { committer, actMigration, akashWriter, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers: ["akash"] });
 
@@ -411,7 +442,7 @@ describe(BlockCommitterService.name, () => {
     });
 
     it("commits only the selected module for a replay stream and leaves the core tables and other modules alone", async () => {
-      const { committer, insertedRows, govWriter, balanceWriter, akashWriter, providerWriter, bmeWriter, interner } = setup({
+      const { committer, insertedRows, govWriter, balanceWriter, akashWriter, providerWriter, bmeWriter, eventsWriter, interner } = setup({
         selectResults: [[{ id: 7, type: MSG_SEND }]]
       });
 
@@ -419,6 +450,9 @@ describe(BlockCommitterService.name, () => {
         stream: "replay:gov",
         modules: new Set(["gov"])
       });
+
+      expect(eventsWriter.internTypes).not.toHaveBeenCalled();
+      expect(eventsWriter.write).not.toHaveBeenCalled();
 
       expect(govWriter.writeForBlocks).toHaveBeenCalledTimes(1);
       expect(interner.resolve).toHaveBeenCalledTimes(1);
@@ -608,6 +642,8 @@ describe(BlockCommitterService.name, () => {
     akashWriter.write.mockResolvedValue({ networkDeltas: [] });
     const providerWriter = mock<ProviderWriter>();
     const bmeWriter = mock<BmeWriter>();
+    const eventsWriter = mock<EventsWriter>();
+    eventsWriter.internTypes.mockResolvedValue(new Map([["transfer", 3]]));
     const networkStatsWriter = mock<NetworkStatsWriter>();
     const actMigration = mock<ActMigrationService>();
     actMigration.segment.mockImplementation(async blocks => [{ blocks, step: null, observations: { lastAktUsdPrice: null } }]);
@@ -622,6 +658,7 @@ describe(BlockCommitterService.name, () => {
       akashWriter,
       providerWriter,
       bmeWriter,
+      eventsWriter,
       networkStatsWriter,
       actMigration,
       logger
@@ -639,6 +676,7 @@ describe(BlockCommitterService.name, () => {
       akashWriter,
       providerWriter,
       bmeWriter,
+      eventsWriter,
       networkStatsWriter,
       actMigration,
       logger
@@ -681,7 +719,8 @@ describe(BlockCommitterService.name, () => {
           ...tx?.metadata
         }
       ],
-      blockEvents: tx?.blockEvents ?? []
+      blockEvents: tx?.blockEvents ?? [],
+      explorerBlockEvents: []
     };
   }
 

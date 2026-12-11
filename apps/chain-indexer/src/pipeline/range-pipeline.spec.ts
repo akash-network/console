@@ -158,10 +158,12 @@ describe(runRangePipeline.name, () => {
           timeoutHeight: null,
           signers: [],
           codespace: null,
-          errorLog: null
+          errorLog: null,
+          explorerEvents: []
         }
       ],
-      blockEvents: []
+      blockEvents: [],
+      explorerBlockEvents: []
     };
   }
 });

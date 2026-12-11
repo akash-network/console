@@ -1,4 +1,4 @@
-import { and, between, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, between, eq, isNull, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import type { AkashBlockChanges } from "@src/akash/akash-changes";
@@ -13,6 +13,8 @@ import { collectBmeAddresses, deriveBmeChanges } from "@src/bme/bme-deriver";
 import { BmeWriter } from "@src/bme/bme-writer.service";
 import { BulkInserter } from "@src/db/bulk-inserter.service";
 import { AccountTxs, Blocks, IndexerState, MessageDeadLetters, Messages, MessageTypes, Transactions } from "@src/db/schema";
+import { TypeInterner } from "@src/db/type-interner";
+import { EventsWriter } from "@src/events/events-writer.service";
 import { GovWriter } from "@src/gov/gov-writer.service";
 import { NetworkStatsWriter } from "@src/network/network-stats-writer.service";
 import { AccountInterner, requireAccountId } from "@src/pipeline/balance/account-interner.service";
@@ -81,8 +83,9 @@ export class BlockCommitterService {
   readonly #networkStatsWriter: NetworkStatsWriter;
   readonly #actMigration: ActMigrationService;
   readonly #logger: LoggerService;
+  readonly #eventsWriter: EventsWriter;
   readonly #moduleRegistry = buildModuleAddressRegistry();
-  readonly #typeIds = new Map<string, number>();
+  readonly #messageTypes: TypeInterner;
 
   constructor(
     @inject(CHAIN_DB) db: ChainDatabase,
@@ -93,6 +96,7 @@ export class BlockCommitterService {
     @inject(AkashWriter) akashWriter: AkashWriter,
     @inject(ProviderWriter) providerWriter: ProviderWriter,
     @inject(BmeWriter) bmeWriter: BmeWriter,
+    @inject(EventsWriter) eventsWriter: EventsWriter,
     @inject(NetworkStatsWriter) networkStatsWriter: NetworkStatsWriter,
     @inject(ActMigrationService) actMigration: ActMigrationService,
     @inject(LoggerService) logger: LoggerService
@@ -105,6 +109,8 @@ export class BlockCommitterService {
     this.#akashWriter = akashWriter;
     this.#providerWriter = providerWriter;
     this.#bmeWriter = bmeWriter;
+    this.#eventsWriter = eventsWriter;
+    this.#messageTypes = new TypeInterner(db, MessageTypes);
     this.#networkStatsWriter = networkStatsWriter;
     this.#actMigration = actMigration;
     this.#logger = logger;
@@ -158,6 +164,7 @@ export class BlockCommitterService {
   ): Promise<SegmentOutcome> {
     const includeCore = replayModules === null;
     const typeIds = includeCore ? await this.#internMessageTypes(blocks) : new Map<string, number>();
+    const eventTypeIds = includeCore || replayModules?.has("events") ? await this.#eventsWriter.internTypes(blocks) : new Map<string, number>();
 
     const blockRows = blocks.map(block => ({
       height: block.height,
@@ -258,6 +265,9 @@ export class BlockCommitterService {
       if (writes("bme")) {
         await this.#bmeWriter.write(tx, bmeChanges, accountIds);
       }
+      if (writes("events")) {
+        await this.#eventsWriter.write(tx, blocks, eventTypeIds);
+      }
 
       const handoffCompleted = options.handoff ? await this.#completeHandoffIfCaughtUp(tx, options.stream, lastHeight) : false;
       if (!handoffCompleted) {
@@ -324,7 +334,7 @@ export class BlockCommitterService {
       typeUrl: string;
       failure: MessageDecodeFailure;
     }>,
-    typeIds: Map<string, number>
+    typeIds: ReadonlyMap<string, number>
   ): Promise<typeof deadLetteredMessages> {
     await tx.delete(MessageDeadLetters).where(between(MessageDeadLetters.height, fromHeight, toHeight));
 
@@ -429,40 +439,7 @@ export class BlockCommitterService {
     return rows.map(row => ({ accountId: requireAccountId(accountIds, row.address), height: row.height, txIndex: row.txIndex, role: row.role }));
   }
 
-  async #internMessageTypes(blocks: DecodedBlock[]): Promise<Map<string, number>> {
-    const typeUrls = new Set(blocks.flatMap(block => block.transactions.flatMap(tx => tx.messages.map(message => message.typeUrl))));
-    const uncached = [...typeUrls].filter(typeUrl => !this.#typeIds.has(typeUrl));
-
-    if (uncached.length > 0) {
-      await this.#cacheTypeIds(uncached);
-    }
-
-    return this.#typeIds;
-  }
-
-  /** Existing rows are selected before inserting: an insert that conflicts still consumes the id sequence, which would exhaust it across restarts. */
-  async #cacheTypeIds(uncached: string[]): Promise<void> {
-    const existing = await this.#db.select().from(MessageTypes).where(inArray(MessageTypes.type, uncached));
-    existing.forEach(row => this.#typeIds.set(row.type, row.id));
-
-    const missing = uncached.filter(typeUrl => !this.#typeIds.has(typeUrl));
-
-    if (missing.length === 0) {
-      return;
-    }
-
-    const inserted = await this.#db
-      .insert(MessageTypes)
-      .values(missing.map(type => ({ type })))
-      .onConflictDoNothing()
-      .returning();
-    inserted.forEach(row => this.#typeIds.set(row.type, row.id));
-
-    const insertedConcurrently = missing.filter(typeUrl => !this.#typeIds.has(typeUrl));
-
-    if (insertedConcurrently.length > 0) {
-      const rows = await this.#db.select().from(MessageTypes).where(inArray(MessageTypes.type, insertedConcurrently));
-      rows.forEach(row => this.#typeIds.set(row.type, row.id));
-    }
+  async #internMessageTypes(blocks: DecodedBlock[]): Promise<ReadonlyMap<string, number>> {
+    return await this.#messageTypes.intern(blocks.flatMap(block => block.transactions.flatMap(tx => tx.messages.map(message => message.typeUrl))));
   }
 }

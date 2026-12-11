@@ -21,6 +21,7 @@ import {
 
 import type { ProviderAttribute } from "@src/akash/akash-changes";
 import { bytea } from "@src/db/bytea";
+import type { ExplorerEvent } from "@src/events/explorer-events";
 import type { TxSigner } from "@src/pipeline/tx-signers";
 
 export const cosmosSchema = pgSchema("cosmos");
@@ -81,6 +82,31 @@ export const Messages = cosmosSchema.table(
     body: jsonb("body")
   },
   t => [primaryKey({ columns: [t.height, t.txIndex, t.index] }), index("messages_type_id_idx").on(t.typeId)]
+);
+
+export const EventTypes = cosmosSchema.table(
+  "event_types",
+  {
+    id: serial("id").primaryKey(),
+    type: text("type").notNull()
+  },
+  t => [uniqueIndex("event_types_type_idx").on(t.type)]
+);
+
+export interface BlockEventLog {
+  block: ExplorerEvent[];
+  transactions: { index: number; events: ExplorerEvent[] }[];
+}
+
+/** One row per block with any events, because one block-sized value compresses to about half of what per-transaction rows take. */
+export const BlockEvents = cosmosSchema.table(
+  "block_events",
+  {
+    height: bigint("height", { mode: "number" }).primaryKey(),
+    typeIds: integer("type_ids").array().notNull(),
+    events: jsonb("events").$type<BlockEventLog>().notNull()
+  },
+  t => [index("block_events_type_ids_idx").using("gin", t.typeIds)]
 );
 
 /**

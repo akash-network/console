@@ -206,7 +206,8 @@ describe("deriveBalanceChanges", () => {
       parentHash: null,
       proposerAddress: "PROPOSER",
       transactions: input.transactions,
-      blockEvents: input.blockEvents ?? []
+      blockEvents: input.blockEvents ?? [],
+      explorerBlockEvents: []
     };
   }
 
@@ -227,7 +228,8 @@ describe("deriveBalanceChanges", () => {
       timeoutHeight: null,
       signers: [],
       codespace: null,
-      errorLog: null
+      errorLog: null,
+      explorerEvents: []
     };
   }
 
