@@ -89,7 +89,7 @@ export class ReconcileDeploymentDepositHandler implements JobHandler<ReconcileDe
       throw new Error(`Deposit transaction ${txHash} is not visible on chain yet`);
     }
 
-    const latestBlockTime = await this.deploymentSpendRepository.findLatestBlockTime();
+    const latestBlockTime = await this.deploymentSpendRepository.findLatestDepositIndexBlockTime();
     const result = await this.deploymentSpendRepository.findTxResult(txHash);
 
     if (!result && (await this.#waitForIndexToPassHash(txHash, latestBlockTime, indexLagRetries))) return;
@@ -143,7 +143,7 @@ export class ReconcileDeploymentDepositHandler implements JobHandler<ReconcileDe
 
   /** Rows are matched one at a time, so the chain deposit one row claims is no longer there for the next; a row holding a hash is left to its check by that hash. */
   async #reconcileByIndex({ depositIds, indexLagRetries = 0 }: IndexCheck, isAbsenceFinal: boolean): Promise<void> {
-    const latestBlockTime = await this.deploymentSpendRepository.findLatestBlockTime();
+    const latestBlockTime = await this.deploymentSpendRepository.findLatestDepositIndexBlockTime();
     const unseen: DeploymentDepositOutput[] = [];
 
     for (const deposit of await this.deploymentDepositRepository.findPendingByIds(depositIds)) {

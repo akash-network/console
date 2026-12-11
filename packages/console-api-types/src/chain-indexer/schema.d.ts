@@ -164,6 +164,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/deployment-deposits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List what owners deposited into their deployments in a window of block time */
+        get: operations["listDeploymentDeposits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/deployment-deposits/tip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the newest block whose deposits are indexed */
+        get: operations["getDeploymentDepositsTip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/network-stats": {
         parameters: {
             query?: never;
@@ -576,6 +610,91 @@ export interface operations {
                 };
             };
             /** @description No indexed deployment has that owner and dseq */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listDeploymentDeposits: {
+        parameters: {
+            query: {
+                /** @description Deployment owners, comma separated */
+                owners: string;
+                /** @description Only this deployment sequence */
+                dseq?: string;
+                /** @description Block time the window starts at, inclusive */
+                from: string;
+                /** @description Block time the window ends at, exclusive */
+                to: string;
+                /** @description Deposits to return */
+                limit?: number;
+                /** @description The `nextCursor` of the previous page */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of top-ups and creates' own deposits, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            deposits: {
+                                owner: string;
+                                dseq: string;
+                                /** @enum {string} */
+                                kind: "deployment_create" | "top_up";
+                                height: number;
+                                datetime: string;
+                                txHash: string | null;
+                                /** @description The deployment's denom */
+                                denom: string;
+                                /** @description For a top-up the coins its message deposited; for a create what the deployment holds beyond its top-ups */
+                                amount: string;
+                                /** @description The amount in millionths of a dollar: uakt at that day's AKT price, uact and uusdc at par, anything else at zero */
+                                microUsd: number;
+                            }[];
+                            /** @description Pass as `after` to read the deposits that follow; null on the last page */
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getDeploymentDepositsTip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The block a deposit missing from the list has to be older than to count as absent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            height: number;
+                            datetime: string;
+                        };
+                    };
+                };
+            };
+            /** @description No block is indexed yet */
             404: {
                 headers: {
                     [name: string]: unknown;

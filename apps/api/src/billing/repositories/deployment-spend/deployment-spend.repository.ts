@@ -1,8 +1,11 @@
+import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { QueryTypes, type Sequelize } from "sequelize";
 import { inject, singleton } from "tsyringe";
 
 import type { DeploymentDepositKind } from "@src/billing/model-schemas/deployment-deposit/deployment-deposit.schema";
 import { CHAIN_DB } from "@src/chain/providers/sequelize.provider";
+import { ChainIndexerDelegationService } from "@src/chain-indexer/services/delegation/chain-indexer-delegation.service";
+import { ChainIndexerDeploymentDepositsService } from "@src/chain-indexer/services/deployment-deposits/chain-indexer-deployment-deposits.service";
 import { averageBlockTime } from "@src/utils/constants";
 
 /** Micro-USD amounts as numeric text, so nothing is rounded before a caller sums whole cents. */
@@ -47,13 +50,23 @@ const DAYS_WITH_BLOCK_TIME = `days AS (
   WHERE d.date >= :startDate::date AND d.date <= :endDate::date
 )`;
 
+const logger = createOtelLogger({ context: "DeploymentSpendRepository" });
+
 /** Reads what the chain index recorded per deployment, keyed by owner address like the public usage history it mirrors. */
 @singleton()
 export class DeploymentSpendRepository {
   readonly #chainDb: Sequelize;
+  readonly #chainIndexerDelegation: ChainIndexerDelegationService;
+  readonly #chainIndexerDeposits: ChainIndexerDeploymentDepositsService;
 
-  constructor(@inject(CHAIN_DB) chainDb: Sequelize) {
+  constructor(
+    @inject(CHAIN_DB) chainDb: Sequelize,
+    @inject(ChainIndexerDelegationService) chainIndexerDelegation: ChainIndexerDelegationService,
+    @inject(ChainIndexerDeploymentDepositsService) chainIndexerDeposits: ChainIndexerDeploymentDepositsService
+  ) {
     this.#chainDb = chainDb;
+    this.#chainIndexerDelegation = chainIndexerDelegation;
+    this.#chainIndexerDeposits = chainIndexerDeposits;
   }
 
   /** Lease price times blocks run per day, as the usage history counts it; blocks past the last settlement come back as accrued. */
@@ -210,7 +223,14 @@ export class DeploymentSpendRepository {
   }
 
   /** The transactions, oldest first, holding a deposit of exactly this amount into the deployment within the window. */
-  async findTopUpTxHashes({ owner, dseq, amount, since, until }: LandingWindow & { owner: string; dseq: string; amount: string }): Promise<string[]> {
+  async findTopUpTxHashes(topUp: LandingWindow & { owner: string; dseq: string; amount: string }): Promise<string[]> {
+    return await this.#fromChainIndexerOr(
+      () => this.#chainIndexerDeposits.findTopUpTxHashes(topUp),
+      () => this.#findLegacyTopUpTxHashes(topUp)
+    );
+  }
+
+  async #findLegacyTopUpTxHashes({ owner, dseq, amount, since, until }: LandingWindow & { owner: string; dseq: string; amount: string }): Promise<string[]> {
     const rows = await this.#chainDb.query<{ txHash: string }>(
       `/* deployment-deposit:landed-top-ups */
       SELECT t.hash AS "txHash" FROM message m
@@ -227,6 +247,13 @@ export class DeploymentSpendRepository {
   }
 
   async findTxResult(hash: string): Promise<{ isSucceeded: boolean } | undefined> {
+    return await this.#fromChainIndexerOr(
+      () => this.#chainIndexerDeposits.findTxResult(hash),
+      () => this.#findLegacyTxResult(hash)
+    );
+  }
+
+  async #findLegacyTxResult(hash: string): Promise<{ isSucceeded: boolean } | undefined> {
     const [row] = await this.#chainDb.query<{ hasProcessingError: boolean }>(
       `/* deployment-deposit:indexed-tx */ SELECT "hasProcessingError" FROM transaction WHERE hash = :hash LIMIT 1`,
       { type: QueryTypes.SELECT, replacements: { hash } }
@@ -246,6 +273,25 @@ export class DeploymentSpendRepository {
     return row ? new Date(row.datetime) : undefined;
   }
 
+  /**
+   * How far the deposit lookups can see. While delegated a lookup is answered by chain-indexer or, when that fails, by the legacy
+   * database, so the tip is the earlier of the two and unknown when chain-indexer cannot tell its own.
+   */
+  async findLatestDepositIndexBlockTime(): Promise<Date | undefined> {
+    const legacyTipTime = await this.findLatestBlockTime();
+    if (!this.#chainIndexerDelegation.isEnabled("deploymentDeposits")) return legacyTipTime;
+
+    try {
+      const chainIndexerTipTime = await this.#chainIndexerDeposits.findTipTime();
+      if (!legacyTipTime || !chainIndexerTipTime) return undefined;
+
+      return chainIndexerTipTime < legacyTipTime ? chainIndexerTipTime : legacyTipTime;
+    } catch (error) {
+      logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "deploymentDeposits", error });
+      return undefined;
+    }
+  }
+
   /** Lease rows are written only when a block is processed, so only a processed block tells how far usage is indexed. */
   async findLatestProcessedBlockTime(): Promise<Date | undefined> {
     const [row] = await this.#chainDb.query<{ datetime: Date }>(
@@ -257,7 +303,14 @@ export class DeploymentSpendRepository {
   }
 
   /** A create's own deposit is what the deployment holds beyond its top-ups, dated by the block that created it; top-ups are dated by theirs. */
-  async findDeposits({ owners, from, to }: { owners: string[]; from: Date; to: Date }): Promise<DeploymentDeposited[]> {
+  async findDeposits(window: { owners: string[]; from: Date; to: Date }): Promise<DeploymentDeposited[]> {
+    return await this.#fromChainIndexerOr(
+      () => this.#chainIndexerDeposits.findDeposits(window),
+      () => this.#findLegacyDeposits(window)
+    );
+  }
+
+  async #findLegacyDeposits({ owners, from, to }: { owners: string[]; from: Date; to: Date }): Promise<DeploymentDeposited[]> {
     if (!owners.length || from >= to) return [];
 
     return await this.#chainDb.query<DeploymentDeposited>(
@@ -292,5 +345,18 @@ export class DeploymentSpendRepository {
       GROUP BY owner, dseq, kind, tx_hash`,
       { type: QueryTypes.SELECT, replacements: { owners, from, to, depositTypes: DEPOSIT_MESSAGE_TYPES } }
     );
+  }
+
+  /** The legacy database stays the fallback while delegated, so a chain-indexer outage degrades to the old data source instead of failing the caller. */
+  async #fromChainIndexerOr<T>(readChainIndexer: () => Promise<T>, readLegacy: () => Promise<T>): Promise<T> {
+    if (this.#chainIndexerDelegation.isEnabled("deploymentDeposits")) {
+      try {
+        return await readChainIndexer();
+      } catch (error) {
+        logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "deploymentDeposits", error });
+      }
+    }
+
+    return await readLegacy();
   }
 }
