@@ -3,7 +3,7 @@ import { isProviderChange } from "@src/akash/akash-changes";
 import { decCeilInt, decFromInt, decFromString, decQuo, decToString, decTruncateInt } from "@src/akash/dec";
 import { normalizeDenom } from "@src/akash/denom";
 import type { EscrowRules } from "@src/akash/settlement";
-import { settle, sumLeaseRate } from "@src/akash/settlement";
+import { settle, settleOnLeaseCreation, sumLeaseRate } from "@src/akash/settlement";
 import type { bidState, deploymentCloseReason, deploymentEventType, groupState } from "@src/db/schema";
 
 export type DeploymentCloseReason = (typeof deploymentCloseReason.enumValues)[number];
@@ -49,6 +49,8 @@ export interface LeaseAggState extends ResourceTotals {
   balance: bigint;
   /** Paid-out total; the chain truncates every payout to whole units, so this is always integral. */
   withdrawn: bigint;
+  /** What an overdraw left owed to the lease, mirroring the on-chain payment's unsettled amount. */
+  unsettled: bigint;
   predictedClosedHeight: bigint;
   createdHeight: number;
   createdAt: Date;
@@ -226,8 +228,10 @@ function createDeployment(
 }
 
 function applyDeposit(state: DeploymentAggState, change: Extract<AkashChange, { kind: "deploymentDeposited" }>, block: AkashBlockChanges): void {
+  const deposited = decFromString(change.amount);
   state.deposit += BigInt(change.amount);
-  state.balance += decFromString(change.amount);
+  state.balance += deposited;
+  payUnsettledLeases(state, deposited);
 
   const openLeases = state.leases.filter(lease => lease.closedHeight === null);
   const blockRate = sumLeaseRate(openLeases);
@@ -236,6 +240,22 @@ function applyDeposit(state: DeploymentAggState, change: Extract<AkashChange, { 
   }
 
   addEvent(state, block, change, "deposited", { amount: change.amount, denom: state.denom, ...(change.depositor ? { depositor: change.depositor } : {}) });
+}
+
+/** The keeper settles an overdrawn account only when one deposit covers everything its leases are still owed; a smaller deposit is returned whole. */
+function payUnsettledLeases(state: DeploymentAggState, deposited: bigint): void {
+  const owedLeases = state.leases.filter(lease => lease.unsettled > 0n);
+  const totalUnsettled = owedLeases.reduce((sum, lease) => sum + lease.unsettled, 0n);
+  if (deposited < totalUnsettled) {
+    return;
+  }
+
+  for (const lease of owedLeases) {
+    lease.balance += lease.unsettled;
+    state.balance -= lease.unsettled;
+    lease.unsettled = 0n;
+    withdrawFromLease(state, lease);
+  }
 }
 
 function applyDeploymentClose(
@@ -248,12 +268,19 @@ function applyDeploymentClose(
   if (state.closedHeight !== null) {
     return;
   }
+  const payoutSkipped = keeperSkipsPayout(state, block.height, escrowRules);
   settleState(state, block, change, escrowRules);
   if (state.closedHeight !== null) {
     return;
   }
-  closeDeployment(state, block, reason);
+  closeDeployment(state, block, reason, payoutSkipped);
   addEvent(state, block, change, "closed", { reason });
+}
+
+/** Between akash-node v1.0.0 and v2.2.0 the keeper loaded no open payment once the account had been settled in the same block, so a withdrawal or a deployment close there paid nothing out. */
+function keeperSkipsPayout(state: DeploymentAggState, height: number, escrowRules: EscrowRules): boolean {
+  const settledInThisBlock = state.lastWithdrawHeight === height;
+  return settledInThisBlock && height >= escrowRules.paymentOrderSettlementHeight && height < escrowRules.sameBlockPayoutHeight;
 }
 
 /**
@@ -371,6 +398,7 @@ function applyLeaseCreated(
     denom: state.denom,
     balance: 0n,
     withdrawn: 0n,
+    unsettled: 0n,
     predictedClosedHeight: predicted,
     createdHeight: block.height,
     createdAt: block.datetime,
@@ -419,8 +447,11 @@ function applyLeaseWithdrawn(
     warnings.push({ code: "AKASH_ORPHAN_REFERENCE", kind: change.kind, owner: change.key.owner, dseq: change.key.dseq, height: block.height });
     return;
   }
+  const payoutSkipped = keeperSkipsPayout(state, block.height, escrowRules);
   settleState(state, block, change, escrowRules);
-  withdrawFromLease(state, lease);
+  if (!payoutSkipped) {
+    withdrawFromLease(state, lease);
+  }
   addEvent(state, block, change, "lease_withdrawn", bidEventDetails(change.key));
 }
 
@@ -499,7 +530,8 @@ function closeLease(state: DeploymentAggState, lease: LeaseAggState, change: Aka
 /** Runs the escrow settlement and, when it overdraws, records the chain's forced close of the deployment and every open lease. */
 function settleState(state: DeploymentAggState, block: AkashBlockChanges, change: AkashChange, escrowRules: EscrowRules): { blockRate: bigint } {
   const openLeases = inEscrowPaymentOrder(state.leases.filter(lease => lease.closedHeight === null));
-  const { blockRate, overdrawn } = settle(state, openLeases, block.height, escrowRules);
+  const settleOpenLeases = change.kind === "leaseCreated" ? settleOnLeaseCreation : settle;
+  const { blockRate, overdrawn } = settleOpenLeases(state, openLeases, block.height, escrowRules);
 
   if (overdrawn) {
     for (const lease of openLeases) {
@@ -532,11 +564,11 @@ function withdrawFromLease(state: DeploymentAggState, lease: LeaseAggState): voi
   state.withdrawn += paid;
 }
 
-function closeDeployment(state: DeploymentAggState, block: AkashBlockChanges, reason: DeploymentCloseReason): void {
-  for (const lease of state.leases) {
-    if (lease.closedHeight === null) {
-      lease.closedHeight = block.height;
-      lease.closedAt = block.datetime;
+function closeDeployment(state: DeploymentAggState, block: AkashBlockChanges, reason: DeploymentCloseReason, payoutSkipped: boolean): void {
+  for (const lease of state.leases.filter(candidate => candidate.closedHeight === null)) {
+    lease.closedHeight = block.height;
+    lease.closedAt = block.datetime;
+    if (!payoutSkipped) {
       withdrawFromLease(state, lease);
     }
   }

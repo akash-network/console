@@ -13,7 +13,11 @@ const PROVIDER = "akash1prov";
 const KEY = { owner: OWNER, dseq: "42" };
 const LEASE_KEY = { ...KEY, gseq: 1, oseq: 1, bseq: 0, provider: PROVIDER };
 const BLOCK_TIME = new Date("2026-08-13T00:00:00Z");
-const FRACTIONAL_SETTLEMENT: EscrowRules = { wholeUnitSettlementHeight: Number.POSITIVE_INFINITY };
+const FRACTIONAL_SETTLEMENT: EscrowRules = {
+  paymentOrderSettlementHeight: Number.POSITIVE_INFINITY,
+  wholeUnitSettlementHeight: Number.POSITIVE_INFINITY,
+  sameBlockPayoutHeight: Number.POSITIVE_INFINITY
+};
 
 describe("networkDelta", () => {
   it("counts a created lease with its own group's resource totals, its price and its scheduled expiry", () => {

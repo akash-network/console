@@ -4,10 +4,10 @@ import { escrowRulesOf } from "@src/akash/escrow-rules";
 
 describe(escrowRulesOf.name, () => {
   it.each([
-    ["mainnet", 24_332_547],
-    ["sandbox", 747_200],
-    ["testnet", 1]
-  ] as const)("starts whole-unit settlement on %s at height %i", (network, height) => {
-    expect(escrowRulesOf(network)).toEqual({ wholeUnitSettlementHeight: height });
+    ["mainnet", { paymentOrderSettlementHeight: 23_939_793, wholeUnitSettlementHeight: 24_332_547, sameBlockPayoutHeight: 29_399_482 }],
+    ["sandbox", { paymentOrderSettlementHeight: 202_555, wholeUnitSettlementHeight: 747_200, sameBlockPayoutHeight: 6_081_150 }],
+    ["testnet", { paymentOrderSettlementHeight: 1, wholeUnitSettlementHeight: 1, sameBlockPayoutHeight: 1 }]
+  ] as const)("follows the akash-node upgrade heights of %s", (network, rules) => {
+    expect(escrowRulesOf(network)).toEqual(rules);
   });
 });

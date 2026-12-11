@@ -2,10 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { decFromInt, decFromString } from "@src/akash/dec";
 import type { EscrowRules, SettlementDeployment, SettlementLease } from "@src/akash/settlement";
-import { settle } from "@src/akash/settlement";
+import { settle, settleOnLeaseCreation } from "@src/akash/settlement";
 
-const FRACTIONAL_SETTLEMENT: EscrowRules = { wholeUnitSettlementHeight: Number.POSITIVE_INFINITY };
-const WHOLE_UNIT_SETTLEMENT_FROM_200: EscrowRules = { wholeUnitSettlementHeight: 200 };
+const FRACTIONAL_SETTLEMENT: EscrowRules = {
+  paymentOrderSettlementHeight: Number.POSITIVE_INFINITY,
+  wholeUnitSettlementHeight: Number.POSITIVE_INFINITY,
+  sameBlockPayoutHeight: Number.POSITIVE_INFINITY
+};
+const PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200: EscrowRules = {
+  paymentOrderSettlementHeight: 150,
+  wholeUnitSettlementHeight: 200,
+  sameBlockPayoutHeight: 200
+};
 
 describe("settle", () => {
   it("accrues a single lease's earnings for the full height delta", () => {
@@ -115,7 +123,7 @@ describe("settle", () => {
     it("owes each lease the whole units of its rate over the height delta", () => {
       const { deployment, leases } = setup({ balance: "1000", leasePrices: ["1.5", "2.7"], lastWithdrawHeight: 200 });
 
-      const result = settle(deployment, leases, 203, WHOLE_UNIT_SETTLEMENT_FROM_200);
+      const result = settle(deployment, leases, 203, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
 
       expect(result).toEqual({ blockRate: decFromString("4.2"), overdrawn: false });
       expect(leases.map(lease => lease.balance)).toEqual([decFromInt(4), decFromInt(8)]);
@@ -126,8 +134,8 @@ describe("settle", () => {
     it("drops the fraction at every settlement instead of carrying it to the next one", () => {
       const { deployment, leases } = setup({ balance: "1000", leasePrices: ["1.5"], lastWithdrawHeight: 200 });
 
-      settle(deployment, leases, 201, WHOLE_UNIT_SETTLEMENT_FROM_200);
-      settle(deployment, leases, 202, WHOLE_UNIT_SETTLEMENT_FROM_200);
+      settle(deployment, leases, 201, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
+      settle(deployment, leases, 202, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
 
       expect(leases[0].balance).toBe(decFromInt(2));
       expect(deployment.balance).toBe(decFromInt(998));
@@ -136,7 +144,7 @@ describe("settle", () => {
     it("applies to a settlement at the height itself", () => {
       const { deployment, leases } = setup({ balance: "1000", leasePrices: ["1.5"], lastWithdrawHeight: 197 });
 
-      settle(deployment, leases, 200, WHOLE_UNIT_SETTLEMENT_FROM_200);
+      settle(deployment, leases, 200, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
 
       expect(leases[0].balance).toBe(decFromInt(4));
     });
@@ -144,7 +152,7 @@ describe("settle", () => {
     it("leaves a settlement one block earlier on fractional accrual", () => {
       const { deployment, leases } = setup({ balance: "1000", leasePrices: ["1.5"], lastWithdrawHeight: 196 });
 
-      settle(deployment, leases, 199, WHOLE_UNIT_SETTLEMENT_FROM_200);
+      settle(deployment, leases, 199, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
 
       expect(leases[0].balance).toBe(decFromString("4.5"));
     });
@@ -152,7 +160,7 @@ describe("settle", () => {
     it("hands a short balance to the leases in the order given and closes everything", () => {
       const { deployment, leases } = setup({ balance: "10", leasePrices: ["3", "5", "1"], lastWithdrawHeight: 200 });
 
-      const result = settle(deployment, leases, 202, WHOLE_UNIT_SETTLEMENT_FROM_200);
+      const result = settle(deployment, leases, 202, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
 
       expect(result).toEqual({ blockRate: decFromInt(9), overdrawn: true });
       expect(leases.map(lease => lease.balance)).toEqual([decFromInt(6), decFromInt(4), 0n]);
@@ -161,13 +169,22 @@ describe("settle", () => {
       expect(leases.map(lease => lease.closedHeight)).toEqual([202, 202, 202]);
     });
 
+    it("remembers what the short balance left each lease owed", () => {
+      const { deployment, leases } = setup({ balance: "10", leasePrices: ["3", "5", "1"], lastWithdrawHeight: 200 });
+
+      settle(deployment, leases, 202, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
+
+      expect(leases.map(lease => lease.unsettled)).toEqual([0n, decFromInt(6), decFromInt(2)]);
+    });
+
     it("stays open when the balance covers exactly what the leases are owed", () => {
       const { deployment, leases } = setup({ balance: "16", leasePrices: ["3", "5"], lastWithdrawHeight: 200 });
 
-      const result = settle(deployment, leases, 202, WHOLE_UNIT_SETTLEMENT_FROM_200);
+      const result = settle(deployment, leases, 202, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
 
       expect(result.overdrawn).toBe(false);
       expect(leases.map(lease => lease.balance)).toEqual([decFromInt(6), decFromInt(10)]);
+      expect(leases.map(lease => lease.unsettled)).toEqual([0n, 0n]);
       expect(deployment.balance).toBe(0n);
       expect(deployment.closedHeight).toBeNull();
       expect(leases.map(lease => lease.closedHeight)).toEqual([null, null]);
@@ -176,11 +193,84 @@ describe("settle", () => {
     it("stays open on a balance that the dropped fractions leave short of the full rate", () => {
       const { deployment, leases } = setup({ balance: "4", leasePrices: ["1.5"], lastWithdrawHeight: 200 });
 
-      const result = settle(deployment, leases, 203, WHOLE_UNIT_SETTLEMENT_FROM_200);
+      const result = settle(deployment, leases, 203, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
 
       expect(result.overdrawn).toBe(false);
       expect(deployment.balance).toBe(0n);
       expect(deployment.closedHeight).toBeNull();
+    });
+  });
+
+  describe("between the payment-order and the whole-unit settlement heights", () => {
+    it("hands a short balance to the leases in the order given at their exact rates, without remembering the shortfall", () => {
+      const { deployment, leases } = setup({ balance: "10", leasePrices: ["1.5", "5"], lastWithdrawHeight: 150 });
+
+      const result = settle(deployment, leases, 152, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
+
+      expect(result).toEqual({ blockRate: decFromString("6.5"), overdrawn: true });
+      expect(leases.map(lease => lease.balance)).toEqual([decFromInt(3), decFromInt(7)]);
+      expect(leases.map(lease => lease.unsettled)).toEqual([0n, 0n]);
+      expect(deployment.balance).toBe(0n);
+      expect(deployment.closedHeight).toBe(152);
+      expect(leases.map(lease => lease.closedHeight)).toEqual([152, 152]);
+    });
+
+    it("applies to a settlement at the payment-order height itself", () => {
+      const { deployment, leases } = setup({ balance: "10", leasePrices: ["3", "5"], lastWithdrawHeight: 148 });
+
+      settle(deployment, leases, 150, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
+
+      expect(leases.map(lease => lease.balance)).toEqual([decFromInt(6), decFromInt(4)]);
+    });
+
+    it("leaves a settlement one block earlier on the split by rate", () => {
+      const { deployment, leases } = setup({ balance: "10", leasePrices: ["3", "5"], lastWithdrawHeight: 147 });
+
+      settle(deployment, leases, 149, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
+
+      expect(leases.map(lease => lease.balance)).toEqual([decFromString("3.75"), decFromString("6.25")]);
+    });
+  });
+
+  describe(settleOnLeaseCreation.name, () => {
+    it("takes what the open leases are owed from the deployment without crediting them", () => {
+      const { deployment, leases } = setup({ balance: "1000", leasePrices: ["1.5"], lastWithdrawHeight: 200 });
+      leases[0].balance = decFromInt(7);
+
+      const result = settleOnLeaseCreation(deployment, leases, 203, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
+
+      expect(result).toEqual({ blockRate: decFromString("1.5"), overdrawn: false });
+      expect(leases[0].balance).toBe(decFromInt(7));
+      expect(deployment.balance).toBe(decFromInt(1000 - 4));
+      expect(deployment.lastWithdrawHeight).toBe(203);
+    });
+
+    it("applies at the payment-order height itself", () => {
+      const { deployment, leases } = setup({ balance: "1000", leasePrices: ["1.5"], lastWithdrawHeight: 147 });
+
+      settleOnLeaseCreation(deployment, leases, 150, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
+
+      expect(leases[0].balance).toBe(0n);
+      expect(deployment.balance).toBe(decFromString("995.5"));
+    });
+
+    it("credits the leases one block earlier", () => {
+      const { deployment, leases } = setup({ balance: "1000", leasePrices: ["1.5"], lastWithdrawHeight: 146 });
+
+      settleOnLeaseCreation(deployment, leases, 149, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
+
+      expect(leases[0].balance).toBe(decFromString("4.5"));
+      expect(deployment.balance).toBe(decFromString("995.5"));
+    });
+
+    it("credits the leases when the settlement overdraws", () => {
+      const { deployment, leases } = setup({ balance: "2", leasePrices: ["1.5"], lastWithdrawHeight: 200 });
+
+      const result = settleOnLeaseCreation(deployment, leases, 203, PAYMENT_ORDER_FROM_150_WHOLE_UNITS_FROM_200);
+
+      expect(result.overdrawn).toBe(true);
+      expect(leases[0].balance).toBe(decFromInt(2));
+      expect(deployment.closedHeight).toBe(203);
     });
   });
 
@@ -193,6 +283,7 @@ describe("settle", () => {
     const leases: SettlementLease[] = input.leasePrices.map(price => ({
       price: decFromString(price),
       balance: 0n,
+      unsettled: 0n,
       closedHeight: null
     }));
     return { deployment, leases };

@@ -157,14 +157,27 @@ The reason heuristic is deliberately MVP: coincident mint/burn/slash win first, 
 
 ## Escrow settlement
 
-Deployment balances and lease payouts are not read from the chain; they are replayed from the deployment and market messages with a port of the chain's escrow keeper (`src/akash/settlement.ts`). The keeper's arithmetic changed with the akash-node v1.1.0 upgrade, so the port follows the height of that upgrade on each network (`src/akash/escrow-rules.ts`: 24,332,547 on mainnet, 747,200 on sandbox):
+Deployment balances and lease payouts are not read from the chain; they are replayed from the deployment and market messages with a port of the chain's escrow keeper (`src/akash/settlement.ts`, `src/akash/deployment-reducer.ts`). The keeper's behaviour changed with three akash-node upgrades, so the port follows the height of each on every network (`src/akash/escrow-rules.ts`):
 
-- Before it, a settlement accrues each lease's exact rate for the blocks elapsed, and a deployment that runs out splits what is left between its leases by rate.
-- From it, a settlement owes each lease only the whole units of its rate times the blocks elapsed, and the fraction is dropped. A deployment that cannot cover that pays its leases in the order of their escrow payment keys (`gseq/oseq/provider`) until the balance is gone.
+| Upgrade | Mainnet | Sandbox |
+| --- | --- | --- |
+| v1.0.0 | 23,939,793 | 202,555 |
+| v1.1.0 | 24,332,547 | 747,200 |
+| v2.2.0 | 29,399,482 | 6,081,150 |
 
-Under both rules a payout moves only whole units to the provider. The fraction stays in the lease's `balance`, also once the lease is closed, and never returns to the deployment; the ACT denom migration below counts open leases only, so its totals depend on this.
+- Before v1.0.0, a settlement accrues each lease's exact rate for the blocks elapsed, and a deployment that runs out splits what is left between its leases by rate.
+- From v1.0.0, a deployment that cannot cover what its leases are owed pays them in the order of their escrow payment keys (`gseq/oseq/provider`) until the balance is gone.
+- From v1.0.0, creating a lease settles the deployment without crediting its other open leases: what they were owed since the last settlement leaves the deployment's balance and reaches no lease.
+- From v1.0.0 until v2.2.0, a withdrawal or a deployment close pays nothing out when the deployment was already settled in the same block. A withdrawal's amount stays in the lease's balance for the next payout; a lease still open at such a deployment close is never paid what it had accrued.
+- From v1.1.0, a settlement owes each lease only the whole units of its rate times the blocks elapsed, and the fraction is dropped. What a short balance could not pay is kept as the lease's `unsettled_amount`. A later deposit that covers the unsettled amounts of all the deployment's leases pays them; a smaller one is returned whole.
 
-A lease's `withdrawn_amount` therefore equals the chain's escrow payment `withdrawn` for the same lease. Changing these rules means rebuilding the deployment tables with an `akash` module replay.
+Several of these are defects of the keeper rather than intended rules. The port reproduces them because they decided what providers were paid.
+
+Under all of these a payout moves only whole units to the provider. The fraction stays in the lease's `balance`, also once the lease is closed, and never returns to the deployment; the ACT denom migration below counts open leases only, so its totals depend on this.
+
+A lease's `withdrawn_amount` therefore equals the chain's escrow payment `withdrawn` for the same lease, with one known exception. From v1.0.0 until v2.2.0, a lease closed in a block that had already settled its deployment kept its escrow payment open on the chain: the payment went on accruing and was paid when the deployment closed. The port closes and pays such a lease when the chain closed the lease, so it shows less than the chain paid. One lease of the 15,461 on sandbox is affected.
+
+Changing these rules means rebuilding the deployment tables with an `akash` module replay.
 
 ## ACT denom migration
 

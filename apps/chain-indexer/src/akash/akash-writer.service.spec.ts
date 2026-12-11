@@ -354,6 +354,7 @@ describe(AkashWriter.name, () => {
       denom: "uakt",
       balance: "0.000000000000000000",
       withdrawnAmount: "0.000000000000000000",
+      unsettledAmount: "0.000000000000000000",
       predictedClosedHeight: "210",
       createdHeight: 110,
       createdAt: BLOCK_TIME,

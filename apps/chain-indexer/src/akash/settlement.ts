@@ -1,8 +1,12 @@
 import { decFromInt, decMul, decMulInt, decQuo, decTruncateInt, minBigInt } from "@src/akash/dec";
 
 export interface EscrowRules {
+  /** The akash-node v1.0.0 upgrade height, from which the keeper pays a short balance out in payment order and a lease creation no longer credits the leases it settles. */
+  paymentOrderSettlementHeight: number;
   /** The akash-node v1.1.0 upgrade height, from which the keeper owes each lease whole units at every settlement. */
   wholeUnitSettlementHeight: number;
+  /** The akash-node v2.2.0 upgrade height, from which a withdrawal or a deployment close pays out again when the deployment was already settled in that block. */
+  sameBlockPayoutHeight: number;
 }
 
 export interface SettlementDeployment {
@@ -17,6 +21,8 @@ export interface SettlementLease {
   price: bigint;
   /** Accrued-but-unwithdrawn earnings (the on-chain payment balance); payouts truncate from here. */
   balance: bigint;
+  /** What an overdraw left owed to the lease (the on-chain payment's unsettled amount), in Dec atomics. */
+  unsettled: bigint;
   closedHeight: number | null;
 }
 
@@ -48,8 +54,8 @@ export function settle(deployment: SettlementDeployment, openLeases: SettlementL
   if (blockRate <= 0n) return { blockRate, overdrawn: false };
 
   const overdrawn =
-    height >= rules.wholeUnitSettlementHeight
-      ? accrueWholeUnitsInPaymentOrder(deployment, openLeases, heightDelta)
+    height >= rules.paymentOrderSettlementHeight
+      ? accrueInPaymentOrder(deployment, openLeases, heightDelta, height >= rules.wholeUnitSettlementHeight)
       : accrueFullBlocksThenByRateWeight(deployment, openLeases, blockRate, heightDelta, height);
 
   if (overdrawn) {
@@ -62,15 +68,35 @@ export function settle(deployment: SettlementDeployment, openLeases: SettlementL
   return { blockRate, overdrawn };
 }
 
-function accrueWholeUnitsInPaymentOrder(deployment: SettlementDeployment, openLeases: SettlementLease[], heightDelta: bigint): boolean {
+/** From akash-node v1.0.0 the keeper's PaymentCreate settles the account and saves only the account, so the open leases never receive what that settlement took from the deployment. */
+export function settleOnLeaseCreation(deployment: SettlementDeployment, openLeases: SettlementLease[], height: number, rules: EscrowRules): SettlementResult {
+  const leaseBalancesBefore = openLeases.map(lease => lease.balance);
+  const result = settle(deployment, openLeases, height, rules);
+
+  if (height >= rules.paymentOrderSettlementHeight && !result.overdrawn) {
+    openLeases.forEach((lease, index) => {
+      lease.balance = leaseBalancesBefore[index];
+    });
+  }
+
+  return result;
+}
+
+/** The v1.0.0 keeper zeroes the unsettled amount it computes, so a shortfall is only remembered once settlement is in whole units. */
+function accrueInPaymentOrder(deployment: SettlementDeployment, openLeases: SettlementLease[], heightDelta: bigint, inWholeUnits: boolean): boolean {
   let overdrawn = false;
 
   for (const lease of openLeases) {
-    const owed = decFromInt(decTruncateInt(decMulInt(lease.price, heightDelta)));
+    const exactlyOwed = decMulInt(lease.price, heightDelta);
+    const owed = inWholeUnits ? decFromInt(decTruncateInt(exactlyOwed)) : exactlyOwed;
     const paid = minBigInt(owed, deployment.balance);
     lease.balance += paid;
     deployment.balance -= paid;
-    overdrawn ||= paid < owed;
+
+    if (paid < owed) {
+      overdrawn = true;
+      lease.unsettled += inWholeUnits ? owed - paid : 0n;
+    }
   }
 
   return overdrawn;
