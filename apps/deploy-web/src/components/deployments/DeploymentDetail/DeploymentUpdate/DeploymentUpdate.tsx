@@ -57,7 +57,7 @@ type DeploymentUpdateSeed =
 type ReadySeed = Extract<DeploymentUpdateSeed, { kind: "ready" }>;
 
 /** Held from the moment the editor opens, so an update made elsewhere meanwhile is refused rather than overwritten by edits made to the older SDL. */
-type SdlEditorSession = { sdl: string; manifestVersion: string };
+type SdlEditorSession = { dseq: string; sdl: string; manifestVersion: string };
 
 /** Only the api's own copy can be patched, since the patch is applied to the document it stores and guarded on the version it recorded. */
 function seedOf(definition: DeploymentDefinition): DeploymentUpdateSeed {
@@ -119,7 +119,8 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
   const { isDirty } = form.formState;
   const isApplyingInBackground = d.useUpdatingDeployments().has(deployment.dseq);
   const failedUpdate = d.useFailedDeploymentUpdate(deployment.dseq);
-  const [sdlEditorSession, setSdlEditorSession] = useState<SdlEditorSession | null>(null);
+  const [openedSdlEditorSession, setSdlEditorSession] = useState<SdlEditorSession | null>(null);
+  const sdlEditorSession = openedSdlEditorSession?.dseq === deployment.dseq ? openedSdlEditorSession : null;
   const sdlReplace = d.useDeploymentSdlReplace({
     dseq: deployment.dseq,
     loadedSdl: sdlEditorSession?.sdl,
@@ -203,7 +204,7 @@ export const DeploymentUpdate: FC<DeploymentUpdateProps> = ({
 
   const openTheSdlEditor = () => {
     sdlReplace.clearRefusal();
-    setSdlEditorSession({ sdl: seed.sdl, manifestVersion: seed.manifestVersion });
+    setSdlEditorSession({ dseq: deployment.dseq, sdl: seed.sdl, manifestVersion: seed.manifestVersion });
   };
 
   return (

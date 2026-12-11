@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { extractApiErrorCode, extractApiErrorMessage, isApiError } from "@akashnetwork/openapi-sdk";
 import { Snackbar } from "@akashnetwork/ui/components";
@@ -9,7 +10,7 @@ import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
 import { useMarkActivityOutcomes } from "@src/hooks/useHandledActivityOutcomes/useHandledActivityOutcomes";
 import { useBalances } from "@src/queries/useBalancesQuery";
-import { importableServicesOf } from "@src/utils/sdl/recordableDefinition";
+import { importableServicesOf, secretVariableKey } from "@src/utils/sdl/recordableDefinition";
 import {
   addCreditsContentOf,
   creditsRefusalOf,
@@ -34,6 +35,7 @@ const DEFINITION_CHANGED_ERROR_CODE = "deployment_definition_changed";
 const DEFINITION_CHANGED_MESSAGE =
   "This deployment was updated elsewhere since this SDL was loaded, so nothing was changed. Copy your edits, then close and reopen the editor to start from the current SDL.";
 const FALLBACK_REFUSAL_MESSAGE = "The SDL was refused. Check it and try again.";
+const ADD_CREDITS_CONTEXT = "deployment_sdl_editor";
 
 export interface DeploymentSdlReplaceInput {
   dseq: string;
@@ -44,12 +46,18 @@ export interface DeploymentSdlReplaceInput {
   onReplaced: () => void;
 }
 
-/** A variable whose stored value is a secret stays one when its value is edited, and is left out once the edited SDL no longer sets it, which the api refuses. */
+/** Names only a variable whose secret reference was edited to a value, since the api seals every variable of a listed name and resolves a kept reference on its own. */
 function secretVariableNamesOf(loadedSdl: string | undefined, editedSdl: string): string[] {
   if (!loadedSdl) return [];
-  const editedNames = new Set(importableServicesOf(editedSdl).flatMap(service => service.variables.map(variable => variable.key)));
-  const names = importableServicesOf(loadedSdl).flatMap(service =>
-    service.variables.filter(variable => variable.referenceName !== null && editedNames.has(variable.key)).map(variable => variable.key)
+  const secretVariables = new Set(
+    importableServicesOf(loadedSdl).flatMap(service =>
+      service.variables.filter(variable => variable.referenceName !== null).map(variable => secretVariableKey(service.name, variable.key))
+    )
+  );
+  const names = importableServicesOf(editedSdl).flatMap(service =>
+    service.variables
+      .filter(variable => variable.referenceName === null && secretVariables.has(secretVariableKey(service.name, variable.key)))
+      .map(variable => variable.key)
   );
   return [...new Set(names)];
 }
@@ -67,12 +75,12 @@ export function useDeploymentSdlReplace({ dseq, loadedSdl, manifestVersion, onRe
   const { api, analyticsService } = useServices();
   const { address } = d.useWallet();
   const { refetch: refetchBalances } = d.useBalances(address);
-  const { enqueueSnackbar, closeSnackbar } = d.useSnackbar();
+  const { enqueueSnackbar } = d.useSnackbar();
   const queryClient = d.useQueryClient();
   const { forgetEarlierOutcomes, markOutcomeHandled } = d.useMarkActivityOutcomes();
   const replaceDefinition = api.v1.updateDeploymentDefinition.useMutation();
   const [isReplacing, setIsReplacing] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<ReactNode>(null);
 
   function refetchDefinition() {
     queryClient.invalidateQueries({ queryKey: api.v1.getDeployment.getKey({ dseq }) });
@@ -137,7 +145,7 @@ export function useDeploymentSdlReplace({ dseq, loadedSdl, manifestVersion, onRe
 
     const creditsRefusal = creditsRefusalOf(cause);
     if (creditsRefusal !== null) {
-      offerCredits(creditsRefusal);
+      offerCreditsInTheEditor(creditsRefusal);
       return;
     }
 
@@ -167,11 +175,14 @@ export function useDeploymentSdlReplace({ dseq, loadedSdl, manifestVersion, onRe
     onReplaced();
   }
 
-  function offerCredits(creditsRefusal: string) {
+  /** Offered inside the editor, since a click on a snackbar outside it would dismiss the editor and lose the edits. */
+  function offerCreditsInTheEditor(creditsRefusal: string) {
     const { title, message } = addCreditsContentOf(creditsRefusal);
-    const key = enqueueSnackbar(
-      <d.Snackbar title={title} subTitle={<d.AddCreditsSnackbarContent message={message} onAction={() => closeSnackbar(key)} />} iconVariant="warning" />,
-      { variant: "warning", autoHideDuration: 10000 }
+    setRefusal(
+      <>
+        <p className="font-medium">{title}</p>
+        <d.AddCreditsSnackbarContent message={message} context={ADD_CREDITS_CONTEXT} />
+      </>
     );
   }
 

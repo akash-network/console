@@ -5,7 +5,7 @@ import { mock, mockDeep } from "vitest-mock-extended";
 import type { AppDIContainer } from "@src/context/ServicesProvider/ServicesProvider";
 import { DEPENDENCIES, useDeploymentSdlReplace } from "./useDeploymentSdlReplace";
 
-import { act, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { buildWallet } from "@tests/seeders/wallet";
 import { MockComponents } from "@tests/unit/mocks";
 import { setupQuery } from "@tests/unit/query-client";
@@ -50,14 +50,26 @@ describe(useDeploymentSdlReplace.name, () => {
     expect(replaceMutate).toHaveBeenCalledWith({
       dseq: DSEQ,
       async: "true",
-      data: { sdl: EDITED_SDL, secretEnv: ["API_TOKEN", "QUEUE_PASSWORD"], ifManifestVersion: RECORDED_VERSION }
+      data: { sdl: EDITED_SDL, secretEnv: [], ifManifestVersion: RECORDED_VERSION }
     });
   });
 
-  it("keeps a secret variable secret when its value is edited", async () => {
+  it("keeps a secret variable secret when its reference is edited to a value", async () => {
     const { result, replaceMutate } = setup();
 
     await act(() => result.current.replace(LOADED_SDL.replaceAll("API_TOKEN=ac-secret://API_TOKEN", "API_TOKEN=rotated")));
+
+    expect(replaceMutate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ secretEnv: ["API_TOKEN"] }) }));
+  });
+
+  it("names a secret variable once when several services edit its reference to a value", async () => {
+    const { result, replaceMutate } = setup();
+
+    await act(() =>
+      result.current.replace(
+        LOADED_SDL.replaceAll("API_TOKEN=ac-secret://API_TOKEN", "API_TOKEN=rotated").replace("QUEUE_PASSWORD=ac-secret://QUEUE_PASSWORD", "QUEUE_PASSWORD=x")
+      )
+    );
 
     expect(replaceMutate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ secretEnv: ["API_TOKEN", "QUEUE_PASSWORD"] }) }));
   });
@@ -67,15 +79,23 @@ describe(useDeploymentSdlReplace.name, () => {
 
     await act(() => result.current.replace(LOADED_SDL.replace("      - QUEUE_PASSWORD=ac-secret://QUEUE_PASSWORD\n", "")));
 
-    expect(replaceMutate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ secretEnv: ["API_TOKEN"] }) }));
+    expect(replaceMutate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ secretEnv: [] }) }));
   });
 
   it("names no secret variable the edited sdl renamed", async () => {
     const { result, replaceMutate } = setup();
 
-    await act(() => result.current.replace(LOADED_SDL.replaceAll("API_TOKEN=", "API_KEY=")));
+    await act(() => result.current.replace(LOADED_SDL.replaceAll("API_TOKEN=ac-secret://API_TOKEN", "API_KEY=plain")));
 
-    expect(replaceMutate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ secretEnv: ["QUEUE_PASSWORD"] }) }));
+    expect(replaceMutate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ secretEnv: [] }) }));
+  });
+
+  it("leaves a variable readable in a service where its name held no secret", async () => {
+    const { result, replaceMutate } = setup();
+
+    await act(() => result.current.replace(LOADED_SDL.replace("      - MODE=dev\n", "      - MODE=dev\n      - QUEUE_PASSWORD=plain\n")));
+
+    expect(replaceMutate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ secretEnv: [] }) }));
   });
 
   it("names no secret variables when no sdl was loaded", async () => {
@@ -237,20 +257,19 @@ describe(useDeploymentSdlReplace.name, () => {
   });
 
   describe("when the account is out of credits", () => {
-    it("offers to add credits, with a link that dismisses the notice", async () => {
-      const { result, enqueueSnackbar, closeSnackbar, refetchBalances } = setup({ outcome: OUT_OF_CREDITS });
+    it("offers to add credits inside the editor, leaving the editor open", async () => {
+      const { result, enqueueSnackbar, refetchBalances, onReplaced, dependencies } = setup({ outcome: OUT_OF_CREDITS });
 
       await act(() => result.current.replace(EDITED_SDL));
+      render(<>{result.current.refusal}</>);
 
-      expect(enqueueSnackbar).toHaveBeenCalledWith(
-        expect.objectContaining({ props: expect.objectContaining({ title: "Insufficient balance", iconVariant: "warning" }) }),
-        { variant: "warning", autoHideDuration: 10000 }
-      );
-      const notice = enqueueSnackbar.mock.calls[0][0] as { props: { subTitle: { props: { message: string; onAction: () => void } } } };
-      expect(notice.props.subTitle.props.message).toBe("add credits to update this deployment");
-      notice.props.subTitle.props.onAction();
-      expect(closeSnackbar).toHaveBeenCalledWith("snackbar-key");
-      expect(result.current.refusal).toBeNull();
+      expect(screen.getByText("Insufficient balance")).toBeInTheDocument();
+      expect(dependencies.AddCreditsSnackbarContent.mock.calls[0][0]).toEqual({
+        message: "add credits to update this deployment",
+        context: "deployment_sdl_editor"
+      });
+      expect(enqueueSnackbar).not.toHaveBeenCalled();
+      expect(onReplaced).not.toHaveBeenCalled();
       expect(refetchBalances).toHaveBeenCalled();
     });
   });
@@ -314,7 +333,6 @@ describe(useDeploymentSdlReplace.name, () => {
     const analyticsService = mock<AppDIContainer["analyticsService"]>();
 
     const enqueueSnackbar = vi.fn().mockReturnValue("snackbar-key");
-    const closeSnackbar = vi.fn();
     const queryClient = mock<ReturnType<typeof DEPENDENCIES.useQueryClient>>();
     queryClient.invalidateQueries.mockResolvedValue(undefined);
     const refetchBalances = vi.fn();
@@ -325,7 +343,7 @@ describe(useDeploymentSdlReplace.name, () => {
       useMarkActivityOutcomes: () => mock<ReturnType<typeof DEPENDENCIES.useMarkActivityOutcomes>>({ forgetEarlierOutcomes, markOutcomeHandled }),
       useWallet: () => buildWallet({ address: "akash1owner" }),
       useBalances: () => mock<ReturnType<typeof DEPENDENCIES.useBalances>>({ refetch: refetchBalances as never }),
-      useSnackbar: () => ({ enqueueSnackbar, closeSnackbar }),
+      useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar }),
       useQueryClient: () => queryClient
     });
     const loadedSdl = "loadedSdl" in input ? input.loadedSdl : LOADED_SDL;
@@ -339,7 +357,7 @@ describe(useDeploymentSdlReplace.name, () => {
       api,
       replaceMutate,
       enqueueSnackbar,
-      closeSnackbar,
+      dependencies,
       queryClient,
       refetchBalances,
       analyticsService,

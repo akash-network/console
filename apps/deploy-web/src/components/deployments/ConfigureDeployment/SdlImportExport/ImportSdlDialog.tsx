@@ -53,7 +53,7 @@ type Props = ImportTarget & {
   applyLabel?: string;
   isApplying?: boolean;
   /** Why the caller refused the SDL last applied, shown beside it so it can be fixed in place. */
-  refusal?: string | null;
+  refusal?: ReactNode;
   /** Offered behind a "Use an example" link when given. */
   exampleSdl?: string;
   dependencies?: typeof DEPENDENCIES;
