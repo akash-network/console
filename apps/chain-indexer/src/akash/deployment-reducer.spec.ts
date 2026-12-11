@@ -504,6 +504,8 @@ describe("applyBlockChanges", () => {
     expect(get(states).leases[0].paymentLeftOpen).toBe(true);
 
     applyBlockChanges(states, block(200, [{ kind: "deploymentDeposited", key: KEY, amount: "10" }]), PAYMENT_LEFT_OPEN_FROM_150_UNTIL_200);
+    expect(get(states).leases[0].paymentLeftOpen).toBe(false);
+
     applyBlockChanges(states, block(260, [{ kind: "deploymentClosed", key: KEY }]), PAYMENT_LEFT_OPEN_FROM_150_UNTIL_200);
 
     const state = get(states);
