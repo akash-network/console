@@ -66,13 +66,13 @@ describe(AppBuildPage.name, () => {
       })
     });
 
-    expect(detailsOf()).toEqual({ Commit: "8f3c2a9", Branch: "release", "Started by": "Redeploy · Ada Lovelace", Duration: "2m 5s" });
+    expect(detailsOf()).toEqual({ Commit: "8f3c2a9 by Ada Lovelace", Branch: "release", Trigger: "Redeploy", Duration: "2m 5s" });
   });
 
-  it("names only the trigger of a deployment without a commit author", () => {
-    setup({ build: buildAppBuildWithLogs({ trigger: "push", commitAuthor: null }) });
+  it("shows only the commit of a deployment without a commit author", () => {
+    setup({ build: buildAppBuildWithLogs({ trigger: "push", commitSha: "8f3c2a9d1e", commitAuthor: null }) });
 
-    expect(detailsOf()["Started by"]).toBe("Push");
+    expect(detailsOf()).toMatchObject({ Commit: "8f3c2a9", Trigger: "Push" });
   });
 
   it("says a deployment that has not finished is in progress", () => {
