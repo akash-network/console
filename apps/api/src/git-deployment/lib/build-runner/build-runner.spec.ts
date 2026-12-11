@@ -47,8 +47,8 @@ describe(buildRunnerEnv.name, () => {
     expect(Object.keys(buildRunnerEnv(createInput({}))).sort()).toEqual([...readByScript].sort());
   });
 
-  it("strips NUL bytes from the build output without buffering it, so the log reaches Console while the build runs", () => {
-    expect(BUILD_RUNNER_SCRIPT).toContain(") 2>&1 | stdbuf -o0 tr -d '\\000' | tee -a \"$LOG\"");
+  it("writes the build output straight to the log, since a filter in between buffers it and the log only reaches Console when the build ends", () => {
+    expect(BUILD_RUNNER_SCRIPT).toContain(') 2>&1 | tee -a "$LOG"');
   });
 
   function createInput(overrides: Partial<BuildRunnerInput>): BuildRunnerInput {
