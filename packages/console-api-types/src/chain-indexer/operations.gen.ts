@@ -12,6 +12,7 @@ export const operations = {
     "listDeploymentMessages": { path: "/v1/deployments/{owner}/{dseq}/messages", method: "get", operationId: "listDeploymentMessages", pathParams: ["owner","dseq"], queryParams: [], hasBody: false },
     "listDeploymentDeposits": { path: "/v1/deployment-deposits", method: "get", operationId: "listDeploymentDeposits", pathParams: [], queryParams: ["owners","dseq","from","to","limit","after"], hasBody: false },
     "getDeploymentDepositsTip": { path: "/v1/deployment-deposits/tip", method: "get", operationId: "getDeploymentDepositsTip", pathParams: [], queryParams: [], hasBody: false },
+    "listGrantChanges": { path: "/v1/grants/{granter}/{grantee}/changes", method: "get", operationId: "listGrantChanges", pathParams: ["granter","grantee"], queryParams: ["msgTypeUrl","afterHeight","beforeHeight","beforeTxIndex"], hasBody: false },
     "getNetworkStats": { path: "/v1/network-stats", method: "get", operationId: "getNetworkStats", pathParams: [], queryParams: ["days"], hasBody: false },
   },
 } as const;

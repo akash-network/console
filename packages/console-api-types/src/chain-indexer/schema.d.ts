@@ -198,6 +198,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/grants/{granter}/{grantee}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the messages that changed a grant between a block and a transaction */
+        get: operations["listGrantChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/network-stats": {
         parameters: {
             query?: never;
@@ -696,6 +713,58 @@ export interface operations {
             };
             /** @description No block is indexed yet */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listGrantChanges: {
+        parameters: {
+            query: {
+                /** @description The message type the grant authorizes */
+                msgTypeUrl: string;
+                /** @description Changes in this block and before it are left out */
+                afterHeight?: number | null;
+                /** @description The block of the transaction the changes stop before */
+                beforeHeight: number;
+                /** @description That transaction's position in its block */
+                beforeTxIndex?: number | null;
+            };
+            header?: never;
+            path: {
+                granter: string;
+                grantee: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The grant's changes, oldest first: its grants and revokes, and the messages that drew on it or returned coins to it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            height: number;
+                            txIndex: number;
+                            msgIndex: number;
+                            type: string;
+                            /** @description The message in proto JSON form; null for a message whose body the indexer does not hold */
+                            data?: unknown;
+                            /** @description The coins each of the message's bank events took from the granter */
+                            spentByGranter: string[];
+                            /** @description The coins each of the message's bank events gave the granter */
+                            receivedByGranter: string[];
+                        }[];
+                    };
+                };
+            };
+            /** @description The event log does not reach the block of that transaction yet */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
