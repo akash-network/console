@@ -1097,6 +1097,13 @@ describe(DeploymentUpdate.name, () => {
       expect(screen.queryByRole("button", { name: /^Restore/ })).not.toBeInTheDocument();
     });
 
+    it("still explains them in the read-only tab of a closed deployment", async () => {
+      setup({ deploymentState: "closed", definition: { sdl: PROTECTED_SDL } });
+      await openTab("web", /Vars & secrets/);
+
+      expect(within(serviceSection("web")).getByText(/so their values can't be shown/)).toBeInTheDocument();
+    });
+
     it("leaves the explanation out of the placements list", () => {
       setup({ definition: { sdl: PROTECTED_SDL } });
 
