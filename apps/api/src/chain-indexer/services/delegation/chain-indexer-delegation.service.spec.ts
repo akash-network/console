@@ -26,12 +26,17 @@ describe(ChainIndexerDelegationService.name, () => {
     expect(featureFlags.isEnabled).not.toHaveBeenCalled();
   });
 
-  it("asks the flag service for the endpoint's own flag", () => {
+  it.each([
+    ["addressTransactions", FeatureFlags.CHAIN_INDEXER_ADDRESS_TRANSACTIONS],
+    ["dashboardStats", FeatureFlags.CHAIN_INDEXER_DASHBOARD_STATS],
+    ["blocks", FeatureFlags.CHAIN_INDEXER_BLOCKS],
+    ["transactions", FeatureFlags.CHAIN_INDEXER_TRANSACTIONS]
+  ] as const)("asks the flag service for the %s endpoint's own flag", (endpoint, flag) => {
     const { service, featureFlags } = setup({ baseUrl: "https://chain-indexer.test", flagsOn: true });
 
-    service.isEnabled("dashboardStats");
+    service.isEnabled(endpoint);
 
-    expect(featureFlags.isEnabled).toHaveBeenCalledWith(FeatureFlags.CHAIN_INDEXER_DASHBOARD_STATS);
+    expect(featureFlags.isEnabled).toHaveBeenCalledWith(flag);
   });
 
   function setup(input: { baseUrl: string | undefined; flagsOn: boolean }) {

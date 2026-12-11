@@ -2,13 +2,14 @@ import { inject, singleton } from "tsyringe";
 
 import type { GetAddressTransactionsResponse } from "@src/address/http-schemas/address.schema";
 import type { ChainIndexerConfig } from "@src/chain-indexer/config/env.config";
+import { sumUaktFee, toLegacyError, toLegacyMessage } from "@src/chain-indexer/lib/legacy-transaction/legacy-transaction";
 import type { ChainIndexerApiClient } from "@src/chain-indexer/providers/chain-indexer-api.provider";
 import { CHAIN_INDEXER_API_CLIENT } from "@src/chain-indexer/providers/chain-indexer-api.provider";
 import { CHAIN_INDEXER_CONFIG } from "@src/chain-indexer/providers/chain-indexer-config.provider";
 
 type ChainIndexerTransaction = Awaited<ReturnType<ChainIndexerApiClient["v1"]["listAddressTransactions"]>>["data"]["transactions"][number];
 
-/** Serves the legacy address history shape from chain-indexer; the memo, the error log and per-message amounts are not stored there yet, so they come back empty. */
+/** Serves the legacy address history shape from chain-indexer. */
 @singleton()
 export class ChainIndexerAddressTransactionsService {
   readonly #api: ChainIndexerApiClient;
@@ -35,17 +36,12 @@ function toLegacyTransaction(tx: ChainIndexerTransaction): GetAddressTransaction
     datetime: tx.datetime,
     hash: tx.hash,
     isSuccess: tx.code === 0,
-    error: null,
+    error: toLegacyError(tx),
     gasUsed: tx.gasUsed,
     gasWanted: tx.gasWanted,
     fee: sumUaktFee(tx.fee),
-    memo: null,
+    memo: tx.memo,
     isSigner: tx.roles.includes("signer"),
-    messages: tx.messages.map(message => ({ id: `${tx.hash}-${message.index}`, type: message.type, amount: 0, isReceiver }))
+    messages: tx.messages.map(message => ({ ...toLegacyMessage(tx.hash, message), isReceiver }))
   };
-}
-
-/** The legacy column held the uakt fee only, so other denoms are left out to keep the numbers comparable. */
-function sumUaktFee(fee: ChainIndexerTransaction["fee"]): number {
-  return fee.filter(coin => coin.denom === "uakt").reduce((sum, coin) => sum + Math.floor(Number(coin.amount)), 0);
 }
