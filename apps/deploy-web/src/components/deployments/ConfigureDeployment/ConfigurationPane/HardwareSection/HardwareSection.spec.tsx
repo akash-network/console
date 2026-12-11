@@ -83,7 +83,7 @@ describe(HardwareSection.name, () => {
   it("passes an isBlockedModel predicate and unlock handler to the GPU cards", () => {
     const PresetsCard = vi.fn(() => null);
     const GpuCard = vi.fn(() => null);
-    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: false });
 
     setup({ dependencies: { PresetsCard, GpuCard, useTrialGate } });
 
@@ -96,7 +96,7 @@ describe(HardwareSection.name, () => {
 
   it("passes isGpuBlocked and an unlock handler to the security card for a trial", () => {
     const SecurityCard = vi.fn(() => null);
-    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: false });
 
     setup({ dependencies: { SecurityCard, useTrialGate } });
 
@@ -105,7 +105,7 @@ describe(HardwareSection.name, () => {
 
   it("does not block the security card when the trial restriction is not in force", () => {
     const SecurityCard = vi.fn(() => null);
-    const useTrialGate = () => ({ isRestricted: false, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: false, isWalletReady: true, isGpuLocked: false });
 
     setup({ dependencies: { SecurityCard, useTrialGate } });
 
@@ -114,7 +114,7 @@ describe(HardwareSection.name, () => {
 
   it("does not block the security card while the pane is locked so the trial warning never fights the read-only quote view", () => {
     const SecurityCard = vi.fn(() => null);
-    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: false });
 
     setup({ locked: true, dependencies: { SecurityCard, useTrialGate } });
 
@@ -123,7 +123,7 @@ describe(HardwareSection.name, () => {
 
   it("blocks the GPU interconnect in the GPU card for a trial", () => {
     const GpuCard = vi.fn(() => null);
-    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: false });
 
     setup({ dependencies: { GpuCard, useTrialGate } });
 
@@ -132,7 +132,7 @@ describe(HardwareSection.name, () => {
 
   it("does not block the GPU interconnect when the trial restriction is not in force", () => {
     const GpuCard = vi.fn(() => null);
-    const useTrialGate = () => ({ isRestricted: false, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: false, isWalletReady: true, isGpuLocked: false });
 
     setup({ dependencies: { GpuCard, useTrialGate } });
 
@@ -141,7 +141,7 @@ describe(HardwareSection.name, () => {
 
   it("does not block the GPU interconnect while the pane is locked so the trial warning never fights the read-only quote view", () => {
     const GpuCard = vi.fn(() => null);
-    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: false });
 
     setup({ locked: true, dependencies: { GpuCard, useTrialGate } });
 
@@ -150,7 +150,7 @@ describe(HardwareSection.name, () => {
 
   it("blocks nothing while the pane is locked", () => {
     const GpuCard = vi.fn<typeof DEPENDENCIES.GpuCard>(() => null);
-    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: false });
 
     setup({ locked: true, dependencies: { GpuCard, useTrialGate } });
 
@@ -160,7 +160,7 @@ describe(HardwareSection.name, () => {
 
   it("blocks nothing when the trial restriction is not in force", () => {
     const GpuCard = vi.fn<typeof DEPENDENCIES.GpuCard>(() => null);
-    const useTrialGate = () => ({ isRestricted: false, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: false, isWalletReady: true, isGpuLocked: false });
 
     setup({ dependencies: { GpuCard, useTrialGate } });
 
@@ -211,7 +211,7 @@ describe(HardwareSection.name, () => {
       SecurityCard: vi.fn<typeof DEPENDENCIES.SecurityCard>(() => null),
       TrialResourceLimitHint: vi.fn<typeof DEPENDENCIES.TrialResourceLimitHint>(() => null)
     };
-    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: false });
     const { openAddCredits } = setup({ dependencies: { ...cards, useTrialGate } });
 
     requestUnlock(cards);
@@ -225,6 +225,48 @@ describe(HardwareSection.name, () => {
     setup({ dependencies: { TrialResourceLimitHint } });
 
     expect(TrialResourceLimitHint).toHaveBeenCalledWith({ onUnlock: expect.any(Function) }, expect.anything());
+  });
+
+  it("locks every GPU model, the interconnect and GPU confidential compute while every GPU is locked for the trial", () => {
+    const GpuCard = vi.fn<typeof DEPENDENCIES.GpuCard>(() => null);
+    const SecurityCard = vi.fn(() => null);
+    const TrialGpuBlockHint = vi.fn(() => null);
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: true });
+
+    setup({ dependencies: { GpuCard, SecurityCard, TrialGpuBlockHint, useTrialGate } });
+
+    const props = GpuCard.mock.calls.at(-1)![0];
+    expect(props.isBlockedModel?.("nvidia", "rtx3060ti")).toBe(true);
+    expect(props).toMatchObject({ isGpuLocked: true, isInterconnectTrialBlocked: true });
+    expect(SecurityCard).toHaveBeenCalledWith(expect.objectContaining({ isGpuBlocked: true }), expect.anything());
+    expect(TrialGpuBlockHint).toHaveBeenCalledWith({ isGpuLocked: true }, expect.anything());
+  });
+
+  it("opens the add credits sheet for the locked GPUs from the GPU and presets cards", () => {
+    const GpuCard = vi.fn<typeof DEPENDENCIES.GpuCard>(() => null);
+    const PresetsCard = vi.fn<typeof DEPENDENCIES.PresetsCard>(() => null);
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: true });
+
+    const { openAddCredits } = setup({ dependencies: { GpuCard, PresetsCard, useTrialGate } });
+    GpuCard.mock.calls.at(-1)![0].onUnlock?.();
+    PresetsCard.mock.calls.at(-1)![0].onUnlock?.();
+
+    const lockedGpuRequest = {
+      initialTab: "purchase",
+      suggestFirstDeployment: false,
+      context: "configure_unlock_locked_gpu",
+      description: "GPUs aren't included in your free trial. Add credits to run this deployment on any GPU, along with longer runtimes and the full Console."
+    };
+    expect(openAddCredits.mock.calls).toEqual([[lockedGpuRequest], [lockedGpuRequest]]);
+  });
+
+  it("leaves the GPU card unlocked while the pane is locked even when every GPU is locked for the trial", () => {
+    const GpuCard = vi.fn<typeof DEPENDENCIES.GpuCard>(() => null);
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: true });
+
+    setup({ locked: true, dependencies: { GpuCard, useTrialGate } });
+
+    expect(GpuCard.mock.calls.at(-1)![0]).toMatchObject({ isGpuLocked: false });
   });
 
   it("leaves the trial size cap out of the read-only quote view", () => {
@@ -245,7 +287,7 @@ describe(HardwareSection.name, () => {
 
   it("offers the trial gpu alternatives to a restricted account while the pane is editable", () => {
     const TrialGpuBlockHint = vi.fn(() => null);
-    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: false });
 
     setup({ dependencies: { TrialGpuBlockHint, useTrialGate } });
 
@@ -258,7 +300,7 @@ describe(HardwareSection.name, () => {
     { case: "another view of the deployment", isRestricted: true, showsDeploymentLimit: false }
   ])("leaves the trial gpu alternatives out of $case", ({ isRestricted, locked, showsDeploymentLimit }) => {
     const TrialGpuBlockHint = vi.fn(() => null);
-    const useTrialGate = () => ({ isRestricted, isWalletReady: true });
+    const useTrialGate = () => ({ isRestricted, isWalletReady: true, isGpuLocked: false });
 
     setup({ locked, showsDeploymentLimit, dependencies: { TrialGpuBlockHint, useTrialGate } });
 
@@ -268,7 +310,7 @@ describe(HardwareSection.name, () => {
   function setup(input: { serviceIndex?: number; locked?: boolean; showsDeploymentLimit?: boolean; dependencies?: Partial<typeof DEPENDENCIES> }) {
     const openAddCredits = vi.fn();
     const dependencies = MockComponents(DEPENDENCIES, {
-      useTrialGate: () => ({ isRestricted: false, isWalletReady: false }),
+      useTrialGate: () => ({ isRestricted: false, isWalletReady: false, isGpuLocked: false }),
       useAddCredits: () => openAddCredits,
       ...input.dependencies
     });

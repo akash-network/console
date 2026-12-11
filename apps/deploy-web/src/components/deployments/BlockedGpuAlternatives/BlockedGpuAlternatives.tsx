@@ -31,13 +31,17 @@ type Alternative = { option: AlternativeOption; title: string; description: stri
 
 const ADD_CREDITS_DESCRIPTION = "Add credits to rent high-end GPUs, along with longer runtimes and the full Console.";
 
+const LOCKED_GPU_ADD_CREDITS_DESCRIPTION =
+  "GPUs aren't included in your free trial. Add credits to rent any GPU, along with longer runtimes and the full Console.";
+
 type Props = {
   templateId?: string;
   placement: BlockedGpuPlacement;
+  isEveryGpuLocked?: boolean;
   dependencies?: typeof DEPENDENCIES;
 };
 
-export function BlockedGpuAlternatives({ templateId, placement, dependencies: d = DEPENDENCIES }: Props) {
+export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked = false, dependencies: d = DEPENDENCIES }: Props) {
   const headingId = useId();
   const { analyticsService, urlService } = d.useServices();
   const router = d.useRouter();
@@ -46,7 +50,7 @@ export function BlockedGpuAlternatives({ templateId, placement, dependencies: d 
   const { models } = d.useTrialRunnableModels();
   const markAutoDeployStart = d.useMarkAutoDeployStart();
   const akashMlModel = findAkashMlModel(templateId);
-  const smallerModel = coversOpeningDeposit ? models[0] : undefined;
+  const smallerModel = coversOpeningDeposit && !isEveryGpuLocked ? models[0] : undefined;
 
   function trackAlternativeClick(option: AlternativeOption) {
     analyticsService.track("trial_gpu_alternative_click", { category: "onboarding", option, placement, templateId });
@@ -66,31 +70,41 @@ export function BlockedGpuAlternatives({ templateId, placement, dependencies: d 
 
   function addCredits() {
     trackAlternativeClick("add_credits");
-    openAddCredits({ initialTab: "purchase", description: ADD_CREDITS_DESCRIPTION, context: "trial_gpu_block", suggestFirstDeployment: false });
+    openAddCredits(
+      isEveryGpuLocked
+        ? { initialTab: "purchase", description: LOCKED_GPU_ADD_CREDITS_DESCRIPTION, context: "trial_gpu_locked", suggestFirstDeployment: false }
+        : { initialTab: "purchase", description: ADD_CREDITS_DESCRIPTION, context: "trial_gpu_block", suggestFirstDeployment: false }
+    );
   }
 
-  const alternatives: Alternative[] = [
-    ...(akashMlModel ? [describeAkashMlAlternative(akashMlModel, buildAkashMlUrl(akashMlModel, placement), openAkashMl)] : []),
-    ...(smallerModel ? [describeSmallerModelAlternative(smallerModel, () => deploySmallerModel(smallerModel))] : []),
-    {
-      option: "add_credits",
-      title: "Add credits",
-      description: "Rent this GPU and get longer runtimes.",
-      renderAction: isPrimary => (
-        <Button type="button" size="sm" variant={isPrimary ? "default" : "outline"} onClick={addCredits}>
-          Add credits
-        </Button>
-      )
-    }
-  ];
+  const addCreditsAlternative: Alternative = {
+    option: "add_credits",
+    title: isEveryGpuLocked ? "Add credits to unlock GPUs" : "Add credits",
+    description: isEveryGpuLocked ? "Rent any GPU on Akash and get longer runtimes." : "Rent this GPU and get longer runtimes.",
+    renderAction: isPrimary => (
+      <Button type="button" size="sm" variant={isPrimary ? "default" : "outline"} onClick={addCredits}>
+        Add credits
+      </Button>
+    )
+  };
+  const akashMlAlternatives = akashMlModel ? [describeAkashMlAlternative(akashMlModel, buildAkashMlUrl(akashMlModel, placement), openAkashMl)] : [];
+  const alternatives: Alternative[] = isEveryGpuLocked
+    ? [addCreditsAlternative, ...akashMlAlternatives]
+    : [
+        ...akashMlAlternatives,
+        ...(smallerModel ? [describeSmallerModelAlternative(smallerModel, () => deploySmallerModel(smallerModel))] : []),
+        addCreditsAlternative
+      ];
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-col gap-1">
         <h3 id={headingId} className="text-sm font-semibold text-card-foreground">
-          Your free trial can&apos;t use this GPU
+          {isEveryGpuLocked ? "GPUs aren't included in your free trial" : "Your free trial can't use this GPU"}
         </h3>
-        <p className="text-xs leading-5 text-muted-foreground">Here are your other options.</p>
+        <p className="text-xs leading-5 text-muted-foreground">
+          {isEveryGpuLocked ? describeLockedGpuOptions(!!akashMlModel) : "Here are your other options."}
+        </p>
       </div>
       <ul className="flex flex-col gap-2">
         {alternatives.map((alternative, index) => (
@@ -105,6 +119,10 @@ export function BlockedGpuAlternatives({ templateId, placement, dependencies: d 
       </ul>
     </section>
   );
+}
+
+function describeLockedGpuOptions(offersAkashMl: boolean) {
+  return offersAkashMl ? "Add credits to deploy on a GPU, or run the model on AkashML." : "Add credits to deploy on a GPU.";
 }
 
 function describeAkashMlAlternative(model: AkashMlModel, href: string, onOpen: () => void): Alternative {

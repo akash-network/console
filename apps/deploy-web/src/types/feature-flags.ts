@@ -6,4 +6,5 @@ export type FeatureFlag =
   | "affiliate_open_enrollment"
   | "template_marketplace"
   | "gpu_availability_alerts"
-  | "git_deployments";
+  | "git_deployments"
+  | "trial_gpu_disabled";

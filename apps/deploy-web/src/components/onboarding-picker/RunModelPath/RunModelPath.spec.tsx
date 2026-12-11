@@ -81,6 +81,37 @@ describe(RunModelPath.name, () => {
     expect(screen.getByRole("link", { name: /Open AkashML/ })).toBeInTheDocument();
   });
 
+  it("locks the model cards and offers credits and AkashML while every GPU is locked for the trial", () => {
+    const DeploymentTemplatePickerCard = vi.fn(ComponentMock);
+    setup({ models: [{ template: GEMMA, freeUnits: 8 }], isChecking: true, isGpuLocked: true, dependencies: { DeploymentTemplatePickerCard } });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "GPUs aren't included in your free trial. Add credits to run your own model on a GPU, or use a hosted model on AkashML."
+    );
+    expect(DeploymentTemplatePickerCard).not.toHaveBeenCalled();
+    expect(screen.queryByText(NO_FREE_GPU_NOTICE)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Checking which GPUs are free")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open AkashML/ })).toBeInTheDocument();
+  });
+
+  it("opens the add credits sheet for the locked GPUs", () => {
+    const { openAddCredits, analyticsService } = setup({ models: [], isGpuLocked: true });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add credits" }));
+
+    expect(analyticsService.track).toHaveBeenCalledWith("trial_gpu_alternative_click", {
+      category: "onboarding",
+      option: "add_credits",
+      placement: "onboarding_model"
+    });
+    expect(openAddCredits).toHaveBeenCalledWith({
+      initialTab: "purchase",
+      description: "GPUs aren't included in your free trial. Add credits to run open models on any GPU, along with longer runtimes and the full Console.",
+      context: "trial_gpu_locked",
+      suggestFirstDeployment: false
+    });
+  });
+
   it("holds the notice back while the gpus are still being checked", () => {
     setup({ models: [], isChecking: true });
 
@@ -123,9 +154,11 @@ describe(RunModelPath.name, () => {
     isChecking?: boolean;
     hasCheckFailed?: boolean;
     isOutOfCredit?: boolean;
+    isGpuLocked?: boolean;
     dependencies?: Partial<typeof DEPENDENCIES>;
   }) {
     const onDeployTemplate = vi.fn();
+    const openAddCredits = vi.fn();
     const analyticsService = mock<AnalyticsService>();
     const useServices: typeof DEPENDENCIES.useServices = () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService });
     const useTrialRunnableModels: typeof DEPENDENCIES.useTrialRunnableModels = () => ({
@@ -138,10 +171,16 @@ describe(RunModelPath.name, () => {
       <RunModelPath
         isOutOfCredit={input.isOutOfCredit ?? false}
         onDeployTemplate={onDeployTemplate}
-        dependencies={MockComponents(DEPENDENCIES, { useServices, useTrialRunnableModels, ...input.dependencies })}
+        dependencies={MockComponents(DEPENDENCIES, {
+          useServices,
+          useTrialRunnableModels,
+          useTrialGate: () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: !!input.isGpuLocked }),
+          useAddCredits: () => openAddCredits,
+          ...input.dependencies
+        })}
       />
     );
 
-    return { onDeployTemplate, analyticsService };
+    return { onDeployTemplate, analyticsService, openAddCredits };
   }
 });

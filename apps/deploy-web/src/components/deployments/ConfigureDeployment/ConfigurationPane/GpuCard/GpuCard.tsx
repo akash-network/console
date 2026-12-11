@@ -80,6 +80,8 @@ type Props = {
   locked?: boolean;
   /** Returns whether a GPU model is blocked for the current (trial) user; blocked models lock in the model picker. */
   isBlockedModel?: (vendor?: string | null, model?: string | null) => boolean;
+  /** The trial can't use any GPU, so the card offers credits and a way to drop the GPU instead of the pickers. */
+  isGpuLocked?: boolean;
   /** A trial wallet can't opt into the GPU interconnect. */
   isInterconnectTrialBlocked?: boolean;
   onUnlock?: () => void;
@@ -94,6 +96,7 @@ export const GpuCard: FC<Props> = ({
   serviceIndex,
   locked = false,
   isBlockedModel = () => false,
+  isGpuLocked = false,
   isInterconnectTrialBlocked = false,
   onUnlock,
   onUnlockInterconnect,
@@ -152,7 +155,9 @@ export const GpuCard: FC<Props> = ({
         <fieldset disabled={locked} className="flex flex-col gap-4 border-0 p-0">
           <p className="text-sm text-muted-foreground">Add accelerators for inference, training or rendering.</p>
 
-          {fields.length > 0 ? (
+          {isGpuLocked ? (
+            <LockedGpuNotice isGpuOn={isGpuOn} onRemoveGpu={() => serviceGpu.setCount(0)} onUnlock={onUnlock} />
+          ) : fields.length > 0 ? (
             <d.GpuModelFields
               {...sharedModelProps}
               key={fields[0].id}
@@ -167,13 +172,14 @@ export const GpuCard: FC<Props> = ({
           )}
 
           {isGpuOn &&
+            !isGpuLocked &&
             fields
               .slice(1)
               .map((field, offset) => (
                 <d.GpuModelFields {...sharedModelProps} key={field.id} gpuIndex={offset + 1} isGpuOn onRemove={() => remove(offset + 1)} />
               ))}
 
-          {isGpuOn && !locked && (
+          {isGpuOn && !locked && !isGpuLocked && (
             <Button
               type="button"
               variant="ghost"
@@ -187,7 +193,9 @@ export const GpuCard: FC<Props> = ({
             </Button>
           )}
 
-          <d.GpuInterconnectFields serviceIndex={serviceIndex} locked={locked} isTrialBlocked={isInterconnectTrialBlocked} onUnlock={onUnlockInterconnect} />
+          {!isGpuLocked && (
+            <d.GpuInterconnectFields serviceIndex={serviceIndex} locked={locked} isTrialBlocked={isInterconnectTrialBlocked} onUnlock={onUnlockInterconnect} />
+          )}
         </fieldset>
       </d.CollapsibleCard>
 
@@ -202,6 +210,33 @@ export const GpuCard: FC<Props> = ({
     </>
   );
 };
+
+function LockedGpuNotice({ isGpuOn, onRemoveGpu, onUnlock }: { isGpuOn: boolean; onRemoveGpu: () => void; onUnlock?: () => void }) {
+  return (
+    <div role="status" className="flex flex-col gap-3 rounded-md border border-border bg-muted/40 px-3 py-3">
+      <p className="flex items-start gap-2 text-sm text-foreground">
+        <LockIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span>
+          GPUs aren&apos;t included in your free trial.{" "}
+          {isGpuOn ? "Add credits to deploy on a GPU, or remove the GPU to deploy on CPU." : "Add credits to deploy on any GPU."}
+        </span>
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <UnlockGpusButton
+          prominent
+          onUnlock={onUnlock}
+          label="Unlock GPUs"
+          explanation="GPUs aren't included in your free trial. Add credits to unlock every GPU, along with longer runtimes and the full Console."
+        />
+        {isGpuOn && (
+          <Button type="button" variant="outline" size="sm" onClick={onRemoveGpu}>
+            Remove GPU
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 const GpuCountField: FC<{
   serviceIndex: number;

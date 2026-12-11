@@ -19,7 +19,7 @@ export type GpuSelectionActions = ReturnType<typeof useGpuSelection>;
 export function useGpuSelection(placementId: string, dependencies: typeof DEPENDENCIES = DEPENDENCIES) {
   const { getValues, setValue } = useFormContext<SdlBuilderFormValuesType>();
   const { analyticsService } = dependencies.useServices();
-  const { isRestricted } = dependencies.useTrialGate();
+  const { isRestricted, isGpuLocked } = dependencies.useTrialGate();
 
   function writeChangedGpuProfiles(values: SdlBuilderFormValuesType, next: SdlBuilderFormValuesType) {
     next.services.forEach((service, index) => {
@@ -32,7 +32,8 @@ export function useGpuSelection(placementId: string, dependencies: typeof DEPEND
   }
 
   function canSelect(selection: GpuSelection) {
-    return selection.kind === "no-gpu" || !(isRestricted && isTrialBlockedGpuSelection(selection.vendor, selection.name));
+    if (selection.kind === "no-gpu") return true;
+    return !isGpuLocked && !(isRestricted && isTrialBlockedGpuSelection(selection.vendor, selection.name));
   }
 
   function select(selection: GpuSelection, source: GpuSelectionSource = ANALYTICS_SOURCE) {
@@ -55,10 +56,11 @@ export function useGpuSelection(placementId: string, dependencies: typeof DEPEND
   }
 
   function selectGpuCount(count: number) {
+    if (isGpuLocked) return;
     const values = getValues();
     writeChangedGpuProfiles(values, withGpuCount(values, placementId, count));
     analyticsService.track("configure_gpu_count_changed", { category: "deployments", count, source: ANALYTICS_SOURCE });
   }
 
-  return { canSelect, select, selectGpuCount };
+  return { canSelect, canSelectGpuCount: !isGpuLocked, select, selectGpuCount };
 }

@@ -51,6 +51,14 @@ describe("TrialStatusPanel", () => {
     expect(screen.getByText("GPU interconnect and GPU-backed confidential compute are unavailable")).toBeInTheDocument();
   });
 
+  it("lists every GPU as locked while GPUs are turned off for the trial", () => {
+    setup({ dependencies: { useFlag: flag => flag === "trial_gpu_disabled" } });
+
+    expect(screen.getByText("GPUs are locked. Purchase credits to deploy on any GPU")).toBeInTheDocument();
+    expect(screen.queryByText("High-end GPUs are locked, though lower-end GPUs stay available")).not.toBeInTheDocument();
+    expect(screen.queryByText("GPU interconnect and GPU-backed confidential compute are unavailable")).not.toBeInTheDocument();
+  });
+
   it("announces the trial has ended once no days remain", () => {
     setup({ trial: { daysLeft: 0, isExpired: true, daysRemainingPercent: 0 } });
 

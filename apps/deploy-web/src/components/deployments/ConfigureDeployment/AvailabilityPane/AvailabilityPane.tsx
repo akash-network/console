@@ -426,7 +426,13 @@ function GpuAvailabilityCard({
         )}
         {noOtherModelFits && <p className="px-2 text-xs text-muted-foreground">No other GPU model fits this configuration.</p>}
       </div>
-      {quantities.length > 0 && <GpuQuantityTiles requestedLabel={requestedLabel} quantities={quantities} onSelectGpuCount={gpuSelection.selectGpuCount} />}
+      {quantities.length > 0 && (
+        <GpuQuantityTiles
+          requestedLabel={requestedLabel}
+          quantities={quantities}
+          onSelectGpuCount={gpuSelection.canSelectGpuCount ? gpuSelection.selectGpuCount : undefined}
+        />
+      )}
     </AvailabilityCard>
   );
 }
@@ -434,11 +440,12 @@ function GpuAvailabilityCard({
 type GpuQuantityTilesProps = {
   requestedLabel: string;
   quantities: GpuQuantityAvailability[];
-  onSelectGpuCount: (gpuCount: number) => void;
+  onSelectGpuCount?: (gpuCount: number) => void;
 };
 
 const QUANTITY_TILE = "block w-full space-y-0.5 rounded-md border px-1.5 py-2 text-center";
 const CURRENT_QUANTITY_TILE = cn(QUANTITY_TILE, "border-foreground bg-muted");
+const READ_ONLY_QUANTITY_TILE = cn(QUANTITY_TILE, "border-zinc-200 dark:border-zinc-800");
 const SELECTABLE_QUANTITY_TILE = cn(QUANTITY_TILE, SELECTABLE_FOCUS_RING, "border-zinc-200 transition-colors hover:border-foreground dark:border-zinc-800");
 
 function GpuQuantityTiles({ requestedLabel, quantities, onSelectGpuCount }: GpuQuantityTilesProps) {
@@ -454,6 +461,10 @@ function GpuQuantityTiles({ requestedLabel, quantities, onSelectGpuCount }: GpuQ
           <li key={quantity.gpuCount} aria-current={quantity.isCurrent || undefined}>
             {quantity.isCurrent ? (
               <span className={CURRENT_QUANTITY_TILE}>
+                <GpuQuantityTileContent quantity={quantity} />
+              </span>
+            ) : !onSelectGpuCount ? (
+              <span className={READ_ONLY_QUANTITY_TILE}>
                 <GpuQuantityTileContent quantity={quantity} />
               </span>
             ) : (

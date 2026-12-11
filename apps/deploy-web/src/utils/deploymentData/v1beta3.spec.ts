@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { defaultService, defaultServiceWithPlacement } from "@src/utils/sdl/data";
-import { hasTrialBlockedGpu, isTrialBlockedGpuModel, isTrialBlockedGpuSelection, isTrialGpuRestrictionActive } from "./v1beta3";
+import { hasTrialBlockedGpu, isTrialBlockedGpuModel, isTrialBlockedGpuSelection, isTrialGpuRestrictionActive, requestsAnyGpu } from "./v1beta3";
 
 describe(isTrialBlockedGpuModel.name, () => {
   const BLOCKED = ["nvidia/h100", "nvidia/a100"];
@@ -113,6 +113,44 @@ describe(hasTrialBlockedGpu.name, () => {
         defaultService(placementId, {
           title: `service-${index + 1}`,
           profile: { ...base.services[0].profile, hasGpu: service.hasGpu, gpuModels: service.gpuModels }
+        })
+      )
+    };
+  }
+});
+
+describe(requestsAnyGpu.name, () => {
+  it("is true when one of several services asks for at least one GPU", () => {
+    expect(
+      requestsAnyGpu(
+        buildValues([
+          { hasGpu: false, gpu: 0 },
+          { hasGpu: true, gpu: 1 }
+        ])
+      )
+    ).toBe(true);
+  });
+
+  it("is false when the GPU is turned off even with a count left over", () => {
+    expect(requestsAnyGpu(buildValues([{ hasGpu: false, gpu: 2 }]))).toBe(false);
+  });
+
+  it("is false when the GPU is on with a count of zero", () => {
+    expect(requestsAnyGpu(buildValues([{ hasGpu: true, gpu: 0 }]))).toBe(false);
+  });
+
+  it("is false when the GPU is on with no count", () => {
+    expect(requestsAnyGpu(buildValues([{ hasGpu: true, gpu: undefined }]))).toBe(false);
+  });
+
+  function buildValues(services: Array<{ hasGpu: boolean; gpu: number | undefined }>): Pick<SdlBuilderFormValuesType, "services"> {
+    const base = defaultServiceWithPlacement();
+    const placementId = base.placements[0].id;
+    return {
+      services: services.map((service, index) =>
+        defaultService(placementId, {
+          title: `service-${index + 1}`,
+          profile: { ...base.services[0].profile, hasGpu: service.hasGpu, gpu: service.gpu }
         })
       )
     };

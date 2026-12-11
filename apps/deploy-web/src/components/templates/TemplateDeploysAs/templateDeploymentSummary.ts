@@ -1,6 +1,6 @@
 import { aggregateDeploymentResources, formatBytes } from "@src/components/deployments/ConfigureDeployment/DeploymentResourceSummary/deploymentResources";
 import type { ProfileGpuModelType, ServiceType } from "@src/types";
-import { hasTrialBlockedGpu } from "@src/utils/deploymentData/v1beta3";
+import { hasTrialBlockedGpu, requestsAnyGpu } from "@src/utils/deploymentData/v1beta3";
 import { roundDecimal } from "@src/utils/mathHelpers";
 import { importSimpleSdl } from "@src/utils/sdl/sdlImport";
 
@@ -31,6 +31,11 @@ export function summarizeTemplateDeployment(sdl: string | undefined): TemplateDe
     storage: formatBytes(totals.ephemeralBytes),
     persistentStorage: totals.persistentBytes > 0 ? formatBytes(totals.persistentBytes) : undefined
   };
+}
+
+export function needsGpu(sdl: string | undefined): boolean {
+  const services = importServices(sdl);
+  return !!services && requestsAnyGpu({ services });
 }
 
 export function needsTrialBlockedGpu(sdl: string | undefined, blockedModels: readonly string[]): boolean {

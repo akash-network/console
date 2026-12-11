@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { FeatureFlag } from "@src/types/feature-flags";
 import { useTrialGate } from "./useTrialGate";
 
 import { renderHook } from "@testing-library/react";
@@ -21,13 +22,27 @@ describe("useTrialGate", () => {
     expect(result.current.isRestricted).toBe(false);
   });
 
+  it("locks every GPU while the trial GPU flag is on and the user is restricted", () => {
+    expect(setup({ isTrialing: true, hasWallet: true, isTrialGpuDisabled: true }).result.current.isGpuLocked).toBe(true);
+    expect(setup({ isTrialing: false, hasWallet: false, isTrialGpuDisabled: true }).result.current.isGpuLocked).toBe(true);
+  });
+
+  it("leaves GPUs unlocked for a paying wallet while the trial GPU flag is on", () => {
+    expect(setup({ isTrialing: false, hasWallet: true, isTrialGpuDisabled: true }).result.current.isGpuLocked).toBe(false);
+  });
+
+  it("leaves GPUs unlocked for a trial while the trial GPU flag is off", () => {
+    expect(setup({ isTrialing: true, hasWallet: true, isTrialGpuDisabled: false }).result.current.isGpuLocked).toBe(false);
+  });
+
   it("reports wallet readiness from hasWallet", () => {
     expect(setup({ isTrialing: true, hasWallet: true }).result.current.isWalletReady).toBe(true);
     expect(setup({ isTrialing: true, hasWallet: false }).result.current.isWalletReady).toBe(false);
   });
 
-  function setup(input: { isTrialing: boolean; hasWallet: boolean }) {
+  function setup(input: { isTrialing: boolean; hasWallet: boolean; isTrialGpuDisabled?: boolean }) {
     const useWallet = () => buildWallet({ isTrialing: input.isTrialing, hasWallet: input.hasWallet });
-    return renderHook(() => useTrialGate({ useWallet }));
+    const useFlag = (flag: FeatureFlag) => flag === "trial_gpu_disabled" && !!input.isTrialGpuDisabled;
+    return renderHook(() => useTrialGate({ useWallet, useFlag }));
   }
 });
