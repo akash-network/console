@@ -27,7 +27,9 @@ describe(toProtoJson.name, () => {
       option: "VOTE_OPTION_YES"
     });
     expect(
-      toProtoJson(registry, "/akash.market.v1beta5.MsgCreateLease", { bidId: { bseq: 0, dseq: "7", gseq: 1, oseq: 1, owner: "akash1owner", provider: "akash1provider" } })
+      toProtoJson(registry, "/akash.market.v1beta5.MsgCreateLease", {
+        bidId: { bseq: 0, dseq: "7", gseq: 1, oseq: 1, owner: "akash1owner", provider: "akash1provider" }
+      })
     ).toEqual({ bid_id: { owner: "akash1owner", dseq: "7", gseq: 1, oseq: 1, provider: "akash1provider" } });
     expect(
       toProtoJson(registry, "/cosmos.authz.v1beta1.MsgExec", {
@@ -50,6 +52,36 @@ describe(toProtoJson.name, () => {
       id: { owner: "akash1owner", dseq: "199208" },
       amount: { denom: "uakt", amount: "500000" },
       depositor: "akash1depositor"
+    });
+  });
+
+  it("serves a body holding an enum value the installed types do not know as stored", () => {
+    const { registry } = setup();
+    const voteWithNewOption = { voter: "akash1voter", option: 99, metadata: "", proposalId: "42" };
+    const weightedVoteWithNewOption = {
+      voter: "akash1voter",
+      options: [
+        { option: 1, weight: "0.5" },
+        { option: 99, weight: "0.5" }
+      ],
+      metadata: "",
+      proposalId: "42"
+    };
+
+    expect(toProtoJson(registry, "/cosmos.gov.v1.MsgVote", voteWithNewOption)).toBe(voteWithNewOption);
+    expect(toProtoJson(registry, "/cosmos.gov.v1.MsgVoteWeighted", weightedVoteWithNewOption)).toBe(weightedVoteWithNewOption);
+  });
+
+  it("keeps the proto form of a body whose own text is the placeholder generated types use for an unknown enum", () => {
+    const { registry } = setup();
+
+    expect(
+      toProtoJson(registry, "/cosmos.gov.v1.MsgVote", { title: null, voter: "akash1voter", option: 1, metadata: "UNRECOGNIZED", proposalId: "42" })
+    ).toEqual({
+      proposal_id: "42",
+      voter: "akash1voter",
+      option: "VOTE_OPTION_YES",
+      metadata: "UNRECOGNIZED"
     });
   });
 

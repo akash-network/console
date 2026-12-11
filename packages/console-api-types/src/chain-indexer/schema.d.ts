@@ -566,7 +566,7 @@ export interface operations {
                                     denom: string;
                                     amount: string;
                                 } | null;
-                                /** @description The message in proto JSON form; null when the indexer cannot decode the message, or does not store its body and no node serves its block */
+                                /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null when the indexer cannot decode the message, or does not store its body and no node serves its block */
                                 data?: unknown;
                                 /** @description The deployment an Akash message is about */
                                 relatedDeployment: {
@@ -635,7 +635,7 @@ export interface operations {
                                 txIndex: number;
                                 index: number;
                                 type: string;
-                                /** @description The message in proto JSON form; null for a message whose body the indexer does not hold */
+                                /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold */
                                 data?: unknown;
                             }[];
                             /** @description Pass as `after` to read the messages that follow; null on the last page */
@@ -904,7 +904,7 @@ export interface operations {
                                     datetime: string;
                                     txHash: string;
                                     type: string;
-                                    /** @description The bid message in proto JSON form */
+                                    /** @description The bid message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it */
                                     data?: unknown;
                                 }[];
                             }[];
@@ -949,7 +949,7 @@ export interface operations {
                             txIndex: number;
                             msgIndex: number;
                             type: string;
-                            /** @description The message in proto JSON form; null for a message whose body the indexer does not hold */
+                            /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold */
                             data?: unknown;
                             /** @description The coins each of the message's bank events took from the granter */
                             spentByGranter: string[];

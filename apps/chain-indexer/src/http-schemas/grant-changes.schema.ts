@@ -31,7 +31,12 @@ export const GrantChangeSchema = z.object({
   txIndex: z.number(),
   msgIndex: z.number(),
   type: z.string(),
-  data: z.unknown().openapi({ description: "The message in proto JSON form; null for a message whose body the indexer does not hold" }),
+  data: z
+    .unknown()
+    .openapi({
+      description:
+        "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold"
+    }),
   spentByGranter: z.array(z.string()).openapi({ description: "The coins each of the message's bank events took from the granter" }),
   receivedByGranter: z.array(z.string()).openapi({ description: "The coins each of the message's bank events gave the granter" })
 });

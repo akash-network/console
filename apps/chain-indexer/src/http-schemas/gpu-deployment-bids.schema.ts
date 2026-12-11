@@ -27,7 +27,11 @@ export const GpuDeploymentBidSchema = z.object({
   datetime: z.string(),
   txHash: z.string(),
   type: z.string(),
-  data: z.unknown().openapi({ description: "The bid message in proto JSON form" })
+  data: z
+    .unknown()
+    .openapi({
+      description: "The bid message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it"
+    })
 });
 
 export const GpuDeploymentSchema = z.object({
