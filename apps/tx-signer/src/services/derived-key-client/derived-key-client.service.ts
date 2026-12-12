@@ -1,11 +1,15 @@
+import type { JwtTokenPayload } from "@akashnetwork/chain-sdk";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 import { z } from "zod";
 
+import type { UnsignedTransaction } from "@src/lib/key-service-wallet/key-service-wallet";
 import { LoggerService } from "@src/providers/logging.provider";
 import { AppConfigService } from "@src/services/app-config/app-config.service";
 
 export type DerivedKeyRef = { derivationIndex: number; seedVersion: string };
+
+export type ProviderTokenTerms = { leases: JwtTokenPayload["leases"]; ttl: number };
 
 const COMPRESSED_PUBLIC_KEY_BYTES = 33;
 const SIGNATURE_BYTES = 64;
@@ -24,7 +28,10 @@ const base64Of = (bytes: number) =>
 
 const PublicKeyResponseSchema = z.object({ data: z.object({ publicKey: base64Of(COMPRESSED_PUBLIC_KEY_BYTES) }) });
 const SignatureResponseSchema = z.object({ data: z.object({ signature: base64Of(SIGNATURE_BYTES) }) });
+const ProviderTokenResponseSchema = z.object({ data: z.object({ token: z.string().regex(/^[\w-]+\.[\w-]+\.[\w-]+$/) }) });
 const RefusalSchema = z.object({ message: z.string() });
+
+const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
 /** Asks the key service for what the signer used to derive from a seed of its own. */
 @singleton()
@@ -43,9 +50,24 @@ export class DerivedKeyClientService {
   }
 
   async signSha256Digest(key: DerivedKeyRef, digest: Uint8Array): Promise<Uint8Array> {
-    const { data } = SignatureResponseSchema.parse(await this.#post("/v1/keys/derived/signature", { ...key, digest: Buffer.from(digest).toString("base64") }));
+    const { data } = SignatureResponseSchema.parse(await this.#post("/v1/keys/derived/signature", { ...key, digest: toBase64(digest) }));
 
     return data.signature;
+  }
+
+  /** Answered only by a key service that checks transactions, which signs this one if its policy allows it. */
+  async signTransaction(key: DerivedKeyRef, { chainId, accountNumber, bodyBytes, authInfoBytes }: UnsignedTransaction): Promise<Uint8Array> {
+    const transaction = { chainId, accountNumber, bodyBytes: toBase64(bodyBytes), authInfoBytes: toBase64(authInfoBytes) };
+    const { data } = SignatureResponseSchema.parse(await this.#post("/v1/tx/derived/sign", { ...key, ...transaction }));
+
+    return data.signature;
+  }
+
+  /** Answered only by a key service that checks transactions, which writes and signs the token itself. */
+  async issueProviderToken(key: DerivedKeyRef, { leases, ttl }: ProviderTokenTerms): Promise<string> {
+    const { data } = ProviderTokenResponseSchema.parse(await this.#post("/v1/provider-tokens", { ...key, leases, ttl }));
+
+    return data.token;
   }
 
   async #post(path: string, data: Record<string, unknown>): Promise<unknown> {

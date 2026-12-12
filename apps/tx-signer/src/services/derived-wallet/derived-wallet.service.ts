@@ -30,9 +30,13 @@ export class DerivedWalletService {
   getWallet(derivationIndex: number, seedVersion: string): DerivedWallet {
     if (!this.config.get("DERIVED_KEY_SERVICE_URL")) return this.derivationSeedService.deriveWallet(derivationIndex, seedVersion);
 
-    return new KeyServiceWallet({
-      getCompressedPublicKey: () => this.#getPublicKeyFromKeyService(derivationIndex, seedVersion),
-      signSha256Digest: digest => this.derivedKeyClient.signSha256Digest({ derivationIndex, seedVersion }, digest)
-    });
+    const key = { derivationIndex, seedVersion };
+    const getCompressedPublicKey = () => this.#getPublicKeyFromKeyService(derivationIndex, seedVersion);
+
+    if (this.config.get("DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS")) {
+      return new KeyServiceWallet({ getCompressedPublicKey, signTransaction: transaction => this.derivedKeyClient.signTransaction(key, transaction) });
+    }
+
+    return new KeyServiceWallet({ getCompressedPublicKey, signSha256Digest: digest => this.derivedKeyClient.signSha256Digest(key, digest) });
   }
 }

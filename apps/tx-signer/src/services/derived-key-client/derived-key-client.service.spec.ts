@@ -4,7 +4,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { LoggerService } from "@src/providers/logging.provider";
 import type { AppConfigService } from "@src/services/app-config/app-config.service";
-import { DerivedKeyClientService } from "./derived-key-client.service";
+import { DerivedKeyClientService, type ProviderTokenTerms } from "./derived-key-client.service";
 
 const KEY_SERVICE_URL = "http://tx-signer-key-service.custody.svc:3091";
 const API_KEY = "key-service-api-key-0000000000000000";
@@ -12,6 +12,14 @@ const KEY = { derivationIndex: 12, seedVersion: "v3" };
 const PUBLIC_KEY = Uint8Array.from({ length: 33 }, (_, position) => position + 2);
 const SIGNATURE = Uint8Array.from({ length: 64 }, (_, position) => 255 - position);
 const DIGEST = Uint8Array.from({ length: 32 }, (_, position) => position * 3);
+const TRANSACTION = {
+  chainId: "akashnet-2",
+  accountNumber: "9007199254740993",
+  bodyBytes: Uint8Array.from({ length: 48 }, (_, position) => position * 5),
+  authInfoBytes: Uint8Array.from({ length: 24 }, (_, position) => 250 - position)
+};
+const TERMS = { leases: { access: "scoped", scope: ["status", "logs"] }, ttl: 45 } satisfies ProviderTokenTerms;
+const TOKEN = "eyJhbGciOiJFUzI1NktBRFIzNiJ9.eyJpc3MiOiJha2FzaDEifQ.c2lnbmF0dXJl-_0";
 
 describe(DerivedKeyClientService.name, () => {
   describe("getCompressedPublicKey", () => {
@@ -57,6 +65,72 @@ describe(DerivedKeyClientService.name, () => {
       nock(KEY_SERVICE_URL).post("/v1/keys/derived/signature").reply(200, answer);
 
       await expect(client.signSha256Digest(KEY, DIGEST)).rejects.toThrow();
+    });
+  });
+
+  describe("signTransaction", () => {
+    it("hands the key service the whole transaction to sign with the key of the wallet, with the api key", async () => {
+      const { client } = setup();
+      const keyService = nock(KEY_SERVICE_URL, { reqheaders: { "x-api-key": API_KEY, "content-type": "application/json" } })
+        .post("/v1/tx/derived/sign", {
+          data: {
+            ...KEY,
+            chainId: TRANSACTION.chainId,
+            accountNumber: TRANSACTION.accountNumber,
+            bodyBytes: Buffer.from(TRANSACTION.bodyBytes).toString("base64"),
+            authInfoBytes: Buffer.from(TRANSACTION.authInfoBytes).toString("base64")
+          }
+        })
+        .reply(200, { data: { signature: Buffer.from(SIGNATURE).toString("base64") } });
+
+      await expect(client.signTransaction(KEY, TRANSACTION)).resolves.toEqual(SIGNATURE);
+
+      expect(keyService.isDone()).toBe(true);
+    });
+
+    it.each([
+      ["a signature of the wrong length", { data: { signature: Buffer.from(SIGNATURE.slice(1)).toString("base64") } }],
+      ["no signature", { data: {} }]
+    ])("refuses an answer with %s", async (_case, answer) => {
+      const { client } = setup();
+      nock(KEY_SERVICE_URL).post("/v1/tx/derived/sign").reply(200, answer);
+
+      await expect(client.signTransaction(KEY, TRANSACTION)).rejects.toThrow();
+    });
+
+    it("passes on why the key service does not sign the transaction, in its own wording", async () => {
+      const { client } = setup();
+      const message = "The transaction is not one this signer signs (rule message-type)";
+      nock(KEY_SERVICE_URL).post("/v1/tx/derived/sign").reply(403, { message });
+
+      await expect(client.signTransaction(KEY, TRANSACTION)).rejects.toMatchObject({ status: 403, message });
+    });
+  });
+
+  describe("issueProviderToken", () => {
+    it("asks the key service for a token with the access and lifetime wanted, in the name of the wallet, with the api key", async () => {
+      const { client } = setup();
+      const keyService = nock(KEY_SERVICE_URL, { reqheaders: { "x-api-key": API_KEY, "content-type": "application/json" } })
+        .post("/v1/provider-tokens", { data: { ...KEY, leases: TERMS.leases, ttl: TERMS.ttl } })
+        .reply(200, { data: { token: TOKEN } });
+
+      await expect(client.issueProviderToken(KEY, TERMS)).resolves.toBe(TOKEN);
+
+      expect(keyService.isDone()).toBe(true);
+    });
+
+    it.each([
+      ["no token", { data: {} }],
+      ["a token of two parts", { data: { token: "header.payload" } }],
+      ["a token of four parts", { data: { token: `${TOKEN}.more` } }],
+      ["a token with an empty part", { data: { token: "header..signature" } }],
+      ["text around a token", { data: { token: `Bearer ${TOKEN}` } }],
+      ["a token followed by more text", { data: { token: `${TOKEN} ` } }]
+    ])("refuses an answer with %s", async (_case, answer) => {
+      const { client } = setup();
+      nock(KEY_SERVICE_URL).post("/v1/provider-tokens").reply(200, answer);
+
+      await expect(client.issueProviderToken(KEY, TERMS)).rejects.toThrow();
     });
   });
 

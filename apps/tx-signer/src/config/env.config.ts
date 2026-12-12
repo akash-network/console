@@ -95,6 +95,8 @@ export const envSchema = z
     ),
     /** The `ACCESS_API_KEY` of that key service. */
     DERIVED_KEY_SERVICE_API_KEY: z.preprocess(unsetWhenBlank, z.string().min(32).optional()),
+    /** Stays off until the key service named above is one that reads a transaction before signing it, as no other serves the routes this asks for. */
+    DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS: z.preprocess(unsetWhenBlank, z.enum(["true", "false"]).default("false")).transform(value => value === "true"),
     /** Naming this database turns the funding freeze on; it must serve this signer alone, since every signer reading it obeys the same freeze. */
     FUNDING_CONTROLS_POSTGRES_URL: z.preprocess(unsetWhenBlank, z.string().optional()),
     FUNDING_CONTROLS_POSTGRES_MAX_CONNECTIONS: z.preprocess(unsetWhenBlank, z.number({ coerce: true }).int().positive().default(5)),
@@ -157,6 +159,14 @@ export const envSchema = z
         code: z.ZodIssueCode.custom,
         message: "DERIVED_KEY_SERVICE_URL and DERIVED_KEY_SERVICE_API_KEY are given together or not at all",
         path: [env.DERIVED_KEY_SERVICE_URL ? "DERIVED_KEY_SERVICE_API_KEY" : "DERIVED_KEY_SERVICE_URL"]
+      });
+    }
+
+    if (env.DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS && !env.DERIVED_KEY_SERVICE_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS describes the key service at DERIVED_KEY_SERVICE_URL, so it is on only when one is named",
+        path: ["DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS"]
       });
     }
 
