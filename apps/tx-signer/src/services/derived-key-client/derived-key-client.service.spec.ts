@@ -1,10 +1,15 @@
 import nock from "nock";
-import { describe, expect, it } from "vitest";
+import { readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:https";
+import type { AddressInfo } from "node:net";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { LoggerService } from "@src/providers/logging.provider";
 import type { AppConfigService } from "@src/services/app-config/app-config.service";
 import { DerivedKeyClientService, type ProviderTokenTerms } from "./derived-key-client.service";
+
+import { createThrowawayCertificate } from "@test/services/throwaway-certificate";
 
 const KEY_SERVICE_URL = "http://tx-signer-key-service.custody.svc:3091";
 const API_KEY = "key-service-api-key-0000000000000000";
@@ -189,8 +194,58 @@ describe(DerivedKeyClientService.name, () => {
     });
   });
 
-  function setup(input: { missing?: "DERIVED_KEY_SERVICE_URL" | "DERIVED_KEY_SERVICE_API_KEY" } = {}) {
-    const settings: Record<string, unknown> = { DERIVED_KEY_SERVICE_URL: KEY_SERVICE_URL, DERIVED_KEY_SERVICE_API_KEY: API_KEY };
+  describe("when the key service admits only clients it knows", () => {
+    it("reaches it with the certificate and authorities its settings name", async () => {
+      const { url, serverCertificate, clientCertificate } = await setupMutualTlsKeyService();
+      const { client } = setup({
+        settings: {
+          DERIVED_KEY_SERVICE_URL: url,
+          DERIVED_KEY_SERVICE_CA_FILE: serverCertificate.certFile,
+          DERIVED_KEY_SERVICE_CLIENT_CERT_FILE: clientCertificate.certFile,
+          DERIVED_KEY_SERVICE_CLIENT_KEY_FILE: clientCertificate.keyFile
+        }
+      });
+
+      await expect(client.getCompressedPublicKey(KEY)).resolves.toEqual(PUBLIC_KEY);
+    });
+
+    it("answers 503 when its settings name no certificate to show", async () => {
+      const { url, serverCertificate } = await setupMutualTlsKeyService();
+      const { client } = setup({ settings: { DERIVED_KEY_SERVICE_URL: url, DERIVED_KEY_SERVICE_CA_FILE: serverCertificate.certFile } });
+
+      await expect(client.getCompressedPublicKey(KEY)).rejects.toMatchObject({ status: 503 });
+    });
+
+    async function setupMutualTlsKeyService() {
+      const serverCertificate = createThrowawayCertificate("serverAuth");
+      const clientCertificate = createThrowawayCertificate("clientAuth");
+      const keyService = createServer(
+        {
+          cert: readFileSync(serverCertificate.certFile),
+          key: readFileSync(serverCertificate.keyFile),
+          ca: [readFileSync(clientCertificate.certFile)],
+          requestCert: true,
+          rejectUnauthorized: true
+        },
+        (_request, response) => {
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ data: { publicKey: Buffer.from(PUBLIC_KEY).toString("base64") } }));
+        }
+      );
+      await new Promise<void>(resolve => keyService.listen(0, "127.0.0.1", resolve));
+      onTestFinished(() => {
+        keyService.closeAllConnections();
+        keyService.close();
+        rmSync(serverCertificate.directory, { recursive: true });
+        rmSync(clientCertificate.directory, { recursive: true });
+      });
+
+      return { url: `https://127.0.0.1:${(keyService.address() as AddressInfo).port}`, serverCertificate, clientCertificate };
+    }
+  });
+
+  function setup(input: { missing?: "DERIVED_KEY_SERVICE_URL" | "DERIVED_KEY_SERVICE_API_KEY"; settings?: Record<string, unknown> } = {}) {
+    const settings: Record<string, unknown> = { DERIVED_KEY_SERVICE_URL: KEY_SERVICE_URL, DERIVED_KEY_SERVICE_API_KEY: API_KEY, ...input.settings };
     if (input.missing) delete settings[input.missing];
     const config = mock<AppConfigService>();
     config.get.mockImplementation(((setting: string) => settings[setting]) as AppConfigService["get"]);

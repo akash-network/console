@@ -12,6 +12,12 @@ const AUDIENCE = "//iam.googleapis.com/projects/1234/locations/global/workloadId
 
 const KEY_SERVICE_URL = "http://tx-signer-key-service.custody.svc:3091";
 const KEY_SERVICE_API_KEY = "key-service-api-key-0000000000000000";
+const HTTPS_KEY_SERVICE_URL = "https://signer.custody.example:443";
+const CA_FILE = "/var/run/secrets/key-service-tls/ca.crt";
+const CLIENT_PAIR = {
+  DERIVED_KEY_SERVICE_CLIENT_CERT_FILE: "/var/run/secrets/key-service-tls/tls.crt",
+  DERIVED_KEY_SERVICE_CLIENT_KEY_FILE: "/var/run/secrets/key-service-tls/tls.key"
+};
 
 describe("envSchema", () => {
   it("accepts the shipped defaults", () => {
@@ -514,6 +520,77 @@ describe("envSchema", () => {
           message: "DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS describes the key service at DERIVED_KEY_SERVICE_URL, so it is on only when one is named"
         })
       ]);
+    });
+
+    it("reaches a key service with no certificate of its own unless files are named", () => {
+      const env = envSchema.parse(setupPointedAtKeyService());
+
+      expect(env.DERIVED_KEY_SERVICE_CA_FILE).toBeUndefined();
+      expect(env.DERIVED_KEY_SERVICE_CLIENT_CERT_FILE).toBeUndefined();
+      expect(env.DERIVED_KEY_SERVICE_CLIENT_KEY_FILE).toBeUndefined();
+    });
+
+    it("reads certificate files a chart leaves blank as files that are not named", () => {
+      const env = envSchema.parse(
+        setupPointedAtKeyService({ DERIVED_KEY_SERVICE_CA_FILE: "", DERIVED_KEY_SERVICE_CLIENT_CERT_FILE: " ", DERIVED_KEY_SERVICE_CLIENT_KEY_FILE: "" })
+      );
+
+      expect(env.DERIVED_KEY_SERVICE_CA_FILE).toBeUndefined();
+      expect(env.DERIVED_KEY_SERVICE_CLIENT_CERT_FILE).toBeUndefined();
+      expect(env.DERIVED_KEY_SERVICE_CLIENT_KEY_FILE).toBeUndefined();
+    });
+
+    it("accepts the authorities of an https key service on their own", () => {
+      const env = envSchema.parse(setupPointedAtKeyService({ DERIVED_KEY_SERVICE_URL: HTTPS_KEY_SERVICE_URL, DERIVED_KEY_SERVICE_CA_FILE: CA_FILE }));
+
+      expect(env.DERIVED_KEY_SERVICE_CA_FILE).toBe(CA_FILE);
+    });
+
+    it("accepts the certificate and key a signer shows an https key service", () => {
+      const env = envSchema.parse(setupPointedAtKeyService({ DERIVED_KEY_SERVICE_URL: HTTPS_KEY_SERVICE_URL, ...CLIENT_PAIR }));
+
+      expect(env).toMatchObject(CLIENT_PAIR);
+    });
+
+    it.each([
+      ["DERIVED_KEY_SERVICE_CLIENT_CERT_FILE", "DERIVED_KEY_SERVICE_CLIENT_KEY_FILE"],
+      ["DERIVED_KEY_SERVICE_CLIENT_KEY_FILE", "DERIVED_KEY_SERVICE_CLIENT_CERT_FILE"]
+    ])("rejects %s named without %s", (given, missing) => {
+      const result = envSchema.safeParse(
+        setupPointedAtKeyService({ DERIVED_KEY_SERVICE_URL: HTTPS_KEY_SERVICE_URL, [given]: CLIENT_PAIR[given as keyof typeof CLIENT_PAIR] })
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toEqual([
+        expect.objectContaining({
+          path: [missing],
+          message: "DERIVED_KEY_SERVICE_CLIENT_CERT_FILE and DERIVED_KEY_SERVICE_CLIENT_KEY_FILE are given together or not at all"
+        })
+      ]);
+    });
+
+    it.each([
+      ["no key service is named", () => setup({ DERIVED_KEY_SERVICE_CA_FILE: CA_FILE, ...CLIENT_PAIR })],
+      ["the key service is reached over http", () => setupPointedAtKeyService({ DERIVED_KEY_SERVICE_CA_FILE: CA_FILE, ...CLIENT_PAIR })]
+    ])("rejects every certificate file named when %s", (_case, env) => {
+      const result = envSchema.safeParse(env());
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toEqual(
+        ["DERIVED_KEY_SERVICE_CA_FILE", "DERIVED_KEY_SERVICE_CLIENT_CERT_FILE", "DERIVED_KEY_SERVICE_CLIENT_KEY_FILE"].map(setting =>
+          expect.objectContaining({
+            path: [setting],
+            message: "Certificates are used only with a key service at an https DERIVED_KEY_SERVICE_URL, so this file is named only when one is"
+          })
+        )
+      );
+    });
+
+    it("rejects only the certificate file that is named when the key service is reached over http", () => {
+      const result = envSchema.safeParse(setupPointedAtKeyService({ DERIVED_KEY_SERVICE_CA_FILE: CA_FILE }));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toEqual([expect.objectContaining({ path: ["DERIVED_KEY_SERVICE_CA_FILE"] })]);
     });
 
     function setupPointedAtKeyService(overrides: Record<string, unknown> = {}) {

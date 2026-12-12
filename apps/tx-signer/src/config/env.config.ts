@@ -20,6 +20,8 @@ const SEED_SETTINGS = [
   "DERIVATION_SEED_KMS_KEY"
 ] as const;
 
+const KEY_SERVICE_TLS_FILE_SETTINGS = ["DERIVED_KEY_SERVICE_CA_FILE", "DERIVED_KEY_SERVICE_CLIENT_CERT_FILE", "DERIVED_KEY_SERVICE_CLIENT_KEY_FILE"] as const;
+
 /** A chart writes a setting it leaves off as an empty value, which has to read as the setting being absent rather than fail the start. */
 function unsetWhenBlank(value: unknown): unknown {
   return typeof value === "string" && value.trim() === "" ? undefined : value;
@@ -97,6 +99,12 @@ export const envSchema = z
     DERIVED_KEY_SERVICE_API_KEY: z.preprocess(unsetWhenBlank, z.string().min(32).optional()),
     /** Stays off until the key service named above is one that reads a transaction before signing it, as no other serves the routes this asks for. */
     DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS: z.preprocess(unsetWhenBlank, z.enum(["true", "false"]).default("false")).transform(value => value === "true"),
+    /** The authorities the key service's certificate must chain to, as a PEM file in /var/run/secrets/key-service-tls, the directory the prod script lets the signer read. */
+    DERIVED_KEY_SERVICE_CA_FILE: z.preprocess(unsetWhenBlank, z.string().optional()),
+    /** The certificate this signer shows a key service that admits only clients it knows, as a PEM file in that directory. */
+    DERIVED_KEY_SERVICE_CLIENT_CERT_FILE: z.preprocess(unsetWhenBlank, z.string().optional()),
+    /** The private key of that certificate, as a PEM file in that directory. */
+    DERIVED_KEY_SERVICE_CLIENT_KEY_FILE: z.preprocess(unsetWhenBlank, z.string().optional()),
     /** Naming this database turns the funding freeze on; it must serve this signer alone, since every signer reading it obeys the same freeze. */
     FUNDING_CONTROLS_POSTGRES_URL: z.preprocess(unsetWhenBlank, z.string().optional()),
     FUNDING_CONTROLS_POSTGRES_MAX_CONNECTIONS: z.preprocess(unsetWhenBlank, z.number({ coerce: true }).int().positive().default(5)),
@@ -168,6 +176,24 @@ export const envSchema = z
         message: "DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS describes the key service at DERIVED_KEY_SERVICE_URL, so it is on only when one is named",
         path: ["DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS"]
       });
+    }
+
+    if (Boolean(env.DERIVED_KEY_SERVICE_CLIENT_CERT_FILE) !== Boolean(env.DERIVED_KEY_SERVICE_CLIENT_KEY_FILE)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "DERIVED_KEY_SERVICE_CLIENT_CERT_FILE and DERIVED_KEY_SERVICE_CLIENT_KEY_FILE are given together or not at all",
+        path: [env.DERIVED_KEY_SERVICE_CLIENT_CERT_FILE ? "DERIVED_KEY_SERVICE_CLIENT_KEY_FILE" : "DERIVED_KEY_SERVICE_CLIENT_CERT_FILE"]
+      });
+    }
+
+    if (!env.DERIVED_KEY_SERVICE_URL?.startsWith("https://")) {
+      for (const setting of KEY_SERVICE_TLS_FILE_SETTINGS.filter(setting => env[setting])) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Certificates are used only with a key service at an https DERIVED_KEY_SERVICE_URL, so this file is named only when one is",
+          path: [setting]
+        });
+      }
     }
 
     if (env.SIGNER_ROLE === "key-service" && env.DERIVED_KEY_SERVICE_URL) {
