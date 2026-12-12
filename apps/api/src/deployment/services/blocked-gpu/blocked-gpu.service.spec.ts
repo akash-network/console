@@ -137,6 +137,33 @@ describe(BlockedGpuService.name, () => {
     });
   });
 
+  describe("excludeUnleasableGpuGroups", () => {
+    it("drops the GPU groups when GPUs are turned off for the trial", () => {
+      const { service } = setup({ blockedGpuModels: [], isEveryGpuBlocked: true });
+      const gpuGroup = buildGroupSpec({ gpuUnits: 1 });
+      const cpuGroup = buildGroupSpec({ gpuUnits: 0 });
+
+      expect(service.excludeUnleasableGpuGroups([gpuGroup, cpuGroup])).toEqual([cpuGroup]);
+    });
+
+    it("keeps every group while GPUs stay on for the trial", () => {
+      const { service } = setup({ blockedGpuModels: ["nvidia/h100"] });
+      const gpuGroup = buildGroupSpec({ gpuUnits: 1 });
+      const cpuGroup = buildGroupSpec({ gpuUnits: 0 });
+
+      expect(service.excludeUnleasableGpuGroups([gpuGroup, cpuGroup])).toEqual([gpuGroup, cpuGroup]);
+    });
+
+    it.each([
+      { case: "GPUs are turned off", isEveryGpuBlocked: true },
+      { case: "GPUs stay on", isEveryGpuBlocked: false }
+    ])("returns no groups for a missing list when $case", ({ isEveryGpuBlocked }) => {
+      const { service } = setup({ blockedGpuModels: [], isEveryGpuBlocked });
+
+      expect(service.excludeUnleasableGpuGroups(undefined)).toEqual([]);
+    });
+  });
+
   describe("formatList", () => {
     it("renders a comma-separated label list", () => {
       const { service } = setup({ blockedGpuModels: [] });
@@ -164,6 +191,12 @@ describe(BlockedGpuService.name, () => {
     featureFlags.isEnabled.mockImplementation(flag => flag === FeatureFlags.TRIAL_GPU_DISABLED && !!input.isEveryGpuBlocked);
     const service = new BlockedGpuService(billingConfig, featureFlags);
     return { service, billingConfig };
+  }
+
+  function buildGroupSpec({ gpuUnits }: { gpuUnits: number }) {
+    return MsgCreateDeployment.fromPartial({
+      groups: [{ name: `group-${gpuUnits}`, resources: [{ resource: { id: 1, gpu: { units: { val: BigInt(gpuUnits) }, attributes: [] } }, count: 1 }] }]
+    }).groups[0];
   }
 
   function buildSdlWithGpu(vendor: string, model: string): SDLInput {

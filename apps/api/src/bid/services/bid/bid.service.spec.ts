@@ -60,6 +60,29 @@ describe(BidService.name, () => {
       expect(result[0]).toEqual(allowedBid);
     });
 
+    it("shows a trialing wallet every GPU bid, blocked models included, when GPUs are turned off for the trial", async () => {
+      const { service, bidHttpService, userWalletRepository, authService } = setup({
+        allowedAuditors: [],
+        blockedGpuModels: ["nvidia/h100"],
+        isEveryGpuBlocked: true
+      });
+
+      const userWallet = { address: faker.finance.ethereumAddress(), userId: 1, isTrialing: true };
+      const blockedModelBid = createBidWithGpu("nvidia", "h100");
+      const gpuBid = createBidWithGpu("nvidia", "rtx-4090");
+      const cpuBid = createBid();
+
+      authService.ability = {} as unknown as AuthService["ability"];
+      userWalletRepository.accessibleBy.mockReturnValue({
+        findFirst: vi.fn().mockResolvedValue(userWallet)
+      } as unknown as ReturnType<UserWalletRepository["accessibleBy"]>);
+      bidHttpService.list.mockResolvedValue([blockedModelBid, gpuBid, cpuBid]);
+
+      const result = await service.list("123456");
+
+      expect(result).toEqual([blockedModelBid, gpuBid, cpuBid]);
+    });
+
     it("does not filter blocked GPU bids for non-trialing wallets", async () => {
       const { service, bidHttpService, userWalletRepository, authService } = setup({
         allowedAuditors: [],
@@ -186,7 +209,7 @@ describe(BidService.name, () => {
     });
   });
 
-  describe("listForWallet", () => {
+  describe("listLeasableForWallet", () => {
     it("lists the given wallet's bids for the deployment, keeping only audited providers", async () => {
       const auditor = "akash1365yvmc4s7awdyj3n2sav7xfx76adc6dnmlx63";
       const { service, bidHttpService, providerRepository } = setup({ allowedAuditors: [auditor] });
@@ -197,7 +220,7 @@ describe(BidService.name, () => {
       bidHttpService.list.mockResolvedValue([auditedBid, unauditedBid]);
       providerRepository.getProvidersByAddressesWithAttributes.mockResolvedValue([auditedProvider, unauditedProvider]);
 
-      const result = await service.listForWallet({ address: "akash1owner" }, "123456");
+      const result = await service.listLeasableForWallet({ address: "akash1owner" }, "123456");
 
       expect(bidHttpService.list).toHaveBeenCalledWith("akash1owner", "123456");
       expect(result).toEqual([auditedBid]);
@@ -209,7 +232,7 @@ describe(BidService.name, () => {
       const allowedBid = createBidWithGpu("nvidia", "rtx-4090");
       bidHttpService.list.mockResolvedValue([blockedBid, allowedBid]);
 
-      const result = await service.listForWallet({ address: "akash1owner", isTrialing: true }, "123456");
+      const result = await service.listLeasableForWallet({ address: "akash1owner", isTrialing: true }, "123456");
 
       expect(result).toEqual([allowedBid]);
     });
@@ -219,7 +242,7 @@ describe(BidService.name, () => {
       const blockedBid = createBidWithGpu("nvidia", "h100");
       bidHttpService.list.mockResolvedValue([blockedBid]);
 
-      const result = await service.listForWallet({ address: "akash1owner", isTrialing: false }, "123456");
+      const result = await service.listLeasableForWallet({ address: "akash1owner", isTrialing: false }, "123456");
 
       expect(result).toEqual([blockedBid]);
     });
@@ -230,7 +253,7 @@ describe(BidService.name, () => {
       const cpuBid = createBid();
       bidHttpService.list.mockResolvedValue([gpuBid, cpuBid]);
 
-      const result = await service.listForWallet({ address: "akash1owner", isTrialing: true }, "123456");
+      const result = await service.listLeasableForWallet({ address: "akash1owner", isTrialing: true }, "123456");
 
       expect(result).toEqual([cpuBid]);
     });
@@ -240,7 +263,7 @@ describe(BidService.name, () => {
       const gpuBid = createBidWithGpu("nvidia", "rtx-4090");
       bidHttpService.list.mockResolvedValue([gpuBid]);
 
-      const result = await service.listForWallet({ address: "akash1owner", isTrialing: false }, "123456");
+      const result = await service.listLeasableForWallet({ address: "akash1owner", isTrialing: false }, "123456");
 
       expect(result).toEqual([gpuBid]);
     });

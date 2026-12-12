@@ -86,7 +86,7 @@ export class AutoLeaseHandler implements JobHandler<AutoLease> {
     const activeLeases = deployment.leases.filter(lease => lease.state === "active");
     if (activeLeases.length) return await this.#settleLeasedElsewhere(data, activeLeases);
 
-    const openBids = (await this.bidService.listForWallet(wallet, data.dseq)).filter(
+    const openBids = (await this.bidService.listLeasableForWallet(wallet, data.dseq)).filter(
       ({ bid }) => bid.state === "open" && !data.excludedProviders?.includes(bid.id.provider)
     );
     const now = new Date();

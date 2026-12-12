@@ -314,7 +314,7 @@ describe(AutoLeaseHandler.name, () => {
       dseq: payload.dseq
     });
     expect(deploymentWriterService.close).not.toHaveBeenCalled();
-    expect(bidService.listForWallet).not.toHaveBeenCalled();
+    expect(bidService.listLeasableForWallet).not.toHaveBeenCalled();
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
   });
 
@@ -341,7 +341,7 @@ describe(AutoLeaseHandler.name, () => {
       pickedBy: "user"
     });
     expect(deploymentWriterService.close).not.toHaveBeenCalled();
-    expect(bidService.listForWallet).not.toHaveBeenCalled();
+    expect(bidService.listLeasableForWallet).not.toHaveBeenCalled();
   });
 
   it("stops without reading the chain once a lease is being created for the deployment", async () => {
@@ -501,7 +501,7 @@ describe(AutoLeaseHandler.name, () => {
     });
 
     const bidService = mock<BidService>();
-    bidService.listForWallet.mockResolvedValue(input?.bids ?? []);
+    bidService.listLeasableForWallet.mockResolvedValue(input?.bids ?? []);
 
     const providerRepository = mock<ProviderRepository>();
     providerRepository.getProvidersByAddressesWithAttributes.mockImplementation(

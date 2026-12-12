@@ -14,7 +14,7 @@ import { BillingConfigService } from "@src/billing/services/billing-config/billi
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { AUDITOR, TRIAL_ATTRIBUTE, TRIAL_REGISTERED_ATTRIBUTE } from "@src/deployment/config/provider.config";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
-import { bidOffersGpu, groupSpecsRequestGpu, TRIAL_GPU_DISABLED_MESSAGE } from "@src/deployment/utils/blocked-gpu/blocked-gpu";
+import { bidOffersGpu, TRIAL_GPU_DISABLED_MESSAGE } from "@src/deployment/utils/blocked-gpu/blocked-gpu";
 import { groupSpecsRequestGpuInterconnect } from "@src/deployment/utils/gpu-interconnect/gpu-interconnect";
 import { findTrialResourceViolation } from "@src/deployment/utils/group-resources/group-resources";
 import { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
@@ -109,14 +109,13 @@ export class TrialValidationService {
   @Trace()
   async validateDeploymentGpuModels(messages: EncodeObject[], userWallet: UserWalletOutput) {
     if (!userWallet.isTrialing) return;
+    if (this.blockedGpuService.isEveryGpuBlocked()) return;
 
     const deploymentMessages = messages.filter(message => message.typeUrl === `/${MsgCreateDeployment.$type}`);
     if (deploymentMessages.length === 0) return;
 
     for (const message of deploymentMessages) {
       const groups = (message.value as MsgCreateDeployment).groups;
-      assert(!(groupSpecsRequestGpu(groups) && this.blockedGpuService.isEveryGpuBlocked()), 402, TRIAL_GPU_DISABLED_MESSAGE);
-
       const blocked = this.blockedGpuService.findInGroupSpecs(groups);
       if (blocked.length === 0) continue;
 
@@ -127,7 +126,7 @@ export class TrialValidationService {
   @Trace()
   async validateDeploymentGpuInterconnect(messages: EncodeObject[], userWallet: UserWalletOutput) {
     if (!userWallet.isTrialing) return;
-    if (!this.blockedGpuService.hasBlockedModels()) return;
+    if (this.blockedGpuService.isEveryGpuBlocked() || !this.blockedGpuService.hasBlockedModels()) return;
 
     const requestsInterconnect = messages
       .filter(message => message.typeUrl === `/${MsgCreateDeployment.$type}`)
@@ -148,7 +147,7 @@ export class TrialValidationService {
     const deploymentMessages = messages.filter(message => message.typeUrl === `/${MsgCreateDeployment.$type}`);
 
     for (const message of deploymentMessages) {
-      const violation = findTrialResourceViolation((message.value as MsgCreateDeployment).groups, limits);
+      const violation = findTrialResourceViolation(this.blockedGpuService.excludeUnleasableGpuGroups((message.value as MsgCreateDeployment).groups), limits);
       if (!violation) continue;
 
       this.logger.info({

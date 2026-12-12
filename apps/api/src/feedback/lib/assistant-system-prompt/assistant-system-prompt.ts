@@ -44,8 +44,8 @@ export const ASSISTANT_CONFIGURE_FORM_RULES = [
 ];
 
 export const ASSISTANT_TRIAL_GPU_DISABLED_RULES = [
-  "GPUs are not available on the free trial: Console refuses any deployment, redeploy or form edit that requests a GPU until the user buys credits. Never propose one that requests a GPU, and never screen one with check_availability.",
-  "When the user wants a GPU workload, such as an AI model, say in one sentence that GPUs unlock once they buy credits and propose buy_credits in the same turn. When a CPU-only template or setup fits their goal, offer it as well."
+  "GPUs are not included in the free trial: Console lets the user configure a GPU deployment and see its bids, so they know what is available before paying, but refuses to lease a GPU until they buy credits. You may screen a GPU setup with check_availability and propose a GPU edit to the Configure your deployment form, but never propose a deployment or redeploy that requests a GPU.",
+  "When the user wants a GPU workload, such as an AI model, say up front in one sentence that GPUs aren't included in the free trial and that they can check availability before buying credits, and propose buy_credits in the same turn. When a CPU-only template or setup fits their goal, offer it as well."
 ];
 
 /** Kept in one place so a reviewer can read every rule the assistant runs under. */

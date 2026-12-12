@@ -152,14 +152,11 @@ describe(TrialValidationService.name, () => {
       await expect(service.validateDeploymentGpuModels([createLeaseMessage()], wallet)).resolves.toBeUndefined();
     });
 
-    it("rejects deployment with 402 for any GPU, even one without a model, when GPUs are turned off for the trial", async () => {
+    it("lets a trial deployment request any GPU, a blocked model included, when GPUs are turned off for the trial so it can get bids", async () => {
       const wallet = createUserWallet({ isTrialing: true });
-      const { service } = setupGpu({ blockedGpuModels: [], isEveryGpuBlocked: true });
+      const { service } = setupGpu({ blockedGpuModels: ["nvidia/h100"], isEveryGpuBlocked: true });
 
-      await expect(service.validateDeploymentGpuModels([createDeploymentMessageWithGpuAttributes([])], wallet)).rejects.toMatchObject({
-        status: 402,
-        message: "GPUs not available on free trial: Add funds to unlock GPU access"
-      });
+      await expect(service.validateDeploymentGpuModels([createDeploymentMessageWithGpu("nvidia", "h100")], wallet)).resolves.toBeUndefined();
     });
 
     it("allows a CPU-only deployment when GPUs are turned off for the trial", async () => {
@@ -219,6 +216,13 @@ describe(TrialValidationService.name, () => {
       });
     });
 
+    it("lets a trial deployment request an interconnect group when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({ blockedGpuModels: ["nvidia/h100"], isEveryGpuBlocked: true });
+
+      await expect(service.validateDeploymentGpuInterconnect([createInterconnectDeploymentMessage("auto")], wallet)).resolves.toBeUndefined();
+    });
+
     it("passes when there are no MsgCreateDeployment messages", async () => {
       const wallet = createUserWallet({ isTrialing: true });
       const { service } = setupGpu({ blockedGpuModels: ["nvidia/h100"] });
@@ -270,7 +274,7 @@ describe(TrialValidationService.name, () => {
     };
   }
 
-  function createDeploymentMessageWithResources(groups: { cpuMillis?: number; memoryBytes?: number; count?: number }[][]): EncodeObject {
+  function createDeploymentMessageWithResources(groups: { cpuMillis?: number; memoryBytes?: number; gpuUnits?: number; count?: number }[][]): EncodeObject {
     return {
       typeUrl: `/${MsgCreateDeployment.$type}`,
       value: MsgCreateDeployment.fromPartial({
@@ -280,7 +284,8 @@ describe(TrialValidationService.name, () => {
             resource: {
               id: 1,
               cpu: { units: { val: BigInt(unit.cpuMillis ?? 0) } },
-              memory: { quantity: { val: BigInt(unit.memoryBytes ?? 0) } }
+              memory: { quantity: { val: BigInt(unit.memoryBytes ?? 0) } },
+              gpu: { units: { val: BigInt(unit.gpuUnits ?? 0) }, attributes: [] }
             },
             count: unit.count ?? 1
           }))
@@ -435,6 +440,36 @@ describe(TrialValidationService.name, () => {
 
       await expect(
         service.validateDeploymentResources([createDeploymentMessageWithResources([[{ cpuMillis: 3000 }], [{ cpuMillis: 3000 }]])], wallet)
+      ).rejects.toMatchObject({ status: 403, message: expect.stringContaining("limited to 4 CPU") });
+    });
+
+    it("leaves a GPU group out of the caps when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupResources({ maxCpu: 4, maxMemoryGi: 16, isEveryGpuBlocked: true });
+
+      await expect(
+        service.validateDeploymentResources(
+          [createDeploymentMessageWithResources([[{ cpuMillis: 16_000, memoryBytes: 64 * 1024 ** 3, gpuUnits: 1 }], [{ cpuMillis: 2000 }]])],
+          wallet
+        )
+      ).resolves.toBeUndefined();
+    });
+
+    it("still caps the CPU groups of a GPU deployment when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupResources({ maxCpu: 4, maxMemoryGi: 16, isEveryGpuBlocked: true });
+
+      await expect(
+        service.validateDeploymentResources([createDeploymentMessageWithResources([[{ cpuMillis: 1000, gpuUnits: 1 }], [{ cpuMillis: 16_000 }]])], wallet)
+      ).rejects.toMatchObject({ status: 403, message: expect.stringContaining("Requested 16 CPU") });
+    });
+
+    it("caps a GPU group while GPUs stay on for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupResources({ maxCpu: 4, maxMemoryGi: 16 });
+
+      await expect(
+        service.validateDeploymentResources([createDeploymentMessageWithResources([[{ cpuMillis: 16_000, gpuUnits: 1 }]])], wallet)
       ).rejects.toMatchObject({ status: 403, message: expect.stringContaining("limited to 4 CPU") });
     });
 
@@ -604,7 +639,7 @@ describe(TrialValidationService.name, () => {
     return { service, config, providerRepository, bidHttpService, blockedGpuService };
   }
 
-  function setupResources(input: { maxCpu: number; maxMemoryGi: number }) {
+  function setupResources(input: { maxCpu: number; maxMemoryGi: number; isEveryGpuBlocked?: boolean }) {
     const config = mockConfigService<BillingConfigService>({
       MANAGED_WALLET_TRIAL_MAX_CPU: input.maxCpu,
       MANAGED_WALLET_TRIAL_MAX_MEMORY_GI: input.maxMemoryGi
@@ -614,7 +649,10 @@ describe(TrialValidationService.name, () => {
       config,
       mock<ProviderRepository>(),
       mock<BidHttpService>(),
-      mock<BlockedGpuService>(),
+      new BlockedGpuService(
+        mockConfigService<BillingConfigService>({ MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: [] }),
+        mock<FeatureFlagsService>({ isEnabled: () => input.isEveryGpuBlocked ?? false })
+      ),
       mock<UserRepository>(),
       createLogger
     );

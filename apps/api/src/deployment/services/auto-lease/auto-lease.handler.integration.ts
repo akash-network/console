@@ -117,7 +117,7 @@ describe(AutoLeaseHandler.name, () => {
         groupSpecs: [mock()]
       };
     });
-    vi.spyOn(container.resolve(BidService), "listForWallet").mockImplementation(async (bidWallet, bidDseq) =>
+    vi.spyOn(container.resolve(BidService), "listLeasableForWallet").mockImplementation(async (bidWallet, bidDseq) =>
       bidWallet.address === owner && bidDseq === dseq ? bids : []
     );
   }
