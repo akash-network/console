@@ -1,6 +1,6 @@
 import { GroupSpec, MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import { BidHttpService } from "@akashnetwork/http-sdk";
+import { BidHttpService, DeploymentHttpService } from "@akashnetwork/http-sdk";
 import { Trace } from "@akashnetwork/instrumentation";
 import { EncodeObject } from "@cosmjs/proto-signing";
 import assert from "http-assert";
@@ -33,6 +33,7 @@ export class TrialValidationService {
     private readonly bidHttpService: BidHttpService,
     private readonly blockedGpuService: BlockedGpuService,
     private readonly userRepository: UserRepository,
+    private readonly deploymentHttpService: DeploymentHttpService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: TrialValidationService.name });
@@ -194,9 +195,11 @@ export class TrialValidationService {
     const owner = userWallet.address!;
 
     const bidsByDseq = new Map<string, Awaited<ReturnType<BidHttpService["list"]>>>();
+    const gpuGseqsByDseq = new Map<string, Set<number>>();
     await Promise.all(
       uniqueDseqs.map(async dseq => {
         bidsByDseq.set(dseq, await this.bidHttpService.list(owner, dseq));
+        if (isEveryGpuBlocked) gpuGseqsByDseq.set(dseq, await this.findGseqsRequestingGpu(owner, dseq));
       })
     );
 
@@ -211,13 +214,23 @@ export class TrialValidationService {
         `Referenced lease bid not found: dseq=${bidId.dseq}, gseq=${bidId.gseq}, oseq=${bidId.oseq}, provider=${bidId.provider}, bseq=${bidId.bseq}`
       );
 
-      assert(!(isEveryGpuBlocked && bidOffersGpu(bid)), 402, TRIAL_GPU_DISABLED_MESSAGE);
+      const isGpuGroup = !!gpuGseqsByDseq.get(bidId.dseq.toString())?.has(bidId.gseq);
+      assert(!(isEveryGpuBlocked && (isGpuGroup || bidOffersGpu(bid))), 402, TRIAL_GPU_DISABLED_MESSAGE);
 
       const blocked = this.blockedGpuService.findInBid(bid);
       if (blocked.length === 0) continue;
 
       assert(false, 402, `${this.blockedGpuService.formatList(blocked)} not available on free trial: Add funds to unlock GPU access`);
     }
+  }
+
+  /** Read from the deployment on chain rather than the bid, since a provider writes the bid's offer and could leave its GPU out. */
+  private async findGseqsRequestingGpu(owner: string, dseq: string): Promise<Set<number>> {
+    const deployment = await this.deploymentHttpService.findByOwnerAndDseq(owner, dseq);
+    assert("groups" in deployment, 403, `Referenced lease deployment not found: dseq=${dseq}`);
+
+    const gpuGroups = deployment.groups.filter(group => group.group_spec.resources.some(unit => Number(unit.resource.gpu?.units?.val ?? 0) > 0));
+    return new Set(gpuGroups.map(group => group.id.gseq));
   }
 
   private getLeaseBidIds(messages: EncodeObject[]): NonNullable<MsgCreateLease["bidId"]>[] {
