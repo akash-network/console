@@ -50,6 +50,14 @@ export const IGNORED_TYPE_URL_PREFIXES: readonly string[] = ["/cosmwasm."];
 
 export const IGNORED_TYPE_URLS: ReadonlySet<string> = new Set();
 
+/** A relayer attaches the other chain's header or a merkle proof to each of these, which is about 90% of mainnet's message bytes and is shown by no reader. */
+export const UNSTORED_MESSAGE_FIELDS: ReadonlyMap<string, string> = new Map([
+  ["/ibc.core.client.v1.MsgUpdateClient", "clientMessage"],
+  ["/ibc.core.channel.v1.MsgRecvPacket", "proofCommitment"],
+  ["/ibc.core.channel.v1.MsgAcknowledgement", "proofAcked"],
+  ["/ibc.core.channel.v1.MsgTimeout", "proofUnreceived"]
+]);
+
 export function isIgnoredTypeUrl(typeUrl: string): boolean {
   return IGNORED_TYPE_URLS.has(typeUrl) || IGNORED_TYPE_URL_PREFIXES.some(prefix => typeUrl.startsWith(prefix));
 }

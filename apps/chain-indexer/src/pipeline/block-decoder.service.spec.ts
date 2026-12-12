@@ -3,6 +3,8 @@ import { defaultRegistryTypes } from "@cosmjs/stargate";
 import { MsgExec } from "cosmjs-types/cosmos/authz/v1beta1/tx";
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx";
 import { AuthInfo, TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
+import { MsgAcknowledgement, MsgRecvPacket, MsgTimeout } from "cosmjs-types/ibc/core/channel/v1/tx";
+import { MsgUpdateClient } from "cosmjs-types/ibc/core/client/v1/tx";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
@@ -90,6 +92,59 @@ describe(BlockDecoderService.name, () => {
 
     expect(decoded.transactions[0].messages[0].body).toBeNull();
     expect(decoded.transactions[0].messages[0].decodeFailure).toBeUndefined();
+  });
+
+  it("stores a client update without the other chain's header, even one larger than the size cap", () => {
+    const { decoder } = setup({ maxBodyBytes: 1_000 });
+    const clientUpdate = MsgUpdateClient.fromPartial({
+      clientId: "07-tendermint-17",
+      clientMessage: { typeUrl: "/ibc.lightclients.tendermint.v1.Header", value: new Uint8Array(5_000) },
+      signer: "akash1relayer"
+    });
+    const rawTx = buildMsgSendTx("/ibc.core.client.v1.MsgUpdateClient", MsgUpdateClient.encode(clientUpdate).finish());
+
+    const decoded = decoder.decode(buildBlock({ txs: [rawTx.toString("base64")] }), buildBlockResults([{ code: 0, gas_used: "0", gas_wanted: "0" }]));
+
+    const [message] = decoded.transactions[0].messages;
+    expect(message.body).toEqual({ clientId: "07-tendermint-17", signer: "akash1relayer" });
+    expect(message.decodeFailure).toBeUndefined();
+  });
+
+  it.each([
+    [
+      "/ibc.core.channel.v1.MsgRecvPacket",
+      "proofCommitment",
+      MsgRecvPacket.encode(
+        MsgRecvPacket.fromPartial({ packet: { sequence: 7n, sourceChannel: "channel-17" }, proofCommitment: new Uint8Array(2_000), signer: "akash1relayer" })
+      )
+    ],
+    [
+      "/ibc.core.channel.v1.MsgAcknowledgement",
+      "proofAcked",
+      MsgAcknowledgement.encode(
+        MsgAcknowledgement.fromPartial({ packet: { sequence: 7n, sourceChannel: "channel-17" }, proofAcked: new Uint8Array(2_000), signer: "akash1relayer" })
+      )
+    ],
+    [
+      "/ibc.core.channel.v1.MsgTimeout",
+      "proofUnreceived",
+      MsgTimeout.encode(
+        MsgTimeout.fromPartial({ packet: { sequence: 7n, sourceChannel: "channel-17" }, proofUnreceived: new Uint8Array(2_000), signer: "akash1relayer" })
+      )
+    ]
+  ])("stores %s without its %s and keeps the packet and the signer", (typeUrl, proofField, encoded) => {
+    const { decoder } = setup();
+    const rawTx = buildMsgSendTx(typeUrl, encoded.finish());
+
+    const decoded = decoder.decode(buildBlock({ txs: [rawTx.toString("base64")] }), buildBlockResults([{ code: 0, gas_used: "0", gas_wanted: "0" }]));
+
+    const [message] = decoded.transactions[0].messages;
+    expect(message.body).not.toHaveProperty(proofField);
+    expect(message.body).toMatchObject({
+      packet: { sequence: "7", sourceChannel: "channel-17" },
+      proofHeight: { revisionNumber: "0", revisionHeight: "0" },
+      signer: "akash1relayer"
+    });
   });
 
   it("throws when the tx results count does not match the block txs", () => {
