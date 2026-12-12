@@ -72,6 +72,37 @@ describe(ReviewAndDeployModal.name, () => {
     expect(screen.queryByText("Covered by your free trial credit")).not.toBeInTheDocument();
   });
 
+  it("asks a trial to add credits instead of deploying a GPU the trial doesn't include", async () => {
+    const { openAddCredits } = setup({ hasGpu: true, isGpuLocked: true });
+
+    expect(screen.getByText("GPUs aren't included in your free trial")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /confirm and deploy/i })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Add credits to deploy" }));
+
+    expect(openAddCredits).toHaveBeenCalledWith(expect.objectContaining({ initialTab: "purchase", context: "review_trial_gpu_locked" }));
+  });
+
+  it("does not claim trial coverage for a GPU deployment the trial doesn't include", () => {
+    setup({ hasGpu: true, isGpuLocked: true, fundingImpact: visibleFundingImpact({ state: "trial", trialDurationHours: 12 }) });
+
+    expect(screen.queryByText("Covered by your free trial credit")).not.toBeInTheDocument();
+  });
+
+  it("lets a trial deploy a CPU-only deployment while GPUs aren't included in the trial", () => {
+    setup({ hasGpu: false, isGpuLocked: true });
+
+    expect(screen.queryByText("GPUs aren't included in your free trial")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /confirm and deploy/i })).toBeInTheDocument();
+  });
+
+  it("lets a paying account deploy a GPU", () => {
+    setup({ hasGpu: true, isGpuLocked: false });
+
+    expect(screen.queryByRole("button", { name: "Add credits to deploy" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /confirm and deploy/i })).toBeInTheDocument();
+  });
+
   it("shows no spinner on Confirm and deploy while nothing is pending", () => {
     setup({});
 
@@ -330,6 +361,7 @@ describe(ReviewAndDeployModal.name, () => {
     storedSettingError?: Error;
     isTrialing?: boolean;
     isWalletReady?: boolean;
+    isGpuLocked?: boolean;
     maxInitialHours?: number;
     isPatchPending?: boolean;
     patchError?: Error;
@@ -367,8 +399,10 @@ describe(ReviewAndDeployModal.name, () => {
     const useTrialGate: typeof DEPENDENCIES.useTrialGate = () => ({
       isRestricted: input.isTrialing ?? false,
       isWalletReady: input.isWalletReady ?? true,
-      isGpuLocked: false
+      isGpuLocked: input.isGpuLocked ?? false
     });
+    const openAddCredits = vi.fn();
+    const useAddCredits: typeof DEPENDENCIES.useAddCredits = () => openAddCredits;
     const useRuntimeLimitCeiling: typeof DEPENDENCIES.useRuntimeLimitCeiling = () => ({
       maxInitialHours: input.maxInitialHours ?? MAX_RUNTIME_LIMIT_INCREMENT_HOURS,
       maxTotalHours: MAX_RUNTIME_LIMIT_HOURS
@@ -424,6 +458,7 @@ describe(ReviewAndDeployModal.name, () => {
           FundingImpactReviewSection,
           RuntimeLimitReviewSection,
           useTrialGate,
+          useAddCredits,
           useRuntimeLimitCeiling,
           useDeploymentSettingQuery,
           useUpdateDeploymentSettingMutation,
@@ -436,7 +471,7 @@ describe(ReviewAndDeployModal.name, () => {
     const { rerender } = render(modal(input.runtimeLimitHours));
     const setRuntimeLimitHours = (runtimeLimitHours: number | undefined) => rerender(modal(runtimeLimitHours));
 
-    return { mutateAsync, enqueueSnackbar, setRuntimeLimitHours, useFundingImpact, rows };
+    return { mutateAsync, enqueueSnackbar, setRuntimeLimitHours, useFundingImpact, rows, openAddCredits };
   }
 
   function visibleFundingImpact(overrides?: Partial<Extract<FundingImpact, { kind: "visible" }>>): FundingImpact {

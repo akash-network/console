@@ -787,54 +787,41 @@ describe(useRequestQuotes.name, () => {
       profile: { hasGpu: true, gpu: 1, gpuModels: [{ vendor: "nvidia", name: "t4" }], cpu: 1, ram: 1, ramUnit: "Gi" }
     };
 
-    it("refuses a deployment that requests any GPU and says GPUs need credits", async () => {
-      const { submit, requestQuotes, enqueueSnackbar, analyticsService } = setup({ isRestricted: true, isGpuLocked: true, services: [LOCKED_GPU_SERVICE] });
-      await submit();
-
-      expect(requestQuotes).not.toHaveBeenCalled();
-      expect(analyticsService.track).toHaveBeenCalledWith("configure_choose_provider_blocked", { category: "deployments", reasons: ["trial_gpu"] });
-      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
-      expect(screen.getByText("This deployment requests a GPU. GPUs aren't included in your free trial.")).toBeInTheDocument();
-      expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["Add credits", "Remove GPU"]);
-    });
-
-    it("opens Add credits for the locked GPUs", async () => {
-      const { submit, enqueueSnackbar, closeSnackbar, openAddCredits } = setup({ isRestricted: true, isGpuLocked: true, services: [LOCKED_GPU_SERVICE] });
-      enqueueSnackbar.mockReturnValueOnce("gpu-locked");
-      await submit();
-      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
-
-      fireEvent.click(screen.getByRole("button", { name: "Add credits" }));
-
-      expect(openAddCredits).toHaveBeenCalledWith({
-        initialTab: "purchase",
-        description: "GPUs aren't included in your free trial. Add credits to run this deployment on any GPU, along with longer runtimes and the full Console.",
-        context: "configure_choose_provider_trial_gpu_locked",
-        suggestFirstDeployment: false
-      });
-      expect(closeSnackbar).toHaveBeenCalledWith("gpu-locked");
-    });
-
-    it("removes the GPU so the deployment can go out on CPU", async () => {
-      const { submit, enqueueSnackbar, closeSnackbar, formValues, analyticsService, requestQuotes } = setup({
+    it("requests quotes for a GPU deployment, a blocked model included, so the trial sees which providers can run it", async () => {
+      const { submit, requestQuotes, enqueueSnackbar } = setup({
         isRestricted: true,
         isGpuLocked: true,
-        services: [LOCKED_GPU_SERVICE, { title: "web", profile: { hasGpu: false, cpu: 1, ram: 1, ramUnit: "Gi" } }]
+        services: [{ ...LOCKED_GPU_SERVICE, profile: { ...LOCKED_GPU_SERVICE.profile, gpuModels: [{ vendor: "nvidia", name: "h100" }] } }]
       });
-      enqueueSnackbar.mockReturnValueOnce("gpu-locked");
-      await submit();
-      render(enqueueSnackbar.mock.calls[0][0] as ReactNode);
-
-      fireEvent.click(screen.getByRole("button", { name: "Remove GPU" }));
-
-      expect(formValues().services[0].profile).toMatchObject({ hasGpu: false, gpu: 0 });
-      expect(formValues().services[1].profile).toMatchObject({ hasGpu: false });
-      expect(analyticsService.track).toHaveBeenCalledWith("configure_trial_gpu_removed", { category: "deployments" });
-      expect(closeSnackbar).toHaveBeenCalledWith("gpu-locked");
-
       await submit();
 
       expect(requestQuotes).toHaveBeenCalledOnce();
+      expect(enqueueSnackbar).not.toHaveBeenCalled();
+    });
+
+    it("requests quotes for a GPU deployment larger than the trial size cap", async () => {
+      const { submit, requestQuotes } = setup({
+        isRestricted: true,
+        isGpuLocked: true,
+        trialResourceLimit: { maxCpu: 4, maxMemoryGi: 16 },
+        services: [{ ...LOCKED_GPU_SERVICE, profile: { ...LOCKED_GPU_SERVICE.profile, cpu: 16, ram: 64 } }]
+      });
+      await submit();
+
+      expect(requestQuotes).toHaveBeenCalledOnce();
+    });
+
+    it("still holds a deployment without a GPU to the trial size cap", async () => {
+      const { submit, requestQuotes, analyticsService } = setup({
+        isRestricted: true,
+        isGpuLocked: true,
+        trialResourceLimit: { maxCpu: 4, maxMemoryGi: 16 },
+        services: [{ title: "web", profile: { hasGpu: false, cpu: 16, ram: 1, ramUnit: "Gi" } }]
+      });
+      await submit();
+
+      expect(requestQuotes).not.toHaveBeenCalled();
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_choose_provider_blocked", { category: "deployments", reasons: ["trial_size_limit"] });
     });
 
     it("lets a deployment without a GPU through", async () => {

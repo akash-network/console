@@ -121,8 +121,11 @@ export function BlockedGpuAlternatives({ templateId, placement, isEveryGpuLocked
   );
 }
 
+const LOCKED_GPU_RATIONALE =
+  "You can still request bids to see which providers can run it. You add credits only when you deploy, so you know a GPU is available before you pay.";
+
 function describeLockedGpuOptions(offersAkashMl: boolean) {
-  return offersAkashMl ? "Add credits to deploy on a GPU, or run the model on AkashML." : "Add credits to deploy on a GPU.";
+  return offersAkashMl ? `${LOCKED_GPU_RATIONALE} Or run the model on AkashML.` : LOCKED_GPU_RATIONALE;
 }
 
 function describeAkashMlAlternative(model: AkashMlModel, href: string, onOpen: () => void): Alternative {
