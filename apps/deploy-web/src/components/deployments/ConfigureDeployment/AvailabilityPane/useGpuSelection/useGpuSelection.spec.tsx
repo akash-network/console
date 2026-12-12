@@ -111,31 +111,22 @@ describe(useGpuSelection.name, () => {
     expect(result.current.selection.canSelect({ kind: "no-gpu" })).toBe(true);
   });
 
-  it("lets a trial pick only no gpu while every GPU is locked for the trial", () => {
-    const { result } = setup({ isRestricted: true, isGpuLocked: true, services: [] });
+  it("lets a trial pick any model, a blocked one included, while every GPU is locked for the trial so it can see its bids", () => {
+    const { result, profile } = setup({ isRestricted: true, isGpuLocked: true, services: [gpuService("web", "p1", 1, { vendor: "nvidia", name: "t4" })] });
+    const blocked = { kind: "model" as const, vendor: "nvidia", name: "h100" };
 
-    expect(result.current.selection.canSelect({ kind: "model", vendor: "nvidia", name: "t4" })).toBe(false);
-    expect(result.current.selection.canSelect({ kind: "no-gpu" })).toBe(true);
+    expect(result.current.selection.canSelect(blocked)).toBe(true);
+    act(() => result.current.selection.select(blocked));
+
+    expect(profile(0).gpuModels).toEqual([expect.objectContaining({ name: "h100" })]);
   });
 
-  it("leaves the gpu count alone while every GPU is locked for the trial", () => {
-    const { result, profile, analyticsService } = setup({
-      isRestricted: true,
-      isGpuLocked: true,
-      services: [gpuService("web", "p1", 1, { vendor: "nvidia", name: "h100" })]
-    });
+  it("changes the gpu count while every GPU is locked for the trial", () => {
+    const { result, profile } = setup({ isRestricted: true, isGpuLocked: true, services: [gpuService("web", "p1", 1, { vendor: "nvidia", name: "h100" })] });
 
-    expect(result.current.selection.canSelectGpuCount).toBe(false);
     act(() => result.current.selection.selectGpuCount(4));
 
-    expect(profile(0).gpu).toBe(1);
-    expect(analyticsService.track).not.toHaveBeenCalled();
-  });
-
-  it("lets the gpu count change while GPUs aren't locked", () => {
-    const { result } = setup({ isRestricted: true, services: [] });
-
-    expect(result.current.selection.canSelectGpuCount).toBe(true);
+    expect(profile(0).gpu).toBe(4);
   });
 
   it("lets a paying user pick any model", () => {

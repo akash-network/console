@@ -247,20 +247,6 @@ describe(AvailabilityPane.name, () => {
     expect(screen.queryByRole("button", { name: /^1× GPU/ })).not.toBeInTheDocument();
   });
 
-  it("shows the gpu quantities without offering a pick while the selection refuses count changes", () => {
-    setup({
-      gpuAvailability: { requestedLabel: "H100", requestsGpu: true },
-      gpuQuantities: [
-        { gpuCount: 1, providerCount: 9, isCurrent: true },
-        { gpuCount: 4, providerCount: 0, isCurrent: false }
-      ],
-      canSelectGpuCount: false
-    });
-
-    expect(screen.queryByRole("button", { name: /^4× GPU/ })).not.toBeInTheDocument();
-    expect(screen.getByText("4× GPU")).toBeInTheDocument();
-  });
-
   it("chooses a provider once the deployment is ready", async () => {
     const { onChooseProvider } = setup({ isReady: true });
 
@@ -597,7 +583,6 @@ describe(AvailabilityPane.name, () => {
     gpuAvailability?: Partial<GpuAvailability>;
     gpuQuantities?: GpuQuantityAvailability[];
     canSelect?: GpuSelectionActions["canSelect"];
-    canSelectGpuCount?: boolean;
     notBiddingCount?: number;
     accountStatus?: AccountStatus;
     blockedReason?: string;
@@ -651,7 +636,7 @@ describe(AvailabilityPane.name, () => {
         isPending: false
       });
     const useGpuQuantityAvailability = vi.fn((): GpuQuantityAvailability[] => input.gpuQuantities ?? []);
-    const gpuSelection = mock<GpuSelectionActions>({ canSelect: input.canSelect ?? (() => true), canSelectGpuCount: input.canSelectGpuCount ?? true });
+    const gpuSelection = mock<GpuSelectionActions>({ canSelect: input.canSelect ?? (() => true) });
     const useGpuSelection = vi.fn(() => gpuSelection);
     const CustomTooltip = vi.fn(ComponentMock);
     const NotBiddingNotice = vi.fn(ComponentMock);

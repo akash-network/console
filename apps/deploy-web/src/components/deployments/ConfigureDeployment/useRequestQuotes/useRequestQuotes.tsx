@@ -78,13 +78,6 @@ const EXCLUDED_GPU_OFFER = {
   context: "configure_choose_provider_trial_gpu"
 };
 
-const LOCKED_GPU_OFFER = {
-  description: "GPUs aren't included in your free trial. Add credits to run this deployment on any GPU, along with longer runtimes and the full Console.",
-  context: "configure_choose_provider_trial_gpu_locked"
-};
-
-const LOCKED_GPU_MESSAGE = "This deployment requests a GPU. GPUs aren't included in your free trial.";
-
 const ONLY_TRIAL_GPUS_NOTE = "It now uses only GPU models your trial allows.";
 
 const NO_GPU_MODELS: readonly string[] = [];
@@ -223,47 +216,9 @@ export function useRequestQuotes({ flow, deploymentName, onInvalid }: Input, dep
     );
   }
 
-  function removeGpus(services: ServiceType[]) {
-    services.forEach((service, index) => {
-      if (!service.profile.hasGpu) return;
-      setValue(`services.${index}.profile.hasGpu`, false, FITTED_FIELD_OPTIONS);
-      setValue(`services.${index}.profile.gpu`, 0, FITTED_FIELD_OPTIONS);
-    });
-    analyticsService.track("configure_trial_gpu_removed", { category: "deployments" });
-  }
-
-  function offerWaysPastLockedGpus(): RenderBlockActions {
-    return dismiss => (
-      <>
-        <d.Button
-          type="button"
-          size="sm"
-          onClick={() => {
-            openAddCredits({ initialTab: "purchase", ...LOCKED_GPU_OFFER, suggestFirstDeployment: false });
-            dismiss();
-          }}
-        >
-          Add credits
-        </d.Button>
-        <d.Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            removeGpus(getValues().services);
-            dismiss();
-          }}
-        >
-          Remove GPU
-        </d.Button>
-      </>
-    );
-  }
-
+  /** A trial without GPUs still gets bids for a GPU deployment, so it sees what is available; the review asks for credits before the lease. */
   function findTrialBlocks(values: SdlBuilderFormValuesType): SubmitBlock[] {
-    if (isGpuLocked && requestsAnyGpu(values)) {
-      return [{ reason: "trial_gpu", message: LOCKED_GPU_MESSAGE, renderActions: offerWaysPastLockedGpus() }];
-    }
+    if (isGpuLocked && requestsAnyGpu(values)) return [];
 
     const { services } = values;
     const gpuMessages = describeTrialGpuBlocks(

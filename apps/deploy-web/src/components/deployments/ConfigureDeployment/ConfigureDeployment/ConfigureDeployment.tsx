@@ -13,6 +13,7 @@ import { DeployTargetGate } from "@src/components/projects/DeployTargetGate/Depl
 import type { RemovedTemplate } from "@src/components/templates/removed/readRemovedTemplate";
 import { readRemovedTemplate } from "@src/components/templates/removed/readRemovedTemplate";
 import { RemovedTemplateNotice } from "@src/components/templates/removed/RemovedTemplateNotice/RemovedTemplateNotice";
+import { needsGpu } from "@src/components/templates/TemplateDeploysAs/templateDeploymentSummary";
 import { describeAwesomeAkashTemplate, describeConsoleTemplate } from "@src/components/templates/templateEvents/templateEvents";
 import { useRecordTemplateView } from "@src/components/templates/templateEvents/useRecordTemplateView";
 import { useTrackTemplateEvent } from "@src/components/templates/templateEvents/useTrackTemplateEvent";
@@ -28,6 +29,7 @@ import { secretReferenceNamesIn } from "@src/utils/sdl/sdlSecrets";
 import { hardcodedTemplates } from "@src/utils/templates";
 import { UrlService } from "@src/utils/urlUtils";
 import { AutoDeployFlow } from "../AutoDeployFlow/AutoDeployFlow";
+import { useTrialGate } from "../ConfigurationPane/HardwareSection/useTrialGate/useTrialGate";
 import { ConfigureDeploymentForm } from "../ConfigureDeploymentForm/ConfigureDeploymentForm";
 import { DeploymentFlowProvider } from "../DeploymentFlowProvider/DeploymentFlowProvider";
 import { ResumeDeploymentGuard } from "../ResumeDeploymentGuard/ResumeDeploymentGuard";
@@ -62,6 +64,7 @@ export const DEPENDENCIES = {
   useTrackTemplateEvent,
   useRecordTemplateView,
   useServices,
+  useTrialGate,
   Snackbar
 };
 
@@ -212,6 +215,9 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
 
   /** The auto flow has no way to supply secret values, so an SDL that references any is edited in the form, which does. */
   const needsSecretValues = useMemo(() => !!initialSdl && secretReferenceNamesIn(initialSdl).size > 0, [initialSdl]);
+  /** The background lease can't take a GPU bid for a trial without GPUs, so a GPU template opens in the form, where the trial sees its bids and pays at review. */
+  const { isGpuLocked } = d.useTrialGate();
+  const needsCreditsForGpu = useMemo(() => isGpuLocked && needsGpu(initialSdl), [isGpuLocked, initialSdl]);
   /** Only the form saves a draft, and a template that failed with nothing to start from has handed the session to it, so neither returns to auto later. */
   const isEditedInForm = isDraftRestored || hasFallenBackToForm;
   const resolvedIntent = useMemo<DeploymentIntent>(
@@ -220,7 +226,7 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
       userTemplateId: intent.userTemplateId,
       ...(templateVersion ? { templateVersion } : {}),
       ...(templateSource ? { templateVersionId: templateSource.version.id } : {}),
-      sdlStrategy: needsSecretValues || isEditedInForm || !isStartedByConsole ? "edit" : intent.sdlStrategy,
+      sdlStrategy: needsSecretValues || needsCreditsForGpu || isEditedInForm || !isStartedByConsole ? "edit" : intent.sdlStrategy,
       bidStrategy: intent.bidStrategy,
       dseq: intent.dseq,
       draftId: draft.draftId,
@@ -236,6 +242,7 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
       templateSource,
       intent.sdlStrategy,
       needsSecretValues,
+      needsCreditsForGpu,
       isEditedInForm,
       isStartedByConsole,
       intent.bidStrategy,

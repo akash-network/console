@@ -121,7 +121,11 @@ describe(BlockedGpuAlternatives.name, () => {
     setup({ templateId: LLAMA_70B_TEMPLATE_ID, models: RUNNABLE_MODELS, isEveryGpuLocked: true });
 
     expect(screen.getByRole("heading", { name: "GPUs aren't included in your free trial" })).toBeInTheDocument();
-    expect(screen.getByText("Add credits to deploy on a GPU, or run the model on AkashML.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "You can still request bids to see which providers can run it. You add credits only when you deploy, so you know a GPU is available before you pay. Or run the model on AkashML."
+      )
+    ).toBeInTheDocument();
     expect(listOptionTitles()).toEqual(["Add credits to unlock GPUs", "Run Llama 3.3 70B on AkashML"]);
     expect(screen.getByRole("button", { name: "Add credits" })).toHaveClass("bg-primary");
   });
@@ -129,7 +133,11 @@ describe(BlockedGpuAlternatives.name, () => {
   it("leaves AkashML out of the locked summary for a template AkashML doesn't host", () => {
     setup({ templateId: COMFYUI_TEMPLATE_ID, models: RUNNABLE_MODELS, isEveryGpuLocked: true });
 
-    expect(screen.getByText("Add credits to deploy on a GPU.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "You can still request bids to see which providers can run it. You add credits only when you deploy, so you know a GPU is available before you pay."
+      )
+    ).toBeInTheDocument();
     expect(listOptionTitles()).toEqual(["Add credits to unlock GPUs"]);
   });
 

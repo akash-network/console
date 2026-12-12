@@ -227,7 +227,7 @@ describe(HardwareSection.name, () => {
     expect(TrialResourceLimitHint).toHaveBeenCalledWith({ onUnlock: expect.any(Function) }, expect.anything());
   });
 
-  it("locks every GPU model, the interconnect and GPU confidential compute while every GPU is locked for the trial", () => {
+  it("lets a trial pick any GPU model, the interconnect and GPU confidential compute while every GPU is locked, and says GPUs need credits", () => {
     const GpuCard = vi.fn<typeof DEPENDENCIES.GpuCard>(() => null);
     const SecurityCard = vi.fn(() => null);
     const TrialGpuBlockHint = vi.fn(() => null);
@@ -236,37 +236,19 @@ describe(HardwareSection.name, () => {
     setup({ dependencies: { GpuCard, SecurityCard, TrialGpuBlockHint, useTrialGate } });
 
     const props = GpuCard.mock.calls.at(-1)![0];
-    expect(props.isBlockedModel?.("nvidia", "rtx3060ti")).toBe(true);
-    expect(props).toMatchObject({ isGpuLocked: true, isInterconnectTrialBlocked: true });
-    expect(SecurityCard).toHaveBeenCalledWith(expect.objectContaining({ isGpuBlocked: true }), expect.anything());
+    expect(props.isBlockedModel?.("nvidia", "h100")).toBe(false);
+    expect(props).toMatchObject({ needsCreditsForGpu: true, isInterconnectTrialBlocked: false });
+    expect(SecurityCard).toHaveBeenCalledWith(expect.objectContaining({ isGpuBlocked: false }), expect.anything());
     expect(TrialGpuBlockHint).toHaveBeenCalledWith({ isGpuLocked: true }, expect.anything());
   });
 
-  it("opens the add credits sheet for the locked GPUs from the GPU and presets cards", () => {
-    const GpuCard = vi.fn<typeof DEPENDENCIES.GpuCard>(() => null);
-    const PresetsCard = vi.fn<typeof DEPENDENCIES.PresetsCard>(() => null);
-    const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: true });
-
-    const { openAddCredits } = setup({ dependencies: { GpuCard, PresetsCard, useTrialGate } });
-    GpuCard.mock.calls.at(-1)![0].onUnlock?.();
-    PresetsCard.mock.calls.at(-1)![0].onUnlock?.();
-
-    const lockedGpuRequest = {
-      initialTab: "purchase",
-      suggestFirstDeployment: false,
-      context: "configure_unlock_locked_gpu",
-      description: "GPUs aren't included in your free trial. Add credits to run this deployment on any GPU, along with longer runtimes and the full Console."
-    };
-    expect(openAddCredits.mock.calls).toEqual([[lockedGpuRequest], [lockedGpuRequest]]);
-  });
-
-  it("leaves the GPU card unlocked while the pane is locked even when every GPU is locked for the trial", () => {
+  it("leaves the GPU credits note out of the read-only quote view", () => {
     const GpuCard = vi.fn<typeof DEPENDENCIES.GpuCard>(() => null);
     const useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: true });
 
     setup({ locked: true, dependencies: { GpuCard, useTrialGate } });
 
-    expect(GpuCard.mock.calls.at(-1)![0]).toMatchObject({ isGpuLocked: false });
+    expect(GpuCard.mock.calls.at(-1)![0]).toMatchObject({ needsCreditsForGpu: false });
   });
 
   it("leaves the trial size cap out of the read-only quote view", () => {

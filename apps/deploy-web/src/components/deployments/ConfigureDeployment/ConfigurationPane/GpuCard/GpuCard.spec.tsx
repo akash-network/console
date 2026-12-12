@@ -36,35 +36,6 @@ describe(GpuCard.name, () => {
     expect(screen.queryByRole("switch", { name: "Enable GPU" })).not.toBeInTheDocument();
   });
 
-  it("hides the GPU pickers and offers credits while every GPU is locked for the trial", async () => {
-    const onUnlock = vi.fn();
-    const { user } = setup({ hasGpu: false, isGpuLocked: true, onUnlock });
-
-    expect(screen.getByRole("status")).toHaveTextContent("GPUs aren't included in your free trial. Add credits to deploy on any GPU.");
-    expect(screen.queryByLabelText("GPUs")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove GPU" })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Unlock GPUs" }));
-
-    expect(onUnlock).toHaveBeenCalled();
-  });
-
-  it("lets a trial drop the GPU a template asked for while every GPU is locked for the trial", async () => {
-    const { getValues, user } = setup({
-      hasGpu: true,
-      gpu: 1,
-      gpuModels: [{ vendor: "nvidia", name: "a100", memory: "", interface: "" }],
-      isGpuLocked: true
-    });
-
-    expect(screen.getByRole("status")).toHaveTextContent("Add credits to deploy on a GPU, or remove the GPU to deploy on CPU.");
-
-    await user.click(screen.getByRole("button", { name: "Remove GPU" }));
-
-    expect(getValues().services[0].profile).toMatchObject({ hasGpu: false, gpu: 0 });
-    expect(screen.queryByRole("button", { name: "Remove GPU" })).not.toBeInTheDocument();
-  });
-
   it("reads the count and the model in the header while expanded", () => {
     setup({ hasGpu: true, gpu: 2, gpuModels: [{ vendor: "nvidia", name: "a100", memory: "", interface: "" }] });
 
@@ -141,6 +112,19 @@ describe(GpuCard.name, () => {
     setup({ hasGpu: true, gpu: 1, gpuModels: [{ vendor: "nvidia", name: "", memory: "", interface: "" }] });
 
     expect(screen.getByRole("combobox", { name: "GPU model" })).toHaveTextContent("Any GPU");
+  });
+
+  it("tells a trial up front that a GPU needs credits while still offering the GPU pickers", () => {
+    setup({ needsCreditsForGpu: true });
+
+    expect(screen.getByText(/GPUs aren't included in your free trial/)).toHaveTextContent("then add credits to deploy");
+    expect(screen.getByRole("button", { name: "Increase GPUs" })).toBeEnabled();
+  });
+
+  it("says nothing about credits to an account that can deploy a GPU", () => {
+    setup({});
+
+    expect(screen.queryByText(/GPUs aren't included in your free trial/)).not.toBeInTheDocument();
   });
 
   it("offers the GPU interconnect inside the card", () => {
@@ -1349,7 +1333,7 @@ describe(GpuCard.name, () => {
     noGpuCount?: number | null;
     onUnlock?: () => void;
     onUnlockInterconnect?: () => void;
-    isGpuLocked?: boolean;
+    needsCreditsForGpu?: boolean;
     dependencies?: Partial<typeof DEPENDENCIES>;
   }) {
     const values = defaultServiceWithPlacement({
@@ -1412,9 +1396,9 @@ describe(GpuCard.name, () => {
         <GpuCard
           serviceIndex={0}
           locked={input.locked}
-          isGpuLocked={input.isGpuLocked}
           onUnlock={input.onUnlock}
           onUnlockInterconnect={input.onUnlockInterconnect}
+          needsCreditsForGpu={input.needsCreditsForGpu}
           dependencies={{
             ...DEPENDENCIES,
             useGpuModels,
