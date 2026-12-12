@@ -35,7 +35,7 @@ export const FrozenWalletsContainer: React.FunctionComponent = () => {
         <div className="flex items-center gap-2">
           <h1 className="text-2xl font-semibold leading-tight tracking-[-0.025em]">Frozen wallets</h1>
           <CustomTooltip title={<FrozenWalletsExplainer />} className="max-w-sm p-4 text-[13px] leading-normal">
-            <button type="button" aria-label="What a freeze means" className="text-faint hover:text-muted-foreground">
+            <button type="button" aria-label="What a freeze means" className="-m-2 p-2 text-faint hover:text-muted-foreground">
               <CircleQuestionMark className="h-4 w-4" />
             </button>
           </CustomTooltip>
