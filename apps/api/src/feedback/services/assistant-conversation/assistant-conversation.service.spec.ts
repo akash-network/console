@@ -370,7 +370,7 @@ describe(AssistantConversationService.name, () => {
       )(vi.fn(), new AbortController().signal);
 
       const [turn] = turnService.run.mock.calls[0];
-      expect(turn.messages[0].content).toContain("GPUs are not available on the free trial");
+      expect(turn.messages[0].content).toContain("GPUs are not included in the free trial");
     });
 
     it.each([
@@ -384,7 +384,7 @@ describe(AssistantConversationService.name, () => {
       )(vi.fn(), new AbortController().signal);
 
       const [turn] = turnService.run.mock.calls[0];
-      expect(turn.messages[0].content).not.toContain("GPUs are not available on the free trial");
+      expect(turn.messages[0].content).not.toContain("GPUs are not included in the free trial");
     });
 
     it("offers the configure form tools and rules while the browser has the form open", async () => {

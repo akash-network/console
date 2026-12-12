@@ -127,6 +127,37 @@ describe(TrialValidationService.name, () => {
       ).resolves.toBeUndefined();
     });
 
+    it("rejects a lease on a group whose GPU sits on a later resource than one without a GPU", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service, deploymentHttpService } = setupGpu({
+        blockedGpuModels: [],
+        isEveryGpuBlocked: true,
+        bid: createBid({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })
+      });
+      deploymentHttpService.findByOwnerAndDseq.mockResolvedValue(
+        mock<DeploymentInfo>({
+          groups: [
+            mock<DeploymentInfo["groups"][number]>({
+              id: { owner: "akash1owner", dseq: "111", gseq: 1 },
+              group_spec: mock<DeploymentInfo["groups"][number]["group_spec"]>({
+                resources: [
+                  mock<DeploymentInfo["groups"][number]["group_spec"]["resources"][number]>({ resource: mock({ gpu: undefined }) }),
+                  mock<DeploymentInfo["groups"][number]["group_spec"]["resources"][number]>({ resource: mock({ gpu: { units: undefined } }) }),
+                  mock<DeploymentInfo["groups"][number]["group_spec"]["resources"][number]>({
+                    resource: mock({ gpu: { units: { val: "2" }, attributes: [] } })
+                  })
+                ]
+              })
+            })
+          ]
+        })
+      );
+
+      await expect(
+        service.validateLeaseGpuModels([createLeaseMessage({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })], wallet)
+      ).rejects.toMatchObject({ status: 402 });
+    });
+
     it("refuses a lease when the deployment can't be read while GPUs are turned off for the trial", async () => {
       const wallet = createUserWallet({ isTrialing: true });
       const { service } = setupGpu({

@@ -47,8 +47,6 @@ export class BidService {
   }
 
   private withoutBlockedGpuModels(bids: Bid[]): Bid[] {
-    if (bids.length === 0 || !this.blockedGpuService.hasBlockedModels()) return bids;
-
     return bids.filter(bid => this.blockedGpuService.findInBid(bid).length === 0);
   }
 
