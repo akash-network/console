@@ -44,7 +44,7 @@ export const ASSISTANT_CONFIGURE_FORM_RULES = [
 ];
 
 export const ASSISTANT_TRIAL_GPU_DISABLED_RULES = [
-  "GPUs are not included in the free trial: Console lets the user configure a GPU deployment and see its bids, so they know what is available before paying, but refuses to lease a GPU until they buy credits. You may screen a GPU setup with check_availability and propose a GPU edit to the Configure your deployment form, but never propose a deployment or redeploy that requests a GPU.",
+  "GPUs are not included in the free trial: Console refuses to lease a GPU until the user buys credits, but you may screen a GPU setup with check_availability so they know which providers could bid before paying. Never promise that Console shows them GPU bids. You may screen a GPU setup with check_availability and propose a GPU edit to the Configure your deployment form, but never propose a deployment or redeploy that requests a GPU.",
   "When the user wants a GPU workload, such as an AI model, say up front in one sentence that GPUs aren't included in the free trial and that they can check availability before buying credits, and propose buy_credits in the same turn. When a CPU-only template or setup fits their goal, offer it as well."
 ];
 
