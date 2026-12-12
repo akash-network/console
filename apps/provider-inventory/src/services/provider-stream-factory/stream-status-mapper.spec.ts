@@ -6,6 +6,7 @@ import type {
   Inventory,
   Node as SdkNode,
   NodeCapabilities,
+  ReservationsMetric,
   ResourcePair as SdkResourcePair,
   Status as ProviderStatus,
   Storage as SdkStorage,
@@ -302,13 +303,13 @@ describe(mapProviderStatusToClusterState.name, () => {
     it("maps cpu info entries", () => {
       const inventory = buildStatus({
         cluster: buildCluster({
-          nodes: [buildNode({ cpus: [{ vendor: "amd", model: "epyc", arch: "amd64" } as CPUInfo] })]
+          nodes: [buildNode({ cpus: [{ vendor: "amd", model: "epyc", arch: "amd64", vcores: 64 } as CPUInfo] })]
         })
       });
 
       const result = mapProviderStatusToClusterState(inventory);
 
-      expect(result.nodes?.[0].cpus).toEqual([{ vendor: "amd", model: "epyc", arch: "amd64" }]);
+      expect(result.nodes?.[0].cpus).toEqual([{ vendor: "amd", model: "epyc", arch: "amd64", vcores: 64 }]);
     });
 
     it("maps the architecture an arm64 node reports", () => {
@@ -424,8 +425,109 @@ describe(mapProviderStatusToClusterState.name, () => {
     });
   });
 
-  function buildStatus(overrides: Partial<Inventory>): ProviderStatus {
-    return { cluster: { inventory: { cluster: undefined, leasedIp: undefined, ...overrides } } } as ProviderStatus;
+  describe("lease and deployment counts", () => {
+    it("maps the active lease count", () => {
+      const result = mapProviderStatusToClusterState(buildStatus({ activeLeases: 7 }));
+
+      expect(result.leaseCount).toBe(7);
+    });
+
+    it("maps the deployment count of the manifest service", () => {
+      const result = mapProviderStatusToClusterState(buildStatus({ manifestDeployments: 5 }));
+
+      expect(result.deploymentCount).toBe(5);
+    });
+
+    it("defaults both counts to zero when the provider reports none", () => {
+      const result = mapProviderStatusToClusterState(buildStatus({}));
+
+      expect(result).toMatchObject({ leaseCount: 0, deploymentCount: 0 });
+    });
+  });
+
+  describe("reservations", () => {
+    it("maps the resources of active reservations, with cpu in millicores", () => {
+      const inventory = buildStatus({
+        reservations: {
+          active: buildReservations({ cpu: "2.5", memory: "4Gi", gpu: "3", ephemeralStorage: "10Gi" }),
+          pending: undefined
+        }
+      });
+
+      const result = mapProviderStatusToClusterState(inventory);
+
+      expect(result.reservations?.active).toEqual({
+        cpuMillicores: 2500n,
+        memory: 4294967296n,
+        gpu: 3n,
+        ephemeralStorage: 10737418240n,
+        persistentStorage: 0n
+      });
+    });
+
+    it("maps the resources of pending reservations apart from the active ones", () => {
+      const inventory = buildStatus({
+        reservations: {
+          active: buildReservations({ cpu: "8" }),
+          pending: buildReservations({ cpu: "500m", memory: "1Gi", gpu: "1", ephemeralStorage: "2Gi" })
+        }
+      });
+
+      const result = mapProviderStatusToClusterState(inventory);
+
+      expect(result.reservations?.pending).toEqual({
+        cpuMillicores: 500n,
+        memory: 1073741824n,
+        gpu: 1n,
+        ephemeralStorage: 2147483648n,
+        persistentStorage: 0n
+      });
+    });
+
+    it("sums reserved persistent storage across storage classes", () => {
+      const inventory = buildStatus({
+        reservations: {
+          active: buildReservations({ storage: { beta2: "1Gi", beta3: "2Gi" } }),
+          pending: undefined
+        }
+      });
+
+      const result = mapProviderStatusToClusterState(inventory);
+
+      expect(result.reservations?.active.persistentStorage).toBe(3221225472n);
+    });
+
+    it("maps zero reserved resources when the provider reports no reservations", () => {
+      const noResources = { cpuMillicores: 0n, memory: 0n, gpu: 0n, ephemeralStorage: 0n, persistentStorage: 0n };
+
+      const result = mapProviderStatusToClusterState(buildStatus({ reservations: undefined }));
+
+      expect(result.reservations).toEqual({ active: noResources, pending: noResources });
+    });
+  });
+
+  function buildStatus(overrides: Partial<Inventory> & { activeLeases?: number; manifestDeployments?: number }): ProviderStatus {
+    const { activeLeases, manifestDeployments, ...inventory } = overrides;
+    return {
+      cluster: {
+        leases: activeLeases === undefined ? undefined : { active: activeLeases },
+        inventory: { cluster: undefined, leasedIp: undefined, ...inventory }
+      },
+      manifest: manifestDeployments === undefined ? undefined : { deployments: manifestDeployments }
+    } as ProviderStatus;
+  }
+
+  function buildReservations(input: { cpu?: string; memory?: string; gpu?: string; ephemeralStorage?: string; storage?: Record<string, string> }) {
+    return {
+      count: 1,
+      resources: {
+        cpu: input.cpu === undefined ? undefined : { string: input.cpu },
+        memory: input.memory === undefined ? undefined : { string: input.memory },
+        gpu: input.gpu === undefined ? undefined : { string: input.gpu },
+        ephemeralStorage: input.ephemeralStorage === undefined ? undefined : { string: input.ephemeralStorage },
+        storage: Object.fromEntries(Object.entries(input.storage ?? {}).map(([storageClass, quantity]) => [storageClass, { string: quantity }]))
+      }
+    } as ReservationsMetric;
   }
 
   function buildCluster(overrides: { nodes?: SdkNode[]; storage?: SdkStorage[] }): Cluster {
