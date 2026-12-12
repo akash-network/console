@@ -9,7 +9,6 @@ import {
   findBlockedGpus,
   formatGpuLabel,
   groupSpecsRequestGpu,
-  sdlRequestsGpu,
   toBlockedGpuSet
 } from "./blocked-gpu";
 
@@ -131,53 +130,6 @@ describe("blocked-gpu helpers", () => {
       ];
 
       expect(findBlockedGpus(requested, toBlockedGpuSet(["nvidia/h100", "nvidia/h200"]))).toEqual([{ vendor: "nvidia", model: "h100" }]);
-    });
-  });
-
-  describe("sdlRequestsGpu", () => {
-    it("is true when a compute profile asks for at least one GPU, with or without a model", () => {
-      expect(sdlRequestsGpu(buildSdl({ gpu: { web: [{ vendor: "nvidia", models: [] }] } }))).toBe(true);
-    });
-
-    it("is true when only one of several compute profiles asks for a GPU", () => {
-      const sdl = buildSdl({ gpu: { web: [{ vendor: "nvidia", models: [] }] } });
-      sdl.profiles.compute.worker = {
-        resources: { cpu: { units: 1 }, memory: { size: "512Mi" }, storage: { size: "1Gi" } }
-      } as SDLInput["profiles"]["compute"][string];
-
-      expect(sdlRequestsGpu(sdl)).toBe(true);
-    });
-
-    it("is false when no compute profile asks for a GPU", () => {
-      expect(sdlRequestsGpu(buildSdl({}))).toBe(false);
-      expect(sdlRequestsGpu(null)).toBe(false);
-    });
-
-    it("is false when the GPU block asks for zero units", () => {
-      const sdl = buildSdl({ gpu: { web: [{ vendor: "nvidia", models: [] }] } });
-      sdl.profiles.compute.web.resources.gpu = { units: 0 } as SDLInput["profiles"]["compute"][string]["resources"]["gpu"];
-
-      expect(sdlRequestsGpu(sdl)).toBe(false);
-    });
-
-    it("is true when the GPU block asks for units as a string", () => {
-      const sdl = buildSdl({ gpu: { web: [{ vendor: "nvidia", models: [] }] } });
-      sdl.profiles.compute.web.resources.gpu = { units: "2" } as unknown as SDLInput["profiles"]["compute"][string]["resources"]["gpu"];
-
-      expect(sdlRequestsGpu(sdl)).toBe(true);
-    });
-
-    it("leaves GPU units that are neither a number nor a string to schema validation instead of throwing", () => {
-      const sdl = buildSdl({ gpu: { web: [{ vendor: "nvidia", models: [] }] } });
-      sdl.profiles.compute.web.resources.gpu = { units: { toString: 1 } } as unknown as SDLInput["profiles"]["compute"][string]["resources"]["gpu"];
-
-      expect(sdlRequestsGpu(sdl)).toBe(false);
-    });
-
-    it("is false when the SDL has no usable compute profiles", () => {
-      expect(sdlRequestsGpu({} as SDLInput)).toBe(false);
-      expect(sdlRequestsGpu({ profiles: { compute: null } } as unknown as SDLInput)).toBe(false);
-      expect(sdlRequestsGpu({ profiles: { compute: { web: null, worker: {} } } } as unknown as SDLInput)).toBe(false);
     });
   });
 

@@ -13,6 +13,7 @@ import {
   extractRequestedGpusFromSdl,
   findBlockedGpus,
   formatGpuLabel,
+  groupSpecsRequestGpu,
   toBlockedGpuSet
 } from "@src/deployment/utils/blocked-gpu/blocked-gpu";
 
@@ -27,6 +28,12 @@ export class BlockedGpuService {
 
   isEveryGpuBlocked(): boolean {
     return this.featureFlags.isEnabled(FeatureFlags.TRIAL_GPU_DISABLED);
+  }
+
+  /** A trial can't lease a GPU group while every GPU is blocked, so the trial size cap only needs to hold for the other groups. */
+  excludeUnleasableGpuGroups(groups: GroupSpec[] | null | undefined): GroupSpec[] {
+    if (!this.isEveryGpuBlocked()) return groups ?? [];
+    return (groups ?? []).filter(group => !groupSpecsRequestGpu([group]));
   }
 
   findInSdl(sdl: SDLInput | null | undefined): RequestedGpu[] {

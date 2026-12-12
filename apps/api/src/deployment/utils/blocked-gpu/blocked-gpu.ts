@@ -13,17 +13,6 @@ type GpuAttribute = { key: string; value: string };
 
 export const TRIAL_GPU_DISABLED_MESSAGE = "GPUs not available on free trial: Add funds to unlock GPU access";
 
-export function sdlRequestsGpu(sdl: SDLInput | null | undefined): boolean {
-  const computeProfiles = sdl?.profiles?.compute;
-  if (!computeProfiles || typeof computeProfiles !== "object") return false;
-
-  return Object.values(computeProfiles).some(profile => sdlGpuUnitCount(profile?.resources?.gpu?.units) > 0);
-}
-
-function sdlGpuUnitCount(units: unknown): number {
-  return typeof units === "number" || typeof units === "string" ? Number(units) : 0;
-}
-
 export function groupSpecsRequestGpu(groups: GroupSpec[] | null | undefined): boolean {
   return (groups ?? []).some(group => (group.resources ?? []).some(resourceUnit => resourceValToNumber(resourceUnit.resource?.gpu?.units?.val) > 0));
 }

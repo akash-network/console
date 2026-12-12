@@ -301,6 +301,8 @@ deployment:
       count: 1
 `;
 
+const SDL_WITH_LARGE_GPU = SDL_WITH_GPU("nvidia", "rtx-4090").replace("units: 0.5\n", "units: 16\n").replace("size: 512Mi\n", "size: 64Gi\n");
+
 const SDL_WITH_NVIDIA_GPUS = (...models: string[]) =>
   SDL_WITH_GPU("nvidia", models[0]).replace(`                - model: ${models[0]}\n`, models.map(model => `                - ${model}\n`).join(""));
 
@@ -790,20 +792,39 @@ describe(SdlService.name, () => {
       expect(result.ok).toBe(true);
     });
 
-    it("rejects a trial SDL requesting any GPU when GPUs are turned off for the trial", async () => {
-      const { result } = await setup({ sdl: SDL_WITH_GPU("nvidia", "rtx-4090"), blockedGpuModels: [], isEveryGpuBlocked: true, isTrialing: true });
+    it("lets a trial SDL request any GPU, a blocked model included, when GPUs are turned off for the trial so it can get bids", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_GPU("nvidia", "h100"), blockedGpuModels: ["nvidia/h100"], isEveryGpuBlocked: true, isTrialing: true });
 
-      expect(result).toEqual({
+      expect(result.ok).toBe(true);
+    });
+
+    it("lets a trial SDL request the GPU interconnect when GPUs are turned off for the trial", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_GPU_INTERCONNECT("[]"), blockedGpuModels: ["nvidia/h100"], isEveryGpuBlocked: true, isTrialing: true });
+
+      expect(result.ok).toBe(true);
+    });
+
+    it("leaves a GPU deployment out of the trial size cap when GPUs are turned off for the trial", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_LARGE_GPU, isEveryGpuBlocked: true, isTrialing: true, trialMaxCpu: 4, trialMaxMemoryGi: 16 });
+
+      expect(result.ok).toBe(true);
+    });
+
+    it("holds a GPU deployment to the trial size cap while GPUs stay on for the trial", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_LARGE_GPU, isTrialing: true, trialMaxCpu: 4, trialMaxMemoryGi: 16 });
+
+      expect(result).toMatchObject({
         ok: false,
-        value: [
-          {
-            schemaPath: "",
-            instancePath: "/profiles/compute",
-            keyword: "gpu",
-            params: {},
-            message: "GPUs not available on free trial: Add funds to unlock GPU access"
-          }
-        ]
+        value: [expect.objectContaining({ keyword: "trial-resources", message: expect.stringContaining("limited to 4 CPU") })]
+      });
+    });
+
+    it("holds a CPU deployment to the trial size cap when GPUs are turned off for the trial", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_RESOURCES(16, "24Gi"), isEveryGpuBlocked: true, isTrialing: true, trialMaxCpu: 4, trialMaxMemoryGi: 16 });
+
+      expect(result).toMatchObject({
+        ok: false,
+        value: [expect.objectContaining({ keyword: "trial-resources", message: expect.stringContaining("limited to 4 CPU") })]
       });
     });
 

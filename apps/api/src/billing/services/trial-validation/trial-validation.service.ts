@@ -1,6 +1,6 @@
 import { GroupSpec, MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import { BidHttpService } from "@akashnetwork/http-sdk";
+import { BidHttpService, DeploymentHttpService } from "@akashnetwork/http-sdk";
 import { Trace } from "@akashnetwork/instrumentation";
 import { EncodeObject } from "@cosmjs/proto-signing";
 import assert from "http-assert";
@@ -14,7 +14,7 @@ import { BillingConfigService } from "@src/billing/services/billing-config/billi
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { AUDITOR, TRIAL_ATTRIBUTE, TRIAL_REGISTERED_ATTRIBUTE } from "@src/deployment/config/provider.config";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
-import { bidOffersGpu, groupSpecsRequestGpu, TRIAL_GPU_DISABLED_MESSAGE } from "@src/deployment/utils/blocked-gpu/blocked-gpu";
+import { bidOffersGpu, TRIAL_GPU_DISABLED_MESSAGE } from "@src/deployment/utils/blocked-gpu/blocked-gpu";
 import { groupSpecsRequestGpuInterconnect } from "@src/deployment/utils/gpu-interconnect/gpu-interconnect";
 import { findTrialResourceViolation } from "@src/deployment/utils/group-resources/group-resources";
 import { ProviderRepository } from "@src/provider/repositories/provider/provider.repository";
@@ -33,6 +33,7 @@ export class TrialValidationService {
     private readonly bidHttpService: BidHttpService,
     private readonly blockedGpuService: BlockedGpuService,
     private readonly userRepository: UserRepository,
+    private readonly deploymentHttpService: DeploymentHttpService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: TrialValidationService.name });
@@ -109,14 +110,13 @@ export class TrialValidationService {
   @Trace()
   async validateDeploymentGpuModels(messages: EncodeObject[], userWallet: UserWalletOutput) {
     if (!userWallet.isTrialing) return;
+    if (this.blockedGpuService.isEveryGpuBlocked()) return;
 
     const deploymentMessages = messages.filter(message => message.typeUrl === `/${MsgCreateDeployment.$type}`);
     if (deploymentMessages.length === 0) return;
 
     for (const message of deploymentMessages) {
       const groups = (message.value as MsgCreateDeployment).groups;
-      assert(!(groupSpecsRequestGpu(groups) && this.blockedGpuService.isEveryGpuBlocked()), 402, TRIAL_GPU_DISABLED_MESSAGE);
-
       const blocked = this.blockedGpuService.findInGroupSpecs(groups);
       if (blocked.length === 0) continue;
 
@@ -127,7 +127,7 @@ export class TrialValidationService {
   @Trace()
   async validateDeploymentGpuInterconnect(messages: EncodeObject[], userWallet: UserWalletOutput) {
     if (!userWallet.isTrialing) return;
-    if (!this.blockedGpuService.hasBlockedModels()) return;
+    if (this.blockedGpuService.isEveryGpuBlocked() || !this.blockedGpuService.hasBlockedModels()) return;
 
     const requestsInterconnect = messages
       .filter(message => message.typeUrl === `/${MsgCreateDeployment.$type}`)
@@ -148,7 +148,7 @@ export class TrialValidationService {
     const deploymentMessages = messages.filter(message => message.typeUrl === `/${MsgCreateDeployment.$type}`);
 
     for (const message of deploymentMessages) {
-      const violation = findTrialResourceViolation((message.value as MsgCreateDeployment).groups, limits);
+      const violation = findTrialResourceViolation(this.blockedGpuService.excludeUnleasableGpuGroups((message.value as MsgCreateDeployment).groups), limits);
       if (!violation) continue;
 
       this.logger.info({
@@ -195,9 +195,11 @@ export class TrialValidationService {
     const owner = userWallet.address!;
 
     const bidsByDseq = new Map<string, Awaited<ReturnType<BidHttpService["list"]>>>();
+    const gpuGseqsByDseq = new Map<string, Set<number>>();
     await Promise.all(
       uniqueDseqs.map(async dseq => {
         bidsByDseq.set(dseq, await this.bidHttpService.list(owner, dseq));
+        if (isEveryGpuBlocked) gpuGseqsByDseq.set(dseq, await this.findGseqsRequestingGpu(owner, dseq));
       })
     );
 
@@ -212,13 +214,23 @@ export class TrialValidationService {
         `Referenced lease bid not found: dseq=${bidId.dseq}, gseq=${bidId.gseq}, oseq=${bidId.oseq}, provider=${bidId.provider}, bseq=${bidId.bseq}`
       );
 
-      assert(!(isEveryGpuBlocked && bidOffersGpu(bid)), 402, TRIAL_GPU_DISABLED_MESSAGE);
+      const isGpuGroup = !!gpuGseqsByDseq.get(bidId.dseq.toString())?.has(bidId.gseq);
+      assert(!(isEveryGpuBlocked && (isGpuGroup || bidOffersGpu(bid))), 402, TRIAL_GPU_DISABLED_MESSAGE);
 
       const blocked = this.blockedGpuService.findInBid(bid);
       if (blocked.length === 0) continue;
 
       assert(false, 402, `${this.blockedGpuService.formatList(blocked)} not available on free trial: Add funds to unlock GPU access`);
     }
+  }
+
+  /** Read from the deployment on chain rather than the bid, since a provider writes the bid's offer and could leave its GPU out. */
+  private async findGseqsRequestingGpu(owner: string, dseq: string): Promise<Set<number>> {
+    const deployment = await this.deploymentHttpService.findByOwnerAndDseq(owner, dseq);
+    assert("groups" in deployment, 403, `Referenced lease deployment not found: dseq=${dseq}`);
+
+    const gpuGroups = deployment.groups.filter(group => group.group_spec.resources.some(unit => Number(unit.resource.gpu?.units?.val ?? 0) > 0));
+    return new Set(gpuGroups.map(group => group.id.gseq));
   }
 
   private getLeaseBidIds(messages: EncodeObject[]): NonNullable<MsgCreateLease["bidId"]>[] {

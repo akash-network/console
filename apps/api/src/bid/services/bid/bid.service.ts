@@ -20,33 +20,33 @@ export class BidService {
     private readonly blockedGpuService: BlockedGpuService
   ) {}
 
+  /** Shows a trial every GPU bid while GPUs are blocked, so it sees real availability before paying; the lease is what refuses them. */
   async list(dseq: string): Promise<Bid[]> {
     const { ability } = this.authService;
 
     const userWallet = await this.userWalletRepository.accessibleBy(ability, "sign").findFirst();
     assert(userWallet?.address, 404, "UserWallet Not Found");
 
-    return await this.listForWallet({ address: userWallet.address, isTrialing: userWallet.isTrialing }, dseq);
+    const bids = await this.listAuditedBids(userWallet.address, dseq);
+    if (!userWallet.isTrialing || this.blockedGpuService.isEveryGpuBlocked()) return bids;
+
+    return this.withoutBlockedGpuModels(bids);
   }
 
-  /** What `list` answers for the request's wallet, for a job that has no request to read the wallet from. */
-  async listForWallet(wallet: { address: string; isTrialing?: boolean | null }, dseq: string): Promise<Bid[]> {
-    const bids = await this.bidHttpService.list(wallet.address, dseq);
-    const auditedBids = await this.filterBidsByAuditedProviders(bids);
+  /** The bids a job may lease for the wallet, which for a trial leaves out every bid its lease would be refused. */
+  async listLeasableForWallet(wallet: { address: string; isTrialing?: boolean | null }, dseq: string): Promise<Bid[]> {
+    const bids = await this.listAuditedBids(wallet.address, dseq);
+    if (!wallet.isTrialing) return bids;
+    if (this.blockedGpuService.isEveryGpuBlocked()) return bids.filter(bid => !bidOffersGpu(bid));
 
-    return wallet.isTrialing ? this.filterBidsByBlockedGpuModels(auditedBids) : auditedBids;
+    return this.withoutBlockedGpuModels(bids);
   }
 
-  private filterBidsByBlockedGpuModels(bids: Bid[]): Bid[] {
-    if (bids.length === 0) return bids;
+  private async listAuditedBids(address: string, dseq: string): Promise<Bid[]> {
+    return await this.filterBidsByAuditedProviders(await this.bidHttpService.list(address, dseq));
+  }
 
-    if (this.blockedGpuService.isEveryGpuBlocked()) {
-      return bids.filter(bid => !bidOffersGpu(bid));
-    }
-
-    if (!this.blockedGpuService.hasBlockedModels()) {
-      return bids;
-    }
+  private withoutBlockedGpuModels(bids: Bid[]): Bid[] {
     return bids.filter(bid => this.blockedGpuService.findInBid(bid).length === 0);
   }
 
