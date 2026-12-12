@@ -1,8 +1,10 @@
 import type { JwtTokenPayload } from "@akashnetwork/chain-sdk";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
+import type { Dispatcher } from "undici";
 import { z } from "zod";
 
+import { createKeyServiceDispatcher } from "@src/lib/key-service-dispatcher/key-service-dispatcher";
 import type { UnsignedTransaction } from "@src/lib/key-service-wallet/key-service-wallet";
 import { LoggerService } from "@src/providers/logging.provider";
 import { AppConfigService } from "@src/services/app-config/app-config.service";
@@ -33,14 +35,24 @@ const RefusalSchema = z.object({ message: z.string() });
 
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
+/** Node's global `fetch` typing omits the `dispatcher` option its implementation takes. */
+type KeyServiceRequestInit = RequestInit & { dispatcher?: Dispatcher };
+
 /** Asks the key service for what the signer used to derive from a seed of its own. */
 @singleton()
 export class DerivedKeyClientService {
+  readonly #dispatcher: Dispatcher | undefined;
+
   constructor(
     @inject(AppConfigService) private readonly config: AppConfigService,
     @inject(LoggerService) private readonly logger: LoggerService
   ) {
     this.logger.setContext(DerivedKeyClientService.name);
+    this.#dispatcher = createKeyServiceDispatcher({
+      caFile: config.get("DERIVED_KEY_SERVICE_CA_FILE"),
+      clientCertFile: config.get("DERIVED_KEY_SERVICE_CLIENT_CERT_FILE"),
+      clientKeyFile: config.get("DERIVED_KEY_SERVICE_CLIENT_KEY_FILE")
+    });
   }
 
   async getCompressedPublicKey(key: DerivedKeyRef): Promise<Uint8Array> {
@@ -75,8 +87,9 @@ export class DerivedKeyClientService {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-api-key": this.#require("DERIVED_KEY_SERVICE_API_KEY") },
       body: JSON.stringify({ data }),
-      signal: AbortSignal.timeout(KEY_SERVICE_TIMEOUT_MS)
-    }).catch(error => {
+      signal: AbortSignal.timeout(KEY_SERVICE_TIMEOUT_MS),
+      dispatcher: this.#dispatcher
+    } as KeyServiceRequestInit).catch(error => {
       this.logger.error({ event: "KEY_SERVICE_UNREACHABLE", path, error });
       throw createError(503, "The key service that signs for user wallets could not be reached");
     });
