@@ -482,6 +482,40 @@ describe("envSchema", () => {
       expect(result.error!.issues).toContainEqual(expect.objectContaining({ path: ["DERIVED_KEY_SERVICE_API_KEY"] }));
     });
 
+    it("asks the key service for digest signatures unless told it checks transactions", () => {
+      expect(envSchema.parse(setup()).DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS).toBe(false);
+      expect(envSchema.parse(setupPointedAtKeyService()).DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS).toBe(false);
+    });
+
+    it.each(["", "  ", "false"])("reads a key service said to check transactions as %j as one that does not", value => {
+      expect(envSchema.parse(setupPointedAtKeyService({ DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS: value })).DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS).toBe(false);
+    });
+
+    it("accepts a signer pointed at a key service that checks transactions", () => {
+      const env = envSchema.parse(setupPointedAtKeyService({ DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS: "true" }));
+
+      expect(env.DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS).toBe(true);
+    });
+
+    it.each(["yes", "1", "TRUE"])("rejects %j as an answer to whether the key service checks transactions", value => {
+      const result = envSchema.safeParse(setupPointedAtKeyService({ DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS: value }));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toContainEqual(expect.objectContaining({ path: ["DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS"] }));
+    });
+
+    it("rejects a signer told its key service checks transactions when it is pointed at none", () => {
+      const result = envSchema.safeParse(setup({ DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS: "true" }));
+
+      expect(result.success).toBe(false);
+      expect(result.error!.issues).toEqual([
+        expect.objectContaining({
+          path: ["DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS"],
+          message: "DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS describes the key service at DERIVED_KEY_SERVICE_URL, so it is on only when one is named"
+        })
+      ]);
+    });
+
     function setupPointedAtKeyService(overrides: Record<string, unknown> = {}) {
       return setup({
         DERIVATION_WALLET_MNEMONIC_V2: undefined,

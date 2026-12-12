@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 import { inject, singleton } from "tsyringe";
 
 import { memoizeAsync } from "@src/caching/helpers/helpers";
+import { DEFAULT_SEED_VERSION } from "@src/lib/seed-version/seed-version";
+import { AppConfigService } from "@src/services/app-config/app-config.service";
+import { DerivedKeyClientService } from "@src/services/derived-key-client/derived-key-client.service";
 import { TxManagerService } from "@src/services/tx-manager/tx-manager.service";
 
 export type ProviderTokenRequest = { derivationIndex: number; seedVersion?: string; leases: JwtTokenPayload["leases"]; ttl: number };
@@ -23,7 +26,11 @@ export class ProviderTokenService {
     { maxEntries: MAX_REMEMBERED_ISSUERS }
   );
 
-  constructor(@inject(TxManagerService) private readonly txManagerService: TxManagerService) {}
+  constructor(
+    @inject(TxManagerService) private readonly txManagerService: TxManagerService,
+    @inject(AppConfigService) private readonly config: AppConfigService,
+    @inject(DerivedKeyClientService) private readonly derivedKeyClient: DerivedKeyClientService
+  ) {}
 
   async issue({ derivationIndex, seedVersion, leases, ttl }: ProviderTokenRequest): Promise<string> {
     const { jwtTokenManager, address } = await this.#getIssuer(derivationIndex, seedVersion);
@@ -40,6 +47,10 @@ export class ProviderTokenService {
     const { errors } = jwtTokenManager.validatePayload(payload);
 
     if (errors) throw createError(400, `The provider token asked for is not valid: ${errors.join("; ")}`);
+
+    if (this.config.get("DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS")) {
+      return await this.derivedKeyClient.issueProviderToken({ derivationIndex, seedVersion: seedVersion ?? DEFAULT_SEED_VERSION }, { leases, ttl });
+    }
 
     return await jwtTokenManager.generateToken(payload);
   }

@@ -79,20 +79,51 @@ describe(DerivedWalletService.name, () => {
     });
   });
 
-  async function setup(input: { keyServiceUrl?: string } = {}) {
+  describe("when the key service it is pointed at checks transactions", () => {
+    it("hands the key service the whole transaction to sign with the key of that index and version, and no digest", async () => {
+      const { service, derivedKeyClient, localWallet, localAccount } = await setup({ keyServiceUrl: KEY_SERVICE_URL, checksTransactions: true });
+      const doc = makeSignDoc(Random.getBytes(48), Random.getBytes(24), "akashnet-2", 7);
+
+      await expect(service.getWallet(4, "v3").signDirect(localAccount.address, doc)).resolves.toEqual(await localWallet.signDirect(localAccount.address, doc));
+
+      expect(derivedKeyClient.signTransaction).toHaveBeenCalledExactlyOnceWith(
+        { derivationIndex: 4, seedVersion: "v3" },
+        { chainId: "akashnet-2", accountNumber: "7", bodyBytes: doc.bodyBytes, authInfoBytes: doc.authInfoBytes }
+      );
+      expect(derivedKeyClient.signSha256Digest).not.toHaveBeenCalled();
+    });
+
+    it("gives a wallet whose address comes from the key service's public key for that index and version", async () => {
+      const { service, derivedKeyClient, localAccount } = await setup({ keyServiceUrl: KEY_SERVICE_URL, checksTransactions: true });
+
+      await expect(service.getWallet(4, "v3").getFirstAddress()).resolves.toBe(localAccount.address);
+
+      expect(derivedKeyClient.getCompressedPublicKey).toHaveBeenCalledExactlyOnceWith({ derivationIndex: 4, seedVersion: "v3" });
+    });
+  });
+
+  async function setup(input: { keyServiceUrl?: string; checksTransactions?: boolean } = {}) {
     const config = mock<AppConfigService>();
-    config.get.mockImplementation(((setting: string) => ({ DERIVED_KEY_SERVICE_URL: input.keyServiceUrl })[setting]) as AppConfigService["get"]);
+    const settings: Record<string, unknown> = {
+      DERIVED_KEY_SERVICE_URL: input.keyServiceUrl,
+      DERIVED_KEY_SERVICE_CHECKS_TRANSACTIONS: input.checksTransactions ?? false
+    };
+    config.get.mockImplementation(((setting: string) => settings[setting]) as AppConfigService["get"]);
     const derivationSeedService = mock<DerivationSeedService>();
     const privateKey = Random.getBytes(32);
     const localWallet = await DirectSecp256k1Wallet.fromKey(privateKey, "akash");
     const [localAccount] = await localWallet.getAccounts();
     const derivedKeyClient = mock<DerivedKeyClientService>();
     derivedKeyClient.getCompressedPublicKey.mockResolvedValue(localAccount.pubkey);
-    derivedKeyClient.signSha256Digest.mockImplementation(async (_key, digest) => {
+    const signDigest = async (digest: Uint8Array) => {
       const signature = await Secp256k1.createSignature(digest, privateKey);
 
       return Uint8Array.from([...signature.r(32), ...signature.s(32)]);
-    });
+    };
+    derivedKeyClient.signSha256Digest.mockImplementation((_key, digest) => signDigest(digest));
+    derivedKeyClient.signTransaction.mockImplementation((_key, { chainId, accountNumber, bodyBytes, authInfoBytes }) =>
+      signDigest(sha256(makeSignBytes(makeSignDoc(bodyBytes, authInfoBytes, chainId, Number(accountNumber)))))
+    );
 
     return {
       service: new DerivedWalletService(config, derivationSeedService, derivedKeyClient),

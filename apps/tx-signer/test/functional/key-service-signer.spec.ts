@@ -42,10 +42,10 @@ describe("a signer pointed at a key service", () => {
   });
 
   it("issues a provider token the wallet\x27s key signed", async () => {
-    const { signer, seedHoldingSigner } = await setup();
+    const { tokens, seedHoldingSigner } = await setup();
     const [{ address, pubkey }] = await seedHoldingSigner.getDerivedWallet(DERIVATION_INDEX).getAccounts();
 
-    const token = await new ProviderTokenService(signer).issue({ derivationIndex: DERIVATION_INDEX, leases: { access: "full" }, ttl: 120 });
+    const token = await tokens.issue({ derivationIndex: DERIVATION_INDEX, leases: { access: "full" }, ttl: 120 });
 
     const [header, payload, signature] = token.split(".");
     expect((JSON.parse(Buffer.from(payload, "base64url").toString()) as JwtTokenPayload).iss).toBe(address);
@@ -113,11 +113,13 @@ describe("a signer pointed at a key service", () => {
     );
     const logger = mock<LoggerService>();
     const signerSeeds = new DerivationSeedService(signerConfig, vi.fn(), logger);
-    const derivedWalletService = new DerivedWalletService(signerConfig, signerSeeds, new DerivedKeyClientService(signerConfig, logger));
+    const derivedKeyClient = new DerivedKeyClientService(signerConfig, logger);
+    const derivedWalletService = new DerivedWalletService(signerConfig, signerSeeds, derivedKeyClient);
     const signer = new TxManagerService({ fundingWallets: [] }, vi.fn(), derivedWalletService, logger);
 
     return {
       signer,
+      tokens: new ProviderTokenService(signer, signerConfig, derivedKeyClient),
       seedHoldingSigner,
       signerSeeds,
       stopKeyService: () => new Promise(resolve => keyService.close(resolve)),
