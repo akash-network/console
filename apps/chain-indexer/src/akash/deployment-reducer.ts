@@ -53,7 +53,7 @@ export interface LeaseAggState extends ResourceTotals {
   withdrawn: bigint;
   /** What an overdraw left owed to the lease, mirroring the on-chain payment's unsettled amount. */
   unsettled: bigint;
-  /** The akash-node v1.1.0 to v2.2.0 keeper closed no payment in a block that had already settled the deployment, so this closed lease kept accruing until the deployment closed; an overdraw leaves it set, as the payment turns overdrawn rather than closed. */
+  /** The keeper closed this lease without closing its payment (before akash-node v1.1.0 when the close overdrew, until v2.2.0 in a block that had already settled the deployment), so it kept accruing until the deployment closed; an overdraw leaves it set, as the payment turns overdrawn rather than closed. */
   paymentLeftOpen: boolean;
   predictedClosedHeight: bigint;
   createdHeight: number;
@@ -272,6 +272,9 @@ function applyDeploymentClose(
   if (state.closedHeight !== null) {
     return;
   }
+  if (reason === "close_message" && keeperDiscardsOverdrawingClose(state, block.height, escrowRules)) {
+    return;
+  }
   const payoutSkipped = keeperSkipsPayout(state, block.height, escrowRules);
   settleState(state, block, change, escrowRules);
   if (state.closedHeight !== null) {
@@ -285,6 +288,16 @@ function applyDeploymentClose(
 function keeperSkipsPayout(state: DeploymentAggState, height: number, escrowRules: EscrowRules): boolean {
   const settledInThisBlock = state.lastWithdrawHeight === height;
   return settledInThisBlock && height >= escrowRules.paymentOrderSettlementHeight && height < escrowRules.sameBlockPayoutHeight;
+}
+
+/** Between akash-node v1.0.0 and v1.1.0 a deployment close or a lease close whose settlement overdrew the account returned before saving it, so the account stayed unsettled and its payments open. */
+function keeperDiscardsOverdrawingClose(state: DeploymentAggState, height: number, escrowRules: EscrowRules): boolean {
+  if (height < escrowRules.paymentOrderSettlementHeight || height >= escrowRules.wholeUnitSettlementHeight) {
+    return false;
+  }
+  const accountCopy = { balance: state.balance, lastWithdrawHeight: state.lastWithdrawHeight, closedHeight: state.closedHeight };
+  const paymentCopies = inEscrowPaymentOrder(state.leases.filter(hasOpenPayment)).map(lease => ({ ...lease }));
+  return settle(accountCopy, paymentCopies, height, escrowRules).overdrawn;
 }
 
 /** Between akash-node v1.1.0 and v2.2.0 a lease close in a block that had already settled the deployment found no payment to close, so the payment stayed open, unpaid and accruing. */
@@ -570,8 +583,11 @@ function moveLeaseCloseToChainEvent(state: DeploymentAggState, lease: LeaseAggSt
  * actual deployment closes always arrive as a message, an overdraw, or a close event.
  */
 function closeLease(state: DeploymentAggState, lease: LeaseAggState, change: AkashChange, block: AkashBlockChanges, escrowRules: EscrowRules): void {
-  const paymentStaysOpen = keeperLeavesPaymentOpen(state, block.height, escrowRules);
-  settleState(state, block, change, escrowRules);
+  const settlementDiscarded = keeperDiscardsOverdrawingClose(state, block.height, escrowRules);
+  const paymentStaysOpen = settlementDiscarded || keeperLeavesPaymentOpen(state, block.height, escrowRules);
+  if (!settlementDiscarded) {
+    settleState(state, block, change, escrowRules);
+  }
   confirmCloseByThisChange(state, lease);
 
   if (lease.closedHeight === null) {

@@ -36,6 +36,12 @@ const PAYMENT_LEFT_OPEN_FROM_150_UNTIL_200: EscrowRules = {
   sameBlockPayoutHeight: 200,
   usdcForcedCloseHeight: null
 };
+const OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300: EscrowRules = {
+  paymentOrderSettlementHeight: 100,
+  wholeUnitSettlementHeight: 300,
+  sameBlockPayoutHeight: 900,
+  usdcForcedCloseHeight: null
+};
 const USDC_FORCED_CLOSE_AT_500: EscrowRules = {
   paymentOrderSettlementHeight: 100,
   wholeUnitSettlementHeight: 500,
@@ -556,6 +562,119 @@ describe("applyBlockChanges", () => {
     const state = get(states);
     expect(leasePayment(state.leases[0])).toEqual({ gseq: 1, closedHeight: 150, paymentLeftOpen: false, withdrawn: 0n, balance: decFromInt(240) });
     expect(state.balance).toBe(decFromInt(5000 + 20 - 480));
+  });
+
+  it.each([
+    ["closes it as overdrawn at the last height before the keeper discards the close", 99, 99],
+    ["leaves it open at the first height the keeper discards the close", 100, null],
+    ["leaves it open at the last height the keeper discards the close", 299, null],
+    ["closes it as overdrawn at the height the keeper saves the close again", 300, 300]
+  ])("a deployment close message whose settlement overdraws: %s", (_, closeHeight, expectedClosedHeight) => {
+    const { states } = setupLeaseOwed640At({ height: closeHeight, deposit: "500" });
+
+    applyBlockChanges(states, block(closeHeight, [{ kind: "deploymentClosed", key: KEY }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+
+    const state = get(states);
+    expect(state.closedHeight).toBe(expectedClosedHeight);
+    expect(state.closeReason).toBe(expectedClosedHeight === null ? null : "overdrawn");
+    expect(state.leases[0].withdrawn).toBe(expectedClosedHeight === null ? 0n : decFromInt(500));
+  });
+
+  it("leaves the account unsettled and the lease open when the keeper discards an overdrawing deployment close", () => {
+    const { states } = setupLeaseOwed640At({ height: 200, deposit: "500" });
+
+    applyBlockChanges(states, block(200, [{ kind: "deploymentClosed", key: KEY }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+
+    const state = get(states);
+    expect(state.balance).toBe(decFromInt(500));
+    expect(state.withdrawn).toBe(0n);
+    expect(state.lastWithdrawHeight).toBe(120);
+    expect(state.events.map(event => event.type)).toEqual(["created", "bid_created", "lease_created"]);
+    expect(leasePayment(state.leases[0])).toEqual({ gseq: 1, closedHeight: null, paymentLeftOpen: false, withdrawn: 0n, balance: 0n });
+    expect(state.bids[0].state).toBe("active");
+  });
+
+  it("closes the deployment on a close message its balance covers while the keeper discards overdrawing closes", () => {
+    const { states } = setupLeaseOwed640At({ height: 200, deposit: "640" });
+
+    applyBlockChanges(states, block(200, [{ kind: "deploymentClosed", key: KEY }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+
+    const state = get(states);
+    expect(state.closedHeight).toBe(200);
+    expect(state.closeReason).toBe("close_message");
+    expect(state.leases[0].withdrawn).toBe(decFromInt(640));
+    expect(state.balance).toBe(0n);
+  });
+
+  it("counts only the open payments when it decides whether a close overdraws", () => {
+    const { states } = setup();
+    const secondLease = { ...LEASE_KEY, gseq: 2 };
+
+    applyBlockChanges(
+      states,
+      block(10, [create({ deposit: "1000", groups: twoGroups() }), bidCreated("8"), { ...bidCreated("8"), key: secondLease }]),
+      OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300
+    );
+    applyBlockChanges(states, block(120, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+    applyBlockChanges(states, block(130, [{ kind: "bidClosed", key: secondLease }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+    applyBlockChanges(states, block(230, [{ kind: "deploymentClosed", key: KEY }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+
+    const state = get(states);
+    expect(state.closeReason).toBe("close_message");
+    expect(state.leases.map(leasePayment)).toEqual([
+      { gseq: 1, closedHeight: 230, paymentLeftOpen: false, withdrawn: decFromInt(880), balance: 0n },
+      { gseq: 2, closedHeight: 130, paymentLeftOpen: false, withdrawn: decFromInt(80), balance: 0n }
+    ]);
+  });
+
+  it("closes the deployment on the chain's close event also where the keeper discards an overdrawing close message", () => {
+    const { states } = setupLeaseOwed640At({ height: 200, deposit: "500" });
+
+    applyBlockChanges(states, block(200, [{ kind: "deploymentClosedEvent", key: KEY }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+
+    expect(get(states).closedHeight).toBe(200);
+  });
+
+  it.each<[string, AkashChangeBody]>([
+    ["a lease close message", { kind: "leaseClosed", key: LEASE_KEY }],
+    ["a bid close message", { kind: "bidClosed", key: LEASE_KEY }],
+    ["a lease close event", { kind: "leaseClosedEvent", key: KEY, gseq: 1, oseq: 1, bseq: null, provider: PROVIDER }]
+  ])("closes the lease and leaves its payment open and unpaid when the keeper discards the overdrawing settlement of %s", (_, leaseClose) => {
+    const { states } = setupLeaseOwed640At({ height: 200, deposit: "500" });
+
+    applyBlockChanges(states, block(200, [leaseClose]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+
+    const state = get(states);
+    expect(state.closedHeight).toBeNull();
+    expect(state.balance).toBe(decFromInt(500));
+    expect(state.lastWithdrawHeight).toBe(120);
+    expect(leasePayment(state.leases[0])).toEqual({ gseq: 1, closedHeight: 200, paymentLeftOpen: true, withdrawn: 0n, balance: 0n });
+    expect(state.leases[0].closedBySettlement).toBe(false);
+  });
+
+  it("pays a lease whose close the keeper discarded for every block since the last saved settlement once a deposit covers it", () => {
+    const { states } = setupLeaseOwed640At({ height: 200, deposit: "500" });
+
+    applyBlockChanges(states, block(200, [{ kind: "leaseClosed", key: LEASE_KEY }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+    applyBlockChanges(states, block(210, [{ kind: "deploymentDeposited", key: KEY, amount: "2000" }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+    applyBlockChanges(states, block(320, [{ kind: "deploymentClosed", key: KEY }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+
+    const state = get(states);
+    expect(state.closeReason).toBe("close_message");
+    expect(leasePayment(state.leases[0])).toEqual({ gseq: 1, closedHeight: 200, paymentLeftOpen: false, withdrawn: decFromInt(1600), balance: 0n });
+    expect(state.balance).toBe(decFromInt(900));
+  });
+
+  it("closes the deployment as overdrawn at a withdrawal after the keeper discarded its close", () => {
+    const { states } = setupLeaseOwed640At({ height: 200, deposit: "500" });
+
+    applyBlockChanges(states, block(200, [{ kind: "deploymentClosed", key: KEY }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+    applyBlockChanges(states, block(250, [{ kind: "leaseWithdrawn", key: LEASE_KEY }]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+
+    const state = get(states);
+    expect(state.closedHeight).toBe(250);
+    expect(state.closeReason).toBe("overdrawn");
+    expect(state.leases[0].withdrawn).toBe(decFromInt(500));
   });
 
   it("counts a payment left open in the rate that predicts when the open leases run dry", () => {
@@ -1096,6 +1215,15 @@ describe("applyBlockChanges", () => {
       block(150, [{ kind: "bidClosed", key: secondLease }, { kind: "bidClosed", key: LEASE_KEY }, ...(input.sameBlockChanges ?? [])]),
       PAYMENT_LEFT_OPEN_FROM_150_UNTIL_200
     );
+
+    return { states };
+  }
+
+  function setupLeaseOwed640At(input: { height: number; deposit: string }) {
+    const states = new Map<string, DeploymentAggState>();
+
+    applyBlockChanges(states, block(10, [create({ deposit: input.deposit }), bidCreated("8")]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+    applyBlockChanges(states, block(input.height - 80, [leaseCreated()]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
 
     return { states };
   }
