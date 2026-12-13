@@ -725,7 +725,9 @@ describe("applyBlockChanges", () => {
     expect(state).toMatchObject({ closedHeight: 500, closedAt: CHAIN_CLOSE_TIME, closeReason: "close_event", lastWithdrawHeight: 200 });
     expect(state.balance).toBe(decFromString(expectedFunds));
     expect(state.withdrawn).toBe(decFromInt(742));
-    expect(state.leases).toEqual([expect.objectContaining({ closedHeight: 500, closedAt: CHAIN_CLOSE_TIME, withdrawn: decFromInt(742), balance: 0n })]);
+    expect(state.leases).toEqual([
+      expect.objectContaining({ closedHeight: 500, closedAt: CHAIN_CLOSE_TIME, withdrawn: decFromInt(742), balance: 0n, unsettled: decFromInt(5775) })
+    ]);
     expect(state.bids.map(bid => bid.closedHeight)).toEqual([500]);
     expect(state.events.filter(event => event.height === 500)).toEqual([expect.objectContaining({ type: "closed", details: { reason: "close_event" } })]);
   });
@@ -745,9 +747,17 @@ describe("applyBlockChanges", () => {
     applyBlockChanges(states, block(500, [{ kind: "deploymentClosedEvent", key: KEY }]), USDC_FORCED_CLOSE_AT_500);
 
     const state = get(states);
-    expect(state.leases.map(lease => ({ gseq: lease.gseq, closedHeight: lease.closedHeight, withdrawn: lease.withdrawn, balance: lease.balance }))).toEqual([
-      { gseq: 1, closedHeight: 500, withdrawn: 0n, balance: 0n },
-      { gseq: 2, closedHeight: 150, withdrawn: decFromInt(173), balance: decFromString("0.2") }
+    expect(
+      state.leases.map(lease => ({
+        gseq: lease.gseq,
+        closedHeight: lease.closedHeight,
+        withdrawn: lease.withdrawn,
+        balance: lease.balance,
+        unsettled: lease.unsettled
+      }))
+    ).toEqual([
+      { gseq: 1, closedHeight: 500, withdrawn: 0n, balance: 0n, unsettled: decFromString("5362.5") },
+      { gseq: 2, closedHeight: 150, withdrawn: decFromInt(173), balance: decFromString("0.2"), unsettled: 0n }
     ]);
     expect(state.balance).toBe(decFromString("44134.3"));
   });
