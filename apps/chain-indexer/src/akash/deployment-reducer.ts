@@ -296,7 +296,7 @@ function keeperDiscardsOverdrawingClose(state: DeploymentAggState, height: numbe
     return false;
   }
   const accountCopy = { balance: state.balance, lastWithdrawHeight: state.lastWithdrawHeight, closedHeight: state.closedHeight };
-  const paymentCopies = state.leases.filter(hasOpenPayment).map(lease => ({ ...lease }));
+  const paymentCopies = inEscrowPaymentOrder(state.leases.filter(hasOpenPayment)).map(lease => ({ ...lease }));
   return settle(accountCopy, paymentCopies, height, escrowRules).overdrawn;
 }
 
