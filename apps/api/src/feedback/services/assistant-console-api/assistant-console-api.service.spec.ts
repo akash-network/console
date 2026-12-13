@@ -201,7 +201,7 @@ describe(AssistantConsoleApiService.name, () => {
       const { data } = await service.read({ path: "/v1/leases" });
 
       expect(data).toEqual({
-        lease: { price: { usdPerMonth: 1.28 }, state: "active" },
+        lease: { price: { usdPerMonth: 1.26 }, state: "active" },
         escrow: { funds: { usd: 5 }, transferred: { usd: 1 } },
         spendLimit: { usd: 3 },
         wallet: { creditAmountUsd: 25, trialDurationDays: 30, topUpMinAmountUsd: 20 },
@@ -216,7 +216,7 @@ describe(AssistantConsoleApiService.name, () => {
       const { service } = setup({ body: { deployments: [{ dseq: "42", denom: "uact", price: "2.93", pricePerBlock: 1, note: "12" }] } });
 
       expect((await service.read({ path: "/v1/leases" })).data).toEqual({
-        deployments: [{ dseq: "42", priceUsdPerMonth: 1.28, pricePerBlockUsdPerMonth: 0.44, note: "12" }]
+        deployments: [{ dseq: "42", priceUsdPerMonth: 1.26, pricePerBlockUsdPerMonth: 0.43, note: "12" }]
       });
     });
 
@@ -420,14 +420,20 @@ describe(AssistantConsoleApiService.name, () => {
     const executionContextService = mock<ExecutionContextService>({ get: getFromContext as ExecutionContextService["get"] });
 
     const addressNamesService = mock<AssistantAddressNamesService>();
-    addressNamesService.withAddressesNamed.mockImplementation(async value => JSON.parse(JSON.stringify(value).replaceAll(PROVIDER, "provider provider.europlots.com")));
+    addressNamesService.withAddressesNamed.mockImplementation(async value =>
+      JSON.parse(JSON.stringify(value).replaceAll(PROVIDER, "provider provider.europlots.com"))
+    );
 
     const denomExchangeService = mock<DenomExchangeService>();
     denomExchangeService.getExchangeRateToUSD.mockResolvedValue(
       mock<Awaited<ReturnType<DenomExchangeService["getExchangeRateToUSD"]>>>({ price: input.aktPrice ?? 1 })
     );
 
-    const service = new AssistantConsoleApiService(consoleApi, executionContextService, addressNamesService, new AssistantUsdService(denomExchangeService),
+    const service = new AssistantConsoleApiService(
+      consoleApi,
+      executionContextService,
+      addressNamesService,
+      new AssistantUsdService(denomExchangeService),
       mock<AuthService>({ currentUser: mock<UserOutput>({ id: "u-reader" }) })
     );
 
