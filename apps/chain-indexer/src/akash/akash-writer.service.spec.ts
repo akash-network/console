@@ -1,4 +1,5 @@
 import type { SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
@@ -6,6 +7,7 @@ import { mock } from "vitest-mock-extended";
 import type { AkashBlockChanges, AkashChangeBody } from "@src/akash/akash-changes";
 import { AkashWriter } from "@src/akash/akash-writer.service";
 import { decFromInt } from "@src/akash/dec";
+import { INSERT_CHUNK_SIZE } from "@src/db/insert-chunk-size";
 import { Bids, DeploymentEvents, DeploymentGroupResources, DeploymentGroups, Deployments, Leases } from "@src/db/schema";
 import type { EnvConfig } from "@src/providers/app-config.provider";
 import type { ChainTransaction } from "@src/providers/db.provider";
@@ -285,6 +287,87 @@ describe(AkashWriter.name, () => {
     expect(rowsFor(inserts, Deployments)).toEqual([expect.objectContaining({ balance: "900", closedHeight: 1_000_010 })]);
   });
 
+  it("splits the deployments, groups, bids and leases of a batch into statements that stay within the insert limit", async () => {
+    const { writer, tx, inserts } = setup();
+    const dseqs = Array.from({ length: INSERT_CHUNK_SIZE + 1 }, (_, index) => String(index + 1));
+
+    await writer.write(
+      tx,
+      [
+        block(
+          100,
+          dseqs.flatMap(dseq => [
+            { ...create(), key: { owner: OWNER, dseq } },
+            { ...bidCreated("10"), key: { ...LEASE_KEY, dseq } }
+          ])
+        ),
+        block(
+          110,
+          dseqs.map(dseq => ({ kind: "leaseCreated", key: { ...LEASE_KEY, dseq } }))
+        )
+      ],
+      ACCOUNT_IDS
+    );
+
+    for (const table of [Deployments, DeploymentGroups, Bids, Leases]) {
+      expect(inserts.filter(insert => insert.table === table).map(insert => insert.rows.length)).toEqual([INSERT_CHUNK_SIZE, 1]);
+    }
+    const leases = rowsFor(inserts, Leases);
+    expect(new Set(leases.map(lease => lease.deploymentId)).size).toBe(INSERT_CHUNK_SIZE + 1);
+    expect(new Set(leases.map(lease => lease.deploymentGroupId)).size).toBe(INSERT_CHUNK_SIZE + 1);
+  });
+
+  it("updates only the columns that change after creation when a row already exists", async () => {
+    const { writer, tx, upserts } = setup();
+    const leaseOrBidKey = ["deployment_id", "gseq", "oseq", "bseq", "provider_account_id"];
+
+    await writer.write(tx, [block(100, [create(), bidCreated("10")]), block(110, [{ kind: "leaseCreated", key: LEASE_KEY }])], ACCOUNT_IDS);
+
+    expect(conflictClause(upserts, Deployments)).toEqual({
+      target: ["owner_account_id", "dseq"],
+      set: {
+        denom: "excluded.denom",
+        deposit: "excluded.deposit",
+        balance: "excluded.balance",
+        withdrawnAmount: "excluded.withdrawn_amount",
+        blockRate: "excluded.block_rate",
+        lastWithdrawHeight: "excluded.last_withdraw_height",
+        lastProcessedHeight: "excluded.last_processed_height",
+        closedHeight: "excluded.closed_height",
+        closedAt: "excluded.closed_at",
+        closeReason: "excluded.close_reason"
+      }
+    });
+    expect(conflictClause(upserts, DeploymentGroups)).toEqual({
+      target: ["deployment_id", "gseq"],
+      set: { state: "excluded.state", closedHeight: "excluded.closed_height" }
+    });
+    expect(conflictClause(upserts, Bids)).toEqual({
+      target: leaseOrBidKey,
+      set: {
+        price: "excluded.price",
+        denom: "excluded.denom",
+        state: "excluded.state",
+        createdHeight: "excluded.created_height",
+        closedHeight: "excluded.closed_height",
+        closedBySettlement: "excluded.closed_by_settlement"
+      }
+    });
+    expect(conflictClause(upserts, Leases)).toEqual({
+      target: leaseOrBidKey,
+      set: {
+        balance: "excluded.balance",
+        withdrawnAmount: "excluded.withdrawn_amount",
+        unsettledAmount: "excluded.unsettled_amount",
+        paymentLeftOpen: "excluded.payment_left_open",
+        predictedClosedHeight: "excluded.predicted_closed_height",
+        closedHeight: "excluded.closed_height",
+        closedAt: "excluded.closed_at",
+        closedBySettlement: "excluded.closed_by_settlement"
+      }
+    });
+  });
+
   it("re-selects the deployment id when a guarded upsert returns no row", async () => {
     const { writer, tx, inserts } = setup({ returningEmpty: true });
 
@@ -482,6 +565,14 @@ describe(AkashWriter.name, () => {
 
   function rowsFor(inserts: { table: unknown; rows: Record<string, unknown>[] }[], table: unknown): Record<string, unknown>[] {
     return inserts.filter(insert => insert.table === table).flatMap(insert => insert.rows);
+  }
+
+  function conflictClause(upserts: { table: unknown; config: Record<string, SQL | unknown> }[], table: unknown) {
+    const config = upserts.find(upsert => upsert.table === table)?.config as { target: PgColumn[]; set: Record<string, SQL> };
+    return {
+      target: config.target.map(column => column.name),
+      set: Object.fromEntries(Object.entries(config.set).map(([column, value]) => [column, whereSql(value)]))
+    };
   }
 
   function whereSql(where: SQL): string {

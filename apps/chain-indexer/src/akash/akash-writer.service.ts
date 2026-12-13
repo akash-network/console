@@ -1,4 +1,5 @@
 import { and, eq, inArray, or, sql } from "drizzle-orm";
+import chunk from "lodash/chunk";
 import groupBy from "lodash/groupBy";
 import { inject, singleton } from "tsyringe";
 
@@ -12,6 +13,7 @@ import type { NetworkBlockDelta } from "@src/akash/network-delta";
 import { diffNetworkDelta, isEmptyNetworkDelta, snapshotNetworkState } from "@src/akash/network-delta";
 import type { EscrowRules } from "@src/akash/settlement";
 import { sumLeaseRate } from "@src/akash/settlement";
+import { INSERT_CHUNK_SIZE } from "@src/db/insert-chunk-size";
 import { insertChunked } from "@src/db/insert-chunked";
 import { Accounts, Bids, DeploymentEvents, DeploymentGroupResources, DeploymentGroups, Deployments, Leases } from "@src/db/schema";
 import { sqlExcluded } from "@src/db/sql-excluded";
@@ -279,28 +281,32 @@ export class AkashWriter {
       persistentStorageBytes: state.persistentStorageBytes
     }));
 
-    const inserted = await tx
-      .insert(Deployments)
-      .values(rows)
-      .onConflictDoUpdate({
-        target: [Deployments.ownerAccountId, Deployments.dseq],
-        set: {
-          denom: sqlExcluded("denom"),
-          deposit: sqlExcluded("deposit"),
-          balance: sqlExcluded("balance"),
-          withdrawnAmount: sqlExcluded("withdrawn_amount"),
-          blockRate: sqlExcluded("block_rate"),
-          lastWithdrawHeight: sqlExcluded("last_withdraw_height"),
-          lastProcessedHeight: sqlExcluded("last_processed_height"),
-          closedHeight: sqlExcluded("closed_height"),
-          closedAt: sqlExcluded("closed_at"),
-          closeReason: sqlExcluded("close_reason")
-        },
-        setWhere: sql`excluded.last_processed_height >= ${Deployments.lastProcessedHeight}`
-      })
-      .returning({ id: Deployments.id, ownerAccountId: Deployments.ownerAccountId, dseq: Deployments.dseq });
-
-    const idByOwnerDseq = new Map(inserted.map(row => [ownerDseqKey(row.ownerAccountId, row.dseq), row.id]));
+    const idByOwnerDseq = new Map<string, number>();
+    for (const rowChunk of chunk(rows, INSERT_CHUNK_SIZE)) {
+      const inserted = await tx
+        .insert(Deployments)
+        .values(rowChunk)
+        .onConflictDoUpdate({
+          target: [Deployments.ownerAccountId, Deployments.dseq],
+          set: {
+            denom: sqlExcluded("denom"),
+            deposit: sqlExcluded("deposit"),
+            balance: sqlExcluded("balance"),
+            withdrawnAmount: sqlExcluded("withdrawn_amount"),
+            blockRate: sqlExcluded("block_rate"),
+            lastWithdrawHeight: sqlExcluded("last_withdraw_height"),
+            lastProcessedHeight: sqlExcluded("last_processed_height"),
+            closedHeight: sqlExcluded("closed_height"),
+            closedAt: sqlExcluded("closed_at"),
+            closeReason: sqlExcluded("close_reason")
+          },
+          setWhere: sql`excluded.last_processed_height >= ${Deployments.lastProcessedHeight}`
+        })
+        .returning({ id: Deployments.id, ownerAccountId: Deployments.ownerAccountId, dseq: Deployments.dseq });
+      for (const row of inserted) {
+        idByOwnerDseq.set(ownerDseqKey(row.ownerAccountId, row.dseq), row.id);
+      }
+    }
     for (const state of touched) {
       const id = idByOwnerDseq.get(ownerDseqKey(requireAccountId(accountIds, state.key.owner), state.key.dseq));
       if (id !== undefined) {
@@ -329,21 +335,20 @@ export class AkashWriter {
       const deploymentId = this.#requireDeploymentId(deploymentIds, state);
       return state.groups.map(group => ({ deploymentId, gseq: group.gseq, state: group.state, closedHeight: group.closedHeight }));
     });
-    if (rows.length === 0) {
-      return;
-    }
 
-    const affected = await tx
-      .insert(DeploymentGroups)
-      .values(rows)
-      .onConflictDoUpdate({
-        target: [DeploymentGroups.deploymentId, DeploymentGroups.gseq],
-        set: { state: sqlExcluded("state"), closedHeight: sqlExcluded("closed_height") }
-      })
-      .returning({ id: DeploymentGroups.id, deploymentId: DeploymentGroups.deploymentId, gseq: DeploymentGroups.gseq });
+    for (const rowChunk of chunk(rows, INSERT_CHUNK_SIZE)) {
+      const affected = await tx
+        .insert(DeploymentGroups)
+        .values(rowChunk)
+        .onConflictDoUpdate({
+          target: [DeploymentGroups.deploymentId, DeploymentGroups.gseq],
+          set: { state: sqlExcluded("state"), closedHeight: sqlExcluded("closed_height") }
+        })
+        .returning({ id: DeploymentGroups.id, deploymentId: DeploymentGroups.deploymentId, gseq: DeploymentGroups.gseq });
 
-    for (const row of affected) {
-      groupIds.set(`${row.deploymentId}/${row.gseq}`, row.id);
+      for (const row of affected) {
+        groupIds.set(`${row.deploymentId}/${row.gseq}`, row.id);
+      }
     }
   }
 
@@ -393,24 +398,23 @@ export class AkashWriter {
         closedBySettlement: bid.closedBySettlement
       }));
     });
-    if (rows.length === 0) {
-      return;
-    }
 
-    await tx
-      .insert(Bids)
-      .values(rows)
-      .onConflictDoUpdate({
-        target: [Bids.deploymentId, Bids.gseq, Bids.oseq, Bids.bseq, Bids.providerAccountId],
-        set: {
-          price: sqlExcluded("price"),
-          denom: sqlExcluded("denom"),
-          state: sqlExcluded("state"),
-          createdHeight: sqlExcluded("created_height"),
-          closedHeight: sqlExcluded("closed_height"),
-          closedBySettlement: sqlExcluded("closed_by_settlement")
-        }
-      });
+    for (const rowChunk of chunk(rows, INSERT_CHUNK_SIZE)) {
+      await tx
+        .insert(Bids)
+        .values(rowChunk)
+        .onConflictDoUpdate({
+          target: [Bids.deploymentId, Bids.gseq, Bids.oseq, Bids.bseq, Bids.providerAccountId],
+          set: {
+            price: sqlExcluded("price"),
+            denom: sqlExcluded("denom"),
+            state: sqlExcluded("state"),
+            createdHeight: sqlExcluded("created_height"),
+            closedHeight: sqlExcluded("closed_height"),
+            closedBySettlement: sqlExcluded("closed_by_settlement")
+          }
+        });
+    }
   }
 
   async #flushLeases(
@@ -448,26 +452,25 @@ export class AkashWriter {
         persistentStorageBytes: lease.persistentStorageBytes
       }));
     });
-    if (rows.length === 0) {
-      return;
-    }
 
-    await tx
-      .insert(Leases)
-      .values(rows)
-      .onConflictDoUpdate({
-        target: [Leases.deploymentId, Leases.gseq, Leases.oseq, Leases.bseq, Leases.providerAccountId],
-        set: {
-          balance: sqlExcluded("balance"),
-          withdrawnAmount: sqlExcluded("withdrawn_amount"),
-          unsettledAmount: sqlExcluded("unsettled_amount"),
-          paymentLeftOpen: sqlExcluded("payment_left_open"),
-          predictedClosedHeight: sqlExcluded("predicted_closed_height"),
-          closedHeight: sqlExcluded("closed_height"),
-          closedAt: sqlExcluded("closed_at"),
-          closedBySettlement: sqlExcluded("closed_by_settlement")
-        }
-      });
+    for (const rowChunk of chunk(rows, INSERT_CHUNK_SIZE)) {
+      await tx
+        .insert(Leases)
+        .values(rowChunk)
+        .onConflictDoUpdate({
+          target: [Leases.deploymentId, Leases.gseq, Leases.oseq, Leases.bseq, Leases.providerAccountId],
+          set: {
+            balance: sqlExcluded("balance"),
+            withdrawnAmount: sqlExcluded("withdrawn_amount"),
+            unsettledAmount: sqlExcluded("unsettled_amount"),
+            paymentLeftOpen: sqlExcluded("payment_left_open"),
+            predictedClosedHeight: sqlExcluded("predicted_closed_height"),
+            closedHeight: sqlExcluded("closed_height"),
+            closedAt: sqlExcluded("closed_at"),
+            closedBySettlement: sqlExcluded("closed_by_settlement")
+          }
+        });
+    }
   }
 
   async #flushEvents(tx: ChainTransaction, touched: DeploymentAggState[], deploymentIds: Map<string, number>): Promise<void> {
