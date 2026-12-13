@@ -3,3 +3,6 @@ workloadIdentity:
   audience: https://iam.googleapis.com/projects/990591846868/locations/global/workloadIdentityPools/console-cluster/providers/tx-signer-staging-sandbox
 fundingControls:
   migrate: true
+keyServiceTls:
+  enabled: true
+  secretName: tx-signer-sandbox-key-service-tls
