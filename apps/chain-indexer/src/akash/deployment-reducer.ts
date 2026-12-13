@@ -354,13 +354,15 @@ function confirmSettlementCloses(state: DeploymentAggState): void {
   }
 }
 
-/** The akash-node v1.1.0 upgrade paid no lease of the axlUSDC deployments it closed: it zeroed their balances and took their rate times the sum of the block height and the last settlement height out of the funds. */
+/** The akash-node v1.1.0 upgrade paid no lease of the axlUSDC deployments it closed: it zeroed their balances, recorded each lease's rate times the sum of the block height and the last settlement height as unsettled, and took the total out of the funds. */
 function closeWithoutSettlement(state: DeploymentAggState, block: AkashBlockChanges): void {
   const openPayments = state.leases.filter(hasOpenPayment);
-  const miscomputedDebt = decMulInt(sumLeaseRate(openPayments), BigInt(block.height + (state.lastWithdrawHeight ?? 0)));
+  const miscountedBlocks = BigInt(block.height + (state.lastWithdrawHeight ?? 0));
+  const miscomputedDebt = decMulInt(sumLeaseRate(openPayments), miscountedBlocks);
   state.balance = state.balance > miscomputedDebt ? state.balance - miscomputedDebt : 0n;
   for (const lease of openPayments) {
     lease.balance = 0n;
+    lease.unsettled = decMulInt(lease.price, miscountedBlocks);
   }
   closeDeployment(state, block, "close_event", true);
 }
