@@ -14,36 +14,23 @@ import { TrialStatusPanel } from "@src/components/billing-usage/TrialStatusPanel
 import { useBillingBackgroundLoading } from "@src/components/billing-usage/useBillingBackgroundLoading";
 import Layout from "@src/components/layout/Layout";
 import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
-import { useFlag } from "@src/hooks/useFlag";
 import { useSkipOnboardingOnVisit } from "@src/hooks/useSkipOnboardingOnVisit";
 
 export const BillingPage: FC = () => {
-  const isAutoCreditReloadEnabled = useFlag("auto_credit_reload");
   const isBackgroundLoading = useBillingBackgroundLoading();
   useSkipOnboardingOnVisit("billing");
 
   return (
     <Layout background="dots" isLoading={isBackgroundLoading} disableContainer containerClassName="flex h-full flex-col justify-between">
       <NextSeo title="Billing" />
-      <SettingsLayout
-        title="Billing"
-        description="Manage your balance, payment methods, and payment history."
-        headerActions={isAutoCreditReloadEnabled ? <AddToBalanceButton /> : undefined}
-      >
+      <SettingsLayout title="Billing" description="Manage your balance, payment methods, and payment history." headerActions={<AddToBalanceButton />}>
         <TrialStatusPanel />
-        {isAutoCreditReloadEnabled ? (
-          <BillingActionsProvider>
-            <AccountBalanceOverview footerAction={<AutoRechargeRow />} />
-            <PaymentMethodsContainer>{props => <PaymentMethodsView {...props} />}</PaymentMethodsContainer>
-            <BillingDetailsView />
-            <BillingContainer>{props => <BillingView {...props} />}</BillingContainer>
-          </BillingActionsProvider>
-        ) : (
-          <>
-            <BillingDetailsView />
-            <BillingContainer>{props => <BillingView {...props} />}</BillingContainer>
-          </>
-        )}
+        <BillingActionsProvider>
+          <AccountBalanceOverview footerAction={<AutoRechargeRow />} />
+          <PaymentMethodsContainer>{props => <PaymentMethodsView {...props} />}</PaymentMethodsContainer>
+          <BillingDetailsView />
+          <BillingContainer>{props => <BillingView {...props} />}</BillingContainer>
+        </BillingActionsProvider>
       </SettingsLayout>
     </Layout>
   );

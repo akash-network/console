@@ -9,8 +9,8 @@ export const AkashValidatorAddressSchema = z.string().refine(val => isValidBech3
 /** The chain stores a dseq as a uint64 and refuses a larger one, which would otherwise surface as a 500. */
 export const MAX_DSEQ = 2n ** 64n - 1n;
 
-export const DseqSchema = z
-  .bigint({ coerce: true })
+export const DseqSchema = z.coerce
+  .bigint()
   .positive()
   .max(MAX_DSEQ)
   .transform(val => val.toString())

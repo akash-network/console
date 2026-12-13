@@ -850,6 +850,32 @@ describe(LeaseService.name, () => {
         }),
         reconcileLeaseCreateOptionsFor("match-1", new Date("2026-01-01T00:00:00.000Z"))
       );
+      expect(jobQueueService.cancelCreatedBy).not.toHaveBeenCalled();
+    });
+
+    it("replaces a check an earlier lease of the rematched deploy left waiting with one for the lease just queued", async () => {
+      vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00.000Z"), toFake: ["Date"] });
+      const { service, jobQueueService, wallet } = setup();
+      const lease = { dseq: "100", gseq: 1, oseq: 2, provider: createAkashAddress() };
+      jobQueueService.enqueue.mockResolvedValueOnce("create-lease-job-1").mockResolvedValueOnce(null).mockResolvedValueOnce("reconcile-job-2");
+
+      await service.queueAutoLeases({ wallet, userId: wallet.userId }, [lease], "match-1");
+
+      const reconcile = new ReconcileLeaseCreate({
+        userId: wallet.userId,
+        walletId: wallet.id,
+        owner: wallet.address,
+        leases: [lease],
+        activityId: "match-1",
+        createLeaseJobId: "create-lease-job-1",
+        oneClickPick: "console"
+      });
+      const options = reconcileLeaseCreateOptionsFor("match-1", new Date("2026-01-01T00:00:00.000Z"));
+      expect(jobQueueService.enqueue).toHaveBeenNthCalledWith(2, reconcile, options);
+      expect(jobQueueService.cancelCreatedBy).toHaveBeenCalledWith({ name: "ReconcileLeaseCreate", singletonKey: "reconcileLeaseCreate.match-1" });
+      expect(jobQueueService.enqueue).toHaveBeenNthCalledWith(3, reconcile, options);
+      expect(jobQueueService.cancelCreatedBy.mock.invocationCallOrder[0]).toBeLessThan(jobQueueService.enqueue.mock.invocationCallOrder[2]);
+      expect(jobQueueService.cancelCreatedBy.mock.invocationCallOrder[0]).toBeGreaterThan(jobQueueService.enqueue.mock.invocationCallOrder[1]);
     });
 
     it("leaves the match's activity alone when a lease is already being created for the deployment", async () => {

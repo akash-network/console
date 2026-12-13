@@ -1,8 +1,5 @@
 import type { DeploymentInfo } from "@akashnetwork/http-sdk";
-import { DeploymentInfoSchema } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
-
-import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 export const generateDeploymentBalanceResponse = ({
   funds = [{ denom: "uakt", amount: faker.number.int({ min: 0, max: 10000 }) }],
@@ -13,19 +10,27 @@ export const generateDeploymentBalanceResponse = ({
   state: "active" | "closed";
   settledAt?: number;
 }): DeploymentInfo => {
-  const deploymentInfo = generateMock(DeploymentInfoSchema);
+  const owner = faker.string.alphanumeric(44);
+  const dseq = String(faker.number.int({ min: 1, max: 1_000_000 }));
 
-  if (funds) {
-    deploymentInfo.escrow_account.state.funds = funds.map(({ denom, amount }) => ({ denom, amount: String(amount) }));
-  }
-
-  if (settledAt) {
-    deploymentInfo.escrow_account.state.settled_at = String(settledAt);
-  }
-
-  if (state) {
-    deploymentInfo.deployment.state = state;
-  }
-
-  return deploymentInfo;
+  return {
+    deployment: {
+      id: { owner, dseq },
+      state,
+      hash: faker.string.hexadecimal({ length: 64, prefix: "" }),
+      created_at: String(faker.number.int({ min: 1, max: 1_000_000 }))
+    },
+    groups: [],
+    escrow_account: {
+      id: { scope: "deployment", xid: `${owner}/${dseq}` },
+      state: {
+        owner,
+        state: "open",
+        transferred: [],
+        settled_at: String(settledAt),
+        funds: funds.map(({ denom, amount }) => ({ denom, amount: String(amount) })),
+        deposits: []
+      }
+    }
+  };
 };

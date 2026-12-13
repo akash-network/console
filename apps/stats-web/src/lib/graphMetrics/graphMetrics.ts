@@ -1,8 +1,14 @@
+import type { SeriesPoint } from "@/lib/series/series";
+import { toSeries, toSeriesAfterCompletedDays } from "@/lib/series/series";
 import { formatBytes, formatCompact, formatNumber, formatUsd } from "@/lib/statsFormat/statsFormat";
-import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
+import type { BmeDashboardData, DashboardData, FrozenWalletsDashboardData, SinkDashboardData } from "@/types";
+import type { FeatureFlag } from "@/types/feature-flags";
+import type { GraphResponse } from "@/types/snapshots";
 import {
   BmeSnapshots,
   BmeSnapshotsUrlParam,
+  FrozenWalletsSnapshots,
+  FrozenWalletsSnapshotsUrlParam,
   ProviderSnapshots,
   ProviderSnapshotsUrlParam,
   SinkSnapshots,
@@ -11,12 +17,13 @@ import {
   SnapshotsUrlParam
 } from "@/types/snapshots";
 
-export type GraphKind = "graph" | "provider-graph" | "bme-graph" | "solana-migration-graph";
+export type GraphKind = "graph" | "provider-graph" | "bme-graph" | "solana-migration-graph" | "frozen-wallets-graph";
 
 export type GraphSources = {
   dashboard?: DashboardData;
   bme?: BmeDashboardData;
   sink?: SinkDashboardData;
+  frozenWallets?: FrozenWalletsDashboardData;
 };
 
 export type GraphMetric = {
@@ -32,6 +39,11 @@ export type GraphMetric = {
   formatValue: (value: number) => string;
   formatAxisValue: (value: number) => string;
   readCurrent: (sources: GraphSources) => number | undefined;
+  snapshotsEndOnCompletedDay?: boolean;
+  measuresLast24Hours?: boolean;
+  measuresSinceUtcMidnight?: boolean;
+  hasWholeNumberAxis?: boolean;
+  featureFlag?: FeatureFlag;
 };
 
 const asIs = (value: number) => value;
@@ -43,7 +55,7 @@ const usd = {
   formatValue: (value: number) => formatUsd(value),
   formatAxisValue: (value: number) => formatUsd(value, { compact: true })
 };
-const count = { csvUnit: "count", scale: asIs, formatValue: formatNumber, formatAxisValue: formatCompact };
+const count = { csvUnit: "count", scale: asIs, formatValue: formatNumber, formatAxisValue: formatCompact, hasWholeNumberAxis: true };
 const vcpu = { csvUnit: "vCPU", scale: fromMilli, formatValue: (value: number) => `${formatNumber(value)} vCPU`, formatAxisValue: formatCompact };
 const bytes = { csvUnit: "bytes", scale: asIs, formatValue: formatBytes, formatAxisValue: formatBytes };
 const tokens = (denom: string) => ({
@@ -76,7 +88,20 @@ export const GRAPH_METRICS: GraphMetric[] = [
     label: "Daily spend",
     title: "Daily spend (USD)",
     description: "USD paid to providers per day across all leases, with ACT and AKT converted to USD.",
-    readCurrent: fromNow(now => fromMicro(now.dailyUUsdSpent))
+    readCurrent: fromNow(now => fromMicro(now.dailyUUsdSpent)),
+    measuresLast24Hours: true
+  },
+  {
+    ...graph(SnapshotsUrlParam.dailyNetUsdSpent, Snapshots.dailyUUsdSpentNetOfTrialCredits),
+    ...usd,
+    group: "Spend",
+    label: "Daily net spend",
+    title: "Daily net spend (USD)",
+    description: "USD paid to providers per day, net of Console free-trial credits.",
+    readCurrent: () => undefined,
+    snapshotsEndOnCompletedDay: true,
+    measuresLast24Hours: true,
+    featureFlag: "daily_net_spend_graph"
   },
   {
     ...graph(SnapshotsUrlParam.totalUSDSpent, Snapshots.totalUUsdSpent),
@@ -94,7 +119,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     label: "Daily ACT spend",
     title: "Daily ACT spent",
     description: "ACT paid to providers per day. Includes historical USDC at 1:1.",
-    readCurrent: fromNow(now => fromMicro(now.dailyUActSpent))
+    readCurrent: fromNow(now => fromMicro(now.dailyUActSpent)),
+    measuresLast24Hours: true
   },
   {
     ...graph(SnapshotsUrlParam.totalACTSpent, Snapshots.totalUActSpent),
@@ -112,7 +138,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     label: "Daily AKT spend",
     title: "Daily AKT spent",
     description: "AKT paid to providers per day.",
-    readCurrent: fromNow(now => fromMicro(now.dailyUAktSpent))
+    readCurrent: fromNow(now => fromMicro(now.dailyUAktSpent)),
+    measuresLast24Hours: true
   },
   {
     ...graph(SnapshotsUrlParam.totalAKTSpent, Snapshots.totalUAktSpent),
@@ -139,7 +166,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     label: "New leases / day",
     title: "New leases per day",
     description: "Fresh deployments matched with providers each day.",
-    readCurrent: fromNow(now => now.dailyLeaseCount)
+    readCurrent: fromNow(now => now.dailyLeaseCount),
+    measuresLast24Hours: true
   },
   {
     ...graph(SnapshotsUrlParam.allTimeDeploymentCount, Snapshots.totalLeaseCount),
@@ -232,7 +260,8 @@ export const GRAPH_METRICS: GraphMetric[] = [
     readCurrent: fromCapacity(capacity => capacity.totalStorage)
   },
   ...bmeMetrics(),
-  ...solanaMigrationMetrics()
+  ...solanaMigrationMetrics(),
+  ...frozenWalletsMetrics()
 ];
 
 function bmeMetrics(): GraphMetric[] {
@@ -252,6 +281,14 @@ function bmeMetrics(): GraphMetric[] {
     [BmeSnapshotsUrlParam.totalAktReminted, BmeSnapshots.totalAktReminted, "AKT", "Total AKT reminted", "AKT reminted from burned ACT, all-time."]
   ];
 
+  const dailyUrlParams = new Set([
+    BmeSnapshotsUrlParam.dailyNetAktBurned,
+    BmeSnapshotsUrlParam.dailyAktBurnedForAct,
+    BmeSnapshotsUrlParam.dailyActMinted,
+    BmeSnapshotsUrlParam.dailyActBurnedForAkt,
+    BmeSnapshotsUrlParam.dailyAktReminted
+  ]);
+
   return definitions.map(([urlParam, snapshot, unit, title, description]) => ({
     ...bmeGraph(urlParam, snapshot),
     ...(unit === "ratio" ? ratio : tokens(unit)),
@@ -259,6 +296,7 @@ function bmeMetrics(): GraphMetric[] {
     label: title,
     title,
     description,
+    measuresSinceUtcMidnight: dailyUrlParams.has(urlParam),
     readCurrent: (sources: GraphSources) => {
       const value = fromBme(snapshot)(sources);
 
@@ -280,6 +318,8 @@ function solanaMigrationMetrics(): GraphMetric[] {
     ["uniqueSenders", "count", "Migrating addresses", "Addresses migrating to Solana", "Akash addresses that have started a migration transfer, all-time."]
   ];
 
+  const dailyKeys = new Set<keyof typeof SinkSnapshots>(["dailyMintedUakt", "dailyMintedTransfers"]);
+
   return definitions.map(([key, unit, label, title, description]) => ({
     ...solanaMigrationGraph(key),
     ...(unit === "count" ? count : tokens(unit)),
@@ -287,6 +327,7 @@ function solanaMigrationMetrics(): GraphMetric[] {
     label,
     title,
     description,
+    measuresLast24Hours: dailyKeys.has(key),
     readCurrent: (sources: GraphSources) => {
       const value = sources.sink?.now?.[key];
 
@@ -295,8 +336,101 @@ function solanaMigrationMetrics(): GraphMetric[] {
   }));
 }
 
-export function findGraphMetric(kind: GraphKind, urlParam: string) {
-  return GRAPH_METRICS.find(metric => metric.kind === kind && metric.urlParam === urlParam);
+function frozenWalletsMetrics(): GraphMetric[] {
+  const definitions: [keyof typeof FrozenWalletsSnapshots, "AKT" | "count", string, string, string][] = [
+    [
+      "walletCount",
+      "count",
+      "Frozen wallets",
+      "Frozen wallets",
+      "Wallets frozen through the hold module, by their owner or by a network upgrade. A freeze is permanent."
+    ],
+    [
+      "upgradeFrozenWalletCount",
+      "count",
+      "Frozen by upgrade",
+      "Wallets frozen by a network upgrade",
+      "Compromised wallets a network upgrade froze, with no transaction from their owner."
+    ],
+    [
+      "ownerFrozenWalletCount",
+      "count",
+      "Frozen by owner",
+      "Wallets frozen by their owner",
+      "Wallets whose owner sent the transaction that freezes them. It can't be undone."
+    ],
+    [
+      "totalUakt",
+      "AKT",
+      "AKT frozen",
+      "AKT frozen",
+      "Everything frozen wallets own: unbonding, held by the hold module, liquid and staked. Held and unbonding AKT is meant to go back to owners through a future claim; liquid and staked AKT stays locked."
+    ],
+    [
+      "unbondingUakt",
+      "AKT",
+      "AKT unbonding",
+      "Frozen AKT unbonding",
+      "AKT frozen wallets are unbonding. Once it unlocks, the hold module keeps it for a future claim."
+    ],
+    [
+      "heldUakt",
+      "AKT",
+      "AKT held",
+      "AKT held by the hold module",
+      "Staking rewards and unbonded AKT the hold module keeps for frozen wallets, for a claim a future governance proposal will set up."
+    ],
+    [
+      "liquidUakt",
+      "AKT",
+      "AKT liquid",
+      "Frozen AKT in wallet balances",
+      "AKT in the balances of frozen wallets. It can never be sent, and the planned claim only covers held AKT."
+    ],
+    [
+      "stakedUakt",
+      "AKT",
+      "AKT staked",
+      "Frozen AKT staked",
+      "AKT frozen wallets still have delegated to validators. They can't undelegate it, and its rewards go to the hold module."
+    ]
+  ];
+
+  return definitions.map(([key, unit, label, title, description]) => ({
+    kind: "frozen-wallets-graph" as const,
+    urlParam: FrozenWalletsSnapshotsUrlParam[key],
+    snapshot: FrozenWalletsSnapshots[key],
+    ...(unit === "count" ? count : tokens(unit)),
+    group: "Frozen wallets",
+    label,
+    title,
+    description,
+    readCurrent: (sources: GraphSources) => {
+      const value = sources.frozenWallets?.now?.[key];
+
+      return value === undefined || unit === "count" ? value : fromMicro(value);
+    }
+  }));
+}
+
+export function selectEnabledGraphMetrics(metrics: GraphMetric[], isFlagEnabled: Record<FeatureFlag, boolean>) {
+  return metrics.filter(metric => !metric.featureFlag || isFlagEnabled[metric.featureFlag]);
+}
+
+export function findGraphMetric(kind: GraphKind, urlParam: string, metrics: GraphMetric[] = GRAPH_METRICS) {
+  return metrics.find(metric => metric.kind === kind && metric.urlParam === urlParam);
+}
+
+export function toMetricSeries(metric: Pick<GraphMetric, "scale" | "snapshotsEndOnCompletedDay">, graph: GraphResponse): SeriesPoint[] {
+  return metric.snapshotsEndOnCompletedDay ? toSeriesAfterCompletedDays(graph, metric.scale) : toSeries(graph, metric.scale);
+}
+
+export function describeLatestWindow(metric: Pick<GraphMetric, "measuresLast24Hours" | "measuresSinceUtcMidnight">, series: SeriesPoint[]) {
+  if (!series.length) return undefined;
+  if (metric.measuresLast24Hours) return "Last 24h · live";
+  if (metric.measuresSinceUtcMidnight) return "Since 00:00 UTC · live";
+
+  return undefined;
 }
 
 export function graphMetricHref(metric: Pick<GraphMetric, "kind" | "urlParam">) {

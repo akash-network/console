@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import { differenceInDays } from "date-fns";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { isSupportedTimeZone } from "@src/utils/date/date";
 
 export const SetupIntentQuerySchema = z.object({
@@ -92,7 +93,7 @@ export const PaymentMethodResponseSchema = z.object({
 export const PaymentRefusalsResponseSchema = z.object({
   data: z.object({
     refusedPaymentMethodIds: z.array(z.string()),
-    pausedUntil: z.string().datetime().nullable()
+    pausedUntil: isoDateTime().nullable()
   })
 });
 
@@ -102,7 +103,7 @@ export const ConfirmPaymentRequestSchema = z.object({
     paymentMethodId: z.string(),
     amount: z.number().gte(20, "Amount must be greater or equal to $20"),
     awaitResolved: z.boolean().optional(),
-    idempotencyKey: z.string().uuid().optional()
+    idempotencyKey: z.guid().optional()
   })
 });
 
@@ -174,7 +175,7 @@ export const TransactionSchema = z.object({
 export const FirstPurchaseBonusResponseSchema = z.object({
   data: z.object({
     eligible: z.boolean(),
-    endsAt: z.string().datetime().nullable().optional().openapi({ description: "When the offer ends, null when it lasts until the first purchase." })
+    endsAt: isoDateTime().nullable().optional().openapi({ description: "When the offer ends, null when it lasts until the first purchase." })
   })
 });
 
@@ -189,11 +190,11 @@ export const CustomerTransactionsResponseSchema = z.object({
 });
 
 const dateRangeSchema = {
-  startDate: z.string().datetime().openapi({
+  startDate: isoDateTime().openapi({
     description: "Start date for filtering transactions (inclusive)",
     example: "2025-01-01T00:00:00Z"
   }),
-  endDate: z.string().datetime().openapi({
+  endDate: isoDateTime().openapi({
     description: "End date for filtering transactions (inclusive)",
     example: "2025-01-02T00:00:00Z"
   })

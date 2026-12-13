@@ -1,8 +1,8 @@
 import type { HttpClient } from "@akashnetwork/http-sdk";
+import { z } from "@hono/zod-openapi";
 import { isAxiosError } from "axios";
 import { handleWhen, IterableBackoff, retry, type RetryPolicy } from "cockatiel";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { FEEDBACK_CONFIG, type FeedbackConfig } from "@src/feedback/providers/config.provider";

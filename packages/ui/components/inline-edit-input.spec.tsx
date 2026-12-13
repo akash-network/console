@@ -92,7 +92,7 @@ describe("InlineEditInput", () => {
   });
 
   it("signals the field blur so onTouched validation runs when the field is left", async () => {
-    const resolver: Resolver<FormValues> = async values => ({ values, errors: { title: { type: "manual", message: "Invalid name." } } });
+    const resolver: Resolver<FormValues> = async () => ({ values: {}, errors: { title: { type: "manual", message: "Invalid name." } } });
     const { getInput } = setup({ initialValue: "service-1", mode: "onTouched", resolver });
 
     expect(getInput()).not.toHaveClass("text-destructive");
@@ -103,7 +103,13 @@ describe("InlineEditInput", () => {
     await waitFor(() => expect(getInput()).toHaveClass("text-destructive"));
   });
 
-  function setup(input: { initialValue: string; suppressErrorMessage?: boolean; errorMessageId?: string; mode?: "onChange" | "onTouched"; resolver?: Resolver<FormValues> }) {
+  function setup(input: {
+    initialValue: string;
+    suppressErrorMessage?: boolean;
+    errorMessageId?: string;
+    mode?: "onChange" | "onTouched";
+    resolver?: Resolver<FormValues>;
+  }) {
     let values: FormValues = { title: input.initialValue };
     const formRef: { current?: UseFormReturn<FormValues> } = {};
     const Wrapper = ({ children }: PropsWithChildren) => {

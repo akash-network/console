@@ -1,16 +1,15 @@
 import { createHash, randomBytes } from "crypto";
 import { addMinutes, differenceInSeconds } from "date-fns";
-import assert from "http-assert";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { UserWalletRepository } from "@src/billing/repositories";
+import { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY, TxService } from "@src/core";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { DeploymentConfigService } from "@src/deployment/services/deployment-config/deployment-config.service";
 import { FeedbackErasureService } from "@src/feedback/services/feedback-erasure/feedback-erasure.service";
+import { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
 import { accountDeletionConfirmationNotification } from "@src/notifications/services/notification-templates/account-deletion-confirmation-notification";
 import { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
@@ -41,7 +40,9 @@ import { DeletedTrialAccountService } from "@src/workload-abuse/services/deleted
 export const DELETION_LINK_TTL_MINUTES = 15;
 export const DELETION_LINK_RESEND_COOLDOWN_SECONDS = 60;
 
-type BlockReason = "active_deployments" | "balance_without_forfeit" | "last_owner";
+export const TEAM_GIT_DEPLOYMENTS_ERROR_CODE = "team_git_deployments";
+
+type BlockReason = "active_deployments" | "balance_without_forfeit" | "last_owner" | "team_git_deployments";
 
 export type AccountDeletionAssessment<Team extends TeamGoingWithAccount = TeamGoingWithAccount> = AccountDeletionEligibility & { teams: AccountTeams<Team> };
 
@@ -70,19 +71,16 @@ export class AccountDeletionService {
     private readonly jobQueueService: JobQueueService,
     private readonly txService: TxService,
     private readonly analyticsService: AnalyticsService,
-    private readonly featureFlagsService: FeatureFlagsService,
     private readonly deploymentConfig: DeploymentConfigService,
     private readonly accountTeamsService: AccountTeamsService,
     private readonly deletedAccountAbuseLockService: DeletedAccountAbuseLockService,
     private readonly deletedTrialAccountService: DeletedTrialAccountService,
     private readonly accountStatusGuard: AccountStatusGuard,
+    private readonly customerEmailSyncService: CustomerEmailSyncService,
+    private readonly appRepository: AppRepository,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: AccountDeletionService.name });
-  }
-
-  assertEnabledFor(userId?: string): void {
-    assert(this.featureFlagsService.isEnabled(FeatureFlags.ACCOUNT_DELETION, { userId }), 404);
   }
 
   async initiate(user: UserOutput, input: { forfeitAcknowledged: boolean; ip?: string; userAgent?: string }): Promise<void> {
@@ -92,6 +90,7 @@ export class AccountDeletionService {
     const eligibility = await this.assess(user.id);
     this.assertNoActiveDeployments(user.id, eligibility);
     this.assertNoTeamLosesItsLastOwner(user.id, eligibility.teams.toTransfer);
+    await this.assertNoGitDeploymentsLeftInTeams(user.id, eligibility.teams.goingWithAccount);
 
     if (eligibility.forfeitableBalanceUsd > 0 && !input.forfeitAcknowledged) {
       this.reportBlocked(user.id, "balance_without_forfeit");
@@ -126,7 +125,6 @@ export class AccountDeletionService {
 
   async confirm(input: { token: string; ip?: string }): Promise<void> {
     const record = await this.tokenRepository.findByTokenHash(hashToken(input.token));
-    this.assertEnabledFor(record?.userId);
 
     const user = record && (await this.userRepository.findById(record.userId));
 
@@ -182,6 +180,20 @@ export class AccountDeletionService {
     throw createError(409, "Transfer ownership of every team organization you are the last owner of before deleting your account.", {
       errorCode: LAST_OWNER_ERROR_CODE,
       data: { organizations }
+    });
+  }
+
+  /** The database deletes an App with the member who created it, so one in a team that stays would vanish with its build history while its deployment keeps running. */
+  private async assertNoGitDeploymentsLeftInTeams(userId: string, teamsGoingWithAccount: TeamGoingWithAccount[]): Promise<void> {
+    const personalOrganization = await this.organizationRepository.findPersonalByUserId(userId);
+    const organizationsGoingWithAccount = [...(personalOrganization ? [personalOrganization.id] : []), ...teamsGoingWithAccount.map(({ id }) => id)];
+    const gitDeploymentCount = await this.appRepository.unscoped("account-deletion").countCreatedByOutside(userId, organizationsGoingWithAccount);
+    if (gitDeploymentCount === 0) return;
+
+    this.reportBlocked(userId, "team_git_deployments");
+    throw createError(409, "Delete the Git deployments you created in team organizations before deleting your account.", {
+      errorCode: TEAM_GIT_DEPLOYMENTS_ERROR_CODE,
+      data: { gitDeploymentCount }
     });
   }
 
@@ -244,6 +256,7 @@ export class AccountDeletionService {
       const eligibility = await this.lockAndAssess(user.id);
       this.assertNoActiveDeployments(user.id, eligibility);
       this.assertNoTeamLosesItsLastOwner(user.id, eligibility.teams.toTransfer);
+      await this.assertNoGitDeploymentsLeftInTeams(user.id, eligibility.teams.goingWithAccount);
       this.assertForfeitAcknowledged(user.id, eligibility, acknowledgedForfeitUsd);
 
       const userWallets = this.userWalletRepository.unscoped("account-deletion");
@@ -254,6 +267,7 @@ export class AccountDeletionService {
       if (lockedUser.userId) await this.templateRemovalRepository.keepRemovedPagesOf(await this.userTemplateRepository.deleteAllOwnedBy(lockedUser.userId));
       if (wallet) await this.workloadProbeEvidenceRepository.deleteByWalletId(wallet.id);
       await this.departedMemberAlertsService.stopEveryTeamAlertTo(user.id);
+      await this.customerEmailSyncService.scheduleForTeamsOwnedBy(user.id);
       await this.feedbackErasureService.eraseAccountFeedback(user.id);
       await this.deletedAccountAbuseLockService.rememberLockOf(lockedUser, wallet);
       await this.deletedTrialAccountService.forgetRefusalsOf(lockedUser);

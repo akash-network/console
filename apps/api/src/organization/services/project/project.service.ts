@@ -14,6 +14,7 @@ import {
   type ProjectDeploymentSummary,
   ProjectDeploymentSummaryService
 } from "@src/deployment/services/project-deployment-summary/project-deployment-summary.service";
+import { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import { slugCandidates } from "@src/organization/lib/slug/slug";
 import { PROJECT_NAME_UNIQUE_INDEX } from "@src/organization/model-schemas/project/project.schema";
 import { ORGANIZATION_CONFIG, type OrganizationConfig } from "@src/organization/providers/config.provider";
@@ -54,6 +55,7 @@ export class ProjectService {
     private readonly organizationRepository: OrganizationRepository,
     private readonly deploymentSettingRepository: DeploymentSettingRepository,
     private readonly deploymentRepository: DeploymentRepository,
+    private readonly appRepository: AppRepository,
     private readonly projectDeploymentSummaryService: ProjectDeploymentSummaryService,
     private readonly organizationActivityService: OrganizationActivityService,
     private readonly authService: AuthService,
@@ -141,6 +143,10 @@ export class ProjectService {
 
       if ((await this.deploymentSettingRepository.count({ ...projectKey, closed: false })) > 0) {
         throw createError(409, "Move or close the project's deployments before deleting it", { errorCode: "project_not_empty" });
+      }
+
+      if ((await this.appRepository.count({ projectId: id })) > 0) {
+        throw createError(409, "Delete the project's Apps before deleting it", { errorCode: "project_not_empty" });
       }
 
       await repository.updateById(id, { deletedAt: new Date() });

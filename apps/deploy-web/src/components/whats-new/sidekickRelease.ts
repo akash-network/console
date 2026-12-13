@@ -4,15 +4,15 @@ import { findTourTarget, TOUR_TARGET } from "./tourTargets";
 
 export const SIDEKICK_RELEASE_ID = "sidekick-2026-12";
 
+export const SIDEKICK_RELEASED_AT = new Date("2026-12-01T00:00:00Z");
+
 type Audience = {
-  /** Shift+A is bound by the command menu, so the tour only mentions it where that menu is on. */
-  hasShortcut: boolean;
   /** Below 640px the panel opens full screen, so a coach card beside it would cover it. */
   isPanelBesidePage: boolean;
   openPanel: () => void;
 };
 
-export function sidekickRelease({ hasShortcut, isPanelBesidePage, openPanel }: Audience): WhatsNewRelease {
+export function sidekickRelease({ isPanelBesidePage, openPanel }: Audience): WhatsNewRelease {
   return {
     id: SIDEKICK_RELEASE_ID,
     name: "Sidekick",
@@ -34,16 +34,15 @@ export function sidekickRelease({ hasShortcut, isPanelBesidePage, openPanel }: A
         body: "Sidekick can update a deployment, add a secret or fill in the configure form for you. Nothing changes until you confirm."
       }
     ],
-    tour: [launcherStep(hasShortcut), ...(isPanelBesidePage ? [panelStep(openPanel)] : [])]
+    tour: [launcherStep(), ...(isPanelBesidePage ? [panelStep(openPanel)] : [])]
   };
 }
 
-function launcherStep(hasShortcut: boolean): TourStep {
-  const stayingOpen = "It's on every page, and it stays open while you move around.";
+function launcherStep(): TourStep {
   return {
     id: "sidekick-launcher",
     title: "Open Sidekick from the header",
-    body: hasShortcut ? `${stayingOpen} You can also press Shift+A.` : stayingOpen,
+    body: "It's on every page, and it stays open while you move around. You can also press Shift+A.",
     hint: "Click to open Sidekick",
     hintIcon: "click",
     placement: "bottom",

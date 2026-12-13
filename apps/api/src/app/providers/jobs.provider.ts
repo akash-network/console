@@ -7,6 +7,7 @@ import { InviteAffiliateHandler } from "@src/affiliate/services/affiliate-invita
 import { ApiKeyExpiryReminderHandler } from "@src/auth/services/api-key-expiry-reminder/api-key-expiry-reminder.handler";
 import { ActivateTrialHandler } from "@src/billing/services/activate-trial/activate-trial.handler";
 import { CardPaymentInvoiceHandler } from "@src/billing/services/card-payment-invoice/card-payment-invoice.handler";
+import { SyncStripeCustomerEmailHandler } from "@src/billing/services/customer-email-sync/sync-stripe-customer-email.handler";
 import { GpuWinBackCheckHandler } from "@src/billing/services/gpu-win-back/gpu-win-back-check.handler";
 import { ReconcileDeploymentAllowanceHandler } from "@src/billing/services/reconcile-deployment-allowance/reconcile-deployment-allowance.handler";
 import { ReconcileDeploymentDepositHandler } from "@src/billing/services/reconcile-deployment-deposit/reconcile-deployment-deposit.handler";
@@ -41,6 +42,8 @@ import { ClassifyProblemReportHandler } from "@src/feedback/services/classify-pr
 import { NotifyAssistantUserBlockHandler } from "@src/feedback/services/notify-assistant-user-block/notify-assistant-user-block.handler";
 import { NotifyProblemReportHandler } from "@src/feedback/services/notify-problem-report/notify-problem-report.handler";
 import { SweepFeedbackHandler } from "@src/feedback/services/sweep-feedback/sweep-feedback.handler";
+import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
+import { QueuePushedAppBuildHandler } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.handler";
 import { ConfirmGpuPoolsHandler } from "@src/gpu-waitlist/services/confirm-gpu-pools/confirm-gpu-pools.handler";
 import { GpuAvailableNoticeHandler } from "@src/gpu-waitlist/services/gpu-available-notice/gpu-available-notice.handler";
 import { AskStillWantedHandler } from "@src/gpu-waitlist/services/still-wanted/ask-still-wanted.handler";
@@ -81,6 +84,7 @@ import { DailySignupSummaryHandler } from "@src/workload-abuse/services/daily-si
 import { EnforceTrialAbuseHandler } from "@src/workload-abuse/services/enforce-trial-abuse/enforce-trial-abuse.handler";
 import { LockBlockedDomainWalletHandler } from "@src/workload-abuse/services/lock-blocked-domain-wallet/lock-blocked-domain-wallet.handler";
 import { ProbeTrialDeploymentHandler } from "@src/workload-abuse/services/probe-trial-deployment/probe-trial-deployment.handler";
+import { ReviewDeviceTrialHoldHandler } from "@src/workload-abuse/services/review-device-trial-hold/review-device-trial-hold.handler";
 import { ReviewNewEmailDomainSignupsHandler } from "@src/workload-abuse/services/review-new-email-domain-signups/review-new-email-domain-signups.handler";
 import { ReviewRefusedTrialHandler } from "@src/workload-abuse/services/review-refused-trial/review-refused-trial.handler";
 import { ReviewTrialAfterRefusedSignupHandler } from "@src/workload-abuse/services/review-trial-after-refused-signup/review-trial-after-refused-signup.handler";
@@ -161,6 +165,7 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(ReviewTrialSignupHandler),
     container.resolve(ReviewRefusedTrialHandler),
     container.resolve(ReviewNewEmailDomainSignupsHandler),
+    container.resolve(ReviewDeviceTrialHoldHandler),
     container.resolve(ReviewTrialAfterRefusedSignupHandler),
     container.resolve(DailySignupSummaryHandler),
     container.resolve(GpuAvailableNoticeHandler),
@@ -202,7 +207,10 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(SweepFeedbackHandler),
     container.resolve(SyncAffiliateCommissionHandler),
     container.resolve(ReverseDeletedPaymentCommissionHandler),
-    container.resolve(InviteAffiliateHandler)
+    container.resolve(InviteAffiliateHandler),
+    container.resolve(SyncStripeCustomerEmailHandler),
+    container.resolve(AdvanceAppBuildHandler),
+    container.resolve(QueuePushedAppBuildHandler)
   ]);
 }
 

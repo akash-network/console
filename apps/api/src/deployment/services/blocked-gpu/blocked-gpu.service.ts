@@ -4,6 +4,8 @@ import type { Bid } from "@akashnetwork/http-sdk";
 import { singleton } from "tsyringe";
 
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { RequestedGpu } from "@src/deployment/utils/blocked-gpu/blocked-gpu";
 import {
   extractRequestedGpusFromBid,
@@ -11,6 +13,7 @@ import {
   extractRequestedGpusFromSdl,
   findBlockedGpus,
   formatGpuLabel,
+  groupSpecsRequestGpu,
   toBlockedGpuSet
 } from "@src/deployment/utils/blocked-gpu/blocked-gpu";
 
@@ -18,7 +21,20 @@ export type { RequestedGpu };
 
 @singleton()
 export class BlockedGpuService {
-  constructor(private readonly billingConfig: BillingConfigService) {}
+  constructor(
+    private readonly billingConfig: BillingConfigService,
+    private readonly featureFlags: FeatureFlagsService
+  ) {}
+
+  isEveryGpuBlocked(): boolean {
+    return this.featureFlags.isEnabled(FeatureFlags.TRIAL_GPU_DISABLED);
+  }
+
+  /** A trial can't lease a GPU group while every GPU is blocked, so the trial size cap only needs to hold for the other groups. */
+  excludeUnleasableGpuGroups(groups: GroupSpec[] | null | undefined): GroupSpec[] {
+    if (!this.isEveryGpuBlocked()) return groups ?? [];
+    return (groups ?? []).filter(group => !groupSpecsRequestGpu([group]));
+  }
 
   findInSdl(sdl: SDLInput | null | undefined): RequestedGpu[] {
     return this.match(extractRequestedGpusFromSdl(sdl));

@@ -3,11 +3,11 @@ import "@akashnetwork/env-loader";
 import "@src/app";
 
 import { createOtelLogger } from "@akashnetwork/logging/otel";
+import { z } from "@hono/zod-openapi";
 import { Command, InvalidArgumentError } from "commander";
 import { decodeProtectedHeader } from "jose";
 import { randomBytes } from "node:crypto";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";

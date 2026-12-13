@@ -14,7 +14,6 @@ import type { RefillService } from "@src/billing/services/refill/refill.service"
 import { IDEMPOTENCY_KEY_MISMATCH_ERROR_MESSAGE, PAYMENT_IN_PROGRESS_ERROR_MESSAGE } from "@src/billing/services/stripe-error/stripe-error.service";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import type { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
-import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { TimerService } from "@src/core/services/timer/timer.service";
 import type { TxService } from "@src/core/services/tx/tx.service";
@@ -639,7 +638,6 @@ describe(StripeTransactionService.name, () => {
       mock<JobQueueService>(),
       mock<AnalyticsService>(),
       mock<OrganizationRepository>(),
-      mock<FeatureFlagsService>(),
       mock<PaymentCreditService>(),
       txService,
       () => logger

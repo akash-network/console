@@ -19,6 +19,8 @@ export const UserWallets = pgTable(
     deploymentAllowance: allowance("deployment_allowance"),
     feeAllowance: allowance("fee_allowance"),
     isTrialing: boolean("trial").default(true),
+    /** Stays null on a wallet that never trialed and on one whose trial ended before this column existed, so null with `trial` false does not mean the trial is running. */
+    trialEndedAt: timestamp("trial_ended_at", { withTimezone: true }),
     activatedAt: timestamp("activated_at", { withTimezone: true }),
     creditsLowNotifiedAt: timestamp("credits_low_notified_at", { withTimezone: true }),
     creditsSufficientSince: timestamp("credits_sufficient_since", { withTimezone: true }),

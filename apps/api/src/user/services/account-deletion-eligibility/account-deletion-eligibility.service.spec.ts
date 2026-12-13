@@ -1,4 +1,6 @@
 import type { DeploymentHttpService } from "@akashnetwork/http-sdk";
+import { AxiosError, AxiosHeaders } from "axios";
+import { InternalServerError, ServiceUnavailable } from "http-errors";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -79,19 +81,73 @@ describe(AccountDeletionEligibilityService.name, () => {
       expect(deploymentHttpService.findAll).toHaveBeenCalledWith({ owner: wallet.address, state: "active" });
       expect(userWalletRepository.findOneByUserId).not.toHaveBeenCalled();
     });
+
+    it("answers 503 when the chain answers the deployment lookup with a server error", async () => {
+      const deploymentLookupError = chainAnsweredWith(500);
+      const { service } = setup({ wallet: undefined, deploymentLookupError });
+
+      const assessment = service.assessWallet(createOrganizationWallet());
+
+      await expect(assessment).rejects.toBeInstanceOf(ServiceUnavailable);
+      await expect(assessment).rejects.toMatchObject({ message: "Service temporarily unavailable", originalError: deploymentLookupError });
+    });
+
+    it("answers 503 when the chain cannot be reached for the balance", async () => {
+      const { service } = setup({ wallet: undefined, balanceLookupError: new AxiosError("connect ECONNREFUSED", "ECONNREFUSED") });
+
+      await expect(service.assessWallet(createOrganizationWallet())).rejects.toBeInstanceOf(ServiceUnavailable);
+    });
+
+    it("lets an error the chain did not cause through unchanged", async () => {
+      const deploymentLookupError = new InternalServerError("Unexpected deployment shape");
+      const { service } = setup({ wallet: undefined, deploymentLookupError });
+
+      await expect(service.assessWallet(createOrganizationWallet())).rejects.toBe(deploymentLookupError);
+    });
+
+    it("lets a chain refusal through unchanged", async () => {
+      const deploymentLookupError = chainAnsweredWith(400);
+      const { service } = setup({ wallet: undefined, deploymentLookupError });
+
+      await expect(service.assessWallet(createOrganizationWallet())).rejects.toBe(deploymentLookupError);
+    });
   });
 
-  function setup(input: { wallet: UserWalletOutput | undefined; activeDseqs?: string[]; balanceUsd?: number }) {
+  function chainAnsweredWith(status: number) {
+    return new AxiosError(`Request failed with status code ${status}`, AxiosError.ERR_BAD_RESPONSE, undefined, undefined, {
+      status,
+      statusText: "",
+      data: {},
+      headers: {},
+      config: { headers: new AxiosHeaders() }
+    });
+  }
+
+  function setup(input: {
+    wallet: UserWalletOutput | undefined;
+    activeDseqs?: string[];
+    balanceUsd?: number;
+    deploymentLookupError?: unknown;
+    balanceLookupError?: unknown;
+  }) {
     const userWalletRepository = mock<UserWalletRepository>();
     userWalletRepository.findOneByUserId.mockResolvedValue(input.wallet);
     userWalletRepository.unscoped.mockReturnValue(userWalletRepository);
 
     const deploymentHttpService = mock<DeploymentHttpService>();
     const deployments = (input.activeDseqs ?? []).map(dseq => createDeploymentInfoSeed({ dseq, owner: input.wallet?.address ?? undefined, state: "active" }));
-    deploymentHttpService.findAll.mockResolvedValue({ deployments, pagination: { next_key: null, total: String(deployments.length) } });
+    if (input.deploymentLookupError) {
+      deploymentHttpService.findAll.mockRejectedValue(input.deploymentLookupError);
+    } else {
+      deploymentHttpService.findAll.mockResolvedValue({ deployments, pagination: { next_key: null, total: String(deployments.length) } });
+    }
 
     const balancesService = mock<BalancesService>();
-    balancesService.getDeploymentBalanceInFiat.mockResolvedValue(input.balanceUsd ?? 0);
+    if (input.balanceLookupError) {
+      balancesService.getDeploymentBalanceInFiat.mockRejectedValue(input.balanceLookupError);
+    } else {
+      balancesService.getDeploymentBalanceInFiat.mockResolvedValue(input.balanceUsd ?? 0);
+    }
 
     const service = new AccountDeletionEligibilityService(userWalletRepository, deploymentHttpService, balancesService);
 

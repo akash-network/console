@@ -45,61 +45,58 @@ export const providerRequestSchema = z.object({
 
 export type ProviderRequestSchema = Omit<z.infer<typeof providerRequestSchema>, "certPem" | "keyPem">;
 
-/** this can be attached as .superRefine in zod v4 */
-export function addProviderAuthValidation<T extends z.ZodType<any>>(schema: T): z.ZodEffects<T> {
-  return z
-    .preprocess(data => data, schema)
-    .superRefine((data, ctx) => {
-      if (data.auth?.type === "mtls" && data.auth.certPem) {
-        const validationResult = validateClientCertificateAttrs(data.auth.certPem);
-        if (!validationResult.ok) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: "is not a valid certificate",
-            path: ["auth", "certPem"],
-            params: {
-              reason: validationResult.code
-            }
-          });
-        }
-      }
-
-      if (data.auth?.type === "mtls" && !isReadablePrivateKey(data.auth.keyPem)) {
+export function addProviderAuthValidation<T extends z.ZodType<any>>(schema: T): T {
+  return schema.superRefine((data: any, ctx) => {
+    if (data.auth?.type === "mtls" && data.auth.certPem) {
+      const validationResult = validateClientCertificateAttrs(data.auth.certPem);
+      if (!validationResult.ok) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "is not a valid private key",
-          path: ["auth", "keyPem"],
+          message: "is not a valid certificate",
+          path: ["auth", "certPem"],
           params: {
-            reason: "invalid"
+            reason: validationResult.code
           }
         });
       }
+    }
 
-      if (data.auth?.type === "mtls" && isKeyOfAnotherCertificate(data.auth.keyPem, data.auth.certPem)) {
+    if (data.auth?.type === "mtls" && !isReadablePrivateKey(data.auth.keyPem)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "is not a valid private key",
+        path: ["auth", "keyPem"],
+        params: {
+          reason: "invalid"
+        }
+      });
+    }
+
+    if (data.auth?.type === "mtls" && isKeyOfAnotherCertificate(data.auth.keyPem, data.auth.certPem)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "does not match the certificate",
+        path: ["auth", "keyPem"],
+        params: {
+          reason: "mismatch"
+        }
+      });
+    }
+
+    if (data.auth?.type === "jwt" && data.auth.token) {
+      const validationResult = validateJwtPayload(data.auth.token);
+      if (!validationResult.isValid) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "does not match the certificate",
-          path: ["auth", "keyPem"],
+          message: "is not a valid JWT token",
+          path: ["auth", "token"],
           params: {
-            reason: "mismatch"
+            errors: validationResult.errors
           }
         });
       }
-
-      if (data.auth?.type === "jwt" && data.auth.token) {
-        const validationResult = validateJwtPayload(data.auth.token);
-        if (!validationResult.isValid) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: "is not a valid JWT token",
-            path: ["auth", "token"],
-            params: {
-              errors: validationResult.errors
-            }
-          });
-        }
-      }
-    }) as unknown as z.ZodEffects<T>;
+    }
+  });
 }
 
 const jwtTokenManager = new JwtTokenManager({

@@ -21,8 +21,6 @@ import type { RefillService } from "@src/billing/services/refill/refill.service"
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import type { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { TimerService } from "@src/core/services/timer/timer.service";
 import { TxService } from "@src/core/services/tx/tx.service";
@@ -112,29 +110,7 @@ describe(StripeTransactionService.name, () => {
       });
     });
 
-    it("queues the invoice of a settled card payment while invoices are on for the buyer", async () => {
-      const { service, userRepository, stripeTransactionRepository, domainEventsService, featureFlagsService } = setup();
-      const mockUser = createTestUser();
-      const transaction = generateDatabaseStripeTransaction({ type: "payment_intent", status: "created", amount: 1500 });
-      userRepository.findOneBy.mockResolvedValue(mockUser);
-      stripeTransactionRepository.findById.mockResolvedValue(transaction);
-      stripeTransactionRepository.findOneByAndLock.mockResolvedValue(transaction);
-      featureFlagsService.isEnabled.mockImplementation(flag => flag === FeatureFlags.INVOICES);
-
-      await service.settlePaymentIntent(
-        createPaymentIntentSucceededEvent({
-          id: "pi_inv",
-          customer: mockUser.stripeCustomerId,
-          amount: 1500,
-          metadata: { internal_transaction_id: transaction.id }
-        })
-      );
-
-      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.INVOICES, { userId: mockUser.id });
-      expect(domainEventsService.publish).toHaveBeenCalledWith(new IssueCardPaymentInvoiceCommand({ transactionId: transaction.id }));
-    });
-
-    it("queues no invoice while invoices are off for the buyer", async () => {
+    it("queues the invoice of a settled card payment", async () => {
       const { service, userRepository, stripeTransactionRepository, domainEventsService } = setup();
       const mockUser = createTestUser();
       const transaction = generateDatabaseStripeTransaction({ type: "payment_intent", status: "created", amount: 1500 });
@@ -151,7 +127,7 @@ describe(StripeTransactionService.name, () => {
         })
       );
 
-      expect(domainEventsService.publish).not.toHaveBeenCalledWith(expect.any(IssueCardPaymentInvoiceCommand));
+      expect(domainEventsService.publish).toHaveBeenCalledWith(new IssueCardPaymentInvoiceCommand({ transactionId: transaction.id }));
     });
 
     it("queues the affiliate commission sync of the settled card payment", async () => {
@@ -883,13 +859,12 @@ describe(StripeTransactionService.name, () => {
     });
 
     it("queues no card payment invoice when a coupon claim's invoice settles", async () => {
-      const { service, userRepository, stripeTransactionRepository, domainEventsService, featureFlagsService } = setup();
+      const { service, userRepository, stripeTransactionRepository, domainEventsService } = setup();
       const mockUser = createTestUser();
       const transaction = generateDatabaseStripeTransaction({ type: "coupon_claim", status: "pending", stripeInvoiceId: "in_coupon" });
       userRepository.findOneBy.mockResolvedValue(mockUser);
       stripeTransactionRepository.findByInvoiceId.mockResolvedValue(transaction);
       stripeTransactionRepository.findOneByAndLock.mockResolvedValue(transaction);
-      featureFlagsService.isEnabled.mockReturnValue(true);
 
       await service.settleInvoice(createInvoicePaidEvent({ id: "in_coupon", customer: mockUser.stripeCustomerId, amount_paid: 0 }));
 
@@ -2607,8 +2582,6 @@ describe(StripeTransactionService.name, () => {
     const domainEventsService = mock<DomainEventsService>();
     const jobQueueService = mock<JobQueueService>();
     const analyticsService = mock<AnalyticsService>();
-    const featureFlagsService = mock<FeatureFlagsService>();
-    featureFlagsService.isEnabled.mockReturnValue(false);
     const logger = mock<LoggerService>();
     const paymentCreditService = mock<PaymentCreditService>();
     const persistedBonusService = new FirstPurchaseBonusService(
@@ -2637,7 +2610,6 @@ describe(StripeTransactionService.name, () => {
       jobQueueService,
       analyticsService,
       organizationRepository,
-      featureFlagsService,
       paymentCreditService,
       container.resolve(TxService),
       () => logger
@@ -2699,7 +2671,6 @@ describe(StripeTransactionService.name, () => {
       domainEventsService,
       jobQueueService,
       analyticsService,
-      featureFlagsService,
       logger,
       toppedUpWallet
     };

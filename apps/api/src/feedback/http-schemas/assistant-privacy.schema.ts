@@ -1,14 +1,15 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { MAX_CONSENT_COPY_VERSION_LENGTH } from "@src/feedback/model-schemas/assistant-consent/assistant-consent.schema";
 
 const AssistantPrivacySchema = z.object({
   consent: z
     .object({
       copyVersion: z.string(),
-      processingAcceptedAt: z.string().datetime().openapi({ description: "When the user agreed to this copy version" }),
+      processingAcceptedAt: isoDateTime().openapi({ description: "When the user agreed to this copy version" }),
       reviewOptIn: z.boolean(),
-      updatedAt: z.string().datetime()
+      updatedAt: isoDateTime()
     })
     .nullable()
     .openapi({ description: "The latest consent, or null when the user never agreed" }),

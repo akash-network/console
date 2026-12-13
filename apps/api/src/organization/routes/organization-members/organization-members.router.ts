@@ -29,6 +29,13 @@ const memberWriteErrorResponses = {
   409: { description: "The organization would be left without an owner (`last_owner`)" }
 };
 
+const memberRemovalErrorResponses = {
+  ...memberWriteErrorResponses,
+  409: {
+    description: "The organization would be left without an owner (`last_owner`), or the member created Git deployments in it (`member_git_deployments`)"
+  }
+};
+
 const listOrganizationMembersRoute = createRoute({
   method: "get",
   path: "/v1/organization-members",
@@ -118,7 +125,7 @@ const deleteOrganizationMemberRoute = createRoute({
   },
   responses: {
     204: { description: "The member was removed" },
-    ...memberWriteErrorResponses,
+    ...memberRemovalErrorResponses,
     400: {
       description:
         "The request is invalid, the member is the caller, who ends their own membership by leaving the organization, or the organization header names another organization than the API key's (`organization_mismatch`)"

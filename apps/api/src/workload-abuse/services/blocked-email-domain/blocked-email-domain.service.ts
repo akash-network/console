@@ -3,8 +3,6 @@ import { inject, singleton } from "tsyringe";
 
 import { cacheRegistry, nominalEntrySizing } from "@src/caching/cache-registry";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { extractEmailDomain, normalizeEmailDomain } from "@src/workload-abuse/lib/email-domain/email-domain";
 import { BlockedEmailDomainRepository } from "@src/workload-abuse/repositories/blocked-email-domain/blocked-email-domain.repository";
 import { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
@@ -25,7 +23,6 @@ export class BlockedEmailDomainService {
 
   constructor(
     private readonly blockedEmailDomainRepository: BlockedEmailDomainRepository,
-    private readonly featureFlagsService: FeatureFlagsService,
     private readonly instrumentation: WorkloadAbuseInstrumentationService,
     workloadAbuseConfigService: WorkloadAbuseConfigService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
@@ -57,7 +54,6 @@ export class BlockedEmailDomainService {
 
   async #isBlocked(domain: string | null): Promise<boolean> {
     if (!domain) return false;
-    if (!this.featureFlagsService.isEnabledForSubject(FeatureFlags.BLOCKED_EMAIL_DOMAIN_ENFORCEMENT, domain)) return false;
 
     const cached = this.#verdicts.get(domain);
     if (cached !== undefined) return cached;

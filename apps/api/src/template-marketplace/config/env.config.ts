@@ -1,11 +1,11 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 function blankToUndefined(value: unknown): unknown {
   return typeof value === "string" && value.trim() === "" ? undefined : value;
 }
 
 function positiveInteger(fallback: number) {
-  return z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().default(fallback));
+  return z.preprocess(blankToUndefined, z.coerce.number().int().positive().default(fallback));
 }
 
 const HOUR_SECONDS = 60 * 60;
@@ -13,17 +13,17 @@ const DAY_SECONDS = 24 * HOUR_SECONDS;
 const MAX_WINDOW_SECONDS = 366 * DAY_SECONDS;
 
 function windowSeconds(fallback: number) {
-  return z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().max(MAX_WINDOW_SECONDS).default(fallback));
+  return z.preprocess(blankToUndefined, z.coerce.number().int().positive().max(MAX_WINDOW_SECONDS).default(fallback));
 }
 
 const MAX_SCORE_WINDOW_DAYS = 366;
 
 function days(fallback: number) {
-  return z.preprocess(blankToUndefined, z.number({ coerce: true }).int().positive().max(MAX_SCORE_WINDOW_DAYS).default(fallback));
+  return z.preprocess(blankToUndefined, z.coerce.number().int().positive().max(MAX_SCORE_WINDOW_DAYS).default(fallback));
 }
 
 function share(fallback: number) {
-  return z.preprocess(blankToUndefined, z.number({ coerce: true }).min(0).max(1).default(fallback));
+  return z.preprocess(blankToUndefined, z.coerce.number().min(0).max(1).default(fallback));
 }
 
 export const envSchema = z.object({

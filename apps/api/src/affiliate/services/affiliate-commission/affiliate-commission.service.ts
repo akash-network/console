@@ -20,8 +20,6 @@ import { RefillService } from "@src/billing/services/refill/refill.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { isUniqueViolation } from "@src/core/repositories/base.repository";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import { TxService } from "@src/core/services/tx/tx.service";
 import { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
@@ -33,7 +31,6 @@ import { type AffiliateCommissionSyncTrigger, SyncAffiliateCommission } from "./
 type SkipReason =
   | "not_referred"
   | "credit_not_landed"
-  | "program_disabled"
   | "affiliate_revoked"
   | "commission_window_ended"
   | "below_one_cent"
@@ -41,7 +38,7 @@ type SkipReason =
   | "affiliate_abuse_locked"
   | "shared_payment_method";
 
-type CancelReason = Extract<SkipReason, "program_disabled" | "affiliate_revoked" | "affiliate_abuse_locked" | "nothing_left_to_grant">;
+type CancelReason = Extract<SkipReason, "affiliate_revoked" | "affiliate_abuse_locked" | "nothing_left_to_grant">;
 
 type BonusSkipReason = "bonus_disabled" | "bonus_below_min_payment" | "bonus_cap_reached" | Extract<SkipReason, "nothing_left_to_grant">;
 
@@ -78,7 +75,6 @@ export class AffiliateCommissionService {
     private readonly personalOrganizationService: PersonalOrganizationService,
     private readonly userWalletRepository: UserWalletRepository,
     private readonly refillService: RefillService,
-    private readonly featureFlagsService: FeatureFlagsService,
     private readonly analyticsService: AnalyticsService,
     private readonly txService: TxService,
     private readonly jobQueueService: JobQueueService,
@@ -491,8 +487,6 @@ export class AffiliateCommissionService {
   }
 
   async #findCancelReason(affiliateUserId: string, releasedAmount: number): Promise<CancelReason | undefined> {
-    if (!this.featureFlagsService.isEnabled(FeatureFlags.AFFILIATE_PROGRAM, { userId: affiliateUserId })) return "program_disabled";
-
     const affiliate = await this.affiliateRepository.findOneBy({ userId: affiliateUserId });
     if (!affiliate || affiliate.revokedAt) return "affiliate_revoked";
     if (await this.#isWalletAbuseLockedAtCredit(affiliateUserId)) return "affiliate_abuse_locked";
@@ -571,7 +565,6 @@ export class AffiliateCommissionService {
     { referredUserId, referral, affiliate }: ReferralWithAffiliate & { referredUserId: string },
     { amount, keptAmount }: { amount: number; keptAmount: number }
   ): Promise<SkipReason | undefined> {
-    if (!this.featureFlagsService.isEnabled(FeatureFlags.AFFILIATE_PROGRAM, { userId: affiliate.userId })) return "program_disabled";
     if (affiliate.revokedAt) return "affiliate_revoked";
     if (isAfter(payment.createdAt, addMonths(new Date(referral.createdAt), AFFILIATE_COMMISSION_MONTHS))) return "commission_window_ended";
     if (amount <= 0) return "below_one_cent";

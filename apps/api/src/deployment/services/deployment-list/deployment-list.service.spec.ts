@@ -244,7 +244,7 @@ describe(DeploymentListService.name, () => {
   });
 
   function query(overrides: Partial<ListDeploymentsQuery> = {}): ListDeploymentsQuery {
-    return { state: "active", reverse: false, skip: 0, limit: 10, ...overrides };
+    return { state: "active", reverse: false, search: undefined, skip: 0, limit: 10, ...overrides };
   }
 
   function unclosedRow(overrides: Partial<UnclosedReachableDeployment> = {}): UnclosedReachableDeployment {

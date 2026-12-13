@@ -4,8 +4,6 @@ import { decodeProtectedHeader } from "jose";
 import { inject, singleton } from "tsyringe";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { jsonEncodedBytes } from "@src/deployment/config/sdl-secrets.config";
 import type { SdlReferenceDeclaration } from "@src/deployment/services/sdl-reference/sdl-reference.service";
 import {
@@ -132,7 +130,6 @@ export class SdlSecretsService {
     private readonly sdlReferenceService: SdlReferenceService,
     private readonly secretCipherService: SecretCipherService,
     private readonly config: DeploymentConfigService,
-    private readonly featureFlagsService: FeatureFlagsService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#loggerService = createLogger({ context: SdlSecretsService.name });
@@ -187,7 +184,6 @@ export class SdlSecretsService {
     return await this.#seal(input, this.#sealerFor(input));
   }
 
-  /** Seals for the team whatever `team_data_keys` says, which is how a value a member sealed moves onto the team's key. */
   async sealForTeam(input: { teamId: string; dseq: string; secrets: SdlSecrets }): Promise<string | null> {
     return await this.#seal(input, sealerOfOrganization(input.teamId, input.dseq));
   }
@@ -210,9 +206,8 @@ export class SdlSecretsService {
     return sealed;
   }
 
-  /** With `team_data_keys` off every value stays under the filer's key, as it did before teams held keys. */
   #sealerFor({ userId, teamId, dseq }: SecretsToSeal): Sealer {
-    if (teamId && this.featureFlagsService.isEnabled(FeatureFlags.TEAM_DATA_KEYS)) {
+    if (teamId) {
       return sealerOfOrganization(teamId, dseq);
     }
 

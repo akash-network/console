@@ -1,11 +1,12 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { readableName } from "@src/core/lib/readable-text/readable-text";
 import { MAX_ORGANIZATION_NAME_LENGTH, organizationTypeEnum } from "@src/organization/model-schemas/organization/organization.schema";
 import { organizationRoleEnum } from "@src/organization/model-schemas/organization-member/organization-member.schema";
 
 export const OrganizationSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   slug: z.string(),
   type: z.enum(organizationTypeEnum.enumValues),
@@ -15,7 +16,7 @@ export const OrganizationSchema = z.object({
     description:
       "Whether the organization has a payment method saved, its owner's own cards for a personal organization. Null for an organization this request did not run in."
   }),
-  createdAt: z.string().datetime()
+  createdAt: isoDateTime()
 });
 
 export const ListOrganizationsResponseSchema = z.object({
@@ -44,7 +45,7 @@ export const UpdateOrganizationRequestSchema = z.object({
 });
 
 export const OrganizationParamsSchema = z.object({
-  id: z.string().uuid()
+  id: z.guid()
 });
 
 export const DeleteOrganizationQuerySchema = z.object({

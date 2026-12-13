@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildDeviceTrialHoldReviewMessage,
   buildNewEmailDomainReviewMessage,
   buildRefusedTrialReviewMessage,
   buildTrialAfterRefusedSignupReviewMessage,
@@ -103,6 +104,44 @@ describe(buildNewEmailDomainReviewMessage.name, () => {
     });
 
     expect(message.text.split("\n").slice(1)).toEqual(["held-id", "Verified sign-ups on &lt;duskvale&gt;&amp;.xyz in the last 6 h (0):"]);
+  });
+});
+
+describe(buildDeviceTrialHoldReviewMessage.name, () => {
+  it("names the held account and lists the device's accounts that got a trial with their admin links", () => {
+    const message = buildDeviceTrialHoldReviewMessage({
+      account: { id: "held-id", email: "third@example.com" },
+      windowDays: 30,
+      trialAccounts: [
+        { id: "second-id", email: "second@example.com" },
+        { id: "first-id", email: "first@example.com" }
+      ],
+      adminUrl: ADMIN_URL
+    });
+
+    expect(message.text).toBe(
+      [
+        ":no_entry: *Trial held for a device that already got a trial*",
+        `third@example.com · <${ADMIN_URL}/users/held-id|Admin>`,
+        "Accounts on this device that got a trial in the last 30 d (2):",
+        `• second@example.com · <${ADMIN_URL}/users/second-id|Admin>`,
+        `• first@example.com · <${ADMIN_URL}/users/first-id|Admin>`
+      ].join("\n")
+    );
+  });
+
+  it("names an account without an email by its id and leaves out the admin links when no admin url is set", () => {
+    const message = buildDeviceTrialHoldReviewMessage({
+      account: { id: "held-id", email: null },
+      windowDays: 7,
+      trialAccounts: [{ id: "first-id", email: "<first>&@example.com" }]
+    });
+
+    expect(message.text.split("\n").slice(1)).toEqual([
+      "held-id",
+      "Accounts on this device that got a trial in the last 7 d (1):",
+      "• &lt;first&gt;&amp;@example.com"
+    ]);
   });
 });
 

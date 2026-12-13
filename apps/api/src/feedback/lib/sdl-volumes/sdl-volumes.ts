@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { load } from "js-yaml";
-import { z } from "zod";
 
 const VolumeSchema = z
   .object({
@@ -13,19 +13,20 @@ const VolumeSchema = z
 
 const SdlSchema = z.object({
   services: z.record(
+    z.string(),
     z
       .object({
         params: z
-          .object({ storage: z.record(z.unknown()).nullish() })
+          .object({ storage: z.record(z.string(), z.unknown()).nullish() })
           .passthrough()
           .nullish()
       })
       .passthrough()
   ),
   profiles: z.object({
-    compute: z.record(z.object({ resources: z.object({ storage: z.union([VolumeSchema, z.array(VolumeSchema)]) }).passthrough() }).passthrough())
+    compute: z.record(z.string(), z.object({ resources: z.object({ storage: z.union([VolumeSchema, z.array(VolumeSchema)]) }).passthrough() }).passthrough())
   }),
-  deployment: z.record(z.record(z.object({ profile: z.string() }).passthrough()))
+  deployment: z.record(z.string(), z.record(z.string(), z.object({ profile: z.string() }).passthrough()))
 });
 
 type Volume = z.infer<typeof VolumeSchema>;

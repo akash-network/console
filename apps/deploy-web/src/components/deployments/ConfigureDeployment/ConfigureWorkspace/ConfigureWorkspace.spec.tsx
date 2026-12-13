@@ -10,6 +10,7 @@ import { defaultPlacement, defaultService, SSH_VM_IMAGES } from "@src/utils/sdl/
 import { HELLO_WORLD_IMAGE } from "@src/utils/templates";
 import type { AvailabilityPane } from "../AvailabilityPane/AvailabilityPane";
 import type { ConfigureEditor } from "../ConfigureEditor/ConfigureEditor";
+import { useImageFieldCue } from "../ImageFieldCueProvider/ImageFieldCueProvider";
 import type { MarketplacePane } from "../MarketplacePane/MarketplacePane";
 import type { DeploymentCost } from "../useDeploymentCost/useDeploymentCost";
 import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
@@ -26,6 +27,7 @@ import { SSH_KEY_REQUIRED_REASON } from "./SshKeyStepDialog/SshKeyStepDialog";
 import { ConfigureWorkspace, DEPENDENCIES } from "./ConfigureWorkspace";
 
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MockComponents } from "@tests/unit/mocks";
 
 describe(ConfigureWorkspace.name, () => {
@@ -171,99 +173,46 @@ describe(ConfigureWorkspace.name, () => {
       expect(analyticsService.track).toHaveBeenCalledWith("configure_choose_provider_clicked", { category: "deployments", usesExampleImage: true });
     });
 
-    it("asks for more capacity when bids are unlikely and tracks that the request came from the not-bidding notice", () => {
-      const { availabilityProps, analyticsService, dependencies } = setup({ selectedServiceId: "api" });
+    it.each([
+      ["onRequestCompute", "footer", "configure_reserve"],
+      ["onRequestComputeForNoFit", "no_fit_notice", "no_fit"],
+      ["onRequestComputeForUnlikelyBids", "not_bidding_notice", "no_bids"]
+    ] as const)("opens the quote request from %s with its source", (action, trackedSource, source) => {
+      const { availabilityProps, analyticsService, dependencies } = setup({ selectedServiceId: "api", apiGpuModels: ["h100"] });
 
-      act(() => availabilityProps().onRequestComputeForUnlikelyBids());
+      act(() => availabilityProps()[action]());
 
-      expect(analyticsService.track).toHaveBeenCalledWith("configure_request_compute_clicked", { category: "deployments", source: "not_bidding_notice" });
-      expect(dependencies.HardwareRequestDialog).toHaveBeenLastCalledWith(expect.objectContaining({ initialCategory: "capacity" }), expect.anything());
-    });
-
-    it("tracks a compute request and asks for it with the selected service's configuration", () => {
-      const { availabilityProps, analyticsService, dependencies } = setup({ selectedServiceId: "api" });
-      expect(dependencies.HardwareRequestDialog).not.toHaveBeenCalled();
-
-      act(() => availabilityProps().onRequestCompute());
-
-      expect(analyticsService.track).toHaveBeenCalledWith("configure_request_compute_clicked", { category: "deployments", source: "footer" });
-      expect(screen.getByText("Hardware request dialog")).toBeInTheDocument();
-      expect(dependencies.HardwareRequestDialog).toHaveBeenLastCalledWith(
+      expect(analyticsService.track).toHaveBeenCalledWith("configure_request_compute_clicked", { category: "deployments", source: trackedSource });
+      expect(dependencies.GpuQuoteRequestFlow).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          initialGpuModel: "",
-          initialCategory: "gpu_model",
-          configuration: expect.objectContaining({ summary: "0.1 vCPU · 512 MiB memory · 1 GiB storage · us-west, eu-west" })
+          source,
+          configuration: {
+            summary: expect.objectContaining({ summary: expect.stringContaining("us-west, eu-west") }),
+            hardware: { gpuCount: 1, gpuModels: ["h100"], storageBytes: 1024 ** 3, regions: ["us-west", "eu-west"] }
+          }
         }),
         expect.anything()
       );
     });
 
-    it("prefills the GPU models the selected service asks for in the compute request", () => {
-      const { availabilityProps, dependencies } = setup({ selectedServiceId: "api", apiGpuModels: ["h100", "a100"] });
+    it("opens the quote request from the no-bid notice", () => {
+      const { marketplaceProps, dependencies } = setup({ phase: "quoting", noBidsReceived: true });
+      const notice = (marketplaceProps().notice as ReactElement).props as ComponentProps<typeof NoBidsNotice>;
 
-      act(() => availabilityProps().onRequestCompute());
+      act(() => notice.onRequestCompute());
 
-      expect(dependencies.HardwareRequestDialog).toHaveBeenLastCalledWith(expect.objectContaining({ initialGpuModel: "H100, A100" }), expect.anything());
+      expect(notice.requestLabel).toBe("Request this hardware");
+      expect(dependencies.GpuQuoteRequestFlow).toHaveBeenLastCalledWith(expect.objectContaining({ source: "no_bids" }), expect.anything());
     });
 
-    it("closes the hardware request dialog when it asks to", () => {
+    it("closes the quote request when it asks to", () => {
       const { availabilityProps, dependencies } = setup({});
       act(() => availabilityProps().onRequestCompute());
+      expect(screen.getByText("GPU quote request")).toBeInTheDocument();
 
-      act(() => dependencies.HardwareRequestDialog.mock.lastCall![0].onClose());
+      act(() => dependencies.GpuQuoteRequestFlow.mock.lastCall![0].onClose());
 
-      expect(screen.queryByText("Hardware request dialog")).not.toBeInTheDocument();
-    });
-
-    describe("when gpu quote requests are on", () => {
-      it.each([
-        ["onRequestCompute", "footer", "configure_reserve"],
-        ["onRequestComputeForNoFit", "no_fit_notice", "no_fit"],
-        ["onRequestComputeForUnlikelyBids", "not_bidding_notice", "no_bids"]
-      ] as const)("opens the quote request from %s with its source instead of the old dialog", (action, trackedSource, source) => {
-        const { availabilityProps, analyticsService, dependencies } = setup({ selectedServiceId: "api", isQuoteFlowEnabled: true, apiGpuModels: ["h100"] });
-
-        act(() => availabilityProps()[action]());
-
-        expect(analyticsService.track).toHaveBeenCalledWith("configure_request_compute_clicked", { category: "deployments", source: trackedSource });
-        expect(dependencies.HardwareRequestDialog).not.toHaveBeenCalled();
-        expect(dependencies.GpuQuoteRequestFlow).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            source,
-            configuration: {
-              summary: expect.objectContaining({ summary: expect.stringContaining("us-west, eu-west") }),
-              hardware: { gpuCount: 1, gpuModels: ["h100"], storageBytes: 1024 ** 3, regions: ["us-west", "eu-west"] }
-            }
-          }),
-          expect.anything()
-        );
-      });
-
-      it("opens the quote request from the no-bid notice", () => {
-        const { marketplaceProps, dependencies } = setup({ phase: "quoting", noBidsReceived: true, isQuoteFlowEnabled: true });
-        const notice = (marketplaceProps().notice as ReactElement).props as ComponentProps<typeof NoBidsNotice>;
-
-        act(() => notice.onRequestCompute());
-
-        expect(notice.requestLabel).toBe("Request this hardware");
-        expect(dependencies.GpuQuoteRequestFlow).toHaveBeenLastCalledWith(expect.objectContaining({ source: "no_bids" }), expect.anything());
-      });
-
-      it("closes the quote request when it asks to", () => {
-        const { availabilityProps, dependencies } = setup({ isQuoteFlowEnabled: true });
-        act(() => availabilityProps().onRequestCompute());
-        expect(screen.getByText("GPU quote request")).toBeInTheDocument();
-
-        act(() => dependencies.GpuQuoteRequestFlow.mock.lastCall![0].onClose());
-
-        expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
-      });
-    });
-
-    it("keeps the old label on the no-bid notice", () => {
-      const { marketplaceProps } = setup({ phase: "quoting", noBidsReceived: true });
-
-      expect(((marketplaceProps().notice as ReactElement).props as ComponentProps<typeof NoBidsNotice>).requestLabel).toBe("Request compute");
+      expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
     });
 
     it("reveals the first invalid service when the request is rejected", () => {
@@ -273,6 +222,70 @@ describe(ConfigureWorkspace.name, () => {
       act(() => onInvalid?.({ services: { 1: { image: { type: "manual", message: "Image is required" } } } } as FieldErrors<SdlBuilderFormValuesType>));
 
       expect(onSelectService).toHaveBeenCalledWith("api");
+    });
+
+    it("points at the image of the service a rejected request found without one", () => {
+      const { useRequestQuotes } = setup({ webImage: "nginx" });
+      const { onInvalid } = useRequestQuotes.mock.calls.at(-1)![0];
+
+      act(() => onInvalid?.({ services: { 1: { image: { type: "manual", message: "Image is required" } } } } as FieldErrors<SdlBuilderFormValuesType>));
+
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("api:refused_submit");
+    });
+
+    it("reveals a service a rejected request found invalid for something other than its image without pointing at the image", () => {
+      const { useRequestQuotes, onSelectService } = setup({ webImage: "nginx" });
+      const { onInvalid } = useRequestQuotes.mock.calls.at(-1)![0];
+
+      act(() => onInvalid?.({ services: { 1: { title: { type: "manual", message: "Name is required" } } } } as FieldErrors<SdlBuilderFormValuesType>));
+
+      expect(onSelectService).toHaveBeenCalledWith("api");
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("none");
+    });
+
+    it.each<[string, FieldErrors<SdlBuilderFormValuesType>]>([
+      ["names only a placement", { placements: { 1: { name: { type: "manual", message: "Name is required" } } } } as FieldErrors<SdlBuilderFormValuesType>],
+      [
+        "names a placement beside other services",
+        { services: {}, placements: { 1: { name: { type: "manual", message: "Name is required" } } } } as FieldErrors<SdlBuilderFormValuesType>
+      ]
+    ])("reveals the placement's service without pointing at its image when a rejected request %s", (_, errors) => {
+      const { useRequestQuotes, onSelectService } = setup({ webImage: "nginx" });
+      const { onInvalid } = useRequestQuotes.mock.calls.at(-1)![0];
+
+      act(() => onInvalid?.(errors));
+
+      expect(onSelectService).toHaveBeenCalledWith("api");
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("none");
+    });
+
+    it("selects nothing when a rejected request names no service or placement", () => {
+      const { useRequestQuotes, onSelectService } = setup({});
+      const { onInvalid } = useRequestQuotes.mock.calls.at(-1)![0];
+
+      act(() => onInvalid?.({}));
+
+      expect(onSelectService).not.toHaveBeenCalled();
+    });
+
+    it("points at the image field when the deployment opens without an image", () => {
+      setup({ webImage: "", selectedServiceId: "web" });
+
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("web:arrival");
+    });
+
+    it("points at no image field when the service the deployment opens on already has an image", () => {
+      setup({ webImage: "nginx", selectedServiceId: "web" });
+
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("none");
+    });
+
+    it("drops the cue once the image field followed it", async () => {
+      setup({ webImage: "", selectedServiceId: "web" });
+
+      await userEvent.click(screen.getByRole("button", { name: "Follow image field cue" }));
+
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("none");
     });
 
     it("offers the import and the reset in the editor toolbar", () => {
@@ -338,7 +351,7 @@ describe(ConfigureWorkspace.name, () => {
 
       expect(sheetBarProps().isSheetOpen).toBe(false);
       expect(analyticsService.track).toHaveBeenCalledWith("configure_request_compute_clicked", { category: "deployments", source: "footer" });
-      expect(screen.getByText("Hardware request dialog")).toBeInTheDocument();
+      expect(screen.getByText("GPU quote request")).toBeInTheDocument();
     });
 
     it("closes the providers sheet when it asks to", () => {
@@ -615,6 +628,24 @@ describe(ConfigureWorkspace.name, () => {
       expect(((marketplaceProps().notice as ReactElement).props as ComponentProps<typeof NoBidsNotice>).dseq).toBe("42");
     });
 
+    it("hands the no-bids notice the nvidia gpu pool the deployment asked for", () => {
+      const { marketplaceProps } = setup({ phase: "quoting", noBidsReceived: true, apiGpuModels: ["h100"] });
+
+      expect(((marketplaceProps().notice as ReactElement).props as ComponentProps<typeof NoBidsNotice>).gpu).toEqual({
+        vendor: "nvidia",
+        model: "h100",
+        memory: undefined,
+        interface: undefined,
+        gpuCount: 1
+      });
+    });
+
+    it("hands the no-bids notice no gpu when the deployment asks for none", () => {
+      const { marketplaceProps } = setup({ phase: "quoting", noBidsReceived: true });
+
+      expect(((marketplaceProps().notice as ReactElement).props as ComponentProps<typeof NoBidsNotice>).gpu).toBeNull();
+    });
+
     it("keeps the waiting card while the wait for a first bid is still running", () => {
       const { marketplaceProps } = setup({ phase: "quoting" });
 
@@ -627,22 +658,13 @@ describe(ConfigureWorkspace.name, () => {
       act(() => ((marketplaceProps().notice as ReactElement).props as ComponentProps<typeof NoBidsNotice>).onRequestCompute());
 
       expect(analyticsService.track).toHaveBeenCalledWith("configure_request_compute_clicked", { category: "deployments", source: "no_bids_notice" });
-      expect(dependencies.HardwareRequestDialog).toHaveBeenLastCalledWith(
+      expect(dependencies.GpuQuoteRequestFlow).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          initialCategory: "capacity",
-          configuration: expect.objectContaining({ summary: "0.1 vCPU · 512 MiB memory · 1 GiB storage · us-west, eu-west" })
+          source: "no_bids",
+          configuration: expect.objectContaining({
+            summary: expect.objectContaining({ summary: "0.1 vCPU · 512 MiB memory · 1 GiB storage · us-west, eu-west" })
+          })
         }),
-        expect.anything()
-      );
-    });
-
-    it("prefills the GPU models the selected service asks for when compute is requested from the no-bid notice", () => {
-      const { marketplaceProps, dependencies } = setup({ phase: "quoting", noBidsReceived: true, selectedServiceId: "api", apiGpuModels: ["h100"] });
-
-      act(() => ((marketplaceProps().notice as ReactElement).props as ComponentProps<typeof NoBidsNotice>).onRequestCompute());
-
-      expect(dependencies.HardwareRequestDialog).toHaveBeenLastCalledWith(
-        expect.objectContaining({ initialGpuModel: "H100", initialCategory: "capacity" }),
         expect.anything()
       );
     });
@@ -804,16 +826,10 @@ describe(ConfigureWorkspace.name, () => {
     outside.remove();
   });
 
-  it("shows the sdl preview only while its feature is on", () => {
-    const { dependencies } = setup({ sdlPreviewEnabled: true });
+  it("shows the sdl preview", () => {
+    const { dependencies } = setup({});
 
     expect(dependencies.SdlPreviewPane).toHaveBeenCalledWith(expect.objectContaining({ sdl: "preview-sdl" }), expect.anything());
-  });
-
-  it("leaves the sdl preview out while its feature is off", () => {
-    const { dependencies } = setup({ sdlPreviewEnabled: false });
-
-    expect(dependencies.SdlPreviewPane).not.toHaveBeenCalled();
   });
 
   function setup(input: {
@@ -823,7 +839,6 @@ describe(ConfigureWorkspace.name, () => {
     cost?: DeploymentCost | null;
     expired?: boolean;
     incompletePlacementId?: string;
-    sdlPreviewEnabled?: boolean;
     bidCount?: number;
     pendingClose?: DeploymentFlow["pendingClose"];
     isCreatingInBackground?: boolean;
@@ -834,7 +849,6 @@ describe(ConfigureWorkspace.name, () => {
     hasPlacementWithoutProviders?: boolean;
     vmSshPubKey?: string;
     webImage?: string;
-    isQuoteFlowEnabled?: boolean;
     editorHeader?: ReactNode;
     blockedReason?: string;
     onBlockedAttempt?: () => void;
@@ -871,7 +885,7 @@ describe(ConfigureWorkspace.name, () => {
     const onReset = vi.fn();
     const onDiscard = vi.fn();
     const dependencies = MockComponents(DEPENDENCIES, {
-      ConfigureEditor: vi.fn(() => <span>editor</span>),
+      ConfigureEditor: vi.fn(ConfigureEditorStub),
       AvailabilityPane: vi.fn(() => <button type="button">Choose a provider</button>),
       LockedDeploymentRail: vi.fn(() => <span>rail</span>),
       MarketplacePane: vi.fn(() => (
@@ -879,11 +893,9 @@ describe(ConfigureWorkspace.name, () => {
           Compute Marketplace
         </h2>
       )),
-      HardwareRequestDialog: vi.fn(() => <div>Hardware request dialog</div>),
       GpuQuoteRequestFlow: vi.fn(() => <div>GPU quote request</div>),
-      useFlag: flag => flag === "gpu_quote_requests" && !!input.isQuoteFlowEnabled,
       SshKeyStepDialog: vi.fn(SshKeyStepDialogStub),
-      useSdlPreviewPanel: () => ({ isEnabled: input.sdlPreviewEnabled ?? false, isOpen: false, open: vi.fn(), close: vi.fn() }),
+      useSdlPreviewPanel: () => ({ isOpen: false, open: vi.fn(), close: vi.fn() }),
       useGpuModels: () => mock<ReturnType<typeof DEPENDENCIES.useGpuModels>>({ data: [] }),
       useQuoteExpiry: () => (input.expired ? { secondsLeft: 0, isExpired: true } : null),
       useDeploymentCost: () => input.cost ?? null,
@@ -990,6 +1002,19 @@ describe(ConfigureWorkspace.name, () => {
       ...service,
       profile: { ...service.profile, hasGpu: true, gpu: 1, gpuModels: models.map(name => ({ vendor: "nvidia", name, memory: "", interface: "" })) }
     };
+  }
+
+  function ConfigureEditorStub() {
+    const { cue, onCueFollowed } = useImageFieldCue();
+    return (
+      <div>
+        <span>editor</span>
+        <output aria-label="image field cue">{cue ? `${cue.serviceId}:${cue.reason}` : "none"}</output>
+        <button type="button" onClick={onCueFollowed}>
+          Follow image field cue
+        </button>
+      </div>
+    );
   }
 
   function SshKeyStepDialogStub({ serviceIndex }: ComponentProps<typeof SshKeyStepDialog>) {

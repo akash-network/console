@@ -113,6 +113,7 @@ export type AnalyticsEvent =
   | "onboarding_intent_selected"
   | "get_started_step_click"
   | "get_started_dismissed"
+  | "funding_banner_deploy_click"
   | "akashml_link_click"
   | "onboarding_setup_copied"
   | "onboarding_deploy_click"
@@ -126,6 +127,7 @@ export type AnalyticsEvent =
   | "github_star_prompt_shown"
   | "github_star_prompt_clicked"
   | "github_star_prompt_dismissed"
+  | "trial_unavailable_notice_shown"
   | "add_credits_opened"
   | "add_credits_payment_form_ready"
   | "add_credits_payment_form_load_failed"
@@ -142,6 +144,7 @@ export type AnalyticsEvent =
   | "configure_page_viewed"
   | "deployment_copies_checked"
   | "configure_preset_selected"
+  | "configure_example_image_used"
   | "configure_gpu_type_selected"
   | "configure_gpu_count_changed"
   | "configure_cpu_count_changed"
@@ -153,6 +156,7 @@ export type AnalyticsEvent =
   | "configure_choose_provider_clicked"
   | "configure_choose_provider_blocked"
   | "configure_trial_size_fitted"
+  | "configure_trial_gpu_switched"
   | "configure_ssh_key_step_opened"
   | "configure_ssh_key_step_completed"
   | "configure_ssh_key_step_dismissed"
@@ -185,7 +189,11 @@ export type AnalyticsEvent =
   | "gpu_offer_declined"
   | "template_badge_arrival"
   | "template_page_viewed"
-  | "template_configure_opened";
+  | "template_configure_opened"
+  | "gpu_alert_joined"
+  | "gpu_alert_left"
+  | "gpu_alert_kept"
+  | "gpu_alert_deploy_opened";
 
 export type AnalyticsCategory = "user" | "billing" | "deployments" | "wallet" | "sdl_builder" | "transactions" | "profile" | "settings" | "onboarding";
 

@@ -34,4 +34,13 @@ describe(useTrialGpuAvailability.name, () => {
     expect(result.current.data).toEqual(availability);
     expect(httpClient.get).toHaveBeenCalledExactlyOnceWith(ApiUrlService.trialGpuAvailability());
   });
+
+  it("asks for nothing while switched off", () => {
+    const httpClient = mock<AxiosInstance>();
+
+    const { result } = setupQuery(() => useTrialGpuAvailability({ enabled: false }), { services: { publicConsoleApiHttpClient: () => httpClient } });
+
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(httpClient.get).not.toHaveBeenCalled();
+  });
 });

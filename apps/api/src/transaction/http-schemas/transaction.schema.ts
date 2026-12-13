@@ -59,7 +59,7 @@ export const GetTransactionByHashResponseSchema = z.object({
     z.object({
       id: z.string(),
       type: z.string(),
-      data: z.record(z.string()),
+      data: z.record(z.string(), z.string()),
       relatedDeploymentId: z.string().optional().nullable()
     })
   )

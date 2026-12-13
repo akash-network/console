@@ -1,6 +1,6 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
-const commaSeparatedList = <T extends z.ZodTypeAny>(item: T) =>
+const commaSeparatedList = <T extends z.ZodType<unknown, string>>(item: T) =>
   z
     .string()
     .transform(value =>

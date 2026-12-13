@@ -1,9 +1,6 @@
 import { faker } from "@faker-js/faker";
 
 import type { NotificationChannelOutput } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";
-import { notificationChannelConfigSchema } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";
-
-import { generateMock } from "@test/seeders/schema-mock.seeder";
 
 export const generateNotificationChannel = ({
   id = faker.string.uuid(),
@@ -11,7 +8,7 @@ export const generateNotificationChannel = ({
   userId = faker.string.uuid(),
   organizationId = null,
   type = faker.helpers.arrayElement<NotificationChannelOutput["type"]>(["email"]),
-  config = generateMock(notificationChannelConfigSchema),
+  config = { addresses: [faker.internet.email()] },
   isDefault = faker.datatype.boolean(),
   timezone = null,
   createdAt = new Date(),

@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { OrganizationSchema } from "@src/organization/http-schemas/organization.schema";
 import { INVITATION_TOKEN_PATTERN } from "@src/organization/lib/invitation-token/invitation-token";
 import { organizationInvitationStatusEnum } from "@src/organization/model-schemas/organization-invitation/organization-invitation.schema";
@@ -18,13 +19,13 @@ export const PreviewInvitationRequestSchema = z.object({
 
 export const InvitationPreviewResponseSchema = z.object({
   data: z.object({
-    organizationId: z.string().uuid().openapi({ description: "The organization the invitation joins, the same id it has once the invitee is a member." }),
+    organizationId: z.guid().openapi({ description: "The organization the invitation joins, the same id it has once the invitee is a member." }),
     organizationName: z.string(),
     inviterName: z.string().nullable(),
     role: z.enum(organizationRoleEnum.enumValues),
     email: z.string().openapi({ description: "The address the invitation was sent to." }),
     status: z.enum([...organizationInvitationStatusEnum.enumValues, "expired"]),
-    expiresAt: z.string().datetime()
+    expiresAt: isoDateTime()
   })
 });
 
@@ -43,13 +44,13 @@ export const AcceptInvitationResponseSchema = z.object({
 });
 
 export const ReceivedInvitationSchema = z.object({
-  id: z.string().uuid(),
-  organizationId: z.string().uuid(),
+  id: z.guid(),
+  organizationId: z.guid(),
   organizationName: z.string(),
   inviterName: z.string().nullable(),
   role: z.enum(organizationRoleEnum.enumValues),
-  createdAt: z.string().datetime(),
-  expiresAt: z.string().datetime()
+  createdAt: isoDateTime(),
+  expiresAt: isoDateTime()
 });
 
 export const ListReceivedInvitationsResponseSchema = z.object({
@@ -57,7 +58,7 @@ export const ListReceivedInvitationsResponseSchema = z.object({
 });
 
 export const ReceivedInvitationParamsSchema = z.object({
-  id: z.string().uuid()
+  id: z.guid()
 });
 
 export type PreviewInvitationRequest = z.infer<typeof PreviewInvitationRequestSchema>;

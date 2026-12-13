@@ -4,6 +4,7 @@ import { ApiError } from "@akashnetwork/openapi-sdk";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { App } from "@src/components/apps/appBuild/appBuild";
 import { LEASE_CLOSED_EARLY_REASON } from "@src/components/feedback/deploymentOutcome/deploymentOutcome";
 import type { DeploymentDefinition } from "@src/hooks/useDeploymentDefinition/useDeploymentDefinition";
 import type { Activity } from "@src/queries/useLatestActivitiesQuery";
@@ -19,6 +20,7 @@ import { DEPENDENCIES, DeploymentDetail } from "./DeploymentDetail";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { buildActivity } from "@tests/seeders/activity";
+import { buildApp } from "@tests/seeders/app";
 import { MockComponents } from "@tests/unit/mocks";
 
 const DETECTED_GPUS: DetectedLeaseGpus = {
@@ -548,6 +550,58 @@ describe("DeploymentDetail", () => {
     expect(DeploymentTemplateGuide).not.toHaveBeenCalled();
   });
 
+  describe("when the deployment is built from a git repository", () => {
+    it("offers a Builds tab right after Details", () => {
+      const { useDeploymentApp } = setup({ app: buildApp() });
+
+      expect(screen.getAllByRole("tab").map(tab => tab.textContent)).toEqual([
+        "Details",
+        "Builds",
+        "Update",
+        "Logs",
+        "Events",
+        "Shell",
+        "Activity",
+        "Settings"
+      ]);
+      expect(useDeploymentApp).toHaveBeenCalledWith("1786440078202");
+    });
+
+    it("shows the builds of the git deployment on the Builds tab from the ?tab= query param", () => {
+      const app = buildApp();
+      const { AppOverview } = setup({ app, tab: "BUILDS" });
+
+      expect(screen.getByRole("tab", { name: "Builds", selected: true })).toBeInTheDocument();
+      expect(AppOverview).toHaveBeenCalledWith({ app }, expect.anything());
+      expect(screen.queryByText("placements")).not.toBeInTheDocument();
+    });
+
+    it("opens the builds of the git deployment when the Builds tab is picked", async () => {
+      const app = buildApp();
+      const { AppOverview } = setup({ app });
+
+      await userEvent.click(screen.getByRole("tab", { name: "Builds" }));
+
+      expect(window.location.search).toBe("?tab=BUILDS");
+      expect(AppOverview).toHaveBeenLastCalledWith({ app }, expect.anything());
+    });
+
+    it("keeps the builds off the other tabs", () => {
+      const { AppOverview } = setup({ app: buildApp() });
+
+      expect(screen.getByText("placements")).toBeInTheDocument();
+      expect(AppOverview).not.toHaveBeenCalled();
+    });
+  });
+
+  it("falls back to Details when the Builds tab is asked for but the deployment is not built from a git repository", () => {
+    const { AppOverview } = setup({ tab: "BUILDS" });
+
+    expect(screen.queryByRole("tab", { name: "Builds" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Details", selected: true })).toBeInTheDocument();
+    expect(AppOverview).not.toHaveBeenCalled();
+  });
+
   describe("when the caller only views the deployment's project", () => {
     it("leaves out the tabs that update the deployment or open a shell in it", () => {
       const { useCanManageDeployment } = setup({ canManage: false });
@@ -560,6 +614,12 @@ describe("DeploymentDetail", () => {
       setup({ canManage: false, template: buildTemplate() });
 
       expect(screen.getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Details", "Template", "Logs", "Events", "Activity", "Settings"]);
+    });
+
+    it("still offers the builds of a deployment built from a git repository", () => {
+      setup({ canManage: false, app: buildApp() });
+
+      expect(screen.getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Details", "Builds", "Logs", "Events", "Activity", "Settings"]);
     });
 
     it("offers to check the caller's access again when it could not be read", async () => {
@@ -867,6 +927,7 @@ describe("DeploymentDetail", () => {
     recordedOutcome?: RecordedDeploymentOutcome;
     isTemplateMarketplaceEnabled?: boolean;
     canChangeDeployments?: boolean;
+    app?: App;
   }) {
     const deployment = input && "deployment" in input ? input.deployment : mock<DeploymentDto>({ dseq: "1786440078202", state: "active", groups: [] });
     const leases = input && "leases" in input ? input.leases : [mock<LeaseDto>({ id: "1", provider: "akash1provider", state: input?.leaseState ?? "active" })];
@@ -957,6 +1018,8 @@ describe("DeploymentDetail", () => {
       template: input?.template
     }));
     const DeploymentTemplateGuide = vi.fn(() => <div>template-guide</div>);
+    const useDeploymentApp = vi.fn<typeof DEPENDENCIES.useDeploymentApp>(() => input?.app);
+    const AppOverview = vi.fn<typeof DEPENDENCIES.AppOverview>(() => <div>app-overview</div>);
     const DeploymentOutcomePrompt = vi.fn<typeof DEPENDENCIES.DeploymentOutcomePrompt>(() => null);
     const useDeploymentOutcomes: typeof DEPENDENCIES.useDeploymentOutcomes = () => ({
       outcomes: input?.recordedOutcome ? { "1786440078202": input.recordedOutcome } : ({} as Record<string, RecordedDeploymentOutcome>),
@@ -974,6 +1037,8 @@ describe("DeploymentDetail", () => {
       useFlag,
       useDeploymentDefinition,
       useDeploymentTemplate,
+      useDeploymentApp,
+      AppOverview,
       useDeploymentActivity,
       useDeploymentDetail,
       useDeploymentLeaseList,
@@ -1024,6 +1089,8 @@ describe("DeploymentDetail", () => {
       DeploymentTemplateGuide,
       DeploymentOutcomePrompt,
       useDeploymentTemplate,
+      useDeploymentApp,
+      AppOverview,
       useDeploymentActivity,
       useProvidersByAddresses,
       useCanManageDeployment,

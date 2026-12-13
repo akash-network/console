@@ -38,12 +38,12 @@ describe(ReconcileLeaseCreateHandler.name, () => {
     expect(handler.policy).toBe("short");
   });
 
-  it("leaves alone an activity its lease job already settled", async () => {
+  it("leaves alone an activity its lease job already settled, or a match moved on to other providers", async () => {
     const { handler, activityService, jobQueueService, leaseService } = setup({ pending: false });
 
     await handler.handle(PAYLOAD);
 
-    expect(activityService.isPending).toHaveBeenCalledWith("activity-1");
+    expect(activityService.isPendingOn).toHaveBeenCalledWith("activity-1", ["akash1provider"]);
     expect(jobQueueService.findJob).not.toHaveBeenCalled();
     expect(leaseService.leasesExist).not.toHaveBeenCalled();
     expect(activityService.settle).not.toHaveBeenCalled();
@@ -171,6 +171,7 @@ describe(ReconcileLeaseCreateHandler.name, () => {
         category: "onboarding",
         reason: "lease_failed",
         dseq: "100",
+        providers: ["akash1provider"],
         errorCode: "lease_not_created",
         pickedBy: "console"
       });
@@ -214,7 +215,7 @@ describe(ReconcileLeaseCreateHandler.name, () => {
     });
 
     const activityService = mock<ActivityService>();
-    activityService.isPending.mockResolvedValue(input.pending ?? true);
+    activityService.isPendingOn.mockResolvedValue(input.pending ?? true);
     activityService.isOvertakenBySuccess.mockResolvedValue(false);
     activityService.settle.mockResolvedValue(true);
     const jobQueueService = mock<JobQueueService>();

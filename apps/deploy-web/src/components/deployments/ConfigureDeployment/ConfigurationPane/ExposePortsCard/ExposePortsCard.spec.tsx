@@ -1,9 +1,9 @@
 import type { PropsWithChildren } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { FormProvider, useForm, useFormContext, useFormState } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { describe, expect, it } from "vitest";
 
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { ExposeType, SdlBuilderFormValuesType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types/sdlBuilder/sdlBuilder";
 import { defaultHttpOptions, defaultServiceWithPlacement } from "@src/utils/sdl/data";
@@ -605,7 +605,7 @@ describe(ExposePortsCard.name, () => {
 
     let form: UseFormReturn<SdlBuilderFormValuesType> | undefined;
     const Wrapper = ({ children }: PropsWithChildren) => {
-      form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onChange", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+      form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onChange", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
       return <FormProvider {...form}>{children}</FormProvider>;
     };
 

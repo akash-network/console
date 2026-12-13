@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 export const envSchema = z.object({
   /** AMD Key Distribution Service — source of the VCEK and the ARK/ASK cert chain for SEV-SNP verification. */

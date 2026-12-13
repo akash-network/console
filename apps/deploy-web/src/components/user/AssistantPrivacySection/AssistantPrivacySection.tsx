@@ -8,11 +8,9 @@ import { useSnackbar } from "notistack";
 
 import { SettingsCard, SettingsRow } from "@src/components/layout/SettingsCard/SettingsCard";
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
-import { useFlag } from "@src/hooks/useFlag";
 import { useAssistantPrivacyQuery, useDeleteAssistantConversationsMutation, useUpdateAssistantConsentMutation } from "@src/queries/useAssistantQueries";
 
 export const DEPENDENCIES = {
-  useFlag,
   usePopup,
   useSnackbar,
   useAssistantPrivacyQuery,
@@ -23,15 +21,14 @@ export const DEPENDENCIES = {
 type Props = { dependencies?: typeof DEPENDENCIES };
 
 export const AssistantPrivacySection: FC<Props> = ({ dependencies: d = DEPENDENCIES }) => {
-  const isEnabled = d.useFlag("user_feedback_loop");
-  const privacy = d.useAssistantPrivacyQuery({ enabled: isEnabled });
+  const privacy = d.useAssistantPrivacyQuery({ enabled: true });
   const { mutateAsync: updateConsent, isPending: isUpdating, variables } = d.useUpdateAssistantConsentMutation();
   const { mutateAsync: deleteConversations, isPending: isDeleting } = d.useDeleteAssistantConversationsMutation();
   const { confirm } = d.usePopup();
   const { enqueueSnackbar } = d.useSnackbar();
   const switchId = useId();
 
-  if (!isEnabled || !privacy.data) return null;
+  if (!privacy.data) return null;
 
   const { consent, storedConversationCount } = privacy.data;
   const isOptedIn = isUpdating && variables ? variables.data.reviewOptIn : !!consent?.reviewOptIn;

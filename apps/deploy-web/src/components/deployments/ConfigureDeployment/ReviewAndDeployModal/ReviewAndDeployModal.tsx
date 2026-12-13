@@ -13,13 +13,14 @@ import {
   Snackbar,
   Spinner
 } from "@akashnetwork/ui/components";
-import { ArrowRight, CircleCheck, LoaderCircle, Rocket } from "lucide-react";
+import { ArrowRight, CircleCheck, LoaderCircle, LockIcon, Rocket } from "lucide-react";
 import { useSnackbar } from "notistack";
 
 import { PricePerTimeUnit } from "@src/components/shared/PricePerTimeUnit";
-import { useFlag } from "@src/hooks/useFlag";
+import { useAddCredits } from "@src/hooks/useAddCredits";
 import { useRuntimeLimitCeiling } from "@src/hooks/useRuntimeLimitCeiling";
 import { useDeploymentSettingQuery, useUpdateDeploymentSettingMutation } from "@src/queries/deploymentSettingsQuery";
+import type { AddCreditsRequest } from "@src/store/addCreditsStore";
 import type { AppError, PlacementType } from "@src/types";
 import { extractErrorMessage } from "@src/utils/errorUtils";
 import { PRICE_DISPLAY_PRECISION, udenomToDenom } from "@src/utils/mathHelpers";
@@ -39,8 +40,8 @@ export const DEPENDENCIES = {
   useFundingImpact,
   FundingImpactReviewSection,
   RuntimeLimitReviewSection,
-  useFlag,
   useTrialGate,
+  useAddCredits,
   useRuntimeLimitCeiling,
   useDeploymentSettingQuery,
   useUpdateDeploymentSettingMutation,
@@ -91,18 +92,15 @@ export const ReviewAndDeployModal: FC<Props> = ({
   const showAsHourly = d.useDeploymentHasGpu();
   const { enqueueSnackbar } = d.useSnackbar();
   const updateSetting = d.useUpdateDeploymentSettingMutation({ dseq: dseq ?? "" });
-  /**
-   * Runtime limits sit behind a flag and need a provisioned wallet to store a setting against. Gating the
-   * submitted value too, not just the control, keeps a draft saved while the flag was on from silently
-   * applying a limit after it is turned off.
-   */
-  const isRuntimeLimitEnabled = d.useFlag("deployment_runtime_limit");
-  const { isWalletReady } = d.useTrialGate();
-  const isRuntimeLimitOffered = isRuntimeLimitEnabled && isWalletReady;
+  /** Runtime limits need a provisioned wallet to store a setting against, so the submitted value is gated too, not just the control. */
+  const { isWalletReady: isRuntimeLimitOffered, isGpuLocked } = d.useTrialGate();
+  const openAddCredits = d.useAddCredits();
+  /** A trial sees GPU bids so it knows what is available before paying, and pays here, where the lease would otherwise be refused. */
+  const needsCreditsForGpu = isGpuLocked && showAsHourly;
   const { maxInitialHours } = d.useRuntimeLimitCeiling();
   const effectiveRuntimeLimitHours = isRuntimeLimitOffered && runtimeLimitHours ? Math.min(runtimeLimitHours, maxInitialHours) : undefined;
   /**
-   * Read only while a limit is on offer. With the feature off nothing here may touch the stored setting,
+   * Read only while a limit is on offer. Without a wallet nothing here may touch the stored setting,
    * so a deployment nobody asked to limit cannot have one removed, and a read that fails cannot block a
    * deploy that never involved a limit.
    */
@@ -190,7 +188,8 @@ export const ReviewAndDeployModal: FC<Props> = ({
         </DialogV2Header>
 
         <DialogV2Body className="space-y-4">
-          {isCoveredByTrial && <TrialCoverageNotice trialDurationHours={fundingImpact.trialDurationHours} />}
+          {needsCreditsForGpu && <GpuNeedsCreditsNotice />}
+          {isCoveredByTrial && !needsCreditsForGpu && <TrialCoverageNotice trialDurationHours={fundingImpact.trialDurationHours} />}
 
           <ul className="divide-y">
             {rows.map((row, index) => (
@@ -257,6 +256,8 @@ export const ReviewAndDeployModal: FC<Props> = ({
                 Deploying…
                 <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
               </Button>
+            ) : needsCreditsForGpu ? (
+              <Button onClick={() => openAddCredits(GPU_CREDITS_REQUEST)}>Add credits to deploy</Button>
             ) : (
               <Button onClick={confirmAndDeploy} className="gap-2" disabled={!canConfirm || updateSetting.isPending}>
                 Confirm and deploy
@@ -269,6 +270,25 @@ export const ReviewAndDeployModal: FC<Props> = ({
     </DialogV2>
   );
 };
+
+const GPU_CREDITS_REQUEST: AddCreditsRequest = {
+  initialTab: "purchase",
+  description: "GPUs aren't included in your free trial. Add credits to deploy on the GPU you picked, along with longer runtimes and the full Console.",
+  context: "review_trial_gpu_locked",
+  suggestFirstDeployment: false
+};
+
+function GpuNeedsCreditsNotice() {
+  return (
+    <div role="status" className="flex items-start gap-3 rounded-lg border p-4">
+      <LockIcon className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="space-y-1">
+        <p className="text-sm font-medium">GPUs aren&apos;t included in your free trial</p>
+        <p className="text-sm text-muted-foreground">The provider you picked can run your GPU now. Add credits to deploy on it, then confirm here.</p>
+      </div>
+    </div>
+  );
+}
 
 function TrialCoverageNotice({ trialDurationHours }: { trialDurationHours: number }) {
   return (

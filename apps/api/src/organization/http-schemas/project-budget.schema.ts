@@ -27,15 +27,15 @@ const StopTopUpsSchema = z.boolean().openapi({
   description: "Whether top-ups of the project's running deployments, manual or automatic, also stop at the budget. Defaults to false"
 });
 
-export const ProjectBudgetParamsSchema = z.object({ id: z.string().uuid() });
+export const ProjectBudgetParamsSchema = z.object({ id: z.guid() });
 
 export const ListProjectBudgetsQuerySchema = z.object({
-  projectId: z.string().uuid().optional().openapi({ description: "Only the budget of this project" })
+  projectId: z.guid().optional().openapi({ description: "Only the budget of this project" })
 });
 
 export const CreateProjectBudgetRequestSchema = z.object({
   data: z.object({
-    projectId: z.string().uuid(),
+    projectId: z.guid(),
     monthlyAmountUsd: MonthlyAmountUsdSchema,
     alertThresholdPercent: AlertThresholdPercentSchema.optional(),
     stopTopUps: StopTopUpsSchema.optional()
@@ -51,8 +51,8 @@ export const UpdateProjectBudgetRequestSchema = z.object({
 });
 
 const ProjectBudgetSchema = z.object({
-  id: z.string().uuid(),
-  projectId: z.string().uuid(),
+  id: z.guid(),
+  projectId: z.guid(),
   monthlyAmountUsd: z.number(),
   alertThresholdPercent: z.number(),
   stopTopUps: z.boolean(),

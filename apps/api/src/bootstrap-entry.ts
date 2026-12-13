@@ -3,7 +3,10 @@
 import "reflect-metadata";
 import "@akashnetwork/env-loader";
 
+import { installZod3ErrorMessages } from "./core/lib/zod3-error-messages/zod3-error-messages";
+
 export async function bootstrapEntry<T>(loadEntry: () => Promise<T>): Promise<T> {
+  installZod3ErrorMessages();
   await import("./app/index.ts");
   return await loadEntry();
 }

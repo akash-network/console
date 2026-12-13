@@ -13,9 +13,11 @@ import { DeployTargetGate } from "@src/components/projects/DeployTargetGate/Depl
 import type { RemovedTemplate } from "@src/components/templates/removed/readRemovedTemplate";
 import { readRemovedTemplate } from "@src/components/templates/removed/readRemovedTemplate";
 import { RemovedTemplateNotice } from "@src/components/templates/removed/RemovedTemplateNotice/RemovedTemplateNotice";
+import { needsGpu } from "@src/components/templates/TemplateDeploysAs/templateDeploymentSummary";
 import { describeAwesomeAkashTemplate, describeConsoleTemplate } from "@src/components/templates/templateEvents/templateEvents";
 import { useRecordTemplateView } from "@src/components/templates/templateEvents/useRecordTemplateView";
 import { useTrackTemplateEvent } from "@src/components/templates/templateEvents/useTrackTemplateEvent";
+import { useServices } from "@src/context/ServicesProvider";
 import { useTakeAutoDeployStart } from "@src/hooks/useAutoDeployStart/useAutoDeployStart";
 import { useFlag } from "@src/hooks/useFlag";
 import { usePublicTemplate, useTemplate } from "@src/queries/useTemplateQuery";
@@ -27,12 +29,13 @@ import { secretReferenceNamesIn } from "@src/utils/sdl/sdlSecrets";
 import { hardcodedTemplates } from "@src/utils/templates";
 import { UrlService } from "@src/utils/urlUtils";
 import { AutoDeployFlow } from "../AutoDeployFlow/AutoDeployFlow";
+import { useTrialGate } from "../ConfigurationPane/HardwareSection/useTrialGate/useTrialGate";
 import { ConfigureDeploymentForm } from "../ConfigureDeploymentForm/ConfigureDeploymentForm";
 import { DeploymentFlowProvider } from "../DeploymentFlowProvider/DeploymentFlowProvider";
 import { ResumeDeploymentGuard } from "../ResumeDeploymentGuard/ResumeDeploymentGuard";
 import { ConfigureTemplateForm } from "../templateMode/ConfigureTemplateForm/ConfigureTemplateForm";
 import { useConfigureDraft } from "../useConfigureDraft/useConfigureDraft";
-import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
+import type { DeploymentIntent, GpuIntent } from "../useDeploymentFlow/deploymentIntent";
 import { parseDeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
 import type { DeploymentFlow } from "../useDeploymentFlow/useDeploymentFlow";
 import { buildConfigureUrl } from "../useDeploymentFlow/useDeploymentFlow";
@@ -60,6 +63,8 @@ export const DEPENDENCIES = {
   useSnackbar,
   useTrackTemplateEvent,
   useRecordTemplateView,
+  useServices,
+  useTrialGate,
   Snackbar
 };
 
@@ -85,9 +90,15 @@ export const ConfigureDeployment: FC<Props> = ({ dependencies: d = DEPENDENCIES 
   const routeParams = d.useParams();
   const dseqSegment = Array.isArray(routeParams?.dseq) ? routeParams.dseq[0] : (routeParams?.dseq as string | undefined);
   const isTemplateMarketplaceEnabled = d.useFlag("template_marketplace");
-  const intent = parseDeploymentIntent(
-    { dseqSegment, searchParams: new URLSearchParams(searchParams?.toString() ?? "") },
-    { isTemplateModeEnabled: isTemplateMarketplaceEnabled }
+  const isGpuAlertsEnabled = d.useFlag("gpu_availability_alerts");
+  const searchParamsText = searchParams?.toString() ?? "";
+  const intent = useMemo(
+    () =>
+      parseDeploymentIntent(
+        { dseqSegment, searchParams: new URLSearchParams(searchParamsText) },
+        { isTemplateModeEnabled: isTemplateMarketplaceEnabled, isGpuAlertsEnabled }
+      ),
+    [dseqSegment, searchParamsText, isTemplateMarketplaceEnabled, isGpuAlertsEnabled]
   );
   const [hasStartedDeploying, setHasStartedDeploying] = useState(false);
   const autoDeployStart = d.useTakeAutoDeployStart(intent, { hasStartedDeploying });
@@ -154,6 +165,8 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
     [draft.draftId, onDraftIdChange]
   );
 
+  useTrackLinkedGpuOpened(d, intent);
+
   const templateId = intent.templateId;
   const deploySdl = useAtomValue(sdlStore.deploySdl);
   const hardcodedTemplate: TemplateCreation | undefined = templateId ? hardcodedTemplates.find(template => template.code === templateId) : undefined;
@@ -181,7 +194,7 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
 
   const fetchedSdl = fetchedTemplateId ? templateQuery.data?.deploy : versionedTemplate ? loadedTemplateSource?.version.sdl : userTemplateQuery.data?.sdl;
   const fetchedName = fetchedTemplateId ? templateQuery.data?.name : versionedTemplate ? loadedTemplateSource?.template.title : userTemplateQuery.data?.title;
-  const carriedInSdl = intent.vm || intent.exampleImage ? undefined : deploySdl?.content;
+  const carriedInSdl = intent.vm || intent.exampleImage || intent.gpu ? undefined : deploySdl?.content;
   const initialSdl = draft.persistedSdl ?? hardcodedTemplate?.content ?? (isFetchingTemplate ? fetchedSdl : carriedInSdl);
   const initialName = draft.persistedName ?? hardcodedTemplate?.name ?? (isFetchingTemplate ? fetchedName : undefined);
   const removedTemplate = versionedTemplate?.removed && !intent.dseq && !isDraftRestored ? versionedTemplate.removed : undefined;
@@ -202,6 +215,9 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
 
   /** The auto flow has no way to supply secret values, so an SDL that references any is edited in the form, which does. */
   const needsSecretValues = useMemo(() => !!initialSdl && secretReferenceNamesIn(initialSdl).size > 0, [initialSdl]);
+  /** The background lease can't take a GPU bid for a trial without GPUs, so a GPU template opens in the form, where the trial sees its bids and pays at review. */
+  const { isGpuLocked } = d.useTrialGate();
+  const needsCreditsForGpu = useMemo(() => isGpuLocked && needsGpu(initialSdl), [isGpuLocked, initialSdl]);
   /** Only the form saves a draft, and a template that failed with nothing to start from has handed the session to it, so neither returns to auto later. */
   const isEditedInForm = isDraftRestored || hasFallenBackToForm;
   const resolvedIntent = useMemo<DeploymentIntent>(
@@ -210,12 +226,14 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
       userTemplateId: intent.userTemplateId,
       ...(templateVersion ? { templateVersion } : {}),
       ...(templateSource ? { templateVersionId: templateSource.version.id } : {}),
-      sdlStrategy: needsSecretValues || isEditedInForm || !isStartedByConsole ? "edit" : intent.sdlStrategy,
+      sdlStrategy: needsSecretValues || needsCreditsForGpu || isEditedInForm || !isStartedByConsole ? "edit" : intent.sdlStrategy,
       bidStrategy: intent.bidStrategy,
       dseq: intent.dseq,
       draftId: draft.draftId,
       vm: intent.vm,
-      exampleImage: intent.exampleImage
+      exampleImage: intent.exampleImage,
+      gpu: intent.gpu,
+      ...(intent.organizationId ? { organizationId: intent.organizationId } : {})
     }),
     [
       intent.templateId,
@@ -224,13 +242,16 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
       templateSource,
       intent.sdlStrategy,
       needsSecretValues,
+      needsCreditsForGpu,
       isEditedInForm,
       isStartedByConsole,
       intent.bidStrategy,
       intent.dseq,
       draft.draftId,
       intent.vm,
-      intent.exampleImage
+      intent.exampleImage,
+      intent.gpu,
+      intent.organizationId
     ]
   );
 
@@ -285,6 +306,33 @@ const ConfigureDeploymentScreen: FC<ScreenProps> = ({
     </d.DeployTargetGate>
   );
 };
+
+/** Only a link opened without a draft counts, and the organization switch remounts the screen, so each link is tracked once per tab. */
+function useTrackLinkedGpuOpened(d: typeof DEPENDENCIES, intent: DeploymentIntent) {
+  const { analyticsService } = d.useServices();
+  const wasOpenedWithoutDraft = useRef(!intent.draftId).current;
+  const gpu = intent.gpu;
+
+  useEffect(
+    function trackTheGpuAlertDeployOpened() {
+      if (!gpu || !wasOpenedWithoutDraft) return;
+      if (!claimGpuLinkTracking(gpu)) return;
+      analyticsService.track("gpu_alert_deploy_opened", { category: "deployments", model: gpu.model, gpuCount: gpu.count });
+    },
+    [gpu, wasOpenedWithoutDraft, analyticsService]
+  );
+}
+
+function claimGpuLinkTracking(gpu: GpuIntent): boolean {
+  const key = `gpuAlertDeployOpened:${[gpu.vendor, gpu.model, gpu.count, gpu.memory, gpu.interface].join("|")}`;
+  try {
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, "1");
+  } catch {
+    return true;
+  }
+  return true;
+}
 
 type VersionedTemplate = {
   source: TemplateSource | undefined;

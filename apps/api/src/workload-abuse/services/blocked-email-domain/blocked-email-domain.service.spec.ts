@@ -3,8 +3,6 @@ import { mock } from "vitest-mock-extended";
 
 import { cacheRegistry } from "@src/caching/cache-registry";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { BlockedEmailDomainRepository } from "@src/workload-abuse/repositories/blocked-email-domain/blocked-email-domain.repository";
 import type { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
 import type { WorkloadAbuseInstrumentationService } from "@src/workload-abuse/services/workload-abuse-instrumentation/workload-abuse-instrumentation.service";
@@ -62,22 +60,12 @@ describe(BlockedEmailDomainService.name, () => {
       expect(blockedEmailDomainRepository.findNearestRule).not.toHaveBeenCalled();
     });
 
-    it("allows every address without consulting the repository while the flag is off", async () => {
-      const { service, blockedEmailDomainRepository } = setup({
-        isFlagEnabled: false,
-        row: createBlockedEmailDomain({ domain: "attacker.com", status: "blocked" })
-      });
-
-      await expect(service.isBlockedEmail("miner@attacker.com")).resolves.toBe(false);
-      expect(blockedEmailDomainRepository.findNearestRule).not.toHaveBeenCalled();
-    });
-
-    it("decides the enforcement flag for the normalized domain being checked", async () => {
-      const { service, featureFlagsService } = setup();
+    it("looks up the rule for the normalized domain being checked", async () => {
+      const { service, blockedEmailDomainRepository } = setup();
 
       await service.isBlockedEmail("Someone@Unknown.COM");
 
-      expect(featureFlagsService.isEnabledForSubject).toHaveBeenCalledWith(FeatureFlags.BLOCKED_EMAIL_DOMAIN_ENFORCEMENT, "unknown.com");
+      expect(blockedEmailDomainRepository.findNearestRule).toHaveBeenCalledWith("unknown.com");
     });
 
     it("answers a repeated lookup from the cache", async () => {
@@ -170,10 +158,9 @@ describe(BlockedEmailDomainService.name, () => {
     expect(blockedEmailDomainRepository.findNearestRule).toHaveBeenCalledWith("attacker.com");
   });
 
-  function setup(input?: { row?: ReturnType<typeof createBlockedEmailDomain>; isFlagEnabled?: boolean; lookupError?: Error; ttlSeconds?: number }) {
+  function setup(input?: { row?: ReturnType<typeof createBlockedEmailDomain>; lookupError?: Error; ttlSeconds?: number }) {
     const findNearestRule = input?.lookupError ? vi.fn().mockRejectedValue(input.lookupError) : vi.fn().mockResolvedValue(input?.row);
     const blockedEmailDomainRepository = mock<BlockedEmailDomainRepository>({ findNearestRule });
-    const featureFlagsService = mock<FeatureFlagsService>({ isEnabledForSubject: vi.fn().mockReturnValue(input?.isFlagEnabled ?? true) });
     const workloadAbuseConfigService = mockConfigService<WorkloadAbuseConfigService>({
       WORKLOAD_ABUSE_BLOCKED_DOMAIN_CACHE_TTL_SECONDS: input?.ttlSeconds ?? 60
     });
@@ -181,8 +168,8 @@ describe(BlockedEmailDomainService.name, () => {
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
 
-    const service = new BlockedEmailDomainService(blockedEmailDomainRepository, featureFlagsService, instrumentation, workloadAbuseConfigService, createLogger);
+    const service = new BlockedEmailDomainService(blockedEmailDomainRepository, instrumentation, workloadAbuseConfigService, createLogger);
 
-    return { service, blockedEmailDomainRepository, featureFlagsService, instrumentation, workloadAbuseConfigService, logger, createLogger };
+    return { service, blockedEmailDomainRepository, instrumentation, workloadAbuseConfigService, logger, createLogger };
   }
 });

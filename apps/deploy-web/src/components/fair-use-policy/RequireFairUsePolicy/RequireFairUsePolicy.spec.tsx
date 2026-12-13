@@ -69,12 +69,6 @@ describe(RequireFairUsePolicy.name, () => {
     expect(screen.queryByTestId("fair-use-policy-modal")).not.toBeInTheDocument();
   });
 
-  it("never demands acceptance while the gate flag is off", () => {
-    setup({ userId: "u1", fairUsePolicyAcceptedAt: null, isGateEnabled: false });
-
-    expect(screen.queryByTestId("fair-use-policy-modal")).not.toBeInTheDocument();
-  });
-
   it("never demands acceptance from a paying wallet", () => {
     setup({ userId: "u1", fairUsePolicyAcceptedAt: null, isTrialing: false });
 
@@ -124,7 +118,6 @@ describe(RequireFairUsePolicy.name, () => {
     isTrialing?: boolean;
     hasWallet?: boolean;
     isWalletLookupFailed?: boolean;
-    isGateEnabled?: boolean;
     hasAccepted?: boolean;
   }) {
     const accept = vi.fn();
@@ -146,7 +139,6 @@ describe(RequireFairUsePolicy.name, () => {
           hasWallet: input.hasWallet ?? true,
           isWalletLookupFailed: input.isWalletLookupFailed ?? false
         }),
-      useFlag: flag => flag === "fair_use_policy_gate" && (input.isGateEnabled ?? true),
       useAcceptFairUsePolicy: () => ({ accept, isAccepting: false, hasAccepted: input.hasAccepted ?? false }),
       usePathname: () => input.pathname ?? "/deployments",
       Layout: ({ children }) => <div data-testid="layout">{children}</div>,

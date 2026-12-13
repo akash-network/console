@@ -1,4 +1,3 @@
-import createError from "http-errors";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -17,14 +16,6 @@ describe(AccountDeletionController.name, () => {
       await controller.initiate({ data: { forfeitAcknowledged: true } }, { authMethod: "bearer", ip: "203.0.113.7", userAgent: "Mozilla/5.0" });
 
       expect(accountDeletionService.initiate).toHaveBeenCalledWith(user, { forfeitAcknowledged: true, ip: "203.0.113.7", userAgent: "Mozilla/5.0" });
-    });
-
-    it("answers 404 before anything else when account deletion is not available", async () => {
-      const { controller, accountDeletionService } = setup({ isEnabled: false, user: null });
-
-      await expect(controller.initiate({ data: { forfeitAcknowledged: false } }, { authMethod: "api_key" })).rejects.toMatchObject({ status: 404 });
-
-      expect(accountDeletionService.initiate).not.toHaveBeenCalled();
     });
 
     it("answers 401 to a request nobody signed in for", async () => {
@@ -72,14 +63,6 @@ describe(AccountDeletionController.name, () => {
       expect(accountDeletionService.assess).toHaveBeenCalledWith(user!.id);
     });
 
-    it("answers 404 before anything else when account deletion is not available", async () => {
-      const { controller, accountDeletionService } = setup({ isEnabled: false, user: null });
-
-      await expect(controller.getEligibility({ authMethod: "api_key" })).rejects.toMatchObject({ status: 404 });
-
-      expect(accountDeletionService.assess).not.toHaveBeenCalled();
-    });
-
     it("answers 401 to a request nobody signed in for", async () => {
       const { controller, accountDeletionService } = setup({ user: null });
 
@@ -111,14 +94,11 @@ describe(AccountDeletionController.name, () => {
     });
   });
 
-  function setup(input: { isEnabled?: boolean; user?: UserOutput | null } = {}) {
+  function setup(input: { user?: UserOutput | null } = {}) {
     const user = input.user === null ? undefined : input.user ?? createUser();
     const authService = mock<AuthService>({ safeCurrentUser: user });
 
     const accountDeletionService = mock<AccountDeletionService>();
-    accountDeletionService.assertEnabledFor.mockImplementation(() => {
-      if (input.isEnabled === false) throw createError(404);
-    });
 
     const controller = new AccountDeletionController(authService, accountDeletionService);
 

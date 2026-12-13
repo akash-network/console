@@ -25,19 +25,35 @@ export const DEPENDENCIES = {
   useCanManageDeployment
 };
 
+/** Why the lease needs recovering: its provider closed it, or its provider stopped answering while the lease is still live. */
+export type LeaseRecoveryCause = "reclaimed" | "unreachable";
+
 type Props = {
   lease: LeaseDto;
   dseq: string;
+  cause?: LeaseRecoveryCause;
   onClosed?: () => void;
   dependencies?: typeof DEPENDENCIES;
 };
 
+const UNREACHABLE_TITLE = "Provider not responding";
+
+const EXPLANATIONS: Record<LeaseRecoveryCause, { situation: string; nextStep: string }> = {
+  reclaimed: {
+    situation: "This deployment was stopped by the provider, so it's no longer running.",
+    nextStep: "Redeploy to get back online, or close it to recover any unused funds."
+  },
+  unreachable: {
+    situation: "Console can't reach this provider, so it can't show the status, logs or URLs of these services, and they may be down.",
+    nextStep: "Short outages often clear on their own. If it lasts, close this deployment to get the remaining funds back and redeploy it on another provider."
+  }
+};
+
 /**
- * Per-lease card for the terminal "closed by provider" (reclaimed) case. Reclamation is terminal —
- * there is no restart — so recovery is Close (recover any escrow still locked in the active-but-dead
- * deployment) + Redeploy. The live, still-running case is handled by ReclamationBanner.
+ * Per-lease card for a lease the owner has to recover from by hand, with Close (recover the escrow still locked in the
+ * deployment) + Redeploy, since there is no restart. The live, still-running reclamation case is handled by ReclamationBanner.
  */
-export const ReclamationCard: React.FunctionComponent<Props> = ({ lease, dseq, onClosed, dependencies = DEPENDENCIES }) => {
+export const ReclamationCard: React.FunctionComponent<Props> = ({ lease, dseq, cause = "reclaimed", onClosed, dependencies = DEPENDENCIES }) => {
   const {
     useCloseDeployment,
     useClosingDeployments,
@@ -56,7 +72,8 @@ export const ReclamationCard: React.FunctionComponent<Props> = ({ lease, dseq, o
   const { canManage, isLoading: isLoadingManagement } = useCanManageDeployment(dseq);
   const isReadOnly = !canManage && !isLoadingManagement;
 
-  const reasonLabel = getLeaseCloseReasonLabel(lease.reclamation?.reason ?? lease.reason);
+  const title = cause === "unreachable" ? UNREACHABLE_TITLE : getLeaseCloseReasonLabel(lease.reclamation?.reason ?? lease.reason);
+  const explanation = EXPLANATIONS[cause];
   const definition = useDeploymentDefinition(dseq, { acceptReferences: true });
   const canRedeploy = definition.source === "resolving" || isUsableDeploymentDefinition(definition);
 
@@ -75,13 +92,10 @@ export const ReclamationCard: React.FunctionComponent<Props> = ({ lease, dseq, o
   return (
     <Alert variant="warning" className="p-4">
       <TriangleAlert className="h-4 w-4" />
-      <AlertTitle>{reasonLabel}</AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
         <p>
-          This deployment was stopped by the provider, so it&apos;s no longer running.{" "}
-          {isReadOnly
-            ? "Ask someone who can deploy into this project to redeploy or close it."
-            : "Redeploy to get back online, or close it to recover any unused funds."}
+          {explanation.situation} {isReadOnly ? "Ask someone who can deploy into this project to redeploy or close it." : explanation.nextStep}
         </p>
         {canManage && (
           <div className="mt-3 flex flex-wrap items-center gap-2">

@@ -39,7 +39,7 @@ describe(AssistantDeploymentToolsService.name, () => {
         }
       });
 
-      const result = await service.listDeployments({});
+      const result = await service.listDeployments({ search: undefined });
 
       expect(deploymentController.list).toHaveBeenCalledWith({ state: "active", reverse: true, skip: 0, limit: 20, search: undefined });
       expect(addressNamesService.providerNamesOf).toHaveBeenCalledWith([lease.id.provider]);

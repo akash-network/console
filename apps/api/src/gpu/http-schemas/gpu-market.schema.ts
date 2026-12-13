@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { REGION_AREAS } from "@src/hardware-request/model-schemas/hardware-request/hardware-request.schema";
 import { GPU_MARKET_PRICE_SOURCES } from "../model-schemas";
 
@@ -22,9 +23,9 @@ const GpuMarketPriceSchema = z.object({
   highUsdPerGpuHour: UsdPerGpuHourSchema,
   sampleCount: z.number().int(),
   providerCount: z.number().int(),
-  newestSampleAt: z.string().datetime(),
+  newestSampleAt: isoDateTime(),
   windowDays: z.number().int(),
-  computedAt: z.string().datetime()
+  computedAt: isoDateTime()
 });
 
 export const GpuMarketPricesResponseSchema = z.object({ data: z.array(GpuMarketPriceSchema) });
@@ -38,7 +39,7 @@ const GpuSupplyProviderSchema = z.object({
   available: z.number().int(),
   bestBid: z.object({
     usdPerGpuHour: z.number().openapi({ description: "All-in hourly price of the provider's most relevant recent single-gpu bid" }),
-    placedAt: z.string().datetime()
+    placedAt: isoDateTime()
   })
 });
 

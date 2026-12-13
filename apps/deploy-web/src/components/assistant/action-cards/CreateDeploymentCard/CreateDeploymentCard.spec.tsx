@@ -124,11 +124,12 @@ describe("CreateDeploymentCard", () => {
       note: "You choose a provider after Deploy, and the lease runs at its bid. Billing starts when the lease starts."
     },
     { case: "without an estimate", cost: null, note: "You choose a provider after Deploy. Billing starts when the lease starts." }
-  ])("says the user chooses the provider $case when Console doesn't pick providers for them", ({ cost, note }) => {
-    const { chromeProps, useFlag } = setup({ action: { cost }, picksProviderAutomatically: false });
+  ])("says the user chooses the provider $case once the user asks to choose it", async ({ cost, note }) => {
+    const { chromeProps } = setup({ action: { cost } });
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Let me choose the provider" }));
 
     expect(chromeProps().costNote).toBe(note);
-    expect(useFlag).toHaveBeenCalledWith("background_auto_lease");
   });
 
   it("says the user chooses the provider once the deploy comes back without a background lease", async () => {
@@ -141,8 +142,9 @@ describe("CreateDeploymentCard", () => {
   });
 
   it("says a provider is picked automatically once the deploy comes back leased in the background", async () => {
-    const { chromeProps } = setup({ action: { cost: null }, picksProviderAutomatically: false });
+    const { chromeProps } = setup({ action: { cost: null } });
 
+    await userEvent.click(screen.getByRole("checkbox", { name: "Let me choose the provider" }));
     await act(() => chromeProps().onConfirm!(""));
 
     expect(chromeProps().costNote).toBe("A provider is picked automatically. Billing starts when the lease starts.");
@@ -324,12 +326,6 @@ describe("CreateDeploymentCard", () => {
     expect(createDeployment).toHaveBeenCalledWith(expect.objectContaining({ autoLease: "true" }));
   });
 
-  it("offers no provider choice when Console can't pick providers for the user", () => {
-    setup({ picksProviderAutomatically: false });
-
-    expect(screen.queryByRole("checkbox", { name: "Let me choose the provider" })).not.toBeInTheDocument();
-  });
-
   it.each(["running", "succeeded"] as const)("stops offering the provider choice once the card is %s", decisionStatus => {
     setup({ decisionStatus });
 
@@ -407,7 +403,7 @@ describe("CreateDeploymentCard", () => {
     expect(screen.queryByRole("button", { name: "Open in editor" })).not.toBeInTheDocument();
   });
 
-  function setup(input: { action?: Partial<Action>; decisionStatus?: ActionCardDecision["status"]; picksProviderAutomatically?: boolean } = {}) {
+  function setup(input: { action?: Partial<Action>; decisionStatus?: ActionCardDecision["status"] } = {}) {
     const action: Action = {
       type: "create_deployment",
       tier: "confirm",
@@ -427,7 +423,6 @@ describe("CreateDeploymentCard", () => {
     const queryClient = mock<QueryClient>({ invalidateQueries: vi.fn(async () => undefined) });
     const router = mock<ReturnType<typeof DEPENDENCIES.useRouter>>();
     const recordOneClickDeploy = vi.fn();
-    const useFlag = vi.fn<typeof DEPENDENCIES.useFlag>(() => input.picksProviderAutomatically ?? true);
     const sealSdlSecrets = vi.fn<typeof DEPENDENCIES.sealSdlSecrets>(async () => "empty-seal");
     const createConfigureDraft = vi.fn<typeof DEPENDENCIES.createConfigureDraft>(() => "draft-1");
     const ActionCardChrome = vi.fn((props: ActionCardChromeProps) => <>{props.children}</>);
@@ -446,7 +441,6 @@ describe("CreateDeploymentCard", () => {
             useQueryClient: () => queryClient,
             useRouter: () => router,
             useRecordOneClickDeploy: () => recordOneClickDeploy,
-            useFlag,
             ActionCardChrome: ActionCardChrome as unknown as typeof DEPENDENCIES.ActionCardChrome,
             NoBidsYetNotice,
             sealSdlSecrets,
@@ -468,7 +462,6 @@ describe("CreateDeploymentCard", () => {
       createDeployment,
       sealSdlSecrets,
       recordOneClickDeploy,
-      useFlag,
       queryClient,
       router,
       createConfigureDraft,

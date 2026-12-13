@@ -387,6 +387,175 @@ describe(LeaseRepository.name, () => {
     }
   });
 
+  describe("sumSpendByOwnerBetweenHeights", () => {
+    it("charges a lease open through the whole range for every block in it", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const owner = await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.lastHeight + 3000, price: 2 });
+
+      expect(await spendOf(repository, range, owner)).toBe(2000);
+    });
+
+    it("charges a lease created inside the range from its creation to the last block", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const createdMidway = await seedPricedLease({ createdHeight: range.firstHeight + 500, predictedClosedHeight: range.lastHeight + 3000, price: 2 });
+      const createdOnLastBlock = await seedPricedLease({ createdHeight: range.lastHeight, predictedClosedHeight: range.lastHeight + 3000, price: 2 });
+
+      expect(await spendOf(repository, range, createdMidway)).toBe(1000);
+      expect(await spendOf(repository, range, createdOnLastBlock)).toBe(2);
+    });
+
+    it("stops charging at the close", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const owner = await seedPricedLease({
+        createdHeight: range.firstHeight - 500,
+        closedHeight: range.firstHeight + 200,
+        predictedClosedHeight: range.lastHeight + 3000,
+        price: 2
+      });
+
+      expect(await spendOf(repository, range, owner)).toBe(400);
+    });
+
+    it("stops charging where the escrow was predicted to run out when the close came later", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const owner = await seedPricedLease({
+        createdHeight: range.firstHeight - 500,
+        closedHeight: range.firstHeight + 800,
+        predictedClosedHeight: range.firstHeight + 300,
+        price: 2
+      });
+
+      expect(await spendOf(repository, range, owner)).toBe(600);
+    });
+
+    it("stops charging an open lease where its escrow is predicted to run out", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const owner = await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.firstHeight + 250, price: 2 });
+
+      expect(await spendOf(repository, range, owner)).toBe(500);
+    });
+
+    it("charges until the close when the prediction predates the lease", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const owner = await seedPricedLease({
+        createdHeight: range.firstHeight - 500,
+        closedHeight: range.firstHeight + 400,
+        predictedClosedHeight: range.firstHeight - 900,
+        price: 2
+      });
+
+      expect(await spendOf(repository, range, owner)).toBe(800);
+    });
+
+    it("leaves out leases that ended by the first block or started after the last", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const closedOnFirstBlock = await seedPricedLease({
+        createdHeight: range.firstHeight - 500,
+        closedHeight: range.firstHeight,
+        predictedClosedHeight: range.lastHeight + 3000,
+        price: 2
+      });
+      const ranOutBefore = await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.firstHeight - 100, price: 2 });
+      const createdAfter = await seedPricedLease({ createdHeight: range.lastHeight + 1, predictedClosedHeight: range.lastHeight + 3000, price: 2 });
+
+      const owners = (await repository.sumSpendByOwnerBetweenHeights({ ...range, aktPrice: 1 })).map(spend => spend.owner);
+
+      expect(owners).not.toContain(closedOnFirstBlock);
+      expect(owners).not.toContain(ranOutBefore);
+      expect(owners).not.toContain(createdAfter);
+    });
+
+    it("converts AKT prices at the given AKT price and takes USD-pegged prices as they are", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const inAkt = await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.lastHeight + 3000, price: 10, denom: "uakt" });
+      const inAct = await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.lastHeight + 3000, price: 3, denom: "uact" });
+      const inUsdc = await seedPricedLease({
+        createdHeight: range.firstHeight - 500,
+        predictedClosedHeight: range.lastHeight + 3000,
+        price: 4,
+        denom: "uusdc"
+      });
+
+      const spends = await repository.sumSpendByOwnerBetweenHeights({ ...range, aktPrice: 0.5 });
+
+      expect(spends).toEqual(
+        expect.arrayContaining([
+          { owner: inAkt, uusdSpent: 5000 },
+          { owner: inAct, uusdSpent: 3000 },
+          { owner: inUsdc, uusdSpent: 4000 }
+        ])
+      );
+    });
+
+    it("adds up every lease of an owner", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const owner = await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.lastHeight + 3000, price: 2 });
+      await seedPricedLease({ owner, createdHeight: range.firstHeight + 900, predictedClosedHeight: range.lastHeight + 3000, price: 5 });
+
+      expect(await spendOf(repository, range, owner)).toBe(2500);
+    });
+
+    it("returns only the given owner's spend when one is named", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      const owner = await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.lastHeight + 3000, price: 2 });
+      await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.lastHeight + 3000, price: 9 });
+
+      const spends = await repository.sumSpendByOwnerBetweenHeights({ ...range, aktPrice: 1, owner });
+
+      expect(spends).toEqual([{ owner, uusdSpent: 2000 }]);
+    });
+
+    it("returns nothing for a named owner with no lease open in the range", async () => {
+      const { repository, range, seedPricedLease } = setupHeightRange();
+      await seedPricedLease({ createdHeight: range.firstHeight - 500, predictedClosedHeight: range.lastHeight + 3000, price: 2 });
+
+      const spends = await repository.sumSpendByOwnerBetweenHeights({ ...range, aktPrice: 1, owner: createAkashAddress() });
+
+      expect(spends).toEqual([]);
+    });
+
+    async function spendOf(repository: LeaseRepository, range: { firstHeight: number; lastHeight: number }, owner: string) {
+      const spends = await repository.sumSpendByOwnerBetweenHeights({ ...range, aktPrice: 1 });
+
+      return spends.find(spend => spend.owner === owner)?.uusdSpent;
+    }
+
+    function setupHeightRange() {
+      const firstHeight = faker.number.int({ min: 100_000_000, max: 2_000_000_000 });
+      const range = { firstHeight, lastHeight: firstHeight + 999 };
+
+      async function seedPricedLease(input: {
+        owner?: string;
+        createdHeight: number;
+        closedHeight?: number;
+        predictedClosedHeight: number;
+        price: number;
+        denom?: string;
+      }) {
+        const [deployment, providerAddress] = await Promise.all([seedDeployment({ owner: input.owner }), seedProvider()]);
+        const group = await createDeploymentGroup({ deploymentId: deployment.id, owner: deployment.owner, dseq: deployment.dseq, gseq: 1 });
+        await createLease({
+          providerAddress,
+          deploymentId: deployment.id,
+          deploymentGroupId: group.id,
+          owner: deployment.owner,
+          dseq: deployment.dseq,
+          gseq: 1,
+          oseq: 1,
+          createdHeight: input.createdHeight,
+          closedHeight: input.closedHeight,
+          predictedClosedHeight: input.predictedClosedHeight.toString(),
+          price: input.price,
+          denom: input.denom ?? "uact"
+        });
+
+        return deployment.owner;
+      }
+
+      return { repository: container.resolve(LeaseRepository), range, seedPricedLease };
+    }
+  });
+
   function setup() {
     return { repository: container.resolve(LeaseRepository) };
   }

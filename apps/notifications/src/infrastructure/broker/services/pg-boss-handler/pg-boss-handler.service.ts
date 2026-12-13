@@ -4,6 +4,7 @@ import { Injectable } from "@nestjs/common";
 import { validate, ZodDto } from "nestjs-zod";
 import type { Job } from "pg-boss";
 import { Err, Result } from "ts-results";
+import type { z } from "zod";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 import { PG_BOSS_HANDLER } from "../../decorators/handler.decorator";
@@ -11,7 +12,7 @@ import { BrokerService, type QueueRetryOptions } from "../broker/broker.service"
 
 export interface HandlerConfig<T> {
   key: string;
-  dto: ZodDto<T>;
+  dto: ZodDto<z.ZodType<T>>;
   retry?: QueueRetryOptions;
   handler: (message: Job<T>["data"]) => Promise<void | Result<unknown, unknown>>;
 }

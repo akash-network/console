@@ -85,7 +85,13 @@ describe(NotificationCommandDto.name, () => {
 
   it("keeps the feed entries of a digest, each under its own summary, dropping a malformed one alone", () => {
     const feedEntries = [
-      { ...FEED_ENTRY, type: "deployment_closed_alert", dedupeKey: "deployment_close.akash1owner.4242", dseq: "4242", summary: "Deployment 4242 is now closed" },
+      {
+        ...FEED_ENTRY,
+        type: "deployment_closed_alert",
+        dedupeKey: "deployment_close.akash1owner.4242",
+        dseq: "4242",
+        summary: "Deployment 4242 is now closed"
+      },
       { ...FEED_ENTRY, userId: "user-1" }
     ];
 
@@ -116,14 +122,14 @@ describe(NotificationCommandDto.name, () => {
     const result = NotificationCommandDto.schema.safeParse({ ...command({}), unsubscribe: { ...UNSUBSCRIBE, url: "unsubscribe" } });
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["unsubscribe", "url"], validation: "url" }));
+    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["unsubscribe", "url"], format: "url" }));
   });
 
   it("rejects a one-click unsubscribe endpoint that is not a url", () => {
     const result = NotificationCommandDto.schema.safeParse({ ...command({}), unsubscribe: { ...UNSUBSCRIBE, oneClickUrl: "product-update-unsubscriptions" } });
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["unsubscribe", "oneClickUrl"], validation: "url" }));
+    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["unsubscribe", "oneClickUrl"], format: "url" }));
   });
 
   it("rejects unsubscribe links that are not https", () => {
@@ -140,11 +146,21 @@ describe(NotificationCommandDto.name, () => {
 
   it.each([
     { case: "a line break", oneClickUrl: "https://console-api.akash.network/v1/product-update-unsubscriptions?token=abc\r\nBcc: someone@example.com" },
-    { case: "a space", oneClickUrl: "https://console-api.akash.network/v1/product-update-unsubscriptions?token=a bc" }
+    { case: "a space", oneClickUrl: "https://console-api.akash.network/v1/product-update-unsubscriptions?token=a bc" },
+    { case: "a tab", oneClickUrl: "https://console-api.akash.network/v1/product-update-unsubscriptions?token=a\tbc" }
   ])("rejects a one-click unsubscribe endpoint with $case, since it goes into an email header", ({ oneClickUrl }) => {
     const result = NotificationCommandDto.schema.safeParse({ ...command({}), unsubscribe: { ...UNSUBSCRIBE, oneClickUrl } });
 
     expect(result.error?.issues.map(issue => issue.path.join("."))).toEqual(["unsubscribe.oneClickUrl"]);
+  });
+
+  it("rejects an unsubscribe page with a leading space rather than trimming it", () => {
+    const result = NotificationCommandDto.schema.safeParse({
+      ...command({}),
+      unsubscribe: { ...UNSUBSCRIBE, url: " https://console.akash.network/unsubscribe" }
+    });
+
+    expect(result.success).toBe(false);
   });
 
   it("keeps the one address a promotional email goes to", () => {
@@ -162,7 +178,7 @@ describe(NotificationCommandDto.name, () => {
   it("rejects a recipient that is not an email address", () => {
     const result = NotificationCommandDto.schema.safeParse({ ...command({}), recipient: "owner" });
 
-    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["recipient"], validation: "email" }));
+    expect(result.error?.issues).toContainEqual(expect.objectContaining({ path: ["recipient"], format: "email" }));
   });
 
   function command(payload: {

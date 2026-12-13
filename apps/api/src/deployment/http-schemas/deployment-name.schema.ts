@@ -8,8 +8,8 @@ export const DeploymentNameParamsSchema = z.object({
 });
 
 export const DeploymentNameQuerySchema = z.object({
-  userId: z.string().uuid().openapi({ description: "The user who set the alert asking for the name" }),
-  organizationId: z.string().uuid().optional().openapi({ description: "The organization the alert is filed in, absent for an alert set before organizations" })
+  userId: z.guid().openapi({ description: "The user who set the alert asking for the name" }),
+  organizationId: z.guid().optional().openapi({ description: "The organization the alert is filed in, absent for an alert set before organizations" })
 });
 
 export const DeploymentNameResponseSchema = z.object({

@@ -1,6 +1,6 @@
 import { yaml } from "@akashnetwork/chain-sdk";
+import { z } from "@hono/zod-openapi";
 import { DEFAULT_SCHEMA, load, Type } from "js-yaml";
-import { z } from "zod";
 
 import { MAX_SUBMITTED_SDL_LENGTH } from "@src/deployment/config/sdl.config";
 import { exceedsSubmittableLength } from "@src/deployment/utils/sdl-for-storage/sdl-for-storage";
@@ -28,15 +28,15 @@ const computeProfileSchema = z.object({
     gpu: z
       .object({
         units: quantitySchema,
-        attributes: z.object({ vendor: z.record(z.array(z.object({ model: z.string() })).nullish()) }).optional()
+        attributes: z.object({ vendor: z.record(z.string(), z.array(z.object({ model: z.string() })).nullish()) }).optional()
       })
       .optional()
   })
 });
 
 const sdlSchema = z.object({
-  profiles: z.object({ compute: z.record(computeProfileSchema) }),
-  deployment: z.record(z.record(z.object({ profile: z.string(), count: z.number().int().nonnegative() })))
+  profiles: z.object({ compute: z.record(z.string(), computeProfileSchema) }),
+  deployment: z.record(z.string(), z.record(z.string(), z.object({ profile: z.string(), count: z.number().int().nonnegative() })))
 });
 
 type Sdl = z.infer<typeof sdlSchema>;

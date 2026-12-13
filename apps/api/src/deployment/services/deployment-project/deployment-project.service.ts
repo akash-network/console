@@ -13,6 +13,7 @@ import {
   type DeploymentSettingsOutput
 } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import { MOVE_DEPLOYMENT_ALERTS_RETRY_OPTIONS, MoveDeploymentAlertsJob } from "@src/deployment/services/move-deployment-alerts/move-deployment-alerts.job";
+import { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import type { OrganizationRole } from "@src/organization/model-schemas/organization-member/organization-member.schema";
 import { type ProjectOutput, ProjectRepository } from "@src/organization/repositories/project/project.repository";
 import { OrganizationActivityService } from "@src/organization/services/organization-activity/organization-activity.service";
@@ -34,6 +35,7 @@ export class DeploymentProjectService {
   constructor(
     private readonly projectRepository: ProjectRepository,
     private readonly deploymentSettingRepository: DeploymentSettingRepository,
+    private readonly appRepository: AppRepository,
     private readonly organizationActivityService: OrganizationActivityService,
     private readonly authService: AuthService,
     private readonly executionContextService: ExecutionContextService,
@@ -92,6 +94,10 @@ export class DeploymentProjectService {
       }
 
       if (deployment.projectId === target.id) return;
+
+      if (await this.appRepository.findOneBy({ productionDeploymentRef: deployment.dseq })) {
+        throw createError(409, "An App runs this deployment, so it stays in the App's project", { errorCode: "deployment_run_by_app" });
+      }
 
       await repository.updateById(deployment.id, { projectId: target.id });
       await this.organizationActivityService.refileDeploymentActivities({

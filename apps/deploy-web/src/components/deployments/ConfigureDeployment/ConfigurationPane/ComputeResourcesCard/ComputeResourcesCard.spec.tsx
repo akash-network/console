@@ -2,10 +2,10 @@ import type { PropsWithChildren } from "react";
 import { useEffect } from "react";
 import type { Resolver } from "react-hook-form";
 import { FormProvider, useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { SdlBuilderFormValuesType, ServiceType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types";
@@ -85,7 +85,7 @@ describe(ComputeResourcesCard.name, () => {
   });
 
   it("reports a cleared vCPU as required once it loses focus", async () => {
-    setup({ mode: "onTouched", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    setup({ mode: "onTouched", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     await userEvent.clear(screen.getByLabelText("vCPU"));
     await userEvent.tab();
@@ -94,7 +94,7 @@ describe(ComputeResourcesCard.name, () => {
   });
 
   it("shows the storage error inline when storage exceeds the maximum", async () => {
-    setup({ storageSize: 1, storageUnit: "Gi", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    setup({ storageSize: 1, storageUnit: "Gi", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     const input = screen.getByLabelText("Storage");
     await userEvent.clear(input);
@@ -104,7 +104,7 @@ describe(ComputeResourcesCard.name, () => {
   });
 
   it("shows the memory error inline when memory exceeds the maximum", async () => {
-    setup({ ram: 512, ramUnit: "Mi", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    setup({ ram: 512, ramUnit: "Mi", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     const input = screen.getByLabelText("Memory");
     await userEvent.clear(input);
@@ -114,7 +114,7 @@ describe(ComputeResourcesCard.name, () => {
   });
 
   it("accepts a fractional memory value without flagging it as required", async () => {
-    const { getValues } = setup({ ram: 1, ramUnit: "Gi", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    const { getValues } = setup({ ram: 1, ramUnit: "Gi", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     const input = screen.getByLabelText("Memory");
     await userEvent.clear(input);
@@ -126,7 +126,7 @@ describe(ComputeResourcesCard.name, () => {
   });
 
   it("shows a minimum error rather than a required error when memory is below 1 Mi", async () => {
-    setup({ ram: 256, ramUnit: "Mi", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    setup({ ram: 256, ramUnit: "Mi", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     const input = screen.getByLabelText("Memory");
     await userEvent.clear(input);
@@ -137,7 +137,7 @@ describe(ComputeResourcesCard.name, () => {
   });
 
   it("shows a required error when memory is cleared", async () => {
-    setup({ ram: 256, ramUnit: "Mi", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+    setup({ ram: 256, ramUnit: "Mi", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
 
     await userEvent.clear(screen.getByLabelText("Memory"));
 

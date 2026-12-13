@@ -152,6 +152,26 @@ describe(AutoLeaseHandler.name, () => {
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
   });
 
+  it("passes over the bids of providers that already failed this deploy", async () => {
+    const { handler, payload, leaseService, providerProxyService, wallet } = setup({
+      excludedProviders: ["akash1hung"],
+      bids: [bidFrom({ provider: "akash1hung", oseq: 2 }), bidFrom({ provider: "akash1next", oseq: 2 })],
+      reachable: ["akash1hung", "akash1next"]
+    });
+
+    await handler.handle(payload, FIRST_ATTEMPT);
+
+    expect(leaseService.queueAutoLeases).toHaveBeenCalledWith(
+      { wallet, userId: payload.userId },
+      [{ dseq: payload.dseq, gseq: 1, oseq: 2, provider: "akash1next" }],
+      payload.activityId
+    );
+    expect(providerProxyService.request).not.toHaveBeenCalledWith(
+      "/status",
+      expect.objectContaining({ providerIdentity: expect.objectContaining({ owner: "akash1hung" }) })
+    );
+  });
+
   it("probes each bidder once however many orders it bid on", async () => {
     const { handler, payload, providerRepository, providerProxyService } = setup({
       groupCount: 2,
@@ -239,6 +259,26 @@ describe(AutoLeaseHandler.name, () => {
     });
   });
 
+  it("names the provider whose lease already failed the deploy when the match run again finds no other", async () => {
+    const { handler, payload, analyticsService } = setup({
+      now: new Date(STARTED_AT.getTime() + FIRST_BID_CEILING_MS),
+      excludedProviders: ["akash1hung"],
+      bids: [bidFrom({ provider: "akash1hung", oseq: 2 })]
+    });
+
+    await handler.handle(payload, FIRST_ATTEMPT);
+
+    expect(analyticsService.track).toHaveBeenCalledTimes(1);
+    expect(analyticsService.track).toHaveBeenCalledWith(payload.userId, "onboarding_match_failed", {
+      category: "onboarding",
+      reason: "no_bids",
+      dseq: payload.dseq,
+      numberOfBids: 0,
+      numberOfCandidates: 0,
+      providers: ["akash1hung"]
+    });
+  });
+
   it("still reports the match unmatched when the member may no longer close the deployment", async () => {
     const { handler, payload, deploymentWriterService, activityService } = setup({ now: new Date(STARTED_AT.getTime() + FIRST_BID_CEILING_MS) });
     deploymentWriterService.close.mockRejectedValue(
@@ -274,7 +314,7 @@ describe(AutoLeaseHandler.name, () => {
       dseq: payload.dseq
     });
     expect(deploymentWriterService.close).not.toHaveBeenCalled();
-    expect(bidService.listForWallet).not.toHaveBeenCalled();
+    expect(bidService.listLeasableForWallet).not.toHaveBeenCalled();
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
   });
 
@@ -301,7 +341,7 @@ describe(AutoLeaseHandler.name, () => {
       pickedBy: "user"
     });
     expect(deploymentWriterService.close).not.toHaveBeenCalled();
-    expect(bidService.listForWallet).not.toHaveBeenCalled();
+    expect(bidService.listLeasableForWallet).not.toHaveBeenCalled();
   });
 
   it("stops without reading the chain once a lease is being created for the deployment", async () => {
@@ -312,10 +352,38 @@ describe(AutoLeaseHandler.name, () => {
         : undefined
     );
 
+    activityService.isPendingOn.mockResolvedValue(false);
+
     await handler.handle(payload, FIRST_ATTEMPT);
 
+    expect(activityService.isPendingOn).toHaveBeenCalledWith(payload.activityId, []);
     expect(deploymentReaderService.findWithGroupSpecsByWalletAndDseq).not.toHaveBeenCalled();
     expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    expect(activityService.settle).not.toHaveBeenCalled();
+  });
+
+  it("checks again 5 s later while a lease job that handed the deploy back to the match still holds the deployment", async () => {
+    const now = new Date(STARTED_AT.getTime() + 10_000);
+    const { handler, payload, deploymentReaderService, jobQueueService, activityService, wallet } = setup({ now, firstBidAt: STARTED_AT.toISOString() });
+    jobQueueService.findPendingJobData.mockImplementation(async (jobType, singletonKey) =>
+      jobType === CreateLease && singletonKey === createLeaseKeyFor({ owner: wallet.address, dseq: payload.dseq })
+        ? mock<JobPayload<CreateLease>>({ activityId: payload.activityId })
+        : undefined
+    );
+    activityService.isPendingOn.mockImplementation(async (id, providers) => id === payload.activityId && providers.length === 0);
+
+    await handler.handle(payload, FIRST_ATTEMPT);
+
+    const { version: _version, ...data } = payload;
+    expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AutoLease(data), {
+      singletonKey: autoLeaseKeyFor({ owner: wallet.address, dseq: payload.dseq }),
+      startAfter: new Date(now.getTime() + 5_000),
+      retryLimit: 3,
+      retryBackoff: true,
+      retryDelay: 5,
+      retryDelayMax: 30
+    });
+    expect(deploymentReaderService.findWithGroupSpecsByWalletAndDseq).not.toHaveBeenCalled();
     expect(activityService.settle).not.toHaveBeenCalled();
   });
 
@@ -397,6 +465,7 @@ describe(AutoLeaseHandler.name, () => {
     pending?: boolean;
     now?: Date;
     firstBidAt?: string;
+    excludedProviders?: string[];
     bids?: Bid[];
     reachable?: string[];
     groupCount?: number | null;
@@ -414,7 +483,8 @@ describe(AutoLeaseHandler.name, () => {
       dseq: "1000",
       activityId: "activity-1",
       startedAt: STARTED_AT.toISOString(),
-      ...(input?.firstBidAt && { firstBidAt: input.firstBidAt })
+      ...(input?.firstBidAt && { firstBidAt: input.firstBidAt }),
+      ...(input?.excludedProviders && { excludedProviders: input.excludedProviders })
     };
 
     const walletReaderService = mock<WalletReaderService>();
@@ -431,7 +501,7 @@ describe(AutoLeaseHandler.name, () => {
     });
 
     const bidService = mock<BidService>();
-    bidService.listForWallet.mockResolvedValue(input?.bids ?? []);
+    bidService.listLeasableForWallet.mockResolvedValue(input?.bids ?? []);
 
     const providerRepository = mock<ProviderRepository>();
     providerRepository.getProvidersByAddressesWithAttributes.mockImplementation(

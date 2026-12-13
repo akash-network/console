@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { OrganizationOutput, OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
+import type { OrganizationMemberRepository } from "@src/organization/repositories/organization-member/organization-member.repository";
 import type { UserOutput, UserRepository } from "@src/user/repositories/user/user.repository";
 import { CustomerService } from "./customer.service";
 
@@ -75,7 +76,7 @@ describe(CustomerService.name, () => {
       });
 
       it("creates the team's customer from the organization id alone, names it, and stores it on the organization, not on the member", async () => {
-        const { service, stripe, userRepository, organizationRepository } = setup();
+        const { service, stripe, userRepository, organizationRepository } = setup({ owners: [] });
         const user = createUser({ id: "user_1", email: "alice@example.com", stripeCustomerId: "cus_alice" });
         const team = createOrganization({ id: "org_1", name: "Acme", stripeCustomerId: null });
         vi.spyOn(stripe.customers, "create").mockResolvedValue(mock<Stripe.Response<Stripe.Customer>>({ id: "cus_new" }));
@@ -88,7 +89,7 @@ describe(CustomerService.name, () => {
           { metadata: { organizationId: "org_1" } },
           { idempotencyKey: "create-organization-customer:org_1" }
         );
-        expect(stripe.customers.update).toHaveBeenCalledWith("cus_new", { name: "Acme" });
+        expect(stripe.customers.update).toHaveBeenCalledWith("cus_new", { name: "Acme", email: undefined });
         expect(organizationRepository.updateBy).toHaveBeenCalledWith(
           { id: "org_1", stripeCustomerId: null },
           { stripeCustomerId: "cus_new" },
@@ -96,6 +97,20 @@ describe(CustomerService.name, () => {
         );
         expect(userRepository.updateBy).not.toHaveBeenCalled();
         expect(result).toBe("cus_new");
+      });
+
+      it("gives the team's customer the email of its longest-standing owner who has one, not of the member setting up payments", async () => {
+        const owners = [createUser({ email: null }), createUser({ email: "first-owner@example.com" }), createUser({ email: "later-owner@example.com" })];
+        const { service, stripe, organizationRepository, organizationMemberRepository } = setup({ owners });
+        const team = createOrganization({ id: "org_1", name: "Acme", stripeCustomerId: null });
+        vi.spyOn(stripe.customers, "create").mockResolvedValue(mock<Stripe.Response<Stripe.Customer>>({ id: "cus_new" }));
+        const update = vi.spyOn(stripe.customers, "update").mockResolvedValue(mock<Stripe.Response<Stripe.Customer>>({ id: "cus_new" }));
+        organizationRepository.updateBy.mockResolvedValue(mock<OrganizationOutput>({ stripeCustomerId: "cus_new" }) as never);
+
+        await service.getStripeCustomerId({ user: createUser({ email: "billing-member@example.com" }), team, organizationId: team.id, stripeCustomerId: null });
+
+        expect(organizationMemberRepository.findOwners).toHaveBeenCalledWith("org_1");
+        expect(update).toHaveBeenCalledWith("cus_new", { name: "Acme", email: "first-owner@example.com" });
       });
 
       it("returns the customer another member stored concurrently", async () => {
@@ -180,6 +195,141 @@ describe(CustomerService.name, () => {
           status: 500
         });
       });
+    });
+  });
+
+  describe("syncUserEmail", () => {
+    it("gives the user's customer the user's email", async () => {
+      const { service, stripe, userRepository } = setup();
+      const update = vi.spyOn(stripe.customers, "update").mockResolvedValue(mock<Stripe.Response<Stripe.Customer>>());
+      userRepository.findById.mockResolvedValue(createUser({ id: "user_1", email: "alice@example.com", stripeCustomerId: "cus_alice" }));
+
+      await service.syncUserEmail("user_1");
+
+      expect(userRepository.findById).toHaveBeenCalledWith("user_1");
+      expect(update).toHaveBeenCalledWith("cus_alice", { email: "alice@example.com" });
+    });
+
+    it.each([
+      ["has no customer", createUser({ email: "alice@example.com", stripeCustomerId: null })],
+      ["has no email", createUser({ email: null, stripeCustomerId: "cus_alice" })],
+      ["is gone", undefined]
+    ])("writes nothing to Stripe when the user %s", async (_case, user) => {
+      const { service, stripe, userRepository } = setup();
+      const update = vi.spyOn(stripe.customers, "update");
+      userRepository.findById.mockResolvedValue(user);
+
+      await service.syncUserEmail("user_1");
+
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("syncTeamEmail", () => {
+    it("gives the team's customer the email of its longest-standing owner who has one", async () => {
+      const owners = [createUser({ email: null }), createUser({ email: "first-owner@example.com" }), createUser({ email: "later-owner@example.com" })];
+      const { service, stripe, organizationRepository, organizationMemberRepository } = setup({ owners });
+      const update = vi.spyOn(stripe.customers, "update").mockResolvedValue(mock<Stripe.Response<Stripe.Customer>>());
+      organizationRepository.findById.mockResolvedValue(createOrganization({ id: "org_1", stripeCustomerId: "cus_team" }));
+
+      await service.syncTeamEmail("org_1");
+
+      expect(organizationRepository.findById).toHaveBeenCalledWith("org_1");
+      expect(organizationMemberRepository.findOwners).toHaveBeenCalledWith("org_1");
+      expect(update).toHaveBeenCalledWith("cus_team", { email: "first-owner@example.com" });
+    });
+
+    it.each([
+      ["has no customer", createOrganization({ stripeCustomerId: null }), [createUser({ email: "owner@example.com" })]],
+      ["is gone", undefined, [createUser({ email: "owner@example.com" })]],
+      ["has no owner with an email", createOrganization({ stripeCustomerId: "cus_team" }), [createUser({ email: null })]]
+    ])("writes nothing to Stripe when the team %s", async (_case, team, owners) => {
+      const { service, stripe, organizationRepository } = setup({ owners });
+      const update = vi.spyOn(stripe.customers, "update");
+      organizationRepository.findById.mockResolvedValue(team);
+
+      await service.syncTeamEmail("org_1");
+
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("reads no owners of a team without a customer", async () => {
+      const { service, organizationRepository, organizationMemberRepository } = setup();
+      organizationRepository.findById.mockResolvedValue(createOrganization({ stripeCustomerId: null }));
+
+      await service.syncTeamEmail("org_1");
+
+      expect(organizationMemberRepository.findOwners).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("findEmailOfCustomer", () => {
+    it("finds the email of the longest-standing owner of the team the customer belongs to", async () => {
+      const { service, userRepository, organizationRepository, organizationMemberRepository } = setup({
+        owners: [createUser({ email: "owner@example.com" })]
+      });
+      organizationRepository.findOneBy.mockResolvedValue(createOrganization({ id: "org_1", stripeCustomerId: "cus_team" }));
+
+      await expect(service.findEmailOfCustomer("cus_team")).resolves.toBe("owner@example.com");
+      expect(organizationRepository.findOneBy).toHaveBeenCalledWith({ stripeCustomerId: "cus_team", type: "team" });
+      expect(organizationMemberRepository.findOwners).toHaveBeenCalledWith("org_1");
+      expect(userRepository.findOneBy).not.toHaveBeenCalled();
+    });
+
+    it("finds no email for a team customer none of whose owners has one, without falling back to a user", async () => {
+      const { service, userRepository, organizationRepository } = setup({ owners: [createUser({ email: null })] });
+      organizationRepository.findOneBy.mockResolvedValue(createOrganization({ stripeCustomerId: "cus_team" }));
+      userRepository.findOneBy.mockResolvedValue(createUser({ email: "someone-else@example.com" }));
+
+      await expect(service.findEmailOfCustomer("cus_team")).resolves.toBeUndefined();
+    });
+
+    it("finds the email of the user the customer belongs to when no team holds it", async () => {
+      const { service, userRepository, organizationRepository } = setup();
+      organizationRepository.findOneBy.mockResolvedValue(undefined);
+      userRepository.findOneBy.mockResolvedValue(createUser({ email: "alice@example.com", stripeCustomerId: "cus_alice" }));
+
+      await expect(service.findEmailOfCustomer("cus_alice")).resolves.toBe("alice@example.com");
+      expect(userRepository.findOneBy).toHaveBeenCalledWith({ stripeCustomerId: "cus_alice" });
+    });
+
+    it.each([
+      ["a user without an email holds it", createUser({ email: null })],
+      ["nobody holds it", undefined]
+    ])("finds no email when %s", async (_case, user) => {
+      const { service, userRepository, organizationRepository } = setup();
+      organizationRepository.findOneBy.mockResolvedValue(undefined);
+      userRepository.findOneBy.mockResolvedValue(user);
+
+      await expect(service.findEmailOfCustomer("cus_unknown")).resolves.toBeUndefined();
+    });
+  });
+
+  describe("setEmail", () => {
+    it("sets the email of the Stripe customer", async () => {
+      const { service, stripe } = setup();
+      const update = vi.spyOn(stripe.customers, "update").mockResolvedValue(mock<Stripe.Response<Stripe.Customer>>());
+
+      await service.setEmail("cus_1", "alice@example.com");
+
+      expect(update).toHaveBeenCalledWith("cus_1", { email: "alice@example.com" });
+    });
+
+    it("treats a customer Stripe no longer has as having nothing to set", async () => {
+      const { service, stripe } = setup();
+      vi.spyOn(stripe.customers, "update").mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error", code: "resource_missing", message: "No such customer: 'cus_1'" })
+      );
+
+      await expect(service.setEmail("cus_1", "alice@example.com")).resolves.toBeUndefined();
+    });
+
+    it("rethrows any other failure", async () => {
+      const { service, stripe } = setup();
+      const outage = new Stripe.errors.StripeAPIError({ type: "api_error", message: "Stripe is down" });
+      vi.spyOn(stripe.customers, "update").mockRejectedValue(outage);
+
+      await expect(service.setEmail("cus_1", "alice@example.com")).rejects.toBe(outage);
     });
   });
 
@@ -284,11 +434,12 @@ describe(CustomerService.name, () => {
     }
   });
 
-  function setup() {
+  function setup(input: { owners?: UserOutput[] } = {}) {
     const userRepository = mock<UserRepository>();
     const stripe = new Stripe(`sk_test_${faker.string.alphanumeric(32)}`, { apiVersion: "2025-10-29.clover", httpClient: Stripe.createFetchHttpClient() });
     const organizationRepository = mock<OrganizationRepository>();
-    const service = new CustomerService(stripe, userRepository, organizationRepository);
-    return { service, stripe, userRepository, organizationRepository };
+    const organizationMemberRepository = mock<OrganizationMemberRepository>({ findOwners: vi.fn().mockResolvedValue(input.owners ?? []) });
+    const service = new CustomerService(stripe, userRepository, organizationRepository, organizationMemberRepository);
+    return { service, stripe, userRepository, organizationRepository, organizationMemberRepository };
   }
 });

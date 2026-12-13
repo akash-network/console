@@ -10,27 +10,20 @@ import { MockComponents } from "@tests/unit/mocks";
 import { TestContainerProvider } from "@tests/unit/TestContainerProvider";
 
 describe(DeleteAccountSection.name, () => {
-  it("stays hidden while account deletion is off", () => {
-    const { useFlag } = setup({ isEnabled: false });
-
-    expect(screen.queryByRole("button", { name: "Delete account" })).not.toBeInTheDocument();
-    expect(useFlag).toHaveBeenCalledWith("account_deletion");
-  });
-
   it("stays hidden when the profile has no email to send the confirmation link to", () => {
-    setup({ isEnabled: true, email: null });
+    setup({ email: null });
 
     expect(screen.queryByRole("button", { name: "Delete account" })).not.toBeInTheDocument();
   });
 
   it("offers account deletion under Danger zone", () => {
-    setup({ isEnabled: true });
+    setup({});
 
     expect(screen.getByRole("region", { name: "Danger zone" })).toContainElement(screen.getByRole("button", { name: "Delete account" }));
   });
 
   it("opens the deletion dialog for the user's email and reports it", async () => {
-    const { user, DeleteAccountDialog, analyticsService } = setup({ isEnabled: true });
+    const { user, DeleteAccountDialog, analyticsService } = setup({});
     expect(DeleteAccountDialog).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Delete account" }));
@@ -40,7 +33,7 @@ describe(DeleteAccountSection.name, () => {
   });
 
   it("closes the dialog when it asks to", async () => {
-    const { user, DeleteAccountDialog } = setup({ isEnabled: true });
+    const { user, DeleteAccountDialog } = setup({});
     await user.click(screen.getByRole("button", { name: "Delete account" }));
     const renderCount = DeleteAccountDialog.mock.calls.length;
 
@@ -50,18 +43,17 @@ describe(DeleteAccountSection.name, () => {
     expect(DeleteAccountDialog.mock.calls.length).toBe(renderCount);
   });
 
-  function setup(input: { isEnabled: boolean; email?: string | null }) {
+  function setup(input: { email?: string | null }) {
     const analyticsService = mock<AnalyticsService>();
-    const useFlag = vi.fn(() => input.isEnabled);
     const DeleteAccountDialog = vi.fn<typeof DEPENDENCIES.DeleteAccountDialog>(() => <div>delete account dialog</div>);
     const email = "email" in input ? input.email : "jane@example.com";
 
     render(
       <TestContainerProvider services={{ analyticsService: () => analyticsService }}>
-        <DeleteAccountSection email={email} dependencies={MockComponents(DEPENDENCIES, { useFlag, DeleteAccountDialog })} />
+        <DeleteAccountSection email={email} dependencies={MockComponents(DEPENDENCIES, { DeleteAccountDialog })} />
       </TestContainerProvider>
     );
 
-    return { user: userEvent.setup(), useFlag, DeleteAccountDialog, analyticsService };
+    return { user: userEvent.setup(), DeleteAccountDialog, analyticsService };
   }
 });

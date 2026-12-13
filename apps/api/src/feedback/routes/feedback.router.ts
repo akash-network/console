@@ -1,7 +1,6 @@
 import { container } from "tsyringe";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_BEARER } from "@src/core/services/openapi-docs/openapi-security";
 import { FeedbackController } from "../controllers/feedback/feedback.controller";
@@ -21,7 +20,7 @@ const createFeedbackRoute = createRoute({
   summary: "Send a deployment outcome rating or general feedback to the Akash team",
   tags: ["Feedback"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   bodyLimit: { maxSize: 32 * 1024 },
   request: {
     body: {
@@ -61,7 +60,7 @@ const getFeedbackOutcomePromptRoute = createRoute({
   summary: "Tell whether to ask the user how a deployment went",
   tags: ["Feedback"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   request: {
     params: FeedbackOutcomePromptParamsSchema
   },

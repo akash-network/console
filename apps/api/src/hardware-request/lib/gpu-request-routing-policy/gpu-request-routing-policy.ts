@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 import { isTimeZone } from "@src/hardware-request/lib/business-hours/business-hours";
 import { MAX_OWNER_LENGTH, REGION_AREAS } from "@src/hardware-request/model-schemas";
@@ -67,23 +67,23 @@ export const gpuRequestRoutingPolicySchema = z
   .object({
     salesRules: z
       .object({
-        monthlyValue: toggle.extend({ minUsd: z.number().nonnegative().default(5000) }).default({}),
-        multiNode: toggle.extend({ minGpus: z.number().int().positive().default(8) }).default({}),
-        interconnect: toggle.default({}),
-        longTermDataCenter: toggle.extend({ minTermMonths: z.number().int().positive().default(6) }).default({}),
-        couldGrow: toggle.default({}),
-        wantsToTalk: toggle.default({})
+        monthlyValue: toggle.extend({ minUsd: z.number().nonnegative().default(5000) }).prefault({}),
+        multiNode: toggle.extend({ minGpus: z.number().int().positive().default(8) }).prefault({}),
+        interconnect: toggle.prefault({}),
+        longTermDataCenter: toggle.extend({ minTermMonths: z.number().int().positive().default(6) }).prefault({}),
+        couldGrow: toggle.prefault({}),
+        wantsToTalk: toggle.prefault({})
       })
       .strict()
-      .default({}),
+      .prefault({}),
     salesRequiresPaymentMethod: z.boolean().default(true),
     dataCenterGpuModels: z.array(z.string()).default(DATA_CENTER_GPU_MODELS),
     referenceUsdPerGpuHour: z.record(z.string(), z.number().positive()).default(REFERENCE_USD_PER_GPU_HOUR),
     owners: z.array(ownerRuleSchema).default([]),
     fallbackOwner: salesOwnerSchema.default({ name: "Sales" }),
     salesLead: salesOwnerSchema.optional(),
-    businessHours: businessHoursSchema.default({}),
-    responseTargets: responseTargetsSchema.default({})
+    businessHours: businessHoursSchema.prefault({}),
+    responseTargets: responseTargetsSchema.prefault({})
   })
   .strict();
 

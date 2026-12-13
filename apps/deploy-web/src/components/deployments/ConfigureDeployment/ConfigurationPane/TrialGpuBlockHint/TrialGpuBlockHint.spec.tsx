@@ -44,23 +44,35 @@ describe(TrialGpuBlockHint.name, () => {
     expect(BlockedGpuAlternatives).not.toHaveBeenCalled();
   });
 
-  it("keeps the configure page unchanged while onboarding_intent_first is off", () => {
-    const { BlockedGpuAlternatives, useFlag } = setup({ gpuModel: "h100", isIntentFirst: false });
+  it("offers the locked-gpu alternatives for any gpu while every gpu is locked for the trial", () => {
+    const { BlockedGpuAlternatives } = setup({ gpuModel: "v100", templateId: "gemma-3-4b-v100", isGpuLocked: true });
 
-    expect(BlockedGpuAlternatives).not.toHaveBeenCalled();
-    expect(useFlag).toHaveBeenCalledWith("onboarding_intent_first");
+    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: "gemma-3-4b-v100", placement: "configure", isEveryGpuLocked: true }, expect.anything());
   });
 
-  function setup(input: { gpuModel: string; hasGpu?: boolean; templateId?: string; isIntentFirst?: boolean; isRouterReady?: boolean }) {
+  it.each([
+    { case: "no gpu", hasGpu: false, gpuCount: 1 },
+    { case: "a gpu count of zero", hasGpu: true, gpuCount: 0 }
+  ])("stays out of the way of a deployment with $case while every gpu is locked for the trial", ({ hasGpu, gpuCount }) => {
+    const { BlockedGpuAlternatives } = setup({ gpuModel: "h100", hasGpu, gpuCount, isGpuLocked: true });
+
+    expect(BlockedGpuAlternatives).not.toHaveBeenCalled();
+  });
+
+  function setup(input: { gpuModel: string; hasGpu?: boolean; gpuCount?: number; templateId?: string; isRouterReady?: boolean; isGpuLocked?: boolean }) {
     const base = defaultServiceWithPlacement();
     const service = base.services[0];
     const values: SdlBuilderFormValuesType = {
       placements: base.placements,
-      services: [{ ...service, profile: { ...service.profile, hasGpu: input.hasGpu ?? true, gpuModels: [{ vendor: "nvidia", name: input.gpuModel }] } }],
+      services: [
+        {
+          ...service,
+          profile: { ...service.profile, hasGpu: input.hasGpu ?? true, gpu: input.gpuCount ?? 1, gpuModels: [{ vendor: "nvidia", name: input.gpuModel }] }
+        }
+      ],
       endpoints: []
     };
     const BlockedGpuAlternatives = vi.fn(ComponentMock);
-    const useFlag = vi.fn(() => input.isIntentFirst ?? true);
     const useServices: typeof DEPENDENCIES.useServices = () =>
       mock<ReturnType<typeof DEPENDENCIES.useServices>>({
         publicConfig: mock<ReturnType<typeof DEPENDENCIES.useServices>["publicConfig"]>({
@@ -69,13 +81,13 @@ describe(TrialGpuBlockHint.name, () => {
       });
     const useSearchParams: typeof DEPENDENCIES.useSearchParams = () =>
       (input.isRouterReady === false ? null : new URLSearchParams(input.templateId ? { templateId: input.templateId } : {})) as ReadonlyURLSearchParams;
-    const dependencies = MockComponents(DEPENDENCIES, { BlockedGpuAlternatives, useFlag, useServices, useSearchParams });
+    const dependencies = MockComponents(DEPENDENCIES, { BlockedGpuAlternatives, useServices, useSearchParams });
     const Wrapper = ({ children }: PropsWithChildren) => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values });
       return <FormProvider {...form}>{children}</FormProvider>;
     };
-    render(<TrialGpuBlockHint dependencies={dependencies} />, { wrapper: Wrapper });
+    render(<TrialGpuBlockHint isGpuLocked={input.isGpuLocked} dependencies={dependencies} />, { wrapper: Wrapper });
 
-    return { BlockedGpuAlternatives, useFlag };
+    return { BlockedGpuAlternatives };
   }
 });

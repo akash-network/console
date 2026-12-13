@@ -20,8 +20,6 @@ import type { PaymentCreditOutput, PaymentCreditRepository } from "@src/billing/
 import type { PaymentCreditService } from "@src/billing/services/payment-credit/payment-credit.service";
 import type { RefillService } from "@src/billing/services/refill/refill.service";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { TxService } from "@src/core/services/tx/tx.service";
 import type { OrganizationOutput, OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
@@ -159,16 +157,7 @@ describe(AffiliateCommissionService.name, () => {
       expect(logger.debug).toHaveBeenCalledWith({ event: "AFFILIATE_COMMISSION_SKIPPED", transactionId: payment.id, reason: "below_one_cent" });
     });
 
-    it("checks the affiliate program flag for the affiliate who would be credited", async () => {
-      const { service, payment, affiliate, featureFlagsService } = setup();
-
-      await service.syncCommission(payment.id, "settlement");
-
-      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.AFFILIATE_PROGRAM, { userId: affiliate.userId });
-    });
-
     it.each([
-      { reason: "program_disabled", input: { isProgramEnabled: false } },
       { reason: "affiliate_revoked", input: { affiliateRevokedAt: new Date().toISOString() } },
       { reason: "affiliate_abuse_locked", input: { affiliateAbuseLockedAt: new Date() } },
       { reason: "shared_payment_method", input: { sharesPaymentMethod: true } },
@@ -542,20 +531,12 @@ describe(AffiliateCommissionService.name, () => {
         expect(refillService.topUpWallet).toHaveBeenCalledWith(300, expect.anything(), expect.anything());
       });
 
-      it("checks the affiliate program flag for the affiliate who holds the commission", async () => {
-        const { service, payment, affiliate, featureFlagsService } = setup({ hasCommission: true, commissionStatus: "pending" });
-
-        await service.syncCommission(payment.id, "release");
-
-        expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.AFFILIATE_PROGRAM, { userId: affiliate.userId });
-      });
-
       it("reports only what the hold still kept when it cancels a trimmed commission", async () => {
         const { service, payment, affiliate, analyticsService } = setup({
           hasCommission: true,
           commissionStatus: "pending",
           commissionAmountRefunded: 200,
-          isProgramEnabled: false
+          affiliateRevokedAt: new Date().toISOString()
         });
 
         await service.syncCommission(payment.id, "release");
@@ -572,7 +553,6 @@ describe(AffiliateCommissionService.name, () => {
       });
 
       it.each([
-        { reason: "program_disabled", input: { isProgramEnabled: false } },
         { reason: "affiliate_revoked", input: { affiliateRevokedAt: new Date().toISOString() } },
         { reason: "affiliate_revoked", input: { isAffiliateGone: true } },
         { reason: "affiliate_abuse_locked", input: { affiliateAbuseLockedAt: new Date() } },
@@ -1105,21 +1085,6 @@ describe(AffiliateCommissionService.name, () => {
 
         await service.syncCommission(payment.id, "refund");
 
-        expect(refillService.reduceWalletBalance).toHaveBeenCalledWith(500, expect.objectContaining({ userId: affiliate.userId }), expect.anything());
-      });
-
-      it("still takes back the commission while the affiliate program flag is off", async () => {
-        const { service, payment, affiliate, refillService, featureFlagsService } = setup({
-          hasCommission: true,
-          isProgramEnabled: false,
-          paymentAmount: 10000,
-          paymentAmountRefunded: 10000,
-          commissionAmount: 500
-        });
-
-        await service.syncCommission(payment.id, "refund");
-
-        expect(featureFlagsService.isEnabled).not.toHaveBeenCalled();
         expect(refillService.reduceWalletBalance).toHaveBeenCalledWith(500, expect.objectContaining({ userId: affiliate.userId }), expect.anything());
       });
 
@@ -2653,7 +2618,6 @@ describe(AffiliateCommissionService.name, () => {
       affiliateAbuseLockedAtCredit?: Date;
       affiliateHasWallet?: boolean;
       isReferred?: boolean;
-      isProgramEnabled?: boolean;
       sharesPaymentMethod?: boolean;
       hasCommission?: boolean;
       paymentOrganization?: OrganizationOutput;
@@ -2812,9 +2776,6 @@ describe(AffiliateCommissionService.name, () => {
     refillService.topUpWallet.mockResolvedValue({ walletId: affiliateWallet.id, address: "akash1affiliate" });
     refillService.reduceWalletBalance.mockResolvedValue({ shortfallCents: input.shortfallCents ?? 0 });
 
-    const featureFlagsService = mock<FeatureFlagsService>();
-    featureFlagsService.isEnabled.mockReturnValue(input.isProgramEnabled ?? true);
-
     const analyticsService = mock<AnalyticsService>();
 
     const txService = mock<TxService>();
@@ -2855,7 +2816,6 @@ describe(AffiliateCommissionService.name, () => {
       personalOrganizationService,
       userWalletRepository,
       refillService,
-      featureFlagsService,
       analyticsService,
       txService,
       jobQueueService,
@@ -2884,7 +2844,6 @@ describe(AffiliateCommissionService.name, () => {
       organizationRepository,
       userWalletRepository,
       refillService,
-      featureFlagsService,
       analyticsService,
       txService,
       jobQueueService,

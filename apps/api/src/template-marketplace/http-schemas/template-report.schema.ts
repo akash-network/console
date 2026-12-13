@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { MAX_TEMPLATE_REPORT_DETAILS_LENGTH, templateReportReasonEnum } from "@src/template-marketplace/model-schemas/template-report/template-report.schema";
 
 const CONTROL_CHARACTER_OTHER_THAN_WHITESPACE = /[^\P{Cc}\n\r\t]/u;
@@ -22,9 +23,9 @@ export const CreateTemplateReportRequestSchema = z
 export const CreateTemplateReportResponseSchema = z
   .object({
     data: z.object({
-      id: z.string().uuid(),
+      id: z.guid(),
       reason: z.enum(templateReportReasonEnum.enumValues),
-      createdAt: z.string().datetime()
+      createdAt: isoDateTime()
     })
   })
   .openapi("CreateTemplateReportResponse");

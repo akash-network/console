@@ -505,6 +505,34 @@ describe("deployment envSchema", () => {
     });
   });
 
+  describe("GCP_KMS_AUTH", () => {
+    const serviceAccountKey = { project_id: "console-prod", client_email: "kms@console-prod.iam.gserviceaccount.com", private_key: "private-key" };
+
+    it("accepts a service account key file, which carries no servicePath", () => {
+      expect(envSchema.parse(setup({ GCP_KMS_AUTH: JSON.stringify(serviceAccountKey) })).GCP_KMS_AUTH).toEqual(serviceAccountKey);
+    });
+
+    it("accepts emulator credentials pointing at a servicePath", () => {
+      const emulatorAuth = { project_id: "console-test", servicePath: "http://localhost:8085" };
+
+      expect(envSchema.parse(setup({ GCP_KMS_AUTH: JSON.stringify(emulatorAuth) })).GCP_KMS_AUTH).toEqual(emulatorAuth);
+    });
+
+    it("rejects a service account key without a private key", () => {
+      const { private_key: _, ...withoutPrivateKey } = serviceAccountKey;
+
+      expectRejected(setup({ GCP_KMS_AUTH: JSON.stringify(withoutPrivateKey) }), "GCP_KMS_AUTH");
+    });
+
+    it("rejects a servicePath that is not a URL", () => {
+      expectRejected(setup({ GCP_KMS_AUTH: JSON.stringify({ ...serviceAccountKey, servicePath: "localhost" }) }), "GCP_KMS_AUTH");
+    });
+
+    it("rejects a value that is not JSON", () => {
+      expectRejected(setup({ GCP_KMS_AUTH: "not-json" }), "GCP_KMS_AUTH");
+    });
+  });
+
   function expectRejected(env: Record<string, unknown>, key: string) {
     const result = envSchema.safeParse(env);
 

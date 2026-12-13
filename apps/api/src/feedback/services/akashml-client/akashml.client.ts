@@ -1,10 +1,10 @@
 import type { HttpClient } from "@akashnetwork/http-sdk";
+import { z } from "@hono/zod-openapi";
 import { isAxiosError } from "axios";
 import { handleWhen, IterableBackoff, retry, type RetryPolicy } from "cockatiel";
 import { randomUUID } from "node:crypto";
 import { addAbortSignal, Readable } from "node:stream";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { AKASHML_HTTP_CLIENT } from "@src/feedback/providers/akashml-http-client.provider";
@@ -56,7 +56,7 @@ export interface ChatCompletion {
 export interface JsonOutputSchema<T> {
   name: string;
   jsonSchema: Record<string, unknown>;
-  parser: z.ZodType<T, z.ZodTypeDef, unknown>;
+  parser: z.ZodType<T, unknown>;
 }
 
 export type JsonCompletionRequest<T> = Omit<ChatCompletionRequest, "response_format" | "tools" | "tool_choice"> & { schema: JsonOutputSchema<T> };
@@ -68,6 +68,17 @@ export interface ChatCompletionOptions {
 
 export interface StreamChatCompletionOptions extends ChatCompletionOptions {
   onContentDelta: (text: string) => Promise<void>;
+}
+
+/** Counts every chunk, reasoning included, so a stopped stream still shows how far the model got. */
+interface StreamProgress {
+  startedAt: number;
+  firstChunkAt: number | null;
+  chunkCount: number;
+}
+
+function timingOf({ startedAt, firstChunkAt }: StreamProgress) {
+  return { durationMs: Date.now() - startedAt, firstChunkMs: firstChunkAt === null ? null : firstChunkAt - startedAt };
 }
 
 export class AkashMlUnavailableError extends Error {
@@ -245,7 +256,11 @@ function addToolCallDelta(toolCalls: Map<number, ChatToolCall>, delta: z.infer<t
 }
 
 /** Tool calls arrive as fragments keyed by `index`, and usage arrives on a last chunk without choices. */
-async function readChatCompletionStream(body: Readable, onContentDelta: StreamChatCompletionOptions["onContentDelta"]): Promise<ChatCompletion> {
+async function readChatCompletionStream(
+  body: Readable,
+  onContentDelta: StreamChatCompletionOptions["onContentDelta"],
+  progress: StreamProgress
+): Promise<ChatCompletion> {
   const content: string[] = [];
   const toolCalls = new Map<number, ChatToolCall>();
   let finishReason: string | null = null;
@@ -258,6 +273,8 @@ async function readChatCompletionStream(body: Readable, onContentDelta: StreamCh
       break;
     }
 
+    progress.firstChunkAt ??= Date.now();
+    progress.chunkCount++;
     const chunk = parseChunk(payload);
     usage = toUsage(chunk.usage) ?? usage;
     const choice = chunk.choices?.[0];
@@ -282,7 +299,7 @@ async function readChatCompletionStream(body: Readable, onContentDelta: StreamCh
 }
 
 /** Tolerates text around the object, since some models wrap structured output in prose or reasoning. */
-export function parseJsonOutput<T>(content: string | null, parser: z.ZodType<T, z.ZodTypeDef, unknown>): T {
+export function parseJsonOutput<T>(content: string | null, parser: z.ZodType<T, unknown>): T {
   const start = content?.indexOf("{") ?? -1;
   const end = content?.lastIndexOf("}") ?? -1;
   if (!content || start === -1 || end < start) throw new AkashMlOutputError("AkashML answered without a JSON object");
@@ -347,17 +364,28 @@ export class AkashMlClient {
   async streamChatCompletion(request: ChatCompletionRequest, { onContentDelta, ...options }: StreamChatCompletionOptions): Promise<ChatCompletion> {
     if (!this.isAvailable()) throw new AkashMlUnavailableError();
 
-    const body = await this.#retryPolicy.execute(() => this.#openStream(request, options), options.signal);
-    const destroyOnAbort = () => body.destroy(options.signal?.reason);
-    options.signal?.addEventListener("abort", destroyOnAbort, { once: true });
+    const progress: StreamProgress = { startedAt: Date.now(), firstChunkAt: null, chunkCount: 0 };
 
     try {
-      const completion = await readChatCompletionStream(body, onContentDelta);
-      this.#logger.info({ event: "AKASHML_COMPLETION", model: request.model, finishReason: completion.finishReason, usage: completion.usage });
+      const completion = await this.#streamCompletion(request, options, onContentDelta, progress);
+      this.#logger.info({
+        event: "AKASHML_COMPLETION",
+        model: request.model,
+        finishReason: completion.finishReason,
+        usage: completion.usage,
+        ...timingOf(progress)
+      });
 
       return completion;
-    } finally {
-      options.signal?.removeEventListener("abort", destroyOnAbort);
+    } catch (error) {
+      this.#logger.info({
+        event: "AKASHML_COMPLETION_STOPPED",
+        model: request.model,
+        aborted: options.signal?.aborted ?? false,
+        streamedChunks: progress.chunkCount,
+        ...timingOf(progress)
+      });
+      throw error;
     }
   }
 
@@ -368,6 +396,23 @@ export class AkashMlClient {
     );
 
     return parseJsonOutput(content, schema.parser);
+  }
+
+  async #streamCompletion(
+    request: ChatCompletionRequest,
+    options: ChatCompletionOptions,
+    onContentDelta: StreamChatCompletionOptions["onContentDelta"],
+    progress: StreamProgress
+  ): Promise<ChatCompletion> {
+    const body = await this.#retryPolicy.execute(() => this.#openStream(request, options), options.signal);
+    const destroyOnAbort = () => body.destroy(options.signal?.reason);
+    options.signal?.addEventListener("abort", destroyOnAbort, { once: true });
+
+    try {
+      return await readChatCompletionStream(body, onContentDelta, progress);
+    } finally {
+      options.signal?.removeEventListener("abort", destroyOnAbort);
+    }
   }
 
   async #post(request: ChatCompletionRequest, { timeoutMs, signal }: ChatCompletionOptions): Promise<unknown> {

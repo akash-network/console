@@ -61,6 +61,11 @@ export interface GpuLeasePrice {
   createdAt: Date;
 }
 
+export interface OwnerSpend {
+  owner: string;
+  uusdSpent: number;
+}
+
 export type LeasePage = { rows: Lease[]; total: number } | { rows: Lease[]; hasNextPage: boolean };
 
 @singleton()
@@ -103,6 +108,44 @@ export class LeaseRepository implements DrainingDeploymentLeaseSource {
         AND r."gpuUnits" > 0
         AND l."owner" IN (:owners)`,
       { type: QueryTypes.SELECT, replacements: { owners } }
+    );
+  }
+
+  /** A lease stops counting at its close or at the height its escrow was predicted to run out, whichever came first, which is how the indexer's spend totals count it. */
+  async sumSpendByOwnerBetweenHeights({
+    firstHeight,
+    lastHeight,
+    aktPrice,
+    owner
+  }: {
+    firstHeight: number;
+    lastHeight: number;
+    aktPrice: number;
+    owner?: string;
+  }): Promise<OwnerSpend[]> {
+    return await this.#chainDb.query<OwnerSpend>(
+      `/* lease:spendByOwnerBetweenHeights */
+      SELECT counted."owner", SUM(counted."blockCount" * counted."uusdPerBlock")::float AS "uusdSpent"
+      FROM (
+        SELECT
+          l."owner",
+          LEAST(
+            CASE
+              WHEN l."closedHeight" IS NULL THEN l."predictedClosedHeight"
+              WHEN l."predictedClosedHeight" > l."createdHeight" THEN LEAST(l."closedHeight", l."predictedClosedHeight")
+              ELSE l."closedHeight"
+            END,
+            :lastHeight + 1
+          ) - GREATEST(l."createdHeight", :firstHeight) AS "blockCount",
+          CASE WHEN l."denom" = 'uakt' THEN l."price" * :aktPrice ELSE l."price" END AS "uusdPerBlock"
+        FROM lease l
+        WHERE l."createdHeight" <= :lastHeight
+          AND (l."closedHeight" IS NULL OR l."closedHeight" > :firstHeight)
+          ${owner ? `AND l."owner" = :owner` : ""}
+      ) counted
+      WHERE counted."blockCount" > 0
+      GROUP BY counted."owner"`,
+      { type: QueryTypes.SELECT, replacements: { firstHeight, lastHeight, aktPrice, owner } }
     );
   }
 

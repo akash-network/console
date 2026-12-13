@@ -4,13 +4,12 @@ import { useMutation } from "@tanstack/react-query";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useServices } from "@src/context/ServicesProvider";
 import { useWallet } from "@src/context/WalletProvider";
-import { useFlag } from "@src/hooks/useFlag";
 import { useUser } from "@src/hooks/useUser";
 import { useUserApiKeys } from "@src/queries/useApiKeysQuery";
 import { useLeaseExistenceQuery } from "@src/queries/useLeaseQuery";
 import { SKIP_REPORTING_HANDLED_BY_CALLER } from "@src/services/query-error-policy/query-error-policy";
 
-export const DEPENDENCIES = { useFlag, useWallet, useActiveOrganization, useUser, useLeaseExistenceQuery, useUserApiKeys, useServices };
+export const DEPENDENCIES = { useWallet, useActiveOrganization, useUser, useLeaseExistenceQuery, useUserApiKeys, useServices };
 
 export const SET_UP_STATE_DURATION_MS = 4000;
 
@@ -18,7 +17,6 @@ export type GetStartedSteps = { hasDeployed: boolean; hasApiKey: boolean; hasCon
 
 /** Steps read what the user did anywhere in Console; only the agent copy, which leaves no other trace, is recorded. */
 export function useGetStartedChecklist(d: typeof DEPENDENCIES = DEPENDENCIES) {
-  const isIntentFirst = d.useFlag("onboarding_intent_first");
   const { isTrialing, hasWallet, address } = d.useWallet();
   const { activeOrganization } = d.useActiveOrganization();
   const { user, checkSession } = d.useUser();
@@ -28,7 +26,7 @@ export function useGetStartedChecklist(d: typeof DEPENDENCIES = DEPENDENCIES) {
   const [wasIncomplete, setWasIncomplete] = useState(false);
   const [isSetUpStateOver, setIsSetUpStateOver] = useState(false);
 
-  const isEligible = isIntentFirst && isTrialing && activeOrganization?.type === "personal" && hasWallet && !!address && !!user?.userId;
+  const isEligible = isTrialing && activeOrganization?.type === "personal" && hasWallet && !!address && !!user?.userId;
   const leaseExistenceQuery = d.useLeaseExistenceQuery(address, { enabled: isEligible });
   const apiKeysQuery = d.useUserApiKeys({ enabled: isEligible, refetchInterval: false });
 

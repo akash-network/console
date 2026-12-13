@@ -6,8 +6,15 @@ import { useGpuModels } from "@src/queries/useGpuQuery";
 import { usePlacementOptions } from "@src/queries/usePlacementOptions";
 import { SCREENING_DEBOUNCE_MS, SCREENING_MAX_WAIT_MS, useScreenedProviderCounts } from "@src/queries/useScreenedProviders";
 import type { PlacementType, SdlBuilderFormValuesType } from "@src/types";
-import type { GpuAvailabilityModel } from "../gpuAvailability/gpuAvailability";
-import { candidateGpuModels, rankGpuAlternatives, requestedGpuLabel, requestedGpuOf } from "../gpuAvailability/gpuAvailability";
+import type { BiddingGpuAlternative, GpuAvailabilityModel, NotifiableGpuSetup } from "../gpuAvailability/gpuAvailability";
+import {
+  candidateGpuModels,
+  listBiddingGpuAlternatives,
+  notifiableGpuOf,
+  rankGpuAlternatives,
+  requestedGpuLabel,
+  requestedGpuOf
+} from "../gpuAvailability/gpuAvailability";
 import { screeningRequestOf, withGpuModel, withoutGpu } from "../gpuVariants/gpuVariants";
 
 export const DEPENDENCIES = { usePlacementOptions, useGpuModels, useScreenedProviderCounts };
@@ -18,7 +25,11 @@ export interface GpuAvailability {
   requestedLabel: string;
   /** False while no service of the placement asks for a GPU, so the current request has no GPUs to count. */
   requestsGpu: boolean;
+  /** The waitlist matches exact pools, so a model-less or non-nvidia request has nothing to wait for. */
+  notifiableGpu: NotifiableGpuSetup | null;
   alternatives: GpuAvailabilityModel[];
+  /** Every other model with a provider not flagged as silent on it, the most such providers first; empty until the current configuration is screened. */
+  biddingAlternatives: BiddingGpuAlternative[];
   noGpuCount: number | null;
   isChecking: boolean;
   noOtherModelFits: boolean;
@@ -54,7 +65,9 @@ export function useGpuAvailability(
   return {
     requestedLabel: requestedGpuLabel(requested, catalog),
     requestsGpu: requested !== null,
+    notifiableGpu: notifiableGpuOf(pacedValues.services, placement.id),
     alternatives,
+    biddingAlternatives: isChecking ? [] : listBiddingGpuAlternatives(candidates, counts, catalog),
     noGpuCount: requested ? counts[candidates.length].count : null,
     isChecking,
     noOtherModelFits: candidates.length > 0 && !isChecking && alternatives.length === 0

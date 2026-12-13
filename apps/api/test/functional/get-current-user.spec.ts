@@ -20,8 +20,28 @@ describe("GET /v1/user/me", () => {
     expect(await response.json()).toMatchObject({ data: { id: user.id, createdAt: user.createdAt!.toISOString() } });
   });
 
-  async function setup() {
+  it("tells an account its free trial is unavailable, without saying since when or why", async () => {
+    const { headers } = await setup({ trialUnavailableAt: new Date() });
+
+    const response = await app.request("/v1/user/me", { headers });
+    const { data } = (await response.json()) as { data: Record<string, unknown> };
+
+    expect(response.status).toBe(200);
+    expect(data.isTrialUnavailable).toBe(true);
+    expect(data).not.toHaveProperty("trialUnavailableAt");
+  });
+
+  it("tells every other account its free trial is not unavailable", async () => {
+    const { headers } = await setup();
+
+    const response = await app.request("/v1/user/me", { headers });
+
+    expect(await response.json()).toMatchObject({ data: { isTrialUnavailable: false } });
+  });
+
+  async function setup(input?: { trialUnavailableAt?: Date }) {
     const user = await container.resolve(UserRepository).create({
+      trialUnavailableAt: input?.trialUnavailableAt,
       userId: faker.string.uuid(),
       username: `user-${faker.string.alphanumeric(12)}`,
       email: faker.internet.email().toLowerCase(),

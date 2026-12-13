@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { FormProvider, useForm, useFormContext } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 
@@ -137,9 +138,13 @@ describe(NotificationChannelSelectView.name, () => {
         mode: "onChange"
       });
 
-      if (input.fieldError) {
-        methods.setError("notificationChannelId", { message: input.fieldError });
-      }
+      const { setError } = methods;
+      useEffect(
+        function showFieldError() {
+          if (input.fieldError) setError("notificationChannelId", { message: input.fieldError });
+        },
+        [setError]
+      );
 
       return <FormProvider {...methods}>{children}</FormProvider>;
     };

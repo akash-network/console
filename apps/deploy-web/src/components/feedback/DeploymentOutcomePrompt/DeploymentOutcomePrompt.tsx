@@ -7,14 +7,12 @@ import { usePathname } from "next/navigation";
 import { useSnackbar } from "notistack";
 
 import { useDeploymentOutcomes } from "@src/hooks/useDeploymentOutcomes/useDeploymentOutcomes";
-import { useFlag } from "@src/hooks/useFlag";
 import { useCreateFeedbackMutation, useFeedbackOutcomePromptQuery } from "@src/queries/useFeedbackQueries";
 import type { KnownDeploymentOutcome } from "@src/store/deploymentOutcomeStore";
 import type { DeploymentOutcomeAnswer } from "../DeploymentOutcomeCard/DeploymentOutcomeCard";
 import { DeploymentOutcomeCard } from "../DeploymentOutcomeCard/DeploymentOutcomeCard";
 
 export const DEPENDENCIES = {
-  useFlag,
   useDeploymentOutcomes,
   useFeedbackOutcomePromptQuery,
   useCreateFeedbackMutation,
@@ -35,11 +33,10 @@ type Props = {
 
 /** Asks once per tab session, and only after the api confirms the deployment was never answered and no cooldown applies. */
 export const DeploymentOutcomePrompt: FC<Props> = ({ dseq, outcome, deploymentName, dependencies: d = DEPENDENCIES }) => {
-  const isEnabled = d.useFlag("user_feedback_loop");
   const { outcomes, markPrompted } = d.useDeploymentOutcomes();
   const [shownOutcome, setShownOutcome] = useState<KnownDeploymentOutcome>();
   const [isClosed, setIsClosed] = useState(false);
-  const isAskable = isEnabled && !!outcome && !outcomes[dseq]?.isPrompted && !shownOutcome;
+  const isAskable = !!outcome && !outcomes[dseq]?.isPrompted && !shownOutcome;
   const { data: prompt } = d.useFeedbackOutcomePromptQuery(dseq, { enabled: isAskable });
   const { mutate: createFeedback, isPending: isSending } = d.useCreateFeedbackMutation();
   const { enqueueSnackbar } = d.useSnackbar();
@@ -54,7 +51,7 @@ export const DeploymentOutcomePrompt: FC<Props> = ({ dseq, outcome, deploymentNa
     [isAskable, prompt, dseq, outcome, markPrompted]
   );
 
-  if (!isEnabled || !shownOutcome || isClosed) return null;
+  if (!shownOutcome || isClosed) return null;
 
   const feedbackBase = { kind: "deployment_outcome" as const, dseq, outcome: shownOutcome.outcome, failureReason: shownOutcome.failureReason, page };
 

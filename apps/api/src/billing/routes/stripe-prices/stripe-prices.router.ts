@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { StripeController } from "@src/billing/controllers/stripe/stripe.controller";
 import { createRoute } from "@src/core/lib/create-route/create-route";

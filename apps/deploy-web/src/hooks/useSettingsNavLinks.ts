@@ -26,19 +26,17 @@ export const DEPENDENCIES = { usePathname, useFlag, useActiveOrganization, useAf
  */
 export function useSettingsNavLinks({ dependencies: d = DEPENDENCIES }: { dependencies?: typeof DEPENDENCIES } = {}): SettingsNavLink[] {
   const pathname = d.usePathname();
-  const isAffiliateProgramEnabled = d.useFlag("affiliate_program");
   const { activeOrganization } = d.useActiveOrganization();
   const isOpenEnrollmentEnabled = d.useFlag("affiliate_open_enrollment");
-  const { data: affiliateProfile } = d.useAffiliateProfileQuery({ enabled: isAffiliateProgramEnabled });
+  const { data: affiliateProfile } = d.useAffiliateProfileQuery();
   const { data: eligibility } = d.useAffiliateEligibilityQuery({
-    enabled: isAffiliateProgramEnabled && isOpenEnrollmentEnabled && affiliateProfile === null
+    enabled: isOpenEnrollmentEnabled && affiliateProfile === null
   });
   const showsGeneral = !!activeOrganization && hasGeneralSettingsPage(activeOrganization.type);
   const showsMembers = !!activeOrganization && hasMembersPage(activeOrganization.type);
   const showsBillingAndUsage = !activeOrganization || canViewBillingAndUsage(activeOrganization.role);
-  const showsGpuRequests = d.useFlag("gpu_quote_requests");
   const canJoinAffiliateProgram = isOpenEnrollmentEnabled && !!eligibility?.eligible;
-  const showsReferrals = isAffiliateProgramEnabled && (!!affiliateProfile || canJoinAffiliateProgram);
+  const showsReferrals = !!affiliateProfile || canJoinAffiliateProgram;
 
   return [
     ...(showsGeneral ? [{ title: "General", url: UrlService.organizationSettings(), isActive: isRouteActive(pathname, "/organization"), icon: Settings }] : []),
@@ -47,7 +45,7 @@ export function useSettingsNavLinks({ dependencies: d = DEPENDENCIES }: { depend
     { title: "API Keys", url: UrlService.userApiKeys(), isActive: isRouteActive(pathname, "/user/api-keys"), icon: KeyRound },
     ...(showsBillingAndUsage ? [{ title: "Usage", url: UrlService.usage(), isActive: isRouteActive(pathname, "/usage"), icon: ChartColumnIncreasing }] : []),
     { title: "Alerts", url: UrlService.alerts(), isActive: isRouteActive(pathname, "/alerts"), icon: MessageSquareWarning },
-    ...(showsGpuRequests ? [{ title: "GPU requests", url: UrlService.gpuRequests(), isActive: isRouteActive(pathname, "/gpu-requests"), icon: Cpu }] : []),
+    { title: "GPU requests", url: UrlService.gpuRequests(), isActive: isRouteActive(pathname, "/gpu-requests"), icon: Cpu },
     ...(showsReferrals ? [{ title: "Referrals", url: UrlService.referrals(), isActive: isRouteActive(pathname, "/referrals"), icon: Gift }] : [])
   ];
 }

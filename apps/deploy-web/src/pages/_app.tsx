@@ -36,6 +36,7 @@ import { PageHead } from "@src/components/layout/PageHead";
 import { SignedInHosts } from "@src/components/layout/SignedInHosts/SignedInHosts";
 import { RequireOnboarding } from "@src/components/onboarding/RequireOnboarding/RequireOnboarding";
 import { AccountDeletedNotice } from "@src/components/user/AccountDeletedNotice/AccountDeletedNotice";
+import { TrialAvailabilitySync } from "@src/components/user/TrialAvailabilitySync/TrialAvailabilitySync";
 import { UserProviders } from "@src/components/user/UserProviders/UserProviders";
 import { WhatsNewHost } from "@src/components/whats-new/WhatsNewHost/WhatsNewHost";
 import { BlockchainStatusProvider } from "@src/context/BlockchainStatusProvider";
@@ -49,12 +50,15 @@ import { RootContainerProvider } from "@src/context/ServicesProvider/RootContain
 import { WalletProvider } from "@src/context/WalletProvider";
 import type { PageWithAuth } from "@src/lib/pages/definePublicPage";
 import { readVisitorAccess } from "@src/lib/pages/visitorAccess/visitorAccess";
+import { installZod3ErrorMessages } from "@src/lib/zod/zod3ErrorMessages/zod3ErrorMessages";
 import { store } from "@src/store/global-store";
 import { tolerateTranslatorDomEdits } from "@src/utils/tolerateTranslatorDomEdits/tolerateTranslatorDomEdits";
 
 interface Props extends AppProps {
   seo?: NextSeoProps;
 }
+
+installZod3ErrorMessages();
 
 NProgress.configure({
   minimum: 0.2
@@ -87,6 +91,7 @@ const App: React.FunctionComponent<Props> = props => {
                   <PaymentPollingProvider>
                     <SignedInHosts isRenderedForVisitor={!!visitorAccess}>
                       <AddCreditsHost />
+                      <TrialAvailabilitySync />
                       <DeploymentCopyCleanup />
                       <CloseDeploymentConfirmHost />
                       <ActivityHost />

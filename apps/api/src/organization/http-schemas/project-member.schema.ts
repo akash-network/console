@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { projectRoleEnum } from "@src/organization/model-schemas/project-member/project-member.schema";
 
 const ProjectRoleSchema = z.enum(projectRoleEnum.enumValues).openapi({
@@ -8,26 +9,23 @@ const ProjectRoleSchema = z.enum(projectRoleEnum.enumValues).openapi({
 });
 
 export const ProjectMemberSchema = z.object({
-  id: z.string().uuid().openapi({ description: "The grant id, used to change or revoke it." }),
-  projectId: z.string().uuid(),
-  userId: z.string().uuid(),
+  id: z.guid().openapi({ description: "The grant id, used to change or revoke it." }),
+  projectId: z.guid(),
+  userId: z.guid(),
   username: z.string().nullable(),
   email: z.string().nullable(),
   role: ProjectRoleSchema,
-  createdAt: z.string().datetime()
+  createdAt: isoDateTime()
 });
 
 export const ProjectMemberParamsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({ param: { name: "id", in: "path" } })
+  id: z.guid().openapi({ param: { name: "id", in: "path" } })
 });
 
 export const CreateProjectMemberRequestSchema = z.object({
   data: z.object({
-    projectId: z.string().uuid(),
-    userId: z.string().uuid().openapi({ description: "A member or viewer of the active organization other than the caller." }),
+    projectId: z.guid(),
+    userId: z.guid().openapi({ description: "A member or viewer of the active organization other than the caller." }),
     role: ProjectRoleSchema
   })
 });
@@ -39,11 +37,11 @@ export const UpdateProjectMemberRequestSchema = z.object({
 export const ProjectMemberResponseSchema = z.object({ data: ProjectMemberSchema });
 
 export const ProjectMemberWithAllProjectsSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.guid(),
   username: z.string().nullable(),
   email: z.string().nullable(),
   role: ProjectRoleSchema,
-  createdAt: z.string().datetime().openapi({ description: "When they joined the organization." })
+  createdAt: isoDateTime().openapi({ description: "When they joined the organization." })
 });
 
 export const ListProjectMembersResponseSchema = z.object({

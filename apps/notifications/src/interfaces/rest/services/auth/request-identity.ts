@@ -16,7 +16,7 @@ const organizationRoleSchema = z.enum(["owner", "admin", "member", "billing", "v
 
 const projectScopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("all") }),
-  z.object({ kind: z.literal("projects"), projectIds: z.array(z.string().uuid()), writableProjectIds: z.array(z.string().uuid()).default([]) })
+  z.object({ kind: z.literal("projects"), projectIds: z.array(z.guid()), writableProjectIds: z.array(z.guid()).default([]) })
 ]);
 
 const organizationTypeSchema = z.enum(["personal", "team"]);
@@ -46,9 +46,9 @@ export interface RequestIdentity {
 const identityHeadersSchema = z
   .object({
     [IDENTITY_HEADERS.userId]: z.string().min(1),
-    [IDENTITY_HEADERS.organizationId]: z.string().uuid().optional(),
+    [IDENTITY_HEADERS.organizationId]: z.guid().optional(),
     [IDENTITY_HEADERS.organizationType]: organizationTypeSchema.optional(),
-    [IDENTITY_HEADERS.projectId]: z.string().uuid().optional(),
+    [IDENTITY_HEADERS.projectId]: z.guid().optional(),
     [IDENTITY_HEADERS.organizationRole]: organizationRoleSchema.optional(),
     [IDENTITY_HEADERS.projectScope]: z.string().optional()
   })

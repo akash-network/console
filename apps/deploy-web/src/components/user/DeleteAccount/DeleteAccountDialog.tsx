@@ -37,6 +37,8 @@ type Step =
 
 type DeletionRefusalBody = { data?: { activeDeploymentCount?: number; balanceUsd?: number; organizations?: TeamReference[] } };
 
+const TEAM_GIT_DEPLOYMENTS_ERROR_CODE = "team_git_deployments";
+
 function stepFor(eligibility: AccountDeletionEligibility): Step | undefined {
   switch (eligibility.status) {
     case "blocked":
@@ -61,6 +63,11 @@ function stepForRefusal(error: unknown): Step | undefined {
     case "forfeit_acknowledgement_required":
       return { name: "forfeitChoice", balanceUsd: data?.balanceUsd ?? 0 };
   }
+}
+
+/** These refusals tell the user what to do next, which the generic retry message would hide. */
+function isRefusalWithItsOwnMessage(error: unknown): boolean {
+  return isApiError(error) && (error.status === 429 || extractApiErrorCode(error) === TEAM_GIT_DEPLOYMENTS_ERROR_CODE);
 }
 
 function teamsDeletedWith(eligibility: AccountDeletionEligibility): TeamReference[] {
@@ -257,8 +264,8 @@ const ConfirmStep: FC<ConfirmStepProps> = ({ email, forfeitedBalanceUsd, teamsDe
   const isForfeiting = forfeitedBalanceUsd > 0;
   const hasTeamsDeletedWithAccount = teamsDeletedWithAccount.length > 0;
   const canSend = typedEmail.toLowerCase() === email.toLowerCase() && (!isForfeiting || isForfeitAcknowledged);
-  const rateLimitMessage = isApiError(error) && error.status === 429 ? extractApiErrorMessage(error) : null;
-  const errorMessage = rateLimitMessage ?? "We couldn't send the email. Please try again.";
+  const refusalMessage = isRefusalWithItsOwnMessage(error) ? extractApiErrorMessage(error) : null;
+  const errorMessage = refusalMessage ?? "We couldn't send the email. Please try again.";
 
   return (
     <>

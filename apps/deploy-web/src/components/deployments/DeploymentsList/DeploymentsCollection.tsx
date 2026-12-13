@@ -3,6 +3,9 @@ import type { FC } from "react";
 import { Card, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 
+import type { App } from "@src/components/apps/appBuild/appBuild";
+import { AppCard } from "@src/components/apps/AppCard/AppCard";
+import { AppRow } from "@src/components/apps/AppRow/AppRow";
 import { useProjectAccess } from "@src/hooks/useProjectAccess/useProjectAccess";
 import type { DeploymentsViewMode } from "@src/store/deploymentsViewStore";
 import type { ListedDeploymentDto } from "@src/types/deployment";
@@ -12,7 +15,7 @@ import { DeploymentCard } from "./DeploymentCard";
 import { DeploymentRow } from "./DeploymentRow";
 import type { CreatingDeployment } from "./useCreatingDeployments";
 
-export const DEPENDENCIES = { useProjectAccess, DeploymentCard, DeploymentRow };
+export const DEPENDENCIES = { useProjectAccess, DeploymentCard, DeploymentRow, AppCard, AppRow };
 
 const LOADING_PLACEHOLDERS = ["first", "second", "third"];
 
@@ -37,6 +40,8 @@ export interface DeploymentsCollectionProps {
   deployments: ListedDeploymentDto[];
   /** Shown on top and not opened, since their deployments are not on chain for their pages to read yet. */
   creatingDeployments?: CreatingDeployment[];
+  /** Git deployments that have no deployment to list yet, shown on top and opened on their own page. */
+  unplacedApps?: App[];
   providers: ApiProviderList[] | undefined;
   viewMode: DeploymentsViewMode;
   isLoading?: boolean;
@@ -51,6 +56,7 @@ export interface DeploymentsCollectionProps {
 export const DeploymentsCollection: FC<DeploymentsCollectionProps> = ({
   deployments,
   creatingDeployments = [],
+  unplacedApps = [],
   providers,
   viewMode,
   isLoading,
@@ -83,6 +89,9 @@ export const DeploymentsCollection: FC<DeploymentsCollectionProps> = ({
         {creatingDeployments.map(deployment => (
           <CreatingCard key={deployment.dseq} deployment={deployment} />
         ))}
+        {unplacedApps.map(app => (
+          <d.AppCard key={app.id} app={app} />
+        ))}
         {isLoading
           ? LOADING_PLACEHOLDERS.map(key => <CardPlaceholder key={key} />)
           : deployments.map(deployment => <d.DeploymentCard key={deployment.dseq} {...itemProps(deployment)} />)}
@@ -105,6 +114,9 @@ export const DeploymentsCollection: FC<DeploymentsCollectionProps> = ({
         <TableBody>
           {creatingDeployments.map(deployment => (
             <CreatingRow key={deployment.dseq} deployment={deployment} />
+          ))}
+          {unplacedApps.map(app => (
+            <d.AppRow key={app.id} app={app} />
           ))}
           {isLoading
             ? LOADING_PLACEHOLDERS.map(key => <RowPlaceholder key={key} />)

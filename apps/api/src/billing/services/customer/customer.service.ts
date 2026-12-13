@@ -5,6 +5,7 @@ import { inject, singleton } from "tsyringe";
 import { STRIPE_CLIENT } from "@src/billing/providers/stripe-client.provider";
 import type { Payer } from "@src/billing/services/payer/payer";
 import { type OrganizationOutput, OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
+import { OrganizationMemberRepository } from "@src/organization/repositories/organization-member/organization-member.repository";
 import { type UserOutput, UserRepository } from "@src/user/repositories/user/user.repository";
 
 export const ORGANIZATION_PAYMENTS_SETUP_IN_PROGRESS_ERROR_CODE = "organization_payments_setup_in_progress";
@@ -16,7 +17,8 @@ export class CustomerService {
   constructor(
     @inject(STRIPE_CLIENT) private readonly stripe: Stripe,
     private readonly userRepository: UserRepository,
-    private readonly organizationRepository: OrganizationRepository
+    private readonly organizationRepository: OrganizationRepository,
+    private readonly organizationMemberRepository: OrganizationMemberRepository
   ) {}
 
   async getStripeCustomerId(payer: Payer): Promise<string> {
@@ -61,7 +63,7 @@ export class CustomerService {
       return await this.#customerIdStoredByAnotherMember(team);
     }
 
-    await this.stripe.customers.update(customer.id, { name: team.name });
+    await this.stripe.customers.update(customer.id, { name: team.name, email: await this.#findEmailOfLongestStandingOwner(team.id) });
 
     const updated = await this.organizationRepository.updateBy({ id: team.id, stripeCustomerId: null }, { stripeCustomerId: customer.id }, { returning: true });
 
@@ -95,6 +97,52 @@ export class CustomerService {
     const reloaded = await this.organizationRepository.findById(team.id);
     assert(reloaded?.stripeCustomerId, 500, "Failed to retrieve stripeCustomerId");
     return reloaded.stripeCustomerId;
+  }
+
+  async syncUserEmail(userId: string): Promise<void> {
+    const user = await this.userRepository.findById(userId);
+
+    if (user?.stripeCustomerId && user.email) {
+      await this.setEmail(user.stripeCustomerId, user.email);
+    }
+  }
+
+  /** Reads the owners when it runs, so whoever queued it need not know who owns the team by then. */
+  async syncTeamEmail(organizationId: string): Promise<void> {
+    const team = await this.organizationRepository.findById(organizationId);
+
+    if (!team?.stripeCustomerId) return;
+
+    const email = await this.#findEmailOfLongestStandingOwner(team.id);
+
+    if (email) {
+      await this.setEmail(team.stripeCustomerId, email);
+    }
+  }
+
+  /** The address the customer would carry if it were synced now, read from the team or user its id is stored on. */
+  async findEmailOfCustomer(customerId: string): Promise<string | undefined> {
+    const team = await this.organizationRepository.findOneBy({ stripeCustomerId: customerId, type: "team" });
+
+    if (team) return await this.#findEmailOfLongestStandingOwner(team.id);
+
+    const user = await this.userRepository.findOneBy({ stripeCustomerId: customerId });
+
+    return user?.email ?? undefined;
+  }
+
+  async #findEmailOfLongestStandingOwner(organizationId: string): Promise<string | undefined> {
+    const owners = await this.organizationMemberRepository.findOwners(organizationId);
+
+    return owners.find(owner => !!owner.email)?.email ?? undefined;
+  }
+
+  async setEmail(customerId: string, email: string): Promise<void> {
+    try {
+      await this.stripe.customers.update(customerId, { email });
+    } catch (error) {
+      if (!isResourceMissing(error)) throw error;
+    }
   }
 
   async deleteCustomer(customerId: string): Promise<void> {

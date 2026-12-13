@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import {
   TENANT_VISIBLE_OFFER_STATUSES,
   type TenantHardwareRequestOffer
@@ -122,17 +123,17 @@ export const CreateHardwareRequestRequestSchema = z.object({
 
 export const CreateHardwareRequestResponseSchema = z.object({
   data: z.object({
-    id: z.string().uuid(),
-    createdAt: z.string().datetime(),
+    id: z.guid(),
+    createdAt: isoDateTime(),
     lane: z.enum(hardwareRequestLaneEnum.enumValues),
-    firstReplyDueAt: z.string().datetime().nullable().describe("When the team promises its first reply, counted in business hours for the request's lane")
+    firstReplyDueAt: isoDateTime().nullable().describe("When the team promises its first reply, counted in business hours for the request's lane")
   })
 });
 
 const HardwareRequestSchema = z.object({
-  id: z.string().uuid(),
-  userId: z.string().uuid().nullable(),
-  organizationId: z.string().uuid().nullable(),
+  id: z.guid(),
+  userId: z.guid().nullable(),
+  organizationId: z.guid().nullable(),
   category: z.enum(hardwareRequestCategoryEnum.enumValues),
   status: z.enum(hardwareRequestStatusEnum.enumValues),
   source: z.enum(hardwareRequestSourceEnum.enumValues).nullable(),
@@ -142,8 +143,8 @@ const HardwareRequestSchema = z.object({
   details: z.string().nullable(),
   contactEmail: z.string(),
   spec: HardwareRequestSpecSchema.nullable(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime()
+  createdAt: isoDateTime(),
+  updatedAt: isoDateTime()
 });
 
 export const HardwareRequestResponseSchema = z.object({ data: HardwareRequestSchema });
@@ -152,10 +153,10 @@ export const ListHardwareRequestsResponseSchema = z.object({
   data: z.array(HardwareRequestSchema)
 });
 
-export const HardwareRequestIdParamsSchema = z.object({ id: z.string().uuid() });
+export const HardwareRequestIdParamsSchema = z.object({ id: z.guid() });
 
 const TenantHardwareRequestOfferSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   status: z.enum(TENANT_VISIBLE_OFFER_STATUSES),
   expired: z.boolean().describe("A published offer past its expiry, which can no longer be accepted"),
   providerAudited: z.boolean(),
@@ -163,11 +164,11 @@ const TenantHardwareRequestOfferSchema = z.object({
   usdPerGpuHour: z.number(),
   estimatedMonthlyUsd: z.number().int().describe("The price per GPU-hour for every GPU in the offer, over 730 hours"),
   terms: HardwareRequestOfferTermsSchema,
-  expiresAt: z.string().datetime(),
-  publishedAt: z.string().datetime().nullable()
+  expiresAt: isoDateTime(),
+  publishedAt: isoDateTime().nullable()
 }) satisfies z.ZodType<TenantHardwareRequestOffer>;
 
-export const HardwareRequestOfferIdParamsSchema = z.object({ id: z.string().uuid(), offerId: z.string().uuid() });
+export const HardwareRequestOfferIdParamsSchema = z.object({ id: z.guid(), offerId: z.guid() });
 
 export const TenantHardwareRequestOfferResponseSchema = z.object({ data: TenantHardwareRequestOfferSchema });
 

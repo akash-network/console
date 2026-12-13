@@ -58,7 +58,27 @@ describe("Alerts CRUD", () => {
     await app.close();
   });
 
-  async function prepareAlert(userId: string, notificationChannelId: string, app: INestApplication): Promise<AlertOutputMeta> {
+  it("keeps a disabled alert disabled when a patch leaves enabled out", async () => {
+    const { app, userId, notificationChannelId } = await setup();
+    const alert = await prepareAlert(userId, notificationChannelId, app, { enabled: false });
+
+    const res = await request(app.getHttpServer())
+      .patch(`/v1/alerts/${alert.id}`)
+      .set("x-user-id", userId)
+      .send({ data: { name: "Renamed alert" } });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ name: "Renamed alert", enabled: false });
+
+    await app.close();
+  });
+
+  async function prepareAlert(
+    userId: string,
+    notificationChannelId: string,
+    app: INestApplication,
+    { enabled }: { enabled: boolean } = { enabled: true }
+  ): Promise<AlertOutputMeta> {
     const repository = app.get(AlertRepository);
     const { params, ...input } = generateMock(chainMessageCreateInputSchema);
     const alert = await repository.create({
@@ -68,7 +88,7 @@ describe("Alerts CRUD", () => {
       description: input.description || faker.lorem.sentence(),
       userId,
       notificationChannelId,
-      enabled: true
+      enabled
     });
 
     return {

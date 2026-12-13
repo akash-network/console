@@ -6,6 +6,7 @@ import type { BillingConfig } from "@src/billing/providers";
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import type { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";
 import type { CreateLogger } from "@src/core";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { MAX_SUBMITTED_SDL_LENGTH } from "@src/deployment/config/sdl.config";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
 import { SdlReferenceService } from "@src/deployment/services/sdl-reference/sdl-reference.service";
@@ -299,6 +300,8 @@ deployment:
       profile: web
       count: 1
 `;
+
+const SDL_WITH_LARGE_GPU = SDL_WITH_GPU("nvidia", "rtx-4090").replace("units: 0.5\n", "units: 16\n").replace("size: 512Mi\n", "size: 64Gi\n");
 
 const SDL_WITH_NVIDIA_GPUS = (...models: string[]) =>
   SDL_WITH_GPU("nvidia", models[0]).replace(`                - model: ${models[0]}\n`, models.map(model => `                - ${model}\n`).join(""));
@@ -789,6 +792,54 @@ describe(SdlService.name, () => {
       expect(result.ok).toBe(true);
     });
 
+    it("lets a trial SDL request any GPU, a blocked model included, when GPUs are turned off for the trial so it can get bids", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_GPU("nvidia", "h100"), blockedGpuModels: ["nvidia/h100"], isEveryGpuBlocked: true, isTrialing: true });
+
+      expect(result.ok).toBe(true);
+    });
+
+    it("lets a trial SDL request the GPU interconnect when GPUs are turned off for the trial", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_GPU_INTERCONNECT("[]"), blockedGpuModels: ["nvidia/h100"], isEveryGpuBlocked: true, isTrialing: true });
+
+      expect(result.ok).toBe(true);
+    });
+
+    it("leaves a GPU deployment out of the trial size cap when GPUs are turned off for the trial", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_LARGE_GPU, isEveryGpuBlocked: true, isTrialing: true, trialMaxCpu: 4, trialMaxMemoryGi: 16 });
+
+      expect(result.ok).toBe(true);
+    });
+
+    it("holds a GPU deployment to the trial size cap while GPUs stay on for the trial", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_LARGE_GPU, isTrialing: true, trialMaxCpu: 4, trialMaxMemoryGi: 16 });
+
+      expect(result).toMatchObject({
+        ok: false,
+        value: [expect.objectContaining({ keyword: "trial-resources", message: expect.stringContaining("limited to 4 CPU") })]
+      });
+    });
+
+    it("holds a CPU deployment to the trial size cap when GPUs are turned off for the trial", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_RESOURCES(16, "24Gi"), isEveryGpuBlocked: true, isTrialing: true, trialMaxCpu: 4, trialMaxMemoryGi: 16 });
+
+      expect(result).toMatchObject({
+        ok: false,
+        value: [expect.objectContaining({ keyword: "trial-resources", message: expect.stringContaining("limited to 4 CPU") })]
+      });
+    });
+
+    it("allows a trial SDL without a GPU when GPUs are turned off for the trial", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_RESOURCES(1, "1Gi"), isEveryGpuBlocked: true, isTrialing: true });
+
+      expect(result.ok).toBe(true);
+    });
+
+    it("allows a GPU SDL for a paying wallet when GPUs are turned off for the trial", async () => {
+      const { result } = await setup({ sdl: SDL_WITH_GPU("nvidia", "rtx-4090"), isEveryGpuBlocked: true, isTrialing: false });
+
+      expect(result.ok).toBe(true);
+    });
+
     it("does not enforce GPU block when the configured set is empty", async () => {
       const { result } = await setup({ sdl: SDL_WITH_GPU("nvidia", "h100"), blockedGpuModels: [], isTrialing: true });
 
@@ -1139,6 +1190,7 @@ describe(SdlService.name, () => {
     allowedAuditors?: string[];
     deploymentGrantDenom?: BillingConfig["DEPLOYMENT_GRANT_DENOM"];
     blockedGpuModels?: string[];
+    isEveryGpuBlocked?: boolean;
     isTrialing?: boolean;
     trialMaxCpu?: number;
     trialMaxMemoryGi?: number;
@@ -1155,7 +1207,7 @@ describe(SdlService.name, () => {
     const blockedGpuConfig = mockConfigService<BillingConfigService>({
       MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: input?.blockedGpuModels ?? []
     });
-    const blockedGpuService = new BlockedGpuService(blockedGpuConfig);
+    const blockedGpuService = new BlockedGpuService(blockedGpuConfig, mock<FeatureFlagsService>({ isEnabled: () => input?.isEveryGpuBlocked ?? false }));
     const denomExchangeService = mock<DenomExchangeService>({
       getExchangeRateToUSD: input?.aktToUsdRateError
         ? vi.fn().mockRejectedValue(input.aktToUsdRateError)

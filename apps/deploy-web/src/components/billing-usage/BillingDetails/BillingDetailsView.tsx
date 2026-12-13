@@ -7,13 +7,12 @@ import { FileText, Pencil } from "lucide-react";
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
 import { canManageBilling } from "@src/components/organizations/organizationAccess";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
-import { useFlag } from "@src/hooks/useFlag";
 import { useBillingDetailsQuery } from "@src/queries/useBillingDetailsQueries";
 import type { BillingDetails } from "@src/types/billingDetails";
 import { BillingDetailsDialog } from "./BillingDetailsDialog";
 import { describeTaxIdType, getCountryName } from "./billingDetailsOptions";
 
-export const DEPENDENCIES = { useBillingDetailsQuery, useFlag, useActiveOrganization, BillingDetailsDialog };
+export const DEPENDENCIES = { useBillingDetailsQuery, useActiveOrganization, BillingDetailsDialog };
 
 type TaxIdVerificationStatus = NonNullable<NonNullable<BillingDetails["taxId"]>["verificationStatus"]>;
 
@@ -29,12 +28,6 @@ type Props = {
 };
 
 export const BillingDetailsView: FC<Props> = ({ dependencies: d = DEPENDENCIES }) => {
-  const isInvoicesEnabled = d.useFlag("invoices");
-
-  return isInvoicesEnabled ? <BillingDetailsCard dependencies={d} /> : null;
-};
-
-const BillingDetailsCard: FC<Required<Props>> = ({ dependencies: d }) => {
   const { data: billingDetails, isLoading, isError } = d.useBillingDetailsQuery();
   const { activeOrganization } = d.useActiveOrganization();
   const canEdit = !activeOrganization || canManageBilling(activeOrganization.role);

@@ -336,7 +336,7 @@ describe(ProviderSearchService.name, () => {
   }
 
   function createQuery(overrides: Partial<ProviderSearchQuery> = {}): ProviderSearchQuery {
-    return { sort: "active-leases-desc", skip: 0, limit: 100, ...overrides };
+    return { search: undefined, sort: "active-leases-desc", skip: 0, limit: 100, ...overrides };
   }
 
   function createProviderListItem(

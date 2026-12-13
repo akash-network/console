@@ -3,6 +3,7 @@ import { DeploymentInfoSchema } from "@akashnetwork/http-sdk";
 import { z } from "@hono/zod-openapi";
 
 import { SignTxResponseOutputSchema } from "@src/billing/http-schemas/tx.schema";
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { GENERATED_SERVICE_NAME, MAX_MANIFEST_VERSION_LENGTH, MAX_SUBMITTED_SDL_LENGTH } from "@src/deployment/config/sdl.config";
 import { MAX_DEPLOYMENT_NAME_LENGTH } from "@src/deployment/utils/deployment-name/deployment-name";
 import { TemplateIdSchema } from "@src/template/http-schemas/template.schema";
@@ -24,7 +25,7 @@ const DetectedLeaseGpusSchema = z
   .object({
     services: z.array(z.object({ service: z.string(), gpus: z.array(DetectedGpuSchema) })),
     driverVersion: z.string().nullable(),
-    detectedAt: z.string().datetime()
+    detectedAt: isoDateTime()
   })
   .openapi({
     description:
@@ -46,7 +47,7 @@ const OfferedGpuSchema = z.object({
 const OfferedLeaseGpusSchema = z
   .object({
     gpus: z.array(OfferedGpuSchema),
-    recordedAt: z.string().datetime()
+    recordedAt: isoDateTime()
   })
   .openapi({
     description:
@@ -145,7 +146,7 @@ const ListedDeploymentSettingsSchema = z.object({
   runtimeLimitHours: z.number().int().nullable().openapi({
     description: "Runtime limit in hours chosen at deployment creation, or null for always-on funding."
   }),
-  runtimeEndsAt: z.string().datetime().nullable().openapi({
+  runtimeEndsAt: isoDateTime().nullable().openapi({
     description: "When the runtime limit expires, or null for a limit no lease has anchored yet."
   }),
   closed: z.boolean().openapi({
@@ -156,13 +157,13 @@ const ListedDeploymentSettingsSchema = z.object({
 const DeploymentLeaseListItemSchema = DeploymentResponseSchema.extend({
   leases: z.array(DeploymentLeaseSchema.omit({ status: true })),
   name: DeploymentNameResponseSchema,
-  groups: DeploymentInfoSchema.shape.groups.openapi({
+  groups: DeploymentInfoSchema.shape.groups.meta({
     description: "The resource groups the deployment declares, as recorded for it rather than as its SDL spells them."
   }),
   settings: ListedDeploymentSettingsSchema.nullable().openapi({
     description: "What the console holds about this deployment, or null when it holds nothing."
   }),
-  projectId: z.string().uuid().nullable().optional().openapi({
+  projectId: z.guid().nullable().optional().openapi({
     description: "Project the deployment is filed in, or null for one the console has not filed. Present only for requests in organization mode."
   })
 });
@@ -209,16 +210,22 @@ const ENV_VARIABLE_NAME = /^[-._a-zA-Z][-._a-zA-Z0-9]*$/;
 
 const SecretEnvSchema = z.array(z.string().regex(ENV_VARIABLE_NAME));
 
-/** zod leaves a `__proto__` key out of the record it parses, so a request naming one is refused rather than applied without it. */
-function survivesRecordParsing(key: string): boolean {
-  return key !== "__proto__";
+const RecordKeySchema = z.string();
+
+const EnvVariableKeySchema = z.string().regex(ENV_VARIABLE_NAME);
+
+/** zod skips a `__proto__` key before its key schema sees it and leaves it out of the parsed record, so a request naming one is refused rather than applied without it. */
+function recordRefusingProto<V extends z.ZodType>(keySchema: z.ZodType<string, string>, valueSchema: V) {
+  return z.preprocess(
+    (input, context) => {
+      if (typeof input === "object" && input !== null && Object.hasOwn(input, "__proto__")) {
+        context.addIssue({ code: "custom", message: "__proto__ cannot be used as a name", path: ["__proto__"] });
+      }
+      return input;
+    },
+    z.record(keySchema, valueSchema)
+  );
 }
-
-const DROPPED_RECORD_KEY = { message: "__proto__ cannot be used as a name" };
-
-const RecordKeySchema = z.string().refine(survivesRecordParsing, DROPPED_RECORD_KEY);
-
-const EnvVariableKeySchema = z.string().regex(ENV_VARIABLE_NAME).refine(survivesRecordParsing, DROPPED_RECORD_KEY);
 
 const MAX_TEMPLATE_ID_LENGTH = 255;
 
@@ -228,8 +235,7 @@ const DeploymentNameSchema = z.string().trim().min(1).max(MAX_DEPLOYMENT_NAME_LE
 const SubmittedSdlSchema = z.string().max(MAX_SUBMITTED_SDL_LENGTH);
 
 /** A record rather than an object schema, so the keys keep the order they were sent in and the compact JSON a seal is bound to is the one the caller serialized. */
-const SdlDefinitionSchema = z
-  .record(RecordKeySchema, z.unknown())
+const SdlDefinitionSchema = recordRefusingProto(RecordKeySchema, z.unknown())
   .refine(definition => JSON.stringify(definition).length <= MAX_SUBMITTED_SDL_LENGTH, {
     message: `The definition must not exceed ${MAX_SUBMITTED_SDL_LENGTH} characters once serialized as compact JSON`
   })
@@ -288,14 +294,14 @@ const CreateDeploymentFieldsSchema = z.object({
     .openapi({
       description: `Optional runtime limit in hours (1 to ${MAX_RUNTIME_LIMIT_INCREMENT_HOURS}), counted from lease start. Automatic funding keeps the deployment running until the limit, then the deployment is closed automatically and unused funds are returned. Extend a limit with PATCH /v2/deployment-settings/{dseq}. Omit for always-on funding.`
     }),
-  projectId: z.string().uuid().optional().openapi({
+  projectId: z.guid().optional().openapi({
     description: "Project to file the deployment in."
   }),
   templateId: TemplateIdSchema.max(MAX_TEMPLATE_ID_LENGTH).optional().openapi({
     description:
       "ID of a gallery template, as listed by GET /v1/templates-list. Sent with `sdl` or `definition`, it names the template the document came from: the console links the deployment to that template's guide and does not check the ID against the gallery. Sent without either, the console deploys the template's own SDL, with `overrides` applied, and answers 404 for an ID the gallery does not list."
   }),
-  templateVersionId: z.string().uuid().optional().openapi({
+  templateVersionId: z.guid().optional().openapi({
     description:
       "ID of the template version the SDL came from. Readers of the template may name its current version and its editors any version. Cannot be combined with `templateId`."
   })
@@ -332,7 +338,7 @@ export const CreateDeploymentAcceptedResponseSchema = z.object({
   data: z.object({
     dseq: DseqSchema,
     manifest: z.string(),
-    activityId: z.string().uuid().openapi({ description: "The activity that reports how the create ends." }),
+    activityId: z.guid().openapi({ description: "The activity that reports how the create ends." }),
     autoLease: z.boolean().optional().openapi({ description: "True when Console also picks the provider and leases the deployment in the background." })
   })
 });
@@ -350,7 +356,7 @@ export const CloseDeploymentQuerySchema = z.object({
       description:
         "With `true`, the close finishes in the background: the request answers 202 with an `activityId` to follow at `GET /v1/activities/{id}` once every check that could refuse it has passed. It answers 200 as without it when there is nothing left to close, as when the deployment was already closed."
     }),
-  batchId: z.string().uuid().optional().openapi({
+  batchId: z.guid().optional().openapi({
     description:
       "Groups this close with the other closes of one bulk close. The activity it records carries the id in `meta.batchId`, so a client can report the batch together. Any UUID the caller picks, sent with every close of the batch."
   })
@@ -364,7 +370,7 @@ export const CloseDeploymentResponseSchema = z.object({
 
 export const CloseDeploymentAcceptedResponseSchema = z.object({
   data: z.object({
-    activityId: z.string().uuid().openapi({ description: "The activity that reports how the close ends." })
+    activityId: z.guid().openapi({ description: "The activity that reports how the close ends." })
   })
 });
 
@@ -385,7 +391,7 @@ export const UpdateDeploymentRequestSchema = z.object({
 type SdlExposeNode = NonNullable<SDLInput["services"][string]["expose"]>[number];
 type SdlNextCase = NonNullable<NonNullable<SdlExposeNode["http_options"]>["next_cases"]>[number];
 
-const PatchEnvSchema = z.record(EnvVariableKeySchema, z.string().nullable()).openapi({
+const PatchEnvSchema = recordRefusingProto(EnvVariableKeySchema, z.string().nullable()).openapi({
   description:
     "Merged into the service's env, keyed by environment variable name. A null value removes the variable. A patched variable is re-appended, so the order of the stored env list may change. Every written value is sealed unless the request says which are secret with `secretEnv`, or carries `sealedSecrets`."
 });
@@ -471,11 +477,11 @@ export const PatchServiceSchema = z
       .object({ host: z.string(), username: z.string(), password: z.string() })
       .nullable()
       .openapi({ description: "Private registry pull credentials. Null clears them." }),
-    expose: z.record(RecordKeySchema, PatchExposeSchema).openapi({
+    expose: recordRefusingProto(RecordKeySchema, PatchExposeSchema).openapi({
       description:
         "Keyed by the container port the stored SDL declares. Port numbers, hosts and http options are patchable; protocol, routing, endpoint kind and count are fixed at create. A random-port endpoint whose numbers change gets a new public port from the provider, and so can the service's other random-port endpoints when a container port move reorders them."
     }),
-    storage: z.record(RecordKeySchema, z.object({ mount: z.string(), readOnly: z.boolean() }).partial()).openapi({
+    storage: recordRefusingProto(RecordKeySchema, z.object({ mount: z.string(), readOnly: z.boolean() }).partial()).openapi({
       description: "Keyed by volume name. Mount point and read-only flag only — sizes are fixed at create."
     })
   })
@@ -571,8 +577,7 @@ export const CreateDeploymentServiceSchema = z.object({
     .min(1)
     .refine(listsEachPortOnce, { message: "Each port, and each port an endpoint is reached on, can be listed once" })
     .openapi({ description: "Ports to publish. Every one is reachable from the internet, and a deployment needs at least one." }),
-  env: z
-    .record(EnvVariableKeySchema, z.string())
+  env: recordRefusingProto(EnvVariableKeySchema, z.string())
     .optional()
     .openapi({ description: "Environment variables, keyed by name. `secretEnv` says which values are secret, as it does for an SDL." })
 });
@@ -609,7 +614,7 @@ export const CreateDeploymentRequestSchema = z.object({
     service: CreateDeploymentServiceSchema.optional().openapi({
       description: `Creates a deployment without an SDL: the console writes the SDL of one service named \`${GENERATED_SERVICE_NAME}\` from these inputs and stores it, so the deployment reads, patches and redeploys like any other. Address the service as \`${GENERATED_SERVICE_NAME}\` in PATCH /v1/deployments/{dseq}.`
     }),
-    overrides: z.record(RecordKeySchema, PatchServiceSchema).optional().openapi({
+    overrides: recordRefusingProto(RecordKeySchema, PatchServiceSchema).optional().openapi({
       description:
         "Changes to the SDL of the template named by `templateId`, keyed by service name, in the shape of `services` in PATCH /v1/deployments/{dseq}. Only for a deployment created from `templateId` without `sdl` or `definition`."
     })
@@ -637,8 +642,7 @@ function patchesSomething(data: { services?: Record<string, Record<string, unkno
 export const PatchDeploymentRequestSchema = z.object({
   data: z
     .object({
-      services: z
-        .record(RecordKeySchema, PatchServiceSchema)
+      services: recordRefusingProto(RecordKeySchema, PatchServiceSchema)
         .refine(services => Object.keys(services).length > 0, { message: "At least one service must be patched" })
         .optional()
         .openapi({
@@ -688,7 +692,7 @@ export const PatchDeploymentQuerySchema = z.object({
 
 export const PatchDeploymentAcceptedResponseSchema = z.object({
   data: z.object({
-    activityId: z.string().uuid().openapi({ description: "The activity that reports how applying the patch ends." }),
+    activityId: z.guid().openapi({ description: "The activity that reports how applying the patch ends." }),
     manifestVersion: z.string().openapi({
       description:
         "Base64 manifest version this patch saved. Pass it as `ifManifestVersion` to patch again while this one is still being applied. The patches of one deployment are applied one at a time, so the newest one saved lands last."
@@ -750,7 +754,7 @@ export const ReplaceDeploymentDefinitionResponseSchema = z.object({
 
 export const ReplaceDeploymentDefinitionAcceptedResponseSchema = z.object({
   data: z.object({
-    activityId: z.string().uuid().openapi({ description: "The activity that reports how applying the definition ends." }),
+    activityId: z.guid().openapi({ description: "The activity that reports how applying the definition ends." }),
     manifestVersion: z.string().openapi({
       description:
         "Base64 manifest version this request saved. Pass it as `ifManifestVersion` to change the deployment again while this one is still being applied."
@@ -861,7 +865,7 @@ export const ListDeploymentsQuerySchema = z.object({
     .openapi({
       description: `Deployments per page, at most ${deploymentListMaxLimit}. Omitting it pages from the start rather than returning every deployment, so page on while \`hasMore\` is true.`
     }),
-  projectId: z.string().uuid().optional().openapi({
+  projectId: z.guid().optional().openapi({
     description:
       "Lists only the deployments filed in this project. A project the caller cannot reach lists nothing, like one that does not exist. Ignored outside organization mode."
   })

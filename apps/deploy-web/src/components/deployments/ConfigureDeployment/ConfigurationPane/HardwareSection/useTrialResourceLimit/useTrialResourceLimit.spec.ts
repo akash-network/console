@@ -39,7 +39,7 @@ describe(useTrialResourceLimit.name, () => {
 
   function setup(input: { isRestricted: boolean; maxCpu: number; maxMemoryGi: number }) {
     const dependencies: typeof DEPENDENCIES = {
-      useTrialGate: () => ({ isRestricted: input.isRestricted, isWalletReady: true }),
+      useTrialGate: () => ({ isRestricted: input.isRestricted, isWalletReady: true, isGpuLocked: false }),
       useServices: () =>
         Object.assign(mock<ReturnType<typeof DEPENDENCIES.useServices>>(), {
           publicConfig: mock<ReturnType<typeof DEPENDENCIES.useServices>["publicConfig"]>({

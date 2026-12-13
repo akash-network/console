@@ -1,7 +1,6 @@
 import { container } from "tsyringe";
 
 import { createRoute } from "@src/core/lib/create-route/create-route";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_BEARER } from "@src/core/services/openapi-docs/openapi-security";
 import { AssistantPrivacyController } from "../controllers/assistant-privacy/assistant-privacy.controller";
@@ -23,7 +22,7 @@ const getAssistantConsentRoute = createRoute({
   summary: "Get the user's consent to the assistant and how many of their conversations are stored",
   tags: ["Assistant"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   responses: {
     200: { description: "The latest consent and the stored conversation count", content: { "application/json": { schema: AssistantPrivacyResponseSchema } } },
     401: UNAUTHORIZED
@@ -41,7 +40,7 @@ const updateAssistantConsentRoute = createRoute({
   summary: "Record the user's agreement to the assistant and whether the Akash team may review their conversations",
   tags: ["Assistant"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   request: {
     body: { required: true, content: { "application/json": { schema: UpdateAssistantConsentRequestSchema } } }
   },
@@ -64,7 +63,7 @@ const deleteAssistantConversationsRoute = createRoute({
   summary: "Delete every assistant conversation stored for the user, along with their quotes in feedback themes",
   tags: ["Assistant"],
   security: SECURITY_BEARER,
-  featureFlag: FeatureFlags.USER_FEEDBACK_LOOP,
+  hiddenInOpenApiDocs: true,
   responses: {
     200: { description: "How many conversations were deleted", content: { "application/json": { schema: DeleteAssistantConversationsResponseSchema } } },
     401: UNAUTHORIZED

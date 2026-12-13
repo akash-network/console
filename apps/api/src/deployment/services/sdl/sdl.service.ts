@@ -163,7 +163,7 @@ export class SdlService {
       this.#appendAuditorRequirement(sdlPlacement, allowedAuditors);
     }
 
-    if (options.isTrialing) {
+    if (options.isTrialing && !this.blockedGpuService.isEveryGpuBlocked()) {
       const blockedRequested = this.blockedGpuService.findInSdl(potentiallyInvalidSDL);
       if (blockedRequested.length > 0) {
         return {
@@ -203,7 +203,7 @@ export class SdlService {
     if (repeatedGpuAttribute) return { ok: false, value: [repeatedGpuAttribute] };
 
     if (options.isTrialing) {
-      const violation = findTrialResourceViolation(result.value.groupSpecs, {
+      const violation = findTrialResourceViolation(this.blockedGpuService.excludeUnleasableGpuGroups(result.value.groupSpecs), {
         maxCpu: this.#config.MANAGED_WALLET_TRIAL_MAX_CPU,
         maxMemoryGi: this.#config.MANAGED_WALLET_TRIAL_MAX_MEMORY_GI
       });

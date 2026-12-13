@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { container } from "tsyringe";
-import { z } from "zod";
 
 import { AuthController } from "@src/auth/controllers/auth/auth.controller";
 import { createRoute } from "@src/core/lib/create-route/create-route";

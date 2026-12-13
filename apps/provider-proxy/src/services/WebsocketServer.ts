@@ -142,7 +142,7 @@ export class WebsocketServer {
                   type: "websocket",
                   message: "Message doesn't match expected schema",
                   error: "Invalid message format",
-                  errors: parsedMessage.error.errors
+                  errors: parsedMessage.error.issues
                 })
               );
             }
@@ -471,7 +471,7 @@ export function stopAnsweringPings(ws: Pick<WebSocket, "pong">): void {
 }
 
 export function isJwtExpiredError(error: z.ZodError): boolean {
-  return error.errors.some(issue => {
+  return error.issues.some(issue => {
     if (issue.code !== z.ZodIssueCode.custom) return false;
     if (issue.path[0] !== "auth" || issue.path[1] !== "token") return false;
     const params = (issue as { params?: { errors?: unknown } }).params;

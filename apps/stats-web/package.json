@@ -22,7 +22,7 @@
     "@akashnetwork/ui": "*",
     "@cosmjs/encoding": "~0.38.0",
     "@json2csv/plainjs": "^7.0.4",
-    "@sentry/nextjs": "^9.47.2",
+    "@sentry/nextjs": "^10.78.0",
     "@tanstack/react-query": "^5.67.2",
     "@tanstack/react-table": "^8.11.2",
     "@textea/json-viewer": "^3.2.3",
@@ -33,7 +33,7 @@
     "jotai": "^2.5.1",
     "lightweight-charts": "^4.2.0",
     "lucide-react": "^1.18.0",
-    "next": "^15.5.28",
+    "next": "^15.5.29",
     "next-nprogress-bar": "^2.1.2",
     "next-qrcode": "^2.5.1",
     "next-themes": "^0.2.1",
@@ -45,7 +45,7 @@
     "react-modern-drawer": "^1.2.2",
     "sharp": "^0.35.5",
     "tailwind-merge": "^2.0.0",
-    "zod": "^3.22.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@akashnetwork/dev-config": "*",

@@ -186,6 +186,19 @@ describe(DeleteAccountDialog.name, () => {
     expect(await screen.findByText("A deletion link was just sent.")).toBeInTheDocument();
   });
 
+  it("shows the API's message when the account still owns Git deployments in a team that stays", async () => {
+    const refusal = new ApiError(
+      409,
+      { code: "team_git_deployments", message: "Delete the Git deployments you created in team organizations before deleting your account." },
+      "409"
+    );
+    const { user } = setup({ eligibility: CLEAN, response: Promise.reject(refusal) });
+
+    await confirmWithEmail(user);
+
+    expect(await screen.findByText("Delete the Git deployments you created in team organizations before deleting your account.")).toBeInTheDocument();
+  });
+
   it("asks the user to retry when a rate limit answered without a message", async () => {
     const { user } = setup({ eligibility: CLEAN, response: Promise.reject(new ApiError(429, undefined, "429")) });
 

@@ -128,36 +128,82 @@ describe(NewDeploymentPage.name, () => {
     expect(analyticsService.track).toHaveBeenCalledWith("launch_container_vm_btn_clk", "Amplitude");
   });
 
-  describe("when gpu quote requests are on", () => {
-    it("offers enterprises to reserve capacity beside starting from scratch, and opens the quote request from there", async () => {
-      const { GpuQuoteRequestFlow, ReserveCapacityCard } = setup({ isQuoteFlowEnabled: true });
+  it("offers enterprises to reserve capacity beside starting from scratch, and opens the quote request from there", async () => {
+    const { GpuQuoteRequestFlow, ReserveCapacityCard } = setup({});
 
-      expect(screen.getByRole("region", { name: "For enterprises" })).toContainElement(screen.getByText("Reserve capacity"));
-      expect(screen.getByRole("region", { name: "Start from scratch" })).toContainElement(screen.getByRole("button", { name: "Spin up a Linux machine" }));
-      expect(GpuQuoteRequestFlow).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "For enterprises" })).toContainElement(screen.getByText("Reserve capacity"));
+    expect(screen.getByRole("region", { name: "Start from scratch" })).toContainElement(screen.getByRole("button", { name: "Spin up a Linux machine" }));
+    expect(screen.getByRole("button", { name: "Spin up a Linux machine" }).parentElement?.children).toHaveLength(2);
+    expect(GpuQuoteRequestFlow).not.toHaveBeenCalled();
+
+    act(() => ReserveCapacityCard.mock.lastCall![0].onRequestQuote());
+
+    expect(screen.getByText("GPU quote request")).toBeInTheDocument();
+    expect(GpuQuoteRequestFlow).toHaveBeenLastCalledWith(expect.objectContaining({ source: "reserve_capacity" }), expect.anything());
+  });
+
+  describe("when git deployments are on", () => {
+    it("offers to deploy a git repository first among the ways to start from scratch, next to a preview of it", () => {
+      setup({ isGitDeploymentsEnabled: true });
+
+      const gitRepositoryCard = screen.getByRole("button", { name: "Deploy a Git repository" });
+      expect(gitRepositoryCard).toHaveAccessibleDescription("Connect a GitHub repository. Console builds it, deploys it, and redeploys on every push.");
+      expect(gitRepositoryCard.parentElement?.firstElementChild).toBe(gitRepositoryCard);
+      expect(screen.getByText("git")).toBeInTheDocument();
+      expect(screen.getByText("git push origin main")).toBeInTheDocument();
+    });
+
+    it("lays the three ways to start and reserve capacity out two by two, under one heading", () => {
+      setup({ isGitDeploymentsEnabled: true });
+
+      const startCards = screen.getByRole("button", { name: "Deploy a Git repository" }).parentElement as HTMLElement;
+      expect(startCards).toHaveClass("grid", "grid-cols-1", "gap-4", "md:grid-cols-2");
+      expect(startCards.children).toHaveLength(4);
+      expect(startCards.lastElementChild).toHaveTextContent("Reserve capacity");
+      expect(screen.getAllByText("Reserve capacity")).toHaveLength(1);
+      expect(screen.getByRole("region", { name: "Start from scratch" })).toContainElement(startCards);
+      expect(screen.queryByRole("region", { name: "For enterprises" })).not.toBeInTheDocument();
+    });
+
+    it("opens the quote request from reserve capacity when it sits among the ways to start", () => {
+      const { GpuQuoteRequestFlow, ReserveCapacityCard } = setup({ isGitDeploymentsEnabled: true });
 
       act(() => ReserveCapacityCard.mock.lastCall![0].onRequestQuote());
 
-      expect(screen.getByText("GPU quote request")).toBeInTheDocument();
       expect(GpuQuoteRequestFlow).toHaveBeenLastCalledWith(expect.objectContaining({ source: "reserve_capacity" }), expect.anything());
     });
 
-    it("closes the quote request when it asks to", () => {
-      const { GpuQuoteRequestFlow, ReserveCapacityCard } = setup({ isQuoteFlowEnabled: true });
-      act(() => ReserveCapacityCard.mock.lastCall![0].onRequestQuote());
+    it("starts importing a git repository into the project the page targets", async () => {
+      const { push } = setup({ isGitDeploymentsEnabled: true, targetProject: mock<Project>({ id: "project-1", name: "storefront" }) });
 
-      act(() => GpuQuoteRequestFlow.mock.lastCall![0].onClose());
+      await userEvent.click(screen.getByRole("button", { name: "Deploy a Git repository" }));
 
-      expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
+      expect(push).toHaveBeenCalledWith(UrlService.importApp({ projectId: "project-1" }));
+    });
+
+    it("starts importing a git repository outside any project when the page targets none", async () => {
+      const { push } = setup({ isGitDeploymentsEnabled: true });
+
+      await userEvent.click(screen.getByRole("button", { name: "Deploy a Git repository" }));
+
+      expect(push).toHaveBeenCalledWith(UrlService.importApp());
     });
   });
 
-  it("hides the reserve capacity card while gpu quote requests are off", () => {
-    const { ReserveCapacityCard } = setup({});
+  it("offers no git repository to deploy while git deployments are off", () => {
+    setup({});
 
-    expect(ReserveCapacityCard).not.toHaveBeenCalled();
-    expect(screen.queryByRole("region", { name: "For enterprises" })).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Start from scratch" })).toContainElement(screen.getByRole("button", { name: "Spin up a Linux machine" }));
+    expect(screen.queryByRole("button", { name: "Deploy a Git repository" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bring your own container" }).parentElement).toHaveClass("grid", "grid-cols-1", "gap-4", "md:grid-cols-2");
+  });
+
+  it("closes the quote request when it asks to", () => {
+    const { GpuQuoteRequestFlow, ReserveCapacityCard } = setup({});
+    act(() => ReserveCapacityCard.mock.lastCall![0].onRequestQuote());
+
+    act(() => GpuQuoteRequestFlow.mock.lastCall![0].onClose());
+
+    expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
   });
 
   it("shows six popular templates, promoted first, badging the popular ones", () => {
@@ -224,7 +270,7 @@ describe(NewDeploymentPage.name, () => {
     requestedProjectId?: string;
     targetProject?: Project;
     lastConfiguration?: LastConfiguration | null;
-    isQuoteFlowEnabled?: boolean;
+    isGitDeploymentsEnabled?: boolean;
   }) {
     const push = vi.fn();
     const replace = vi.fn();
@@ -268,7 +314,7 @@ describe(NewDeploymentPage.name, () => {
       Skeleton,
       GpuQuoteRequestFlow,
       ReserveCapacityCard,
-      useFlag: flag => flag === "gpu_quote_requests" && !!input.isQuoteFlowEnabled
+      useFlag: flag => flag === "git_deployments" && !!input.isGitDeploymentsEnabled
     });
 
     render(

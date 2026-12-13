@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { eventKeyRegistry } from "@src/common/config/event-key-registry.config";
 import { BrokerService, PublishOptions } from "@src/infrastructure/broker/services/broker/broker.service";
+import { isoDateTimeSchema } from "@src/lib/http-schema/http-schema";
 import { EmailRecipientSchema, EmailUnsubscribeSchema } from "@src/modules/notifications/dto/NotificationCommand.dto";
 import { NotificationChannelRepository } from "@src/modules/notifications/repositories/notification-channel/notification-channel.repository";
 import { AuthService } from "../../services/auth/auth.service";
@@ -14,7 +15,7 @@ class NotificationJobDto extends createZodDto(
   z.object({
     notificationId: z.string(),
     notificationChannelId: z.string().optional(),
-    startAfter: z.string().datetime().optional(),
+    startAfter: isoDateTimeSchema.optional(),
     payload: z.object({
       summary: z.string(),
       description: z.string(),

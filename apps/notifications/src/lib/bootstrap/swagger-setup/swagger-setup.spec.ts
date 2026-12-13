@@ -2,7 +2,7 @@ import type { INestApplication } from "@nestjs/common";
 import type { OpenAPIObject } from "@nestjs/swagger";
 import type { DocumentBuilder } from "@nestjs/swagger";
 import type fs from "fs";
-import type { patchNestJsSwagger } from "nestjs-zod";
+import type { cleanupOpenApiDoc } from "nestjs-zod";
 import type path from "path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
@@ -55,14 +55,16 @@ describe("SwaggerSetup", () => {
   });
 
   describe("createSwaggerDocument (via serveSwagger)", () => {
-    it("patches the installed swagger SchemaObjectFactory for zod DTOs", () => {
-      const { swaggerSetup, patchSwagger } = setup();
+    it("serves the document as cleaned up for zod DTOs", () => {
+      const { swaggerSetup, swaggerModule, cleanupDocument } = setup({ documentPaths: { "/v1/things": pathItem() } });
+      const cleanedDocument: OpenAPIObject = { openapi: "3.0.0", info: { title: "Cleaned", version: "1.0" }, paths: { "/v1/cleaned": pathItem() } };
+      vi.mocked(cleanupDocument).mockReturnValue(cleanedDocument);
 
       swaggerSetup.serveSwagger();
+      const publicFactory = vi.mocked(swaggerModule.setup).mock.calls[0][2] as () => OpenAPIObject;
 
-      const [schemaObjectFactory] = vi.mocked(patchSwagger).mock.calls[0];
-      expect(schemaObjectFactory?.name).toBe("SchemaObjectFactory");
-      expect(schemaObjectFactory?.prototype.exploreModelSchema).toEqual(expect.any(Function));
+      expect(publicFactory().paths).toEqual(cleanedDocument.paths);
+      expect(cleanupDocument).toHaveBeenCalledWith(expect.objectContaining({ paths: { "/v1/things": pathItem() } }));
     });
 
     it("filters /internal/ paths out of the public document factory", () => {
@@ -97,7 +99,7 @@ describe("SwaggerSetup", () => {
     };
 
     const app = mock<INestApplication>();
-    const patchSwagger = vi.fn() as unknown as typeof patchNestJsSwagger;
+    const cleanupDocument = vi.fn<typeof cleanupOpenApiDoc>(document => document);
     const documentBuilder = MockDocumentBuilder as unknown as typeof DocumentBuilder;
     const swaggerModule = mock<SwaggerModuleAPI>({
       setup: vi.fn(),
@@ -116,9 +118,9 @@ describe("SwaggerSetup", () => {
       throw new Error(`EXIT(${code ?? 0})`);
     }) as never);
 
-    const swaggerSetup = new SwaggerSetup(app, patchSwagger, documentBuilder, swaggerModule, fsModule, pathModule);
+    const swaggerSetup = new SwaggerSetup(app, cleanupDocument, documentBuilder, swaggerModule, fsModule, pathModule);
 
-    return { swaggerSetup, app, patchSwagger, documentBuilder, swaggerModule, fsModule, pathModule, exitSpy };
+    return { swaggerSetup, app, cleanupDocument, documentBuilder, swaggerModule, fsModule, pathModule, exitSpy };
   }
 });
 

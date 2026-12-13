@@ -1,13 +1,15 @@
 import { AkashBlock as Block } from "@akashnetwork/database/dbSchemas/akash";
+import type { Day } from "@akashnetwork/database/dbSchemas/base";
 import { CosmosHttpService } from "@akashnetwork/http-sdk";
 import { createOtelLogger } from "@akashnetwork/logging/otel";
-import { differenceInSeconds, minutesToSeconds, subHours } from "date-fns";
+import { addHours, differenceInSeconds, max, min, minutesToSeconds, subHours } from "date-fns";
 import assert from "http-assert";
 import uniqBy from "lodash/uniqBy";
 import { inject, singleton } from "tsyringe";
 
 import { Memoize, memoizeAsync } from "@src/caching/helpers";
 import { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";
+import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type { BmeDashboardDataResponse, BmePeriodData } from "@src/dashboard/http-schemas/bme-dashboard-data/bme-dashboard-data.schema";
 import { BmeStatusHistoryResponse } from "@src/dashboard/http-schemas/bme-status-history/bme-status-history.schema";
 import { GraphDataResponse } from "@src/dashboard/http-schemas/graph-data/graph-data.schema";
@@ -36,11 +38,18 @@ import type {
   SinkUnbondingDailyAmountRow,
   SinkUnbondingMilestoneRow
 } from "@src/dashboard/repositories/stats/stats.repository";
+import {
+  type TrialCreditSpendDayOutput,
+  TrialCreditSpendDayRepository
+} from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
+import { ConsoleTrialCreditSpendService, type SpendWindow } from "@src/dashboard/services/console-trial-credit-spend/console-trial-credit-spend.service";
+import { FrozenWalletStatsService } from "@src/dashboard/services/frozen-wallet-stats/frozen-wallet-stats.service";
+import { DayRepository } from "@src/gpu/repositories/day.repository";
 import { ProviderCapacityStats, StatsItem } from "@src/types/provider";
 import { forEachInChunks } from "@src/utils/array/array";
 import { createLoggingExecutor } from "@src/utils/logging";
-import type { AuthorizedGraphDataName, DashboardGraphDataName, SinkGraphDataName } from "./stats.types";
-import { isSinkGraphDataName } from "./stats.types";
+import type { AuthorizedGraphDataName, DashboardGraphDataName, FrozenWalletGraphDataName, SinkGraphDataName } from "./stats.types";
+import { isFrozenWalletGraphDataName, isSinkGraphDataName } from "./stats.types";
 
 const numberOrZero: (x: number | undefined | null) => number = (x: number | undefined | null) => (typeof x === "number" ? x : 0);
 
@@ -197,26 +206,16 @@ export class StatsService {
     private readonly statsRepository: StatsRepository,
     private readonly cosmosHttpService: CosmosHttpService,
     private readonly denomExchangeService: DenomExchangeService,
-    @inject(SINK_MIGRATION_MILESTONES) private readonly sinkMigrationMilestones: readonly SinkMigrationMilestone[]
+    @inject(SINK_MIGRATION_MILESTONES) private readonly sinkMigrationMilestones: readonly SinkMigrationMilestone[],
+    private readonly trialCreditSpendDayRepository: TrialCreditSpendDayRepository,
+    private readonly coreConfig: CoreConfigService,
+    private readonly consoleTrialCreditSpendService: ConsoleTrialCreditSpendService,
+    private readonly dayRepository: DayRepository,
+    private readonly frozenWalletStatsService: FrozenWalletStatsService
   ) {}
 
   async getDashboardData() {
-    const latestBlockStats = await this.statsRepository.findLatestProcessedBlock();
-    if (!latestBlockStats) {
-      throw new Error("No blocks stats found");
-    }
-
-    const compareDate = subHours(latestBlockStats.datetime, 24);
-    const compareBlockStats = await this.statsRepository.findFirstBlockSince(compareDate);
-    if (!compareBlockStats) {
-      throw new Error(`No block found since ${compareDate.toISOString()}`);
-    }
-
-    const secondCompareDate = subHours(latestBlockStats.datetime, 48);
-    const secondCompareBlockStats = await this.statsRepository.findFirstBlockSince(secondCompareDate);
-    if (!secondCompareBlockStats) {
-      throw new Error(`No block found since ${secondCompareDate.toISOString()}`);
-    }
+    const { latestBlockStats, compareBlockStats, secondCompareBlockStats } = await this.findLast48HoursBlocks();
 
     return {
       now: {
@@ -260,9 +259,34 @@ export class StatsService {
     };
   }
 
+  private async findLast48HoursBlocks() {
+    const latestBlockStats = await this.statsRepository.findLatestProcessedBlock();
+    if (!latestBlockStats) {
+      throw new Error("No blocks stats found");
+    }
+
+    const compareDate = subHours(latestBlockStats.datetime, 24);
+    const compareBlockStats = await this.statsRepository.findFirstBlockSince(compareDate);
+    if (!compareBlockStats) {
+      throw new Error(`No block found since ${compareDate.toISOString()}`);
+    }
+
+    const secondCompareDate = subHours(latestBlockStats.datetime, 48);
+    const secondCompareBlockStats = await this.statsRepository.findFirstBlockSince(secondCompareDate);
+    if (!secondCompareBlockStats) {
+      throw new Error(`No block found since ${secondCompareDate.toISOString()}`);
+    }
+
+    return { latestBlockStats, compareBlockStats, secondCompareBlockStats };
+  }
+
   async getGraphData(dataName: AuthorizedGraphDataName): Promise<GraphDataResponse> {
     if (isSinkGraphDataName(dataName)) {
       return this.getSinkGraphData(dataName);
+    }
+
+    if (isFrozenWalletGraphDataName(dataName)) {
+      return this.frozenWalletStatsService.getGraphData(dataName);
     }
 
     switch (dataName) {
@@ -270,9 +294,53 @@ export class StatsService {
         return this.getGpuUtilization();
       case "collateralRatio":
         return this.getCollateralRatio();
+      case "dailyUUsdSpentNetOfTrialCredits":
+        return this.getDailyUsdSpentNetOfTrialCredits();
       default:
         return this.getBlockGraphData(dataName);
     }
+  }
+
+  /** A day with no stored trial-credit figure is left out, so the series never shows a day's spend undeducted. */
+  private async getDailyUsdSpentNetOfTrialCredits(): Promise<GraphDataResponse> {
+    const [totalSpend, trialCreditSpendDays, last24Hours] = await Promise.all([
+      this.fetchDailyBlockSnapshots(["totalUUsdSpent"], block => numberOrZero(block.totalUUsdSpent)),
+      this.findTrialCreditSpendDays(),
+      this.findNetUsdSpentOfLast24Hours()
+    ]);
+    const trialCreditSpendByDate = new Map(trialCreditSpendDays.map(day => [day.date, day.uusdSpent]));
+    const netSpend = toRelativeValues(totalSpend).flatMap(({ date, value }) => {
+      const trialCreditSpend = trialCreditSpendByDate.get(date.toISOString().slice(0, 10));
+      return trialCreditSpend === undefined ? [] : [{ date, value: Math.max(0, value - trialCreditSpend) }];
+    });
+
+    return { currentValue: last24Hours.now, compareValue: last24Hours.compare, snapshots: netSpend };
+  }
+
+  /** Spans the same blocks as the dashboard's daily spend, so gross and net cover one window. */
+  @Memoize({ ttlInSeconds: minutesToSeconds(5) })
+  private async findNetUsdSpentOfLast24Hours(): Promise<{ now: number; compare: number }> {
+    const { latestBlockStats, compareBlockStats, secondCompareBlockStats } = await this.findLast48HoursBlocks();
+    const days = await this.dayRepository.getDaysAfter(startOfUtcDay(secondCompareBlockStats.datetime));
+    const [now, compare] = await Promise.all([
+      this.sumNetUsdSpentBetween(compareBlockStats, latestBlockStats, days),
+      this.sumNetUsdSpentBetween(secondCompareBlockStats, compareBlockStats, days)
+    ]);
+
+    return { now, compare };
+  }
+
+  /** Trial credit spend is priced per day, at the AKT price the indexer used for that day's gross spend. */
+  private async sumNetUsdSpentBetween(from: Block, to: Block, days: Day[]): Promise<number> {
+    const trialCreditSpends = await Promise.all(splitIntoDays(from, to, days).map(window => this.consoleTrialCreditSpendService.sum(window)));
+    const trialCreditSpend = trialCreditSpends.reduce((total, spend) => total + spend, 0);
+
+    return Math.max(0, numberOrZero(to.totalUUsdSpent) - numberOrZero(from.totalUUsdSpent) - trialCreditSpend);
+  }
+
+  @Memoize({ ttlInSeconds: minutesToSeconds(5) })
+  private async findTrialCreditSpendDays(): Promise<Pick<TrialCreditSpendDayOutput, "date" | "uusdSpent">[]> {
+    return this.trialCreditSpendDayRepository.findAllOf(this.coreConfig.get("NETWORK"));
   }
 
   private async getSinkGraphData(dataName: SinkGraphDataName): Promise<GraphDataResponse> {
@@ -338,7 +406,10 @@ export class StatsService {
   }
 
   private async getBlockGraphData(
-    dataName: Exclude<AuthorizedGraphDataName, "gpuUtilization" | "collateralRatio" | SinkGraphDataName>
+    dataName: Exclude<
+      AuthorizedGraphDataName,
+      "gpuUtilization" | "collateralRatio" | "dailyUUsdSpentNetOfTrialCredits" | SinkGraphDataName | FrozenWalletGraphDataName
+    >
   ): Promise<GraphDataResponse> {
     const config = blockMetrics[dataName];
     if (!config) {
@@ -723,6 +794,29 @@ export class StatsService {
       leases
     };
   }
+}
+
+function startOfUtcDay(date: Date): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function splitIntoDays(from: Block, to: Block, days: Day[]): SpendWindow[] {
+  return days.flatMap(day => {
+    const firstBlockHeight = Math.max(from.height + 1, day.firstBlockHeight);
+    const lastBlockHeight = Math.min(to.height, day.lastBlockHeight ?? to.height);
+
+    if (firstBlockHeight > lastBlockHeight) return [];
+
+    return [
+      {
+        firstBlockHeight,
+        lastBlockHeight,
+        aktPrice: day.aktPrice ?? null,
+        startsAt: max([from.datetime, day.date]),
+        endsAt: min([to.datetime, addHours(day.date, 24)])
+      }
+    ];
+  });
 }
 
 function stripLeadingZeros(stats: DateValue[]): DateValue[] {

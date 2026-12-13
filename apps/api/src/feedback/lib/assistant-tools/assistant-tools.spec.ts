@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 
 import { CLIENT_TOOL_ARGUMENTS, PROPOSAL_TOOL_ARGUMENTS, READ_TOOL_ARGUMENTS } from "./assistant-tool-arguments";
 import {

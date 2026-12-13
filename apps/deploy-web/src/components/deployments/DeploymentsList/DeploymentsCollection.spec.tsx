@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { App } from "@src/components/apps/appBuild/appBuild";
 import type { DeploymentsViewMode } from "@src/store/deploymentsViewStore";
 import type { ListedDeploymentDto } from "@src/types/deployment";
 import { DEPENDENCIES, DeploymentsCollection } from "./DeploymentsCollection";
 import type { CreatingDeployment } from "./useCreatingDeployments";
 
 import { cleanup, render, screen } from "@testing-library/react";
+import { buildApp } from "@tests/seeders/app";
 import { MockComponents } from "@tests/unit/mocks";
 
 describe("DeploymentsCollection", () => {
@@ -125,10 +127,44 @@ describe("DeploymentsCollection", () => {
     expect(screen.getByText("New deployment")).toBeInTheDocument();
   });
 
+  it("renders a card per git deployment without a deployment yet in the grid view, below the deployments still being created", () => {
+    const unplacedApps = [buildApp({ name: "storefront" }), buildApp({ name: "blog" })];
+    const { AppCard, AppRow } = setup({ viewMode: "grid", dseqs: ["100"], creating: [{ dseq: "300", name: "web" }], unplacedApps });
+
+    expect(AppCard).toHaveBeenCalledTimes(2);
+    expect(AppCard).toHaveBeenCalledWith({ app: unplacedApps[0] }, expect.anything());
+    expect(AppCard).toHaveBeenCalledWith({ app: unplacedApps[1] }, expect.anything());
+    expect(AppRow).not.toHaveBeenCalled();
+    expect(isRenderedBefore(screen.getByText("web"), screen.getByText("app storefront"))).toBe(true);
+  });
+
+  it("renders a row per git deployment without a deployment yet in the list view, below the deployments still being created", () => {
+    const unplacedApps = [buildApp({ name: "storefront" }), buildApp({ name: "blog" })];
+    const { AppCard, AppRow } = setup({ viewMode: "list", dseqs: ["100"], creating: [{ dseq: "300", name: "web" }], unplacedApps });
+
+    expect(AppRow).toHaveBeenCalledTimes(2);
+    expect(AppRow).toHaveBeenCalledWith({ app: unplacedApps[0] }, expect.anything());
+    expect(AppRow).toHaveBeenCalledWith({ app: unplacedApps[1] }, expect.anything());
+    expect(AppCard).not.toHaveBeenCalled();
+    expect(isRenderedBefore(screen.getByText("web"), screen.getByText("app storefront"))).toBe(true);
+  });
+
+  it.each(["grid", "list"] as const)("renders no git deployment in the %s view when none is handed over", viewMode => {
+    const { AppCard, AppRow } = setup({ viewMode, dseqs: ["100"] });
+
+    expect(AppCard).not.toHaveBeenCalled();
+    expect(AppRow).not.toHaveBeenCalled();
+  });
+
+  function isRenderedBefore(earlier: Element, later: Element) {
+    return Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
   function setup(input: {
     viewMode: DeploymentsViewMode;
     dseqs: string[];
     creating?: CreatingDeployment[];
+    unplacedApps?: App[];
     isLoading?: boolean;
     selectedIds?: string[];
     isSelectable?: boolean;
@@ -138,6 +174,12 @@ describe("DeploymentsCollection", () => {
   }) {
     const DeploymentCard = vi.fn(() => <div>card</div>);
     const DeploymentRow = vi.fn(() => <tr />);
+    const AppCard = vi.fn<typeof DEPENDENCIES.AppCard>(({ app }) => <div>app {app.name}</div>);
+    const AppRow = vi.fn<typeof DEPENDENCIES.AppRow>(({ app }) => (
+      <tr>
+        <td>app {app.name}</td>
+      </tr>
+    ));
     const useProjectAccess: typeof DEPENDENCIES.useProjectAccess = () =>
       mock<ReturnType<typeof DEPENDENCIES.useProjectAccess>>({ canManageDeployments: projectId => projectId !== input.viewedProjectId });
 
@@ -145,6 +187,7 @@ describe("DeploymentsCollection", () => {
       <DeploymentsCollection
         deployments={input.dseqs.map(dseq => ({ dseq, state: "active", projectId: `project-of-${dseq}` }) as ListedDeploymentDto)}
         creatingDeployments={input.creating}
+        unplacedApps={input.unplacedApps}
         providers={[]}
         viewMode={input.viewMode}
         isLoading={input.isLoading}
@@ -152,10 +195,10 @@ describe("DeploymentsCollection", () => {
         selectedIds={input.selectedIds}
         closingDseqs={input.closingDseqs}
         onDeploymentClosed={input.onDeploymentClosed}
-        dependencies={MockComponents(DEPENDENCIES, { useProjectAccess, DeploymentCard, DeploymentRow })}
+        dependencies={MockComponents(DEPENDENCIES, { useProjectAccess, DeploymentCard, DeploymentRow, AppCard, AppRow })}
       />
     );
 
-    return { DeploymentCard, DeploymentRow };
+    return { DeploymentCard, DeploymentRow, AppCard, AppRow };
   }
 });

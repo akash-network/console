@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { IChartApi, ISeriesApi, Time, UTCTimestamp } from "lightweight-charts";
+import type { AutoscaleInfo, IChartApi, ISeriesApi, Time, UTCTimestamp } from "lightweight-charts";
 import { createChart } from "lightweight-charts";
 import { useTheme } from "next-themes";
 
 import type { SeriesPoint } from "@/lib/series/series";
+import { padFlatRange } from "@/lib/series/series";
 import { formatLongDate, formatShortDate } from "@/lib/statsFormat/statsFormat";
 
 const CHART_HEIGHT = 400;
@@ -18,18 +19,24 @@ const CHART_COLORS = {
   light: { text: "#737373", border: "#e6e6e6", crosshair: "#d4d4d4", line: "#171717", areaTop: "rgba(23, 23, 23, 0.06)" }
 };
 
+/** The axis never places ticks closer than minMove, so counts get no fractional ticks that would round to repeated labels. */
+const WHOLE_NUMBER_PRICE_FORMAT = { type: "price", precision: 0, minMove: 1 } as const;
+const FRACTIONAL_PRICE_FORMAT = { type: "price", precision: 2, minMove: 0.01 } as const;
+
 type ActivePoint = { point: SeriesPoint; left: number };
 
 export function ZoomableChart({
   series,
   rangedSeries,
   formatValue,
-  formatAxisValue
+  formatAxisValue,
+  hasWholeNumberAxis = false
 }: {
   series: SeriesPoint[];
   rangedSeries: SeriesPoint[];
   formatValue: (value: number) => string;
   formatAxisValue: (value: number) => string;
+  hasWholeNumberAxis?: boolean;
 }) {
   const { resolvedTheme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -63,7 +70,8 @@ export function ZoomableChart({
         bottomColor: "transparent",
         priceLineVisible: false,
         lastValueVisible: false,
-        crosshairMarkerRadius: 3
+        crosshairMarkerRadius: 3,
+        autoscaleInfoProvider: withPaddedFlatRange
       });
 
       chart.subscribeCrosshairMove(param => {
@@ -87,6 +95,13 @@ export function ZoomableChart({
       };
     },
     [resolvedTheme]
+  );
+
+  useEffect(
+    function stepAxisByWholeNumbers() {
+      areaSeriesRef.current?.applyOptions({ priceFormat: hasWholeNumberAxis ? WHOLE_NUMBER_PRICE_FORMAT : FRACTIONAL_PRICE_FORMAT });
+    },
+    [hasWholeNumberAxis, resolvedTheme]
   );
 
   useEffect(
@@ -124,6 +139,16 @@ export function ZoomableChart({
       )}
     </div>
   );
+}
+
+function withPaddedFlatRange(findAutoscaleInfo: () => AutoscaleInfo | null): AutoscaleInfo | null {
+  const info = findAutoscaleInfo();
+
+  if (!info) return null;
+
+  const { min, max } = padFlatRange(info.priceRange.minValue, info.priceRange.maxValue);
+
+  return { ...info, priceRange: { minValue: min, maxValue: max } };
 }
 
 function tooltipLeft(x: number, paneWidth: number) {

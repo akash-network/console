@@ -66,12 +66,6 @@ describe(sidekickRelease.name, () => {
     expect(release.tour).toEqual([LAUNCHER_STEP]);
   });
 
-  it("leaves out the shortcut where it is not bound", () => {
-    const { release } = setup({ hasShortcut: false });
-
-    expect(release.tour[0].body).toBe("It's on every page, and it stays open while you move around.");
-  });
-
   it("opens the panel before pointing at it", () => {
     const { release, openPanel } = setup();
 
@@ -94,9 +88,9 @@ describe(sidekickRelease.name, () => {
     control.remove();
   });
 
-  function setup(input: { hasShortcut?: boolean; isPanelBesidePage?: boolean } = {}) {
+  function setup(input: { isPanelBesidePage?: boolean } = {}) {
     const openPanel = vi.fn();
-    const release = sidekickRelease({ hasShortcut: input.hasShortcut ?? true, isPanelBesidePage: input.isPanelBesidePage ?? true, openPanel });
+    const release = sidekickRelease({ isPanelBesidePage: input.isPanelBesidePage ?? true, openPanel });
     return { release, openPanel };
   }
 });

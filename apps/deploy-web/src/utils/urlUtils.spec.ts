@@ -82,6 +82,20 @@ describe(UrlService.configureDeployment.name, () => {
     expect(UrlService.configureDeployment({ userTemplateId: "user-1" })).toBe("/new-deployment/configure?userTemplateId=user-1");
   });
 
+  it("carries a linked gpu setup and organization", () => {
+    expect(
+      UrlService.configureDeployment({
+        gpuVendor: "nvidia",
+        gpuModel: "h100",
+        gpuCount: 8,
+        gpuMemory: "80Gi",
+        gpuInterface: "sxm",
+        draftId: "d1",
+        org: "org-1"
+      })
+    ).toBe("/new-deployment/configure?draftId=d1&gpuVendor=nvidia&gpuModel=h100&gpuCount=8&gpuMemory=80Gi&gpuInterface=sxm&org=org-1");
+  });
+
   it("builds an example image path", () => {
     expect(UrlService.configureDeployment({ exampleImage: true })).toBe("/new-deployment/configure?exampleImage=true");
   });
@@ -169,6 +183,28 @@ describe(UrlService.templatePublisherPreviewImage.name, () => {
 describe(UrlService.myTemplates.name, () => {
   it("returns the My templates page", () => {
     expect(UrlService.myTemplates()).toBe("/templates/mine");
+  });
+});
+
+describe(UrlService.importApp.name, () => {
+  it("returns the page that imports a repository as an App", () => {
+    expect(UrlService.importApp()).toBe("/apps/new");
+  });
+
+  it("carries the project the App is created in", () => {
+    expect(UrlService.importApp({ projectId: "project-1" })).toBe("/apps/new?projectId=project-1");
+  });
+});
+
+describe(UrlService.app.name, () => {
+  it("returns the App page", () => {
+    expect(UrlService.app("app-1")).toBe("/apps/app-1");
+  });
+});
+
+describe(UrlService.appDeployment.name, () => {
+  it("returns the page of one deployment of an App", () => {
+    expect(UrlService.appDeployment("app-1", "build-1")).toBe("/apps/app-1/deployments/build-1");
   });
 });
 

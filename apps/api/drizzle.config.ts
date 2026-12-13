@@ -23,7 +23,9 @@ export default defineConfig({
     "affiliate",
     "gpu",
     "gpu-waitlist",
-    "template-marketplace"
+    "template-marketplace",
+    "dashboard",
+    "git-deployment"
   ].map(schema => `./src/${schema}/model-schemas`),
   out: "./drizzle",
   dialect: "postgresql",

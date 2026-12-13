@@ -12,7 +12,6 @@ import {
 } from "@src/billing/http-schemas/stripe.schema";
 import { TransactionInvoiceParamsSchema } from "@src/billing/http-schemas/transaction-invoice.schema";
 import { createRoute } from "@src/core/lib/create-route/create-route";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_BEARER_OR_API_KEY } from "@src/core/services/openapi-docs/openapi-security";
 
@@ -160,7 +159,7 @@ const createTransactionInvoiceRoute = createRoute({
   summary: "Download the invoice PDF of a card payment, issuing the invoice first when it has none",
   tags: ["Payment"],
   security: SECURITY_BEARER_OR_API_KEY,
-  featureFlag: FeatureFlags.INVOICES,
+  hiddenInOpenApiDocs: true,
   request: {
     params: TransactionInvoiceParamsSchema
   },
@@ -178,7 +177,7 @@ const createTransactionInvoiceRoute = createRoute({
     },
     400: { description: "The transaction is not a successful card payment" },
     403: { description: "The caller cannot read this billing, or cannot have a missing invoice issued" },
-    404: { description: "No such transaction for the caller, or invoices are not enabled for the caller" }
+    404: { description: "No such transaction for the caller" }
   }
 });
 stripeTransactionsRouter.openapi(createTransactionInvoiceRoute, async function createTransactionInvoice(c) {

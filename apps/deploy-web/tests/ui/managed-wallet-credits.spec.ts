@@ -1,3 +1,5 @@
+import { readAvailableBalance } from "./actions/balance";
+import { parseBalance } from "./actions/parse-balance";
 import { expect, test } from "./fixture/base-test";
 import { AddCreditsSheetPage } from "./pages/AddCreditsSheetPage";
 import { AppNav } from "./pages/AppNav";
@@ -20,11 +22,7 @@ test.describe("Managed wallet credits", () => {
       await billingPage.openAddToBalance();
     });
 
-    const balanceBefore = await test.step("read initial balance", async () => {
-      await expect(billingPage.getAvailableBalance()).toBeVisible({ timeout: 15_000 });
-      const text = await billingPage.getAvailableBalance().textContent();
-      return parseBalance(text);
-    });
+    const balanceBefore = await test.step("read initial balance", async () => readAvailableBalance(billingPage));
 
     await test.step("submit payment", async () => {
       await billingPage.submitPayment(String(TOP_UP_AMOUNT));
@@ -45,14 +43,3 @@ test.describe("Managed wallet credits", () => {
     });
   });
 });
-
-function parseBalance(raw: string | null): number {
-  const normalized = (raw ?? "").replace(/[^\d.-]/g, "");
-  const value = Number.parseFloat(normalized);
-
-  if (!Number.isFinite(value)) {
-    throw new Error(`Unable to parse balance from "${raw}"`);
-  }
-
-  return value;
-}

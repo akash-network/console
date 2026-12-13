@@ -10,6 +10,7 @@ import type { ReferralService } from "@src/affiliate/services/referral/referral.
 import type { Auth0Service } from "@src/auth/services/auth0/auth0.service";
 import type { EmailVerificationCodeService } from "@src/auth/services/email-verification-code/email-verification-code.service";
 import { VerifiedEmailService } from "@src/auth/services/verified-email/verified-email.service";
+import type { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import type { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
 import type { WalletInitializerService } from "@src/billing/services/wallet-initializer/wallet-initializer.service";
 import type { ApiPgDatabase } from "@src/core";
@@ -804,7 +805,8 @@ describe(UserService.name, () => {
       container.resolve(HardwareRequestClaimService),
       container.resolve(AccountStatusService),
       mock<ReferralService>({ attribute: vi.fn().mockResolvedValue(undefined) }),
-      container.resolve(RefusedSignupService)
+      container.resolve(RefusedSignupService),
+      mock<CustomerEmailSyncService>({ scheduleForUser: vi.fn().mockResolvedValue(undefined) })
     );
 
     return {

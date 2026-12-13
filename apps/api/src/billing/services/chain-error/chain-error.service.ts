@@ -117,7 +117,7 @@ export class ChainErrorService {
 
       const upstreamStatus = this.getUpstreamStatusFromCause(error);
       if (upstreamStatus) {
-        return createError(upstreamStatus, UPSTREAM_FAILURE_MESSAGE, { originalError: error });
+        return createError(503, UPSTREAM_FAILURE_MESSAGE, { originalError: error, upstreamStatus });
       }
 
       return error;

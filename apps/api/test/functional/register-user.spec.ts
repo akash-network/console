@@ -7,8 +7,6 @@ import { mock } from "vitest-mock-extended";
 import { Auth0Service } from "@src/auth/services/auth0/auth0.service";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import { NotificationService } from "@src/notifications/services/notification/notification.service";
 import { personalOrganizationSlug } from "@src/organization/lib/personal-organization/personal-organization";
@@ -86,7 +84,6 @@ describe("User registration", () => {
       const blockedDomain = `${faker.string.alphanumeric(16).toLowerCase()}.com`;
       await blockedEmailDomainRepository.create({ domain: blockedDomain, status: "blocked", source: "manual" });
       const { register, externalUserId } = setup({ auth0User: { email: `someone@${blockedDomain}`, emailVerified: true } });
-      vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flag === FeatureFlags.BLOCKED_EMAIL_DOMAIN_ENFORCEMENT);
 
       const response = await register({ email: faker.internet.email().toLowerCase() });
 
@@ -98,7 +95,6 @@ describe("User registration", () => {
       const blockedDomain = `${faker.string.alphanumeric(16).toLowerCase()}.com`;
       await blockedEmailDomainRepository.create({ domain: blockedDomain, status: "blocked", source: "manual" });
       const { register } = setup({ auth0User: { email: `someone@${blockedDomain}`, emailVerified: true } });
-      vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flag === FeatureFlags.BLOCKED_EMAIL_DOMAIN_ENFORCEMENT);
       const browser = { ip: faker.internet.ipv4(), userAgent: `Mozilla/5.0 Chrome/${faker.number.int({ min: 100, max: 999 })}.0` };
 
       const response = await register({}, browser);

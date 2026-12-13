@@ -1,5 +1,5 @@
+import { z } from "@hono/zod-openapi";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import { PROVIDER_CONFIG, type ProviderConfig } from "@src/provider/providers/config.provider";
 

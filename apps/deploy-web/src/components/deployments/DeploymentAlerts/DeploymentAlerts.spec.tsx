@@ -195,21 +195,12 @@ describe(DeploymentAlertsView.name, () => {
     expect(screen.getByRole("combobox", { name: "Notification channel" })).toBeEnabled();
   });
 
-  it("hides the deployment closed alert when its flag is off", () => {
-    setup({ isClosedAlertFlagOn: false });
-
-    expect(screen.queryByRole("checkbox", { name: "Deployment Closed" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { level: 3, name: "Types" })).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Notification channel" })).toBeInTheDocument();
-  });
-
   function setup(
     input: {
       data?: ChildrenProps["data"];
       disabled?: boolean;
       isSaving?: boolean;
       isLoading?: boolean;
-      isClosedAlertFlagOn?: boolean;
       upsertResult?: ChildrenProps["data"];
     } = {}
   ) {
@@ -218,7 +209,6 @@ describe(DeploymentAlertsView.name, () => {
       buildNotificationChannel({ config: { addresses: ["ops@example.com", "oncall@example.com"] } })
     ];
     const dependencies = MockComponents(DEPENDENCIES, {
-      useFlag: () => input.isClosedAlertFlagOn ?? true,
       DeploymentCloseAlert: ({ disabled }) => {
         const { register } = useFormContext();
         return <input type="checkbox" {...register("deploymentClosed.enabled")} aria-label="Deployment Closed" disabled={disabled} />;
@@ -357,7 +347,6 @@ describe(DeploymentAlertsPanel.name, () => {
     } = {}
   ) {
     const dependencies = MockComponents(DEPENDENCIES, {
-      useFlag: () => true,
       DeploymentCloseAlert: () => <div>alerts-form</div>,
       NotificationChannelSelect: () => null,
       NotificationChannelDialog: ({ onClose }) => (

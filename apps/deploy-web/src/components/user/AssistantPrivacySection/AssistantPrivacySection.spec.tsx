@@ -16,12 +16,11 @@ const CONSENT: NonNullable<Privacy["consent"]> = {
 };
 
 describe("AssistantPrivacySection", () => {
-  it("renders nothing while the assistant is off or its privacy is loading", () => {
-    const disabled = setup({ isEnabled: false });
-    expect(disabled.container).toBeEmptyDOMElement();
-    expect(disabled.useAssistantPrivacyQuery).toHaveBeenCalledWith({ enabled: false });
+  it("renders nothing while its privacy is loading", () => {
+    const { container, useAssistantPrivacyQuery } = setup({ privacy: null });
 
-    expect(setup({ privacy: null }).container).toBeEmptyDOMElement();
+    expect(container).toBeEmptyDOMElement();
+    expect(useAssistantPrivacyQuery).toHaveBeenCalledWith({ enabled: true });
   });
 
   it("shows the review opt-in with the date and version the user agreed to", () => {
@@ -132,14 +131,7 @@ describe("AssistantPrivacySection", () => {
     expect(screen.getByRole("button", { name: "Delete all" })).toBeDisabled();
   });
 
-  function setup(input: {
-    isEnabled?: boolean;
-    privacy?: Privacy | null;
-    isConfirmed?: boolean;
-    isUpdating?: boolean;
-    pendingReviewOptIn?: boolean;
-    isDeleting?: boolean;
-  }) {
+  function setup(input: { privacy?: Privacy | null; isConfirmed?: boolean; isUpdating?: boolean; pendingReviewOptIn?: boolean; isDeleting?: boolean }) {
     const privacy = input.privacy === undefined ? { consent: CONSENT, storedConversationCount: 3 } : input.privacy;
     const updateConsent = vi.fn(async (_input: unknown) => ({ data: privacy! }));
     const deleteConversations = vi.fn(async () => ({ data: { deletedCount: privacy?.storedConversationCount ?? 0 } }));
@@ -150,7 +142,6 @@ describe("AssistantPrivacySection", () => {
     );
     const dependencies: typeof DEPENDENCIES = {
       ...DEPENDENCIES,
-      useFlag: flag => flag === "user_feedback_loop" && (input.isEnabled ?? true),
       usePopup: () => mock<ReturnType<typeof DEPENDENCIES.usePopup>>({ confirm }),
       useSnackbar: () => mock<ReturnType<typeof DEPENDENCIES.useSnackbar>>({ enqueueSnackbar }),
       useAssistantPrivacyQuery,

@@ -1,6 +1,6 @@
 import { MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import type { BidHttpService } from "@akashnetwork/http-sdk";
+import type { BidHttpService, DeploymentHttpService, DeploymentInfo } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
@@ -16,7 +16,7 @@ import { FAIR_USE_POLICY_REQUIRED_ERROR_CODE, TrialValidationService } from "./t
 import { mockConfigService } from "@test/mocks/config-service.mock";
 import { createBid } from "@test/seeders/bid.seeder";
 import { createUser } from "@test/seeders/user.seeder";
-import { createOrganizationWallet, createUserWallet } from "@test/seeders/user-wallet.seeder";
+import { createUserWallet } from "@test/seeders/user-wallet.seeder";
 
 describe(TrialValidationService.name, () => {
   describe("validateLeaseGpuModels", () => {
@@ -85,6 +85,117 @@ describe(TrialValidationService.name, () => {
         message: expect.stringContaining("Referenced lease bid not found")
       });
     });
+
+    it("rejects lease with 402 for any GPU bid when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({
+        blockedGpuModels: [],
+        isEveryGpuBlocked: true,
+        bid: createBidWithGpu("nvidia", "rtx-4090", { dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })
+      });
+
+      await expect(
+        service.validateLeaseGpuModels([createLeaseMessage({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })], wallet)
+      ).rejects.toMatchObject({ status: 402, message: "GPUs not available on free trial: Add funds to unlock GPU access" });
+    });
+
+    it("rejects a lease on a GPU group when GPUs are turned off for the trial, even when the bid's offer leaves the GPU out", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({
+        blockedGpuModels: [],
+        isEveryGpuBlocked: true,
+        bid: createBid({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" }),
+        gpuUnitsByGseq: { 1: 1 }
+      });
+
+      await expect(
+        service.validateLeaseGpuModels([createLeaseMessage({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })], wallet)
+      ).rejects.toMatchObject({ status: 402, message: "GPUs not available on free trial: Add funds to unlock GPU access" });
+    });
+
+    it("allows a lease on a CPU group of a deployment whose other group requests a GPU when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({
+        blockedGpuModels: [],
+        isEveryGpuBlocked: true,
+        bid: createBid({ dseq: "111", gseq: 2, oseq: 1, bseq: 1, provider: "akash1prov" }),
+        gpuUnitsByGseq: { 1: 1, 2: 0 }
+      });
+
+      await expect(
+        service.validateLeaseGpuModels([createLeaseMessage({ dseq: "111", gseq: 2, oseq: 1, bseq: 1, provider: "akash1prov" })], wallet)
+      ).resolves.toBeUndefined();
+    });
+
+    it("rejects a lease on a group whose GPU sits on a later resource than one without a GPU", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service, deploymentHttpService } = setupGpu({
+        blockedGpuModels: [],
+        isEveryGpuBlocked: true,
+        bid: createBid({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })
+      });
+      deploymentHttpService.findByOwnerAndDseq.mockResolvedValue(
+        mock<DeploymentInfo>({
+          groups: [
+            mock<DeploymentInfo["groups"][number]>({
+              id: { owner: "akash1owner", dseq: "111", gseq: 1 },
+              group_spec: mock<DeploymentInfo["groups"][number]["group_spec"]>({
+                resources: [
+                  mock<DeploymentInfo["groups"][number]["group_spec"]["resources"][number]>({ resource: mock({ gpu: undefined }) }),
+                  mock<DeploymentInfo["groups"][number]["group_spec"]["resources"][number]>({ resource: mock({ gpu: { units: undefined } }) }),
+                  mock<DeploymentInfo["groups"][number]["group_spec"]["resources"][number]>({
+                    resource: mock({ gpu: { units: { val: "2" }, attributes: [] } })
+                  })
+                ]
+              })
+            })
+          ]
+        })
+      );
+
+      await expect(
+        service.validateLeaseGpuModels([createLeaseMessage({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })], wallet)
+      ).rejects.toMatchObject({ status: 402 });
+    });
+
+    it("refuses a lease when the deployment can't be read while GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({
+        blockedGpuModels: [],
+        isEveryGpuBlocked: true,
+        bid: createBid({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" }),
+        isDeploymentMissing: true
+      });
+
+      await expect(
+        service.validateLeaseGpuModels([createLeaseMessage({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })], wallet)
+      ).rejects.toMatchObject({ status: 403, message: "Referenced lease deployment not found: dseq=111" });
+    });
+
+    it("leaves the deployment unread while GPUs stay on for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service, deploymentHttpService } = setupGpu({
+        blockedGpuModels: ["nvidia/h100"],
+        bid: createBid({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })
+      });
+
+      await service.validateLeaseGpuModels([createLeaseMessage({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })], wallet);
+
+      expect(deploymentHttpService.findByOwnerAndDseq).not.toHaveBeenCalled();
+    });
+
+    it("allows a CPU-only lease when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({
+        blockedGpuModels: [],
+        isEveryGpuBlocked: true,
+        bid: createBid({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })
+      });
+
+      await expect(
+        service.validateLeaseGpuModels([createLeaseMessage({ dseq: "111", gseq: 1, oseq: 1, bseq: 1, provider: "akash1prov" })], wallet)
+      ).resolves.toBeUndefined();
+    });
   });
 
   describe("validateDeploymentGpuModels", () => {
@@ -124,6 +235,27 @@ describe(TrialValidationService.name, () => {
       const { service } = setupGpu({ blockedGpuModels: ["nvidia/h100"] });
 
       await expect(service.validateDeploymentGpuModels([createLeaseMessage()], wallet)).resolves.toBeUndefined();
+    });
+
+    it("lets a trial deployment request any GPU, a blocked model included, when GPUs are turned off for the trial so it can get bids", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({ blockedGpuModels: ["nvidia/h100"], isEveryGpuBlocked: true });
+
+      await expect(service.validateDeploymentGpuModels([createDeploymentMessageWithGpu("nvidia", "h100")], wallet)).resolves.toBeUndefined();
+    });
+
+    it("allows a CPU-only deployment when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({ blockedGpuModels: [], isEveryGpuBlocked: true });
+
+      await expect(service.validateDeploymentGpuModels([createDeploymentMessage()], wallet)).resolves.toBeUndefined();
+    });
+
+    it("allows a GPU deployment for a paying wallet when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: false });
+      const { service } = setupGpu({ blockedGpuModels: [], isEveryGpuBlocked: true });
+
+      await expect(service.validateDeploymentGpuModels([createDeploymentMessageWithGpu("nvidia", "h100")], wallet)).resolves.toBeUndefined();
     });
   });
 
@@ -167,6 +299,13 @@ describe(TrialValidationService.name, () => {
         status: 402,
         message: expect.stringContaining("GPU interconnect not available on free trial")
       });
+    });
+
+    it("lets a trial deployment request an interconnect group when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupGpu({ blockedGpuModels: ["nvidia/h100"], isEveryGpuBlocked: true });
+
+      await expect(service.validateDeploymentGpuInterconnect([createInterconnectDeploymentMessage("auto")], wallet)).resolves.toBeUndefined();
     });
 
     it("passes when there are no MsgCreateDeployment messages", async () => {
@@ -220,7 +359,7 @@ describe(TrialValidationService.name, () => {
     };
   }
 
-  function createDeploymentMessageWithResources(groups: { cpuMillis?: number; memoryBytes?: number; count?: number }[][]): EncodeObject {
+  function createDeploymentMessageWithResources(groups: { cpuMillis?: number; memoryBytes?: number; gpuUnits?: number; count?: number }[][]): EncodeObject {
     return {
       typeUrl: `/${MsgCreateDeployment.$type}`,
       value: MsgCreateDeployment.fromPartial({
@@ -230,7 +369,8 @@ describe(TrialValidationService.name, () => {
             resource: {
               id: 1,
               cpu: { units: { val: BigInt(unit.cpuMillis ?? 0) } },
-              memory: { quantity: { val: BigInt(unit.memoryBytes ?? 0) } }
+              memory: { quantity: { val: BigInt(unit.memoryBytes ?? 0) } },
+              gpu: { units: { val: BigInt(unit.gpuUnits ?? 0) }, attributes: [] }
             },
             count: unit.count ?? 1
           }))
@@ -271,7 +411,7 @@ describe(TrialValidationService.name, () => {
   describe("validateFairUsePolicyAccepted", () => {
     it("skips validation when wallet is not trialing", async () => {
       const wallet = createUserWallet({ isTrialing: false });
-      const { service, userRepository } = setupFairUse({ flagEnabled: true });
+      const { service, userRepository } = setupFairUse();
 
       await service.validateFairUsePolicyAccepted([createDeploymentMessage()], wallet);
 
@@ -280,43 +420,16 @@ describe(TrialValidationService.name, () => {
 
     it("skips validation when there is no MsgCreateDeployment", async () => {
       const wallet = createUserWallet({ isTrialing: true });
-      const { service, userRepository } = setupFairUse({ flagEnabled: true });
+      const { service, userRepository } = setupFairUse();
 
       await service.validateFairUsePolicyAccepted([createLeaseMessage()], wallet);
 
       expect(userRepository.findById).not.toHaveBeenCalled();
     });
 
-    it("skips validation when the gate flag is disabled", async () => {
-      const wallet = createUserWallet({ isTrialing: true });
-      const { service, userRepository } = setupFairUse({ flagEnabled: false });
-
-      await service.validateFairUsePolicyAccepted([createDeploymentMessage()], wallet);
-
-      expect(userRepository.findById).not.toHaveBeenCalled();
-    });
-
-    it("decides the gate for the wallet's own user, whoever runs the check", async () => {
-      const wallet = createUserWallet({ isTrialing: true });
-      const { service, featureFlagsService } = setupFairUse({ flagEnabled: false });
-
-      await service.validateFairUsePolicyAccepted([createDeploymentMessage()], wallet);
-
-      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith("fair_use_policy_gate", { userId: wallet.userId });
-    });
-
-    it("decides the gate for whoever runs the check when the wallet belongs to an organization", async () => {
-      const wallet = { ...createOrganizationWallet(), isTrialing: true };
-      const { service, featureFlagsService } = setupFairUse({ flagEnabled: false });
-
-      await service.validateFairUsePolicyAccepted([createDeploymentMessage()], wallet);
-
-      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith("fair_use_policy_gate", { userId: undefined });
-    });
-
     it("passes when the trial user has accepted the policy", async () => {
       const wallet = createUserWallet({ isTrialing: true });
-      const { service, userRepository } = setupFairUse({ flagEnabled: true, user: createUser({ fairUsePolicyAcceptedAt: new Date() }) });
+      const { service, userRepository } = setupFairUse({ user: createUser({ fairUsePolicyAcceptedAt: new Date() }) });
 
       await expect(service.validateFairUsePolicyAccepted([createDeploymentMessage()], wallet)).resolves.toBeUndefined();
 
@@ -325,7 +438,7 @@ describe(TrialValidationService.name, () => {
 
     it("rejects with 403 and the fair_use_policy_required code when the trial user has not accepted", async () => {
       const wallet = createUserWallet({ isTrialing: true });
-      const { service } = setupFairUse({ flagEnabled: true, user: createUser({ fairUsePolicyAcceptedAt: null }) });
+      const { service } = setupFairUse({ user: createUser({ fairUsePolicyAcceptedAt: null }) });
 
       await expect(service.validateFairUsePolicyAccepted([createDeploymentMessage()], wallet)).rejects.toMatchObject({
         status: 403,
@@ -335,7 +448,7 @@ describe(TrialValidationService.name, () => {
 
     it("rejects with 403 when the user row cannot be found", async () => {
       const wallet = createUserWallet({ isTrialing: true });
-      const { service } = setupFairUse({ flagEnabled: true, user: undefined });
+      const { service } = setupFairUse({ user: undefined });
 
       await expect(service.validateFairUsePolicyAccepted([createDeploymentMessage()], wallet)).rejects.toMatchObject({ status: 403 });
     });
@@ -412,6 +525,36 @@ describe(TrialValidationService.name, () => {
 
       await expect(
         service.validateDeploymentResources([createDeploymentMessageWithResources([[{ cpuMillis: 3000 }], [{ cpuMillis: 3000 }]])], wallet)
+      ).rejects.toMatchObject({ status: 403, message: expect.stringContaining("limited to 4 CPU") });
+    });
+
+    it("leaves a GPU group out of the caps when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupResources({ maxCpu: 4, maxMemoryGi: 16, isEveryGpuBlocked: true });
+
+      await expect(
+        service.validateDeploymentResources(
+          [createDeploymentMessageWithResources([[{ cpuMillis: 16_000, memoryBytes: 64 * 1024 ** 3, gpuUnits: 1 }], [{ cpuMillis: 2000 }]])],
+          wallet
+        )
+      ).resolves.toBeUndefined();
+    });
+
+    it("still caps the CPU groups of a GPU deployment when GPUs are turned off for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupResources({ maxCpu: 4, maxMemoryGi: 16, isEveryGpuBlocked: true });
+
+      await expect(
+        service.validateDeploymentResources([createDeploymentMessageWithResources([[{ cpuMillis: 1000, gpuUnits: 1 }], [{ cpuMillis: 16_000 }]])], wallet)
+      ).rejects.toMatchObject({ status: 403, message: expect.stringContaining("Requested 16 CPU") });
+    });
+
+    it("caps a GPU group while GPUs stay on for the trial", async () => {
+      const wallet = createUserWallet({ isTrialing: true });
+      const { service } = setupResources({ maxCpu: 4, maxMemoryGi: 16 });
+
+      await expect(
+        service.validateDeploymentResources([createDeploymentMessageWithResources([[{ cpuMillis: 16_000, gpuUnits: 1 }]])], wallet)
       ).rejects.toMatchObject({ status: 403, message: expect.stringContaining("limited to 4 CPU") });
     });
 
@@ -538,7 +681,7 @@ describe(TrialValidationService.name, () => {
       mock<BidHttpService>(),
       mock<BlockedGpuService>(),
       mock<UserRepository>(),
-      mock<FeatureFlagsService>(),
+      mock<DeploymentHttpService>(),
       createLoggerStub().createLogger
     );
     return { service };
@@ -557,34 +700,61 @@ describe(TrialValidationService.name, () => {
       bidHttpService,
       blockedGpuService,
       mock<UserRepository>(),
-      mock<FeatureFlagsService>(),
+      mock<DeploymentHttpService>(),
       createLoggerStub().createLogger
     );
     return { service };
   }
 
-  function setupGpu(input: { blockedGpuModels: string[]; bid?: ReturnType<typeof createBid> }) {
+  function setupGpu(input: {
+    blockedGpuModels: string[];
+    bid?: ReturnType<typeof createBid>;
+    isEveryGpuBlocked?: boolean;
+    gpuUnitsByGseq?: Record<number, number>;
+    isDeploymentMissing?: boolean;
+  }) {
     const config = mock<BillingConfigService>();
     const providerRepository = mock<ProviderRepository>();
     const bidHttpService = mock<BidHttpService>();
     bidHttpService.list.mockResolvedValue(input.bid ? [input.bid] : []);
+    const deploymentHttpService = mock<DeploymentHttpService>();
+    deploymentHttpService.findByOwnerAndDseq.mockResolvedValue(
+      input.isDeploymentMissing ? { code: 5, message: "deployment not found", details: [] } : deploymentWithGpuUnits(input.gpuUnitsByGseq ?? { 1: 0 })
+    );
     const blockedGpuConfig = mockConfigService<BillingConfigService>({
       MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: input.blockedGpuModels
     });
-    const blockedGpuService = new BlockedGpuService(blockedGpuConfig);
+    const blockedGpuService = new BlockedGpuService(blockedGpuConfig, mock<FeatureFlagsService>({ isEnabled: () => input.isEveryGpuBlocked ?? false }));
     const service = new TrialValidationService(
       config,
       providerRepository,
       bidHttpService,
       blockedGpuService,
       mock<UserRepository>(),
-      mock<FeatureFlagsService>(),
+      deploymentHttpService,
       createLoggerStub().createLogger
     );
-    return { service, config, providerRepository, bidHttpService, blockedGpuService };
+    return { service, config, providerRepository, bidHttpService, blockedGpuService, deploymentHttpService };
   }
 
-  function setupResources(input: { maxCpu: number; maxMemoryGi: number }) {
+  function deploymentWithGpuUnits(gpuUnitsByGseq: Record<number, number>): DeploymentInfo {
+    return mock<DeploymentInfo>({
+      groups: Object.entries(gpuUnitsByGseq).map(([gseq, units]) =>
+        mock<DeploymentInfo["groups"][number]>({
+          id: { owner: "akash1owner", dseq: "111", gseq: Number(gseq) },
+          group_spec: mock<DeploymentInfo["groups"][number]["group_spec"]>({
+            resources: [
+              mock<DeploymentInfo["groups"][number]["group_spec"]["resources"][number]>({
+                resource: mock({ gpu: { units: { val: String(units) }, attributes: [] } })
+              })
+            ]
+          })
+        })
+      )
+    });
+  }
+
+  function setupResources(input: { maxCpu: number; maxMemoryGi: number; isEveryGpuBlocked?: boolean }) {
     const config = mockConfigService<BillingConfigService>({
       MANAGED_WALLET_TRIAL_MAX_CPU: input.maxCpu,
       MANAGED_WALLET_TRIAL_MAX_MEMORY_GI: input.maxMemoryGi
@@ -594,29 +764,30 @@ describe(TrialValidationService.name, () => {
       config,
       mock<ProviderRepository>(),
       mock<BidHttpService>(),
-      mock<BlockedGpuService>(),
+      new BlockedGpuService(
+        mockConfigService<BillingConfigService>({ MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: [] }),
+        mock<FeatureFlagsService>({ isEnabled: () => input.isEveryGpuBlocked ?? false })
+      ),
       mock<UserRepository>(),
-      mock<FeatureFlagsService>(),
+      mock<DeploymentHttpService>(),
       createLogger
     );
     return { service, logger };
   }
 
-  function setupFairUse(input: { flagEnabled: boolean; user?: ReturnType<typeof createUser> }) {
+  function setupFairUse(input: { user?: ReturnType<typeof createUser> } = {}) {
     const userRepository = mock<UserRepository>();
     userRepository.findById.mockResolvedValue(input.user);
-    const featureFlagsService = mock<FeatureFlagsService>();
-    featureFlagsService.isEnabled.mockReturnValue(input.flagEnabled);
     const service = new TrialValidationService(
       mock<BillingConfigService>(),
       mock<ProviderRepository>(),
       mock<BidHttpService>(),
       mock<BlockedGpuService>(),
       userRepository,
-      featureFlagsService,
+      mock<DeploymentHttpService>(),
       createLoggerStub().createLogger
     );
-    return { service, userRepository, featureFlagsService };
+    return { service, userRepository };
   }
 
   function createLoggerStub() {

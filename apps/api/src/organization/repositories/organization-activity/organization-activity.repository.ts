@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, lt, notExists, or, sql } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import type { ActivityPosition } from "@src/activity/lib/activity-cursor/activity-cursor";
@@ -6,6 +6,7 @@ import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@
 import { OrgScopedRepository } from "@src/core/repositories/org-scoped.repository";
 import { TxService } from "@src/core/services";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import { AppBuilds, Apps } from "@src/git-deployment/model-schemas";
 import { OrganizationInvitations } from "@src/organization/model-schemas/organization-invitation/organization-invitation.schema";
 import { Users } from "@src/user/model-schemas/user/user.schema";
 
@@ -91,8 +92,19 @@ export class OrganizationActivityRepository extends OrgScopedRepository<Table, O
   #matches({ projectId, dseq, type }: OrganizationActivityFilter) {
     return and(
       projectId ? eq(this.table.projectId, projectId) : undefined,
-      dseq ? sql`${this.table.payload} ->> 'dseq' = ${dseq}` : undefined,
+      dseq ? sql`${this.table.payload} ->> 'dseq' = ${dseq}` : this.#isNotAboutBuildLease(),
       type ? eq(this.table.type, type) : undefined
+    );
+  }
+
+  /** A git build runs in a lease of its own that the build page already reports, so only the deployment's own history still lists it. */
+  #isNotAboutBuildLease() {
+    return notExists(
+      this.cursor
+        .select({ id: AppBuilds.id })
+        .from(AppBuilds)
+        .innerJoin(Apps, eq(Apps.id, AppBuilds.appId))
+        .where(and(eq(AppBuilds.buildRef, sql`${this.table.payload} ->> 'dseq'`), eq(Apps.organizationId, this.table.organizationId)))
     );
   }
 

@@ -30,6 +30,7 @@ export const ROUTES_OPEN_WITHOUT_SIGN_IN = [
   "GET /v1/deployment-funding-config",
   "GET /v1/deployment/:owner/:dseq",
   "GET /v1/doc",
+  "GET /v1/frozen-wallets/dashboard-data",
   "GET /v1/gpu",
   "GET /v1/gpu-breakdown",
   "GET /v1/gpu-models",
@@ -85,10 +86,13 @@ export const ROUTES_OPEN_WITHOUT_SIGN_IN = [
   "GET /web3-index/revenue",
   "POST /deployments/v1/certificates",
   "POST /deployments/v1/deposit-deployment",
+  "POST /v1/app-builds/:buildId/logs",
+  "POST /v1/app-builds/:buildId/result",
   "POST /v1/auth/signup",
   "POST /v1/bid-screening",
   "POST /v1/certificates",
   "POST /v1/deposit-deployment",
+  "POST /v1/github/webhooks",
   "POST /v1/invitations/preview",
   "POST /v1/notification-address-confirmations",
   "POST /v1/pricing",
@@ -104,6 +108,7 @@ export const ROUTES_REQUIRING_INTERNAL_TOKEN = [
   "GET /internal/deployment-names/:owner/:dseq",
   "GET /internal/gpu-market-prices",
   "GET /internal/gpu-supply",
+  "GET /internal/v1/gpu-waitlist/demand",
   "GET /internal/hardware-requests",
   "GET /internal/hardware-requests/:id",
   "GET /internal/unmet-demand",
@@ -111,6 +116,7 @@ export const ROUTES_REQUIRING_INTERNAL_TOKEN = [
   "POST /internal/affiliates",
   "POST /internal/affiliates/:code/revoke",
   "POST /internal/auth/email-domain-check",
+  "POST /internal/auth/refused-signups",
   "POST /internal/hardware-requests",
   "POST /internal/hardware-requests/:id/notes",
   "POST /internal/hardware-requests/:id/offers",
@@ -135,4 +141,10 @@ export const ROUTES_CHECKING_SIGN_IN_IN_HANDLER = [
   "POST /v1/alerts"
 ];
 
-export const MIDDLEWARE_ONLY_REGISTRATIONS = ["ALL /*", "ALL /dashboard/*", "ALL /internal/financial", "ALL /v1/gpu-waitlist/*"];
+export const MIDDLEWARE_ONLY_REGISTRATIONS = [
+  "ALL /*",
+  "ALL /dashboard/*",
+  "ALL /internal/financial",
+  "ALL /internal/v1/gpu-waitlist/*",
+  "ALL /v1/gpu-waitlist/*"
+];

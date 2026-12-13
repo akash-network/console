@@ -1,5 +1,5 @@
 import { Trace } from "@akashnetwork/instrumentation";
-import { and, desc, eq, gte, isNotNull, isNull, lt, ne, or, SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gt, gte, isNotNull, isNull, lt, ne, notExists, or, SQL, sql } from "drizzle-orm";
 import { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { singleton } from "tsyringe";
 
@@ -55,6 +55,26 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
     await this.updateBy({ id, onboardingSkippedAt: null }, { onboardingSkippedAt: new Date() });
   }
 
+  /** Skips a user whose own wallet is already activated, since the activation re-checks eligibility on every sign-in, and keeps the time of the first refusal. */
+  async markTrialUnavailable(id: UserOutput["id"]): Promise<void> {
+    const activatedWalletOfUser = this.cursor
+      .select({ id: UserWallets.id })
+      .from(UserWallets)
+      .where(and(eq(UserWallets.userId, id), isNotNull(UserWallets.activatedAt)));
+
+    await this.cursor
+      .update(this.table)
+      .set({ trialUnavailableAt: sql`now()` })
+      .where(this.whereAccessibleBy(and(eq(this.table.id, id), isNull(this.table.trialUnavailableAt), notExists(activatedWalletOfUser))));
+  }
+
+  async clearTrialUnavailable(id: UserOutput["id"]): Promise<void> {
+    await this.cursor
+      .update(this.table)
+      .set({ trialUnavailableAt: null })
+      .where(this.whereAccessibleBy(and(eq(this.table.id, id), isNotNull(this.table.trialUnavailableAt))));
+  }
+
   @Trace()
   async addWhatsNewSeenReleaseIds(id: UserOutput["id"], releaseIds: string[]): Promise<void> {
     const seenReleaseIds = sql`${this.table.whatsNewSeenReleaseIds} || ${sql.param(releaseIds, this.table.whatsNewSeenReleaseIds)}::text[]`;
@@ -94,7 +114,7 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
       );
   }
 
-  async upsertOnExternalIdConflict(data: UserInput): Promise<{ user: UserOutput; wasInserted: boolean }> {
+  async upsertOnExternalIdConflict(data: UserInput): Promise<{ user: UserOutput; wasInserted: boolean; emailChanged: boolean }> {
     const { username, ...withoutUsername } = data;
     this.ability?.throwUnlessCanExecute(data);
 
@@ -107,20 +127,29 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
       .returning();
 
     if (inserted) {
-      return { user: this.toOutput(inserted), wasInserted: true };
+      return { user: this.toOutput(inserted), wasInserted: true, emailChanged: false };
     }
 
     // Existing user: refresh the same mutable fields the previous upsert kept up to date.
+    const beforeSignIn = this.#selectEmailBeforeSignIn(data.userId!);
     const [updated] = await this.cursor
       .update(this.table)
       .set({ ...withoutUsername, ...this.#addressKeptWhileTerminated(withoutUsername) })
-      .where(this.whereAccessibleBy(eq(this.table.userId, data.userId!)))
-      .returning();
+      .from(beforeSignIn)
+      .where(this.whereAccessibleBy(and(eq(this.table.userId, data.userId!), eq(this.table.id, beforeSignIn.id))))
+      .returning({ ...getTableColumns(this.table), emailBeforeSignIn: beforeSignIn.email });
     if (!updated) {
       // The row existed at INSERT time but is gone now — only possible via a concurrent delete.
       throw new Error(`Failed to upsert user: no row to update for userId ${data.userId}`);
     }
-    return { user: this.toOutput(updated), wasInserted: false };
+    const { emailBeforeSignIn, ...user } = updated;
+
+    return { user: this.toOutput(user), wasInserted: false, emailChanged: user.email !== emailBeforeSignIn };
+  }
+
+  /** Joined into the update that overwrites the address, so a sign-in learns whether it changed without a second query. */
+  #selectEmailBeforeSignIn(userId: string) {
+    return this.cursor.select({ id: this.table.id, email: this.table.email }).from(this.table).where(eq(this.table.userId, userId)).as("before_sign_in");
   }
 
   /** A terminated account keeps the address it was terminated under, so signing in with another one cannot free that address for a new account. */
@@ -157,6 +186,28 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
       .from(this.table)
       .innerJoin(UserWallets, and(eq(UserWallets.userId, this.table.id), eq(UserWallets.isTrialing, true), isNotNull(UserWallets.activatedAt)))
       .where(and(eq(this.table.lastFingerprint, fingerprint), ne(this.table.id, excludeUserId)));
+  }
+
+  async findGrantedTrialByFingerprint(fingerprint: string, excludeUserId: string, withinDays: number): Promise<Pick<UserOutput, "id" | "email">[]> {
+    return this.pg
+      .select({ id: this.table.id, email: this.table.email })
+      .from(this.table)
+      .innerJoin(
+        UserWallets,
+        and(
+          eq(UserWallets.userId, this.table.id),
+          gte(UserWallets.activatedAt, sql`now() - make_interval(days => ${withinDays})`),
+          this.#whereTrialWasGranted()
+        )
+      )
+      .where(and(eq(this.table.lastFingerprint, fingerprint), ne(this.table.id, excludeUserId)))
+      .orderBy(desc(UserWallets.activatedAt))
+      .limit(MAX_LINKED_ACCOUNTS);
+  }
+
+  /** A payment or a refused trial also stamps `activated_at`, with `trial` off and no trial end; the lock comparison covers trials wiped before `trial_ended_at` existed. */
+  #whereTrialWasGranted() {
+    return or(eq(UserWallets.isTrialing, true), isNotNull(UserWallets.trialEndedAt), gt(UserWallets.abuseLockedAt, UserWallets.activatedAt));
   }
 
   async findRecentlyActiveByFingerprint(fingerprint: string, excludeUserId: string, withinMinutes: number): Promise<Pick<UserOutput, "id" | "email">[]> {

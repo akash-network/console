@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 import { type AssistantTurnFlag, assistantTurnFlagEnum } from "@src/feedback/model-schemas/assistant-turn-trace/assistant-turn-trace.schema";
 import type { ChatMessage, JsonOutputSchema } from "@src/feedback/services/akashml-client/akashml.client";

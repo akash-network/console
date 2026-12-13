@@ -13,7 +13,7 @@ const RequestPayload = addProviderAuthValidation(
   providerRequestSchema.extend({
     method: z.enum(["GET", "POST", "PUT", "DELETE"]),
     body: z.string().optional(),
-    timeout: z.number().min(0).default(9_000).optional().openapi({
+    timeout: z.number().min(0).optional().openapi({
       description: "Per attempt timeout for the proxied request in milliseconds. Default value is 9000 (9 seconds)"
     })
   })

@@ -17,6 +17,7 @@ import { WalletInitializerService } from "@src/billing/services/wallet-initializ
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import { type OrganizationOutput, OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
+import { UserRepository } from "@src/user/repositories";
 
 export const ORGANIZATION_DELETED_ERROR_CODE = "organization_deleted";
 
@@ -72,6 +73,7 @@ export class RefillService {
     private readonly walletInitializerService: WalletInitializerService,
     private readonly analyticsService: AnalyticsService,
     private readonly organizationRepository: OrganizationRepository,
+    private readonly userRepository: UserRepository,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: RefillService.name });
@@ -113,7 +115,8 @@ export class RefillService {
     options: { endTrial?: boolean; liftAbuseLock?: boolean; payment: CreditedPayment }
   ): Promise<ToppedUpWallet> {
     const { userId } = payer;
-    const userWallet = await this.lockActivatedWallet(payer);
+    const endTrial = options.endTrial ?? true;
+    const userWallet = await this.lockActivatedWallet(payer, { endTrial });
 
     await this.#grantCreditAndFees({
       transactionId: options.payment.transactionId,
@@ -122,7 +125,7 @@ export class RefillService {
       bonusCents: options.payment.bonusAmountCents ?? 0
     });
 
-    await this.balancesService.refreshUserWalletLimits(userWallet, { endTrial: options.endTrial ?? true });
+    await this.balancesService.refreshUserWalletLimits(userWallet, { endTrial });
 
     if (options.liftAbuseLock ?? true) {
       await this.clearAbuseLockOnPayment(userWallet, userId);
@@ -241,8 +244,8 @@ export class RefillService {
   }
 
   /** Holds the wallet row until the settlement commits, so an abuse wipe or a team deletion of the same wallet waits for it instead of acting between this grant and its bookkeeping. */
-  private async lockActivatedWallet(payer: WalletPayer) {
-    const userWallet = await this.ensureActivatedWallet(payer);
+  private async lockActivatedWallet(payer: WalletPayer, activation: { endTrial: boolean }) {
+    const userWallet = await this.ensureActivatedWallet(payer, activation);
     const lockedWallet = (await this.userWalletRepository.findOneByAndLock({ id: userWallet.id })) ?? userWallet;
 
     if (payer.team) await this.#assertTeamNotDeleted(payer.team.id);
@@ -262,12 +265,15 @@ export class RefillService {
    * funding with real money must activate a wallet even when the user never started a trial.
    * The activation claim no-ops for already-activated wallets.
    */
-  private async ensureActivatedWallet(payer: WalletPayer) {
+  private async ensureActivatedWallet(payer: WalletPayer, activation: { endTrial: boolean }) {
     const userWallet = payer.team
       ? await this.walletInitializerService.ensureTeamWallet(payer.team, payer.userId)
       : await this.walletInitializerService.ensureWallet(this.#ownWalletUserIdOf(payer));
 
-    return (await this.userWalletRepository.claimActivation(userWallet.id)) ?? userWallet;
+    const claimedWallet = await this.userWalletRepository.claimActivation(userWallet.id, activation);
+    if (claimedWallet?.userId) await this.userRepository.clearTrialUnavailable(claimedWallet.userId);
+
+    return claimedWallet ?? userWallet;
   }
 
   #organizationPropertiesOf(payer: WalletPayer) {

@@ -89,7 +89,7 @@ describe("useSdlEnv", () => {
     const testSchema = z.object({
       API_KEY: z.string().min(1, "API key is required"),
       DATABASE_URL: z.string().url("Invalid database URL"),
-      DEBUG: z.boolean().optional()
+      DEBUG: z.string().optional()
     });
 
     let methods: UseFormReturn<SdlBuilderFormValuesType>;

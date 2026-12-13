@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",
-    "next": "^15.5.28",
+    "next": "^15.5.29",
     "nock": "^14.0.4",
     "pg": "^8.11.6"
   },
@@ -45,7 +45,7 @@
     "@tailwindcss/typography": "^0.5.13",
     "cross-env": "^7.0.3",
     "eslint": "^9.39.5",
-    "eslint-plugin-import-x": "^4.17.1",
+    "eslint-plugin-import-x": "^4.18.1",
     "husky": "^9.1.6",
     "jsdom": "^20.0.3",
     "knip": "^6.4.1",
@@ -54,16 +54,16 @@
     "secretlint": "^13.0.5",
     "sort-package-json": "^2.14.0",
     "tsup": "^8.5.1",
-    "turbo": "^2.3.3",
+    "turbo": "^2.9.18",
     "vitest": "^4.1.12"
   },
   "packageManager": "npm@11.11.0",
   "engines": {
-    "node": "^24.22.3",
+    "node": "^24.24.0",
     "npm": "^11.11.0"
   },
   "volta": {
-    "node": "24.22.3",
+    "node": "24.24.0",
     "npm": "11.11.0"
   },
   "overrides": {
@@ -87,6 +87,15 @@
     },
     "@akashnetwork/akash-api": {
       "protobufjs": "^7.6.3"
+    },
+    "@stryker-mutator/core": {
+      "minimatch": "^11.0.8"
+    },
+    "cacache": {
+      "glob": "^14.0.6"
+    },
+    "@sentry/bundler-plugins": {
+      "glob": "^14.0.6"
     }
   },
   "trustedDependencies": [

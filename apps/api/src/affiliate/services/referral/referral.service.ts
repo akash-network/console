@@ -6,8 +6,6 @@ import { type BillingConfig, InjectBillingConfig } from "@src/billing/providers"
 import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { AnalyticsService } from "@src/core/services/analytics/analytics.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { type UserOutput, UserRepository } from "@src/user/repositories/user/user.repository";
 import { normalizeEmailAddress } from "@src/workload-abuse/lib/email-domain/email-domain";
 
@@ -28,7 +26,6 @@ export class ReferralService {
     private readonly referralRepository: ReferralRepository,
     private readonly affiliateService: AffiliateService,
     private readonly analyticsService: AnalyticsService,
-    private readonly featureFlagsService: FeatureFlagsService,
     private readonly userRepository: UserRepository,
     private readonly userWalletRepository: UserWalletRepository,
     @InjectBillingConfig() private readonly billingConfig: BillingConfig,
@@ -41,11 +38,6 @@ export class ReferralService {
     const affiliate = await this.affiliateService.findActiveByCode(code);
     if (!affiliate) {
       this.logger.debug({ event: "REFERRAL_CODE_IGNORED", code, reason: "unknown_or_revoked" });
-      return;
-    }
-
-    if (!this.featureFlagsService.isEnabled(FeatureFlags.AFFILIATE_PROGRAM, { userId: affiliate.userId })) {
-      this.logger.debug({ event: "REFERRAL_CODE_IGNORED", code, reason: "program_disabled" });
       return;
     }
 
@@ -78,7 +70,7 @@ export class ReferralService {
 
   async checkCode(code: string): Promise<ReferralCodeCheck> {
     const affiliate = await this.affiliateService.findActiveByCode(code);
-    if (!affiliate || !this.featureFlagsService.isEnabledForSubject(FeatureFlags.AFFILIATE_PROGRAM, affiliate.userId)) {
+    if (!affiliate) {
       return { valid: false };
     }
 

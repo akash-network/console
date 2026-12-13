@@ -1,10 +1,13 @@
 import { LoggerService } from "@akashnetwork/logging";
 
 import { initServerSentry } from "./lib/sentry/initServerSentry/initServerSentry";
+import { installZod3ErrorMessages } from "./lib/zod/zod3ErrorMessages/zod3ErrorMessages";
 
 const logger = new LoggerService({ name: `instrumentation-${process.env.NEXT_RUNTIME}` });
 
 export async function register() {
+  installZod3ErrorMessages();
+
   // Note: if you want to override the automatic release value, do not set a
   // `release` value here - use the environment variable `SENTRY_RELEASE`, so
   // that it will also get attached to your source maps

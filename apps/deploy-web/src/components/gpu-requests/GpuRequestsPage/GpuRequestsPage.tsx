@@ -5,9 +5,11 @@ import { Button, Spinner } from "@akashnetwork/ui/components";
 import { InboxIcon, PlusIcon } from "lucide-react";
 import { NextSeo } from "next-seo";
 
+import { GpuAlertsSection } from "@src/components/gpu-alerts/GpuAlertsSection/GpuAlertsSection";
 import Layout from "@src/components/layout/Layout";
 import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
+import { useFlag } from "@src/hooks/useFlag";
 import { useUser } from "@src/hooks/useUser";
 import { useHardwareRequestsQuery } from "@src/queries/useHardwareRequestsQuery";
 import { GpuQuoteRequestFlow } from "../GpuQuoteRequestFlow/GpuQuoteRequestFlow";
@@ -25,6 +27,8 @@ export const DEPENDENCIES = {
   GpuRequestCard,
   GpuRequestOffers,
   WithdrawGpuRequestDialog,
+  GpuAlertsSection,
+  useFlag,
   useHardwareRequestsQuery,
   useUser,
   useActiveOrganization
@@ -36,6 +40,7 @@ type Props = {
 };
 
 export const GpuRequestsPage: FC<Props> = ({ requestId, dependencies: d = DEPENDENCIES }) => {
+  const showsAlerts = d.useFlag("gpu_availability_alerts");
   const { data: requests, isLoading, isError } = d.useHardwareRequestsQuery();
   const { user } = d.useUser();
   const { activeOrganization } = d.useActiveOrganization();
@@ -91,6 +96,7 @@ export const GpuRequestsPage: FC<Props> = ({ requestId, dependencies: d = DEPEND
             ))}
           </ul>
         )}
+        {showsAlerts && <d.GpuAlertsSection />}
       </d.SettingsLayout>
       {isRequesting && <d.GpuQuoteRequestFlow source="requests_page" onClose={() => setIsRequesting(false)} />}
       {withdrawing && <d.WithdrawGpuRequestDialog request={withdrawing} onClose={() => setWithdrawing(null)} />}

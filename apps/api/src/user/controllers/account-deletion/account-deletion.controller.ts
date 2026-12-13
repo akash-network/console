@@ -24,7 +24,6 @@ export class AccountDeletionController {
   ) {}
 
   async initiate({ data }: InitiateAccountDeletionRequest, origin: AccountDeletionRequestOrigin): Promise<void> {
-    this.accountDeletionService.assertEnabledFor();
     const user = this.authService.safeCurrentUser;
     assert(user, 401);
     assert(origin.authMethod === "bearer", 403, "Account deletion can only be started from a signed-in Console session.", { errorCode: "session_required" });
@@ -33,7 +32,6 @@ export class AccountDeletionController {
   }
 
   async getEligibility(origin: Pick<AccountDeletionRequestOrigin, "authMethod">): Promise<AccountDeletionEligibilityResponse> {
-    this.accountDeletionService.assertEnabledFor();
     const user = this.authService.safeCurrentUser;
     assert(user, 401);
     assert(origin.authMethod === "bearer", 403, "Account deletion can only be checked from a signed-in Console session.", { errorCode: "session_required" });

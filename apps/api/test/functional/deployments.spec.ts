@@ -27,8 +27,6 @@ import { TxOutcomeUnknownError } from "@src/billing/services/external-signer-htt
 import { BlockHttpService } from "@src/chain/services/block-http/block-http.service";
 import { CORE_CONFIG, JOB_NAME, type JobPayload } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { type CreateDeploymentAcceptedResponse, deploymentListMaxLimit } from "@src/deployment/http-schemas/deployment.schema";
 import { DeploymentSettingRepository } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import { CloseDeployment, closeDeploymentKeyFor } from "@src/deployment/services/close-deployment/close-deployment.job";
@@ -1527,21 +1525,6 @@ describe("Deployments API", () => {
       expect(data).not.toHaveProperty("autoLease");
       const [job] = await findJobRows(CreateDeployment[JOB_NAME], { singletonKey: createDeploymentKeyFor({ walletId: wallets[0].id, dseq: data.dseq }) });
       expect(job.data).not.toHaveProperty("autoLease");
-    });
-
-    it("leaves the provider of a one-click deploy to the browser while background provider picks are switched off", async () => {
-      const { user } = await mockPersistedUser();
-      const token = faker.string.alphanumeric(40);
-      vi.spyOn(container.resolve(UserAuthTokenService), "getValidUserId").mockImplementation(async header =>
-        header.replace(/^Bearer +/i, "") === token ? user.userId! : null
-      );
-      vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flag !== FeatureFlags.BACKGROUND_AUTO_LEASE);
-
-      const response = await createOneClickInBackground({ authorization: `Bearer ${token}` });
-      const { data } = (await response.json()) as CreateDeploymentAcceptedResponse;
-
-      expect(response.status).toBe(202);
-      expect(data).not.toHaveProperty("autoLease");
     });
 
     it("records the background create as succeeded once its job has run", async () => {
@@ -3370,6 +3353,33 @@ describe("Deployments API", () => {
       const result = (await response.json()) as { owner: string; dseq: string };
       expect(result.owner).toEqual(wallets[0].address);
       expect(result.dseq).toEqual(dseq);
+    });
+
+    it("lists the deployment's indexed leases when the chain cannot list them", async () => {
+      const { userApiKeySecret, wallets } = await mockPersistedUser();
+      const owner = wallets[0].address!;
+      const dseq = createDseq();
+      const deploymentInfo = createDeploymentInfoSeed({ owner, dseq, groups: createDeploymentInfoGroupsFromSdl({ sdl: HELLO_WORLD_SDL, owner, dseq }) });
+      nock(container.resolve(CORE_CONFIG).REST_API_NODE_URL)
+        .get(`/akash/deployment/${deploymentVersion}/deployments/info?id.owner=${owner}&id.dseq=${dseq}`)
+        .reply(200, deploymentInfo);
+      nock(container.resolve(CORE_CONFIG).REST_API_NODE_URL)
+        .persist()
+        .get(`/akash/market/${marketVersion}/leases/list?filters.owner=${owner}&filters.dseq=${dseq}`)
+        .reply(503, "Service Unavailable");
+      const deployment = await createDeployment({ owner, dseq });
+      const group = await createDeploymentGroup({ deploymentId: deployment.id, owner, dseq, gseq: 1 });
+      const provider = await createProvider();
+      await createLease({ deploymentId: deployment.id, deploymentGroupId: group.id, owner, dseq, gseq: 1, oseq: 1, providerAddress: provider.owner });
+
+      const response = await app.request(`/v1/deployment/${owner}/${dseq}`, {
+        method: "GET",
+        headers: new Headers({ "Content-Type": "application/json", "x-api-key": userApiKeySecret })
+      });
+
+      expect(response.status).toBe(200);
+      const result = (await response.json()) as { leases: { gseq: number; oseq: number; status: string }[] };
+      expect(result.leases.map(({ gseq, oseq, status }) => ({ gseq, oseq, status }))).toEqual([{ gseq: 1, oseq: 1, status: "active" }]);
     });
 
     it("returns 404 when deployment is not found", async () => {

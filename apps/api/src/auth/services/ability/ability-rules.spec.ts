@@ -11,6 +11,7 @@ import { PaymentMethods, StripeTransactions, UserWallets, WalletSetting } from "
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { DeploymentSettings } from "@src/deployment/model-schemas";
+import { Apps } from "@src/git-deployment/model-schemas";
 import {
   OrganizationActivities,
   OrganizationInvitations,
@@ -36,7 +37,7 @@ const MANAGE_BUT_CREATE = ACTIONS.filter(action => action !== "create");
 const READ = ["read"];
 const READ_SIGN = ["read", "sign"];
 const NONE: string[] = [];
-const PROJECT_RESOURCES = ["DeploymentSetting", "Template", "Alert", "NotificationChannel"];
+const PROJECT_RESOURCES = ["DeploymentSetting", "Template", "Alert", "NotificationChannel", "App"];
 
 const ORGANIZATION_SUBJECTS = [
   "Organization",
@@ -72,6 +73,7 @@ const ROLE_TABLE: Record<OrganizationRole, Record<string, string[]>> = {
     Template: MANAGE,
     Alert: MANAGE,
     NotificationChannel: MANAGE,
+    App: MANAGE,
     ApiKey: MANAGE,
     ProjectSpend: READ,
     OrganizationSpend: READ,
@@ -92,6 +94,7 @@ const ROLE_TABLE: Record<OrganizationRole, Record<string, string[]>> = {
     Template: MANAGE,
     Alert: MANAGE,
     NotificationChannel: MANAGE,
+    App: MANAGE,
     ApiKey: MANAGE,
     ProjectSpend: READ,
     OrganizationSpend: READ,
@@ -112,6 +115,7 @@ const ROLE_TABLE: Record<OrganizationRole, Record<string, string[]>> = {
     Template: MANAGE,
     Alert: MANAGE,
     NotificationChannel: MANAGE,
+    App: MANAGE,
     ApiKey: MANAGE,
     ProjectSpend: READ,
     OrganizationSpend: NONE,
@@ -132,6 +136,7 @@ const ROLE_TABLE: Record<OrganizationRole, Record<string, string[]>> = {
     Template: NONE,
     Alert: NONE,
     NotificationChannel: NONE,
+    App: NONE,
     ApiKey: MANAGE,
     ProjectSpend: READ,
     OrganizationSpend: READ,
@@ -152,6 +157,7 @@ const ROLE_TABLE: Record<OrganizationRole, Record<string, string[]>> = {
     Template: READ,
     Alert: READ,
     NotificationChannel: READ,
+    App: READ,
     ApiKey: MANAGE,
     ProjectSpend: READ,
     OrganizationSpend: NONE,
@@ -173,6 +179,7 @@ const SUBJECT_TABLES: Record<string, PgTableWithColumns<any>> = {
   StripePayment: StripeTransactions,
   DeploymentSetting: DeploymentSettings,
   Template: Templates,
+  App: Apps,
   ApiKey: ApiKeys,
   OrganizationActivity: OrganizationActivities,
   ProjectBudget: ProjectBudgets
@@ -208,7 +215,8 @@ describe("ability rules", () => {
         DeploymentSetting: NONE,
         Template: NONE,
         Alert: NONE,
-        NotificationChannel: NONE
+        NotificationChannel: NONE,
+        App: NONE
       });
     });
 
@@ -264,9 +272,10 @@ describe("ability rules", () => {
         DeploymentSetting: NONE,
         Template: NONE,
         Alert: NONE,
-        NotificationChannel: NONE
+        NotificationChannel: NONE,
+        App: NONE
       });
-      expect(pick(unfiled, PROJECT_RESOURCES)).toEqual({ DeploymentSetting: NONE, Template: NONE, Alert: NONE, NotificationChannel: NONE });
+      expect(pick(unfiled, PROJECT_RESOURCES)).toEqual({ DeploymentSetting: NONE, Template: NONE, Alert: NONE, NotificationChannel: NONE, App: NONE });
     });
 
     it.each(["owner", "admin"] as const)("lets the %s role reach every project of the organization without a grant", role => {
@@ -280,7 +289,8 @@ describe("ability rules", () => {
         DeploymentSetting: MANAGE,
         Template: MANAGE,
         Alert: MANAGE,
-        NotificationChannel: MANAGE
+        NotificationChannel: MANAGE,
+        App: MANAGE
       });
     });
 
@@ -299,14 +309,16 @@ describe("ability rules", () => {
         DeploymentSetting: MANAGE,
         Template: MANAGE,
         Alert: MANAGE,
-        NotificationChannel: MANAGE
+        NotificationChannel: MANAGE,
+        App: MANAGE
       });
       expect(pick(outside, ["ProjectMember", ...PROJECT_RESOURCES])).toEqual({
         ProjectMember: NONE,
         DeploymentSetting: NONE,
         Template: NONE,
         Alert: NONE,
-        NotificationChannel: NONE
+        NotificationChannel: NONE,
+        App: NONE
       });
       expect([inside.OrganizationActivity, outside.OrganizationActivity]).toEqual([READ, NONE]);
     });
@@ -388,7 +400,8 @@ describe("ability rules", () => {
         DeploymentSetting: NONE,
         Template: NONE,
         Alert: NONE,
-        NotificationChannel: NONE
+        NotificationChannel: NONE,
+        App: NONE
       });
     });
 
@@ -432,7 +445,8 @@ describe("ability rules", () => {
         DeploymentSetting: MANAGE_BUT_CREATE,
         Template: MANAGE,
         Alert: MANAGE,
-        NotificationChannel: MANAGE
+        NotificationChannel: MANAGE,
+        App: MANAGE
       });
     });
 
@@ -636,14 +650,16 @@ describe("ability rules", () => {
           DeploymentSetting: MANAGE,
           Template: MANAGE,
           Alert: MANAGE,
-          NotificationChannel: READ
+          NotificationChannel: READ,
+          App: MANAGE
         });
         expect(pick(outside, ["Project", ...PROJECT_RESOURCES])).toEqual({
           Project: NONE,
           DeploymentSetting: NONE,
           Template: NONE,
           Alert: NONE,
-          NotificationChannel: NONE
+          NotificationChannel: NONE,
+          App: NONE
         });
       });
 
@@ -757,11 +773,22 @@ describe("ability rules", () => {
   });
 
   describe("project roles", () => {
-    const READ_ONLY_IN_PROJECT = { Project: READ, ProjectMember: READ, DeploymentSetting: READ, Template: READ, Alert: READ, NotificationChannel: READ };
+    const READ_ONLY_IN_PROJECT = {
+      Project: READ,
+      ProjectMember: READ,
+      DeploymentSetting: READ,
+      Template: READ,
+      Alert: READ,
+      NotificationChannel: READ,
+      App: READ
+    };
 
     it.each<[ProjectRole, Record<string, string[]>]>([
       ["viewer", READ_ONLY_IN_PROJECT],
-      ["member", { Project: READ, ProjectMember: READ, DeploymentSetting: MANAGE_BUT_CREATE, Template: MANAGE, Alert: MANAGE, NotificationChannel: MANAGE }],
+      [
+        "member",
+        { Project: READ, ProjectMember: READ, DeploymentSetting: MANAGE_BUT_CREATE, Template: MANAGE, Alert: MANAGE, NotificationChannel: MANAGE, App: MANAGE }
+      ],
       [
         "admin",
         {
@@ -770,7 +797,8 @@ describe("ability rules", () => {
           DeploymentSetting: MANAGE_BUT_CREATE,
           Template: MANAGE,
           Alert: MANAGE,
-          NotificationChannel: MANAGE
+          NotificationChannel: MANAGE,
+          App: MANAGE
         }
       ]
     ])("gives an organization member granted the %s project role these actions in that project", (projectRole, expected) => {
@@ -812,7 +840,8 @@ describe("ability rules", () => {
         DeploymentSetting: NONE,
         Template: NONE,
         Alert: NONE,
-        NotificationChannel: NONE
+        NotificationChannel: NONE,
+        App: NONE
       });
       expect(pick(inside, ["Project", "ProjectMember", "DeploymentSetting"])).toEqual({ Project: READ, ProjectMember: READ, DeploymentSetting: MANAGE });
     });

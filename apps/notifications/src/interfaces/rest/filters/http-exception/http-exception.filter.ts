@@ -2,6 +2,7 @@ import { ForbiddenError } from "@casl/ability";
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from "@nestjs/common";
 import { Response } from "express";
 import { ZodSerializationException, ZodValidationException } from "nestjs-zod";
+import type { ZodError } from "zod";
 
 import { LoggerService } from "@src/common/services/logger/logger.service";
 
@@ -18,10 +19,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof ZodValidationException) {
       const statusCode = exception.getStatus();
+      const zodError = exception.getZodError() as ZodError;
       response.status(statusCode).json({
         statusCode,
         message: exception.message,
-        errors: exception.getZodError()
+        errors: { issues: zodError.issues, name: zodError.name }
       });
     } else if (exception instanceof HttpException && !isSerializationException) {
       const statusCode = exception.getStatus();

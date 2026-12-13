@@ -1,4 +1,5 @@
 import { DeploymentReclamation, MsgMintACT } from "@akashnetwork/chain-sdk/private-types/akash.v1";
+import { MsgStartGroup } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -51,6 +52,19 @@ describe(RpcMessageService.name, () => {
       const msg = service.getCreateDeploymentMsg(baseOptions);
 
       expect(msg.value.reclamation).toBeUndefined();
+    });
+  });
+
+  describe("getStartGroupMsg", () => {
+    it("resumes the named group of the owner's deployment", () => {
+      const { service } = setup();
+
+      const msg = service.getStartGroupMsg({ owner: "akash1abc", dseq: "100", gseq: 2 });
+
+      expect(msg).toEqual({
+        typeUrl: "/akash.deployment.v1beta4.MsgStartGroup",
+        value: MsgStartGroup.fromPartial({ id: { owner: "akash1abc", dseq: 100, gseq: 2 } })
+      });
     });
   });
 

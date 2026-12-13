@@ -6,13 +6,12 @@ import type { DEPENDENCIES } from "@src/hooks/useSkipOnboarding";
 import { useSkipOnboarding } from "@src/hooks/useSkipOnboarding";
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";
-import type { FeatureFlag } from "@src/types/feature-flags";
 import { setupQuery } from "../../tests/unit/query-client";
 
 import { act } from "@testing-library/react";
 
 describe(useSkipOnboarding.name, () => {
-  it("tracks the event, persists the flag, refreshes the session, then navigates to the new-deployment page", async () => {
+  it("tracks the event, persists the flag, refreshes the session, then lands on Projects", async () => {
     const { result, consoleApiHttpClient, analyticsService, checkSession, push } = setup();
 
     await act(async () => {
@@ -22,16 +21,6 @@ describe(useSkipOnboarding.name, () => {
     expect(analyticsService.track).toHaveBeenCalledWith("onboarding_skipped", { category: "onboarding", source: "picker" });
     expect(consoleApiHttpClient.post).toHaveBeenCalledWith("/v1/user/skipOnboarding");
     expect(checkSession).toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith("/new-deployment");
-  });
-
-  it("lands on Projects when the intent-first onboarding is on", async () => {
-    const { result, push } = setup({ enabledFlags: ["onboarding_intent_first"] });
-
-    await act(async () => {
-      await result.current.skip("picker");
-    });
-
     expect(push).toHaveBeenCalledWith("/projects");
   });
 
@@ -104,7 +93,6 @@ describe(useSkipOnboarding.name, () => {
     checkSessionRejects?: boolean;
     checkSession?: () => Promise<void>;
     refreshedOnboardingSkippedAt?: string | null;
-    enabledFlags?: FeatureFlag[];
   }) {
     const consoleApiHttpClient = mock<AxiosInstance>();
     if (input?.postRejects) consoleApiHttpClient.post.mockRejectedValue(new Error("network error"));
@@ -129,9 +117,7 @@ describe(useSkipOnboarding.name, () => {
       });
     const useRouter: typeof DEPENDENCIES.useRouter = () => mock<ReturnType<typeof DEPENDENCIES.useRouter>>({ push });
 
-    const useFlag = vi.fn<typeof DEPENDENCIES.useFlag>(flag => !!input?.enabledFlags?.includes(flag));
-
-    const { result } = setupQuery(() => useSkipOnboarding({ useUser, useRouter, useFlag }), {
+    const { result } = setupQuery(() => useSkipOnboarding({ useUser, useRouter }), {
       services: {
         consoleApiHttpClient: () => consoleApiHttpClient,
         analyticsService: () => analyticsService,
@@ -139,6 +125,6 @@ describe(useSkipOnboarding.name, () => {
       }
     });
 
-    return { result, consoleApiHttpClient, analyticsService, errorHandler, checkSession, push, useFlag };
+    return { result, consoleApiHttpClient, analyticsService, errorHandler, checkSession, push };
   }
 });

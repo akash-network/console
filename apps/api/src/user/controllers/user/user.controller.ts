@@ -44,10 +44,10 @@ export class UserController {
   @Protected([{ action: "read", subject: "User" }])
   async getCurrentUser(): Promise<{ data: CurrentUserSchema }> {
     assert(this.authService.currentUser, 401);
-    const { lastUsedOrganizationId, ...user } = this.authService.currentUser;
+    const { lastUsedOrganizationId, trialUnavailableAt, ...user } = this.authService.currentUser;
     const accountStatusReason = await this.accountStatusService.findUserReasonOf(user);
 
-    return { data: { ...user, accountStatusReason } as CurrentUserSchema };
+    return { data: { ...user, accountStatusReason, isTrialUnavailable: !!trialUnavailableAt } as CurrentUserSchema };
   }
 
   async getUserByUsername(username: string) {

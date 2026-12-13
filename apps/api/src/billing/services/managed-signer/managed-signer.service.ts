@@ -1,5 +1,5 @@
 import { MsgAccountDeposit, Scope } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { MsgCloseDeployment, MsgCreateDeployment, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseDeployment, MsgCreateDeployment, MsgStartGroup, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { DeploymentHttpService, LeaseHttpService } from "@akashnetwork/http-sdk";
 import { Trace, withSpan } from "@akashnetwork/instrumentation";
@@ -703,6 +703,7 @@ function existingDeploymentDseqOf(message: EncodeObject): string | undefined {
   switch (typeOf(message)) {
     case MsgCloseDeployment.$type:
     case MsgUpdateDeployment.$type:
+    case MsgStartGroup.$type:
       return value?.id?.dseq?.toString();
     case MsgCreateLease.$type:
       return value?.bidId?.dseq?.toString();

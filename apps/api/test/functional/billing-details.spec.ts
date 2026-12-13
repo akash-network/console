@@ -6,8 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import { type ApiPgDatabase, POSTGRES_DB, resolveTable } from "@src/core";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { OrganizationRole } from "@src/organization/model-schemas/organization-member/organization-member.schema";
 import { app } from "@src/rest-app";
 
@@ -22,17 +20,6 @@ describe("Billing details", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     nock.cleanAll();
-  });
-
-  it.each([
-    { method: "GET", body: undefined },
-    { method: "PUT", body: JSON.stringify({ data: {} }) }
-  ])("answers $method with 404 while invoices are turned off", async ({ method, body }) => {
-    const { owner, headersOf } = await setup({ invoicesEnabled: false });
-
-    const response = await app.request("/v1/billing-details", { method, body, headers: { "Content-Type": "application/json", ...headersOf(owner) } });
-
-    expect(response.status).toBe(404);
   });
 
   describe("GET /v1/billing-details", () => {
@@ -216,7 +203,7 @@ describe("Billing details", () => {
     return stripeCustomerId;
   }
 
-  async function setup(input: { invoicesEnabled?: boolean } = {}) {
+  async function setup() {
     const { user: owner, organization } = await seedOrganizationWithOwner({ user: { userId: faker.string.uuid() } });
     const tokens = new Map<string, string>();
     const tokenByUserId = new Map<string, string>();
@@ -231,7 +218,6 @@ describe("Billing details", () => {
     vi.spyOn(container.resolve(UserAuthTokenService), "getValidUserId").mockImplementation(
       async received => tokens.get(received.replace(/^Bearer +/i, "")) ?? null
     );
-    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flag !== FeatureFlags.INVOICES || (input.invoicesEnabled ?? true));
 
     const headersOf = (user: { id: string }) => ({ authorization: `Bearer ${tokenByUserId.get(user.id)}`, "x-organization-id": organization.id });
     const memberWith = async (role: OrganizationRole) => {

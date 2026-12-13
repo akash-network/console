@@ -1,8 +1,8 @@
+import { z } from "@hono/zod-openapi";
 import { millisecondsInMinute } from "date-fns";
 import createError from "http-errors";
 import { LRUCache } from "lru-cache";
 import { inject, singleton } from "tsyringe";
-import { z } from "zod";
 
 import type { ApiKeyOutput } from "@src/auth/repositories/api-key/api-key.repository";
 import { cacheRegistry, nominalEntrySizing } from "@src/caching/cache-registry";
@@ -32,7 +32,7 @@ const MAX_TRACKED_USERS = 1e5;
 const LAST_USED_ORGANIZATION_ENTRY_BYTES = 128;
 const PERSONAL_MEMBERSHIP_ENTRY_BYTES = 512;
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 
 function isUuid(value: string) {
   return uuidSchema.safeParse(value).success;

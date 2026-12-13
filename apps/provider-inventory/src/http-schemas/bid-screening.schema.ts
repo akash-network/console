@@ -101,7 +101,7 @@ const ResourceSchema = z
         acceptingProtoJsonNames(
           z.object({
             kind: z.enum(["SHARED_HTTP", "RANDOM_PORT", "LEASED_IP", "UNRECOGNIZED"]).optional(),
-            sequenceNumber: z.number({ coerce: true }).int().nonnegative().optional()
+            sequenceNumber: z.coerce.number().int().nonnegative().optional()
           }),
           { sequence_number: "sequenceNumber" }
         )
@@ -142,14 +142,14 @@ const SignedBySchema = acceptingProtoJsonNames(
 
 const RequirementsSchema = acceptingProtoJsonNames(
   z.object({
-    signedBy: SignedBySchema.default({}),
+    signedBy: SignedBySchema.prefault({}),
     attributes: z.array(AttributeSchema).max(MAX_PLACEMENT_ATTRIBUTES).default([])
   }),
   { signed_by: "signedBy" }
 );
 
 /** chain-sdk's `GroupSpec.toJSON` spells multi-word fields in snake_case, and an unknown key is stripped, so a signer list sent that way would screen as if it named none. */
-function acceptingProtoJsonNames<T extends z.ZodTypeAny>(schema: T, camelCaseByProtoJsonName: Record<string, string>) {
+function acceptingProtoJsonNames<T extends z.ZodType>(schema: T, camelCaseByProtoJsonName: Record<string, string>) {
   return z.preprocess(value => withCamelCaseNames(value, camelCaseByProtoJsonName), schema);
 }
 
@@ -176,7 +176,7 @@ function isSupportedTimeZone(timeZone: string): boolean {
   }
 }
 export const BidScreeningRequestSchema = z.object({
-  requirements: RequirementsSchema.default({}),
+  requirements: RequirementsSchema.prefault({}),
   resources: z.array(ResourceUnitSchema).max(MAX_RESOURCE_UNITS).openapi({ description: "Resource units with replica counts" }),
   timezone: z
     .string()

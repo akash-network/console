@@ -1,8 +1,8 @@
 import type { PropsWithChildren } from "react";
 import { FormProvider, useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { describe, expect, it } from "vitest";
 
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types";
 import { defaultServiceWithPlacement } from "@src/utils/sdl/data";
@@ -351,7 +351,7 @@ describe(PersistentStorageCard.name, () => {
 
     let trigger: () => Promise<boolean> = async () => true;
     const Wrapper = ({ children }: PropsWithChildren) => {
-      const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onChange", resolver: zodResolver(SdlBuilderFormValuesSchema) });
+      const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, mode: "onChange", resolver: zodFormResolver(SdlBuilderFormValuesSchema) });
       trigger = () => form.trigger();
       return <FormProvider {...form}>{children}</FormProvider>;
     };

@@ -63,4 +63,4 @@ jobs:
           SNYK_TOKEN: ${{ secrets.snyk-token }}
         with:
           command: code
-          args: test ./untrusted-user-fork/${{ inputs.path }} --severity-threshold=medium
+          args: test ./untrusted-user-fork/${{ inputs.path }} --severity-threshold=medium --org=corysturtevant

@@ -1,7 +1,7 @@
 import type { BalanceHttpService } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { AxiosError, AxiosHeaders } from "axios";
-import { BadGateway, BadRequest, InternalServerError, PaymentRequired, ServiceUnavailable } from "http-errors";
+import { BadRequest, PaymentRequired, ServiceUnavailable } from "http-errors";
 import type { Mock } from "vitest";
 import { describe, expect, it } from "vitest";
 import type { MockProxy } from "vitest-mock-extended";
@@ -260,7 +260,7 @@ describe(ChainErrorService.name, () => {
       expect(appErr.message).toBe("Deployment escrow cannot be settled yet");
     });
 
-    it("returns 502 when cause is an AxiosError with 502 status", async () => {
+    it("returns 503 keeping the upstream status when cause is an AxiosError with 502 status", async () => {
       const { service } = setup();
       const axiosError = new AxiosError("Request failed", "ERR_BAD_RESPONSE", undefined, undefined, {
         status: 502,
@@ -272,9 +272,9 @@ describe(ChainErrorService.name, () => {
       const err = new Error("Bad status on response: 502", { cause: axiosError });
 
       const appErr = await service.toAppError(err, encodeMessages);
-      expect(appErr).toBeInstanceOf(BadGateway);
+      expect(appErr).toBeInstanceOf(ServiceUnavailable);
       expect(appErr.message).toBe("Service temporarily unavailable");
-      expect(appErr).toMatchObject({ originalError: err });
+      expect(appErr).toMatchObject({ originalError: err, upstreamStatus: 502 });
     });
 
     it("returns upstream 5xx status from cause", async () => {
@@ -291,9 +291,10 @@ describe(ChainErrorService.name, () => {
       const appErr = await service.toAppError(err, encodeMessages);
       expect(appErr).toBeInstanceOf(ServiceUnavailable);
       expect(appErr.message).toBe("Service temporarily unavailable");
+      expect(appErr).toMatchObject({ upstreamStatus: 503 });
     });
 
-    it("returns an upstream 500 without the signer's own text, keeping it on the original error", async () => {
+    it("returns 503 for an upstream 500 without the signer's own text, keeping it on the original error", async () => {
       const { service } = setup();
       const axiosError = new AxiosError("Request failed", "ERR_BAD_RESPONSE", undefined, undefined, {
         status: 500,
@@ -305,9 +306,9 @@ describe(ChainErrorService.name, () => {
       const err = new Error("Failed to simulate transaction: no gas info returned", { cause: axiosError });
 
       const appErr = await service.toAppError(err, encodeMessages);
-      expect(appErr).toBeInstanceOf(InternalServerError);
+      expect(appErr).toBeInstanceOf(ServiceUnavailable);
       expect(appErr.message).toBe("Service temporarily unavailable");
-      expect(appErr).toMatchObject({ originalError: err });
+      expect(appErr).toMatchObject({ originalError: err, upstreamStatus: 500 });
     });
 
     it("returns original error when cause is an AxiosError with 4xx status", async () => {

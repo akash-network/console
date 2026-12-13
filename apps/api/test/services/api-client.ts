@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 
 const BASE_URL = z.string().url().parse(process.env.TEST_API_BASE_URL);
 

@@ -1,9 +1,9 @@
+import { z } from "@hono/zod-openapi";
 import { AxiosError } from "axios";
 import { HTTPException } from "hono/http-exception";
 import createHttpError from "http-errors";
 import { PostgresError } from "postgres";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 
 import type { AppContext } from "../../types/app-context";
 import { HonoErrorHandlerService } from "./hono-error-handler.service";
@@ -154,7 +154,7 @@ describe(HonoErrorHandlerService.name, () => {
 
     it("handles bigint values in ZodError", async () => {
       const { service, mockContext, body } = setup();
-      const result = z.bigint({ coerce: true }).positive().safeParse("-123");
+      const result = z.coerce.bigint().positive().safeParse("-123");
 
       expect(result.error).toBeDefined();
       await expect(service.handle(result.error!, mockContext)).resolves.toEqual(expect.any(Response));

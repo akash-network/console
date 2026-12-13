@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { isoDateTime } from "@src/core/lib/iso-date-time/iso-date-time";
 import { organizationRoleEnum, projectAccessEnum } from "@src/organization/model-schemas/organization-member/organization-member.schema";
 import { projectRoleEnum } from "@src/organization/model-schemas/project-member/project-member.schema";
 
@@ -10,7 +11,7 @@ export const ProjectAccessSchema = z.enum(projectAccessEnum.enumValues).openapi(
 });
 
 export const ProjectGrantSchema = z.object({
-  projectId: z.string().uuid(),
+  projectId: z.guid(),
   role: z.enum(projectRoleEnum.enumValues)
 });
 
@@ -19,8 +20,8 @@ export const ProjectGrantsSchema = z
   .refine(grants => new Set(grants.map(grant => grant.projectId)).size === grants.length, { message: "Each project can be granted only once" });
 
 export const OrganizationMemberSchema = z.object({
-  id: z.string().uuid(),
-  userId: z.string().uuid(),
+  id: z.guid(),
+  userId: z.guid(),
   username: z.string().nullable(),
   email: z.string().nullable(),
   role: OrganizationRoleSchema,
@@ -28,7 +29,7 @@ export const OrganizationMemberSchema = z.object({
     description: "`all` for owners and admins, the stored access for members and viewers, null for billing members, who reach no project."
   }),
   projectCount: z.number().int().nullable().openapi({ description: "The live projects a member or viewer on `selected` is granted, null for everyone else." }),
-  createdAt: z.string().datetime()
+  createdAt: isoDateTime()
 });
 
 export const ListOrganizationMembersResponseSchema = z.object({
@@ -40,7 +41,7 @@ export const OrganizationMemberResponseSchema = z.object({
 });
 
 export const OrganizationMemberParamsSchema = z.object({
-  id: z.string().uuid()
+  id: z.guid()
 });
 
 export const UpdateOrganizationMemberRequestSchema = z.object({

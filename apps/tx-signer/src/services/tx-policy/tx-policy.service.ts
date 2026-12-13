@@ -1,5 +1,5 @@
 import { DepositAuthorization, MsgAccountDeposit, MsgCreateCertificate, MsgMintACT } from "@akashnetwork/chain-sdk/private-types/akash.v1";
-import { MsgCloseDeployment, MsgCreateDeployment, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
+import { MsgCloseDeployment, MsgCreateDeployment, MsgStartGroup, MsgUpdateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import {
   BasicAllowance,
@@ -37,6 +37,7 @@ const ACTOR_ADDRESS_READERS = {
   [`/${MsgCreateDeployment.$type}` as const]: readActorAddresses((m: MsgCreateDeployment) => [m.id?.owner]),
   [`/${MsgUpdateDeployment.$type}` as const]: readActorAddresses((m: MsgUpdateDeployment) => [m.id?.owner]),
   [`/${MsgCloseDeployment.$type}` as const]: readActorAddresses((m: MsgCloseDeployment) => [m.id?.owner]),
+  [`/${MsgStartGroup.$type}` as const]: readActorAddresses((m: MsgStartGroup) => [m.id?.owner]),
   [`/${MsgCreateLease.$type}` as const]: readActorAddresses((m: MsgCreateLease) => [m.bidId?.owner]),
   [`/${MsgCreateCertificate.$type}` as const]: readActorAddresses((m: MsgCreateCertificate) => [m.owner]),
   [`/${MsgAccountDeposit.$type}` as const]: readActorAddresses((m: MsgAccountDeposit) => [m.signer, readEscrowAccountOwner(m.id?.xid)]),

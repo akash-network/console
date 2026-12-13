@@ -30,8 +30,8 @@ describe(RecordUserGpuBidsHandler.name, () => {
     await expectJobCompleted(RecordUserGpuBids[JOB_NAME], { singletonKey: recordUserGpuBidsKeyFor(owner, dseq) });
     expect(await findChecks()).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ provider: bidder, vendor: "nvidia", model: "h100", source: "user-deployment", screened: true, bid: true }),
-        expect.objectContaining({ provider: silent, vendor: "nvidia", model: "h100", source: "user-deployment", screened: true, bid: false })
+        expect.objectContaining({ provider: bidder, vendor: "nvidia", model: "h100", source: "user-deployment", deployer: owner, screened: true, bid: true }),
+        expect.objectContaining({ provider: silent, vendor: "nvidia", model: "h100", source: "user-deployment", deployer: owner, screened: true, bid: false })
       ])
     );
     expect(await findChecks()).toHaveLength(2);

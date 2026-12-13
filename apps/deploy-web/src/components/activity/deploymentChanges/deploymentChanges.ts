@@ -59,7 +59,7 @@ function renameSentenceOf({ from, to }: NonNullable<DeploymentChanges["name"]>):
 function serviceSentenceOf({ service, image, addedEnv = [], changedEnv = [], removedEnv = [], settings = [] }: ServiceChanges): string[] {
   const settingLabels = settings.flatMap(setting => SETTING_LABELS.get(setting) ?? []);
   const clauses = [
-    ...(image ? [`set the image to ${image}`] : []),
+    ...(image ? [`set the image to ${shortImageOf(image)}`] : []),
     ...(addedEnv.length > 0 ? [`added ${listOf(addedEnv)}`] : []),
     ...(changedEnv.length > 0 ? [`changed ${listOf(changedEnv)}`] : []),
     ...(removedEnv.length > 0 ? [`removed ${listOf(removedEnv)}`] : []),
@@ -67,6 +67,13 @@ function serviceSentenceOf({ service, image, addedEnv = [], changedEnv = [], rem
   ];
 
   return clauses.length > 0 ? [`${capitalizeFirstLetter(joinedClauses(clauses))} in ${service}.`] : [];
+}
+
+/** A digest-pinned reference, as Git deployments write, runs past 100 characters, so it is named the way `docker images` names an image ID. */
+function shortImageOf(image: string): string {
+  const digest = image.match(/@sha256:([0-9a-f]{12})[0-9a-f]{52}$/)?.[1];
+
+  return digest ? `sha256:${digest}` : image;
 }
 
 function joinedClauses(clauses: string[]): string {

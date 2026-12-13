@@ -1,7 +1,8 @@
 import { faker } from "@faker-js/faker";
 import { container } from "tsyringe";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
 import { ApiKeyGeneratorService } from "@src/auth/services/api-key/api-key-generator.service";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
@@ -23,6 +24,10 @@ const SHOWN_PROJECT_ACCESS: Record<OrganizationRole, { projectAccess: ProjectAcc
 
 describe("Organization members", () => {
   const memberRepository = container.resolve(OrganizationMemberRepository);
+
+  beforeAll(async () => {
+    await startJobQueues();
+  }, 20_000);
 
   afterEach(() => {
     vi.restoreAllMocks();

@@ -114,6 +114,19 @@ describe(GpuCard.name, () => {
     expect(screen.getByRole("combobox", { name: "GPU model" })).toHaveTextContent("Any GPU");
   });
 
+  it("tells a trial up front that a GPU needs credits while still offering the GPU pickers", () => {
+    setup({ needsCreditsForGpu: true });
+
+    expect(screen.getByText(/GPUs aren't included in your free trial/)).toHaveTextContent("then add credits to deploy");
+    expect(screen.getByRole("button", { name: "Increase GPUs" })).toBeEnabled();
+  });
+
+  it("says nothing about credits to an account that can deploy a GPU", () => {
+    setup({});
+
+    expect(screen.queryByText(/GPUs aren't included in your free trial/)).not.toBeInTheDocument();
+  });
+
   it("offers the GPU interconnect inside the card", () => {
     setup({ hasGpu: false });
 
@@ -502,7 +515,7 @@ describe(GpuCard.name, () => {
 
       await user.click(screen.getByRole("combobox", { name: "GPU model" }));
 
-      const unlikelyBids = "Bids are unlikely. None of the 2 providers bid on recent test deployments of this GPU.";
+      const unlikelyBids = "Bids are unlikely. None of the 2 providers bid on recent deployments of this GPU.";
       expect(await screen.findByRole("option", { name: "NVIDIA a100" })).toHaveAccessibleDescription(`14 free GPUs on 2 providers. ${unlikelyBids}`);
       expect(new Set(CustomTooltip.mock.calls.map(([props]) => props.title))).toEqual(new Set([unlikelyBids]));
     });
@@ -691,89 +704,171 @@ describe(GpuCard.name, () => {
       expect(screen.getByRole("option", { name: "NVIDIA a100" })).toBeInTheDocument();
     });
 
-    it("asks for the searched gpu in the hardware request dialog, with this service's configuration", async () => {
-      const { user, HardwareRequestDialog } = setup({
-        hasGpu: true,
-        availableGpus: [{ vendor: "nvidia", models: [availableModel("t4", ["16Gi"], ["pcie"])] }]
-      });
+    it("offers the gpu request from the first model picker of a service without a gpu entry", async () => {
+      const { user } = setup({ gpuModels: [] });
+
+      await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+      await user.click(await screen.findByRole("button", { name: /Request it/ }));
+
+      expect(screen.getByText("GPU quote request")).toBeInTheDocument();
+    });
+
+    it("requests the searched gpu with this service's configuration", async () => {
+      const { user, GpuQuoteRequestFlow } = setup({ hasGpu: true });
 
       await user.click(screen.getByRole("combobox", { name: "GPU model" }));
       await user.type(await screen.findByRole("combobox", { name: "Search GPU models" }), " b300 ");
-      await user.click(screen.getByRole("button", { name: /contact us/i }));
+      await user.click(screen.getByRole("button", { name: "Looking for a GPU that isn't listed? Request it" }));
 
-      expect(screen.getByText("Hardware request dialog")).toBeInTheDocument();
-      expect(screen.queryByRole("combobox", { name: "Search GPU models" })).not.toBeInTheDocument();
-      expect(HardwareRequestDialog).toHaveBeenLastCalledWith(
+      expect(screen.getByText("GPU quote request")).toBeInTheDocument();
+      expect(GpuQuoteRequestFlow).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          initialGpuModel: "b300",
-          configuration: expect.objectContaining({ summary: "0.5 vCPU · 1× Any GPU · 256 MiB memory · 1 GiB storage · Any region" })
+          source: "gpu_menu",
+          initialAnswers: { gpuModel: "b300", otherGpuModel: "" },
+          configuration: expect.objectContaining({ hardware: { gpuCount: 1, gpuModels: [], storageBytes: 1024 ** 3, regions: [] } })
         }),
         expect.anything()
       );
     });
 
-    it("opens the hardware request dialog with no gpu before anything is searched", async () => {
-      const { user, HardwareRequestDialog } = setup({
+    it("prefills no model before anything is searched and closes when the request asks to", async () => {
+      const { user, GpuQuoteRequestFlow } = setup({ hasGpu: true });
+
+      await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+      await user.click(await screen.findByRole("button", { name: /Request it/ }));
+      expect(GpuQuoteRequestFlow).toHaveBeenLastCalledWith(expect.objectContaining({ initialAnswers: undefined }), expect.anything());
+
+      act(() => GpuQuoteRequestFlow.mock.lastCall![0].onClose());
+
+      expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
+    });
+
+    describe("when gpu availability alerts are on", () => {
+      const ONLY_T4_AVAILABLE: AvailableGpuVendor[] = [{ vendor: "nvidia", models: [availableModel("t4", ["16Gi"], ["pcie"])] }];
+
+      it("joins the waitlist with the service's gpu count from an unavailable model", async () => {
+        const { user, notify } = setup({ hasGpu: true, gpu: 3, availableGpus: ONLY_T4_AVAILABLE, isAlertsEnabled: true });
+
+        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+        await user.click(await screen.findByRole("button", { name: "Notify me about 3× A100" }));
+
+        expect(notify).toHaveBeenCalledWith({ vendor: "nvidia", model: "a100", gpuCount: 3 }, "gpu_menu");
+        expect(screen.getByRole("option", { name: "NVIDIA a100" })).toHaveAttribute("aria-disabled", "true");
+      });
+
+      it("joins with one gpu while the gpu is off", async () => {
+        const { user, notify } = setup({ hasGpu: false, gpu: 0, availableGpus: ONLY_T4_AVAILABLE, isAlertsEnabled: true });
+
+        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+        await user.click(await screen.findByRole("button", { name: "Notify me about 1× A100" }));
+
+        expect(notify).toHaveBeenCalledWith(expect.objectContaining({ model: "a100", gpuCount: 1 }), "gpu_menu");
+      });
+
+      it("shows the place in line when already waiting", async () => {
+        const { user } = setup({ hasGpu: true, availableGpus: ONLY_T4_AVAILABLE, isAlertsEnabled: true, waitingPlaces: { a100: 5 } });
+
+        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+
+        expect(await screen.findByText("Waiting · #5")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Notify me about 1× A100" })).not.toBeInTheDocument();
+      });
+
+      it("offers notify me on a model every provider failed to screen once the configuration fits without a gpu", async () => {
+        const { user, notify } = setup({
+          hasGpu: true,
+          availableGpus: ONLY_T4_AVAILABLE,
+          screened: { t4: { count: 0, gpuCount: 0 } },
+          noGpuCount: 2,
+          isAlertsEnabled: true
+        });
+
+        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+        await user.click(await screen.findByRole("button", { name: "Notify me about 1× T4" }));
+
+        expect(notify).toHaveBeenCalledWith({ vendor: "nvidia", model: "t4", gpuCount: 1 }, "gpu_menu");
+      });
+
+      it.each([
+        ["no provider fits the configuration without a gpu", 0],
+        ["the no-gpu screening has not answered yet", null]
+      ])("keeps the others rows without an action when %s", async (_reason, noGpuCount) => {
+        const { user } = setup({
+          hasGpu: true,
+          availableGpus: ONLY_T4_AVAILABLE,
+          screened: { t4: { count: 0, gpuCount: 0 } },
+          noGpuCount,
+          isAlertsEnabled: true
+        });
+
+        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+        await screen.findByRole("group", { name: "Others" });
+
+        expect(screen.queryByRole("button", { name: /Notify me/ })).not.toBeInTheDocument();
+        expect(screen.getByRole("option", { name: "NVIDIA a100" })).toHaveAttribute("aria-disabled", "true");
+      });
+
+      it("screens the no-gpu configuration only while the picker is open", async () => {
+        const { user, useScreenedNoGpuCount } = setup({ hasGpu: true, availableGpus: ONLY_T4_AVAILABLE, isAlertsEnabled: true });
+
+        expect(useScreenedNoGpuCount).toHaveBeenLastCalledWith(0, false);
+        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+
+        expect(useScreenedNoGpuCount).toHaveBeenLastCalledWith(0, true);
+      });
+
+      it("offers to switch the count when already waiting for another number of gpus", async () => {
+        const { user, notify } = setup({
+          hasGpu: true,
+          gpu: 8,
+          availableGpus: ONLY_T4_AVAILABLE,
+          isAlertsEnabled: true,
+          waitingPlaces: { a100: 5 },
+          waitingGpuCount: 1
+        });
+
+        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+        expect(await screen.findByText(/Waiting for 1×/)).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Switch to 8×" }));
+
+        expect(notify).toHaveBeenCalledWith({ vendor: "nvidia", model: "a100", gpuCount: 8 }, "gpu_menu");
+      });
+
+      it("hides notify me for non-nvidia models", async () => {
+        const { user } = setup({
+          hasGpu: true,
+          gpuModels: [{ vendor: "amd", name: "", memory: "", interface: "" }],
+          availableGpus: [{ vendor: "amd", models: [] }, ...ONLY_T4_AVAILABLE],
+          isAlertsEnabled: true
+        });
+
+        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+        await screen.findByRole("group", { name: "Others" });
+
+        expect(screen.queryByRole("button", { name: /Notify me/ })).not.toBeInTheDocument();
+      });
+
+      it("offers to reserve dedicated capacity from the footer, still opening the quote flow", async () => {
+        const { user, GpuQuoteRequestFlow } = setup({ hasGpu: true, availableGpus: ONLY_T4_AVAILABLE, isAlertsEnabled: true });
+
+        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
+        await user.click(await screen.findByRole("button", { name: "Need dedicated capacity? Reserve it" }));
+
+        expect(GpuQuoteRequestFlow).toHaveBeenCalled();
+      });
+    });
+
+    it("keeps today's picker when gpu alerts are off", async () => {
+      const { user } = setup({
         hasGpu: true,
         availableGpus: [{ vendor: "nvidia", models: [availableModel("t4", ["16Gi"], ["pcie"])] }]
       });
 
       await user.click(screen.getByRole("combobox", { name: "GPU model" }));
-      await user.click(await screen.findByRole("button", { name: /contact us/i }));
+      await screen.findByRole("group", { name: "Others" });
 
-      expect(HardwareRequestDialog).toHaveBeenLastCalledWith(expect.objectContaining({ initialGpuModel: "" }), expect.anything());
-    });
-
-    it("offers the hardware request dialog from the first model picker of a service without a gpu entry", async () => {
-      const { user } = setup({ gpuModels: [] });
-
-      await user.click(screen.getByRole("combobox", { name: "GPU model" }));
-      await user.click(await screen.findByRole("button", { name: /contact us/i }));
-
-      expect(screen.getByText("Hardware request dialog")).toBeInTheDocument();
-    });
-
-    describe("when gpu quote requests are on", () => {
-      it("requests the searched gpu with this service's configuration instead of the old dialog", async () => {
-        const { user, GpuQuoteRequestFlow, HardwareRequestDialog } = setup({ hasGpu: true, isQuoteFlowEnabled: true });
-
-        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
-        await user.type(await screen.findByRole("combobox", { name: "Search GPU models" }), " b300 ");
-        await user.click(screen.getByRole("button", { name: "Looking for a GPU that isn't listed? Request it" }));
-
-        expect(screen.getByText("GPU quote request")).toBeInTheDocument();
-        expect(HardwareRequestDialog).not.toHaveBeenCalled();
-        expect(GpuQuoteRequestFlow).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            source: "gpu_menu",
-            initialAnswers: { gpuModel: "b300", otherGpuModel: "" },
-            configuration: expect.objectContaining({ hardware: { gpuCount: 1, gpuModels: [], storageBytes: 1024 ** 3, regions: [] } })
-          }),
-          expect.anything()
-        );
-      });
-
-      it("prefills no model before anything is searched and closes when the request asks to", async () => {
-        const { user, GpuQuoteRequestFlow } = setup({ hasGpu: true, isQuoteFlowEnabled: true });
-
-        await user.click(screen.getByRole("combobox", { name: "GPU model" }));
-        await user.click(await screen.findByRole("button", { name: /Request it/ }));
-        expect(GpuQuoteRequestFlow).toHaveBeenLastCalledWith(expect.objectContaining({ initialAnswers: undefined }), expect.anything());
-
-        act(() => GpuQuoteRequestFlow.mock.lastCall![0].onClose());
-
-        expect(screen.queryByText("GPU quote request")).not.toBeInTheDocument();
-      });
-    });
-
-    it("closes the hardware request dialog when it asks to", async () => {
-      const { user, HardwareRequestDialog } = setup({ hasGpu: true });
-
-      await user.click(screen.getByRole("combobox", { name: "GPU model" }));
-      await user.click(await screen.findByRole("button", { name: /contact us/i }));
-      act(() => HardwareRequestDialog.mock.lastCall![0].onClose());
-
-      expect(screen.queryByText("Hardware request dialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Notify me/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Looking for a GPU that isn't listed? Request it" })).toBeInTheDocument();
     });
 
     it("keeps the counts on a model once it is picked", async () => {
@@ -1232,9 +1327,13 @@ describe(GpuCard.name, () => {
     isError?: boolean;
     locked?: boolean;
     screened?: Record<string, Partial<ScreenedProviderCount>>;
-    isQuoteFlowEnabled?: boolean;
+    isAlertsEnabled?: boolean;
+    waitingPlaces?: Record<string, number>;
+    waitingGpuCount?: number;
+    noGpuCount?: number | null;
     onUnlock?: () => void;
     onUnlockInterconnect?: () => void;
+    needsCreditsForGpu?: boolean;
     dependencies?: Partial<typeof DEPENDENCIES>;
   }) {
     const values = defaultServiceWithPlacement({
@@ -1262,15 +1361,26 @@ describe(GpuCard.name, () => {
     const useFieldError: typeof DEPENDENCIES.useFieldError = () => ({ error: input.gpuError });
     const analyticsService = mock<AnalyticsService>();
     const useServices: typeof DEPENDENCIES.useServices = () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService });
-    const HardwareRequestDialog = vi.fn<typeof DEPENDENCIES.HardwareRequestDialog>(() => <div>Hardware request dialog</div>);
     const GpuQuoteRequestFlow = vi.fn<typeof DEPENDENCIES.GpuQuoteRequestFlow>(() => <div>GPU quote request</div>);
-    const useFlag: typeof DEPENDENCIES.useFlag = flag => flag === "gpu_quote_requests" && !!input.isQuoteFlowEnabled;
+    const notify = vi.fn();
+    const findEntry = (gpu: { model: string }) =>
+      input.waitingPlaces?.[gpu.model] ? { placeInLine: input.waitingPlaces[gpu.model], gpuCount: input.waitingGpuCount ?? 1 } : undefined;
+    const useNotifyMe: typeof DEPENDENCIES.useNotifyMe = () =>
+      mock<ReturnType<typeof DEPENDENCIES.useNotifyMe>>({
+        isEnabled: !!input.isAlertsEnabled,
+        notify,
+        findEntry: findEntry as ReturnType<typeof DEPENDENCIES.useNotifyMe>["findEntry"],
+        isWaiting: gpu => !!findEntry(gpu),
+        isPending: false
+      });
     const useScreenedGpuModelCounts = vi.fn<typeof DEPENDENCIES.useScreenedGpuModelCounts>((_serviceIndex, models) =>
       models.map(model => {
         const offered = input.availableGpus?.find(vendor => vendor.vendor === model.vendor)?.models.find(candidate => candidate.name === model.name);
         return { count: offered?.providerCount ?? 0, gpuCount: offered?.availableUnits ?? 0, isLoading: false, ...input.screened?.[model.name] };
       })
     );
+
+    const useScreenedNoGpuCount = vi.fn<typeof DEPENDENCIES.useScreenedNoGpuCount>(() => (input.noGpuCount === undefined ? 5 : input.noGpuCount));
 
     const CustomTooltip = vi.fn<typeof DEPENDENCIES.CustomTooltip>(ComponentMock);
 
@@ -1288,16 +1398,17 @@ describe(GpuCard.name, () => {
           locked={input.locked}
           onUnlock={input.onUnlock}
           onUnlockInterconnect={input.onUnlockInterconnect}
+          needsCreditsForGpu={input.needsCreditsForGpu}
           dependencies={{
             ...DEPENDENCIES,
             useGpuModels,
             usePlacementOptions,
             useFieldError,
             useServices,
-            HardwareRequestDialog,
             GpuQuoteRequestFlow,
-            useFlag,
+            useNotifyMe,
             useScreenedGpuModelCounts,
+            useScreenedNoGpuCount,
             CustomTooltip,
             ...input.dependencies
           }}
@@ -1307,6 +1418,15 @@ describe(GpuCard.name, () => {
 
     const user = userEvent.setup();
 
-    return { user, getValues: () => getValues(), analyticsService, HardwareRequestDialog, GpuQuoteRequestFlow, useScreenedGpuModelCounts, CustomTooltip };
+    return {
+      user,
+      notify,
+      getValues: () => getValues(),
+      analyticsService,
+      GpuQuoteRequestFlow,
+      useScreenedGpuModelCounts,
+      useScreenedNoGpuCount,
+      CustomTooltip
+    };
   }
 });

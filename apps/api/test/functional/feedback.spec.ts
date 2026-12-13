@@ -5,8 +5,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { startJobQueues } from "@src/app/providers/jobs.provider";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import { JOB_NAME } from "@src/core";
-import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
-import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { REDACTED } from "@src/feedback/lib/redact-secrets/redact-secrets";
 import { AssistantConsentRepository } from "@src/feedback/repositories/assistant-consent/assistant-consent.repository";
 import { AssistantConversationRepository } from "@src/feedback/repositories/assistant-conversation/assistant-conversation.repository";
@@ -48,14 +46,6 @@ describe("Feedback and assistant privacy", () => {
       const response = await request("POST", "/v1/feedback", undefined, { kind: "general", category: "bug", message: "broken" });
 
       expect(response.status).toBe(401);
-    });
-
-    it("returns 404 while the feature flag is off", async () => {
-      const { token } = await setup({ flagOn: false });
-
-      const response = await request("POST", "/v1/feedback", token, { kind: "general", category: "bug", message: "broken" });
-
-      expect(response.status).toBe(404);
     });
 
     it("stores a deployment outcome rating with its redacted text and context and queues its classification", async () => {
@@ -275,7 +265,7 @@ describe("Feedback and assistant privacy", () => {
     });
   }
 
-  async function setup(input: { flagOn?: boolean } = {}) {
+  async function setup() {
     const user = await userRepository.create({ userId: faker.string.uuid(), username: `user-${faker.string.alphanumeric(12)}`, email: faker.internet.email() });
     const token = faker.string.alphanumeric(40);
 
@@ -285,9 +275,6 @@ describe("Feedback and assistant privacy", () => {
 
     vi.spyOn(userAuthTokenService, "getValidUserId").mockImplementation(async header =>
       header.replace(/^Bearer +/i, "") === token ? user.userId! : (await otherTokens?.(header)) ?? null
-    );
-    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(
-      flag => flag === FeatureFlags.USER_FEEDBACK_LOOP && input.flagOn !== false
     );
 
     return { user, token };

@@ -1,9 +1,9 @@
 import type { PropsWithChildren } from "react";
 import type { Path } from "react-hook-form";
 import { Controller, FormProvider, useForm, useFormContext, useWatch } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { describe, expect, it } from "vitest";
 
+import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { SdlBuilderFormValuesSchema } from "@src/types";
 import { defaultServiceWithPlacement } from "@src/utils/sdl/data";
@@ -195,7 +195,7 @@ describe(useRevalidateUniqueness.name, () => {
         defaultValues: values,
         mode: "onSubmit",
         reValidateMode: "onChange",
-        resolver: zodResolver(SdlBuilderFormValuesSchema)
+        resolver: zodFormResolver(SdlBuilderFormValuesSchema)
       });
       return (
         <FormProvider {...form}>
@@ -225,7 +225,7 @@ describe(useRevalidateUniqueness.name, () => {
         defaultValues: input.values,
         mode: "onSubmit",
         reValidateMode: "onChange",
-        resolver: zodResolver(SdlBuilderFormValuesSchema)
+        resolver: zodFormResolver(SdlBuilderFormValuesSchema)
       });
       return (
         <FormProvider {...form}>

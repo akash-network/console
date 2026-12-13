@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+
+import { readInstallState, signInstallState } from "./install-state";
+
+const SECRET = "install-secret";
+const NOW = 1_699_999_000_000;
+const STATE = { userId: "user-1", organizationId: "org-1", expiresAt: 1_700_000_000_000 };
+const SIGNED_STATE =
+  "eyJ1c2VySWQiOiJ1c2VyLTEiLCJvcmdhbml6YXRpb25JZCI6Im9yZy0xIiwiZXhwaXJlc0F0IjoxNzAwMDAwMDAwMDAwfQ.BBNBh3e23-0yWh3E0nl0iKzN41M5WTOh9vfzjwKkSWE";
+const SIGNATURE_OF_EMPTY_PAYLOAD = "wyF51QrFlFEXvAOnVTSB5RJNAarI8ex_JF7NfUEKouM";
+
+describe(signInstallState.name, () => {
+  it("returns the base64url state and its HMAC under the install purpose, joined by a dot", () => {
+    expect(signInstallState(SECRET, STATE)).toBe(SIGNED_STATE);
+  });
+});
+
+describe(readInstallState.name, () => {
+  it("returns the state it was signed with", () => {
+    expect(readInstallState(SECRET, SIGNED_STATE, NOW)).toEqual(STATE);
+  });
+
+  it("returns a state that expires one millisecond from now", () => {
+    expect(readInstallState(SECRET, SIGNED_STATE, STATE.expiresAt - 1)).toEqual(STATE);
+  });
+
+  it("returns undefined for a state that expires right now", () => {
+    expect(readInstallState(SECRET, SIGNED_STATE, STATE.expiresAt)).toBeUndefined();
+  });
+
+  it("returns undefined for an expired state", () => {
+    expect(readInstallState(SECRET, SIGNED_STATE, STATE.expiresAt + 1)).toBeUndefined();
+  });
+
+  it("returns undefined for a state signed with another secret", () => {
+    expect(readInstallState(SECRET, signInstallState("another secret", STATE), NOW)).toBeUndefined();
+  });
+
+  it("returns undefined for a payload carrying the signature of another payload", () => {
+    const [, signatureOfAnotherUser] = signInstallState(SECRET, { ...STATE, userId: "user-2" }).split(".");
+    const [payload] = SIGNED_STATE.split(".");
+
+    expect(readInstallState(SECRET, `${payload}.${signatureOfAnotherUser}`, NOW)).toBeUndefined();
+  });
+
+  it("returns undefined for a signature of another length", () => {
+    expect(readInstallState(SECRET, SIGNED_STATE.slice(0, -4), NOW)).toBeUndefined();
+  });
+
+  it("returns undefined for a value with a third part", () => {
+    expect(readInstallState(SECRET, `${SIGNED_STATE}.extra`, NOW)).toBeUndefined();
+  });
+
+  it("returns undefined for a value with no signature part", () => {
+    expect(readInstallState(SECRET, SIGNED_STATE.split(".")[0], NOW)).toBeUndefined();
+  });
+
+  it("returns undefined for a value with an empty signature", () => {
+    expect(readInstallState(SECRET, `${SIGNED_STATE.split(".")[0]}.`, NOW)).toBeUndefined();
+  });
+
+  it("returns undefined for an empty payload, even correctly signed", () => {
+    expect(readInstallState(SECRET, `.${SIGNATURE_OF_EMPTY_PAYLOAD}`, NOW)).toBeUndefined();
+  });
+});

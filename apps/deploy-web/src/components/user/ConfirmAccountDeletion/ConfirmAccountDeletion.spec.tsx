@@ -71,6 +71,17 @@ describe(ConfirmAccountDeletion.name, () => {
     expect(authService.logout).not.toHaveBeenCalled();
   });
 
+  it("tells the user to delete their Git deployments when one is left in a team that stays", async () => {
+    const { user, authService } = setup({ token: "link-token", response: Promise.reject(refusal(409, "team_git_deployments")) });
+
+    await user.click(screen.getByRole("button", { name: "Delete my account" }));
+
+    expect(await screen.findByText("Delete your Git deployments first")).toBeInTheDocument();
+    expect(screen.getByText("You still have Git deployments in a team. Delete them, then open this link again.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to deployments" })).toHaveAttribute("href", "/deployments");
+    expect(authService.logout).not.toHaveBeenCalled();
+  });
+
   it("names the teams to hand over when the API refuses a last owner, pointing to the deletion dialog in settings", async () => {
     const error = new ApiError(
       409,

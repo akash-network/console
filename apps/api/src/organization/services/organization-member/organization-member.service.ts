@@ -3,9 +3,11 @@ import createError from "http-errors";
 import { singleton } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
+import { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import { TxService } from "@src/core/services";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { AuthMethod } from "@src/core/types/app-context";
+import { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import { effectiveProjectAccessOf } from "@src/organization/lib/project-access/project-access";
 import type { OrganizationRole, ProjectAccess } from "@src/organization/model-schemas/organization-member/organization-member.schema";
 import { GRANT_HOLDING_ORGANIZATION_ROLES } from "@src/organization/model-schemas/project-member/project-member.schema";
@@ -26,6 +28,7 @@ export const PERSONAL_ORGANIZATION_ERROR_CODE = "personal_organization";
 export const OWNER_CANNOT_LEAVE_ERROR_CODE = "owner_cannot_leave";
 export const PROJECT_ACCESS_REQUIRED_ERROR_CODE = "project_access_required";
 export const SESSION_REQUIRED_ERROR_CODE = "session_required";
+export const MEMBER_GIT_DEPLOYMENTS_ERROR_CODE = "member_git_deployments";
 
 const NO_PROJECT_GRANT_MESSAGE = "A member or viewer with access to specific projects needs at least one project grant";
 
@@ -51,7 +54,9 @@ export class OrganizationMemberService {
     private readonly authService: AuthService,
     private readonly executionContextService: ExecutionContextService,
     private readonly txService: TxService,
-    private readonly departedMemberAlertsService: DepartedMemberAlertsService
+    private readonly departedMemberAlertsService: DepartedMemberAlertsService,
+    private readonly customerEmailSyncService: CustomerEmailSyncService,
+    private readonly appRepository: AppRepository
   ) {}
 
   async listMembers(): Promise<OrganizationMemberWithUser[]> {
@@ -87,6 +92,7 @@ export class OrganizationMemberService {
 
       await this.#repositoryFor("update").updateById(member.id, { role, projectAccess: access.projectAccess });
       await this.#applyProjectGrants(member, access);
+      if (gainsOrLosesOwnerRole(member.role, role)) await this.customerEmailSyncService.scheduleForTeam(organizationId);
       const updated = await this.#findMemberWithUser(id);
       await this.organizationActivityService.record({
         organizationId,
@@ -109,9 +115,11 @@ export class OrganizationMemberService {
 
       if (member.role === "owner") {
         await this.assertAnotherOwnerRemains(organizationId, member.userId);
+        await this.customerEmailSyncService.scheduleForTeam(organizationId);
       }
 
       assert(member.userId !== this.authService.currentUser.id, 400, "Leave the organization to end your own membership");
+      await this.#assertNoGitDeploymentsCreatedBy(member, "Delete the Git deployments this member created in the organization before removing them.");
       await this.#endMembership(this.#repositoryFor("delete"), member, organizationId);
     });
   }
@@ -133,6 +141,8 @@ export class OrganizationMemberService {
       if (membership.role === "owner") {
         throw createError(409, "Transfer ownership of the organization before leaving it", { errorCode: OWNER_CANNOT_LEAVE_ERROR_CODE });
       }
+
+      await this.#assertNoGitDeploymentsCreatedBy(membership, "Delete the Git deployments you created in this organization before leaving it.");
 
       await this.#endMembership(this.organizationMemberRepository, membership, organizationId);
     });
@@ -156,6 +166,7 @@ export class OrganizationMemberService {
       const repository = this.#repositoryFor("update");
       await repository.updateById(member.id, { role: "owner" });
       await repository.updateById(callerMembership.id, { role: "admin" });
+      await this.customerEmailSyncService.scheduleForTeam(organizationId);
     });
 
     return await this.#findMemberWithUser(id);
@@ -169,6 +180,13 @@ export class OrganizationMemberService {
     if (remainingOwners.length === 0) {
       throw createError(409, "An organization needs at least one owner", { errorCode: LAST_OWNER_ERROR_CODE });
     }
+  }
+
+  /** A Git deployment runs as the member who created it, and someone who is no longer a member is refused, so nobody could update or delete it afterwards. */
+  async #assertNoGitDeploymentsCreatedBy({ userId, organizationId }: OrganizationMemberOutput, message: string): Promise<void> {
+    const gitDeploymentCount = await this.appRepository.unscoped("member-access-validation").countCreatedByIn(userId, organizationId);
+
+    if (gitDeploymentCount > 0) throw createError(409, message, { errorCode: MEMBER_GIT_DEPLOYMENTS_ERROR_CODE, data: { gitDeploymentCount } });
   }
 
   /** Leaving and being removed both end here, so either way the member loses the same access and alerts. */
@@ -281,6 +299,10 @@ function projectAccessAfterChange(member: OrganizationMemberOutput, role: Organi
   if (holdsProjectGrants(member.role)) return member.projectAccess;
 
   throw projectAccessRequired("Choose the project access of someone who becomes a member or viewer");
+}
+
+function gainsOrLosesOwnerRole(roleBefore: OrganizationRole, roleAfter: OrganizationRole): boolean {
+  return roleBefore !== roleAfter && [roleBefore, roleAfter].includes("owner");
 }
 
 function holdsProjectGrants(role: OrganizationRole): boolean {

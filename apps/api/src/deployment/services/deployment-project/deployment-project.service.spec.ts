@@ -13,12 +13,14 @@ import type {
   DeploymentSettingsOutput
 } from "@src/deployment/repositories/deployment-setting/deployment-setting.repository";
 import { MOVE_DEPLOYMENT_ALERTS_RETRY_OPTIONS, MoveDeploymentAlertsJob } from "@src/deployment/services/move-deployment-alerts/move-deployment-alerts.job";
+import type { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import type { OrganizationRole } from "@src/organization/model-schemas/organization-member/organization-member.schema";
 import type { ProjectOutput, ProjectRepository } from "@src/organization/repositories/project/project.repository";
 import type { OrganizationActivityService } from "@src/organization/services/organization-activity/organization-activity.service";
 import type { ProjectScope } from "@src/organization/types/organization-context";
 import { DeploymentProjectService, PROJECT_REQUIRED_ERROR_CODE } from "./deployment-project.service";
 
+import { createApp } from "@test/seeders/git-deployment.seeder";
 import { createOrganizationContext, createProjectsScope } from "@test/seeders/organization-context.seeder";
 import { createUser } from "@test/seeders/user.seeder";
 
@@ -169,6 +171,20 @@ describe(DeploymentProjectService.name, () => {
         actorUserId: user.id,
         payload: { dseq: deployment.dseq, name: deployment.name, toProjectName: target.name }
       });
+    });
+
+    it("refuses to move a deployment an App runs, which stays in the App's project", async () => {
+      const { service, appRepository, scopedSettingRepository, organizationActivityService, deployment, target } = setup();
+      appRepository.findOneBy.mockResolvedValue(createApp({ productionDeploymentRef: deployment.dseq }));
+
+      await expect(service.move(deployment.dseq, target.id)).rejects.toMatchObject({
+        status: 409,
+        message: "An App runs this deployment, so it stays in the App's project",
+        errorCode: "deployment_run_by_app"
+      });
+      expect(appRepository.findOneBy).toHaveBeenCalledWith({ productionDeploymentRef: deployment.dseq });
+      expect(scopedSettingRepository.updateById).not.toHaveBeenCalled();
+      expect(organizationActivityService.record).not.toHaveBeenCalled();
     });
 
     it("re-files the deployment's past activities of the organization into the target project", async () => {
@@ -351,6 +367,8 @@ describe(DeploymentProjectService.name, () => {
     scopedSettingRepository.find.mockResolvedValue([deployment]);
     const deploymentSettingRepository = mock<DeploymentSettingRepository>();
     deploymentSettingRepository.accessibleBy.mockReturnValue(scopedSettingRepository);
+    const appRepository = mock<AppRepository>();
+    appRepository.findOneBy.mockResolvedValue(undefined);
     const organizationActivityService = mock<OrganizationActivityService>();
     const authService = mock<AuthService>({ currentUser: user });
     authService.ability = ability;
@@ -364,6 +382,7 @@ describe(DeploymentProjectService.name, () => {
     const service = new DeploymentProjectService(
       projectRepository,
       deploymentSettingRepository,
+      appRepository,
       organizationActivityService,
       authService,
       executionContextService,
@@ -376,6 +395,7 @@ describe(DeploymentProjectService.name, () => {
       projectRepository,
       deploymentSettingRepository,
       scopedSettingRepository,
+      appRepository,
       organizationActivityService,
       txService,
       jobQueueService,

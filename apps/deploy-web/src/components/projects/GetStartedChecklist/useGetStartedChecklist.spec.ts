@@ -5,7 +5,6 @@ import { mock } from "vitest-mock-extended";
 
 import type { AnalyticsService } from "@src/services/analytics/analytics.service";
 import type { ErrorHandlerService } from "@src/services/error-handler/error-handler.service";
-import type { FeatureFlag } from "@src/types/feature-flags";
 import type { OrganizationType } from "@src/types/organization";
 import { DEPENDENCIES, SET_UP_STATE_DURATION_MS, useGetStartedChecklist } from "./useGetStartedChecklist";
 
@@ -48,12 +47,6 @@ describe(useGetStartedChecklist.name, () => {
 
     expect(result.current.hasSetUpTools).toBe(true);
     expect(result.current.doneCount).toBe(1);
-  });
-
-  it("is hidden while the intent-first onboarding is off", () => {
-    const { result } = setup({ enabledFlags: [] });
-
-    expect(result.current.isVisible).toBe(false);
   });
 
   it("is hidden once the account has left the trial", () => {
@@ -182,7 +175,6 @@ describe(useGetStartedChecklist.name, () => {
 
   function setup(
     input: {
-      enabledFlags?: FeatureFlag[];
       isTrialing?: boolean;
       organizationType?: OrganizationType | null;
       userId?: string | null;
@@ -201,7 +193,6 @@ describe(useGetStartedChecklist.name, () => {
     const analyticsService = mock<AnalyticsService>();
     const errorHandler = mock<ErrorHandlerService>();
     const checkSession = vi.fn(async () => undefined);
-    const enabledFlags = input.enabledFlags ?? ["onboarding_intent_first"];
     const apiKeys = Array.from({ length: input.apiKeyCount ?? 0 }, () => mock<ApiKeyResponse>());
 
     const useLeaseExistenceQuery = vi.fn<typeof DEPENDENCIES.useLeaseExistenceQuery>(() =>
@@ -219,7 +210,6 @@ describe(useGetStartedChecklist.name, () => {
 
     const dependencies: typeof DEPENDENCIES = {
       ...DEPENDENCIES,
-      useFlag: flag => enabledFlags.includes(flag),
       useWallet: () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? true, hasWallet: true, address: "akash1trial" }),
       useActiveOrganization: () =>
         mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({

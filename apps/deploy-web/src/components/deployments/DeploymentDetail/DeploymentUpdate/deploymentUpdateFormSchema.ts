@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { invalidTypeError } from "@src/lib/zod/invalidTypeError/invalidTypeError";
 import type { ExposeType, SdlBuilderFormValuesType, ServiceType } from "@src/types";
 import {
   CommandSchema,
@@ -35,7 +36,7 @@ function refuseRepeatedVariableNames(service: { env?: Array<{ key: string; isSec
       .filter(row => row !== keeper)
       .forEach(row =>
         context.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["env", row.envIndex, "key"],
           message: `This service already has a ${keeper.isSecret ? "secret" : "variable"} named ${name}.`
         })
@@ -52,7 +53,7 @@ function rowThatKeepsTheName(rows: EnvRowRef[]): EnvRowRef {
 function refuseSecretsWithoutValue(service: { env?: Array<{ value?: string; isSecret?: boolean }> }, context: z.RefinementCtx) {
   (service.env ?? []).forEach((variable, envIndex) => {
     if (variable.isSecret && !variable.value) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["env", envIndex, "value"], message: "Enter a value for this secret." });
+      context.addIssue({ code: "custom", path: ["env", envIndex, "value"], message: "Enter a value for this secret." });
     }
   });
 }
@@ -78,7 +79,7 @@ export function requiresSshKey(image: string, loaded: Parameters<typeof takesSsh
   return isVmImage(image) || (!!loaded && takesSshKey(loaded));
 }
 
-const UpdatablePortSchema = z.number({ invalid_type_error: "Enter a port number." }).pipe(ExposeSchema.shape.port);
+const UpdatablePortSchema = z.number({ error: invalidTypeError("Enter a port number.") }).pipe(ExposeSchema.shape.port);
 
 const UpdatableServiceSchema = z
   .object({
@@ -96,7 +97,7 @@ const UpdatableServiceSchema = z
 
 /** Only what a running deployment can change is validated, because a locked field the create form would now refuse is not one the user could fix here. */
 export const DeploymentUpdateFormSchema = z
-  .object({ services: z.array(UpdatableServiceSchema), secretValues: z.record(z.string().optional()).optional() })
+  .object({ services: z.array(UpdatableServiceSchema), secretValues: z.record(z.string(), z.string().optional()).optional() })
   .passthrough()
   .superRefine(refuseShortRegistryPasswordReplacements);
 
@@ -111,7 +112,7 @@ export function deploymentUpdateFormSchemaFor(loadedServices: ServiceType[]) {
       const loaded = loadedServices[serviceIndex];
       refusePortMovesTheApiRefuses(service.expose, loaded?.expose ?? [], ["services", serviceIndex, "expose"], context);
       if (requiresSshKey(service.image, loaded) && !service.sshPubKey?.trim()) {
-        context.addIssue({ code: z.ZodIssueCode.custom, path: ["services", serviceIndex, "sshPubKey"], message: SSH_KEY_REQUIRED_MESSAGE });
+        context.addIssue({ code: "custom", path: ["services", serviceIndex, "sshPubKey"], message: SSH_KEY_REQUIRED_MESSAGE });
       }
     })
   );
@@ -123,7 +124,7 @@ function refusePortMovesTheApiRefuses(expose: ExposedPort[], loaded: ExposedPort
     if (!before) return;
 
     const others = expose.filter(other => other !== entry);
-    const addIssue = (field: "port" | "as", message: string) => context.addIssue({ code: z.ZodIssueCode.custom, path: [...path, exposeIndex, field], message });
+    const addIssue = (field: "port" | "as", message: string) => context.addIssue({ code: "custom", path: [...path, exposeIndex, field], message });
 
     if (sharesItsContainerPort(before, loaded)) {
       const message = `Another port of this service also uses container port ${before.port}, so this one's numbers can't change without a new deployment.`;

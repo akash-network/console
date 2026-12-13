@@ -28,6 +28,7 @@ import {
   bmeDashboardDataRouter,
   bmeStatusHistoryRouter,
   dashboardDataRouter,
+  frozenWalletsDashboardDataRouter,
   graphDataRouter,
   leasesDurationRouter,
   marketDataRouter,
@@ -43,6 +44,7 @@ import { deploymentsRouter } from "@src/deployment/routes/deployments/deployment
 import { getSDLSecretsContextRouter } from "@src/deployment/routes/get-sdl-secrets-context/get-sdl-secrets-context.router";
 import { leasesRouter } from "@src/deployment/routes/leases/leases.router";
 import { assistantConversationRouter, assistantPrivacyRouter, feedbackRouter } from "@src/feedback";
+import { appsRouter, gitDeploymentMachineCallbacksRouter, githubRouter } from "@src/git-deployment";
 import { gpuRouter } from "@src/gpu";
 import { gpuWaitlistRouter } from "@src/gpu-waitlist";
 import { hardwareRequestRouter } from "@src/hardware-request";
@@ -135,6 +137,7 @@ export const openApiHonoHandlers: OpenApiHonoHandler[] = [
   sinkDashboardDataRouter,
   sinkTransfersRouter,
   sinkUnbondingsRouter,
+  frozenWalletsDashboardDataRouter,
   dashboardDataRouter,
   networkCapacityRouter,
   blocksRouter,
@@ -174,5 +177,8 @@ export const openApiHonoHandlers: OpenApiHonoHandler[] = [
   affiliateProfileRouter,
   referralRouter,
   marketplaceTemplatesRouter,
-  communityTemplatesRouter
+  communityTemplatesRouter,
+  appsRouter,
+  githubRouter,
+  gitDeploymentMachineCallbacksRouter
 ];

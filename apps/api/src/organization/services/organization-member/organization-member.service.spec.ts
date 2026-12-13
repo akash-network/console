@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
+import type { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import type { TxService } from "@src/core/services";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import type { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import type { OrganizationRole } from "@src/organization/model-schemas/organization-member/organization-member.schema";
 import type {
   OrganizationMemberOutput,
@@ -244,6 +246,30 @@ describe(OrganizationMemberService.name, () => {
     });
 
     it.each<[OrganizationRole, OrganizationRole]>([
+      ["admin", "owner"],
+      ["owner", "admin"]
+    ])("queues a sync of the team's Stripe customer email when someone goes from %s to %s", async (from, to) => {
+      const member = createOrganizationMember({ role: from });
+      const { service, context, customerEmailSyncService } = setup({ member, callerIsOwner: true, otherOwners: [member] });
+
+      await service.update(member.id, { role: to }, SESSION);
+
+      expect(customerEmailSyncService.scheduleForTeam).toHaveBeenCalledWith(context.organizationId);
+    });
+
+    it.each<[OrganizationRole, OrganizationRole]>([
+      ["admin", "billing"],
+      ["owner", "owner"]
+    ])("leaves the team's Stripe customer email alone when someone goes from %s to %s", async (from, to) => {
+      const member = createOrganizationMember({ role: from });
+      const { service, customerEmailSyncService } = setup({ member, callerIsOwner: true, otherOwners: [member] });
+
+      await service.update(member.id, { role: to }, SESSION);
+
+      expect(customerEmailSyncService.scheduleForTeam).not.toHaveBeenCalled();
+    });
+
+    it.each<[OrganizationRole, OrganizationRole]>([
       ["admin", "member"],
       ["admin", "viewer"],
       ["billing", "member"],
@@ -467,6 +493,23 @@ describe(OrganizationMemberService.name, () => {
       expect(repositories.delete.deleteById).toHaveBeenCalledWith(member.id);
     });
 
+    it("refuses to remove a member who created Git deployments in the organization, keeping the membership", async () => {
+      const member = createOrganizationMember({ role: "member" });
+      const { service, repositories, appRepository, departedMemberAlertsService } = setup({ member, callerIsOwner: true, gitDeploymentsOfLeavingMember: 2 });
+
+      await expect(service.removeMember(member.id)).rejects.toMatchObject({
+        status: 409,
+        message: "Delete the Git deployments this member created in the organization before removing them.",
+        errorCode: "member_git_deployments",
+        data: { gitDeploymentCount: 2 }
+      });
+
+      expect(appRepository.unscoped).toHaveBeenCalledWith("member-access-validation");
+      expect(appRepository.countCreatedByIn).toHaveBeenCalledWith(member.userId, member.organizationId);
+      expect(repositories.delete.deleteById).not.toHaveBeenCalled();
+      expect(departedMemberAlertsService.stopTeamAlertsTo).not.toHaveBeenCalled();
+    });
+
     it("stops the team's alerts to the removed member", async () => {
       const member = createOrganizationMember({ role: "member" });
       const { service, context, departedMemberAlertsService } = setup({ member, callerIsOwner: true });
@@ -535,6 +578,24 @@ describe(OrganizationMemberService.name, () => {
       expect(repositories.delete.deleteById).toHaveBeenCalledWith(coOwner.id);
     });
 
+    it("queues a sync of the team's Stripe customer email when an owner is removed", async () => {
+      const coOwner = createOrganizationMember({ role: "owner" });
+      const { service, context, customerEmailSyncService } = setup({ member: coOwner, callerIsOwner: true, otherOwners: [coOwner] });
+
+      await service.removeMember(coOwner.id);
+
+      expect(customerEmailSyncService.scheduleForTeam).toHaveBeenCalledWith(context.organizationId);
+    });
+
+    it("leaves the team's Stripe customer email alone when someone below owner is removed", async () => {
+      const member = createOrganizationMember({ role: "admin" });
+      const { service, customerEmailSyncService } = setup({ member, callerIsOwner: true });
+
+      await service.removeMember(member.id);
+
+      expect(customerEmailSyncService.scheduleForTeam).not.toHaveBeenCalled();
+    });
+
     it.each(["admin", "owner"] as const)("refuses to let a caller with role %s remove their own membership, which only leaving ends", async role => {
       const coOwner = createOrganizationMember({ role: "owner" });
       const { service, caller, repositories, departedMemberAlertsService } = setup({ callerIsOwner: role === "owner", otherOwners: [coOwner] });
@@ -570,6 +631,25 @@ describe(OrganizationMemberService.name, () => {
       expect(organizationMemberRepository.deleteById).toHaveBeenCalledWith(callerMembership?.id);
       expect(departedMemberAlertsService.stopTeamAlertsTo).toHaveBeenCalledWith(caller.id, context.organizationId);
       expect(organizationMemberRepository.accessibleBy).not.toHaveBeenCalled();
+    });
+
+    it("refuses to leave while the caller created Git deployments in the organization, keeping the membership", async () => {
+      const { service, context, caller, appRepository, organizationMemberRepository, departedMemberAlertsService } = setup({
+        callerRole: "member",
+        gitDeploymentsOfLeavingMember: 1
+      });
+
+      await expect(service.leave(context.organizationId)).rejects.toMatchObject({
+        status: 409,
+        message: "Delete the Git deployments you created in this organization before leaving it.",
+        errorCode: "member_git_deployments",
+        data: { gitDeploymentCount: 1 }
+      });
+
+      expect(appRepository.unscoped).toHaveBeenCalledWith("member-access-validation");
+      expect(appRepository.countCreatedByIn).toHaveBeenCalledWith(caller.id, context.organizationId);
+      expect(organizationMemberRepository.deleteById).not.toHaveBeenCalled();
+      expect(departedMemberAlertsService.stopTeamAlertsTo).not.toHaveBeenCalled();
     });
 
     it.each(["admin", "billing", "viewer"] as const)("lets a caller with role %s leave", async callerRole => {
@@ -655,15 +735,25 @@ describe(OrganizationMemberService.name, () => {
       expect(repositories.read.findWithUserById).toHaveBeenCalledWith(member.id);
     });
 
-    it("runs the checks and both writes in one transaction", async () => {
+    it("runs the checks, both writes and the customer email sync in one transaction", async () => {
       const member = createOrganizationMember();
-      const { service, txService, repositories } = setup({ member, callerIsOwner: true });
+      const { service, txService, repositories, customerEmailSyncService } = setup({ member, callerIsOwner: true });
       txService.transaction.mockImplementation(async () => undefined);
 
       await service.transferOwnership(member.id, SESSION);
 
       expect(txService.transaction).toHaveBeenCalledTimes(1);
       expect(repositories.update.updateById).not.toHaveBeenCalled();
+      expect(customerEmailSyncService.scheduleForTeam).not.toHaveBeenCalled();
+    });
+
+    it("queues a sync of the team's Stripe customer email", async () => {
+      const member = createOrganizationMember({ role: "member" });
+      const { service, context, customerEmailSyncService } = setup({ member, callerIsOwner: true });
+
+      await service.transferOwnership(member.id, SESSION);
+
+      expect(customerEmailSyncService.scheduleForTeam).toHaveBeenCalledWith(context.organizationId);
     });
 
     it("refuses a caller who is not an owner", async () => {
@@ -766,6 +856,7 @@ describe(OrganizationMemberService.name, () => {
     context?: OrganizationContext | null;
     grants?: ProjectGrantOfMember[];
     liveProjectIds?: string[];
+    gitDeploymentsOfLeavingMember?: number;
   }) {
     const caller = createUser();
     const context = input.context === undefined ? createOrganizationContext() : input.context;
@@ -795,6 +886,7 @@ describe(OrganizationMemberService.name, () => {
     executionContextService.get.calledWith("ORGANIZATION_CONTEXT").mockReturnValue(context ?? undefined);
     const txService = mock<TxService>({ transaction: vi.fn(cb => cb()) });
     const departedMemberAlertsService = mock<DepartedMemberAlertsService>();
+    const customerEmailSyncService = mock<CustomerEmailSyncService>();
     const projectMemberReads = mock<ProjectMemberRepository>({ findLiveGrantsOf: vi.fn().mockResolvedValue(input.grants ?? []) });
     const projectMemberRepository = mock<ProjectMemberRepository>();
     projectMemberRepository.unscoped.mockReturnValue(projectMemberReads);
@@ -805,6 +897,9 @@ describe(OrganizationMemberService.name, () => {
     const projectRepository = mock<ProjectRepository>();
     projectRepository.accessibleBy.mockReturnValue(projectReads);
     const organizationActivityService = mock<OrganizationActivityService>();
+    const appRepository = mock<AppRepository>();
+    appRepository.unscoped.mockReturnValue(appRepository);
+    appRepository.countCreatedByIn.mockResolvedValue(input.gitDeploymentsOfLeavingMember ?? 0);
     const service = new OrganizationMemberService(
       organizationMemberRepository,
       projectMemberRepository,
@@ -813,7 +908,9 @@ describe(OrganizationMemberService.name, () => {
       authService,
       executionContextService,
       txService,
-      departedMemberAlertsService
+      departedMemberAlertsService,
+      customerEmailSyncService,
+      appRepository
     );
 
     return {
@@ -832,6 +929,8 @@ describe(OrganizationMemberService.name, () => {
       organizationActivityService,
       txService,
       departedMemberAlertsService,
+      customerEmailSyncService,
+      appRepository,
       context: context ?? createOrganizationContext()
     };
   }

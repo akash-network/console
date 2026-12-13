@@ -7,6 +7,7 @@ import {
   createHttpClient,
   DeploymentHttpService,
   GitHubHttpService,
+  HoldHttpService,
   LeaseHttpService
 } from "@akashnetwork/http-sdk";
 import type { InjectionToken } from "tsyringe";
@@ -31,7 +32,8 @@ const NON_AXIOS_SERVICES: Array<new (httpClient: HttpClient) => unknown> = [
   CosmosHttpService,
   AuthzHttpService,
   BidHttpService,
-  BalanceHttpService
+  BalanceHttpService,
+  HoldHttpService
 ];
 NON_AXIOS_SERVICES.forEach(Service =>
   container.register(Service, { useFactory: instancePerContainerCachingFactory(c => new Service(c.resolve(CHAIN_API_HTTP_CLIENT))) })

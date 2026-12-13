@@ -20,12 +20,14 @@ import {
 } from "@akashnetwork/ui/components";
 import { ArrowRightIcon, GpuIcon, LockIcon, MessageSquareIcon, PlusIcon, TrashIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 
+import { describeGpuSetup } from "@src/components/gpu-alerts/describeGpuSetup/describeGpuSetup";
+import { useNotifyMe } from "@src/components/gpu-alerts/useNotifyMe/useNotifyMe";
+import { WaitingForGpu } from "@src/components/gpu-alerts/WaitingForGpu/WaitingForGpu";
 import { answersForGpuModel } from "@src/components/gpu-requests/gpuQuoteDraft/gpuQuoteDraft";
 import { GpuQuoteRequestFlow } from "@src/components/gpu-requests/GpuQuoteRequestFlow/GpuQuoteRequestFlow";
 import type { SearchableSelectOption } from "@src/components/shared/SearchableSelect/SearchableSelect";
 import { SearchableSelect } from "@src/components/shared/SearchableSelect/SearchableSelect";
 import { useServices } from "@src/context/ServicesProvider";
-import { useFlag } from "@src/hooks/useFlag";
 import { useGpuModels } from "@src/queries/useGpuQuery";
 import type { AvailableGpuVendor } from "@src/queries/usePlacementOptions";
 import { usePlacementOptions } from "@src/queries/usePlacementOptions";
@@ -47,15 +49,14 @@ import {
 import { validationConfig } from "@src/utils/akash/units";
 import { describeGpuAvailability, describeNotBiddingProviders } from "@src/utils/providerUtils";
 import { defaultGpuModel } from "@src/utils/sdl/data";
-import { describeCurrentConfiguration, describeQuotePrefill } from "../../HardwareRequestDialog/currentConfiguration";
-import { HardwareRequestDialog } from "../../HardwareRequestDialog/HardwareRequestDialog";
+import { describeQuotePrefill } from "../../HardwareRequestDialog/currentConfiguration";
 import { gpuTooltip } from "../cardTooltips";
 import { GpuInterconnectFields } from "../GpuInterconnectFields/GpuInterconnectFields";
 import { SELECT_TRUNCATE_VALUE } from "../selectStyles";
 import { UnlockGpusButton } from "../UnlockGpusButton/UnlockGpusButton";
 import { useServiceGpu } from "../useServiceGpu/useServiceGpu";
 import type { ScreenedGpuModel } from "./useScreenedGpuModelCounts/useScreenedGpuModelCounts";
-import { useScreenedGpuModelCounts } from "./useScreenedGpuModelCounts/useScreenedGpuModelCounts";
+import { useScreenedGpuModelCounts, useScreenedNoGpuCount } from "./useScreenedGpuModelCounts/useScreenedGpuModelCounts";
 import { summarizeGpu } from "./gpuSummary";
 
 export const DEPENDENCIES = {
@@ -66,11 +67,11 @@ export const DEPENDENCIES = {
   useServices,
   GpuModelFields,
   GpuInterconnectFields,
-  HardwareRequestDialog,
   GpuQuoteRequestFlow,
   useScreenedGpuModelCounts,
+  useScreenedNoGpuCount,
   CustomTooltip,
-  useFlag
+  useNotifyMe
 };
 
 type Props = {
@@ -79,6 +80,8 @@ type Props = {
   locked?: boolean;
   /** Returns whether a GPU model is blocked for the current (trial) user; blocked models lock in the model picker. */
   isBlockedModel?: (vendor?: string | null, model?: string | null) => boolean;
+  /** The trial can't deploy on any GPU, so the card says up front that one needs credits, while still letting the trial pick one to see its bids. */
+  needsCreditsForGpu?: boolean;
   /** A trial wallet can't opt into the GPU interconnect. */
   isInterconnectTrialBlocked?: boolean;
   onUnlock?: () => void;
@@ -93,6 +96,7 @@ export const GpuCard: FC<Props> = ({
   serviceIndex,
   locked = false,
   isBlockedModel = () => false,
+  needsCreditsForGpu = false,
   isInterconnectTrialBlocked = false,
   onUnlock,
   onUnlockInterconnect,
@@ -100,7 +104,6 @@ export const GpuCard: FC<Props> = ({
 }) => {
   const { control, getValues } = useFormContext<SdlBuilderFormValuesType>();
   const [requestedGpuModel, setRequestedGpuModel] = useState<string | null>(null);
-  const isQuoteFlowEnabled = d.useFlag("gpu_quote_requests");
   const { data: gpuCatalog, isLoading: isLoadingModels, isError: isModelsError } = d.useGpuModels();
   const { data: placementOptions } = d.usePlacementOptions();
   const availableVendors = narrowGpuVendorsToAvailable(gpuCatalog, placementOptions?.gpus);
@@ -151,6 +154,12 @@ export const GpuCard: FC<Props> = ({
       >
         <fieldset disabled={locked} className="flex flex-col gap-4 border-0 p-0">
           <p className="text-sm text-muted-foreground">Add accelerators for inference, training or rendering.</p>
+          {needsCreditsForGpu && (
+            <p className="flex items-start gap-2 text-sm text-muted-foreground">
+              <LockIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>GPUs aren&apos;t included in your free trial. Pick one to see which providers can run it, then add credits to deploy.</span>
+            </p>
+          )}
 
           {fields.length > 0 ? (
             <d.GpuModelFields
@@ -191,18 +200,11 @@ export const GpuCard: FC<Props> = ({
         </fieldset>
       </d.CollapsibleCard>
 
-      {requestedGpuModel !== null && isQuoteFlowEnabled && (
+      {requestedGpuModel !== null && (
         <d.GpuQuoteRequestFlow
           source="gpu_menu"
           configuration={describeQuotePrefill(getValues(), serviceIndex, gpuCatalog)}
           initialAnswers={answersForGpuModel(requestedGpuModel)}
-          onClose={() => setRequestedGpuModel(null)}
-        />
-      )}
-      {requestedGpuModel !== null && !isQuoteFlowEnabled && (
-        <d.HardwareRequestDialog
-          initialGpuModel={requestedGpuModel}
-          configuration={describeCurrentConfiguration(getValues(), serviceIndex, gpuCatalog)}
           onClose={() => setRequestedGpuModel(null)}
         />
       )}
@@ -385,8 +387,9 @@ function GpuModelFields({
       disabled={locked}
       emptyTriggerLabel={isGpuOn ? undefined : "Select"}
       useScreenedGpuModelCounts={d.useScreenedGpuModelCounts}
+      useScreenedNoGpuCount={d.useScreenedNoGpuCount}
       CustomTooltip={d.CustomTooltip}
-      useFlag={d.useFlag}
+      useNotifyMe={d.useNotifyMe}
     />
   );
 
@@ -535,8 +538,9 @@ function FirstGpuModelPicker({
           disabled={locked}
           emptyTriggerLabel="Select"
           useScreenedGpuModelCounts={d.useScreenedGpuModelCounts}
+          useScreenedNoGpuCount={d.useScreenedNoGpuCount}
           CustomTooltip={d.CustomTooltip}
-          useFlag={d.useFlag}
+          useNotifyMe={d.useNotifyMe}
         />
         {countField}
       </div>
@@ -557,8 +561,9 @@ type GpuModelControlProps = {
   disabled: boolean;
   emptyTriggerLabel?: string;
   useScreenedGpuModelCounts: typeof DEPENDENCIES.useScreenedGpuModelCounts;
+  useScreenedNoGpuCount: typeof DEPENDENCIES.useScreenedNoGpuCount;
   CustomTooltip: typeof DEPENDENCIES.CustomTooltip;
-  useFlag: typeof DEPENDENCIES.useFlag;
+  useNotifyMe: typeof DEPENDENCIES.useNotifyMe;
 };
 
 function GpuModelControl({
@@ -572,11 +577,17 @@ function GpuModelControl({
   disabled,
   emptyTriggerLabel,
   useScreenedGpuModelCounts,
+  useScreenedNoGpuCount,
   CustomTooltip,
-  useFlag
+  useNotifyMe
 }: GpuModelControlProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const isQuoteFlowEnabled = useFlag("gpu_quote_requests");
+  const notifyMe = useNotifyMe();
+  const { control } = useFormContext<SdlBuilderFormValuesType>();
+  const gpuCount = Math.max(1, useWatch({ control, name: `services.${serviceIndex}.profile.gpu` }) ?? 1);
+  const noGpuCount = useScreenedNoGpuCount(serviceIndex, isOpen && notifyMe.isEnabled);
+  const isGpuWhyNothingFits = (noGpuCount ?? 0) > 0;
+  const notifiableVendor = notifyMe.isEnabled && isGpuWhyNothingFits && choices.vendor === "nvidia" ? choices.vendor : undefined;
   const screened = useScreenedModelOptions({ serviceIndex, choices, isOpen, useScreenedGpuModelCounts, CustomTooltip });
 
   if (isLoading) {
@@ -608,6 +619,9 @@ function GpuModelControl({
           notFoundMessage="No models found."
           optionsHeading={choices.isAvailabilityKnown ? { label: "Available", hintLabel: <AvailabilityColumnLabels /> } : { label: "All models" }}
           unavailableHeading="Others"
+          renderUnavailableAction={
+            notifiableVendor ? option => <NotifyMeAction option={option} vendor={notifiableVendor} gpuCount={gpuCount} notifyMe={notifyMe} /> : undefined
+          }
           emptyOption={{
             value: "",
             disabled: choices.anyModelBlocked,
@@ -625,7 +639,7 @@ function GpuModelControl({
           renderValue={modelName => choices.listedModels.find(model => model.name === modelName)?.displayName ?? modelName}
           renderFooter={(search, { close }) => (
             <GpuRequestLink
-              isQuoteFlowEnabled={isQuoteFlowEnabled}
+              isReservingCapacity={notifyMe.isEnabled}
               onClick={() => {
                 close();
                 onRequestGpu(search.trim());
@@ -641,7 +655,50 @@ function GpuModelControl({
   );
 }
 
-function GpuRequestLink({ isQuoteFlowEnabled, onClick }: { isQuoteFlowEnabled: boolean; onClick: () => void }) {
+function NotifyMeAction({
+  option,
+  vendor,
+  gpuCount,
+  notifyMe
+}: {
+  option: SearchableSelectOption;
+  vendor: string;
+  gpuCount: number;
+  notifyMe: ReturnType<typeof DEPENDENCIES.useNotifyMe>;
+}) {
+  const setup = { vendor, model: option.value, gpuCount };
+  const waiting = notifyMe.findEntry(setup);
+  const joinWithCurrentCount = () => notifyMe.notify(setup, "gpu_menu");
+
+  if (waiting) {
+    return (
+      <WaitingForGpu
+        placeInLine={waiting.placeInLine}
+        waitingGpuCount={waiting.gpuCount}
+        gpuCount={gpuCount}
+        isPending={notifyMe.isPending}
+        onSwitch={joinWithCurrentCount}
+        isCompact
+      />
+    );
+  }
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-6 shrink-0 px-2 text-xs"
+      aria-label={`Notify me about ${describeGpuSetup(setup)}`}
+      disabled={notifyMe.isPending}
+      onClick={joinWithCurrentCount}
+    >
+      Notify me
+    </Button>
+  );
+}
+
+function GpuRequestLink({ isReservingCapacity, onClick }: { isReservingCapacity: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -649,13 +706,13 @@ function GpuRequestLink({ isQuoteFlowEnabled, onClick }: { isQuoteFlowEnabled: b
       className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
     >
       <MessageSquareIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-      {isQuoteFlowEnabled ? (
+      {isReservingCapacity ? (
         <span>
-          Looking for a GPU that isn&apos;t listed? <span className="font-medium text-foreground">Request it</span>
+          Need dedicated capacity? <span className="font-medium text-foreground">Reserve it</span>
         </span>
       ) : (
         <span>
-          Don&apos;t see the GPU you need? <span className="font-medium text-foreground">Contact us</span>
+          Looking for a GPU that isn&apos;t listed? <span className="font-medium text-foreground">Request it</span>
         </span>
       )}
       <ArrowRightIcon className="ml-auto h-4 w-4 shrink-0" aria-hidden="true" />
@@ -678,7 +735,7 @@ function AvailabilityColumnLabels() {
 type AvailabilityHintProps = {
   providerCount: number | null;
   gpuCount: number | null;
-  /** Flags only a model none of whose providers bid on recent test deployments, so a few silent ones among many never deter. */
+  /** Flags only a model none of whose providers bid on recent deployments, so a few silent ones among many never deter. */
   bidsUnlikely?: boolean;
   CustomTooltip?: typeof DEPENDENCIES.CustomTooltip;
 };
@@ -851,6 +908,7 @@ function useGpuModelOptions({ gpuVendors, gpuCatalog, availableGpus, isBlockedMo
   const hasBlockedModel = selectableModels.some(model => isBlockedModel(vendor, model.name));
 
   return {
+    vendor,
     isAvailabilityKnown,
     vendorOptions,
     showVendor,

@@ -122,17 +122,26 @@ describe(TemplateDetail.name, () => {
   });
 
   it.each([
-    { case: "a trial user on a template that needs a blocked gpu", isTrialing: true, deploy: H100_SDL, isIntentFirst: true, offers: true },
-    { case: "a paying user", isTrialing: false, deploy: H100_SDL, isIntentFirst: true, offers: false },
-    { case: "a template the trial can run", isTrialing: true, deploy: "version: '2.0'", isIntentFirst: true, offers: false },
-    { case: "onboarding_intent_first off", isTrialing: true, deploy: H100_SDL, isIntentFirst: false, offers: false }
-  ])("offers the trial gpu alternatives only to $case: $offers", ({ isTrialing, deploy, isIntentFirst, offers }) => {
-    const { BlockedGpuAlternatives, useFlag } = setup({ template: { deploy }, isTrialing, isIntentFirst });
+    { case: "a trial user on a template that needs a blocked gpu", isTrialing: true, deploy: H100_SDL, offers: true },
+    { case: "a paying user", isTrialing: false, deploy: H100_SDL, offers: false },
+    { case: "a template the trial can run", isTrialing: true, deploy: "version: '2.0'", offers: false }
+  ])("offers the trial gpu alternatives only to $case: $offers", ({ isTrialing, deploy, offers }) => {
+    const { BlockedGpuAlternatives } = setup({ template: { deploy }, isTrialing });
 
     expect(BlockedGpuAlternatives.mock.calls.map(call => call[0])).toEqual(
       offers ? [{ templateId: "akash-network-awesome-akash-comfyui", placement: "template_detail" }] : []
     );
-    expect(useFlag).toHaveBeenCalledWith("onboarding_intent_first");
+  });
+
+  it.each([
+    { case: "a template that needs any gpu", deploy: H100_SDL.replace("h100", "rtx3060ti"), offers: true },
+    { case: "a template without a gpu", deploy: "version: '2.0'", offers: false }
+  ])("offers the locked-gpu alternatives to a trial user on $case while every gpu is locked for the trial: $offers", ({ deploy, offers }) => {
+    const { BlockedGpuAlternatives } = setup({ template: { deploy }, isTrialing: true, isTrialGpuDisabled: true });
+
+    expect(BlockedGpuAlternatives.mock.calls.map(call => call[0])).toEqual(
+      offers ? [{ templateId: "akash-network-awesome-akash-comfyui", placement: "template_detail", isEveryGpuLocked: true }] : []
+    );
   });
 
   it("names the template as an Official one without a version for the page view event, with the marketplace on", () => {
@@ -146,7 +155,7 @@ describe(TemplateDetail.name, () => {
   });
 
   it("names nothing for the page view event while the marketplace is off", () => {
-    const { useTrackTemplateEvent } = setup({ isMarketplaceEnabled: false, isIntentFirst: true });
+    const { useTrackTemplateEvent } = setup({ isMarketplaceEnabled: false });
 
     expect(useTrackTemplateEvent).toHaveBeenLastCalledWith("template_page_viewed", undefined);
   });
@@ -155,9 +164,9 @@ describe(TemplateDetail.name, () => {
     template?: Partial<ApiTemplate>;
     hasInAppHistory?: boolean;
     isTrialing?: boolean;
-    isIntentFirst?: boolean;
     isSignedIn?: boolean;
     isMarketplaceEnabled?: boolean;
+    isTrialGpuDisabled?: boolean;
   }) {
     const template: ApiTemplate = {
       id: "akash-network-awesome-akash-comfyui",
@@ -174,7 +183,9 @@ describe(TemplateDetail.name, () => {
     const TemplateDocuments = vi.fn(() => null);
     const TemplateDeploysAs = vi.fn(() => null);
     const BlockedGpuAlternatives = vi.fn(ComponentMock);
-    const useFlag = vi.fn((flag: string) => (flag === "template_marketplace" ? !!input.isMarketplaceEnabled : !!input.isIntentFirst));
+    const useFlag = vi.fn(
+      (flag: string) => (flag === "template_marketplace" && !!input.isMarketplaceEnabled) || (flag === "trial_gpu_disabled" && !!input.isTrialGpuDisabled)
+    );
     const useTrackTemplateEvent = vi.fn<typeof DEPENDENCIES.useTrackTemplateEvent>();
     const useWallet: typeof DEPENDENCIES.useWallet = () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? false });
     const useServices: typeof DEPENDENCIES.useServices = () =>

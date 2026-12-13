@@ -15,6 +15,11 @@ import {
 } from "@src/workload-abuse/services/email-domain-reputation/email-domain-reputation.service";
 import { RefusedSignupService } from "@src/workload-abuse/services/refused-signup/refused-signup.service";
 import {
+  REVIEW_DEVICE_TRIAL_HOLD_THROTTLE_SECONDS,
+  ReviewDeviceTrialHold,
+  reviewDeviceTrialHoldKeyFor
+} from "@src/workload-abuse/services/review-device-trial-hold/review-device-trial-hold.handler";
+import {
   ReviewNewEmailDomainSignups,
   reviewNewEmailDomainSignupsKeyFor
 } from "@src/workload-abuse/services/review-new-email-domain-signups/review-new-email-domain-signups.handler";
@@ -26,6 +31,7 @@ import { reviewHeldTrialSignupKeyFor, ReviewTrialSignup } from "@src/workload-ab
 import { WorkloadAbuseConfigService } from "@src/workload-abuse/services/workload-abuse-config/workload-abuse-config.service";
 
 type HeldUser = Pick<UserOutput, "id" | "email" | "lastFingerprint" | "lastIp" | "lastUserAgent">;
+type TrialAccount = Pick<UserOutput, "id" | "email">;
 
 function isTiedToBlockedDomain(signal: EmailDomainSignal): signal is HeldSignupBlockEvidence {
   return "blockedDomain" in signal;
@@ -50,6 +56,7 @@ export class TrialSignupHoldService {
 
   async isHeld(user: HeldUser): Promise<boolean> {
     if (await this.#isHeldForLinkedAccounts(user)) return true;
+    if (await this.#isHeldForDeviceTrial(user)) return true;
     if (await this.#isHeldForGeneratedEmailTag(user)) return true;
     if (await this.#isHeldForRefusedSignup(user)) return true;
     if (await this.#isHeldForEmailDomainReputation(user)) return true;
@@ -77,6 +84,53 @@ export class TrialSignupHoldService {
     await this.#reportHeld(user.id, user.lastFingerprint, windowMinutes);
 
     return true;
+  }
+
+  /** Goes by when the device's other accounts got their trial, not when they were last active, so sign-ups spaced out past the review window are held too. */
+  async #isHeldForDeviceTrial(user: HeldUser): Promise<boolean> {
+    const mode = this.config.get("WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_MODE");
+    if (mode === "off" || !user.lastFingerprint) return false;
+
+    const windowDays = this.config.get("WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS");
+    const trialAccounts = await this.#findDeviceTrialAccounts(user.id, user.lastFingerprint, windowDays);
+    if (!trialAccounts.length) return false;
+
+    const context = { userId: user.id, linkedUserIds: trialAccounts.map(account => account.id), windowDays };
+
+    if (mode === "report") {
+      this.logger.info({ event: "TRIAL_SIGNUP_DEVICE_TRIAL_HOLD_DRY_RUN", ...context });
+      return false;
+    }
+
+    this.logger.warn({ event: "TRIAL_SIGNUP_HELD_FOR_DEVICE_TRIAL", ...context });
+    await this.#reportDeviceTrial(user.id, windowDays);
+
+    return true;
+  }
+
+  /** Fails open, for the same reason as the email domain signals. */
+  async #findDeviceTrialAccounts(userId: UserOutput["id"], fingerprint: string, windowDays: number): Promise<TrialAccount[]> {
+    try {
+      return await this.userRepository.findGrantedTrialByFingerprint(fingerprint, userId, windowDays);
+    } catch (error) {
+      this.logger.error({ event: "TRIAL_SIGNUP_DEVICE_TRIAL_CHECK_FAILED", userId, error });
+      return [];
+    }
+  }
+
+  /** Throttled per held account rather than per device, so every further sign-up the device makes is posted. */
+  async #reportDeviceTrial(userId: UserOutput["id"], windowDays: number): Promise<void> {
+    try {
+      await this.txService.outsideTransaction(
+        async () =>
+          await this.jobQueueService.enqueue(new ReviewDeviceTrialHold({ userId, windowDays }), {
+            singletonKey: reviewDeviceTrialHoldKeyFor(userId),
+            singletonSeconds: REVIEW_DEVICE_TRIAL_HOLD_THROTTLE_SECONDS
+          })
+      );
+    } catch (error) {
+      this.logger.error({ event: "TRIAL_SIGNUP_HOLD_REPORT_FAILED", userId, error });
+    }
   }
 
   async #isHeldForGeneratedEmailTag(user: HeldUser): Promise<boolean> {

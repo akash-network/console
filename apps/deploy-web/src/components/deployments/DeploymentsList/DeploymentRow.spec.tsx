@@ -22,6 +22,13 @@ describe("DeploymentRow", () => {
     expect(screen.getByText("project chip")).toBeInTheDocument();
   });
 
+  it("marks the git repository the deployment is built from in the deployment cell", () => {
+    const { DeploymentGitSource } = setup({ deployment: { dseq: "100" } });
+
+    expect(DeploymentGitSource.mock.lastCall?.[0]).toEqual({ dseq: "100" });
+    expect(screen.getAllByRole("cell")[1]).toContainElement(screen.getByText("git source"));
+  });
+
   it("links the deployment name to its detail page", () => {
     setup({ deployment: { dseq: "100", name: "acme-storefront" } });
 
@@ -303,6 +310,7 @@ describe("DeploymentRow", () => {
     const DeploymentStatusBadge = vi.fn(() => <div>status</div>);
     const DeploymentActionsMenu = vi.fn(() => <div>actions</div>);
     const DeploymentProjectChip = vi.fn<typeof DEPENDENCIES.DeploymentProjectChip>(() => <span>project chip</span>);
+    const DeploymentGitSource = vi.fn<typeof DEPENDENCIES.DeploymentGitSource>(() => <span>git source</span>);
 
     const providers: never[] = [];
     const onSelect = vi.fn();
@@ -330,7 +338,8 @@ describe("DeploymentRow", () => {
               DeploymentBadges,
               DeploymentStatusBadge: input.isRenderingStatus ? DEPENDENCIES.DeploymentStatusBadge : DeploymentStatusBadge,
               DeploymentActionsMenu,
-              DeploymentProjectChip
+              DeploymentProjectChip,
+              DeploymentGitSource
             })}
           />
         </tbody>
@@ -353,6 +362,7 @@ describe("DeploymentRow", () => {
       DeploymentStatusBadge,
       DeploymentActionsMenu,
       DeploymentProjectChip,
+      DeploymentGitSource,
       rerenderWith(next: VisitEndpoint[]) {
         endpoints = next;
         rerender(renderRow());

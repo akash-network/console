@@ -1,17 +1,19 @@
 import { useMemo } from "react";
 import { useFormContext } from "react-hook-form";
 import get from "lodash/get";
-import type { z, ZodObject, ZodRawShape } from "zod";
+import type { z, ZodObject } from "zod";
 
 import type { SdlBuilderFormValuesType } from "@src/types";
 import { kvArrayToObject, objectToKvArray } from "@src/utils/keyValue/keyValue";
 
-type Props<T extends ZodObject<ZodRawShape>> = {
+type SdlEnvShape = Record<string, z.ZodType<string | undefined>>;
+
+type Props<T extends ZodObject<SdlEnvShape>> = {
   serviceIndex: number;
   schema: T;
 };
 
-export const useSdlEnv = <T extends ZodObject<ZodRawShape>>({ serviceIndex, schema }: Props<T>) => {
+export const useSdlEnv = <T extends ZodObject<SdlEnvShape>>({ serviceIndex, schema }: Props<T>) => {
   const { formState, watch, setValue, getValues } = useFormContext<SdlBuilderFormValuesType>();
   const { services } = watch();
   const envValues = useMemo(() => (serviceIndex >= 0 && services[serviceIndex]?.env) || [], [serviceIndex, services[serviceIndex]?.env]);
@@ -28,7 +30,7 @@ export const useSdlEnv = <T extends ZodObject<ZodRawShape>>({ serviceIndex, sche
       return {};
     }
 
-    return error?.errors?.reduce(
+    return error?.issues?.reduce(
       (acc, error) => {
         acc[error.path.join(".")] = error.message;
         return acc;

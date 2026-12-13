@@ -35,7 +35,7 @@ describe(UserWalletRepository.name, () => {
     it("claims activation exactly once across concurrent attempts", async () => {
       const { userWalletRepository, wallet } = await setup();
 
-      const results = await Promise.all(Array.from({ length: 5 }, () => userWalletRepository.claimActivation(wallet.id)));
+      const results = await Promise.all(Array.from({ length: 5 }, () => userWalletRepository.claimActivation(wallet.id, { endTrial: true })));
 
       const claimed = results.filter(Boolean);
       expect(claimed).toHaveLength(1);
@@ -45,8 +45,8 @@ describe(UserWalletRepository.name, () => {
     it("returns undefined when the wallet is already activated", async () => {
       const { userWalletRepository, wallet } = await setup();
 
-      const first = await userWalletRepository.claimActivation(wallet.id);
-      const second = await userWalletRepository.claimActivation(wallet.id);
+      const first = await userWalletRepository.claimActivation(wallet.id, { endTrial: true });
+      const second = await userWalletRepository.claimActivation(wallet.id, { endTrial: true });
 
       expect(first?.activatedAt).toBeInstanceOf(Date);
       expect(second).toBeUndefined();
@@ -55,12 +55,40 @@ describe(UserWalletRepository.name, () => {
     it("claims again after activation is unset", async () => {
       const { userWalletRepository, wallet } = await setup();
 
-      const first = await userWalletRepository.claimActivation(wallet.id);
+      const first = await userWalletRepository.claimActivation(wallet.id, { endTrial: true });
       await userWalletRepository.updateById(wallet.id, { activatedAt: null });
-      const second = await userWalletRepository.claimActivation(wallet.id);
+      const second = await userWalletRepository.claimActivation(wallet.id, { endTrial: true });
 
       expect(first?.activatedAt).toBeInstanceOf(Date);
       expect(second?.activatedAt).toBeInstanceOf(Date);
+    });
+
+    it("takes a wallet it activates off the trial without recording a trial end", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      await userWalletRepository.updateById(wallet.id, { isTrialing: true, activatedAt: null, trialEndedAt: null });
+
+      const claimed = await userWalletRepository.claimActivation(wallet.id, { endTrial: true });
+
+      expect(claimed).toMatchObject({ isTrialing: false, trialEndedAt: null });
+      expect(await userWalletRepository.findById(wallet.id)).toMatchObject({ isTrialing: false, trialEndedAt: null });
+    });
+
+    it("keeps a wallet it activates on the trial when the trial is not ending", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      await userWalletRepository.updateById(wallet.id, { isTrialing: true, activatedAt: null });
+
+      const claimed = await userWalletRepository.claimActivation(wallet.id, { endTrial: false });
+
+      expect(claimed).toMatchObject({ isTrialing: true, activatedAt: expect.any(Date) });
+    });
+
+    it("leaves the trial of an already activated wallet to the caller", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      await userWalletRepository.updateById(wallet.id, { isTrialing: true, activatedAt: new Date() });
+
+      await userWalletRepository.claimActivation(wallet.id, { endTrial: true });
+
+      expect((await userWalletRepository.findById(wallet.id))?.isTrialing).toBe(true);
     });
   });
 
@@ -210,6 +238,56 @@ describe(UserWalletRepository.name, () => {
       const locked = await userWalletRepository.findById(wallet.id);
       expect(locked).toMatchObject({ deploymentAllowance: 0, feeAllowance: 0, isTrialing: false, abuseLockedReason: "workload_abuse" });
       expect(locked?.abuseLockedAt).toBeInstanceOf(Date);
+    });
+
+    it("records the lock as the end of a running trial", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      await userWalletRepository.updateById(wallet.id, { isTrialing: true, activatedAt: faker.date.recent(), trialEndedAt: null });
+
+      await userWalletRepository.lockForAbuse(wallet.id, "workload_abuse");
+
+      const locked = await userWalletRepository.findById(wallet.id);
+      expect(locked?.abuseLockedAt).toBeInstanceOf(Date);
+      expect(locked?.trialEndedAt).toEqual(locked?.abuseLockedAt);
+    });
+
+    it("records no trial end for a wallet whose trial never started", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      await userWalletRepository.updateById(wallet.id, { isTrialing: true, activatedAt: null, trialEndedAt: null });
+
+      await userWalletRepository.lockForAbuse(wallet.id, "workload_abuse");
+
+      expect(await userWalletRepository.findById(wallet.id)).toMatchObject({ isTrialing: false, trialEndedAt: null, abuseLockedAt: expect.any(Date) });
+    });
+
+    it("keeps the recorded end of a trial that was over before the lock", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const trialEndedAt = faker.date.past();
+      await userWalletRepository.updateById(wallet.id, { isTrialing: false, trialEndedAt });
+
+      await userWalletRepository.lockForAbuse(wallet.id, "workload_abuse");
+
+      expect((await userWalletRepository.findById(wallet.id))?.trialEndedAt).toEqual(trialEndedAt);
+    });
+
+    it("records no trial end for a wallet that was not on a trial", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      await userWalletRepository.updateById(wallet.id, { isTrialing: false, trialEndedAt: null });
+
+      await userWalletRepository.lockForAbuse(wallet.id, "workload_abuse");
+
+      expect((await userWalletRepository.findById(wallet.id))?.trialEndedAt).toBeNull();
+    });
+
+    it("counts the lock as a change to the wallet", async () => {
+      const { userWalletRepository, wallet } = await setup();
+      const lastChangedAt = faker.date.past();
+      await userWalletRepository.updateById(wallet.id, { updatedAt: lastChangedAt });
+
+      await userWalletRepository.lockForAbuse(wallet.id, "workload_abuse");
+
+      const locked = await userWalletRepository.findById(wallet.id);
+      expect(locked?.updatedAt.getTime()).toBeGreaterThan(lastChangedAt.getTime());
     });
   });
 

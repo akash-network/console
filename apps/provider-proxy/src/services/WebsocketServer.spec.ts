@@ -87,9 +87,8 @@ describe("isJwtExpiredError", () => {
       {
         code: z.ZodIssueCode.invalid_type,
         path: ["auth", "token"],
-        message: "Required",
-        expected: "string",
-        received: "undefined"
+        message: "Invalid input: expected string, received undefined",
+        expected: "string"
       }
     ]);
 
@@ -135,7 +134,7 @@ describe("isJwtExpiredError", () => {
     expect(isJwtExpiredError(error)).toBe(true);
   });
 
-  function buildZodError(issues: z.ZodIssue[]) {
+  function buildZodError(issues: z.core.$ZodIssue[]) {
     return new z.ZodError(issues);
   }
 });

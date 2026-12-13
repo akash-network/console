@@ -114,20 +114,7 @@ describe("BillingDetailsView", () => {
     expect(screen.getByRole("button", { name: "Edit details" })).toBeInTheDocument();
   });
 
-  it("renders nothing and loads nothing while invoices are off", () => {
-    const { useBillingDetailsQuery } = setup({ billingDetails: SAVED, isInvoicesEnabled: false });
-
-    expect(screen.queryByText("Billing details")).not.toBeInTheDocument();
-    expect(useBillingDetailsQuery).not.toHaveBeenCalled();
-  });
-
-  function setup(input: {
-    billingDetails: BillingDetails | undefined;
-    isLoading?: boolean;
-    isError?: boolean;
-    role?: OrganizationRole | null;
-    isInvoicesEnabled?: boolean;
-  }) {
+  function setup(input: { billingDetails: BillingDetails | undefined; isLoading?: boolean; isError?: boolean; role?: OrganizationRole | null }) {
     const activeOrganization: OrganizationOutput | undefined =
       input.role === null
         ? undefined
@@ -152,7 +139,6 @@ describe("BillingDetailsView", () => {
 
     const dependencies: typeof DEPENDENCIES = {
       useBillingDetailsQuery,
-      useFlag: flag => flag === "invoices" && (input.isInvoicesEnabled ?? true),
       useActiveOrganization: () => mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ activeOrganization }),
       BillingDetailsDialog
     };

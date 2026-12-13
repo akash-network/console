@@ -49,11 +49,15 @@ export function describeGpuAvailability(providerCount: number, gpuCount: number 
   return gpuCount === null ? providers : `${gpuCount} free ${gpuCount === 1 ? "GPU" : "GPUs"} on ${providers}`;
 }
 
+export function describeBiddingAlternative(label: string, biddingProviderCount: number): string {
+  return `${biddingProviderCount} ${biddingProviderCount === 1 ? "provider" : "providers"} can host this configuration on ${label}.`;
+}
+
 export function describeNotBiddingProviders(notBiddingCount: number, providerCount: number): string {
   if (notBiddingCount < providerCount) {
-    return `${notBiddingCount} of ${providerCount} providers ${notBiddingCount === 1 ? "hasn't" : "haven't"} bid on recent test deployments of this GPU`;
+    return `${notBiddingCount} of ${providerCount} providers ${notBiddingCount === 1 ? "hasn't" : "haven't"} bid on recent deployments of this GPU`;
   }
   return providerCount === 1
-    ? "The only provider hasn't bid on recent test deployments of this GPU"
-    : `None of the ${providerCount} providers bid on recent test deployments of this GPU`;
+    ? "The only provider hasn't bid on recent deployments of this GPU"
+    : `None of the ${providerCount} providers bid on recent deployments of this GPU`;
 }

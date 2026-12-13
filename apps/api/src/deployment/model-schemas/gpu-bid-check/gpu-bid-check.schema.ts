@@ -16,6 +16,8 @@ export const GpuBidChecks = pgTable(
     model: varchar("model", { length: 255 }).notNull(),
     source: varchar("source", { length: 32 }).$type<GpuBidCheckSource>().notNull(),
     dseq: varchar("dseq", { length: 32 }).notNull(),
+    /** Null for a check no user deployed, and for a user deployment recorded before deployers were kept. */
+    deployer: varchar("deployer", { length: 255 }),
     screened: boolean("screened").notNull(),
     bid: boolean("bid").notNull(),
     checkedAt: timestamp("checked_at", { withTimezone: true }).notNull()

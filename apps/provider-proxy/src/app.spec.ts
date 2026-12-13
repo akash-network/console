@@ -33,6 +33,25 @@ describe(createApp.name, () => {
     expect(logRecords[0]).not.toHaveProperty("jobId");
   });
 
+  it("responds to an invalid proxy request with the validation issues listed in its body", async () => {
+    const { app } = setup();
+
+    const response = await app.request("/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ method: "GET", url: "https://provider.example.com/status" })
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      success: false,
+      error: {
+        name: "ZodError",
+        issues: [expect.objectContaining({ code: "invalid_type", path: ["providerAddress"] })]
+      }
+    });
+  });
+
   it("records each traced request as a span of the caller's trace with no request headers among its attributes", async () => {
     const { app, finishedSpans } = setup();
     const tracedRequest = {
