@@ -1,29 +1,31 @@
+import type { SQL } from "drizzle-orm";
 import { and, isNull, lte, or, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
-import { Deployments, Leases, Providers } from "@src/db/schema";
+import { Leases, Providers } from "@src/db/schema";
 import type { LegacyDatabase } from "@src/parity/legacy-db";
 import type { CheckResult, Mismatch, ParityCheck } from "@src/parity/report";
 import type { ChainDatabase } from "@src/providers/db.provider";
 
 interface EntitySet {
   name: string;
-  v2: { table: PgTable; createdHeight: PgColumn; closedHeight: PgColumn };
+  v2: { table: PgTable; createdHeight: PgColumn; closedHeight: PgColumn; counted: SQL };
   legacyCountAt: (legacy: LegacyDatabase, height: number) => Promise<number>;
 }
 
+/** The legacy indexer closes a deployment when its last lease closes and the chain keeps it open, so deployments are counted through their open leases, which both sides define alike. */
 const ENTITY_SETS: EntitySet[] = [
   {
-    name: "deployments",
-    v2: { table: Deployments, createdHeight: Deployments.createdHeight, closedHeight: Deployments.closedHeight },
+    name: "deployments with an open lease",
+    v2: { table: Leases, createdHeight: Leases.createdHeight, closedHeight: Leases.closedHeight, counted: sql`DISTINCT ${Leases.deploymentId}` },
     legacyCountAt: (legacy, height) =>
       legacyCount(
-        legacy`SELECT count(*)::int AS count FROM deployment WHERE "createdHeight" <= ${height} AND ("closedHeight" IS NULL OR "closedHeight" > ${height})`
+        legacy`SELECT count(DISTINCT "deploymentId")::int AS count FROM lease WHERE "createdHeight" <= ${height} AND ("closedHeight" IS NULL OR "closedHeight" > ${height})`
       )
   },
   {
     name: "leases",
-    v2: { table: Leases, createdHeight: Leases.createdHeight, closedHeight: Leases.closedHeight },
+    v2: { table: Leases, createdHeight: Leases.createdHeight, closedHeight: Leases.closedHeight, counted: sql`*` },
     legacyCountAt: (legacy, height) =>
       legacyCount(
         legacy`SELECT count(*)::int AS count FROM lease WHERE "createdHeight" <= ${height} AND ("closedHeight" IS NULL OR "closedHeight" > ${height})`
@@ -31,7 +33,7 @@ const ENTITY_SETS: EntitySet[] = [
   },
   {
     name: "providers",
-    v2: { table: Providers, createdHeight: Providers.createdHeight, closedHeight: Providers.deletedHeight },
+    v2: { table: Providers, createdHeight: Providers.createdHeight, closedHeight: Providers.deletedHeight, counted: sql`*` },
     legacyCountAt: (legacy, height) =>
       legacyCount(
         legacy`SELECT count(*)::int AS count FROM provider WHERE "createdHeight" <= ${height} AND ("deletedHeight" IS NULL OR "deletedHeight" > ${height})`
@@ -39,7 +41,7 @@ const ENTITY_SETS: EntitySet[] = [
   }
 ];
 
-/** How many deployments, leases and providers were open at each fixed height on both systems: a lifecycle check that does not depend on either tip. */
+/** How many leases, deployments holding one and providers were open at each fixed height on both systems: a lifecycle check that does not depend on either tip. */
 export class ActiveSetsCheck implements ParityCheck {
   readonly name = "active-sets";
   readonly #db: ChainDatabase;
@@ -77,7 +79,7 @@ export class ActiveSetsCheck implements ParityCheck {
 
   async #v2CountAt(set: EntitySet, height: number): Promise<number> {
     const [row] = await this.#db
-      .select({ count: sql<number>`count(*)::int` })
+      .select({ count: sql<number>`count(${set.v2.counted})::int` })
       .from(set.v2.table)
       .where(and(lte(set.v2.createdHeight, height), or(isNull(set.v2.closedHeight), sql`${set.v2.closedHeight} > ${height}`)));
     return row.count;

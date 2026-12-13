@@ -255,9 +255,11 @@ USD spend follows the legacy rule: each day's AKT spend is priced at that day's 
 | Check          | Compares                                                                                                | Needs                                           |
 | -------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | `daily-counts` | Per-UTC-day block and transaction counts over the heights both databases hold                           | `LEGACY_POSTGRES_DB_URI`                        |
-| `active-sets`  | How many deployments, leases and providers were open at each `PARITY_HEIGHTS` height                    | `LEGACY_POSTGRES_DB_URI`, `PARITY_HEIGHTS`      |
+| `active-sets`  | How many leases, deployments holding one and providers were open at each `PARITY_HEIGHTS` height        | `LEGACY_POSTGRES_DB_URI`, `PARITY_HEIGHTS`      |
 | `balances`     | The reconcile check: sampled balances and the total supply against the chain at the sync checkpoint     | an archival node in `RPC_NODE_ENDPOINTS`        |
 | `http`         | What the legacy Console API and the api role serve for the endpoints the delegation layer switches over | `LEGACY_API_BASE_URL`, `PARITY_V2_API_BASE_URL` |
+
+The active-sets check counts deployments through their open leases. The legacy indexer closes a deployment when its last lease closes, and its mainnet database also marks 5,836 deployments that never had a lease as closed at their creation height, while the chain keeps all of them open until the owner closes them. The daily `escrow-check` compares the open deployments themselves with the chain.
 
 The http check reduces both responses to the fields both sides serve before diffing them: block detail at each `PARITY_HEIGHTS` height (hash, time, gas, every transaction's hash, success and message types), the latest `PARITY_SAMPLE_LIMIT` blocks over the heights both lists share, each `PARITY_ADDRESSES` page aligned on the newest height both sides have indexed, and the live network stats, USD spend included, only when both sides are at the same height. A part that cannot be compared because the two tips differ (including a fixed height neither side has reached) is reported as skipped, never as a failure; a part whose endpoint fails is reported as failed on its own line while the other parts still run. Address pages are matched by transaction hash, so a transaction present on one side only shows up once.
 

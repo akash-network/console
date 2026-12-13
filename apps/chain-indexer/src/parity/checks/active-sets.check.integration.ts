@@ -9,7 +9,7 @@ import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 
 describe(ActiveSetsCheck.name, () => {
-  it("passes when the active deployment, lease and provider counts agree at every height", async () => {
+  it("passes when the active lease, leased deployment and provider counts agree at every height", async () => {
     const { check } = await setup({ legacyLeaseClosedHeight: 30 });
 
     const result = await check.run();
@@ -23,10 +23,21 @@ describe(ActiveSetsCheck.name, () => {
     const result = await check.run();
 
     expect(result.status).toBe("fail");
-    expect(result.mismatches).toEqual([{ subject: "leases@40", expected: 1, actual: 0 }]);
+    expect(result.mismatches).toEqual([
+      { subject: "deployments with an open lease@40", expected: 1, actual: 0 },
+      { subject: "leases@40", expected: 1, actual: 0 }
+    ]);
   });
 
-  async function setup(input: { legacyLeaseClosedHeight: number | null }) {
+  it("counts a deployment once however many of its leases are open, and not at all without a lease", async () => {
+    const { check } = await setup({ legacyLeaseClosedHeight: 30, secondLeaseOpenFrom: 14 });
+
+    const result = await check.run();
+
+    expect(result).toEqual({ name: "active-sets", status: "pass", summary: "3 entity sets agree at heights 20, 40", mismatches: [] });
+  });
+
+  async function setup(input: { legacyLeaseClosedHeight: number | null; secondLeaseOpenFrom?: number }) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     await db.delete(Leases);
     await db.delete(DeploymentGroups);
@@ -38,27 +49,25 @@ describe(ActiveSetsCheck.name, () => {
       .insert(Accounts)
       .values([{ address: "akash1owner" }, { address: "akash1provider" }])
       .returning();
-    const [deployment] = await db
-      .insert(Deployments)
-      .values({
-        ownerAccountId: owner.id,
-        dseq: "1",
-        denom: "uakt",
-        deposit: "0",
-        balance: "0",
-        withdrawnAmount: "0",
-        lastProcessedHeight: 10,
-        createdHeight: 10,
-        createdAt: new Date(),
-        cpuUnits: 0,
-        gpuUnits: 0,
-        memoryBytes: 0,
-        ephemeralStorageBytes: 0,
-        persistentStorageBytes: 0
-      })
-      .returning();
+    const deploymentRow = {
+      ownerAccountId: owner.id,
+      dseq: "1",
+      denom: "uakt",
+      deposit: "0",
+      balance: "0",
+      withdrawnAmount: "0",
+      lastProcessedHeight: 10,
+      createdHeight: 10,
+      createdAt: new Date(),
+      cpuUnits: 0,
+      gpuUnits: 0,
+      memoryBytes: 0,
+      ephemeralStorageBytes: 0,
+      persistentStorageBytes: 0
+    };
+    const [deployment] = await db.insert(Deployments).values(deploymentRow).returning();
     const [group] = await db.insert(DeploymentGroups).values({ deploymentId: deployment.id, gseq: 1 }).returning();
-    await db.insert(Leases).values({
+    const lease = {
       deploymentId: deployment.id,
       deploymentGroupId: group.id,
       gseq: 1,
@@ -75,17 +84,22 @@ describe(ActiveSetsCheck.name, () => {
       memoryBytes: 0,
       ephemeralStorageBytes: 0,
       persistentStorageBytes: 0
-    });
+    };
+    await db.insert(Leases).values(lease);
+    if (input.secondLeaseOpenFrom !== undefined) {
+      await db.insert(Leases).values({ ...lease, oseq: 2, createdHeight: input.secondLeaseOpenFrom, closedHeight: null });
+      await db.insert(Deployments).values({ ...deploymentRow, dseq: "2" });
+    }
     await db.insert(Providers).values({ ownerAccountId: provider.id, hostUri: "https://p", attributes: [], lastProcessedHeight: 5, createdHeight: 5 });
 
     await db.execute(sql`DROP TABLE IF EXISTS public.lease`);
-    await db.execute(sql`DROP TABLE IF EXISTS public.deployment`);
     await db.execute(sql`DROP TABLE IF EXISTS public.provider`);
-    await db.execute(sql`CREATE TABLE public.deployment ("createdHeight" integer NOT NULL, "closedHeight" integer)`);
-    await db.execute(sql`CREATE TABLE public.lease ("createdHeight" integer NOT NULL, "closedHeight" integer)`);
+    await db.execute(sql`CREATE TABLE public.lease ("deploymentId" integer NOT NULL, "createdHeight" integer NOT NULL, "closedHeight" integer)`);
     await db.execute(sql`CREATE TABLE public.provider ("createdHeight" integer NOT NULL, "deletedHeight" integer)`);
-    await db.execute(sql`INSERT INTO public.deployment VALUES (10, NULL)`);
-    await db.execute(sql`INSERT INTO public.lease VALUES (12, ${input.legacyLeaseClosedHeight})`);
+    await db.execute(sql`INSERT INTO public.lease VALUES (7, 12, ${input.legacyLeaseClosedHeight})`);
+    if (input.secondLeaseOpenFrom !== undefined) {
+      await db.execute(sql`INSERT INTO public.lease VALUES (7, ${input.secondLeaseOpenFrom}, NULL)`);
+    }
     await db.execute(sql`INSERT INTO public.provider VALUES (5, NULL)`);
 
     const legacy = createLegacyDatabase(process.env.POSTGRES_DB_URI!);
