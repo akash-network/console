@@ -1700,6 +1700,10 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                                               "description": "The image the service now runs, when the update changed it.",
                                               "type": "string",
                                             },
+                                            "previousImage": {
+                                              "description": "The image the service ran before, when the update changed it on a service that already had one.",
+                                              "type": "string",
+                                            },
                                             "removedEnv": {
                                               "description": "Environment variables the update removed, by name.",
                                               "items": {
@@ -2129,6 +2133,10 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                                       },
                                       "image": {
                                         "description": "The image the service now runs, when the update changed it.",
+                                        "type": "string",
+                                      },
+                                      "previousImage": {
+                                        "description": "The image the service ran before, when the update changed it on a service that already had one.",
                                         "type": "string",
                                       },
                                       "removedEnv": {

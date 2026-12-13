@@ -4362,7 +4362,7 @@ describe(DeploymentWriterService.name, () => {
         userId: "user-1",
         dseq: "1234",
         manifestVersion: Buffer.from(new Uint8Array([1, 2, 3])).toString("base64"),
-        changes: { services: [{ service: "web", image: "x" }] }
+        changes: { services: [{ service: "web", image: "x", previousImage: "nginx" }] }
       };
 
       it("records the update as succeeded once the manifest is pushed", async () => {
@@ -4436,7 +4436,10 @@ describe(DeploymentWriterService.name, () => {
         await service.patchByUserIdAndDseq("user-1", "1234", { services: { web: { image: "x" } }, name: "renamed" }, ability);
 
         expect(activityService.record).toHaveBeenCalledWith({
-          ...updatedActivityOf({ ...SAVED, changes: { name: { from: "web-update", to: "renamed" }, services: [{ service: "web", image: "x" }] } }),
+          ...updatedActivityOf({
+            ...SAVED,
+            changes: { name: { from: "web-update", to: "renamed" }, services: [{ service: "web", image: "x", previousImage: "nginx" }] }
+          }),
           organizationId: "personal-organization-1"
         });
       });
@@ -4518,7 +4521,7 @@ describe(DeploymentWriterService.name, () => {
 
     describe("patchInBackgroundByUserIdAndDseq", () => {
       const SAVED_VERSION = Buffer.from(new Uint8Array([1, 2, 3])).toString("base64");
-      const CHANGES = { services: [{ service: "web", image: "x" }] };
+      const CHANGES = { services: [{ service: "web", image: "x", previousImage: "nginx" }] };
 
       it("saves the patch together with its pending activity, its apply and a check on it", async () => {
         const { service, ability, transactionLog } = setup();

@@ -28,16 +28,21 @@ export function deploymentChangesOf({ name, services }: { name: NameChange; serv
 }
 
 function serviceChangesOf(service: string, before: SdlService | undefined, after: SdlService | undefined): DeploymentServiceChanges | undefined {
-  const image = after?.image !== before?.image ? after?.image : undefined;
   const settings = DEPLOYMENT_SERVICE_SETTINGS.filter(setting => !isDeepStrictEqual(settingOf(before, setting), settingOf(after, setting)));
   const changes: DeploymentServiceChanges = {
     service,
-    ...(image ? { image } : {}),
+    ...imageChangeOf(before?.image, after?.image),
     ...envChangesOf(envOf(before), envOf(after)),
     ...(settings.length > 0 ? { settings } : {})
   };
 
   return Object.keys(changes).length > 1 ? changes : undefined;
+}
+
+function imageChangeOf(before: string | undefined, after: string | undefined): Pick<DeploymentServiceChanges, "image" | "previousImage"> {
+  if (!after || after === before) return {};
+
+  return { image: after, ...(before ? { previousImage: before } : {}) };
 }
 
 function settingOf(service: SdlService | undefined, setting: DeploymentServiceSetting): unknown {

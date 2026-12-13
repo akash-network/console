@@ -13,6 +13,7 @@ const DeploymentChangesSchema = z.object({
       z.object({
         service: z.string(),
         image: z.string().optional(),
+        previousImage: z.string().optional(),
         addedEnv: NamesSchema.optional(),
         changedEnv: NamesSchema.optional(),
         removedEnv: NamesSchema.optional(),
@@ -56,10 +57,10 @@ function renameSentenceOf({ from, to }: NonNullable<DeploymentChanges["name"]>):
   return from ? `Renamed from “${from}”.` : `Named “${to}”.`;
 }
 
-function serviceSentenceOf({ service, image, addedEnv = [], changedEnv = [], removedEnv = [], settings = [] }: ServiceChanges): string[] {
+function serviceSentenceOf({ service, image, previousImage, addedEnv = [], changedEnv = [], removedEnv = [], settings = [] }: ServiceChanges): string[] {
   const settingLabels = settings.flatMap(setting => SETTING_LABELS.get(setting) ?? []);
   const clauses = [
-    ...(image ? [`set the image to ${shortImageOf(image)}`] : []),
+    ...(image ? [imageClauseOf(image, previousImage)] : []),
     ...(addedEnv.length > 0 ? [`added ${listOf(addedEnv)}`] : []),
     ...(changedEnv.length > 0 ? [`changed ${listOf(changedEnv)}`] : []),
     ...(removedEnv.length > 0 ? [`removed ${listOf(removedEnv)}`] : []),
@@ -67,6 +68,10 @@ function serviceSentenceOf({ service, image, addedEnv = [], changedEnv = [], rem
   ];
 
   return clauses.length > 0 ? [`${capitalizeFirstLetter(joinedClauses(clauses))} in ${service}.`] : [];
+}
+
+function imageClauseOf(image: string, previousImage: string | undefined): string {
+  return previousImage ? `changed the image from ${shortImageOf(previousImage)} to ${shortImageOf(image)}` : `set the image to ${shortImageOf(image)}`;
 }
 
 /** A digest-pinned reference, as Git deployments write, runs past 100 characters, so it is named the way `docker images` names an image ID. */
