@@ -12,7 +12,19 @@ describe(dockerCliOver.name, () => {
     const output = await dockerCliOver(exec)(["pull", "registry.example.com/app:1"]);
 
     expect(output).toBe("sha256:abc");
-    expect(exec).toHaveBeenCalledWith("docker", ["pull", "registry.example.com/app:1"], { maxBuffer: 1024 * 1024 });
+    expect(exec).toHaveBeenCalledWith("docker", ["pull", "registry.example.com/app:1"], { maxBuffer: 1024 * 1024, env: process.env });
+  });
+
+  it("runs docker with the given variables added to its own environment", async () => {
+    const token = faker.string.alphanumeric(40);
+    const exec = vi.fn(async () => ({ stdout: "" }));
+
+    await dockerCliOver(exec)(["run", "--env", "CONSOLE_GIT_TOKEN", "builder"], { CONSOLE_GIT_TOKEN: token });
+
+    expect(exec).toHaveBeenCalledWith("docker", ["run", "--env", "CONSOLE_GIT_TOKEN", "builder"], {
+      maxBuffer: 1024 * 1024,
+      env: { ...process.env, CONSOLE_GIT_TOKEN: token }
+    });
   });
 
   it("reports a failed command by its subcommand and what docker printed, leaving out the arguments", async () => {
@@ -56,6 +68,7 @@ describe(DockerAppRuntimeService.name, () => {
   describe("startBuild", () => {
     it("runs the build script detached in a locked-down container named after the build, reaching host services under the host's name", async () => {
       const buildId = faker.string.uuid();
+      const gitToken = faker.string.alphanumeric(40);
       const { service, docker } = setup();
 
       const buildRef = await service.startBuild(createApp(), {
@@ -65,35 +78,42 @@ describe(DockerAppRuntimeService.name, () => {
         env: {
           CONSOLE_REPORT_URL: `http://localhost:3080/v1/app-builds/${buildId}`,
           CONSOLE_CLONE_URL: "http://localhost:8090/acme/web-shop.git?mirror=localhost:8091",
-          CONSOLE_GIT_TOKEN: ""
+          CONSOLE_GIT_TOKEN: gitToken
         }
       });
 
       expect(buildRef).toBe(`console-build-${buildId}`);
-      expect(docker).toHaveBeenCalledWith([
-        "run",
-        "--detach",
-        "--rm",
-        "--name",
-        `console-build-${buildId}`,
-        "--cap-drop",
-        "ALL",
-        "--security-opt",
-        "no-new-privileges",
-        "--add-host",
-        "host.docker.internal:host-gateway",
-        "--env",
-        `CONSOLE_REPORT_URL=http://host.docker.internal:3080/v1/app-builds/${buildId}`,
-        "--env",
-        "CONSOLE_CLONE_URL=http://host.docker.internal:8090/acme/web-shop.git?mirror=host.docker.internal:8091",
-        "--env",
-        "CONSOLE_GIT_TOKEN=",
-        "--entrypoint",
-        "sh",
-        "heroku/builder:24",
-        "-c",
-        "echo build"
-      ]);
+      expect(docker).toHaveBeenCalledWith(
+        [
+          "run",
+          "--detach",
+          "--rm",
+          "--name",
+          `console-build-${buildId}`,
+          "--cap-drop",
+          "ALL",
+          "--security-opt",
+          "no-new-privileges",
+          "--add-host",
+          "host.docker.internal:host-gateway",
+          "--env",
+          "CONSOLE_REPORT_URL",
+          "--env",
+          "CONSOLE_CLONE_URL",
+          "--env",
+          "CONSOLE_GIT_TOKEN",
+          "--entrypoint",
+          "sh",
+          "heroku/builder:24",
+          "-c",
+          "echo build"
+        ],
+        {
+          CONSOLE_REPORT_URL: `http://host.docker.internal:3080/v1/app-builds/${buildId}`,
+          CONSOLE_CLONE_URL: "http://host.docker.internal:8090/acme/web-shop.git?mirror=host.docker.internal:8091",
+          CONSOLE_GIT_TOKEN: gitToken
+        }
+      );
     });
 
     it("fails when docker cannot start the build container", async () => {

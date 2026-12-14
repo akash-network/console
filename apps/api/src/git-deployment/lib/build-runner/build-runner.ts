@@ -1,6 +1,6 @@
 /**
  * Runs inside the builder image as its unprivileged user: fetches one commit, builds it with the Cloud Native Buildpacks lifecycle and pushes the image, with no Docker daemon.
- * It carries no value of its own, so it can be read by anyone who can read the lease; everything secret arrives through the environment.
+ * It carries no value of its own, so it can be read by anyone who can read the lease; everything secret arrives through the environment and stays off command lines, which any process can read.
  */
 export const BUILD_RUNNER_SCRIPT = `set -u
 STATE=/tmp/console-build
@@ -8,9 +8,21 @@ LOG="$STATE/build.log"
 mkdir -p "$STATE"
 : > "$LOG"
 echo 0 > "$STATE/sent"
+report_token=$(printf '%s' "$CONSOLE_REPORT_TOKEN" | tr -d '\\r\\n' | sed 's/[\\\\"]/\\\\&/g')
 
 report() {
-  curl -fsS -m 20 -X POST -H "X-Console-Build-Token: $CONSOLE_REPORT_TOKEN" -H "Content-Type: $2" --data-binary "$3" "$CONSOLE_REPORT_URL/$1" >/dev/null 2>&1
+  printf 'header = "X-Console-Build-Token: %s"\\nheader = "Content-Type: %s"\\n' "$report_token" "$2" |
+    curl -fsS -m 20 -K - -X POST --data-binary "$3" "$CONSOLE_REPORT_URL/$1" >/dev/null 2>&1
+}
+
+fetch_commit() {
+  if [ -z "$CONSOLE_GIT_TOKEN" ]; then
+    git fetch -q --depth 1 origin "$CONSOLE_COMMIT"
+    return
+  fi
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader \\
+    GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$CONSOLE_GIT_TOKEN" | base64 | tr -d '\\n')" \\
+    git fetch -q --depth 1 origin "$CONSOLE_COMMIT"
 }
 
 flush_logs() {
@@ -29,12 +41,8 @@ build() {
   cd "$STATE/source" || return 1
   git init -q . || return 1
   git remote add origin "$CONSOLE_CLONE_URL" || return 1
-  if [ -n "$CONSOLE_GIT_TOKEN" ]; then
-    git config http.extraHeader "Authorization: Basic $(printf 'x-access-token:%s' "$CONSOLE_GIT_TOKEN" | base64 | tr -d '\\n')" || return 1
-  fi
-  git fetch -q --depth 1 origin "$CONSOLE_COMMIT" || return 1
+  fetch_commit || return 1
   git checkout -q FETCH_HEAD || return 1
-  git config --unset http.extraHeader
   source_kb=$(du -sk . | cut -f1)
   if [ "$source_kb" -gt "$CONSOLE_MAX_SOURCE_KB" ]; then
     echo "The repository is larger than the source limit of $CONSOLE_MAX_SOURCE_KB KB"
