@@ -5,6 +5,7 @@ import type { ProviderCleanupService } from "@src/billing/services/provider-clea
 import { cacheEngine } from "@src/caching/helpers";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type { ProviderService } from "@src/provider/services/provider/provider.service";
+import type { ProviderSearchService } from "@src/provider/services/provider-search/provider-search.service";
 import type { ProviderStatsService } from "@src/provider/services/provider-stats/provider-stats.service";
 import type { TrialProvidersService } from "@src/provider/services/trial-providers/trial-providers.service";
 import { ProviderController } from "./provider.controller";
@@ -49,6 +50,7 @@ describe(ProviderController.name, () => {
       mock<ProviderCleanupService>(),
       providerService,
       mock<ProviderStatsService>(),
+      mock<ProviderSearchService>(),
       mockConfigService<CoreConfigService>({ AEP86_PROVIDER_VERIFICATION_ENABLED: verificationEnabled })
     );
 

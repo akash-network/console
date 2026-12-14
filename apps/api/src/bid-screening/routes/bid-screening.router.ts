@@ -6,8 +6,8 @@ import { container } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import { BID_SCREENING_CONFIG } from "@src/bid-screening/providers/config.provider";
-import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { findRequestedGpuModels, ProviderGpuBiddingService } from "@src/bid-screening/services/provider-gpu-bidding/provider-gpu-bidding.service";
+import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_NONE } from "@src/core/services/openapi-docs/openapi-security";

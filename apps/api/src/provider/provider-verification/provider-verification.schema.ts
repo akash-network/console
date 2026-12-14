@@ -1,7 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
 const NullableTimestampSchema = z.string().datetime().nullable();
-const NullableBase64Schema = z.string().nullable().openapi({ description: "Base64-encoded bytes, or null when the chain field is empty" });
+const NullableBase64Schema = z.string().nullable().openapi({ description: "Base64-encoded bytes, or null when the field is empty" });
 const UIntStringSchema = z.string().regex(/^\d+$/);
 
 export const ProviderVerificationTierSchema = z.enum(["L0", "L1", "L2", "L3", "L4", "unknown"]);
@@ -175,7 +175,7 @@ export const ProviderVerificationListViewSchema = z.object({
   provider: z.string(),
   moduleActive: z.boolean().nullable(),
   summary: z.object({
-    effectiveTier: ProviderVerificationTierSchema.nullable().openapi({ description: "Tier used by the chain tier gate, including active discrepancy grace" }),
+    effectiveTier: ProviderVerificationTierSchema.nullable().openapi({ description: "Tier used to determine eligibility, including active discrepancy grace" }),
     validAuditorCount: z.number().int().nonnegative().nullable(),
     capabilities: z.array(ProviderVerificationCapabilitySchema).nullable(),
     snapshotState: ProviderVerificationSnapshotStateSchema,
@@ -197,7 +197,7 @@ export const ProviderVerificationViewSchema = z.object({
   }),
   summary: z.object({
     bestAttestedTier: ProviderVerificationTierSchema.nullable(),
-    effectiveTier: ProviderVerificationTierSchema.nullable().openapi({ description: "Tier used by the chain tier gate, including active discrepancy grace" }),
+    effectiveTier: ProviderVerificationTierSchema.nullable().openapi({ description: "Tier used to determine eligibility, including active discrepancy grace" }),
     capabilities: z.array(ProviderVerificationCapabilitySchema).nullable(),
     validAttestationCount: z.number().int().nonnegative().nullable(),
     validAuditorCount: z.number().int().nonnegative().nullable(),

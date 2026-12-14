@@ -14,7 +14,7 @@ const route = createRoute({
   request: {
     query: z.object({
       after: z.string().regex(/^\d+$/).default("0"),
-      limit: z.number({ coerce: true }).int().min(1).max(100).default(100)
+      limit: z.coerce.number().int().min(1).max(100).default(100)
     })
   },
   responses: {

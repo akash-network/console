@@ -32,7 +32,7 @@ describe(ProviderVerificationTierDemotionRepository.name, () => {
     });
 
     const stream = { streamId: "a3d46e08-d84a-4ab5-b23c-08fc10a575f6" } as VerificationProviderTierStream;
-    const params = { params: { verification_module_active: true } } as VerificationParams;
+    const params = { params: { verification_module_active: true } } as unknown as VerificationParams;
     const head = { id: "12" } as VerificationProviderTierDemotion;
     const demotions = [{ id: "11" }] as VerificationProviderTierDemotion[];
     vi.spyOn(VerificationProviderTierStream, "findByPk").mockResolvedValue(stream);
