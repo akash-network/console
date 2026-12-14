@@ -78,7 +78,7 @@ export interface ChainDef {
 }
 
 /** Kept out of akash-network/net because the address is temporary, so the published sandbox nodes must stay in the list beside it. */
-const TEMPORARY_SANDBOX_ARCHIVAL_RPC_NODE = "http://23.147.152.118:26657";
+export const TEMPORARY_SANDBOX_ARCHIVAL_RPC_NODE = "http://23.147.152.118:26657";
 
 interface AkashSandboxChainOverrideInput {
   chainId?: string;
