@@ -1,4 +1,4 @@
-import type { CPUInfo } from "@akashnetwork/chain-sdk/private-types/provider.akash.v1";
+import type { CPUInfo } from "@akashnetwork/provider-stream-sdk/private-types/provider.akash.v1";
 import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
