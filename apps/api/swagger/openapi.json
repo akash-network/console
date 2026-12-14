@@ -30826,6 +30826,10 @@
                                               "type": "string",
                                               "description": "The image the service now runs, when the update changed it."
                                             },
+                                            "previousImage": {
+                                              "type": "string",
+                                              "description": "The image the service ran before, when the update changed it on a service that already had one."
+                                            },
                                             "addedEnv": {
                                               "type": "array",
                                               "items": {
@@ -31144,6 +31148,10 @@
                                       "image": {
                                         "type": "string",
                                         "description": "The image the service now runs, when the update changed it."
+                                      },
+                                      "previousImage": {
+                                        "type": "string",
+                                        "description": "The image the service ran before, when the update changed it on a service that already had one."
                                       },
                                       "addedEnv": {
                                         "type": "array",

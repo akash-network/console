@@ -17881,6 +17881,8 @@ export interface operations {
                       service: string;
                       /** @description The image the service now runs, when the update changed it. */
                       image?: string;
+                      /** @description The image the service ran before, when the update changed it on a service that already had one. */
+                      previousImage?: string;
                       /** @description Environment variables the update added, by name. */
                       addedEnv?: string[];
                       /** @description Environment variables the update gave a new value, by name. */
@@ -18039,6 +18041,8 @@ export interface operations {
                     service: string;
                     /** @description The image the service now runs, when the update changed it. */
                     image?: string;
+                    /** @description The image the service ran before, when the update changed it on a service that already had one. */
+                    previousImage?: string;
                     /** @description Environment variables the update added, by name. */
                     addedEnv?: string[];
                     /** @description Environment variables the update gave a new value, by name. */

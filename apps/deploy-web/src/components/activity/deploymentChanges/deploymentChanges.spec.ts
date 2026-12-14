@@ -16,6 +16,35 @@ describe("deploymentChanges", () => {
       expect(describeDeploymentChanges({ services: [{ service: "web", image: "nginx:1.27" }] })).toBe("Set the image to nginx:1.27 in web.");
     });
 
+    it("names the image a service ran before beside the one it now runs", () => {
+      const detail = describeDeploymentChanges({ services: [{ service: "web", image: "nginx:1.27", previousImage: "nginx:1.26" }] });
+
+      expect(detail).toBe("Changed the image from nginx:1.26 to nginx:1.27 in web.");
+    });
+
+    it("names both images of a digest-pinned change by their short digests", () => {
+      const detail = describeDeploymentChanges({
+        services: [
+          {
+            service: "app",
+            image: "registry.example.com/apps/app@sha256:a0671da61e98c10eb3af6d15645dacd27d19619e2cf084885a6e01881244bc90",
+            previousImage: "registry.example.com/apps/app@sha256:5b1f0c2d3e4a5b1f0c2d3e4a5b1f0c2d3e4a5b1f0c2d3e4a5b1f0c2d3e4a5b1f"
+          }
+        ]
+      });
+
+      expect(detail).toBe("Changed the image from sha256:5b1f0c2d3e4a to sha256:a0671da61e98 in app.");
+    });
+
+    it("names both images in full when a digest-pinned image moves to another repository", () => {
+      const previousImage = "registry.example.com/apps/app@sha256:a0671da61e98c10eb3af6d15645dacd27d19619e2cf084885a6e01881244bc90";
+      const image = "registry.example.com/moved/app@sha256:a0671da61e98c10eb3af6d15645dacd27d19619e2cf084885a6e01881244bc90";
+
+      const detail = describeDeploymentChanges({ services: [{ service: "app", image, previousImage }] });
+
+      expect(detail).toBe(`Changed the image from ${previousImage} to ${image} in app.`);
+    });
+
     it("names an image pinned by digest by its short digest", () => {
       const image = "registry.example.com/apps/0a7bdee5-1ce5-449f-9a9a-cbab6eb149a2@sha256:a0671da61e98c10eb3af6d15645dacd27d19619e2cf084885a6e01881244bc90";
 
@@ -103,7 +132,10 @@ describe("deploymentChanges", () => {
 
   describe(readDeploymentChanges.name, () => {
     it("reads changes in the shape the api writes", () => {
-      const changes = { name: { from: "web", to: "web-update" }, services: [{ service: "web", changedEnv: ["API_URL"] }] };
+      const changes = {
+        name: { from: "web", to: "web-update" },
+        services: [{ service: "web", image: "nginx:1.27", previousImage: "nginx:1.26", changedEnv: ["API_URL"] }]
+      };
 
       expect(readDeploymentChanges(changes)).toEqual(changes);
     });
