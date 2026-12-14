@@ -1,6 +1,6 @@
+import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
 import { createProviderSDK } from "@akashnetwork/provider-stream-sdk";
 import type { CPUInfo, NodeResources, ResourcesMetric, Status as ProviderStatus } from "@akashnetwork/provider-stream-sdk/private-types/provider.akash.v1";
-import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
 import { minutesToMilliseconds } from "date-fns";
 import memoize from "lodash/memoize";
 
