@@ -1,6 +1,5 @@
-import { useRef } from "react";
-import { useVerificationProviderPreflight } from "./verificationProviderPreflight";
 import type { ReactNode } from "react";
+import { useRef } from "react";
 import type { FieldErrors } from "react-hook-form";
 import { useFormContext } from "react-hook-form";
 import { Button, Snackbar } from "@akashnetwork/ui/components";
@@ -32,6 +31,7 @@ import type { DeploymentFlow } from "../useDeploymentFlow/useDeploymentFlow";
 import { listInvalidFieldMessages, listInvalidFieldPaths } from "./invalidFieldMessages";
 import type { TrialGpuBlockSummary } from "./trialGpuFit";
 import { describeTrialGpuBlocks, listFreeTrialGpus, moveServicesToTrialGpus, nameTrialGpu, summarizeTrialGpuBlocks } from "./trialGpuFit";
+import { useVerificationProviderPreflight } from "./verificationProviderPreflight";
 
 export const DEPENDENCIES = {
   useVerificationProviderPreflight,

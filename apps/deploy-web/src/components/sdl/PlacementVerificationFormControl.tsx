@@ -18,7 +18,7 @@ import {
   SelectValue,
   Switch
 } from "@akashnetwork/ui/components";
-import { Trash2 as Bin, Info as InfoCircle, Plus } from "lucide-react";
+import { Info as InfoCircle, Plus,Trash2 as Bin } from "lucide-react";
 import { nanoid } from "nanoid";
 
 import type { PlacementVerificationType, SdlBuilderFormValuesType } from "@src/types";
