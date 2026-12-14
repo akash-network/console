@@ -36,6 +36,15 @@ describe("deploymentChanges", () => {
       expect(detail).toBe("Changed the image from sha256:5b1f0c2d3e4a to sha256:a0671da61e98 in app.");
     });
 
+    it("names both images in full when a digest-pinned image moves to another repository", () => {
+      const previousImage = "registry.example.com/apps/app@sha256:a0671da61e98c10eb3af6d15645dacd27d19619e2cf084885a6e01881244bc90";
+      const image = "registry.example.com/moved/app@sha256:a0671da61e98c10eb3af6d15645dacd27d19619e2cf084885a6e01881244bc90";
+
+      const detail = describeDeploymentChanges({ services: [{ service: "app", image, previousImage }] });
+
+      expect(detail).toBe(`Changed the image from ${previousImage} to ${image} in app.`);
+    });
+
     it("names an image pinned by digest by its short digest", () => {
       const image = "registry.example.com/apps/0a7bdee5-1ce5-449f-9a9a-cbab6eb149a2@sha256:a0671da61e98c10eb3af6d15645dacd27d19619e2cf084885a6e01881244bc90";
 

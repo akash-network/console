@@ -71,7 +71,13 @@ function serviceSentenceOf({ service, image, previousImage, addedEnv = [], chang
 }
 
 function imageClauseOf(image: string, previousImage: string | undefined): string {
-  return previousImage ? `changed the image from ${shortImageOf(previousImage)} to ${shortImageOf(image)}` : `set the image to ${shortImageOf(image)}`;
+  if (!previousImage) {
+    return `set the image to ${shortImageOf(image)}`;
+  }
+
+  const nameOf = shortImageOf(previousImage) === shortImageOf(image) ? (reference: string) => reference : shortImageOf;
+
+  return `changed the image from ${nameOf(previousImage)} to ${nameOf(image)}`;
 }
 
 /** A digest-pinned reference, as Git deployments write, runs past 100 characters, so it is named the way `docker images` names an image ID. */
