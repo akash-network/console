@@ -188,7 +188,7 @@ describe("BidScreeningRequestSchema", () => {
       auditorMode: AuditorSelectionMode.auditor_selection_mode_all,
       minAuditorCount: 2
     });
-    expect(result.resources[0].resource.endpoints).toEqual([{ kind: "SHARED_HTTP", sequenceNumber: 1 }]);
+    expect(result.resources[0].resource.endpoints).toEqual([{ kind: "SHARED_HTTP", sequenceNumber: "1" }]);
   });
 
   it("rejects enum values outside the chain contract", () => {
@@ -301,6 +301,7 @@ function createProvider(verification: Record<string, unknown>) {
     createdAt: "2026-08-24T00:00:00.000Z",
     location: "us-west",
     organization: "Akash",
+    availableGpus: 2,
     verification,
     incidents: []
   };

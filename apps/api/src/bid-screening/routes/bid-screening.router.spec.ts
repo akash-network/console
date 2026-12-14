@@ -105,7 +105,7 @@ describe(forwardBidScreeningRequest.name, () => {
     const fetchMock = vi.fn().mockRejectedValue(abortError);
 
     await expect(
-      forwardBidScreeningRequest(request, new AbortController().signal, {
+      forwardBidScreeningRequest(request, AbortSignal.abort(abortError), {
         providerInventoryApiUrl: "https://inventory.example.com",
         managedWalletAllowedAuditors: [],
         fetch: fetchMock as typeof fetch
