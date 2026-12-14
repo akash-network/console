@@ -1,13 +1,13 @@
 import { netConfig } from "@akashnetwork/net";
 import { describe, expect, it } from "vitest";
 
-import { chainDefinitions, resolveAkashSandboxChainOverride } from "./chainDefinitions";
+import { chainDefinitions, resolveAkashSandboxChainOverride, TEMPORARY_SANDBOX_ARCHIVAL_RPC_NODE } from "./chainDefinitions";
 
 describe("Akash sandbox chain definition", () => {
   it("preserves the standard sandbox configuration by default", () => {
     expect(chainDefinitions.akashSandbox).toMatchObject({
       chainId: "sandbox-2",
-      rpcNodes: netConfig.getAllBaseRpcUrls("sandbox"),
+      rpcNodes: [...netConfig.getAllBaseRpcUrls("sandbox"), TEMPORARY_SANDBOX_ARCHIVAL_RPC_NODE],
       apiUrl: netConfig.getBaseAPIUrl("sandbox"),
       genesisFileUrl: `https://raw.githubusercontent.com/akash-network/net/main/${netConfig.mapped("sandbox")}/genesis.json`
     });
