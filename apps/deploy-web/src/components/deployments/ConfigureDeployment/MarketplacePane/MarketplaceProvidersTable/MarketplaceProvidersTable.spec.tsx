@@ -6,9 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { PlacementOffer } from "@src/queries/usePlacementOffers";
-import type { GpuVendor } from "@src/types/gpu";
-
 import type { ProviderVerificationExclusion } from "@src/queries/useScreenedProviders";
+import type { GpuVendor } from "@src/types/gpu";
 import { MarketplaceProvidersTable } from "./MarketplaceProvidersTable";
 
 import { render, screen, within } from "@testing-library/react";

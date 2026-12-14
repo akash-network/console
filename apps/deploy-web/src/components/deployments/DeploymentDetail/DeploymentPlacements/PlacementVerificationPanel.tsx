@@ -12,7 +12,7 @@ import {
   DialogV2Header,
   DialogV2Title
 } from "@akashnetwork/ui/components";
-import { Info as InfoCircle, ChevronRight as NavArrowRight, TriangleAlert as WarningTriangle } from "lucide-react";
+import { ChevronRight as NavArrowRight, Info as InfoCircle, TriangleAlert as WarningTriangle } from "lucide-react";
 import { ShieldCheck } from "lucide-react";
 
 import type { ProviderVerificationCapability, ProviderVerificationTier, ProviderVerificationView } from "@src/types/provider";

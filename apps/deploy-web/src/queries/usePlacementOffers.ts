@@ -1,4 +1,3 @@
-import { providerDisplayName } from "@src/utils/providerUtils";
 import { useMemo } from "react";
 
 import { deriveProviderUptime } from "@src/components/deployments/ConfigureDeployment/MarketplacePane/MarketplaceProvidersTable/ProviderUptimeCell/deriveProviderUptime";
@@ -8,6 +7,7 @@ import type { ProviderVerificationExclusion, ScreenedProvider } from "@src/queri
 import { useScreenedProviders } from "@src/queries/useScreenedProviders";
 import { formatBidId } from "@src/utils/bids/bidId";
 import { getGpusFromAttributes } from "@src/utils/deploymentUtils";
+import { providerDisplayName } from "@src/utils/providerUtils";
 import { getPlacementGseq } from "@src/utils/sdl/placementGseq";
 import { isInPickedRegions } from "@src/utils/sdl/placementRegions";
 

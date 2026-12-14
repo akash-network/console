@@ -4,12 +4,12 @@ import { Button, CustomNoDivTooltip, Skeleton } from "@akashnetwork/ui/component
 import { cn } from "@akashnetwork/ui/utils";
 import { ChevronLeft, ChevronRight, RefreshCw, Star } from "lucide-react";
 
-import { useFlag } from "@src/hooks/useFlag";
-import { ProviderVerificationListCell } from "../ProviderVerificationListCell";
 import { PAGE_SIZE } from "@src/components/providers/ProvidersExplorer/useProvidersExplorerModel";
 import type { ProviderSummary, UptimeQuality } from "@src/components/providers/providerSummary/providerSummary";
 import { formatBytes, formatCpuName, formatGpuModel, formatUptime, getUptimeQuality } from "@src/components/providers/providerSummary/providerSummary";
 import { RegionPill } from "@src/components/providers/RegionPill/RegionPill";
+import { useFlag } from "@src/hooks/useFlag";
+import { ProviderVerificationListCell } from "../ProviderVerificationListCell";
 
 const WIDE_COLUMN_COUNT = 8;
 

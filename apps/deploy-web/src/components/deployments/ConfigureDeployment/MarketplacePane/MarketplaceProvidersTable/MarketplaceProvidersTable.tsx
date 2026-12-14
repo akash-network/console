@@ -9,8 +9,8 @@ import { ArrowDown, ArrowUp, CheckIcon, ChevronsUpDown } from "lucide-react";
 
 import { CostRate } from "@src/components/shared/CostRate";
 import type { OfferedGpu, PlacementOffer } from "@src/queries/usePlacementOffers";
-import type { GpuVendor } from "@src/types/gpu";
 import type { ProviderVerificationExclusion, ProviderVerificationFailure } from "@src/queries/useScreenedProviders";
+import type { GpuVendor } from "@src/types/gpu";
 import { providerDisplayName } from "@src/utils/providerUtils";
 import type { ProviderUptime } from "./ProviderUptimeCell/deriveProviderUptime";
 import { useProvidersUptime } from "./ProviderUptimeCell/deriveProviderUptime";

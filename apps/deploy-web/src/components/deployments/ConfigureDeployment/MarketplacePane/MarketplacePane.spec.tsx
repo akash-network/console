@@ -4,9 +4,9 @@ import { mock } from "vitest-mock-extended";
 
 import type { ReservationDeploy } from "@src/components/reservations/ReservationDeployContext";
 import type { PlacementOffer } from "@src/queries/usePlacementOffers";
+import type { ProviderVerificationExclusion } from "@src/queries/useScreenedProviders";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { GpuVendor } from "@src/types/gpu";
-import type { ProviderVerificationExclusion } from "@src/queries/useScreenedProviders";
 import type { DeploymentFlowPhase } from "../useDeploymentFlow/useDeploymentFlow";
 import { ProviderSearchInput } from "./ProviderSearchInput/ProviderSearchInput";
 import type { DEPENDENCIES } from "./MarketplacePane";

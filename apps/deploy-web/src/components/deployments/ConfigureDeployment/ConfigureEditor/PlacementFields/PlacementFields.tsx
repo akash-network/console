@@ -2,10 +2,10 @@ import type { FC } from "react";
 import { Controller, useFormContext, useWatch } from "react-hook-form";
 import { Input } from "@akashnetwork/ui/components";
 
-import { useFlag } from "@src/hooks/useFlag";
-import { PlacementVerificationEditor } from "./PlacementVerificationEditor";
 import { RegionSelect } from "@src/components/sdl/RegionSelect/RegionSelect";
+import { useFlag } from "@src/hooks/useFlag";
 import type { SdlBuilderFormValuesType } from "@src/types";
+import { PlacementVerificationEditor } from "./PlacementVerificationEditor";
 
 export const DEPENDENCIES = { RegionSelect, PlacementVerificationEditor, useFlag };
 
