@@ -1,17 +1,16 @@
-import { AuditorSelectionMode, CapabilityFlag, VerificationTier } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { generateManifest, type SDLInput, yaml } from "@akashnetwork/chain-sdk";
+import { AuditorSelectionMode, CapabilityFlag, VerificationTier } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { GroupSpec } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { describe, expect, it } from "vitest";
 
 import {
-  VerificationRequirementSchema,
   BidScreeningRequestSchema,
   MAX_PLACEMENT_ATTRIBUTES,
   MAX_REPLICA_COUNT,
   MAX_RESOURCE_UNITS,
   MAX_SIGNED_BY_AUDITORS,
-  MAX_STORAGE_VOLUMES
-} from "./bid-screening.schema";
+  MAX_STORAGE_VOLUMES,
+  VerificationRequirementSchema } from "./bid-screening.schema";
 
 const CONSOLE_AUDITOR = "akash1365yvmc4s7awdyj3n2sav7xfx76adc6dnmlx63";
 

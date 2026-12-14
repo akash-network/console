@@ -232,7 +232,6 @@ function createProvider(overrides: Partial<ChainProvider> & Pick<ChainProvider, 
     auditedBy: [],
     selfAttributes: [],
     signedAttributes: [],
-    auditedBy: [],
     ...overrides
   };
 }
