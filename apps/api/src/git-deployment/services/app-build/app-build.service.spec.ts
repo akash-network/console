@@ -18,7 +18,7 @@ import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/
 import { type AppRuntime, AppRuntimeBusyError } from "@src/git-deployment/services/app-runtime/app-runtime";
 import type { GithubService } from "@src/git-deployment/services/github/github.service";
 import type { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
-import { AppBuildService } from "./app-build.service";
+import { AppBuildService, IMAGE_SIZE_UNKNOWN_MESSAGE } from "./app-build.service";
 
 import { mockConfigService } from "@test/mocks/config-service.mock";
 import { createApp, createAppBuild, createGithubCommit, createGithubInstallation } from "@test/seeders/git-deployment.seeder";
@@ -935,21 +935,60 @@ describe(AppBuildService.name, () => {
       expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["building"], { status: "deploying", image });
     });
 
-    it("holds an App with no wallet to the image limit of a paid App", async () => {
+    it("holds an App with no wallet to the stricter image limit of a free trial", async () => {
       const app = createApp();
       const { build, token } = reportingBuild({ appId: app.id, status: "building" });
-      const image = `${REGISTRY_HOST}/apps/${app.id}@sha256:abc`;
       const { service, appBuildRepository, imageRegistryService } = setup({
         build,
         app,
         wallet: undefined,
         config: { GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB: 512, GIT_DEPLOYMENTS_MAX_IMAGE_MB: 1024 }
       });
-      imageRegistryService.findPushedImage.mockResolvedValue({ reference: image, bytes: 600 * MB });
+      imageRegistryService.findPushedImage.mockResolvedValue({ reference: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc`, bytes: 600 * MB });
 
       await service.reportResult(build.id, token, "succeeded");
 
-      expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["building"], { status: "deploying", image });
+      expect(appBuildRepository.transition).toHaveBeenCalledWith(
+        build.id,
+        ["building"],
+        expect.objectContaining({ status: "failed", error: expect.stringContaining("over the 512 MB image limit of a free trial") })
+      );
+    });
+
+    it("holds an App whose wallet does not say whether it is on a trial to the image limit of a free trial", async () => {
+      const app = createApp();
+      const { build, token } = reportingBuild({ appId: app.id, status: "building" });
+      const { service, appBuildRepository, imageRegistryService } = setup({
+        build,
+        app,
+        wallet: createUserWallet({ isTrialing: null }),
+        config: { GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB: 512, GIT_DEPLOYMENTS_MAX_IMAGE_MB: 1024 }
+      });
+      imageRegistryService.findPushedImage.mockResolvedValue({ reference: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc`, bytes: 600 * MB });
+
+      await service.reportResult(build.id, token, "succeeded");
+
+      expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["building"], expect.objectContaining({ status: "failed" }));
+    });
+
+    it("fails a succeeded build whose image the registry cannot measure, without deploying it, and stops its lease", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const { build, token } = reportingBuild({ appId: app.id, status: "building", buildRef: "build-lease-13" });
+      const { service, appBuildRepository, imageRegistryService, jobQueueService, runtime, userWalletRepository } = setup({ build, app });
+      imageRegistryService.findPushedImage.mockResolvedValue({ reference: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc`, bytes: undefined });
+
+      await service.reportResult(build.id, token, "succeeded");
+
+      expect(appBuildRepository.transition).toHaveBeenCalledTimes(1);
+      expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["building"], {
+        status: "failed",
+        error: IMAGE_SIZE_UNKNOWN_MESSAGE,
+        finishedAt: NOW
+      });
+      expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-13");
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(userWalletRepository.unscoped).not.toHaveBeenCalled();
     });
 
     it("looks up no wallet for a build whose App was deleted", async () => {

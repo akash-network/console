@@ -31,6 +31,8 @@ const LOG_CUT_NOTICE = "\n[The build log reached its size limit and was cut here
 
 export const BUILD_FAILED_MESSAGE = "The build failed. The build log shows what went wrong.";
 export const NO_IMAGE_MESSAGE = "The build finished without pushing an image.";
+export const IMAGE_SIZE_UNKNOWN_MESSAGE =
+  "Console could not measure the image this build pushed, so it was not deployed. Deploy again, and contact support if this keeps happening.";
 export const SUPERSEDED_MESSAGE = "Replaced by a newer deployment.";
 export const NOT_READY_MESSAGE = "The deployment did not become ready in time.";
 export const MAX_COMMIT_AUTHOR_LENGTH = 255;
@@ -220,6 +222,8 @@ export class AppBuildService {
       return;
     }
 
+    if (image.bytes === undefined) return await this.#failAndStop(build, IMAGE_SIZE_UNKNOWN_MESSAGE);
+
     const oversizedImage = await this.#oversizedImageMessageOf(build.appId, image.bytes);
 
     if (oversizedImage) return await this.#failAndStop(build, oversizedImage);
@@ -334,12 +338,12 @@ export class AppBuildService {
       : `${overLimit}. Make the image smaller, for example by leaving build tools, test data and caches out of it.`;
   }
 
-  /** The App's deployments are paid from its organization's wallet, so that wallet's trial decides the App's limits. */
+  /** The App's deployments are paid from its organization's wallet, so that wallet decides the App's limits, and without one the trial's stricter limits apply. */
   async #isOnTrial(appId: string): Promise<boolean> {
     const app = await this.#findApp(appId);
     const wallet = app && (await this.userWalletRepository.unscoped("git-deployment-builds").findOneByOrganizationId(app.organizationId));
 
-    return !!wallet?.isTrialing;
+    return wallet?.isTrialing !== false;
   }
 
   #runnerEnvFor(

@@ -24,7 +24,12 @@ import { mintReportToken } from "@src/git-deployment/lib/report-token/report-tok
 import { APP_RUNTIME } from "@src/git-deployment/providers/app-runtime.provider";
 import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
-import { BUILD_FAILED_MESSAGE, NO_IMAGE_MESSAGE, SUPERSEDED_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
+import {
+  BUILD_FAILED_MESSAGE,
+  IMAGE_SIZE_UNKNOWN_MESSAGE,
+  NO_IMAGE_MESSAGE,
+  SUPERSEDED_MESSAGE
+} from "@src/git-deployment/services/app-build/app-build.service";
 import { QueuePushedAppBuildHandler } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.handler";
 import { QueuePushedAppBuild } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.job";
 import { ProjectRepository } from "@src/organization/repositories/project/project.repository";
@@ -450,6 +455,28 @@ describe("Git deployments", () => {
       expect(runtime.hasStoppedBuild(buildRefOf(build.id))).toBe(true);
     });
 
+    it("fails a build whose image the registry cannot account for blob by blob, without deploying it", async () => {
+      const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
+      const [configDigest, layerDigest] = [createDigest(), createDigest()];
+      const registry = nock(`http://${REGISTRY_HOST}`);
+      registry
+        .get(`/v2/apps/${builtApp.id}/manifests/${build.id}`)
+        .reply(
+          200,
+          { config: { digest: configDigest, size: 1 }, layers: [{ digest: layerDigest, size: 1 }] },
+          { "Docker-Content-Digest": createDigest(), "Content-Type": "application/vnd.oci.image.manifest.v1+json" }
+        );
+      registry.head(`/v2/apps/${builtApp.id}/blobs/${configDigest}`).reply(200, undefined, { "Content-Length": "1000" });
+      registry.head(`/v2/apps/${builtApp.id}/blobs/${layerDigest}`).reply(503);
+
+      const response = await reportResult(build.id, { status: "succeeded", token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", image: null, error: IMAGE_SIZE_UNKNOWN_MESSAGE });
+      expect(runtime.releasesOf(builtApp.id)).toEqual([]);
+    });
+
     it("deploys an image over the trial's image limit for an App whose wallet is not on a trial", async () => {
       const { owner, reportResult, seedBuildingBuild, servePushedImage, findBuild } = await setup();
       await seedOrganizationWallet({ organizationId: owner.organization.id, isTrialing: false });
@@ -771,6 +798,10 @@ describe("Git deployments", () => {
     return signInstallState(GITHUB_APP_CLIENT_SECRET, { userId: user.id, organizationId: organization.id, expiresAt: Date.now() + 60_000 });
   }
 
+  function createDigest() {
+    return `sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
+  }
+
   function createFakeRepository({ isPrivate = false, sizeKb }: { isPrivate?: boolean; sizeKb?: number } = {}) {
     const repository = `${github.accountLogin}/${faker.string.alphanumeric({ length: 12, casing: "lower" })}`;
     github.createRepository(repository, NEXT_APP, { isPrivate, sizeKb });
@@ -888,10 +919,17 @@ describe("Git deployments", () => {
     }
 
     function servePushedImage(appId: string, buildId: string, { layerBytes = 50 * MB }: { layerBytes?: number } = {}) {
-      const digest = `sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
-      nock(`http://${REGISTRY_HOST}`)
+      const [digest, configDigest, layerDigest] = Array.from({ length: 3 }, createDigest);
+      const registry = nock(`http://${REGISTRY_HOST}`);
+      registry
         .get(`/v2/apps/${appId}/manifests/${buildId}`)
-        .reply(200, { config: { size: CONFIG_BYTES }, layers: [{ size: layerBytes }] }, { "Docker-Content-Digest": digest });
+        .reply(
+          200,
+          { config: { digest: configDigest, size: 1 }, layers: [{ digest: layerDigest, size: 1 }] },
+          { "Docker-Content-Digest": digest, "Content-Type": "application/vnd.oci.image.manifest.v1+json" }
+        );
+      registry.head(`/v2/apps/${appId}/blobs/${configDigest}`).reply(200, undefined, { "Content-Length": String(CONFIG_BYTES) });
+      registry.head(`/v2/apps/${appId}/blobs/${layerDigest}`).reply(200, undefined, { "Content-Length": String(layerBytes) });
 
       return digest;
     }
