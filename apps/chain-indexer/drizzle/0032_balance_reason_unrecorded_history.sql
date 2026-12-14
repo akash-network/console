@@ -1,0 +1,1 @@
+ALTER TYPE "cosmos"."balance_change_reason" ADD VALUE 'unrecorded_history';

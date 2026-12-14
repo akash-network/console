@@ -13,10 +13,12 @@ import { collectBmeAddresses, deriveBmeChanges } from "@src/bme/bme-deriver";
 import { deriveBmeSupplyDelta } from "@src/bme/bme-supply-deriver";
 import { BmeSupplyWriter } from "@src/bme/bme-supply-writer.service";
 import { BmeWriter } from "@src/bme/bme-writer.service";
+import type { EnvConfig } from "@src/config/env.config";
 import { BulkInserter } from "@src/db/bulk-inserter.service";
 import { AccountTxs, Blocks, IndexerState, MessageDeadLetters, Messages, MessageTypes, Transactions } from "@src/db/schema";
 import { TypeInterner } from "@src/db/type-interner";
 import { EventsWriter } from "@src/events/events-writer.service";
+import { balanceSnapshotHeightOf } from "@src/genesis/balance-snapshot";
 import { GovWriter } from "@src/gov/gov-writer.service";
 import { NetworkStatsWriter } from "@src/network/network-stats-writer.service";
 import { AccountInterner, requireAccountId } from "@src/pipeline/balance/account-interner.service";
@@ -32,6 +34,7 @@ import type { DecodedBlock, MessageDecodeFailure } from "@src/pipeline/decoded-b
 import { readModulesUnderReplay } from "@src/pipeline/module-replay/replay-markers";
 import type { ReplayableModule } from "@src/pipeline/modules";
 import { REPLAY_HANDOFF_LOCK_KEY } from "@src/pipeline/modules";
+import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
@@ -112,6 +115,7 @@ export class BlockCommitterService {
   readonly #logger: LoggerService;
   readonly #eventsWriter: EventsWriter;
   readonly #moduleRegistry = buildModuleAddressRegistry();
+  readonly #balanceSnapshotHeight: number;
   readonly #messageTypes: TypeInterner;
 
   constructor(
@@ -129,6 +133,7 @@ export class BlockCommitterService {
     @inject(EventsWriter) eventsWriter: EventsWriter,
     @inject(NetworkStatsWriter) networkStatsWriter: NetworkStatsWriter,
     @inject(ActMigrationService) actMigration: ActMigrationService,
+    @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
   ) {
     this.#db = db;
@@ -146,8 +151,14 @@ export class BlockCommitterService {
     this.#messageTypes = new TypeInterner(db, MessageTypes);
     this.#networkStatsWriter = networkStatsWriter;
     this.#actMigration = actMigration;
+    this.#balanceSnapshotHeight = balanceSnapshotHeightOf(config.NETWORK) ?? 0;
     this.#logger = logger;
     this.#logger.setContext("COMMITTER");
+  }
+
+  /** The balance snapshot is the chain's state after its block, so it already holds that block's movements and every earlier one. */
+  #isAfterBalanceSnapshot(block: DecodedBlock): boolean {
+    return block.height > this.#balanceSnapshotHeight;
   }
 
   async commit(block: DecodedBlock): Promise<CommitResult> {
@@ -304,7 +315,7 @@ export class BlockCommitterService {
       )
     );
 
-    const balanceChanges = blocks.flatMap(block => deriveBalanceChanges(block, this.#moduleRegistry));
+    const balanceChanges = blocks.filter(block => this.#isAfterBalanceSnapshot(block)).flatMap(block => deriveBalanceChanges(block, this.#moduleRegistry));
     const accountTxs = blocks.flatMap(block => deriveAccountTxs(block));
     const akashChanges = blocks.map(block => deriveAkashChanges(block));
     const bmeChanges = blocks.map(block => deriveBmeChanges(block));

@@ -28,13 +28,24 @@ export class AccountSeeder {
       };
     });
 
+    return await this.#internRows(tx, rows);
+  }
+
+  async internAddresses(tx: ChainTransaction, addresses: string[]): Promise<Map<string, number>> {
+    return await this.#internRows(
+      tx,
+      [...new Set(addresses)].map(address => ({ address }))
+    );
+  }
+
+  async #internRows(tx: ChainTransaction, rows: (typeof Accounts.$inferInsert)[]): Promise<Map<string, number>> {
     const idByAddress = new Map<string, number>();
     for (const rowChunk of chunk(rows, INSERT_CHUNK_SIZE)) {
       const inserted = await tx.insert(Accounts).values(rowChunk).onConflictDoNothing().returning({ id: Accounts.id, address: Accounts.address });
       inserted.forEach(row => idByAddress.set(row.address, row.id));
     }
 
-    const existing = [...addresses].filter(address => !idByAddress.has(address));
+    const existing = rows.map(row => row.address).filter(address => !idByAddress.has(address));
     for (const addressChunk of chunk(existing, INSERT_CHUNK_SIZE)) {
       const found = await tx.select({ id: Accounts.id, address: Accounts.address }).from(Accounts).where(inArray(Accounts.address, addressChunk));
       found.forEach(row => idByAddress.set(row.address, row.id));

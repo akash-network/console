@@ -9,6 +9,7 @@ import type { ProviderWriter } from "@src/akash/provider-writer.service";
 import type { ActMigrationSegment, ActMigrationService } from "@src/bme/act-migration.service";
 import type { BmeSupplyWriter } from "@src/bme/bme-supply-writer.service";
 import type { BmeWriter } from "@src/bme/bme-writer.service";
+import type { EnvConfig } from "@src/config/env.config";
 import type { BulkInserter, BulkInsertOptions } from "@src/db/bulk-inserter.service";
 import { AccountTxs, Blocks, IndexerState, MessageDeadLetters, Messages, MessageTypes, Transactions } from "@src/db/schema";
 import type { EventsWriter } from "@src/events/events-writer.service";
@@ -27,6 +28,7 @@ import type { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writ
 
 const MSG_SEND = "/cosmos.bank.v1beta1.MsgSend";
 const BALANCE_WRITE = Symbol("balance_write");
+const MAINNET_BALANCE_SNAPSHOT_HEIGHT = 5_629_650;
 const ACT_MIGRATION_APPLY = Symbol("act_migration_apply");
 const HANDOFF_LOCK = Symbol("handoff_lock");
 
@@ -299,6 +301,48 @@ describe(BlockCommitterService.name, () => {
       expect(balanceWriter.write.mock.calls[0][1]).toEqual([
         expect.objectContaining({ accountId: 1, counterpartyAccountId: null, denom: "uakt", delta: -100n, height: 10 })
       ]);
+    });
+
+    it("leaves out the movements of the balance snapshot's block and of every earlier one, which the snapshot already holds", async () => {
+      const { committer, balanceWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], network: "mainnet" });
+
+      await committer.commitBatch(
+        [
+          buildBlock([MSG_SEND], MAINNET_BALANCE_SNAPSHOT_HEIGHT - 1, { events: [coinSpent("akash1a", "40uakt")] }),
+          buildBlock([MSG_SEND], MAINNET_BALANCE_SNAPSHOT_HEIGHT, { events: [coinSpent("akash1a", "30uakt")] }),
+          buildBlock([MSG_SEND], MAINNET_BALANCE_SNAPSHOT_HEIGHT + 1, { events: [coinSpent("akash1a", "5uakt")] })
+        ],
+        { stream: "backfill:1-6000000" }
+      );
+
+      expect(balanceWriter.write.mock.calls[0][1]).toEqual([expect.objectContaining({ delta: -5n, height: MAINNET_BALANCE_SNAPSHOT_HEIGHT + 1 })]);
+    });
+
+    it("keeps the movements of every block on a network without a balance snapshot", async () => {
+      const { committer, balanceWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], network: "sandbox" });
+
+      await committer.commitBatch(
+        [
+          buildBlock([MSG_SEND], MAINNET_BALANCE_SNAPSHOT_HEIGHT, { events: [coinSpent("akash1a", "30uakt")] }),
+          buildBlock([MSG_SEND], MAINNET_BALANCE_SNAPSHOT_HEIGHT + 1, { events: [coinSpent("akash1a", "5uakt")] })
+        ],
+        { stream: "backfill:1-6000000" }
+      );
+
+      expect(balanceWriter.write.mock.calls[0][1]).toEqual([
+        expect.objectContaining({ delta: -30n, height: MAINNET_BALANCE_SNAPSHOT_HEIGHT }),
+        expect.objectContaining({ delta: -5n, height: MAINNET_BALANCE_SNAPSHOT_HEIGHT + 1 })
+      ]);
+    });
+
+    it("still logs the activity of a block the balance snapshot covers", async () => {
+      const { committer, insertedRows } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], network: "mainnet" });
+
+      await committer.commit(
+        buildBlock([MSG_SEND], MAINNET_BALANCE_SNAPSHOT_HEIGHT, { signerAddresses: ["akash1signer"], events: [coinSpent("akash1a", "30uakt")] })
+      );
+
+      expect(insertedRows.filter(call => call.table === AccountTxs).flatMap(call => call.rows)).not.toEqual([]);
     });
 
     it("interns signers, spenders, receivers and counterparties in one pass", async () => {
@@ -868,6 +912,7 @@ describe(BlockCommitterService.name, () => {
     replayMarkers?: ReplayableModule[];
     syncCheckpoint?: number;
     failMarkerDeletion?: boolean;
+    network?: EnvConfig["NETWORK"];
   }) {
     const selectResults = [...(input?.selectResults ?? [[]])];
     const insertedRows: Array<{ table: unknown; rows: unknown }> = [];
@@ -994,6 +1039,7 @@ describe(BlockCommitterService.name, () => {
       eventsWriter,
       networkStatsWriter,
       actMigration,
+      mock<EnvConfig>({ NETWORK: input?.network ?? "sandbox" }),
       logger
     );
     return {

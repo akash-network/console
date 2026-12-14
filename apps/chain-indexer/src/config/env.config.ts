@@ -44,6 +44,8 @@ const rawEnvSchema = z.object({
    * the practical way to seed a large mainnet genesis. The file's chain_id must still match the RPC node.
    */
   GENESIS_FILE: z.preprocess(emptyStringAsUndefined, z.string().optional()),
+  /** Path to the JSON file of the chain's balances at the height its bank module began emitting coin events; mainnet needs it to seed balances. */
+  BALANCE_SNAPSHOT_FILE: z.preprocess(emptyStringAsUndefined, z.string().optional()),
   /** First height of the backfill range (inclusive). Required when INDEXER_ROLE is "backfill". */
   BACKFILL_FROM_HEIGHT: z.preprocess(emptyStringAsUndefined, z.coerce.number().int().positive().optional()),
   /** Last height of the backfill range (inclusive). Required when INDEXER_ROLE is "backfill". */

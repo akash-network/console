@@ -3,6 +3,9 @@ import { mock } from "vitest-mock-extended";
 
 import { IndexerState } from "@src/db/schema";
 import type { AccountSeeder } from "@src/genesis/account-seeder.service";
+import type { BalanceSnapshot } from "@src/genesis/balance-snapshot";
+import type { BalanceSnapshotSeeder } from "@src/genesis/balance-snapshot-seeder.service";
+import type { BalanceSnapshotSource } from "@src/genesis/balance-snapshot-source";
 import type { BankSeeder } from "@src/genesis/bank-seeder.service";
 import { GenesisImportService } from "@src/genesis/genesis-import.service";
 import { GenesisMidChainError } from "@src/genesis/genesis-mid-chain-error";
@@ -49,6 +52,45 @@ describe(GenesisImportService.name, () => {
     expect(markerInserts).toEqual([expect.objectContaining({ stream: "genesis", lastHeight: 1 })]);
   });
 
+  it("seeds the balance snapshot of the genesis chain after the genesis balances", async () => {
+    const snapshot: BalanceSnapshot = { chainId: "sandbox-2", height: 5000, balances: [] };
+    const { service, bankSeeder, balanceSnapshotSource, balanceSnapshotSeeder, tx, logger } = setup({ snapshot });
+
+    await service.ensureSeeded(1);
+
+    expect(balanceSnapshotSource.read).toHaveBeenCalledWith("sandbox-2");
+    expect(balanceSnapshotSeeder.seed).toHaveBeenCalledWith(tx, buildParsedGenesis(), snapshot);
+    expect(bankSeeder.seed.mock.invocationCallOrder[0]).toBeLessThan(balanceSnapshotSeeder.seed.mock.invocationCallOrder[0]);
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "GENESIS_SEEDED", balanceSnapshotHeight: 5000 }));
+  });
+
+  it("seeds no balance snapshot on a network that has none", async () => {
+    const { service, bankSeeder, balanceSnapshotSeeder, logger } = setup();
+
+    await service.ensureSeeded(1);
+
+    expect(bankSeeder.seed).toHaveBeenCalledTimes(1);
+    expect(balanceSnapshotSeeder.seed).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "GENESIS_SEEDED", balanceSnapshotHeight: null }));
+  });
+
+  it("claims no marker and seeds nothing when the balance snapshot cannot be read", async () => {
+    const { service, balanceSnapshotSource, accountSeeder, markerInserts } = setup();
+    balanceSnapshotSource.read.mockRejectedValue(new Error("BALANCE_SNAPSHOT_FILE is required"));
+
+    await expect(service.ensureSeeded(1)).rejects.toThrow("BALANCE_SNAPSHOT_FILE is required");
+    expect(markerInserts).toEqual([]);
+    expect(accountSeeder.intern).not.toHaveBeenCalled();
+  });
+
+  it("does not read the balance snapshot once the marker exists", async () => {
+    const { service, balanceSnapshotSource } = setup({ existingMarker: true });
+
+    await service.ensureSeeded(1);
+
+    expect(balanceSnapshotSource.read).not.toHaveBeenCalled();
+  });
+
   it("still seeds when the genesis has unmodeled account types", async () => {
     const { service, source, accountSeeder } = setup();
     source.fetchGenesis.mockResolvedValue({ ...buildParsedGenesis(), unknownAccountTypes: ["/cosmos.auth.v1beta1.SomethingNew"] });
@@ -81,7 +123,7 @@ describe(GenesisImportService.name, () => {
     });
   });
 
-  function setup(input?: { existingMarker?: boolean; claimReturnsEmpty?: boolean }) {
+  function setup(input?: { existingMarker?: boolean; claimReturnsEmpty?: boolean; snapshot?: BalanceSnapshot }) {
     const source = mock<GenesisSource>();
     source.fetchGenesis.mockResolvedValue(buildParsedGenesis());
 
@@ -89,6 +131,10 @@ describe(GenesisImportService.name, () => {
     accountSeeder.intern.mockResolvedValue(new Map([["akash1base", 1]]));
     const bankSeeder = mock<BankSeeder>();
     const stakingSeeder = mock<StakingSeeder>();
+    const balanceSnapshotSource = mock<BalanceSnapshotSource>();
+    balanceSnapshotSource.read.mockResolvedValue(input?.snapshot ?? null);
+    const balanceSnapshotSeeder = mock<BalanceSnapshotSeeder>();
+    const logger = mock<LoggerService>();
 
     const markerInserts: Record<string, unknown>[] = [];
     const txFake = {
@@ -107,7 +153,16 @@ describe(GenesisImportService.name, () => {
       transaction: (callback: (tx: unknown) => Promise<void>) => callback(txFake)
     };
 
-    const service = new GenesisImportService(dbFake as unknown as ChainDatabase, source, accountSeeder, bankSeeder, stakingSeeder, mock<LoggerService>());
-    return { service, source, accountSeeder, bankSeeder, stakingSeeder, markerInserts };
+    const service = new GenesisImportService(
+      dbFake as unknown as ChainDatabase,
+      source,
+      accountSeeder,
+      bankSeeder,
+      balanceSnapshotSource,
+      balanceSnapshotSeeder,
+      stakingSeeder,
+      logger
+    );
+    return { service, source, accountSeeder, bankSeeder, balanceSnapshotSource, balanceSnapshotSeeder, stakingSeeder, markerInserts, tx: txFake, logger };
   }
 });
