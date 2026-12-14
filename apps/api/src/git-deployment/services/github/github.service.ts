@@ -125,13 +125,6 @@ export class GithubService {
     return repository && toRepository(repository);
   }
 
-  /** GitHub counts the whole history of the repository, so this is the size of a full clone rather than of one commit's files. */
-  async findRepositorySizeKb(reference: RepositoryReference, token?: string): Promise<number | undefined> {
-    const repository = await this.#find<{ size: number }>(pathOf(reference), token);
-
-    return repository?.size;
-  }
-
   async listBranches(reference: RepositoryReference, token?: string): Promise<string[]> {
     const branches = await this.#getAllPages<{ name: string }[], { name: string }>(`${pathOf(reference)}/branches?per_page=${PAGE_SIZE}`, token, page => page);
 

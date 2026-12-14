@@ -325,29 +325,6 @@ describe("Git deployments", () => {
       expect(await readBuild(createdApp.id, buildId, owner.token)).toMatchObject({ logs: "Building with Cloud Native Buildpacks\n", status: "ready" });
     });
 
-    it("fails the build of a repository GitHub reports over the source limit without starting a build lease", async () => {
-      const { owner, request, connectFakeInstallation, findBuild } = await setup();
-      const installation = await connectFakeInstallation(owner);
-      const repository = createFakeRepository({ isPrivate: true, sizeKb: 3 * 1024 * 1024 });
-
-      const created = await request("/v1/apps", {
-        method: "POST",
-        token: owner.token,
-        body: { data: { name: "web", repository, githubInstallationId: installation.id } }
-      });
-      const buildId = ((await created.json()) as AppResponse).data.latestBuild?.id ?? "";
-      await expectJobCompleted(JOB, { data: { buildId, step: "start" } });
-
-      expect(created.status).toBe(201);
-      expect(runtime.runOf(buildId)).toBeUndefined();
-      expect(await findBuild(buildId)).toMatchObject({
-        status: "failed",
-        buildRef: null,
-        error:
-          "The repository takes 3 GB on GitHub, over the 1 GB limit for a build's source. Remove large files from the repository and from its history, then deploy again."
-      });
-    });
-
     it("answers a private repository named without an installation like a missing one", async () => {
       const { owner, request, findAppsOf } = await setup();
       const repository = createFakeRepository({ isPrivate: true });
@@ -802,9 +779,9 @@ describe("Git deployments", () => {
     return `sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
   }
 
-  function createFakeRepository({ isPrivate = false, sizeKb }: { isPrivate?: boolean; sizeKb?: number } = {}) {
+  function createFakeRepository({ isPrivate = false }: { isPrivate?: boolean } = {}) {
     const repository = `${github.accountLogin}/${faker.string.alphanumeric({ length: 12, casing: "lower" })}`;
-    github.createRepository(repository, NEXT_APP, { isPrivate, sizeKb });
+    github.createRepository(repository, NEXT_APP, { isPrivate });
 
     return repository;
   }

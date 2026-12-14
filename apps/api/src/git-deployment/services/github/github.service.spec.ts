@@ -305,25 +305,6 @@ describe(GithubService.name, () => {
     });
   });
 
-  describe("findRepositorySizeKb", () => {
-    it("returns the size GitHub reports for the repository, read with the given token", async () => {
-      const { service, requests } = setup({
-        responses: [jsonResponse({ id: 42, full_name: "akash-network/console", default_branch: "main", private: true, size: 734_512 })]
-      });
-
-      expect(await service.findRepositorySizeKb(REPOSITORY, "ghs_token")).toBe(734_512);
-      expect(requests()).toEqual([
-        { url: `${API_URL}/repos/akash-network/console`, headers: { ...GITHUB_HEADERS, Authorization: "Bearer ghs_token" }, signal: expect.any(AbortSignal) }
-      ]);
-    });
-
-    it("returns undefined for a repository GitHub does not know", async () => {
-      const { service } = setup({ responses: [jsonResponse({ message: "Not Found" }, 404)] });
-
-      expect(await service.findRepositorySizeKb(REPOSITORY)).toBeUndefined();
-    });
-  });
-
   describe("findRepository", () => {
     it("returns the repository read with the given token", async () => {
       const { service, requests } = setup({

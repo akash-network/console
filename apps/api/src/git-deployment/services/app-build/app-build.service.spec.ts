@@ -553,63 +553,6 @@ describe(AppBuildService.name, () => {
       );
     });
 
-    it("fails the build without starting a runner when GitHub reports the repository over the source limit", async () => {
-      freezeTime(NOW);
-      const installation = createGithubInstallation();
-      const app = createApp({ repository: "acme/monorepo", githubInstallationId: installation.id });
-      const build = createAppBuild({ appId: app.id, status: "queued" });
-      const { service, appBuildRepository, runtime, githubService, unscopedGithubInstallationRepository } = setup({ build, app });
-      unscopedGithubInstallationRepository.findById.mockResolvedValue(installation);
-      githubService.createInstallationToken.mockResolvedValue("ghs_installation_token");
-      githubService.findRepositorySizeKb.mockResolvedValue(1.5 * 1024 * 1024);
-
-      await service.start(build.id);
-
-      expect(githubService.findRepositorySizeKb).toHaveBeenCalledWith({ owner: "acme", name: "monorepo" }, "ghs_installation_token");
-      expect(runtime.startBuild).not.toHaveBeenCalled();
-      expect(appBuildRepository.transition).toHaveBeenLastCalledWith(build.id, ["building"], {
-        status: "failed",
-        error:
-          "The repository takes 1.5 GB on GitHub, over the 1 GB limit for a build's source. Remove large files from the repository and from its history, then deploy again.",
-        finishedAt: NOW
-      });
-    });
-
-    it("starts the build of a repository GitHub reports at exactly the source limit", async () => {
-      const app = createApp();
-      const build = createAppBuild({ appId: app.id, status: "queued" });
-      const { service, runtime, githubService } = setup({ build, app, config: { GIT_DEPLOYMENTS_MAX_SOURCE_KB: 2048 } });
-      githubService.findRepositorySizeKb.mockResolvedValue(2048);
-
-      await service.start(build.id);
-
-      expect(runtime.startBuild).toHaveBeenCalledTimes(1);
-    });
-
-    it("starts the build of a repository GitHub does not report and leaves the fetch to find out", async () => {
-      const app = createApp();
-      const build = createAppBuild({ appId: app.id, status: "queued" });
-      const { service, runtime, githubService } = setup({ build, app });
-      githubService.findRepositorySizeKb.mockResolvedValue(undefined);
-
-      await service.start(build.id);
-
-      expect(runtime.startBuild).toHaveBeenCalledTimes(1);
-    });
-
-    it("starts the build and leaves the source limit to the build when GitHub cannot tell the size of the repository", async () => {
-      const app = createApp();
-      const build = createAppBuild({ appId: app.id, status: "queued" });
-      const { service, runtime, githubService, logger } = setup({ build, app });
-      const error = createError(429, "GitHub is limiting requests right now. Try again in a few minutes.");
-      githubService.findRepositorySizeKb.mockRejectedValue(error);
-
-      await service.start(build.id);
-
-      expect(logger.warn).toHaveBeenCalledWith({ event: "APP_BUILD_SOURCE_SIZE_UNKNOWN", buildId: build.id, error });
-      expect(runtime.startBuild).toHaveBeenCalledWith(app, expect.objectContaining({ env: expect.objectContaining({ CONSOLE_MAX_SOURCE_KB: "1048576" }) }));
-    });
-
     it("has the build report to the public origin of the API when no other address is set for it", async () => {
       const app = createApp();
       const build = createAppBuild({ appId: app.id, status: "queued" });
@@ -1509,7 +1452,6 @@ describe(AppBuildService.name, () => {
     const githubService = mock<GithubService>();
     githubService.cloneUrl.mockImplementation(({ owner, name }) => `https://github.com/${owner}/${name}.git`);
     githubService.createInstallationToken.mockResolvedValue(faker.string.alphanumeric(40));
-    githubService.findRepositorySizeKb.mockResolvedValue(faker.number.int({ min: 1, max: 1024 }));
     const registryCredentials = { host: REGISTRY_HOST, username: "console-builder", password: faker.internet.password() };
     const imageRegistryService = Object.assign(mock<ImageRegistryService>(), { credentials: registryCredentials, insecureHost: input.insecureRegistryHost });
     imageRegistryService.pushReferenceOf.mockImplementation(({ appId, buildId }) => `${REGISTRY_HOST}/apps/${appId}:${buildId}`);

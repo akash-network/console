@@ -7,7 +7,7 @@ import { CoreConfigService } from "@src/core/services/core-config/core-config.se
 import { TxService } from "@src/core/services/tx/tx.service";
 import { BUILD_RUNNER_SCRIPT, buildRunnerEnv } from "@src/git-deployment/lib/build-runner/build-runner";
 import { matchesReportToken, mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
-import { parseRepositoryReference, type RepositoryReference } from "@src/git-deployment/lib/repository-reference/repository-reference";
+import { parseRepositoryReference } from "@src/git-deployment/lib/repository-reference/repository-reference";
 import type { AppBuildStatus, AppBuildTrigger } from "@src/git-deployment/model-schemas";
 import { InjectAppRuntime } from "@src/git-deployment/providers/app-runtime.provider";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
@@ -21,8 +21,7 @@ import { ImageRegistryService } from "@src/git-deployment/services/image-registr
 
 const WATCH_INTERVAL_MS = 5_000;
 const MINUTE_MS = 60_000;
-const KB = 1024;
-const MB = 1024 * KB;
+const MB = 1024 * 1024;
 const GB = 1024 * MB;
 const ESCAPE = String.fromCharCode(27);
 const NUL = String.fromCharCode(0);
@@ -167,20 +166,11 @@ export class AppBuildService {
     if (!building) return;
 
     try {
-      const reference = parseRepositoryReference(app.repository);
-
-      if (!reference) throw new Error("The repository name of this App cannot be read");
-
-      const gitToken = await this.#gitTokenFor(app);
-      const oversizedSource = await this.#oversizedSourceMessageOf(buildId, reference, gitToken);
-
-      if (oversizedSource) return await this.#fail(buildId, ["building"], oversizedSource);
-
       const buildRef = await this.runtime.startBuild(app, {
         buildId,
         builderImage: this.config.GIT_DEPLOYMENTS_BUILDER_IMAGE,
         script: BUILD_RUNNER_SCRIPT,
-        env: this.#runnerEnvFor(app, building, { reference, gitToken, reportToken: token })
+        env: await this.#runnerEnvFor(app, building, token)
       });
       const recorded = await this.appBuildRepository.transition(buildId, ["building"], { buildRef });
 
@@ -312,19 +302,6 @@ export class AppBuildService {
     await this.#failAndStop(build, `The build reached its time limit of ${this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES} minutes.`);
   }
 
-  /** GitHub's size covers the repository's whole history; when GitHub cannot be asked, the build still measures what it fetched against the same limit. */
-  async #oversizedSourceMessageOf(buildId: string, reference: RepositoryReference, gitToken: string | undefined): Promise<string | undefined> {
-    const limitKb = this.config.GIT_DEPLOYMENTS_MAX_SOURCE_KB;
-    const sizeKb = await this.githubService.findRepositorySizeKb(reference, gitToken).catch(error => {
-      this.#logger.warn({ event: "APP_BUILD_SOURCE_SIZE_UNKNOWN", buildId, error });
-      return undefined;
-    });
-
-    if (sizeKb === undefined || sizeKb <= limitKb) return undefined;
-
-    return `The repository takes ${describeSize(sizeKb * KB)} on GitHub, over the ${describeSize(limitKb * KB)} limit for a build's source. Remove large files from the repository and from its history, then deploy again.`;
-  }
-
   async #oversizedImageMessageOf(appId: string, imageBytes: number): Promise<string | undefined> {
     const isTrial = await this.#isOnTrial(appId);
     const limitBytes = (isTrial ? this.config.GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB : this.config.GIT_DEPLOYMENTS_MAX_IMAGE_MB) * MB;
@@ -346,17 +323,16 @@ export class AppBuildService {
     return wallet?.isTrialing !== false;
   }
 
-  #runnerEnvFor(
-    app: AppOutput,
-    build: AppBuildOutput,
-    { reference, gitToken, reportToken }: { reference: RepositoryReference; gitToken: string | undefined; reportToken: string }
-  ): Record<string, string> {
+  async #runnerEnvFor(app: AppOutput, build: AppBuildOutput, reportToken: string): Promise<Record<string, string>> {
+    const reference = parseRepositoryReference(app.repository);
     const callbackBaseUrl = this.config.GIT_DEPLOYMENTS_CALLBACK_BASE_URL ?? this.coreConfigService.get("SERVER_ORIGIN");
+
+    if (!reference) throw new Error("The repository name of this App cannot be read");
 
     return buildRunnerEnv({
       repository: app.repository,
       cloneUrl: this.githubService.cloneUrl(reference),
-      gitToken,
+      gitToken: await this.#gitTokenFor(app),
       commitSha: build.commitSha,
       image: this.imageRegistryService.pushReferenceOf({ appId: app.id, buildId: build.id }),
       registryCredentials: this.imageRegistryService.credentials,
