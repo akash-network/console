@@ -454,6 +454,19 @@ describe("Git deployments", () => {
       expect(await findBuild(build.id)).toMatchObject({ logs: "Fetching\nBuilding\n", logsReceivedBytes: 18 });
     });
 
+    it("takes an empty part at the end of the stored log as a sign the build is still working", async () => {
+      const { owner, reportLogs, seedBuildingBuild, findBuild } = await setup();
+      const silentSince = new Date(Date.now() - 120_000);
+      const { build, token } = await seedBuildingBuild(owner, { logs: "Fetching\n", logsReceivedBytes: 9, updatedAt: silentSince });
+
+      const response = await reportLogs(build.id, { offset: 9, chunk: "", token });
+
+      expect(response.status).toBe(204);
+      const heard = await findBuild(build.id);
+      expect(heard).toMatchObject({ logs: "Fetching\n", logsReceivedBytes: 9 });
+      expect(heard.updatedAt.getTime()).toBeGreaterThan(silentSince.getTime());
+    });
+
     it("answers 409 for a part that starts past the end of the stored log", async () => {
       const { owner, reportLogs, seedBuildingBuild, findBuild } = await setup();
       const { build, token } = await seedBuildingBuild(owner);

@@ -3,6 +3,8 @@ import type { AppOutput } from "@src/git-deployment/repositories/app/app.reposit
 
 export type AppRuntimeStatus = { state: "pending" | "ready" | "gone"; url?: string };
 
+export type BuildState = "alive" | "gone";
+
 export type BuildRun = { buildId: string; builderImage: string; script: string; env: Record<string, string> };
 
 export type AppRelease = { image: string; credentials?: RegistryCredentials };
@@ -16,6 +18,8 @@ export interface AppRuntime {
   readonly keepsFinishedBuildsAlive: boolean;
   startBuild(app: AppOutput, run: BuildRun): Promise<string>;
   stopBuild(app: AppOutput, buildRef: string): Promise<void>;
+  /** Gone once whatever ran the build has ended, whoever ended it; a build still being set up counts as alive. */
+  getBuildState(app: AppOutput, buildRef: string): Promise<BuildState>;
   /** Creates the production deployment, or moves the existing one to the release in place so its address stays the same. */
   deploy(app: AppOutput, release: AppRelease): Promise<string>;
   getStatus(app: AppOutput): Promise<AppRuntimeStatus>;

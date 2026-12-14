@@ -8,7 +8,7 @@ import { WalletReaderService } from "@src/billing/services/wallet-reader/wallet-
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { GENERATED_SERVICE_NAME } from "@src/deployment/config/sdl.config";
-import type { GetDeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
+import type { DeploymentResponse, GetDeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
 import { CreateDeployment, createDeploymentKeyFor } from "@src/deployment/services/create-deployment/create-deployment.job";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
@@ -18,7 +18,7 @@ import type { AppOutput } from "@src/git-deployment/repositories/app/app.reposit
 import { OrganizationContextResolver } from "@src/organization/services/organization-context/organization-context.resolver";
 import { AuditorService } from "@src/provider/services/auditors/auditors.service";
 import { UserRepository } from "@src/user/repositories";
-import { type AppRelease, type AppRuntime, AppRuntimeBusyError, type AppRuntimeStatus, type BuildRun } from "./app-runtime";
+import { type AppRelease, type AppRuntime, AppRuntimeBusyError, type AppRuntimeStatus, type BuildRun, type BuildState } from "./app-runtime";
 
 /** A lease that never got its build to report is closed by the deployment's own runtime limit, whatever happens to Console. */
 const BUILD_LEASE_RUNTIME_LIMIT_HOURS = 1;
@@ -79,6 +79,23 @@ export class AkashAppRuntimeService implements AppRuntime {
 
   async stopBuild(app: AppOutput, buildRef: string): Promise<void> {
     await this.#close(app, buildRef);
+  }
+
+  /** Read off the chain alone, without asking the provider, so a provider that stopped answering cannot make a build look alive. */
+  async getBuildState(app: AppOutput, buildRef: string): Promise<BuildState> {
+    return await this.#asOwnerOf(app, async ({ userId }) => {
+      const wallet = await this.walletReaderService.getWalletByUserId(userId);
+
+      try {
+        const deployment = await this.deploymentReaderService.findByWalletAndDseqWithoutProviderStatus(wallet, buildRef);
+
+        return hasEnded(deployment) ? "gone" : "alive";
+      } catch (error) {
+        if (isNotFound(error)) return "alive";
+
+        throw error;
+      }
+    });
   }
 
   async deploy(app: AppOutput, { image, credentials }: AppRelease): Promise<string> {
@@ -187,6 +204,11 @@ export class AkashAppRuntimeService implements AppRuntime {
 /** A deployment no provider holds never runs the image it is moved to, so only a leased one is updated in place. */
 function isLeased({ deployment, leases }: GetDeploymentResponse["data"]): boolean {
   return deployment.state === ACTIVE_STATE && leases.some(lease => lease.state === ACTIVE_STATE);
+}
+
+/** A build lease that has not been leased yet is still being set up; one whose every lease closed has lost its provider. */
+function hasEnded({ deployment, leases }: DeploymentResponse): boolean {
+  return deployment.state !== ACTIVE_STATE || (leases.length > 0 && leases.every(lease => lease.state !== ACTIVE_STATE));
 }
 
 function isNotFound(error: unknown): boolean {

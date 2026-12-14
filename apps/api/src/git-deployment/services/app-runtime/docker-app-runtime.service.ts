@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { container, inject, type InjectionToken, singleton } from "tsyringe";
 
 import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
-import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun } from "./app-runtime";
+import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun, BuildState } from "./app-runtime";
 
 export type DockerCli = (args: string[], env?: Record<string, string>) => Promise<string>;
 
@@ -81,6 +81,18 @@ export class DockerAppRuntimeService implements AppRuntime {
 
   async stopBuild(_app: AppOutput, buildRef: string): Promise<void> {
     await this.#removeContainer(buildRef);
+  }
+
+  async getBuildState(_app: AppOutput, buildRef: string): Promise<BuildState> {
+    try {
+      const running = await this.docker(["container", "inspect", "--format", "{{.State.Running}}", buildRef]);
+
+      return running === "true" ? "alive" : "gone";
+    } catch (error) {
+      if (isMissingContainer(error)) return "gone";
+
+      throw error;
+    }
   }
 
   /** The image is pulled before the running container is removed, so a release that cannot be pulled leaves the App as it was; the replacement keeps the host port. */

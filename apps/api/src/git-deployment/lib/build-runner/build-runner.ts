@@ -53,10 +53,22 @@ build() {
     /cnb/lifecycle/creator -app="$STATE/source" -layers="$STATE/layers" -cache-dir="$STATE/cache" -log-level=info -no-color $CONSOLE_CREATOR_FLAGS "$CONSOLE_IMAGE"
 }
 
+heartbeat() {
+  report "logs?offset=$(cat "$STATE/sent")" "text/plain" ""
+}
+
 (
+  quiet=0
   while [ ! -f "$STATE/done" ]; do
     sleep 1
+    before=$(cat "$STATE/sent")
     flush_logs
+    quiet=$((quiet + 1))
+    [ "$(cat "$STATE/sent")" = "$before" ] || quiet=0
+    if [ "$quiet" -ge 30 ]; then
+      heartbeat
+      quiet=0
+    fi
   done
 ) &
 flusher=$!

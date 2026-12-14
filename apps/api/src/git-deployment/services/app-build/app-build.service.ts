@@ -23,6 +23,12 @@ const WATCH_INTERVAL_MS = 5_000;
 const MINUTE_MS = 60_000;
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
+const PROGRESS_CHECK_INTERVAL_MS = MINUTE_MS;
+const STOP_RETRY_DELAY_MS = MINUTE_MS;
+/** The runner reports at least every 30 seconds, even while the build prints nothing. */
+const MAX_RUNNER_SILENCE_MS = 3 * MINUTE_MS;
+/** Covers creating the lease, waiting for a bid and pulling the builder image before the runner sends its first line. */
+const MAX_RUNNER_START_MS = 15 * MINUTE_MS;
 const ESCAPE = String.fromCharCode(27);
 const NUL = String.fromCharCode(0);
 const TERMINAL_CONTROL_SEQUENCES = new RegExp(`${ESCAPE}\\[[0-9;?]*[ -/]*[@-~]|${NUL}`, "g");
@@ -36,6 +42,14 @@ export const SUPERSEDED_MESSAGE = "Replaced by a newer deployment.";
 export const NOT_READY_MESSAGE = "The deployment did not become ready in time.";
 export const MAX_COMMIT_AUTHOR_LENGTH = 255;
 export const STOPPED_MESSAGE = "The app stopped before it became ready. Check that it listens on the port set for this App.";
+export const RUNNER_SILENT_MESSAGE =
+  "The build was interrupted because the machine running it stopped responding. Your code did not cause this; deploy again to retry.";
+export const RUNNER_NEVER_STARTED_MESSAGE =
+  "The build was interrupted because no machine started running it in time. Your code did not cause this; deploy again to retry.";
+export const LEASE_CLOSED_MESSAGE =
+  "The build was interrupted because the provider running it ended its lease. Your code did not cause this; deploy again to retry.";
+
+type BuildInterruption = "runner_silent" | "runner_never_started" | "lease_closed" | "time_limit";
 
 type QueuedBuild = { trigger: AppBuildTrigger; branch: string; commit: GithubCommit; requestedAt?: Date };
 
@@ -141,7 +155,7 @@ export class AppBuildService {
         finishedAt: new Date()
       });
 
-      if (cancelled?.buildRef) this.txService.afterCommit(() => void this.#stopBuild(app, cancelled.buildRef));
+      if (cancelled?.buildRef) this.txService.afterCommit(() => void this.#stopBuild(app, cancelled));
     }
   }
 
@@ -158,6 +172,7 @@ export class AppBuildService {
 
       if (moved) {
         await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "expire" }), { startAfter: new Date(Date.now() + timeoutMinutes * MINUTE_MS) });
+        await this.#checkLater(buildId);
       }
 
       return moved;
@@ -174,20 +189,21 @@ export class AppBuildService {
       });
       const recorded = await this.appBuildRepository.transition(buildId, ["building"], { buildRef });
 
-      if (!recorded) await this.#stopBuild(app, buildRef);
+      if (!recorded) await this.#stopBuild(app, { id: buildId, buildRef });
     } catch (error) {
       this.#logger.error({ event: "APP_BUILD_START_FAILED", buildId, error });
       await this.#fail(buildId, ["building"], `The build could not start: ${messageOf(error)}`);
     }
   }
 
-  /** A chunk carries the offset the build believes it has reached, so one Console already holds, in whole or in part, is not stored twice. */
+  /** A chunk carries the offset the build believes it has reached, so one Console already holds, in whole or in part, is not stored twice; an empty one only says the build is still working. */
   async appendLogs(buildId: string, token: string, offset: number, chunk: Buffer): Promise<void> {
     const build = await this.#authenticateReport(buildId, token);
     const alreadyStored = build.logsReceivedBytes - offset;
 
     if (alreadyStored < 0) throw createError(409, "The build log is missing the part before this chunk");
-    if (build.status !== "building" || alreadyStored >= chunk.length) return;
+    if (build.status !== "building") return;
+    if (alreadyStored >= chunk.length) return await this.appBuildRepository.touch(buildId);
 
     const fresh = chunk.subarray(alreadyStored);
     const appended = await this.appBuildRepository.appendLogs(buildId, {
@@ -212,11 +228,17 @@ export class AppBuildService {
       return;
     }
 
-    if (image.bytes === undefined) return await this.#failAndStop(build, IMAGE_SIZE_UNKNOWN_MESSAGE);
+    if (image.bytes === undefined) {
+      await this.#failAndStop(build, IMAGE_SIZE_UNKNOWN_MESSAGE);
+      return;
+    }
 
     const oversizedImage = await this.#oversizedImageMessageOf(build.appId, image.bytes);
 
-    if (oversizedImage) return await this.#failAndStop(build, oversizedImage);
+    if (oversizedImage) {
+      await this.#failAndStop(build, oversizedImage);
+      return;
+    }
 
     await this.txService.transaction(async () => {
       const deploying = await this.appBuildRepository.transition(buildId, ["building"], { status: "deploying", image: image.reference });
@@ -232,7 +254,7 @@ export class AppBuildService {
 
     if (!build?.image || !app) return;
 
-    await this.#stopBuild(app, build.buildRef);
+    await this.#stopBuild(app, build);
 
     try {
       await this.txService.transaction(async () => {
@@ -299,7 +321,56 @@ export class AppBuildService {
 
     if (build?.status !== "building") return;
 
-    await this.#failAndStop(build, `The build reached its time limit of ${this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES} minutes.`);
+    await this.#interrupt(build, "time_limit");
+  }
+
+  /** Runs every minute while the build is building, so a build whose lease ended or whose runner went silent is failed long before its time limit. */
+  async check(buildId: string): Promise<void> {
+    const build = await this.appBuildRepository.findById(buildId);
+
+    if (build?.status !== "building") return;
+
+    const interruption = (await this.#findLeaseLoss(build)) ?? findSilence(build, Date.now());
+
+    if (interruption) return await this.#interrupt(build, interruption);
+
+    await this.#checkLater(buildId);
+  }
+
+  /** Lets the error through, so the queue tries again until the build lease is stopped. */
+  async stop(buildId: string, buildRef: string | undefined): Promise<void> {
+    const build = buildRef ? await this.appBuildRepository.findById(buildId) : undefined;
+    const app = build ? await this.#findApp(build.appId) : undefined;
+
+    if (app && buildRef) await this.runtime.stopBuild(app, buildRef);
+  }
+
+  /** A failed read of the lease is no sign the build is gone, so the check goes on with what the build last reported. */
+  async #findLeaseLoss(build: AppBuildOutput): Promise<BuildInterruption | undefined> {
+    const app = build.buildRef ? await this.#findApp(build.appId) : undefined;
+
+    if (!app || !build.buildRef) return undefined;
+
+    try {
+      return (await this.runtime.getBuildState(app, build.buildRef)) === "gone" ? "lease_closed" : undefined;
+    } catch (error) {
+      this.#logger.warn({ event: "APP_BUILD_LEASE_CHECK_FAILED", buildId: build.id, buildRef: build.buildRef, error });
+      return undefined;
+    }
+  }
+
+  async #interrupt(build: AppBuildOutput, reason: BuildInterruption): Promise<void> {
+    const failed = await this.#failAndStop(build, this.#interruptionMessageOf(reason));
+
+    if (failed) this.#logger.warn({ event: "APP_BUILD_INTERRUPTED", appId: build.appId, buildId: build.id, buildRef: build.buildRef, reason });
+  }
+
+  #interruptionMessageOf(reason: BuildInterruption): string {
+    if (reason === "runner_silent") return RUNNER_SILENT_MESSAGE;
+    if (reason === "runner_never_started") return RUNNER_NEVER_STARTED_MESSAGE;
+    if (reason === "lease_closed") return LEASE_CLOSED_MESSAGE;
+
+    return `The build reached its time limit of ${this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES} minutes.`;
   }
 
   async #oversizedImageMessageOf(appId: string, imageBytes: number): Promise<string | undefined> {
@@ -392,27 +463,56 @@ export class AppBuildService {
     await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "deploy" }), { startAfter: new Date(Date.now() + WATCH_INTERVAL_MS) });
   }
 
-  async #failAndStop(build: AppBuildOutput, message: string): Promise<void> {
-    await this.#fail(build.id, ["building"], message);
+  async #checkLater(buildId: string): Promise<void> {
+    await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "check" }), { startAfter: new Date(Date.now() + PROGRESS_CHECK_INTERVAL_MS) });
+  }
+
+  async #failAndStop(build: AppBuildOutput, message: string): Promise<boolean> {
+    const failed = await this.#transitionToFailed(build.id, ["building"], message);
     const app = build.buildRef ? await this.#findApp(build.appId) : undefined;
 
-    if (app && build.buildRef) await this.#stopBuild(app, build.buildRef);
+    if (app) await this.#stopBuild(app, build);
+
+    return !!failed;
   }
 
   async #fail(buildId: string, from: readonly AppBuildStatus[], error: string): Promise<void> {
-    await this.appBuildRepository.transition(buildId, from, { status: "failed", error, finishedAt: new Date() });
+    await this.#transitionToFailed(buildId, from, error);
   }
 
-  /** A build lease that cannot be stopped now still ends on its own runtime limit, so stopping never fails the step that asked for it. */
-  async #stopBuild(app: AppOutput, buildRef: string | null): Promise<void> {
+  async #transitionToFailed(buildId: string, from: readonly AppBuildStatus[], error: string): Promise<AppBuildOutput | undefined> {
+    return await this.appBuildRepository.transition(buildId, from, { status: "failed", error, finishedAt: new Date() });
+  }
+
+  /** A build lease that cannot be stopped now is stopped by a later step the queue retries, so stopping never fails the step that asked for it. */
+  async #stopBuild(app: AppOutput, { id, buildRef }: Pick<AppBuildOutput, "id" | "buildRef">): Promise<void> {
     if (!buildRef) return;
 
     try {
       await this.runtime.stopBuild(app, buildRef);
     } catch (error) {
       this.#logger.error({ event: "APP_BUILD_STOP_FAILED", appId: app.id, buildRef, error });
+      await this.#stopLater(id, buildRef);
     }
   }
+
+  /** The build lease's own runtime limit is all that is left to end it when even the retry cannot be queued. */
+  async #stopLater(buildId: string, buildRef: string): Promise<void> {
+    try {
+      await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "stop", buildRef }), { startAfter: new Date(Date.now() + STOP_RETRY_DELAY_MS) });
+    } catch (error) {
+      this.#logger.error({ event: "APP_BUILD_STOP_RETRY_NOT_QUEUED", buildId, buildRef, error });
+    }
+  }
+}
+
+/** A runner that never reported is given the time a lease takes to come up; one that did must keep reporting. */
+function findSilence({ logsReceivedBytes, updatedAt }: AppBuildOutput, now: number): BuildInterruption | undefined {
+  const silentForMs = now - updatedAt.getTime();
+
+  if (logsReceivedBytes === 0) return silentForMs >= MAX_RUNNER_START_MS ? "runner_never_started" : undefined;
+
+  return silentForMs >= MAX_RUNNER_SILENCE_MS ? "runner_silent" : undefined;
 }
 
 /** Rounds up, so a size just over a limit never reads as equal to it. */
