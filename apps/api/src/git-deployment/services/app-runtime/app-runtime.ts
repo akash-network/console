@@ -16,12 +16,16 @@ export class AppRuntimeBusyError extends Error {}
 export interface AppRuntime {
   /** True when a finished build keeps holding compute until `stopBuild`, so the build must idle instead of exiting into a restart. */
   readonly keepsFinishedBuildsAlive: boolean;
+  /** Refuses a build the App's owner cannot pay for, so the refusal answers whoever asked for the build rather than failing it seconds later. */
+  assertCanStartBuild(app: AppOutput): Promise<void>;
   startBuild(app: AppOutput, run: BuildRun): Promise<string>;
   stopBuild(app: AppOutput, buildRef: string): Promise<void>;
   /** Gone once whatever ran the build has ended, whoever ended it; a build still being set up counts as alive. */
   getBuildState(app: AppOutput, buildRef: string): Promise<BuildState>;
   /** Creates the production deployment, or moves the existing one to the release in place so its address stays the same. */
   deploy(app: AppOutput, release: AppRelease): Promise<string>;
+  /** Refuses a release the App's owner cannot pay for, which only one needing a new deployment can be. */
+  assertCanDeploy(app: AppOutput, release: AppRelease): Promise<void>;
   getStatus(app: AppOutput): Promise<AppRuntimeStatus>;
   remove(app: AppOutput): Promise<void>;
 }

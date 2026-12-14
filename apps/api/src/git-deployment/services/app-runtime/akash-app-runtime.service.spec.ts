@@ -17,6 +17,7 @@ import type { DeploymentReaderService } from "@src/deployment/services/deploymen
 import type { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
 import { envSchema, type GitDeploymentConfig } from "@src/git-deployment/config/env.config";
 import { appDeploymentSdl, buildLeaseSdl } from "@src/git-deployment/lib/app-sdl/app-sdl";
+import { BUILD_RUNNER_SCRIPT } from "@src/git-deployment/lib/build-runner/build-runner";
 import type { OrganizationContextResolver } from "@src/organization/services/organization-context/organization-context.resolver";
 import type { AuditorService } from "@src/provider/services/auditors/auditors.service";
 import type { UserOutput, UserRepository } from "@src/user/repositories";
@@ -36,6 +37,62 @@ describe(AkashAppRuntimeService.name, () => {
     const { service } = setup();
 
     expect(service.keepsFinishedBuildsAlive).toBe(true);
+  });
+
+  describe("assertCanStartBuild", () => {
+    it("checks that the owner can fund the build lease startBuild would create, in the app's project", async () => {
+      const app = createApp();
+      const auditors = ["akash1auditor0000000000000000000000000000aa"];
+      const { service, deploymentWriterService, user, config } = setup({
+        auditors,
+        config: { GIT_DEPLOYMENTS_BUILD_CPU: 3, GIT_DEPLOYMENTS_BUILD_MEMORY: "6Gi", GIT_DEPLOYMENTS_BUILD_STORAGE: "40Gi" }
+      });
+
+      await service.assertCanStartBuild(app);
+
+      expect(deploymentWriterService.assertCanFundCreate).toHaveBeenCalledWith({
+        sdl: dump(
+          buildLeaseSdl({
+            image: config.GIT_DEPLOYMENTS_BUILDER_IMAGE,
+            script: BUILD_RUNNER_SCRIPT,
+            env: {},
+            resources: { cpu: 3, memory: "6Gi", storage: "40Gi" },
+            auditors
+          }),
+          { lineWidth: -1 }
+        ),
+        projectId: app.projectId,
+        userId: user.id
+      });
+      expect(deploymentWriterService.createInBackground).not.toHaveBeenCalled();
+    });
+
+    it("checks as the owner of the app, with their organization", async () => {
+      const app = createApp();
+      const { service, executionContextService, organizationContextResolver, user, context } = setup();
+
+      await service.assertCanStartBuild(app);
+
+      expect(organizationContextResolver.resolveBoundTo).toHaveBeenCalledWith(user, app.organizationId);
+      expect(executionContextService.set).toHaveBeenCalledWith("CURRENT_USER", user);
+      expect(executionContextService.set).toHaveBeenCalledWith("ORGANIZATION_CONTEXT", context);
+    });
+
+    it("checks in no project when the app has none", async () => {
+      const { service, deploymentWriterService } = setup();
+
+      await service.assertCanStartBuild(createApp({ projectId: null }));
+
+      expect(deploymentWriterService.assertCanFundCreate).toHaveBeenCalledWith(expect.objectContaining({ projectId: undefined }));
+    });
+
+    it("passes on the refusal of a build the owner cannot fund", async () => {
+      const { service, deploymentWriterService } = setup();
+      const refusal = createError(402, "Not enough balance to cover the deployment deposit.", { errorCode: "insufficient_balance" });
+      deploymentWriterService.assertCanFundCreate.mockRejectedValue(refusal);
+
+      await expect(service.assertCanStartBuild(createApp())).rejects.toBe(refusal);
+    });
   });
 
   describe("startBuild", () => {
@@ -355,6 +412,68 @@ describe(AkashAppRuntimeService.name, () => {
     });
   });
 
+  describe("assertCanDeploy", () => {
+    it("checks that the owner can fund the production deployment deploy would create, in the app's project", async () => {
+      const app = createApp({ productionDeploymentRef: null, port: 3000, cpu: 1, memory: "1Gi", storage: "2Gi", env: { NOTE: "on" } });
+      const image = `registry.example.com/apps/${app.id}@sha256:abc`;
+      const { service, deploymentWriterService, deploymentReaderService, user } = setup();
+
+      await service.assertCanDeploy(app, { image });
+
+      expect(deploymentReaderService.findByUserIdAndDseq).not.toHaveBeenCalled();
+      expect(deploymentWriterService.assertCanFundCreate).toHaveBeenCalledWith({
+        sdl: dump(appDeploymentSdl({ image, env: { NOTE: "on" }, port: 3000, resources: { cpu: 1, memory: "1Gi", storage: "2Gi" } }), { lineWidth: -1 }),
+        projectId: app.projectId,
+        userId: user.id
+      });
+      expect(deploymentWriterService.createInBackground).not.toHaveBeenCalled();
+    });
+
+    it("checks in no project when the app has none", async () => {
+      const { service, deploymentWriterService } = setup();
+
+      await service.assertCanDeploy(createApp({ projectId: null, productionDeploymentRef: null }), { image: "registry.example.com/apps/x@sha256:abc" });
+
+      expect(deploymentWriterService.assertCanFundCreate).toHaveBeenCalledWith(expect.objectContaining({ projectId: undefined }));
+    });
+
+    it("checks nothing for a release moved in place onto a production deployment a provider holds", async () => {
+      const app = createApp({ productionDeploymentRef: "2222222" });
+      const { service, deploymentWriterService, deploymentReaderService, user } = setup();
+      deploymentReaderService.findByUserIdAndDseq.mockResolvedValue(
+        createGetDeploymentResponseData({ dseq: "2222222", state: "active", leases: [createDeploymentLease({ dseq: "2222222" })] })
+      );
+
+      await service.assertCanDeploy(app, { image: "registry.example.com/apps/x@sha256:abc" });
+
+      expect(deploymentReaderService.findByUserIdAndDseq).toHaveBeenCalledWith(user.id, "2222222");
+      expect(deploymentWriterService.assertCanFundCreate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { case: "no provider holds", read: () => Promise.resolve(createGetDeploymentResponseData({ dseq: "2222222", state: "active", leases: [] })) },
+      { case: "was closed", read: () => Promise.resolve(createGetDeploymentResponseData({ dseq: "2222222", state: "closed" })) },
+      { case: "is not on chain", read: () => Promise.reject(createError(404, "Deployment not found")) }
+    ])("checks the new production deployment that replaces one that $case", async ({ read }) => {
+      const { service, deploymentWriterService, deploymentReaderService } = setup();
+      deploymentReaderService.findByUserIdAndDseq.mockImplementation(read);
+
+      await service.assertCanDeploy(createApp({ productionDeploymentRef: "2222222" }), { image: "registry.example.com/apps/x@sha256:abc" });
+
+      expect(deploymentWriterService.assertCanFundCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it("passes on the refusal of a release the owner cannot fund", async () => {
+      const { service, deploymentWriterService } = setup();
+      const refusal = createError(402, "Not enough balance to cover the deployment deposit.", { errorCode: "insufficient_balance" });
+      deploymentWriterService.assertCanFundCreate.mockRejectedValue(refusal);
+
+      await expect(service.assertCanDeploy(createApp({ productionDeploymentRef: null }), { image: "registry.example.com/apps/x@sha256:abc" })).rejects.toBe(
+        refusal
+      );
+    });
+  });
+
   describe("getStatus", () => {
     it("reports an app without a production deployment as gone", async () => {
       const { service, userRepository } = setup();
@@ -553,6 +672,7 @@ describe(AkashAppRuntimeService.name, () => {
       walletReaderService,
       wallet,
       jobQueueService,
+      config,
       logger,
       createLogger
     };

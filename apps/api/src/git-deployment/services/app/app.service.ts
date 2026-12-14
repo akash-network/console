@@ -95,6 +95,7 @@ export class AppService {
         storage: input.storage,
         env: input.env
       });
+      await this.txService.outsideTransaction(() => this.runtime.assertCanStartBuild(app));
       const latestBuild = await this.appBuildService.queue(app, { trigger: "import", branch, commit });
 
       return { app, latestBuild, repositoryAccess: app.githubInstallationId ? "installation" : "public" };
@@ -154,6 +155,7 @@ export class AppService {
     const app = await this.#find(appId, "update");
     const { reference, token } = await this.#readable(app);
     const commit = await this.#latestCommit(reference, app.productionBranch, token);
+    await this.runtime.assertCanStartBuild(app);
 
     return { app, build: await this.appBuildService.queue(app, { trigger: "manual", branch: app.productionBranch, commit }) };
   }
@@ -169,6 +171,8 @@ export class AppService {
     if (app.productionBuildId === target.id) {
       throw createError(409, "Production already runs this deployment", { errorCode: "app_build_already_live" });
     }
+
+    await this.runtime.assertCanDeploy(app, { image: target.image });
 
     return { app, build: await this.appBuildService.queueRollback(app, target) };
   }

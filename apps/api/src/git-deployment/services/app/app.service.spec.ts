@@ -1,5 +1,6 @@
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
+import createError from "http-errors";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -166,6 +167,34 @@ describe(AppService.name, () => {
   });
 
   describe("create", () => {
+    it("checks outside the transaction that the owner can fund the first build before queueing it", async () => {
+      const { service, githubService, appRepository, appBuildService, txService, runtime } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop" }));
+      githubService.findCommit.mockResolvedValue(createGithubCommit());
+      const app = createApp();
+      appRepository.create.mockResolvedValue(app);
+      appBuildService.queue.mockResolvedValue(createAppBuild({ appId: app.id }));
+
+      await service.create(createInput({ repository: "acme/web-shop" }));
+
+      expect(runtime.assertCanStartBuild).toHaveBeenCalledWith(app);
+      expect(txService.outsideTransaction).toHaveBeenCalledTimes(1);
+      expect(runtime.assertCanStartBuild.mock.invocationCallOrder[0]).toBeLessThan(appBuildService.queue.mock.invocationCallOrder[0]);
+    });
+
+    it("queues no build when the owner cannot fund it", async () => {
+      const { service, githubService, appRepository, appBuildService, runtime } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop" }));
+      githubService.findCommit.mockResolvedValue(createGithubCommit());
+      appRepository.create.mockResolvedValue(createApp());
+      const refusal = createError(402, "Not enough balance to cover the deployment deposit.", { errorCode: "insufficient_balance" });
+      runtime.assertCanStartBuild.mockRejectedValue(refusal);
+
+      await expect(service.create(createInput({ repository: "acme/web-shop" }))).rejects.toBe(refusal);
+
+      expect(appBuildService.queue).not.toHaveBeenCalled();
+    });
+
     it("holds the organization before filing the app, so a team being deleted cannot miss it", async () => {
       const { service, githubService, appRepository, appBuildService, organization, organizationRepository } = setup();
       githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop" }));
@@ -469,6 +498,31 @@ describe(AppService.name, () => {
       expect(appBuildService.queue).toHaveBeenCalledWith(app, { trigger: "manual", branch: "release", commit });
     });
 
+    it("checks that the owner can fund the build before queueing it", async () => {
+      const app = createApp({ githubInstallationId: null });
+      const { service, githubService, appBuildService, runtime } = setup({ app });
+      githubService.findRepository.mockResolvedValue(createGithubRepository());
+      githubService.findCommit.mockResolvedValue(createGithubCommit());
+
+      await service.redeploy(app.id);
+
+      expect(runtime.assertCanStartBuild).toHaveBeenCalledWith(app);
+      expect(runtime.assertCanStartBuild.mock.invocationCallOrder[0]).toBeLessThan(appBuildService.queue.mock.invocationCallOrder[0]);
+    });
+
+    it("queues no build when the owner cannot fund it", async () => {
+      const app = createApp({ githubInstallationId: null });
+      const { service, githubService, appBuildService, runtime } = setup({ app });
+      githubService.findRepository.mockResolvedValue(createGithubRepository());
+      githubService.findCommit.mockResolvedValue(createGithubCommit());
+      const refusal = createError(402, "Not enough balance to cover the deployment deposit.", { errorCode: "insufficient_balance" });
+      runtime.assertCanStartBuild.mockRejectedValue(refusal);
+
+      await expect(service.redeploy(app.id)).rejects.toBe(refusal);
+
+      expect(appBuildService.queue).not.toHaveBeenCalled();
+    });
+
     it("rejects a redeploy when the production branch is gone", async () => {
       const app = createApp({ githubInstallationId: null, productionBranch: "release" });
       const { service, githubService, appBuildService } = setup({ app });
@@ -500,6 +554,29 @@ describe(AppService.name, () => {
       expect(rolledBack).toEqual({ app, build: rollback });
       expect(appRepository.accessibleBy).toHaveBeenCalledWith(ability, "update");
       expect(appBuildService.queueRollback).toHaveBeenCalledWith(app, target);
+    });
+
+    it("checks that the owner can fund the release of the target's image before queueing it", async () => {
+      const app = createApp();
+      const target = createAppBuild({ appId: app.id, status: "ready", image: `registry.example.com/apps/${app.id}@sha256:abc` });
+      const { service, appBuildService, runtime } = setup({ app, builds: [target] });
+
+      await service.rollback(app.id, target.id);
+
+      expect(runtime.assertCanDeploy).toHaveBeenCalledWith(app, { image: target.image });
+      expect(runtime.assertCanDeploy.mock.invocationCallOrder[0]).toBeLessThan(appBuildService.queueRollback.mock.invocationCallOrder[0]);
+    });
+
+    it("queues no rollback when the owner cannot fund it", async () => {
+      const app = createApp();
+      const target = createAppBuild({ appId: app.id, status: "ready", image: `registry.example.com/apps/${app.id}@sha256:abc` });
+      const { service, appBuildService, runtime } = setup({ app, builds: [target] });
+      const refusal = createError(402, "Not enough balance to cover the deployment deposit.", { errorCode: "insufficient_balance" });
+      runtime.assertCanDeploy.mockRejectedValue(refusal);
+
+      await expect(service.rollback(app.id, target.id)).rejects.toBe(refusal);
+
+      expect(appBuildService.queueRollback).not.toHaveBeenCalled();
     });
 
     it("rejects a rollback to a build that never became ready", async () => {

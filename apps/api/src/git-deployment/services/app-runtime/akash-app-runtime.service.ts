@@ -13,6 +13,7 @@ import { CreateDeployment, createDeploymentKeyFor } from "@src/deployment/servic
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
 import { appDeploymentSdl, buildLeaseSdl } from "@src/git-deployment/lib/app-sdl/app-sdl";
+import { BUILD_RUNNER_SCRIPT } from "@src/git-deployment/lib/build-runner/build-runner";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
 import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
 import { OrganizationContextResolver } from "@src/organization/services/organization-context/organization-context.resolver";
@@ -49,7 +50,32 @@ export class AkashAppRuntimeService implements AppRuntime {
     this.#logger = createLogger({ context: AkashAppRuntimeService.name });
   }
 
-  async startBuild(app: AppOutput, { builderImage, script, env }: BuildRun): Promise<string> {
+  async assertCanStartBuild(app: AppOutput): Promise<void> {
+    const sdl = await this.#buildLeaseSdlOf({ builderImage: this.config.GIT_DEPLOYMENTS_BUILDER_IMAGE, script: BUILD_RUNNER_SCRIPT, env: {} });
+
+    await this.#asOwnerOf(app, async ({ userId }) => {
+      await this.deploymentWriterService.assertCanFundCreate({ sdl, projectId: app.projectId ?? undefined, userId });
+    });
+  }
+
+  async startBuild(app: AppOutput, run: BuildRun): Promise<string> {
+    const sdl = await this.#buildLeaseSdlOf(run);
+
+    return await this.#asOwnerOf(app, async ({ userId }) => {
+      const { dseq } = await this.deploymentWriterService.createInBackground({
+        sdl,
+        name: `Build of ${app.name}`,
+        projectId: app.projectId ?? undefined,
+        runtimeLimitHours: BUILD_LEASE_RUNTIME_LIMIT_HOURS,
+        userId,
+        autoLease: true
+      });
+
+      return dseq;
+    });
+  }
+
+  async #buildLeaseSdlOf({ builderImage, script, env }: Omit<BuildRun, "buildId">): Promise<string> {
     const auditors = (await this.auditorService.getAuditors()).map(({ address }) => address);
     const sdl = buildLeaseSdl({
       image: builderImage,
@@ -63,18 +89,7 @@ export class AkashAppRuntimeService implements AppRuntime {
       auditors
     });
 
-    return await this.#asOwnerOf(app, async ({ userId }) => {
-      const { dseq } = await this.deploymentWriterService.createInBackground({
-        sdl: dump(sdl, { lineWidth: -1 }),
-        name: `Build of ${app.name}`,
-        projectId: app.projectId ?? undefined,
-        runtimeLimitHours: BUILD_LEASE_RUNTIME_LIMIT_HOURS,
-        userId,
-        autoLease: true
-      });
-
-      return dseq;
-    });
+    return dump(sdl, { lineWidth: -1 });
   }
 
   async stopBuild(app: AppOutput, buildRef: string): Promise<void> {
@@ -98,7 +113,7 @@ export class AkashAppRuntimeService implements AppRuntime {
     });
   }
 
-  async deploy(app: AppOutput, { image, credentials }: AppRelease): Promise<string> {
+  async deploy(app: AppOutput, release: AppRelease): Promise<string> {
     return await this.#asOwnerOf(app, async ({ userId, ability }) => {
       const dseq = app.productionDeploymentRef;
       const previous = dseq ? await this.#findDeployment(userId, dseq) : undefined;
@@ -108,16 +123,15 @@ export class AkashAppRuntimeService implements AppRuntime {
       }
 
       if (dseq && previous && isLeased(previous)) {
-        await this.deploymentWriterService.patchByUserIdAndDseq(userId, dseq, { services: { [GENERATED_SERVICE_NAME]: { image } } }, ability);
+        await this.deploymentWriterService.patchByUserIdAndDseq(userId, dseq, { services: { [GENERATED_SERVICE_NAME]: { image: release.image } } }, ability);
 
         return dseq;
       }
 
       if (dseq && previous?.deployment.state === ACTIVE_STATE) await this.#close(app, dseq);
 
-      const sdl = appDeploymentSdl({ image, credentials, env: app.env, port: app.port, resources: app });
       const created = await this.deploymentWriterService.createInBackground({
-        sdl: dump(sdl, { lineWidth: -1 }),
+        sdl: appSdlOf(app, release),
         name: app.name,
         projectId: app.projectId ?? undefined,
         userId,
@@ -125,6 +139,17 @@ export class AkashAppRuntimeService implements AppRuntime {
       });
 
       return created.dseq;
+    });
+  }
+
+  async assertCanDeploy(app: AppOutput, release: AppRelease): Promise<void> {
+    await this.#asOwnerOf(app, async ({ userId }) => {
+      const dseq = app.productionDeploymentRef;
+      const previous = dseq ? await this.#findDeployment(userId, dseq) : undefined;
+
+      if (previous && isLeased(previous)) return;
+
+      await this.deploymentWriterService.assertCanFundCreate({ sdl: appSdlOf(app, release), projectId: app.projectId ?? undefined, userId });
     });
   }
 
@@ -199,6 +224,10 @@ export class AkashAppRuntimeService implements AppRuntime {
       return await work({ userId: user.id, ability });
     });
   }
+}
+
+function appSdlOf(app: AppOutput, { image, credentials }: AppRelease): string {
+  return dump(appDeploymentSdl({ image, credentials, env: app.env, port: app.port, resources: app }), { lineWidth: -1 });
 }
 
 /** A deployment no provider holds never runs the image it is moved to, so only a leased one is updated in place. */

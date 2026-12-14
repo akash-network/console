@@ -65,6 +65,14 @@ describe(DockerAppRuntimeService.name, () => {
     expect(service.keepsFinishedBuildsAlive).toBe(false);
   });
 
+  it("lets every build and release start, since local containers cost nothing", async () => {
+    const { service, docker } = setup();
+
+    await expect(service.assertCanStartBuild()).resolves.toBeUndefined();
+    await expect(service.assertCanDeploy()).resolves.toBeUndefined();
+    expect(docker).not.toHaveBeenCalled();
+  });
+
   describe("startBuild", () => {
     it("runs the build script detached in a locked-down container named after the build, reaching host services under the host's name", async () => {
       const buildId = faker.string.uuid();
