@@ -1,12 +1,13 @@
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
+import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { TxService } from "@src/core/services/tx/tx.service";
 import { BUILD_RUNNER_SCRIPT, buildRunnerEnv } from "@src/git-deployment/lib/build-runner/build-runner";
 import { matchesReportToken, mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
-import { parseRepositoryReference } from "@src/git-deployment/lib/repository-reference/repository-reference";
+import { parseRepositoryReference, type RepositoryReference } from "@src/git-deployment/lib/repository-reference/repository-reference";
 import type { AppBuildStatus, AppBuildTrigger } from "@src/git-deployment/model-schemas";
 import { InjectAppRuntime } from "@src/git-deployment/providers/app-runtime.provider";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
@@ -20,6 +21,9 @@ import { ImageRegistryService } from "@src/git-deployment/services/image-registr
 
 const WATCH_INTERVAL_MS = 5_000;
 const MINUTE_MS = 60_000;
+const KB = 1024;
+const MB = 1024 * KB;
+const GB = 1024 * MB;
 const ESCAPE = String.fromCharCode(27);
 const NUL = String.fromCharCode(0);
 const TERMINAL_CONTROL_SEQUENCES = new RegExp(`${ESCAPE}\\[[0-9;?]*[ -/]*[@-~]|${NUL}`, "g");
@@ -53,6 +57,7 @@ export class AppBuildService {
     private readonly appRepository: AppRepository,
     private readonly appBuildRepository: AppBuildRepository,
     private readonly githubInstallationRepository: GithubInstallationRepository,
+    private readonly userWalletRepository: UserWalletRepository,
     private readonly githubService: GithubService,
     private readonly imageRegistryService: ImageRegistryService,
     private readonly jobQueueService: JobQueueService,
@@ -160,11 +165,20 @@ export class AppBuildService {
     if (!building) return;
 
     try {
+      const reference = parseRepositoryReference(app.repository);
+
+      if (!reference) throw new Error("The repository name of this App cannot be read");
+
+      const gitToken = await this.#gitTokenFor(app);
+      const oversizedSource = await this.#oversizedSourceMessageOf(buildId, reference, gitToken);
+
+      if (oversizedSource) return await this.#fail(buildId, ["building"], oversizedSource);
+
       const buildRef = await this.runtime.startBuild(app, {
         buildId,
         builderImage: this.config.GIT_DEPLOYMENTS_BUILDER_IMAGE,
         script: BUILD_RUNNER_SCRIPT,
-        env: await this.#runnerEnvFor(app, building, token)
+        env: this.#runnerEnvFor(app, building, { reference, gitToken, reportToken: token })
       });
       const recorded = await this.appBuildRepository.transition(buildId, ["building"], { buildRef });
 
@@ -206,8 +220,12 @@ export class AppBuildService {
       return;
     }
 
+    const oversizedImage = await this.#oversizedImageMessageOf(build.appId, image.bytes);
+
+    if (oversizedImage) return await this.#failAndStop(build, oversizedImage);
+
     await this.txService.transaction(async () => {
-      const deploying = await this.appBuildRepository.transition(buildId, ["building"], { status: "deploying", image });
+      const deploying = await this.appBuildRepository.transition(buildId, ["building"], { status: "deploying", image: image.reference });
 
       if (deploying) await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "deploy" }));
     });
@@ -290,16 +308,51 @@ export class AppBuildService {
     await this.#failAndStop(build, `The build reached its time limit of ${this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES} minutes.`);
   }
 
-  async #runnerEnvFor(app: AppOutput, build: AppBuildOutput, reportToken: string): Promise<Record<string, string>> {
-    const reference = parseRepositoryReference(app.repository);
-    const callbackBaseUrl = this.config.GIT_DEPLOYMENTS_CALLBACK_BASE_URL ?? this.coreConfigService.get("SERVER_ORIGIN");
+  /** GitHub's size covers the repository's whole history; when GitHub cannot be asked, the build still measures what it fetched against the same limit. */
+  async #oversizedSourceMessageOf(buildId: string, reference: RepositoryReference, gitToken: string | undefined): Promise<string | undefined> {
+    const limitKb = this.config.GIT_DEPLOYMENTS_MAX_SOURCE_KB;
+    const sizeKb = await this.githubService.findRepositorySizeKb(reference, gitToken).catch(error => {
+      this.#logger.warn({ event: "APP_BUILD_SOURCE_SIZE_UNKNOWN", buildId, error });
+      return undefined;
+    });
 
-    if (!reference) throw new Error("The repository name of this App cannot be read");
+    if (sizeKb === undefined || sizeKb <= limitKb) return undefined;
+
+    return `The repository takes ${describeSize(sizeKb * KB)} on GitHub, over the ${describeSize(limitKb * KB)} limit for a build's source. Remove large files from the repository and from its history, then deploy again.`;
+  }
+
+  async #oversizedImageMessageOf(appId: string, imageBytes: number): Promise<string | undefined> {
+    const isTrial = await this.#isOnTrial(appId);
+    const limitBytes = (isTrial ? this.config.GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB : this.config.GIT_DEPLOYMENTS_MAX_IMAGE_MB) * MB;
+
+    if (imageBytes <= limitBytes) return undefined;
+
+    const overLimit = `The image this build pushed is ${describeSize(imageBytes)}, over the ${describeSize(limitBytes)} image limit`;
+
+    return isTrial
+      ? `${overLimit} of a free trial. Make the image smaller, or add credits to your account to raise the limit to ${describeSize(this.config.GIT_DEPLOYMENTS_MAX_IMAGE_MB * MB)}.`
+      : `${overLimit}. Make the image smaller, for example by leaving build tools, test data and caches out of it.`;
+  }
+
+  /** The App's deployments are paid from its organization's wallet, so that wallet's trial decides the App's limits. */
+  async #isOnTrial(appId: string): Promise<boolean> {
+    const app = await this.#findApp(appId);
+    const wallet = app && (await this.userWalletRepository.unscoped("git-deployment-builds").findOneByOrganizationId(app.organizationId));
+
+    return !!wallet?.isTrialing;
+  }
+
+  #runnerEnvFor(
+    app: AppOutput,
+    build: AppBuildOutput,
+    { reference, gitToken, reportToken }: { reference: RepositoryReference; gitToken: string | undefined; reportToken: string }
+  ): Record<string, string> {
+    const callbackBaseUrl = this.config.GIT_DEPLOYMENTS_CALLBACK_BASE_URL ?? this.coreConfigService.get("SERVER_ORIGIN");
 
     return buildRunnerEnv({
       repository: app.repository,
       cloneUrl: this.githubService.cloneUrl(reference),
-      gitToken: await this.#gitTokenFor(app),
+      gitToken,
       commitSha: build.commitSha,
       image: this.imageRegistryService.pushReferenceOf({ appId: app.id, buildId: build.id }),
       registryCredentials: this.imageRegistryService.credentials,
@@ -380,6 +433,13 @@ export class AppBuildService {
       this.#logger.error({ event: "APP_BUILD_STOP_FAILED", appId: app.id, buildRef, error });
     }
   }
+}
+
+/** Rounds up, so a size just over a limit never reads as equal to it. */
+function describeSize(bytes: number): string {
+  const [unit, label] = bytes >= GB ? [GB, "GB"] : [MB, "MB"];
+
+  return `${Math.ceil((bytes / unit) * 10) / 10} ${label}`;
 }
 
 function messageOf(error: unknown): string {

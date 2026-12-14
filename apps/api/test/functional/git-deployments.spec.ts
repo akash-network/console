@@ -33,7 +33,7 @@ import type { UserOutput } from "@src/user/repositories";
 
 import { createGithubInstallationId, seedApp, seedAppBuild, seedGithubInstallation } from "@test/seeders/db/git-deployment.seeder";
 import { fileIntoPersonalOrganization } from "@test/seeders/db/organization.seeder";
-import { seedUser } from "@test/seeders/db/user-with-wallet.seeder";
+import { seedOrganizationWallet, seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 import { buildRefOf, FakeAppRuntime } from "@test/services/fake-app-runtime";
 import { FAKE_GITHUB_OAUTH_CODE, FakeGithub } from "@test/services/fake-github";
 import { expectJobCompleted, findJobRows, makeJobDue, useJobWorkers } from "@test/services/job-queue-harness";
@@ -44,6 +44,9 @@ const WEB_URL = "http://console.git-deployments.test";
 const GITHUB_APP_SLUG = "akash-console-functional";
 const GITHUB_APP_CLIENT_SECRET = faker.string.alphanumeric(32);
 const WEBHOOK_SECRET = faker.string.alphanumeric(32);
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
+const CONFIG_BYTES = 4_000;
 const NEXT_APP = { "package.json": JSON.stringify({ name: "web", dependencies: { next: "15.0.0" } }), "pages/index.js": "export default () => 'hi';\n" };
 
 const FLAG_GATED_ROUTES = [
@@ -317,6 +320,29 @@ describe("Git deployments", () => {
       expect(await readBuild(createdApp.id, buildId, owner.token)).toMatchObject({ logs: "Building with Cloud Native Buildpacks\n", status: "ready" });
     });
 
+    it("fails the build of a repository GitHub reports over the source limit without starting a build lease", async () => {
+      const { owner, request, connectFakeInstallation, findBuild } = await setup();
+      const installation = await connectFakeInstallation(owner);
+      const repository = createFakeRepository({ isPrivate: true, sizeKb: 3 * 1024 * 1024 });
+
+      const created = await request("/v1/apps", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { name: "web", repository, githubInstallationId: installation.id } }
+      });
+      const buildId = ((await created.json()) as AppResponse).data.latestBuild?.id ?? "";
+      await expectJobCompleted(JOB, { data: { buildId, step: "start" } });
+
+      expect(created.status).toBe(201);
+      expect(runtime.runOf(buildId)).toBeUndefined();
+      expect(await findBuild(buildId)).toMatchObject({
+        status: "failed",
+        buildRef: null,
+        error:
+          "The repository takes 3 GB on GitHub, over the 1 GB limit for a build's source. Remove large files from the repository and from its history, then deploy again."
+      });
+    });
+
     it("answers a private repository named without an installation like a missing one", async () => {
       const { owner, request, findAppsOf } = await setup();
       const repository = createFakeRepository({ isPrivate: true });
@@ -397,12 +423,43 @@ describe("Git deployments", () => {
     it("fails a build that reports success without an image in the registry", async () => {
       const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
       const { app: builtApp, build, token } = await seedBuildingBuild(owner);
-      nock(`http://${REGISTRY_HOST}`).head(`/v2/apps/${builtApp.id}/manifests/${build.id}`).reply(404);
+      nock(`http://${REGISTRY_HOST}`).get(`/v2/apps/${builtApp.id}/manifests/${build.id}`).reply(404);
 
       const response = await reportResult(build.id, { status: "succeeded", token });
 
       expect(response.status).toBe(204);
       expect(await findBuild(build.id)).toMatchObject({ status: "failed", error: NO_IMAGE_MESSAGE, image: null });
+    });
+
+    it("fails a free trial's build whose image is over the trial's image limit, without deploying it, and stops its lease", async () => {
+      const { owner, reportResult, seedBuildingBuild, servePushedImage, findBuild } = await setup();
+      await seedOrganizationWallet({ organizationId: owner.organization.id, isTrialing: true });
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
+      servePushedImage(builtApp.id, build.id, { layerBytes: 2.5 * GB - CONFIG_BYTES });
+
+      const response = await reportResult(build.id, { status: "succeeded", token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({
+        status: "failed",
+        image: null,
+        error:
+          "The image this build pushed is 2.5 GB, over the 2 GB image limit of a free trial. Make the image smaller, or add credits to your account to raise the limit to 10 GB."
+      });
+      expect(runtime.releasesOf(builtApp.id)).toEqual([]);
+      expect(runtime.hasStoppedBuild(buildRefOf(build.id))).toBe(true);
+    });
+
+    it("deploys an image over the trial's image limit for an App whose wallet is not on a trial", async () => {
+      const { owner, reportResult, seedBuildingBuild, servePushedImage, findBuild } = await setup();
+      await seedOrganizationWallet({ organizationId: owner.organization.id, isTrialing: false });
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
+      const digest = servePushedImage(builtApp.id, build.id, { layerBytes: 2.5 * GB });
+
+      const response = await reportResult(build.id, { status: "succeeded", token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({ status: "deploying", image: `${REGISTRY_HOST}/apps/${builtApp.id}@${digest}`, error: null });
     });
 
     it("ignores the result of a build that already ended", async () => {
@@ -714,9 +771,9 @@ describe("Git deployments", () => {
     return signInstallState(GITHUB_APP_CLIENT_SECRET, { userId: user.id, organizationId: organization.id, expiresAt: Date.now() + 60_000 });
   }
 
-  function createFakeRepository({ isPrivate = false }: { isPrivate?: boolean } = {}) {
+  function createFakeRepository({ isPrivate = false, sizeKb }: { isPrivate?: boolean; sizeKb?: number } = {}) {
     const repository = `${github.accountLogin}/${faker.string.alphanumeric({ length: 12, casing: "lower" })}`;
-    github.createRepository(repository, NEXT_APP, { isPrivate });
+    github.createRepository(repository, NEXT_APP, { isPrivate, sizeKb });
 
     return repository;
   }
@@ -830,9 +887,11 @@ describe("Git deployments", () => {
       return { deployedApp: withProduction, earlier, live };
     }
 
-    function servePushedImage(appId: string, buildId: string) {
+    function servePushedImage(appId: string, buildId: string, { layerBytes = 50 * MB }: { layerBytes?: number } = {}) {
       const digest = `sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
-      nock(`http://${REGISTRY_HOST}`).head(`/v2/apps/${appId}/manifests/${buildId}`).reply(200, "", { "Docker-Content-Digest": digest });
+      nock(`http://${REGISTRY_HOST}`)
+        .get(`/v2/apps/${appId}/manifests/${buildId}`)
+        .reply(200, { config: { size: CONFIG_BYTES }, layers: [{ size: layerBytes }] }, { "Docker-Content-Digest": digest });
 
       return digest;
     }

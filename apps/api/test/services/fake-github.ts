@@ -20,7 +20,7 @@ type Options = {
   accountLogin?: string;
 };
 
-type Repository = { id: number; fullName: string; isPrivate: boolean; bareDir: string; workDir: string };
+type Repository = { id: number; fullName: string; isPrivate: boolean; sizeKb: number; bareDir: string; workDir: string };
 
 type FileSet = Record<string, string>;
 
@@ -65,7 +65,12 @@ export class FakeGithub {
     rmSync(this.#root, { recursive: true, force: true });
   }
 
-  createRepository(fullName: string, files: FileSet, { isPrivate = false, branch = "main" }: { isPrivate?: boolean; branch?: string } = {}): string {
+  /** `sizeKb` is what the repository reports as its size, whatever its files take. */
+  createRepository(
+    fullName: string,
+    files: FileSet,
+    { isPrivate = false, branch = "main", sizeKb = 1 }: { isPrivate?: boolean; branch?: string; sizeKb?: number } = {}
+  ): string {
     const bareDir = join(this.#root, "repositories", `${fullName}.git`);
     const workDir = join(this.#root, "work", fullName);
     mkdirSync(bareDir, { recursive: true });
@@ -75,7 +80,7 @@ export class FakeGithub {
     git(bareDir, "config", "http.receivepack", "false");
     git(workDir, "init", "--quiet", `--initial-branch=${branch}`);
     git(workDir, "remote", "add", "origin", bareDir);
-    this.#repositories.set(fullName, { id: 1000 + this.#repositories.size, fullName, isPrivate, bareDir, workDir });
+    this.#repositories.set(fullName, { id: 1000 + this.#repositories.size, fullName, isPrivate, sizeKb, bareDir, workDir });
 
     return this.commit(fullName, files, "Initial commit", branch);
   }
@@ -304,8 +309,8 @@ export class FakeGithub {
   }
 }
 
-function toRepositoryPayload({ id, fullName, isPrivate }: Repository) {
-  return { id, full_name: fullName, default_branch: "main", private: isPrivate };
+function toRepositoryPayload({ id, fullName, isPrivate, sizeKb }: Repository) {
+  return { id, full_name: fullName, default_branch: "main", private: isPrivate, size: sizeKb };
 }
 
 function git(cwd: string, ...args: string[]): string {

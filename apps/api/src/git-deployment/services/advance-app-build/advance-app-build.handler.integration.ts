@@ -203,6 +203,7 @@ describe(AdvanceAppBuildHandler.name, () => {
       : undefined;
     const app = await seedApp({ organizationId: organization.id, projectId: project.id, userId: user.id, githubInstallationId: installation?.id ?? null });
     vi.spyOn(container.resolve(GithubService), "createInstallationToken").mockResolvedValue(INSTALLATION_TOKEN);
+    vi.spyOn(container.resolve(GithubService), "findRepositorySizeKb").mockResolvedValue(1);
 
     async function advance(buildId: string, step: AppBuildStep, deadline?: Date) {
       const singletonKey = `${buildId}.${step}.enqueued-by-test`;

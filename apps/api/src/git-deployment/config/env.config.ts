@@ -31,6 +31,8 @@ export const envSchema = z.object({
   GIT_DEPLOYMENTS_DEPLOY_TIMEOUT_MINUTES: positiveInt(10),
   GIT_DEPLOYMENTS_MAX_BUILD_LOG_BYTES: positiveInt(10 * 1024 * 1024),
   GIT_DEPLOYMENTS_MAX_SOURCE_KB: positiveInt(1024 * 1024),
+  GIT_DEPLOYMENTS_MAX_IMAGE_MB: positiveInt(10 * 1024),
+  GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB: positiveInt(2 * 1024),
   /** Where builds push images, deployments pull them from, and the API reads an image's digest. */
   GIT_DEPLOYMENTS_REGISTRY_HOST: optionalString(),
   GIT_DEPLOYMENTS_REGISTRY_USERNAME: optionalString(),
