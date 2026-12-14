@@ -225,6 +225,13 @@
       "when": 1797019240184,
       "tag": "0031_leases_closed_by_settlement_index",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797223085777,
+      "tag": "0032_balance_reason_unrecorded_history",
+      "breakpoints": true
     }
   ]
 }

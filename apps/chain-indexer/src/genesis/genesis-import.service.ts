@@ -3,6 +3,8 @@ import { inject, singleton } from "tsyringe";
 
 import { IndexerState } from "@src/db/schema";
 import { AccountSeeder } from "@src/genesis/account-seeder.service";
+import { BalanceSnapshotSeeder } from "@src/genesis/balance-snapshot-seeder.service";
+import { BalanceSnapshotSource } from "@src/genesis/balance-snapshot-source";
 import { BankSeeder } from "@src/genesis/bank-seeder.service";
 import { GenesisMidChainError } from "@src/genesis/genesis-mid-chain-error";
 import type { GenesisSource } from "@src/genesis/genesis-source";
@@ -20,6 +22,8 @@ export class GenesisImportService {
   readonly #source: GenesisSource;
   readonly #accountSeeder: AccountSeeder;
   readonly #bankSeeder: BankSeeder;
+  readonly #balanceSnapshotSource: BalanceSnapshotSource;
+  readonly #balanceSnapshotSeeder: BalanceSnapshotSeeder;
   readonly #stakingSeeder: StakingSeeder;
   readonly #logger: LoggerService;
 
@@ -28,6 +32,8 @@ export class GenesisImportService {
     @inject(GENESIS_SOURCE) source: GenesisSource,
     @inject(AccountSeeder) accountSeeder: AccountSeeder,
     @inject(BankSeeder) bankSeeder: BankSeeder,
+    @inject(BalanceSnapshotSource) balanceSnapshotSource: BalanceSnapshotSource,
+    @inject(BalanceSnapshotSeeder) balanceSnapshotSeeder: BalanceSnapshotSeeder,
     @inject(StakingSeeder) stakingSeeder: StakingSeeder,
     @inject(LoggerService) logger: LoggerService
   ) {
@@ -35,6 +41,8 @@ export class GenesisImportService {
     this.#source = source;
     this.#accountSeeder = accountSeeder;
     this.#bankSeeder = bankSeeder;
+    this.#balanceSnapshotSource = balanceSnapshotSource;
+    this.#balanceSnapshotSeeder = balanceSnapshotSeeder;
     this.#stakingSeeder = stakingSeeder;
     this.#logger = logger;
     this.#logger.setContext("GENESIS_IMPORT");
@@ -66,6 +74,8 @@ export class GenesisImportService {
       this.#logger.warn({ event: "GENESIS_UNKNOWN_ACCOUNT_TYPES", types: genesis.unknownAccountTypes });
     }
 
+    const balanceSnapshot = await this.#balanceSnapshotSource.read(genesis.chainId);
+
     await this.#db.transaction(async tx => {
       const claimed = await tx
         .insert(IndexerState)
@@ -81,6 +91,9 @@ export class GenesisImportService {
       const accountIdByAddress = await this.#accountSeeder.intern(tx, genesis);
       const context = { accountIdByAddress, initialHeight: genesis.initialHeight };
       await this.#bankSeeder.seed(tx, genesis, context);
+      if (balanceSnapshot) {
+        await this.#balanceSnapshotSeeder.seed(tx, genesis, balanceSnapshot);
+      }
       await this.#stakingSeeder.seed(tx, genesis, context);
 
       this.#logger.info({
@@ -89,6 +102,7 @@ export class GenesisImportService {
         initialHeight: genesis.initialHeight,
         accounts: accountIdByAddress.size,
         balances: genesis.balances.length,
+        balanceSnapshotHeight: balanceSnapshot?.height ?? null,
         validators: genesis.validators.length,
         delegations: genesis.delegations.length
       });

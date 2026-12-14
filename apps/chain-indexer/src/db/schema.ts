@@ -167,7 +167,8 @@ export const balanceChangeReason = cosmosSchema.enum("balance_change_reason", [
   "bme",
   "mint",
   "burn",
-  "staking"
+  "staking",
+  "unrecorded_history"
 ]);
 
 /** Addresses interned once and referenced by integer id, mirroring the message_types lookup. */
