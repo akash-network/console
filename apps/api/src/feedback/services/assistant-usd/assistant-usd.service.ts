@@ -1,10 +1,15 @@
 import { singleton } from "tsyringe";
 
 import { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";
-import { averageBlockCountInAMonth } from "@src/utils/constants";
+import { averageDaysInMonth } from "@src/utils/constants";
 import { round } from "@src/utils/math";
 
 const MICRO_UNITS_PER_UNIT = 1_000_000;
+
+/** Must match `averageBlockTime` in deploy-web's priceUtils, or the assistant quotes a different monthly cost than the deployment page shows. */
+const DISPLAYED_SECONDS_PER_BLOCK = 6.098;
+
+const DISPLAYED_BLOCKS_PER_MONTH = (averageDaysInMonth * 24 * 60 * 60) / DISPLAYED_SECONDS_PER_BLOCK;
 
 export interface Coin {
   denom: string;
@@ -22,7 +27,7 @@ export class AssistantUsdService {
   }
 
   async usdPerMonthOf(blockPrices: Coin[]): Promise<number | null> {
-    return await this.#usdOf(blockPrices, averageBlockCountInAMonth);
+    return await this.#usdOf(blockPrices, DISPLAYED_BLOCKS_PER_MONTH);
   }
 
   async #usdOf(coins: Coin[], blocks: number): Promise<number | null> {

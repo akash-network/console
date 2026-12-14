@@ -54,10 +54,10 @@ describe(AssistantBidToolsService.name, () => {
           providerName: "provider.europlots.com",
           providerAddress: bid.bid.id.provider,
           state: "open",
-          usdPerMonth: 1.28,
+          usdPerMonth: 1.26,
           reclamationWindow: null
         },
-        { gseq: 1, oseq: 1, providerName: null, providerAddress: unnamedBid.bid.id.provider, state: "open", usdPerMonth: 1.28, reclamationWindow: null }
+        { gseq: 1, oseq: 1, providerName: null, providerAddress: unnamedBid.bid.id.provider, state: "open", usdPerMonth: 1.26, reclamationWindow: null }
       ],
       availability: null
     });
