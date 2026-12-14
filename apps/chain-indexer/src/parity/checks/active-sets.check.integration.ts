@@ -3,7 +3,7 @@ import { container } from "tsyringe";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Accounts, DeploymentGroups, Deployments, Leases, Providers } from "@src/db/schema";
-import { ActiveSetsCheck } from "@src/parity/checks/active-sets.check";
+import { ActiveSetsCheck, DEPLOYMENTS_WHOSE_CLOSE_THE_CHAIN_DISCARDED } from "@src/parity/checks/active-sets.check";
 import { createLegacyDatabase } from "@src/parity/legacy-db";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
@@ -37,7 +37,31 @@ describe(ActiveSetsCheck.name, () => {
     expect(result).toEqual({ name: "active-sets", status: "pass", summary: "3 entity sets agree at heights 20, 40", mismatches: [] });
   });
 
-  async function setup(input: { legacyLeaseClosedHeight: number | null; secondLeaseOpenFrom?: number }) {
+  it("leaves out the leases of a deployment whose close the chain discarded, which the legacy indexer closed and the chain kept open", async () => {
+    const { check } = await setup({ legacyLeaseClosedHeight: 30, leaseTheLegacyClosedOnADiscardedClose: true });
+
+    const result = await check.run();
+
+    expect(result).toEqual({ name: "active-sets", status: "pass", summary: "3 entity sets agree at heights 20, 40", mismatches: [] });
+  });
+
+  it("still compares the other leases of the owner of such a deployment", async () => {
+    const { check } = await setup({ legacyLeaseClosedHeight: 30, leaseTheLegacyClosedOnADiscardedClose: true, otherLeaseOfThatOwnerOpenOnlyHere: true });
+
+    const result = await check.run();
+
+    expect(result.mismatches).toEqual([
+      { subject: "deployments with an open lease@40", expected: 0, actual: 1 },
+      { subject: "leases@40", expected: 0, actual: 1 }
+    ]);
+  });
+
+  async function setup(input: {
+    legacyLeaseClosedHeight: number | null;
+    secondLeaseOpenFrom?: number;
+    leaseTheLegacyClosedOnADiscardedClose?: boolean;
+    otherLeaseOfThatOwnerOpenOnlyHere?: boolean;
+  }) {
     const db: ChainDatabase = container.resolve(CHAIN_DB);
     await db.delete(Leases);
     await db.delete(DeploymentGroups);
@@ -94,11 +118,32 @@ describe(ActiveSetsCheck.name, () => {
 
     await db.execute(sql`DROP TABLE IF EXISTS public.lease`);
     await db.execute(sql`DROP TABLE IF EXISTS public.provider`);
-    await db.execute(sql`CREATE TABLE public.lease ("deploymentId" integer NOT NULL, "createdHeight" integer NOT NULL, "closedHeight" integer)`);
+    await db.execute(
+      sql`CREATE TABLE public.lease ("deploymentId" integer NOT NULL, owner varchar NOT NULL, dseq varchar NOT NULL, "createdHeight" integer NOT NULL, "closedHeight" integer)`
+    );
     await db.execute(sql`CREATE TABLE public.provider ("createdHeight" integer NOT NULL, "deletedHeight" integer)`);
-    await db.execute(sql`INSERT INTO public.lease VALUES (7, 12, ${input.legacyLeaseClosedHeight})`);
+    await db.execute(sql`INSERT INTO public.lease VALUES (7, 'akash1owner', '1', 12, ${input.legacyLeaseClosedHeight})`);
     if (input.secondLeaseOpenFrom !== undefined) {
-      await db.execute(sql`INSERT INTO public.lease VALUES (7, ${input.secondLeaseOpenFrom}, NULL)`);
+      await db.execute(sql`INSERT INTO public.lease VALUES (7, 'akash1owner', '1', ${input.secondLeaseOpenFrom}, NULL)`);
+    }
+    if (input.leaseTheLegacyClosedOnADiscardedClose) {
+      const [discardedCloseOwner, discardedCloseDseq] = DEPLOYMENTS_WHOSE_CLOSE_THE_CHAIN_DISCARDED[0].split("/");
+      const [thatOwner] = await db.insert(Accounts).values({ address: discardedCloseOwner }).returning();
+      const [keptOpenByTheChain] = await db
+        .insert(Deployments)
+        .values({ ...deploymentRow, ownerAccountId: thatOwner.id, dseq: discardedCloseDseq })
+        .returning();
+      await db.insert(Leases).values({ ...lease, deploymentId: keptOpenByTheChain.id, closedHeight: null });
+      await db.execute(sql`INSERT INTO public.lease VALUES (8, ${discardedCloseOwner}, ${discardedCloseDseq}, 12, 30)`);
+
+      if (input.otherLeaseOfThatOwnerOpenOnlyHere) {
+        const [otherDeployment] = await db
+          .insert(Deployments)
+          .values({ ...deploymentRow, ownerAccountId: thatOwner.id, dseq: "999" })
+          .returning();
+        await db.insert(Leases).values({ ...lease, deploymentId: otherDeployment.id, closedHeight: null });
+        await db.execute(sql`INSERT INTO public.lease VALUES (9, ${discardedCloseOwner}, '999', 12, 30)`);
+      }
     }
     await db.execute(sql`INSERT INTO public.provider VALUES (5, NULL)`);
 
