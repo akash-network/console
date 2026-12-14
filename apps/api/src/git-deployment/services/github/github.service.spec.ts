@@ -165,10 +165,10 @@ describe(GithubService.name, () => {
       await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 400, errorCode: "github_authorization_refused" });
     });
 
-    it("throws a 502 when the user's installations cannot be listed", async () => {
+    it("throws a 503 when the user's installations cannot be listed", async () => {
       const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ access_token: "user-token" }), jsonResponse({}, 500)] });
 
-      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 502, errorCode: "github_unavailable" });
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
     });
 
     it("throws a 503 without calling GitHub when the GitHub App is not configured", async () => {
@@ -229,18 +229,28 @@ describe(GithubService.name, () => {
       });
     });
 
-    it("throws a 502 for a 422 when no repository is named", async () => {
+    it("throws a 503 for a 422 when no repository is named", async () => {
       const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({}, 422)] });
 
-      await expect(service.createInstallationToken("222")).rejects.toMatchObject({ status: 502, errorCode: "github_unavailable" });
+      await expect(service.createInstallationToken("222")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
     });
 
-    it("throws a 502 when GitHub refuses to issue the token", async () => {
+    it.each([undefined, REPOSITORY])("throws a 404 when Console is no longer installed on the GitHub account, for repository %o", async repository => {
       const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ message: "Not Found" }, 404)] });
 
+      await expect(service.createInstallationToken("222", repository)).rejects.toMatchObject({
+        status: 404,
+        message: "Console is no longer installed on this GitHub account. Connect it again.",
+        errorCode: "github_installation_not_found"
+      });
+    });
+
+    it("throws a 503 naming GitHub's status when GitHub refuses to issue the token", async () => {
+      const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ message: "Bad credentials" }, 401)] });
+
       await expect(service.createInstallationToken("222", REPOSITORY)).rejects.toMatchObject({
-        status: 502,
-        message: "GitHub answered with status 404",
+        status: 503,
+        message: "GitHub could not be read right now (it answered with status 401). Try again in a few minutes.",
         errorCode: "github_unavailable"
       });
     });
@@ -366,7 +376,7 @@ describe(GithubService.name, () => {
     it("does not read again anonymously when GitHub refuses a token it was given", async () => {
       const { service, fetchMock, logger } = setup({ settings: { GITHUB_PAT: "console-pat" }, responses: [jsonResponse({ message: "Bad credentials" }, 401)] });
 
-      await expect(service.findRepository(REPOSITORY, "ghs_revoked")).rejects.toMatchObject({ status: 502, message: "GitHub answered with status 401" });
+      await expect(service.findRepository(REPOSITORY, "ghs_revoked")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(logger.warn).not.toHaveBeenCalled();
     });
@@ -374,7 +384,7 @@ describe(GithubService.name, () => {
     it("does not read again when an anonymous read is refused", async () => {
       const { service, fetchMock } = setup({ responses: [jsonResponse({ message: "Requires authentication" }, 401)] });
 
-      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({ status: 502 });
+      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({ status: 503 });
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
@@ -394,10 +404,13 @@ describe(GithubService.name, () => {
       expect(await service.findRepository(REPOSITORY)).toBeUndefined();
     });
 
-    it("throws a 502 when GitHub fails", async () => {
+    it("throws a 503 when GitHub fails", async () => {
       const { service } = setup({ responses: [jsonResponse({}, 500)] });
 
-      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({ status: 502, message: "GitHub answered with status 500" });
+      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({
+        status: 503,
+        message: "GitHub could not be read right now (it answered with status 500). Try again in a few minutes."
+      });
     });
   });
 
@@ -429,7 +442,7 @@ describe(GithubService.name, () => {
     it.each([
       [{ "x-ratelimit-remaining": "0" }, 429, "github_rate_limited"],
       [{ "retry-after": "60" }, 429, "github_rate_limited"],
-      [{ "x-ratelimit-remaining": "4999" }, 502, "github_unavailable"]
+      [{ "x-ratelimit-remaining": "4999" }, 403, "github_access_refused"]
     ])("classifies a 403 with headers %o as status %i", async (headers, status, errorCode) => {
       const { service } = setup({ responses: [jsonResponse({}, 403, headers)] });
 
@@ -437,10 +450,33 @@ describe(GithubService.name, () => {
     });
 
     it.each([
-      [403, { status: 502, message: "GitHub answered with status 403", errorCode: "github_unavailable" }],
+      [
+        403,
+        {
+          status: 403,
+          message: "GitHub refused to let Console read this repository. Its owner may limit which apps and tokens can read it.",
+          errorCode: "github_access_refused"
+        }
+      ],
       [429, { status: 429, message: "GitHub is limiting requests right now. Try again in a few minutes.", errorCode: "github_rate_limited" }],
-      [404, { status: 502, message: "GitHub answered with status 404", errorCode: "github_unavailable" }],
-      [500, { status: 502, message: "GitHub answered with status 500", errorCode: "github_unavailable" }]
+      [
+        404,
+        {
+          status: 404,
+          message: "GitHub found nothing to read at this repository and branch. Check that both exist and have at least one commit.",
+          errorCode: "github_content_not_found"
+        }
+      ],
+      [409, { status: 404, errorCode: "github_content_not_found" }],
+      [
+        500,
+        {
+          status: 503,
+          message: "GitHub could not be read right now (it answered with status 500). Try again in a few minutes.",
+          errorCode: "github_unavailable"
+        }
+      ],
+      [502, { status: 503, message: "GitHub could not be read right now (it answered with status 502). Try again in a few minutes." }]
     ])("throws for a GitHub answer with status %i", async (status, error) => {
       const { service } = setup({ responses: [jsonResponse({}, status)] });
 
@@ -527,10 +563,10 @@ describe(GithubService.name, () => {
       expect(await service.readFile(REPOSITORY, "package.json", "main")).toBeUndefined();
     });
 
-    it("throws a 502 when GitHub fails", async () => {
+    it("throws a 503 when GitHub fails", async () => {
       const { service } = setup({ responses: [jsonResponse({}, 500)] });
 
-      await expect(service.readFile(REPOSITORY, "package.json", "main")).rejects.toMatchObject({ status: 502, message: "GitHub answered with status 500" });
+      await expect(service.readFile(REPOSITORY, "package.json", "main")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
     });
 
     it("returns the content when GitHub announces exactly the size bound", async () => {
