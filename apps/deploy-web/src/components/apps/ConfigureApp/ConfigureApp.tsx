@@ -125,7 +125,7 @@ export function ConfigureApp({ preview, isDeploying, error, onDeploy, onBack }: 
             Write each variable as NAME=value. Couldn&apos;t read: {unreadableLines[0]}
           </p>
         ) : (
-          <p className="text-[13px] text-muted-foreground">One NAME=value per line. They reach the running app, not the build.</p>
+          <p className="text-[13px] text-muted-foreground">One NAME=value per line. They&apos;re available during the build and at runtime.</p>
         )}
       </div>
 

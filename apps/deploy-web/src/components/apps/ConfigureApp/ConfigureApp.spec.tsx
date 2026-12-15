@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { buildRepositoryPreview } from "@tests/seeders/app";
 
 const PORT_HINT = "Console passes the port to your app as PORT and publishes it over HTTP.";
-const VARIABLES_HINT = "One NAME=value per line. They reach the running app, not the build.";
+const VARIABLES_HINT = "One NAME=value per line. They're available during the build and at runtime.";
 
 describe(ConfigureApp.name, () => {
   it("shows the repository and what Console detected in it", () => {

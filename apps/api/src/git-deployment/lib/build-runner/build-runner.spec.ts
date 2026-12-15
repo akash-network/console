@@ -1,6 +1,7 @@
+import { faker } from "@faker-js/faker";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -32,8 +33,22 @@ describe(buildRunnerEnv.name, () => {
       CONSOLE_REPORT_TOKEN: "report-token",
       CONSOLE_BUILD_TIMEOUT_SECONDS: "1800",
       CONSOLE_MAX_SOURCE_KB: "1048576",
-      CONSOLE_KEEP_ALIVE: "true"
+      CONSOLE_KEEP_ALIVE: "true",
+      CONSOLE_APP_ENV: ""
     });
+  });
+
+  it("carries the App's variables in one runner variable of names and base64 values, so none of them reaches the runner's own environment", () => {
+    const env = buildRunnerEnv(createInput({ appEnv: { NEXT_PUBLIC_API_URL: "https://api.example.com", PATH: "/nowhere", EMPTY: "" } }));
+
+    expect(env.CONSOLE_APP_ENV).toBe("NEXT_PUBLIC_API_URL:aHR0cHM6Ly9hcGkuZXhhbXBsZS5jb20= PATH:L25vd2hlcmU= EMPTY:");
+    expect(Object.keys(env).filter(name => !name.startsWith("CONSOLE_"))).toEqual([]);
+  });
+
+  it("drops an App variable whose name could not be a plain file name", () => {
+    const env = buildRunnerEnv(createInput({ appEnv: { "../escape": "a", "1ST": "b", "WITH SPACE": "c", "A:B": "d", "": "e", _KEPT_1: "f" } }));
+
+    expect(env.CONSOLE_APP_ENV).toBe("_KEPT_1:Zg==");
   });
 
   it("returns empty values for a public repository and a registry without credentials", () => {
@@ -75,6 +90,7 @@ describe(buildRunnerEnv.name, () => {
       reportToken: "report-token",
       timeoutSeconds: 1800,
       maxSourceKb: 1_048_576,
+      appEnv: {},
       keepAlive: true,
       ...overrides
     };
@@ -142,7 +158,70 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     ]);
   });
 
-  async function setup(input: Partial<BuildRunnerInput>) {
+  it("writes each App variable byte for byte to its own file of the platform directory it hands the lifecycle", async () => {
+    const appEnv = {
+      NEXT_PUBLIC_API_URL: "https://api.example.com",
+      MULTILINE: "line one\nline \"two\" with \\ and 'quotes'\n",
+      UNICODE: "caf\u00e9 \u2603",
+      EMPTY: ""
+    };
+    const { commands, platformDir } = await setup({ appEnv });
+
+    expect(readdirSync(join(platformDir, "env")).sort()).toEqual(Object.keys(appEnv).sort());
+    expect(Object.fromEntries(Object.keys(appEnv).map(name => [name, readFileSync(join(platformDir, "env", name), "utf8")]))).toEqual(appEnv);
+    expect(commands.find(({ name }) => name === "timeout")?.args).toContain(`-platform=${platformDir}`);
+  });
+
+  it("hands an empty platform directory to the lifecycle for an App without variables", async () => {
+    const { platformDir, logs } = await setup({});
+
+    expect(readdirSync(join(platformDir, "env"))).toEqual([]);
+    expect(logs).toContain("Passing 0 App variables to the build\n");
+  });
+
+  it("never runs an App variable's value as shell code", async () => {
+    const workDir = mkdtempSync(join(tmpdir(), "build-runner-injection-"));
+    onTestFinished(() => rmSync(workDir, { recursive: true, force: true }));
+    const injected = join(workDir, "injected");
+    const appEnv = { SUBSHELL: `$(touch ${injected})`, BACKTICKS: `\`touch ${injected}\``, BREAKOUT: `"; touch ${injected}; echo "` };
+    const { platformDir } = await setup({ appEnv });
+
+    expect(existsSync(injected)).toBe(false);
+    expect(readFileSync(join(platformDir, "env", "BREAKOUT"), "utf8")).toBe(appEnv.BREAKOUT);
+  });
+
+  it("keeps App variables off every command line and out of the build log, logging only how many were passed", async () => {
+    const secret = `npm_${faker.string.alphanumeric(36)}`;
+    const { commands, logs } = await setup({ appEnv: { NPM_TOKEN: secret, NEXT_PUBLIC_API_URL: "https://api.example.com" } });
+
+    expect(argumentsOf(commands)).not.toContain(secret);
+    expect(argumentsOf(commands)).not.toContain(Buffer.from(secret).toString("base64"));
+    expect(logs).not.toContain(secret);
+    expect(logs).toContain("Passing 2 App variables to the build\n");
+  });
+
+  it("leaves the runner's own variables alone when the App sets ones of the same name", async () => {
+    const { commands, platformDir } = await setup({ appEnv: { PATH: "/nowhere", CONSOLE_IMAGE: "attacker.example.com/image" } });
+
+    expect(commands.find(({ name }) => name === "timeout")).toMatchObject({
+      args: expect.arrayContaining(["/cnb/lifecycle/creator", "registry.example.com/apps/app-1:build-1"]),
+      registryAuth: ""
+    });
+    expect(readFileSync(join(platformDir, "env", "PATH"), "utf8")).toBe("/nowhere");
+  });
+
+  it("skips an item of the App variables whose name could leave the platform directory", async () => {
+    const encoded = (value: string) => Buffer.from(value).toString("base64");
+    const { platformDir, state } = await setup({
+      rawAppEnv: `../escape:${encoded("a")} 1ST:${encoded("b")} :${encoded("c")} env/NESTED:${encoded("d")} KEPT:${encoded("e")}`
+    });
+
+    expect(readdirSync(join(platformDir, "env"))).toEqual(["KEPT"]);
+    expect(existsSync(join(state, "escape"))).toBe(false);
+    expect(existsSync(join(platformDir, "escape"))).toBe(false);
+  });
+
+  async function setup(input: Partial<BuildRunnerInput> & { rawAppEnv?: string }) {
     const workDir = mkdtempSync(join(tmpdir(), "build-runner-"));
     onTestFinished(() => rmSync(workDir, { recursive: true, force: true }));
     const { url, requests } = await startConsoleStub();
@@ -154,15 +233,24 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     writeRecordingStub({ binDir, name: "timeout", commandsFile, ending: "exit 0" });
     writeRecordingStub({ binDir, name: "curl", commandsFile, ending: `exec "${pathOf("curl")}" "$@"` });
 
-    const runner = spawn("sh", ["-c", BUILD_RUNNER_SCRIPT.replace("STATE=/tmp/console-build", `STATE=${join(workDir, "state")}`)], {
-      env: { ...buildRunnerEnv(createScriptInput({ reportUrl: `${url}/v1/app-builds/build-1`, ...input })), PATH: `${binDir}:${process.env.PATH}` },
+    const state = join(workDir, "state");
+    const { rawAppEnv, ...runnerInput } = input;
+    const runnerEnv = buildRunnerEnv(createScriptInput({ reportUrl: `${url}/v1/app-builds/build-1`, ...runnerInput }));
+
+    const runner = spawn("sh", ["-c", BUILD_RUNNER_SCRIPT.replace("STATE=/tmp/console-build", `STATE=${state}`)], {
+      env: { ...runnerEnv, ...(rawAppEnv !== undefined && { CONSOLE_APP_ENV: rawAppEnv }), PATH: `${binDir}:${process.env.PATH}` },
       stdio: "ignore"
     });
     const [exitCode] = await once(runner, "close");
 
     expect(exitCode).toBe(0);
 
-    return { requests, commands: recordedCommandsOf(commandsFile) };
+    const logs = requests
+      .filter(({ path }) => path.includes("/logs"))
+      .map(({ body }) => body)
+      .join("");
+
+    return { requests, commands: recordedCommandsOf(commandsFile), state, platformDir: join(state, "platform"), logs };
   }
 });
 
@@ -220,6 +308,7 @@ function createScriptInput(overrides: Partial<BuildRunnerInput> & { reportUrl: s
     reportToken: REPORT_TOKEN,
     timeoutSeconds: 1800,
     maxSourceKb: 1_048_576,
+    appEnv: {},
     keepAlive: false,
     ...overrides
   };

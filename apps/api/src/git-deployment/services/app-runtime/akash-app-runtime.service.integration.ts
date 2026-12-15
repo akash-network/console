@@ -16,6 +16,7 @@ import { DeleteUnbackedDeploymentSettingHandler } from "@src/deployment/services
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { ReconcileDeploymentCreateHandler } from "@src/deployment/services/reconcile-deployment-create/reconcile-deployment-create.handler";
 import { RecordDeploymentSettingHandler } from "@src/deployment/services/record-deployment-setting/record-deployment-setting.handler";
+import { MAX_APP_ENV_BYTES } from "@src/git-deployment/http-schemas/app.schema";
 import { BUILD_RUNNER_SCRIPT, buildRunnerEnv } from "@src/git-deployment/lib/build-runner/build-runner";
 import { ProjectRepository } from "@src/organization/repositories/project/project.repository";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
@@ -51,32 +52,43 @@ describe(AkashAppRuntimeService.name, () => {
       const buildId = faker.string.uuid();
       const gitToken = `ghs_${faker.string.alphanumeric(36)}`;
       const reportToken = faker.string.alphanumeric(43);
+      const npmToken = `npm_${faker.string.alphanumeric(36)}`;
 
       const dseq = await runtime.startBuild(app, {
         buildId,
         builderImage: "heroku/builder:24",
         script: BUILD_RUNNER_SCRIPT,
-        env: buildRunnerEnv({
-          repository: app.repository,
-          cloneUrl: `https://github.com/${app.repository}.git`,
-          gitToken,
-          commitSha: faker.git.commitSha(),
-          image: `${REGISTRY_HOST}/apps/${app.id}:${buildId}`,
-          registryCredentials: REGISTRY_CREDENTIALS,
-          reportUrl: `https://console-api.git-deployments.test/v1/app-builds/${buildId}`,
-          reportToken,
-          timeoutSeconds: 1800,
-          maxSourceKb: 1024 * 1024,
-          keepAlive: true
-        })
+        env: buildRunnerEnvOf(app, buildId, { gitToken, reportToken, appEnv: { ...app.env, NPM_TOKEN: npmToken } })
       });
 
       const setting = await findSetting(dseq);
       expect(setting).toEqual(expect.objectContaining({ userId: user.id, dseq, name: `Build of ${app.name}`, runtimeLimitHours: 1 }));
       expect(setting?.sdl).toContain("CONSOLE_GIT_TOKEN");
+      expect(setting?.sdl).toContain("CONSOLE_APP_ENV");
+      expect(setting?.sdl).not.toContain(npmToken);
+      expect(setting?.sdl).not.toContain(Buffer.from(npmToken).toString("base64"));
       expect(setting?.sdl).not.toContain(gitToken);
       expect(setting?.sdl).not.toContain(reportToken);
       expect(setting?.sdl).not.toContain(Buffer.from(`${REGISTRY_CREDENTIALS.username}:${REGISTRY_CREDENTIALS.password}`).toString("base64"));
+      expect(await findJobRows(CreateDeployment[JOB_NAME], { singletonKey: createDeploymentKeyFor({ walletId: wallet.id, dseq }) })).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ userId: user.id, dseq, autoLease: true }) })
+      ]);
+    });
+    it("has Console accept the lease of a build whose App variables fill the App's 64 KB limit", async () => {
+      const { runtime, app, user, wallet, findSetting } = await setup();
+      const buildId = faker.string.uuid();
+      const appEnv = { FIRST_HALF: faker.string.alphanumeric(32_700), SECOND_HALF: faker.string.alphanumeric(32_700) };
+
+      const dseq = await runtime.startBuild(app, {
+        buildId,
+        builderImage: "heroku/builder:24",
+        script: BUILD_RUNNER_SCRIPT,
+        env: buildRunnerEnvOf(app, buildId, { gitToken: faker.string.alphanumeric(40), reportToken: faker.string.alphanumeric(43), appEnv })
+      });
+
+      expect(Buffer.byteLength(JSON.stringify(appEnv))).toBeGreaterThan(MAX_APP_ENV_BYTES - 200);
+      expect(Buffer.byteLength(JSON.stringify(appEnv))).toBeLessThanOrEqual(MAX_APP_ENV_BYTES);
+      expect(await findSetting(dseq)).toEqual(expect.objectContaining({ userId: user.id, dseq, name: `Build of ${app.name}` }));
       expect(await findJobRows(CreateDeployment[JOB_NAME], { singletonKey: createDeploymentKeyFor({ walletId: wallet.id, dseq }) })).toEqual([
         expect.objectContaining({ data: expect.objectContaining({ userId: user.id, dseq, autoLease: true }) })
       ]);
@@ -118,6 +130,27 @@ describe(AkashAppRuntimeService.name, () => {
       );
     });
   });
+
+  function buildRunnerEnvOf(
+    app: { id: string; repository: string },
+    buildId: string,
+    secrets: { gitToken: string; reportToken: string; appEnv: Record<string, string> }
+  ) {
+    return buildRunnerEnv({
+      repository: app.repository,
+      cloneUrl: `https://github.com/${app.repository}.git`,
+      gitToken: secrets.gitToken,
+      commitSha: faker.git.commitSha(),
+      image: `${REGISTRY_HOST}/apps/${app.id}:${buildId}`,
+      registryCredentials: REGISTRY_CREDENTIALS,
+      reportUrl: `https://console-api.git-deployments.test/v1/app-builds/${buildId}`,
+      reportToken: secrets.reportToken,
+      timeoutSeconds: 1800,
+      maxSourceKb: 1024 * 1024,
+      appEnv: secrets.appEnv,
+      keepAlive: true
+    });
+  }
 
   function createImageOf(app: { id: string }) {
     return `${REGISTRY_HOST}/apps/${app.id}@sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
