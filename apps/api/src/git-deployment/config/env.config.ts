@@ -20,7 +20,7 @@ function booleanFlag() {
     .transform(value => value === "true");
 }
 
-export const envSchema = z.object({
+const envFields = z.object({
   /** `docker` builds and runs Apps on the local Docker daemon, for development without a chain; every deployed environment runs `akash`. */
   GIT_DEPLOYMENTS_RUNTIME: z.enum(["akash", "docker"]).optional().default("akash"),
   GIT_DEPLOYMENTS_BUILDER_IMAGE: z.string().optional().default("heroku/builder:24"),
@@ -52,6 +52,16 @@ export const envSchema = z.object({
   GITHUB_PAT: optionalString(),
   GITHUB_API_URL: z.string().url().optional().default("https://api.github.com"),
   GITHUB_WEB_URL: z.string().url().optional().default("https://github.com")
+});
+
+export const envSchema = envFields.superRefine((env, ctx) => {
+  if (env.GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB > env.GIT_DEPLOYMENTS_MAX_IMAGE_MB) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB"],
+      message: `GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB (${env.GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB}) must not exceed GIT_DEPLOYMENTS_MAX_IMAGE_MB (${env.GIT_DEPLOYMENTS_MAX_IMAGE_MB}), otherwise a free trial gets a higher image size limit than a paid account`
+    });
+  }
 });
 
 export type GitDeploymentConfig = z.infer<typeof envSchema>;
