@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
-import { Blocks, DeploymentEvents, Leases, Messages, MessageTypes, Providers, Transactions } from "@src/db/schema";
+import { Blocks, DeploymentEvents, Leases, MAX_INDEXED_MEMO_LENGTH, Messages, MessageTypes, Providers, Transactions } from "@src/db/schema";
 import type { ProviderLeaseRevenue } from "@src/http-schemas/provider-lease-revenues.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
@@ -12,6 +12,9 @@ interface RevenueRow extends Record<string, unknown> {
 }
 
 const CREATE_LEASE_MESSAGE_TYPES = ["/akash.market.v1beta4.MsgCreateLease", "/akash.market.v1beta5.MsgCreateLease"];
+
+/** Spelled as the memo index's own predicate, without which the planner cannot use that index; the route asks for no longer memo. */
+const isWithinTheMemoIndex = sql`length(${Transactions.memo}) <= ${sql.raw(String(MAX_INDEXED_MEMO_LENGTH))}`;
 
 /**
  * What each provider earned from the dollar-priced leases of the deployments that took a lease through a transaction with a given memo,
@@ -40,6 +43,7 @@ export class ProviderLeaseRevenuesService {
           ON ${Messages.height} = ${DeploymentEvents.height} AND ${Messages.txIndex} = ${DeploymentEvents.txIndex} AND ${Messages.index} = ${DeploymentEvents.msgIndex}
         INNER JOIN ${MessageTypes} ON ${MessageTypes.id} = ${Messages.typeId} AND ${MessageTypes.type} IN (${createLeaseTypes})
         WHERE ${DeploymentEvents.type} = 'lease_created' AND ${DeploymentEvents.height} > ${afterHeight} AND ${Transactions.memo} = ${memo}
+          AND ${isWithinTheMemoIndex}
       ),
       billed_leases AS (
         SELECT ${Leases.providerAccountId} AS provider_account_id,

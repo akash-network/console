@@ -56,7 +56,7 @@ The sync role exports three OpenTelemetry gauges alongside its logs: `indexer_sy
 | `GET /v1/network-stats?days=30`                            | Active leases, resources and spend as of the last aggregated block, plus the most recent closed days |
 | `GET /v1/status`                                           | Per-stream checkpoints, dead letters and deferred indexes                                            |
 
-Address history reads the activity log, whose primary key `(account_id, height, tx_index)` lets one backward index scan order a page, with the roles of each transaction already folded into its row, and reads one row past the page to tell whether more follow, so a page never counts the address's whole history. Blocks and transactions are primary-key lookups. Hashes are uppercase hex, and exact amounts (spend totals, fees) travel as strings.
+Address history reads the activity log, whose primary key `(account_id, height, tx_index)` lets one backward index scan order a page, with the roles of each transaction already folded into its row, and reads one row past the page to tell whether more follow, so a page never counts the address's whole history. Blocks and transactions are primary-key lookups, and the messages of one type in a height window are one range of `messages_type_id_height_idx`, whatever the window. Hashes are uppercase hex, and exact amounts (spend totals, fees) travel as strings.
 
 The api role connects with `default_transaction_read_only` on and a per-statement timeout (`API_STATEMENT_TIMEOUT_MS`, default 30 s), whatever credentials it is given, and it never runs migrations: point `POSTGRES_DB_URI` at a read-only database role and deploy a writer role first. `SERVER_ORIGIN` is advertised as the server in the OpenAPI document.
 
@@ -128,7 +128,7 @@ With `GENESIS_IMPORT=true`, a fresh range starting at the genesis height seeds g
 Two flags shape a full mainnet rebuild:
 
 - `BACKFILL_ARCHIVE_ONLY=true` fetches the range into the raw block archive and commits nothing to the database (only an `archive:{from}-{to}` checkpoint, advanced at chunk boundaries). Because nothing is ordered, any number of these Jobs can run at once over disjoint ranges against different RPC nodes, which is how the one RPC-sourced pass over the chain is parallelized. Requires `ARCHIVE_BUCKET`.
-- `BACKFILL_DEFER_INDEXES=true` drops the secondary indexes no writer consults (`transactions_hash_idx`, `messages_type_id_idx`, the deployment, lease and BME lookup indexes) before the run and leaves them dropped, recording their definitions in `indexer_deferred_indexes`. The first run without the flag, any backfill or the sync role, recreates them before doing anything else, so consecutive heavy ranges pay for the indexes once and no index can be forgotten. `GET /v1/status` lists whatever is still deferred.
+- `BACKFILL_DEFER_INDEXES=true` drops the secondary indexes no writer consults (`transactions_hash_idx`, `transactions_memo_height_idx`, `messages_type_id_height_idx`, the deployment, lease and BME lookup indexes) before the run and leaves them dropped, recording their definitions in `indexer_deferred_indexes`. The first run without the flag, any backfill or the sync role, recreates them before doing anything else, so consecutive heavy ranges pay for the indexes once and no index can be forgotten. `GET /v1/status` lists whatever is still deferred.
 
 A sync that starts fresh at a height the backfill reached seeds its parent-hash check from the block just below, so the handoff is verified like every other block.
 

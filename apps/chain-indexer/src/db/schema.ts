@@ -45,6 +45,9 @@ export interface FeeCoin {
   amount: string;
 }
 
+/** A b-tree entry holds at most about 2,700 bytes and a block can carry a transaction with a longer memo, so the memo index and the lookups through it stop at this many characters. */
+export const MAX_INDEXED_MEMO_LENGTH = 256;
+
 export const Transactions = cosmosSchema.table(
   "transactions",
   {
@@ -63,7 +66,13 @@ export const Transactions = cosmosSchema.table(
     codespace: text("codespace"),
     errorLog: text("error_log")
   },
-  t => [primaryKey({ columns: [t.height, t.index] }), index("transactions_hash_idx").using("hash", t.hash)]
+  t => [
+    primaryKey({ columns: [t.height, t.index] }),
+    index("transactions_hash_idx").using("hash", t.hash),
+    index("transactions_memo_height_idx")
+      .on(t.memo, t.height, t.index)
+      .where(sql`length(${t.memo}) <= ${sql.raw(String(MAX_INDEXED_MEMO_LENGTH))}`)
+  ]
 );
 
 export const MessageTypes = cosmosSchema.table(
@@ -86,7 +95,7 @@ export const Messages = cosmosSchema.table(
       .references(() => MessageTypes.id),
     body: jsonb("body")
   },
-  t => [primaryKey({ columns: [t.height, t.txIndex, t.index] }), index("messages_type_id_idx").on(t.typeId)]
+  t => [primaryKey({ columns: [t.height, t.txIndex, t.index] }), index("messages_type_id_height_idx").on(t.typeId, t.height, t.txIndex, t.index)]
 );
 
 export const EventTypes = cosmosSchema.table(
@@ -607,7 +616,7 @@ export const DeploymentEvents = akashSchema.table(
   t => [
     primaryKey({ columns: [t.deploymentId, t.height, t.ordinal] }),
     index("deployment_events_lease_created_idx")
-      .on(t.height, t.txIndex, t.msgIndex)
+      .on(t.height, t.txIndex, t.msgIndex, t.deploymentId)
       .where(sql`${t.type} = 'lease_created'`)
   ]
 );

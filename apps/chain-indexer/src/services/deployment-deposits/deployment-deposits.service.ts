@@ -52,15 +52,14 @@ export class DeploymentDepositsService {
     this.#db = db;
   }
 
-  /** The window is narrowed to block heights before anything is joined, so a page costs what happened in the window rather than the owners' whole history. */
+  /** Only deployments open during the window are probed, and amounts, block times and hashes are looked up for the page's rows alone, so a page costs what the window holds rather than the owners' history. */
   async list({ owners, dseq, from, to, limit, after }: DeploymentDepositsFilter): Promise<ListDeploymentDepositsResponse["data"]> {
     const ownerAddresses = sql.join(
       owners.map(owner => sql`${owner}`),
       sql`, `
     );
     const onlyThatDeployment = dseq === undefined ? sql`` : sql`AND ${Deployments.dseq} = ${dseq}`;
-    const onlyAfterCursor =
-      after === undefined ? sql`` : sql`WHERE (deposits.height, deposits.ordinal, deposits.id) > (${sql.join(toCursorKey(after), sql`, `)})`;
+    const onlyAfterCursor = after === undefined ? sql`` : sql`AND (funding.height, funding.ordinal, funding.id) > (${sql.join(toCursorKey(after), sql`, `)})`;
 
     const rows = await this.#db.execute<DeploymentDepositRow>(sql`
       WITH owned AS (
@@ -68,6 +67,8 @@ export class DeploymentDepositsService {
         FROM ${Deployments}
         INNER JOIN ${Accounts} ON ${Accounts.id} = ${Deployments.ownerAccountId}
         WHERE ${Accounts.address} IN (${ownerAddresses}) ${onlyThatDeployment}
+          AND ${Deployments.createdHeight} < ${firstHeightAtOrAfter(to)}
+          AND (${Deployments.closedHeight} IS NULL OR ${Deployments.closedHeight} >= ${firstHeightAtOrAfter(from)})
       ),
       funding AS (
         SELECT owned.id, owned.owner, owned.dseq, funded.type, funded.height, funded.ordinal, funded.tx_index, funded.msg_index, funded.details
@@ -75,20 +76,25 @@ export class DeploymentDepositsService {
         INNER JOIN ${DeploymentEvents} funded ON funded.deployment_id = owned.id AND funded.type IN ('created', 'deposited')
         WHERE funded.height >= ${firstHeightAtOrAfter(from)} AND funded.height < ${firstHeightAtOrAfter(to)}
       ),
+      page AS (
+        SELECT funding.id, funding.owner, funding.dseq, funding.type, funding.height, funding.ordinal, funding.tx_index, funding.details
+        FROM funding
+        WHERE (funding.type = 'created' OR ${isSentByDepositMessage(sql`funding`)}) ${onlyAfterCursor}
+        ORDER BY funding.height, funding.ordinal, funding.id
+        LIMIT ${limit + 1}
+      ),
       deposits AS (
-        SELECT funding.id, funding.owner, funding.dseq, funding.details ->> 'denom' AS denom, 'top_up' AS kind, funding.height, funding.ordinal, funding.tx_index,
-               (funding.details ->> 'amount')::numeric AS amount
-        FROM funding
-        WHERE funding.type = 'deposited' AND ${isSentByDepositMessage(sql`funding`)}
-        UNION ALL
-        SELECT funding.id, funding.owner, funding.dseq, funding.details ->> 'denom', 'deployment_create', funding.height, funding.ordinal, funding.tx_index,
-               (funding.details ->> 'deposit')::numeric + COALESCE((
-                 SELECT sum((deposited.details ->> 'amount')::numeric)
-                 FROM ${DeploymentEvents} deposited
-                 WHERE deposited.deployment_id = funding.id AND deposited.type = 'deposited' AND NOT ${isSentByDepositMessage(sql`deposited`)}
-               ), 0)
-        FROM funding
-        WHERE funding.type = 'created'
+        SELECT page.id, page.owner, page.dseq, page.details ->> 'denom' AS denom, page.height, page.ordinal, page.tx_index,
+               CASE WHEN page.type = 'created' THEN 'deployment_create' ELSE 'top_up' END AS kind,
+               CASE
+                 WHEN page.type = 'created' THEN (page.details ->> 'deposit')::numeric + COALESCE((
+                   SELECT sum((deposited.details ->> 'amount')::numeric)
+                   FROM ${DeploymentEvents} deposited
+                   WHERE deposited.deployment_id = page.id AND deposited.type = 'deposited' AND NOT ${isSentByDepositMessage(sql`deposited`)}
+                 ), 0)
+                 ELSE (page.details ->> 'amount')::numeric
+               END AS amount
+        FROM page
       )
       SELECT deposits.id AS deployment_id, deposits.ordinal, deposits.owner, deposits.dseq::text AS dseq, deposits.kind, deposits.height, ${Blocks.datetime} AS datetime, ${Transactions.hash} AS hash, deposits.denom,
              deposits.amount::text AS amount,
@@ -101,9 +107,7 @@ export class DeploymentDepositsService {
       INNER JOIN ${Blocks} ON ${Blocks.height} = deposits.height
       LEFT JOIN ${Transactions} ON ${Transactions.height} = deposits.height AND ${Transactions.index} = deposits.tx_index
       LEFT JOIN ${DailyPrices} ON ${DailyPrices.date} = (${Blocks.datetime} AT TIME ZONE 'UTC')::date AND ${DailyPrices.denom} = 'uakt'
-      ${onlyAfterCursor}
       ORDER BY deposits.height, deposits.ordinal, deposits.id
-      LIMIT ${limit + 1}
     `);
     const page = rows.slice(0, limit);
 

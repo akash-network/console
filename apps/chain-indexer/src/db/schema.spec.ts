@@ -15,12 +15,14 @@ import {
   Deployments,
   Leases,
   MessageDeadLetters,
+  Messages,
   NetworkRollups,
   ProposalDeposits,
   Proposals,
   ProposalVotes,
   ProviderAuditSignatures,
   Providers,
+  Transactions,
   UnbondingDelegations,
   Validators
 } from "@src/db/schema";
@@ -237,6 +239,54 @@ describe("akash provider schema", () => {
     }));
 
     expect(indexes).toEqual([{ name: "blocks_datetime_idx", columns: ["datetime"], method: "btree" }]);
+  });
+
+  it("orders one type's messages by height and position, so a height window of one type is one index range", () => {
+    const indexes = getTableConfig(Messages).indexes.map(index => ({
+      name: index.config.name,
+      columns: index.config.columns.map(column => ("name" in column ? column.name : undefined))
+    }));
+
+    expect(indexes).toEqual([{ name: "messages_type_id_height_idx", columns: ["type_id", "height", "tx_index", "index"] }]);
+  });
+
+  it("keys messages by height, transaction and position", () => {
+    const config = getTableConfig(Messages);
+
+    expect(config.primaryKeys[0].columns.map(column => column.name)).toEqual(["height", "tx_index", "index"]);
+  });
+
+  it("keys transactions by height and position and finds one by hash through a hash index", () => {
+    const config = getTableConfig(Transactions);
+    const hashIndex = config.indexes.find(index => index.config.name === "transactions_hash_idx")!;
+
+    expect(config.primaryKeys[0].columns.map(column => column.name)).toEqual(["height", "index"]);
+    expect(config.indexes).toHaveLength(2);
+    expect(hashIndex.config.method).toBe("hash");
+    expect(hashIndex.config.columns.map(column => ("name" in column ? column.name : undefined))).toEqual(["hash"]);
+  });
+
+  it("orders the transactions by memo and height, leaving out the ones without a memo or with one too long for an index entry", () => {
+    const memoIndex = getTableConfig(Transactions).indexes.find(index => index.config.name === "transactions_memo_height_idx")!;
+
+    expect(memoIndex.config.columns.map(column => ("name" in column ? column.name : undefined))).toEqual(["memo", "height", "index"]);
+    expect(new PgDialect().sqlToQuery(memoIndex.config.where!).sql).toBe('length("cosmos"."transactions"."memo") <= 256');
+  });
+
+  it("answers which deployment a lease-creating message belongs to from the lease-created index alone", () => {
+    const indexes = getTableConfig(DeploymentEvents).indexes.map(index => ({
+      name: index.config.name,
+      columns: index.config.columns.map(column => ("name" in column ? column.name : undefined)),
+      where: new PgDialect().sqlToQuery(index.config.where!).sql
+    }));
+
+    expect(indexes).toEqual([
+      {
+        name: "deployment_events_lease_created_idx",
+        columns: ["height", "tx_index", "msg_index", "deployment_id"],
+        where: `"akash"."deployment_events"."type" = 'lease_created'`
+      }
+    ]);
   });
 
   it("lets a block be matched to the day it closes through a unique index on the close height", () => {
