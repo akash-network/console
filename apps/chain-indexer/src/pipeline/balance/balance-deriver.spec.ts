@@ -218,24 +218,85 @@ describe("deriveBalanceChanges", () => {
     expect(debits.find(change => change.delta === -50n)?.counterpartyAddress).toBe("akash1providerB");
   });
 
-  it("classifies a distribution reward withdrawal using the message type at the coin's msg index", () => {
-    const distribution = deriveModuleAddress("distribution", AKASH_ADDRESS_PREFIX);
+  it("labels the payout of a commission withdrawal as commission and the reward withdrawn by the message before it as a reward", () => {
     const block = buildBlock({
       transactions: [
         buildTx({
           index: 0,
-          messages: [{ index: 0, typeUrl: "/cosmos.distribution.v1beta1.MsgWithdrawValidatorCommission", body: null }],
           events: [
-            event("coin_spent", { spender: distribution, amount: "8uakt", msg_index: "0" }, 0),
-            event("coin_received", { receiver: "akash1val", amount: "8uakt", msg_index: "0" }, 0),
-            event("transfer", { sender: distribution, recipient: "akash1val", amount: "8uakt", msg_index: "0" }, 0)
+            ...distributionPayout({ recipient: "akash1val", amount: "8uakt", msgIndex: 0 }),
+            event("withdraw_rewards", { amount: "8uakt", validator: "akashvaloper1val", msg_index: "0" }, 0),
+            ...distributionPayout({ recipient: "akash1val", amount: "8uakt", msgIndex: 1 }),
+            event("withdraw_commission", { amount: "8uakt", msg_index: "1" }, 1)
           ]
         })
       ]
     });
 
-    const creditToValidator = deriveBalanceChanges(block, registry).find(change => change.address === "akash1val");
-    expect(creditToValidator?.reason).toBe("commission");
+    expect(deriveBalanceChanges(block, registry).map(change => change.reason)).toEqual(["reward", "commission"]);
+  });
+
+  it("labels rewards and commission in a transaction of a chain version whose events name no message", () => {
+    const block = buildBlock({
+      transactions: [
+        buildTx({
+          index: 0,
+          events: [
+            event("coin_spent", { spender: "akash1val", amount: "5000uakt" }, undefined),
+            event("coin_received", { receiver: feeCollector, amount: "5000uakt" }, undefined),
+            event("transfer", { sender: "akash1val", recipient: feeCollector, amount: "5000uakt" }, undefined),
+            ...distributionPayout({ recipient: "akash1val", amount: "1012002uakt", msgIndex: undefined }),
+            event("withdraw_rewards", { amount: "1012002uakt", validator: "akashvaloper1val" }, undefined),
+            ...distributionPayout({ recipient: "akash1val", amount: "1533124uakt", msgIndex: undefined }),
+            event("withdraw_commission", { amount: "1533124uakt" }, undefined)
+          ]
+        })
+      ]
+    });
+
+    expect(deriveBalanceChanges(block, registry).map(change => [change.delta, change.reason])).toEqual([
+      [-5000n, "fee"],
+      [1012002n, "reward"],
+      [1533124n, "commission"]
+    ]);
+  });
+
+  it("labels a payment into the community pool as a transfer", () => {
+    const distribution = deriveModuleAddress("distribution", AKASH_ADDRESS_PREFIX);
+    const block = buildBlock({
+      transactions: [
+        buildTx({
+          index: 0,
+          events: [
+            event("coin_spent", { spender: "akash1funder", amount: "40uakt", msg_index: "0" }, 0),
+            event("coin_received", { receiver: distribution, amount: "40uakt", msg_index: "0" }, 0),
+            event("transfer", { sender: "akash1funder", recipient: distribution, amount: "40uakt", msg_index: "0" }, 0)
+          ]
+        })
+      ]
+    });
+
+    expect(deriveBalanceChanges(block, registry).map(change => [change.address, change.delta, change.reason])).toEqual([["akash1funder", -40n, "transfer"]]);
+  });
+
+  it("numbers the movements in transaction order whatever order the block lists its transactions in", () => {
+    const block = buildBlock({
+      transactions: [
+        buildTx({ index: 1, events: [event("coin_received", { receiver: "akash1second", amount: "7uakt" }, undefined)] }),
+        buildTx({ index: 0, events: [event("coin_spent", { spender: "akash1first", amount: "5uakt" }, undefined)] })
+      ]
+    });
+
+    expect(deriveBalanceChanges(block, registry).map(change => [change.eventIndex, change.address])).toEqual([
+      [0, "akash1first"],
+      [1, "akash1second"]
+    ]);
+  });
+
+  it("labels what the distribution module pays out at the end of a block as a transfer", () => {
+    const block = buildBlock({ transactions: [], blockEvents: distributionPayout({ recipient: "akash1grantee", amount: "900uakt", msgIndex: undefined }) });
+
+    expect(deriveBalanceChanges(block, registry).map(change => [change.address, change.reason])).toEqual([["akash1grantee", "transfer"]]);
   });
 
   it("ignores transfer, coinbase and message events as delta sources", () => {
@@ -287,6 +348,16 @@ describe("deriveBalanceChanges", () => {
       errorLog: null,
       explorerEvents: []
     };
+  }
+
+  function distributionPayout(input: { recipient: string; amount: string; msgIndex: number | undefined }): DecodedEvent[] {
+    const distribution = deriveModuleAddress("distribution", AKASH_ADDRESS_PREFIX);
+
+    return [
+      event("coin_spent", { spender: distribution, amount: input.amount }, input.msgIndex),
+      event("coin_received", { receiver: input.recipient, amount: input.amount }, input.msgIndex),
+      event("transfer", { sender: distribution, recipient: input.recipient, amount: input.amount }, input.msgIndex)
+    ];
   }
 
   function event(type: string, attributes: Record<string, string>, msgIndex: number | undefined): DecodedEvent {

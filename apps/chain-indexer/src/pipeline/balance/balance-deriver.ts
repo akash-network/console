@@ -3,7 +3,7 @@ import type { ModuleAddressRegistry, ModuleRole } from "@src/pipeline/balance/mo
 import { UNTRACKED_ACCOUNT_ADDRESSES } from "@src/pipeline/balance/module-address-registry";
 import type { BalanceReason } from "@src/pipeline/balance/reason-classifier";
 import { classifyReason } from "@src/pipeline/balance/reason-classifier";
-import type { DecodedBlock, DecodedEvent, DecodedTransaction } from "@src/pipeline/decoded-block";
+import type { DecodedBlock, DecodedEvent } from "@src/pipeline/decoded-block";
 
 /** A single balance movement before its address is interned to an account id. Deltas come only from coin_spent/coin_received. */
 export interface DerivedBalanceChange {
@@ -39,12 +39,17 @@ interface ScopeContext {
   minters: Set<string>;
   burners: Set<string>;
   slashed: boolean;
+  /** The coins of each commission withdrawal, as the chain spells them on the payout's own coin events. */
+  commissionPayouts: Set<string>;
 }
 
 interface EventSource {
   events: DecodedEvent[];
   txIndex: number | null;
-  msgTypeByIndex: Map<number, string>;
+}
+
+function emptyScope(): ScopeContext {
+  return { transfers: [], minters: new Set(), burners: new Set(), slashed: false, commissionPayouts: new Set() };
 }
 
 function scopeKeyOf(event: DecodedEvent): number | string {
@@ -59,7 +64,7 @@ function buildScopeContexts(events: DecodedEvent[]): Map<number | string, ScopeC
     if (existing) {
       return existing;
     }
-    const created: ScopeContext = { transfers: [], minters: new Set(), burners: new Set(), slashed: false };
+    const created = emptyScope();
     scopes.set(key, created);
     return created;
   };
@@ -78,6 +83,8 @@ function buildScopeContexts(events: DecodedEvent[]): Map<number | string, ScopeC
       scope.burners.add(event.attributes.burner);
     } else if (event.type === "slash") {
       scope.slashed = true;
+    } else if (event.type === "withdraw_commission") {
+      scope.commissionPayouts.add(event.attributes.amount);
     }
   }
 
@@ -106,8 +113,8 @@ function correlateCounterparty(scope: ScopeContext, holder: string, denom: strin
  */
 export function deriveBalanceChanges(block: DecodedBlock, registry: ModuleAddressRegistry): DerivedBalanceChange[] {
   const sources: EventSource[] = [
-    ...[...block.transactions].sort((a, b) => a.index - b.index).map(tx => ({ events: tx.events, txIndex: tx.index, msgTypeByIndex: msgTypeByIndexOf(tx) })),
-    { events: block.blockEvents, txIndex: null, msgTypeByIndex: new Map<number, string>() }
+    ...[...block.transactions].sort((a, b) => a.index - b.index).map(tx => ({ events: tx.events, txIndex: tx.index })),
+    { events: block.blockEvents, txIndex: null }
   ];
 
   const changes: DerivedBalanceChange[] = [];
@@ -123,9 +130,10 @@ export function deriveBalanceChanges(block: DecodedBlock, registry: ModuleAddres
       }
 
       const holder = direction === "spent" ? event.attributes.spender : event.attributes.receiver;
-      const scope = scopes.get(scopeKeyOf(event)) ?? { transfers: [], minters: new Set<string>(), burners: new Set<string>(), slashed: false };
+      const scope = scopes.get(scopeKeyOf(event)) ?? emptyScope();
       const holderRole = registry.roleOf(holder);
-      const msgTypeUrl = event.msgIndex === undefined ? null : source.msgTypeByIndex.get(event.msgIndex) ?? null;
+      const isInTransaction = source.txIndex !== null;
+      const isCommissionPayout = scope.commissionPayouts.has(event.attributes.amount);
       const isMint = direction === "received" && scope.minters.has(holder);
       const isBurn = direction === "spent" && scope.burners.has(holder);
       const isSlash = scope.slashed && isBurn && holderRole !== undefined && STAKING_POOL_ROLES.has(holderRole);
@@ -133,7 +141,17 @@ export function deriveBalanceChanges(block: DecodedBlock, registry: ModuleAddres
       for (const coin of parseCoins(event.attributes.amount ?? "")) {
         const counterpartyAddress = correlateCounterparty(scope, holder, coin.denom, coin.amount, direction);
         const reason = classifyReason(
-          { address: holder, counterpartyAddress, denom: coin.denom, isMint, isBurn, isSlash, isCredit: direction === "received", msgTypeUrl },
+          {
+            address: holder,
+            counterpartyAddress,
+            denom: coin.denom,
+            isMint,
+            isBurn,
+            isSlash,
+            isCredit: direction === "received",
+            isInTransaction,
+            isCommissionPayout
+          },
           registry
         );
 
@@ -174,8 +192,4 @@ function dropCancellingBlockLevelPairs(changes: DerivedBalanceChange[]): Derived
   });
 
   return changes.filter((_, position) => !cancelled.has(position));
-}
-
-function msgTypeByIndexOf(tx: DecodedTransaction): Map<number, string> {
-  return new Map(tx.messages.map(message => [message.index, message.typeUrl]));
 }
