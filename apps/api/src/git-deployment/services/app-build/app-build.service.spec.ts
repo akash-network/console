@@ -1554,7 +1554,7 @@ describe(AppBuildService.name, () => {
       expect(jobQueueService.enqueue).not.toHaveBeenCalled();
     });
 
-    it("fails a build whose runner has not reported for three minutes as interrupted and stops its lease", async () => {
+    it("fails a build whose runner has not reported for five minutes as interrupted and stops its lease", async () => {
       freezeTime(NOW);
       const app = createApp();
       const build = createAppBuild({
@@ -1562,7 +1562,7 @@ describe(AppBuildService.name, () => {
         status: "building",
         buildRef: "build-lease-31",
         logsReceivedBytes: 1,
-        updatedAt: new Date("2026-12-01T09:57:00.000Z")
+        updatedAt: new Date("2026-12-01T09:55:00.000Z")
       });
       const { service, appBuildRepository, runtime, jobQueueService, logger } = setup({ build, app });
 
@@ -1584,7 +1584,7 @@ describe(AppBuildService.name, () => {
       expect(jobQueueService.enqueue).not.toHaveBeenCalled();
     });
 
-    it("checks a build whose runner reported less than three minutes ago again a minute later", async () => {
+    it("checks a build whose runner reported less than five minutes ago again a minute later", async () => {
       freezeTime(NOW);
       const app = createApp();
       const build = createAppBuild({
@@ -1592,7 +1592,7 @@ describe(AppBuildService.name, () => {
         status: "building",
         buildRef: "build-lease-32",
         logsReceivedBytes: 1,
-        updatedAt: new Date("2026-12-01T09:57:00.001Z")
+        updatedAt: new Date("2026-12-01T09:55:00.001Z")
       });
       const { service, appBuildRepository, jobQueueService } = setup({ build, app });
 

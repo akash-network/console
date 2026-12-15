@@ -26,7 +26,7 @@ const GB = 1024 * MB;
 const PROGRESS_CHECK_INTERVAL_MS = MINUTE_MS;
 const STOP_RETRY_DELAY_MS = MINUTE_MS;
 /** The runner reports at least every 30 seconds, even while the build prints nothing. */
-const MAX_RUNNER_SILENCE_MS = 3 * MINUTE_MS;
+const MAX_RUNNER_SILENCE_MS = 5 * MINUTE_MS;
 /** Covers creating the lease, waiting for a bid and pulling the builder image before the runner sends its first line. */
 const MAX_RUNNER_START_MS = 15 * MINUTE_MS;
 const ESCAPE = String.fromCharCode(27);

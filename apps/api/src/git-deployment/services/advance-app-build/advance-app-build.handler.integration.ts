@@ -193,7 +193,7 @@ describe(AdvanceAppBuildHandler.name, () => {
         status: "building",
         buildRef: buildRefOf(faker.string.uuid()),
         logsReceivedBytes: 12,
-        updatedAt: subMinutes(new Date(), 4)
+        updatedAt: subMinutes(new Date(), 6)
       });
 
       await advance(build.id, "check");
