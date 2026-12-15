@@ -17,6 +17,7 @@ import type { TemplateRemovalRepository } from "@src/template-marketplace/reposi
 import type { TemplateVersionOutput, TemplateVersionRepository } from "@src/template-marketplace/repositories/template-version/template-version.repository";
 import type { PublishChecksService } from "@src/template-marketplace/services/publish-checks/publish-checks.service";
 import type { TemplateImageDigestJobService } from "@src/template-marketplace/services/template-image-digest-job/template-image-digest-job.service";
+import type { TemplateQuotaService } from "@src/template-marketplace/services/template-quota/template-quota.service";
 import type { TemplateRateLimiterService } from "@src/template-marketplace/services/template-rate-limiter/template-rate-limiter.service";
 import type { TemplateUsageService } from "@src/template-marketplace/services/template-usage/template-usage.service";
 import type { TemplateVersionHoldService } from "@src/template-marketplace/services/template-version-hold/template-version-hold.service";
@@ -205,68 +206,94 @@ describe(UserTemplatesService.name, () => {
       expect(deploymentProjectService.resolveFilingProject).not.toHaveBeenCalled();
     });
 
-    describe("rate limits", () => {
-      it("holds a new template to the create limits of the caller and the active organization while template_marketplace is on", async () => {
-        const { service, userTemplateRepository, templateRateLimiterService, user, activeOrganizationId } = setup({ isMarketplaceOn: true });
+    describe("limits", () => {
+      it.each([true, false])(
+        "holds a new template to the room left in the active organization and its create limits with template_marketplace on: %s",
+        async isMarketplaceOn => {
+          const { service, userTemplateRepository, templateQuotaService, templateRateLimiterService, user, activeOrganizationId } = setup({
+            isMarketplaceOn
+          });
+          userTemplateRepository.createTemplate.mockResolvedValue(faker.string.uuid());
+
+          await service.saveTemplate(undefined, faker.string.uuid(), { ...createTemplateInput(), isPublic: false });
+
+          expect(templateQuotaService.assertRoomFor).toHaveBeenCalledWith("template", activeOrganizationId);
+          expect(templateRateLimiterService.recordWithinLimits).toHaveBeenCalledWith("create", { userId: user.id, organizationId: activeOrganizationId });
+        }
+      );
+
+      it("creates nothing once a create limit is reached", async () => {
+        const { service, userTemplateRepository, templateRateLimiterService } = setup({ isMarketplaceOn: false });
         const refusal = new Error("too many templates");
-        templateRateLimiterService.assertWithinLimits.mockRejectedValue(refusal);
+        templateRateLimiterService.recordWithinLimits.mockRejectedValue(refusal);
 
         await expect(service.saveTemplate(undefined, faker.string.uuid(), { ...createTemplateInput(), isPublic: false })).rejects.toBe(refusal);
 
-        expect(templateRateLimiterService.assertWithinLimits).toHaveBeenCalledWith("create", { userId: user.id, organizationId: activeOrganizationId });
         expect(userTemplateRepository.createTemplate).not.toHaveBeenCalled();
       });
 
-      it("holds a new version to the version limits of the caller and the template's organization while template_marketplace is on", async () => {
-        const { service, userTemplateRepository, templateVersionRepository, templateRateLimiterService, user } = setup({ isMarketplaceOn: true });
-        const stored = createVersionState({ currentVersionId: faker.string.uuid(), currentVersionSdl: VALID_SDL });
+      it("creates nothing and records no use of a limit once the organization keeps all the templates it may", async () => {
+        const { service, userTemplateRepository, templateQuotaService, templateRateLimiterService } = setup({ isMarketplaceOn: false });
+        const refusal = new Error("quota reached");
+        templateQuotaService.assertRoomFor.mockRejectedValue(refusal);
+
+        await expect(service.saveTemplate(undefined, faker.string.uuid(), { ...createTemplateInput(), isPublic: false })).rejects.toBe(refusal);
+
+        expect(templateRateLimiterService.recordWithinLimits).not.toHaveBeenCalled();
+        expect(userTemplateRepository.createTemplate).not.toHaveBeenCalled();
+      });
+
+      it("refuses a new template when the request has no active organization", async () => {
+        const { service, userTemplateRepository, templateRateLimiterService } = setup({ hasNoOrganization: true });
+
+        await expect(service.saveTemplate(undefined, faker.string.uuid(), { ...createTemplateInput(), isPublic: false })).rejects.toMatchObject({
+          status: 403
+        });
+
+        expect(templateRateLimiterService.recordWithinLimits).not.toHaveBeenCalled();
+        expect(userTemplateRepository.createTemplate).not.toHaveBeenCalled();
+      });
+
+      it.each([true, false])(
+        "holds a new version to the room left in the template's organization and its version limits with template_marketplace on: %s",
+        async isMarketplaceOn => {
+          const { service, userTemplateRepository, templateQuotaService, templateRateLimiterService, user } = setup({ isMarketplaceOn });
+          const stored = createVersionState({ currentVersionId: faker.string.uuid(), currentVersionSdl: VALID_SDL });
+          userTemplateRepository.isAuthoredBy.mockResolvedValue(true);
+          userTemplateRepository.findVersionState.mockResolvedValue(stored);
+
+          await service.saveTemplate(faker.string.uuid(), faker.string.uuid(), { ...createTemplateInput(), isPublic: false, sdl: `${VALID_SDL}\n` });
+
+          expect(templateQuotaService.assertRoomFor).toHaveBeenCalledWith("version", stored.organizationId);
+          expect(templateRateLimiterService.recordWithinLimits).toHaveBeenCalledWith("version", { userId: user.id, organizationId: stored.organizationId });
+        }
+      );
+
+      it("saves no version once a limit is reached", async () => {
+        const { service, userTemplateRepository, templateVersionRepository, templateRateLimiterService } = setup({ isMarketplaceOn: false });
         userTemplateRepository.isAuthoredBy.mockResolvedValue(true);
-        userTemplateRepository.findVersionState.mockResolvedValue(stored);
+        userTemplateRepository.findVersionState.mockResolvedValue(createVersionState({ currentVersionId: faker.string.uuid(), currentVersionSdl: VALID_SDL }));
         const refusal = new Error("too many versions");
-        templateRateLimiterService.assertWithinLimits.mockRejectedValue(refusal);
+        templateRateLimiterService.recordWithinLimits.mockRejectedValue(refusal);
 
         await expect(
           service.saveTemplate(faker.string.uuid(), faker.string.uuid(), { ...createTemplateInput(), isPublic: false, sdl: `${VALID_SDL}\n` })
         ).rejects.toBe(refusal);
 
-        expect(templateRateLimiterService.assertWithinLimits).toHaveBeenCalledWith("version", { userId: user.id, organizationId: stored.organizationId });
         expect(userTemplateRepository.updateTemplate).not.toHaveBeenCalled();
         expect(templateVersionRepository.appendVersion).not.toHaveBeenCalled();
       });
 
       it("counts nothing against a save that keeps the current SDL", async () => {
-        const { service, userTemplateRepository, templateRateLimiterService } = setup({ isMarketplaceOn: true });
+        const { service, userTemplateRepository, templateQuotaService, templateRateLimiterService } = setup({ isMarketplaceOn: true });
         userTemplateRepository.isAuthoredBy.mockResolvedValue(true);
         userTemplateRepository.findVersionState.mockResolvedValue(createVersionState({ currentVersionId: faker.string.uuid(), currentVersionSdl: VALID_SDL }));
 
         await service.saveTemplate(faker.string.uuid(), faker.string.uuid(), { ...createTemplateInput(), isPublic: false, sdl: VALID_SDL });
 
-        expect(templateRateLimiterService.assertWithinLimits).not.toHaveBeenCalled();
+        expect(templateQuotaService.assertRoomFor).not.toHaveBeenCalled();
+        expect(templateRateLimiterService.recordWithinLimits).not.toHaveBeenCalled();
         expect(userTemplateRepository.updateTemplate).toHaveBeenCalled();
-      });
-
-      it.each([
-        { shape: "template_marketplace is off", options: { isMarketplaceOn: false } },
-        { shape: "the request has no active organization", options: { isMarketplaceOn: true, hasNoOrganization: true } }
-      ])("creates a template without consulting the limits when $shape", async ({ options }) => {
-        const { service, userTemplateRepository, templateRateLimiterService } = setup(options);
-        userTemplateRepository.createTemplate.mockResolvedValue(faker.string.uuid());
-
-        await service.saveTemplate(undefined, faker.string.uuid(), { ...createTemplateInput(), isPublic: false });
-
-        expect(templateRateLimiterService.assertWithinLimits).not.toHaveBeenCalled();
-        expect(userTemplateRepository.createTemplate).toHaveBeenCalled();
-      });
-
-      it("saves a new version without consulting the limits while template_marketplace is off", async () => {
-        const { service, userTemplateRepository, templateVersionRepository, templateRateLimiterService } = setup({ isMarketplaceOn: false });
-        userTemplateRepository.isAuthoredBy.mockResolvedValue(true);
-        userTemplateRepository.findVersionState.mockResolvedValue(createVersionState({ currentVersionId: faker.string.uuid(), currentVersionSdl: VALID_SDL }));
-
-        await service.saveTemplate(faker.string.uuid(), faker.string.uuid(), { ...createTemplateInput(), isPublic: false, sdl: `${VALID_SDL}\n` });
-
-        expect(templateRateLimiterService.assertWithinLimits).not.toHaveBeenCalled();
-        expect(templateVersionRepository.appendVersion).toHaveBeenCalled();
       });
     });
 
@@ -1176,6 +1203,7 @@ describe(UserTemplatesService.name, () => {
     const featureFlagsService = mock<FeatureFlagsService>();
     featureFlagsService.isEnabled.mockImplementation(flag => flag === FeatureFlags.TEMPLATE_MARKETPLACE && !!input.isMarketplaceOn);
     const templateRateLimiterService = mock<TemplateRateLimiterService>();
+    const templateQuotaService = mock<TemplateQuotaService>();
     const activeOrganizationId = faker.string.uuid();
     const executionContextService = mock<ExecutionContextService>();
     executionContextService.get
@@ -1198,10 +1226,12 @@ describe(UserTemplatesService.name, () => {
       executionContextService,
       templateRemovalRepository,
       templateVersionHoldService,
-      templateImageDigestJobService
+      templateImageDigestJobService,
+      templateQuotaService
     );
 
     return {
+      templateQuotaService,
       service,
       userTemplateRepository,
       deploymentProjectService,

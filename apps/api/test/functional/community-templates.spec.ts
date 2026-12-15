@@ -22,6 +22,7 @@ import {
   seedTemplateDeployers,
   seedTemplateFavorite,
   seedTemplatePublisher,
+  seedTemplateRateLimitEvents,
   seedTemplateScore,
   seedTemplateVersion
 } from "@test/seeders/db/template.seeder";
@@ -640,7 +641,7 @@ describe("Community templates", () => {
       const { team } = await setup();
       const { template: source } = await publish(team.id);
       const { forker, forkerOrganization, fork } = await setupForker();
-      await Promise.all(times(20, () => seedTemplate({ organizationId: forkerOrganization.id, authorId: forker.id })));
+      await seedTemplateRateLimitEvents({ action: "create", userId: forker.id, organizationId: forkerOrganization.id, count: 20, minutesAgo: 1 });
 
       const response = await fork({ title: "One too many", copiedFromId: source.id });
 

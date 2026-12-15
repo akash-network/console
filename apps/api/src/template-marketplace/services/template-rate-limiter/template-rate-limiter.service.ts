@@ -4,6 +4,7 @@ import { OrganizationRepository } from "@src/organization/repositories/organizat
 import { createRateLimitError, findLastingRefusal, type RateLimitRefusal } from "@src/template-marketplace/lib/rate-limit/rate-limit-error";
 import { InjectTemplateMarketplaceConfig, type TemplateMarketplaceConfig } from "@src/template-marketplace/providers/config.provider";
 import {
+  type RateLimitedActor,
   type RateLimitedTemplateAction,
   type RateLimitScope,
   type SlidingWindowLimit,
@@ -11,7 +12,7 @@ import {
 } from "@src/template-marketplace/repositories/template-rate-limit/template-rate-limit.repository";
 import { UserRepository } from "@src/user/repositories";
 
-export type RateLimitedActor = { userId: string; organizationId: string };
+export type { RateLimitedActor };
 
 type ActionLimits = { counted: string; perUser: SlidingWindowLimit; perOrganization: SlidingWindowLimit };
 
@@ -24,8 +25,9 @@ export class TemplateRateLimiterService {
     @InjectTemplateMarketplaceConfig() private readonly config: TemplateMarketplaceConfig
   ) {}
 
-  /** Call it inside the transaction that writes the counted row; it locks the organization row, then the user row, so parallel requests cannot all fit under one count. */
-  async assertWithinLimits(action: RateLimitedTemplateAction, { userId, organizationId }: RateLimitedActor): Promise<void> {
+  /** Call it inside the transaction that does the action, so a rollback takes the record back; it locks the organization row, then the user row, so parallel requests cannot all fit under one count. */
+  async recordWithinLimits(action: RateLimitedTemplateAction, actor: RateLimitedActor): Promise<void> {
+    const { userId, organizationId } = actor;
     await this.organizationRepository.findOneByAndLock({ id: organizationId }, { strength: "no key update" });
     await this.userRepository.findOneByAndLock({ id: userId }, { strength: "no key update" });
     const { counted, perUser, perOrganization } = this.#limitsOf(action);
@@ -36,6 +38,9 @@ export class TemplateRateLimiterService {
     const lasting = findLastingRefusal(refusals);
 
     if (lasting) throw createRateLimitError(action, lasting);
+
+    await this.templateRateLimitRepository.pruneOutsideWindow(action, organizationId, Math.max(perUser.windowSeconds, perOrganization.windowSeconds));
+    await this.templateRateLimitRepository.record(action, actor);
   }
 
   async #findRefusal(

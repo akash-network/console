@@ -1,155 +1,127 @@
-import { faker } from "@faker-js/faker";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
 import { type ApiPgDatabase, POSTGRES_DB, resolveTable } from "@src/core";
 import { TxService } from "@src/core/services";
+import type { RateLimitedTemplateAction } from "@src/template-marketplace/model-schemas/template-rate-limit-event/template-rate-limit-event.schema";
 import { TemplateRateLimitRepository } from "./template-rate-limit.repository";
 
 import { seedOrganization } from "@test/seeders/db/organization.seeder";
-import { seedTemplate, seedTemplateVersion } from "@test/seeders/db/template.seeder";
 import { seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 
 const HOUR = { windowSeconds: 3600 };
 
+type SeededEvent = { action: RateLimitedTemplateAction; userId: string; organizationId: string; minutesAgo: number };
+
 describe(TemplateRateLimitRepository.name, () => {
   describe("findSecondsUntilRoom", () => {
-    it("finds room while fewer templates than the limit were created in the window", async () => {
+    it("finds room while fewer actions than the limit were recorded in the window", async () => {
       const { repository, user, organization } = await setup();
-      await seedTemplates({ authorId: user.id, organizationId: organization.id, minutesAgo: [5, 10] });
+      await seedEvents([5, 10].map(minutesAgo => ({ action: "create", userId: user.id, organizationId: organization.id, minutesAgo })));
 
       expect(await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 3, ...HOUR })).toBeUndefined();
       expect(await repository.findSecondsUntilRoom("create", { organizationId: organization.id }, { max: 3, ...HOUR })).toBeUndefined();
     });
 
-    it("answers the seconds until the oldest template counted against the limit leaves the window", async () => {
+    it("answers the seconds until the oldest action counted against the limit leaves the window", async () => {
       const { repository, user, organization } = await setup();
-      await seedTemplates({ authorId: user.id, organizationId: organization.id, minutesAgo: [5, 20, 50] });
+      await seedEvents([5, 20, 50].map(minutesAgo => ({ action: "create", userId: user.id, organizationId: organization.id, minutesAgo })));
 
-      const perUser = await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 3, ...HOUR });
-      const perOrganization = await repository.findSecondsUntilRoom("create", { organizationId: organization.id }, { max: 2, ...HOUR });
-
-      expectAbout(perUser, 10 * 60);
-      expectAbout(perOrganization, 40 * 60);
+      expectAbout(await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 3, ...HOUR }), 10 * 60);
+      expectAbout(await repository.findSecondsUntilRoom("create", { organizationId: organization.id }, { max: 2, ...HOUR }), 40 * 60);
     });
 
-    it("counts neither templates older than the window nor those of another author or organization", async () => {
+    it("counts neither actions older than the window, nor another action, nor those of another user or organization", async () => {
       const { repository, user, organization } = await setup();
       const [otherUser, otherOrganization] = await Promise.all([seedUser(), seedOrganization()]);
-      await seedTemplates({ authorId: user.id, organizationId: organization.id, minutesAgo: [5, 61] });
-      await seedTemplates({ authorId: otherUser.id, organizationId: otherOrganization.id, minutesAgo: [1, 2, 3] });
+      await seedEvents([
+        { action: "create", userId: user.id, organizationId: organization.id, minutesAgo: 5 },
+        { action: "create", userId: user.id, organizationId: organization.id, minutesAgo: 61 },
+        { action: "version", userId: user.id, organizationId: organization.id, minutesAgo: 1 },
+        { action: "create", userId: otherUser.id, organizationId: otherOrganization.id, minutesAgo: 2 }
+      ]);
 
       expect(await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 2, ...HOUR })).toBeUndefined();
       expect(await repository.findSecondsUntilRoom("create", { organizationId: organization.id }, { max: 2, ...HOUR })).toBeUndefined();
     });
 
-    it("counts a user's templates across organizations and an organization's across authors", async () => {
+    it("counts a user's actions across organizations and an organization's across users", async () => {
       const { repository, user, organization } = await setup();
       const [otherUser, otherOrganization] = await Promise.all([seedUser(), seedOrganization()]);
-      await seedTemplates({ authorId: user.id, organizationId: organization.id, minutesAgo: [30] });
-      await seedTemplates({ authorId: user.id, organizationId: otherOrganization.id, minutesAgo: [10] });
-      await seedTemplates({ authorId: otherUser.id, organizationId: organization.id, minutesAgo: [20] });
-
-      expectAbout(await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 2, ...HOUR }), 30 * 60);
-      expectAbout(await repository.findSecondsUntilRoom("create", { organizationId: organization.id }, { max: 2, ...HOUR }), 30 * 60);
-      expect(await repository.findSecondsUntilRoom("create", { userId: otherUser.id }, { max: 2, ...HOUR })).toBeUndefined();
-    });
-
-    it("counts the versions saved after a template's first one, by who saved them and by the template's organization", async () => {
-      const { repository, user, organization } = await setup();
-      const otherUser = await seedUser();
-      const [template] = await seedTemplates({ authorId: user.id, organizationId: organization.id, minutesAgo: [55] });
-      await seedVersions(template.id, [
-        { version: 1, createdById: user.id, minutesAgo: 55 },
-        { version: 2, createdById: user.id, minutesAgo: 40 },
-        { version: 3, createdById: otherUser.id, minutesAgo: 30 },
-        { version: 4, createdById: user.id, minutesAgo: 10 }
+      await seedEvents([
+        { action: "report", userId: user.id, organizationId: organization.id, minutesAgo: 30 },
+        { action: "report", userId: user.id, organizationId: otherOrganization.id, minutesAgo: 10 },
+        { action: "report", userId: otherUser.id, organizationId: organization.id, minutesAgo: 20 }
       ]);
 
-      expectAbout(await repository.findSecondsUntilRoom("version", { userId: user.id }, { max: 2, ...HOUR }), 20 * 60);
-      expect(await repository.findSecondsUntilRoom("version", { userId: user.id }, { max: 3, ...HOUR })).toBeUndefined();
-      expectAbout(await repository.findSecondsUntilRoom("version", { organizationId: organization.id }, { max: 3, ...HOUR }), 20 * 60);
-      expect(await repository.findSecondsUntilRoom("version", { organizationId: organization.id }, { max: 4, ...HOUR })).toBeUndefined();
-    });
-
-    it("keeps the versions of another organization's templates out of an organization's count", async () => {
-      const { repository, user, organization } = await setup();
-      const otherOrganization = await seedOrganization();
-      const [template] = await seedTemplates({ authorId: user.id, organizationId: otherOrganization.id, minutesAgo: [55] });
-      await seedVersions(template.id, [
-        { version: 2, createdById: user.id, minutesAgo: 40 },
-        { version: 3, createdById: user.id, minutesAgo: 30 }
-      ]);
-
-      expect(await repository.findSecondsUntilRoom("version", { organizationId: organization.id }, { max: 1, ...HOUR })).toBeUndefined();
-      expectAbout(await repository.findSecondsUntilRoom("version", { organizationId: otherOrganization.id }, { max: 1, ...HOUR }), 30 * 60);
-    });
-
-    it("counts publishes by who accepted the terms and by the organization published under", async () => {
-      const { repository, user, organization } = await setup();
-      const [otherUser, otherOrganization] = await Promise.all([seedUser(), seedOrganization()]);
-      const [template] = await seedTemplates({ authorId: user.id, organizationId: organization.id, minutesAgo: [55] });
-      const [otherTemplate] = await seedTemplates({ authorId: user.id, organizationId: otherOrganization.id, minutesAgo: [55] });
-      await seedAcceptances([
-        { templateId: template.id, userId: user.id, organizationId: organization.id, minutesAgo: 45 },
-        { templateId: template.id, userId: otherUser.id, organizationId: organization.id, minutesAgo: 15 },
-        { templateId: otherTemplate.id, userId: user.id, organizationId: otherOrganization.id, minutesAgo: 5 },
-        { templateId: template.id, userId: user.id, organizationId: organization.id, minutesAgo: 90 }
-      ]);
-
-      expectAbout(await repository.findSecondsUntilRoom("publish", { userId: user.id }, { max: 2, ...HOUR }), 15 * 60);
-      expectAbout(await repository.findSecondsUntilRoom("publish", { organizationId: organization.id }, { max: 2, ...HOUR }), 15 * 60);
-      expect(await repository.findSecondsUntilRoom("publish", { userId: user.id }, { max: 3, ...HOUR })).toBeUndefined();
-      expect(await repository.findSecondsUntilRoom("publish", { organizationId: organization.id }, { max: 3, ...HOUR })).toBeUndefined();
-    });
-
-    it("counts reports by who filed them and by the organization they were filed from", async () => {
-      const { repository, user, organization } = await setup();
-      const [otherUser, otherOrganization] = await Promise.all([seedUser(), seedOrganization()]);
-      await seedReports([
-        { reporterUserId: user.id, reporterOrganizationId: organization.id, minutesAgo: 45 },
-        { reporterUserId: otherUser.id, reporterOrganizationId: organization.id, minutesAgo: 15 },
-        { reporterUserId: user.id, reporterOrganizationId: otherOrganization.id, minutesAgo: 5 },
-        { reporterUserId: user.id, reporterOrganizationId: organization.id, minutesAgo: 90 }
-      ]);
-
-      expectAbout(await repository.findSecondsUntilRoom("report", { userId: user.id }, { max: 2, ...HOUR }), 15 * 60);
-      expectAbout(await repository.findSecondsUntilRoom("report", { organizationId: organization.id }, { max: 2, ...HOUR }), 15 * 60);
-      expect(await repository.findSecondsUntilRoom("report", { userId: user.id }, { max: 3, ...HOUR })).toBeUndefined();
-      expect(await repository.findSecondsUntilRoom("report", { organizationId: organization.id }, { max: 3, ...HOUR })).toBeUndefined();
+      expectAbout(await repository.findSecondsUntilRoom("report", { userId: user.id }, { max: 2, ...HOUR }), 30 * 60);
+      expectAbout(await repository.findSecondsUntilRoom("report", { organizationId: organization.id }, { max: 2, ...HOUR }), 30 * 60);
+      expect(await repository.findSecondsUntilRoom("report", { userId: otherUser.id }, { max: 2, ...HOUR })).toBeUndefined();
     });
 
     it("counts with a window other than an hour", async () => {
       const { repository, user, organization } = await setup();
-      await seedTemplates({ authorId: user.id, organizationId: organization.id, minutesAgo: [5, 20] });
+      await seedEvents([5, 20].map(minutesAgo => ({ action: "publish", userId: user.id, organizationId: organization.id, minutesAgo })));
 
-      expect(await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 2, windowSeconds: 10 * 60 })).toBeUndefined();
-      expectAbout(await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 1, windowSeconds: 10 * 60 }), 5 * 60);
+      expect(await repository.findSecondsUntilRoom("publish", { userId: user.id }, { max: 2, windowSeconds: 10 * 60 })).toBeUndefined();
+      expectAbout(await repository.findSecondsUntilRoom("publish", { userId: user.id }, { max: 1, windowSeconds: 10 * 60 }), 5 * 60);
     });
 
-    it("answers at least one second for a row about to leave the window", async () => {
+    it("answers at least one second for an action about to leave the window", async () => {
+      const { repository, user, organization } = await setup();
+      await seedEvents([{ action: "create", userId: user.id, organizationId: organization.id, minutesAgo: 59.999 }]);
+
+      expect(await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 1, ...HOUR })).toBe(1);
+    });
+  });
+
+  describe("record", () => {
+    it("counts the action from the moment it is recorded, inside the surrounding transaction", async () => {
       const { repository, user, organization } = await setup();
 
       const secondsUntilRoom = await container.resolve(TxService).transaction(async () => {
-        await seedTemplates({ authorId: user.id, organizationId: organization.id, minutesAgo: [59.999] }, container.resolve(TxService).getPgTx());
+        await repository.record("version", { userId: user.id, organizationId: organization.id });
 
-        return await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 1, ...HOUR });
-      });
-
-      expect(secondsUntilRoom).toBe(1);
-    });
-
-    it("sees the rows written earlier in the surrounding transaction", async () => {
-      const { repository, user, organization } = await setup();
-
-      const secondsUntilRoom = await container.resolve(TxService).transaction(async () => {
-        await seedTemplates({ authorId: user.id, organizationId: organization.id, minutesAgo: [0] }, container.resolve(TxService).getPgTx());
-
-        return await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 1, ...HOUR });
+        return await repository.findSecondsUntilRoom("version", { organizationId: organization.id }, { max: 1, ...HOUR });
       });
 
       expectAbout(secondsUntilRoom, 60 * 60);
+    });
+
+    it("leaves no record behind when the surrounding transaction rolls back", async () => {
+      const { repository, user, organization } = await setup();
+      const rollback = new Error("rollback");
+
+      await expect(
+        container.resolve(TxService).transaction(async () => {
+          await repository.record("create", { userId: user.id, organizationId: organization.id });
+          throw rollback;
+        })
+      ).rejects.toBe(rollback);
+
+      expect(await findEventsOf(organization.id)).toEqual([]);
+    });
+  });
+
+  describe("pruneOutsideWindow", () => {
+    it("drops the organization's records of the action older than the window and keeps every other record", async () => {
+      const { repository, user, organization } = await setup();
+      const otherOrganization = await seedOrganization();
+      await seedEvents([
+        { action: "create", userId: user.id, organizationId: organization.id, minutesAgo: 61 },
+        { action: "create", userId: user.id, organizationId: organization.id, minutesAgo: 59 },
+        { action: "version", userId: user.id, organizationId: organization.id, minutesAgo: 61 },
+        { action: "create", userId: user.id, organizationId: otherOrganization.id, minutesAgo: 61 }
+      ]);
+
+      await repository.pruneOutsideWindow("create", organization.id, HOUR.windowSeconds);
+
+      expect(await findEventsOf(organization.id)).toEqual([
+        { action: "create", minutesAgo: 59 },
+        { action: "version", minutesAgo: 61 }
+      ]);
+      expect(await findEventsOf(otherOrganization.id)).toEqual([{ action: "create", minutesAgo: 61 }]);
     });
   });
 
@@ -158,54 +130,23 @@ describe(TemplateRateLimitRepository.name, () => {
     expect(seconds).toBeLessThanOrEqual(expected + 1);
   }
 
-  function minutesAgoSql(minutes: number) {
-    return sql`now() - make_interval(secs => ${minutes * 60})`;
-  }
-
-  async function seedTemplates(
-    input: { authorId: string; organizationId: string; minutesAgo: number[] },
-    db: Pick<ApiPgDatabase, "insert"> = container.resolve<ApiPgDatabase>(POSTGRES_DB)
-  ) {
-    return await db
-      .insert(resolveTable("Templates"))
-      .values(
-        input.minutesAgo.map(minutes => ({
-          authorId: input.authorId,
-          organizationId: input.organizationId,
-          title: faker.lorem.words(3),
-          sdl: "version: '2.0'",
-          cpu: 1000,
-          ram: 1024,
-          storage: 1024,
-          createdAt: minutesAgoSql(minutes)
-        }))
-      )
-      .returning();
-  }
-
-  async function seedVersions(templateId: string, versions: { version: number; createdById: string; minutesAgo: number }[]) {
+  async function seedEvents(events: SeededEvent[]) {
     await container
       .resolve<ApiPgDatabase>(POSTGRES_DB)
-      .insert(resolveTable("TemplateVersions"))
-      .values(versions.map(({ minutesAgo, ...version }) => ({ ...version, templateId, sdl: "version: '2.0'", createdAt: minutesAgoSql(minutesAgo) })));
+      .insert(resolveTable("TemplateRateLimitEvents"))
+      .values(events.map(({ minutesAgo, ...event }) => ({ ...event, happenedAt: sql`now() - make_interval(secs => ${minutesAgo * 60})` })));
   }
 
-  async function seedAcceptances(acceptances: { templateId: string; userId: string; organizationId: string; minutesAgo: number }[]) {
-    await container
+  async function findEventsOf(organizationId: string) {
+    const events = resolveTable("TemplateRateLimitEvents");
+    const rows = await container
       .resolve<ApiPgDatabase>(POSTGRES_DB)
-      .insert(resolveTable("TemplateTermsAcceptances"))
-      .values(acceptances.map(({ minutesAgo, ...acceptance }) => ({ ...acceptance, termsVersion: "2026-11", acceptedAt: minutesAgoSql(minutesAgo) })));
-  }
+      .select({ action: events.action, minutesAgo: sql<string>`round(extract(epoch from now() - ${events.happenedAt}) / 60)` })
+      .from(events)
+      .where(eq(events.organizationId, organizationId))
+      .orderBy(events.action, events.happenedAt);
 
-  async function seedReports(reports: { reporterUserId: string; reporterOrganizationId: string; minutesAgo: number }[]) {
-    for (const { minutesAgo, ...report } of reports) {
-      const template = await seedTemplate();
-      const version = await seedTemplateVersion({ templateId: template.id });
-      await container
-        .resolve<ApiPgDatabase>(POSTGRES_DB)
-        .insert(resolveTable("TemplateReports"))
-        .values({ ...report, templateId: template.id, templateVersionId: version.id, reason: "spam", createdAt: minutesAgoSql(minutesAgo) });
-    }
+    return rows.map(row => ({ action: row.action, minutesAgo: Number(row.minutesAgo) }));
   }
 
   async function setup() {
