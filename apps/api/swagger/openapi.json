@@ -2810,6 +2810,10 @@
                           "type": "string",
                           "nullable": true,
                           "description": "Why the account is suspended or terminated, as written for the user; null while active"
+                        },
+                        "isTrialUnavailable": {
+                          "type": "boolean",
+                          "description": "Whether a free trial is unavailable to this account, which can still deploy after adding funds"
                         }
                       },
                       "required": [
@@ -2822,7 +2826,8 @@
                         "createdAt",
                         "accountStatus",
                         "whatsNewSeenReleaseIds",
-                        "accountStatusReason"
+                        "accountStatusReason",
+                        "isTrialUnavailable"
                       ]
                     }
                   },
@@ -16276,7 +16281,7 @@
                     "properties": {
                       "name": {
                         "type": "string",
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
                       },
                       "expiresAt": {
                         "type": "string",
@@ -16558,7 +16563,7 @@
                     "properties": {
                       "name": {
                         "type": "string",
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
                       }
                     }
                   }
@@ -22540,7 +22545,15 @@
                 "sinkVoidedUakt",
                 "sinkRefundPendingUakt",
                 "sinkRefundedUakt",
-                "sinkUniqueSenders"
+                "sinkUniqueSenders",
+                "frozenWalletCount",
+                "frozenByOwnerWalletCount",
+                "frozenByUpgradeWalletCount",
+                "frozenUakt",
+                "frozenLiquidUakt",
+                "frozenStakedUakt",
+                "frozenUnbondingUakt",
+                "frozenHeldUakt"
               ]
             },
             "required": true,
@@ -23290,6 +23303,121 @@
                     "daily",
                     "milestones",
                     "cohorts"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/frozen-wallets/dashboard-data": {
+      "get": {
+        "summary": "Get the number of wallets frozen through the hold module and the AKT they own",
+        "tags": [
+          "Analytics"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Returns the latest frozen wallet figures and those of the day before, each null until a snapshot exists for it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "now": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "date": {
+                          "type": "string"
+                        },
+                        "walletCount": {
+                          "type": "number"
+                        },
+                        "ownerFrozenWalletCount": {
+                          "type": "number"
+                        },
+                        "upgradeFrozenWalletCount": {
+                          "type": "number"
+                        },
+                        "totalUakt": {
+                          "type": "number"
+                        },
+                        "liquidUakt": {
+                          "type": "number"
+                        },
+                        "stakedUakt": {
+                          "type": "number"
+                        },
+                        "unbondingUakt": {
+                          "type": "number"
+                        },
+                        "heldUakt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "date",
+                        "walletCount",
+                        "ownerFrozenWalletCount",
+                        "upgradeFrozenWalletCount",
+                        "totalUakt",
+                        "liquidUakt",
+                        "stakedUakt",
+                        "unbondingUakt",
+                        "heldUakt"
+                      ]
+                    },
+                    "compare": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "date": {
+                          "type": "string"
+                        },
+                        "walletCount": {
+                          "type": "number"
+                        },
+                        "ownerFrozenWalletCount": {
+                          "type": "number"
+                        },
+                        "upgradeFrozenWalletCount": {
+                          "type": "number"
+                        },
+                        "totalUakt": {
+                          "type": "number"
+                        },
+                        "liquidUakt": {
+                          "type": "number"
+                        },
+                        "stakedUakt": {
+                          "type": "number"
+                        },
+                        "unbondingUakt": {
+                          "type": "number"
+                        },
+                        "heldUakt": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "date",
+                        "walletCount",
+                        "ownerFrozenWalletCount",
+                        "upgradeFrozenWalletCount",
+                        "totalUakt",
+                        "liquidUakt",
+                        "stakedUakt",
+                        "unbondingUakt",
+                        "heldUakt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "now",
+                    "compare"
                   ]
                 }
               }
@@ -26908,7 +27036,7 @@
                           },
                           "isNotBidding": {
                             "type": "boolean",
-                            "description": "Present when the request asks for a GPU model: true when Console's GPU checks of the requested models listed the provider on every check of the last 48 hours, at least 3 of them, and it bid on none"
+                            "description": "Present when the request asks for a GPU model: true when Console's GPU checks of the requested models listed the provider on every check of the last 48 hours, at least 3 of them, and it bid on none; once Console enforces its user deployment rule, also true when, in the last 2 hours, at least 3 Console deployments of a requested model from at least 2 deployer addresses listed the provider since its last bid on that model and it bid on none, unless, in that window, it bid on another requested model that has not met the same bar since"
                           },
                           "lastCheckBidAt": {
                             "type": "string",
@@ -30698,6 +30826,10 @@
                                               "type": "string",
                                               "description": "The image the service now runs, when the update changed it."
                                             },
+                                            "previousImage": {
+                                              "type": "string",
+                                              "description": "The image the service ran before, when the update changed it on a service that already had one."
+                                            },
                                             "addedEnv": {
                                               "type": "array",
                                               "items": {
@@ -31016,6 +31148,10 @@
                                       "image": {
                                         "type": "string",
                                         "description": "The image the service now runs, when the update changed it."
+                                      },
+                                      "previousImage": {
+                                        "type": "string",
+                                        "description": "The image the service ran before, when the update changed it on a service that already had one."
                                       },
                                       "addedEnv": {
                                         "type": "array",
@@ -32706,7 +32842,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64,
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                         "description": "Creating or renaming is refused when the caller already belongs to another organization of this name, ignoring case. Organizations joined by invitation may share a name."
                       }
                     },
@@ -32863,7 +32999,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64,
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                         "description": "Creating or renaming is refused when the caller already belongs to another organization of this name, ignoring case. Organizations joined by invitation may share a name."
                       }
                     },
@@ -33023,7 +33159,7 @@
             "description": "The organization is not the active one"
           },
           "409": {
-            "description": "Deployments of the organization are still running or being created (`active_deployments`)"
+            "description": "Deployments of the organization are still running or being created (`active_deployments`), or it still has Git deployments (`git_deployments`)"
           }
         }
       }
@@ -33074,7 +33210,7 @@
             "description": "The organization is not the active one"
           },
           "409": {
-            "description": "The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`)"
+            "description": "The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`), or created Git deployments in it (`member_git_deployments`)"
           }
         }
       }
@@ -33332,7 +33468,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64,
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                         "description": "Unique within the organization, whatever its case.",
                         "example": "checkout-api"
                       },
@@ -33605,7 +33741,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64,
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                         "description": "Unique within the organization, whatever its case.",
                         "example": "checkout-api"
                       },
@@ -34398,7 +34534,7 @@
             "description": "No such member in the active organization"
           },
           "409": {
-            "description": "The organization would be left without an owner (`last_owner`)"
+            "description": "The organization would be left without an owner (`last_owner`), or the member created Git deployments in it (`member_git_deployments`)"
           }
         }
       }
@@ -45019,6 +45155,9 @@
           },
           "404": {
             "description": "App not found"
+          },
+          "409": {
+            "description": "Another change to the App is still in progress (`app_busy`)"
           }
         }
       }
@@ -45297,6 +45436,9 @@
           },
           "404": {
             "description": "App not found"
+          },
+          "409": {
+            "description": "Another change to the App is still in progress (`app_busy`)"
           }
         }
       }
@@ -45598,7 +45740,7 @@
             "description": "App or build not found"
           },
           "409": {
-            "description": "The build never became ready, or production already runs it"
+            "description": "The build never became ready, production already runs it, or another change to the App is still in progress (`app_busy`)"
           }
         }
       }
@@ -50731,11 +50873,13 @@
               "label": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 80
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "help": {
                 "type": "string",
-                "maxLength": 500
+                "maxLength": 500,
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "required": {
                 "type": "boolean"
@@ -50772,7 +50916,8 @@
               },
               "default": {
                 "type": "string",
-                "maxLength": 4096
+                "maxLength": 4096,
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "minLength": {
                 "type": "integer",
@@ -50802,11 +50947,13 @@
               "label": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 80
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "help": {
                 "type": "string",
-                "maxLength": 500
+                "maxLength": 500,
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "required": {
                 "type": "boolean"
@@ -50843,7 +50990,8 @@
               },
               "default": {
                 "type": "string",
-                "maxLength": 4096
+                "maxLength": 4096,
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "min": {
                 "type": "number"
@@ -50874,11 +51022,13 @@
               "label": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 80
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "help": {
                 "type": "string",
-                "maxLength": 500
+                "maxLength": 500,
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "required": {
                 "type": "boolean"
@@ -50940,11 +51090,13 @@
               "label": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 80
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "help": {
                 "type": "string",
-                "maxLength": 500
+                "maxLength": 500,
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "required": {
                 "type": "boolean"
@@ -50983,14 +51135,16 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
                 },
                 "minItems": 1,
                 "maxItems": 50
               },
               "default": {
                 "type": "string",
-                "maxLength": 4096
+                "maxLength": 4096,
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
               }
             },
             "required": [
@@ -51013,11 +51167,13 @@
               "label": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 80
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "help": {
                 "type": "string",
-                "maxLength": 500
+                "maxLength": 500,
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "required": {
                 "type": "boolean"
@@ -51581,11 +51737,13 @@
               "title": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 80
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "summary": {
                 "type": "string",
-                "maxLength": 200
+                "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "icon": {
                 "type": "string",
@@ -51663,7 +51821,8 @@
               },
               "readme": {
                 "type": "string",
-                "maxLength": 50000
+                "maxLength": 50000,
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "askedValues": {
                 "type": "array",
@@ -51719,6 +51878,7 @@
                 "type": "string",
                 "nullable": true,
                 "maxLength": 50000,
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
                 "description": "Omitted keeps the current version's readme, null clears it"
               },
               "askedValues": {
@@ -51956,12 +52116,14 @@
               "title": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 80
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
               },
               "summary": {
                 "type": "string",
                 "nullable": true,
                 "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                 "description": "Null or blank clears it"
               },
               "icon": {
@@ -52926,7 +53088,7 @@
                       "nullable": true,
                       "minLength": 1,
                       "maxLength": 40,
-                      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$"
+                      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
                     }
                   },
                   "required": [

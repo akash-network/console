@@ -139,6 +139,7 @@ describe.runIf(IS_LAB)("git deployments lab server", () => {
         server.close();
         control.close();
         await github.close();
+        await container.resolve(JobQueueService).dispose();
         await removeLabApps();
       }
     },

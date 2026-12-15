@@ -25,9 +25,16 @@ describe(useHasTrialRefusedBanner.name, () => {
     expect(result.current).toBe(false);
   });
 
-  function setup(input: { wallet: ApiManagedWalletOutput | undefined }) {
-    const useManagedWallet: typeof DEPENDENCIES.useManagedWallet = () => mock<ReturnType<typeof DEPENDENCIES.useManagedWallet>>({ wallet: input.wallet });
+  it("shows for an account whose free trial is unavailable, which has no wallet", () => {
+    const { result } = setup({ wallet: undefined, isTrialUnavailable: true });
 
-    return renderHook(() => useHasTrialRefusedBanner({ useManagedWallet }));
+    expect(result.current).toBe(true);
+  });
+
+  function setup(input: { wallet: ApiManagedWalletOutput | undefined; isTrialUnavailable?: boolean }) {
+    const useManagedWallet: typeof DEPENDENCIES.useManagedWallet = () => mock<ReturnType<typeof DEPENDENCIES.useManagedWallet>>({ wallet: input.wallet });
+    const useIsTrialUnavailable: typeof DEPENDENCIES.useIsTrialUnavailable = () => input.isTrialUnavailable ?? false;
+
+    return renderHook(() => useHasTrialRefusedBanner({ useManagedWallet, useIsTrialUnavailable }));
   }
 });

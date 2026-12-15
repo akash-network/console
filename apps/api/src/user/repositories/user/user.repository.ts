@@ -1,5 +1,5 @@
 import { Trace } from "@akashnetwork/instrumentation";
-import { and, desc, eq, getTableColumns, gte, isNotNull, isNull, lt, ne, or, SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gt, gte, isNotNull, isNull, lt, ne, notExists, or, SQL, sql } from "drizzle-orm";
 import { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { singleton } from "tsyringe";
 
@@ -53,6 +53,26 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
   @Trace()
   async markOnboarded(id: UserOutput["id"]): Promise<void> {
     await this.updateBy({ id, onboardingSkippedAt: null }, { onboardingSkippedAt: new Date() });
+  }
+
+  /** Skips a user whose own wallet is already activated, since the activation re-checks eligibility on every sign-in, and keeps the time of the first refusal. */
+  async markTrialUnavailable(id: UserOutput["id"]): Promise<void> {
+    const activatedWalletOfUser = this.cursor
+      .select({ id: UserWallets.id })
+      .from(UserWallets)
+      .where(and(eq(UserWallets.userId, id), isNotNull(UserWallets.activatedAt)));
+
+    await this.cursor
+      .update(this.table)
+      .set({ trialUnavailableAt: sql`now()` })
+      .where(this.whereAccessibleBy(and(eq(this.table.id, id), isNull(this.table.trialUnavailableAt), notExists(activatedWalletOfUser))));
+  }
+
+  async clearTrialUnavailable(id: UserOutput["id"]): Promise<void> {
+    await this.cursor
+      .update(this.table)
+      .set({ trialUnavailableAt: null })
+      .where(this.whereAccessibleBy(and(eq(this.table.id, id), isNotNull(this.table.trialUnavailableAt))));
   }
 
   @Trace()
@@ -166,6 +186,28 @@ export class UserRepository extends BaseRepository<ApiPgTables["Users"], UserInp
       .from(this.table)
       .innerJoin(UserWallets, and(eq(UserWallets.userId, this.table.id), eq(UserWallets.isTrialing, true), isNotNull(UserWallets.activatedAt)))
       .where(and(eq(this.table.lastFingerprint, fingerprint), ne(this.table.id, excludeUserId)));
+  }
+
+  async findGrantedTrialByFingerprint(fingerprint: string, excludeUserId: string, withinDays: number): Promise<Pick<UserOutput, "id" | "email">[]> {
+    return this.pg
+      .select({ id: this.table.id, email: this.table.email })
+      .from(this.table)
+      .innerJoin(
+        UserWallets,
+        and(
+          eq(UserWallets.userId, this.table.id),
+          gte(UserWallets.activatedAt, sql`now() - make_interval(days => ${withinDays})`),
+          this.#whereTrialWasGranted()
+        )
+      )
+      .where(and(eq(this.table.lastFingerprint, fingerprint), ne(this.table.id, excludeUserId)))
+      .orderBy(desc(UserWallets.activatedAt))
+      .limit(MAX_LINKED_ACCOUNTS);
+  }
+
+  /** A payment or a refused trial also stamps `activated_at`, with `trial` off and no trial end; the lock comparison covers trials wiped before `trial_ended_at` existed. */
+  #whereTrialWasGranted() {
+    return or(eq(UserWallets.isTrialing, true), isNotNull(UserWallets.trialEndedAt), gt(UserWallets.abuseLockedAt, UserWallets.activatedAt));
   }
 
   async findRecentlyActiveByFingerprint(fingerprint: string, excludeUserId: string, withinMinutes: number): Promise<Pick<UserOutput, "id" | "email">[]> {

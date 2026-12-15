@@ -1,8 +1,10 @@
 import { DeploymentHttpService } from "@akashnetwork/http-sdk";
+import createError from "http-errors";
 import { singleton } from "tsyringe";
 
 import { type UserWalletOutput, UserWalletRepository } from "@src/billing/repositories";
 import { BalancesService } from "@src/billing/services/balances/balances.service";
+import { isFailedUpstreamError } from "@src/core/lib/unreachable-upstream/unreachable-upstream";
 
 export interface AccountDeletionEligibility {
   activeDeploymentDseqs: string[];
@@ -32,7 +34,7 @@ export class AccountDeletionEligibilityService {
     const [activeDeploymentDseqs, forfeitableBalanceUsd] = await Promise.all([
       this.findActiveDeploymentDseqs(wallet.address),
       isTrialing ? 0 : this.balancesService.getDeploymentBalanceInFiat(wallet.address)
-    ]);
+    ]).catch(rethrowFailedUpstreamAsUnavailable);
 
     return { activeDeploymentDseqs, isTrialing, forfeitableBalanceUsd };
   }
@@ -42,4 +44,13 @@ export class AccountDeletionEligibilityService {
 
     return deployments.map(({ deployment }) => deployment.id.dseq);
   }
+}
+
+/** The chain failing to answer is not a console-api fault, and the deletion it blocks can simply be retried. */
+function rethrowFailedUpstreamAsUnavailable(error: unknown): never {
+  if (isFailedUpstreamError(error)) {
+    throw createError(503, "Service temporarily unavailable", { originalError: error });
+  }
+
+  throw error;
 }

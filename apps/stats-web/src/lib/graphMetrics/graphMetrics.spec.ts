@@ -2,10 +2,18 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { GraphMetric } from "./graphMetrics";
-import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics, selectEnabledGraphMetrics, toMetricSeries } from "./graphMetrics";
+import {
+  describeLatestWindow,
+  findGraphMetric,
+  GRAPH_METRICS,
+  graphMetricHref,
+  groupGraphMetrics,
+  selectEnabledGraphMetrics,
+  toMetricSeries
+} from "./graphMetrics";
 
-import type { BmeDashboardData, DashboardData, SinkDashboardData } from "@/types";
-import { BmeSnapshotsUrlParam, ProviderSnapshotsUrlParam, SinkSnapshotsUrlParam, SnapshotsUrlParam } from "@/types/snapshots";
+import type { BmeDashboardData, DashboardData, FrozenWalletsDashboardData, SinkDashboardData } from "@/types";
+import { BmeSnapshotsUrlParam, FrozenWalletsSnapshotsUrlParam, ProviderSnapshotsUrlParam, SinkSnapshotsUrlParam, SnapshotsUrlParam } from "@/types/snapshots";
 
 describe("graphMetrics", () => {
   const dashboard = mock<DashboardData>({
@@ -103,20 +111,21 @@ describe("graphMetrics", () => {
       expect(findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!.readCurrent({ dashboard })).toBeUndefined();
     });
 
-    it("keeps its last completed day under that day instead of treating it as today", () => {
+    it("keeps every completed day under its own date and adds the last 24 hours after them", () => {
       const metric = findGraphMetric("graph", SnapshotsUrlParam.dailyNetUsdSpent)!;
       const graph = {
         snapshots: [
           { date: "2026-12-02T00:00:00.000Z", value: 2_000_000 },
           { date: "2026-12-03T00:00:00.000Z", value: 3_000_000 }
         ],
-        currentValue: 3_000_000,
+        currentValue: 2_500_000,
         compareValue: 2_000_000
       };
 
       expect(toMetricSeries(metric, graph)).toEqual([
         { time: Date.UTC(2026, 11, 2), value: 2 },
-        { time: Date.UTC(2026, 11, 3), value: 3 }
+        { time: Date.UTC(2026, 11, 3), value: 3 },
+        { time: expect.any(Number), value: 2.5 }
       ]);
     });
   });
@@ -227,6 +236,65 @@ describe("graphMetrics", () => {
     });
   });
 
+  describe("frozen wallets", () => {
+    const frozenWallets = mock<FrozenWalletsDashboardData>({
+      now: {
+        walletCount: 5750,
+        upgradeFrozenWalletCount: 5749,
+        ownerFrozenWalletCount: 1,
+        totalUakt: 3_243_619_069_305,
+        unbondingUakt: 2_900_000_000_000,
+        heldUakt: 343_559_069_305,
+        liquidUakt: 50_000_000,
+        stakedUakt: 10_000_000
+      }
+    });
+
+    it.each([
+      [FrozenWalletsSnapshotsUrlParam.walletCount, "frozenWalletCount", 5750, "5,750", "count"],
+      [FrozenWalletsSnapshotsUrlParam.upgradeFrozenWalletCount, "frozenByUpgradeWalletCount", 5749, "5,749", "count"],
+      [FrozenWalletsSnapshotsUrlParam.ownerFrozenWalletCount, "frozenByOwnerWalletCount", 1, "1", "count"],
+      [FrozenWalletsSnapshotsUrlParam.totalUakt, "frozenUakt", 3_243_619.069305, "3.24M AKT", "AKT"],
+      [FrozenWalletsSnapshotsUrlParam.unbondingUakt, "frozenUnbondingUakt", 2_900_000, "2.90M AKT", "AKT"],
+      [FrozenWalletsSnapshotsUrlParam.heldUakt, "frozenHeldUakt", 343_559.069305, "343.6K AKT", "AKT"],
+      [FrozenWalletsSnapshotsUrlParam.liquidUakt, "frozenLiquidUakt", 50, "50 AKT", "AKT"],
+      [FrozenWalletsSnapshotsUrlParam.stakedUakt, "frozenStakedUakt", 10, "10 AKT", "AKT"]
+    ])("reads %s from the %s series and the frozen wallet figures", (urlParam, snapshot, current, formattedValue, csvUnit) => {
+      const metric = findGraphMetric("frozen-wallets-graph", urlParam)!;
+
+      expect(metric.snapshot).toBe(snapshot);
+      expect(metric.readCurrent({ frozenWallets })).toBeCloseTo(current);
+      expect(metric.formatValue(current)).toBe(formattedValue);
+      expect(metric.csvUnit).toBe(csvUnit);
+      expect(metric.group).toBe("Frozen wallets");
+    });
+
+    it("steps the axis of wallet counts by whole wallets and leaves AKT amounts fractional", () => {
+      expect(findGraphMetric("frozen-wallets-graph", FrozenWalletsSnapshotsUrlParam.ownerFrozenWalletCount)!.hasWholeNumberAxis).toBe(true);
+      expect(findGraphMetric("frozen-wallets-graph", FrozenWalletsSnapshotsUrlParam.totalUakt)!.hasWholeNumberAxis).toBeUndefined();
+    });
+
+    it("scales AKT series from uakt and leaves wallet counts as they are", () => {
+      expect(findGraphMetric("frozen-wallets-graph", FrozenWalletsSnapshotsUrlParam.totalUakt)!.scale(1_000_000)).toBe(1);
+      expect(findGraphMetric("frozen-wallets-graph", FrozenWalletsSnapshotsUrlParam.walletCount)!.scale(5750)).toBe(5750);
+    });
+
+    it.each([
+      ["before the frozen wallet figures load", {}],
+      ["before the first snapshot is stored", { frozenWallets: { now: null, compare: null } }]
+    ])("reads nothing %s", (_, sources) => {
+      expect(GRAPH_METRICS.filter(metric => metric.kind === "frozen-wallets-graph").map(metric => metric.readCurrent(sources))).toEqual(
+        Array(8).fill(undefined)
+      );
+    });
+
+    it("covers every frozen wallets snapshot", () => {
+      expect(GRAPH_METRICS.filter(metric => metric.kind === "frozen-wallets-graph").map(metric => metric.urlParam)).toEqual(
+        Object.values(FrozenWalletsSnapshotsUrlParam)
+      );
+    });
+  });
+
   it("covers every graph and provider graph snapshot", () => {
     expect(GRAPH_METRICS.filter(metric => metric.kind === "graph")).toHaveLength(Object.values(SnapshotsUrlParam).length);
     expect(GRAPH_METRICS.filter(metric => metric.kind === "provider-graph")).toHaveLength(Object.values(ProviderSnapshotsUrlParam).length);
@@ -240,6 +308,56 @@ describe("graphMetrics", () => {
 
     it("finds nothing for an unknown url", () => {
       expect(findGraphMetric("graph", "nope")).toBeUndefined();
+    });
+  });
+
+  describe(describeLatestWindow.name, () => {
+    const latestPoint = [{ time: Date.UTC(2026, 11, 8), value: 11_331 }];
+
+    it.each([
+      SnapshotsUrlParam.dailyUsdSpent,
+      SnapshotsUrlParam.dailyNetUsdSpent,
+      SnapshotsUrlParam.dailyActSpent,
+      SnapshotsUrlParam.dailyAktSpent,
+      SnapshotsUrlParam.dailyDeploymentCount
+    ])("marks %s as covering the last 24 hours up to now", urlParam => {
+      expect(describeLatestWindow(findGraphMetric("graph", urlParam)!, latestPoint)).toBe("Last 24h · live");
+    });
+
+    it.each([SinkSnapshotsUrlParam.dailyMintedUakt, SinkSnapshotsUrlParam.dailyMintedTransfers])(
+      "marks the Solana migration graph %s as covering the last 24 hours up to now",
+      urlParam => {
+        expect(describeLatestWindow(findGraphMetric("solana-migration-graph", urlParam)!, latestPoint)).toBe("Last 24h · live");
+      }
+    );
+
+    it.each([
+      BmeSnapshotsUrlParam.dailyNetAktBurned,
+      BmeSnapshotsUrlParam.dailyAktBurnedForAct,
+      BmeSnapshotsUrlParam.dailyActMinted,
+      BmeSnapshotsUrlParam.dailyActBurnedForAkt,
+      BmeSnapshotsUrlParam.dailyAktReminted
+    ])("marks the BME graph %s as covering the UTC day so far", urlParam => {
+      expect(describeLatestWindow(findGraphMetric("bme-graph", urlParam)!, latestPoint)).toBe("Since 00:00 UTC · live");
+    });
+
+    it.each([
+      ["graph", SnapshotsUrlParam.totalUSDSpent],
+      ["graph", SnapshotsUrlParam.activeLeases],
+      ["bme-graph", BmeSnapshotsUrlParam.netAktBurned],
+      ["bme-graph", BmeSnapshotsUrlParam.collateralRatio],
+      ["solana-migration-graph", SinkSnapshotsUrlParam.mintedUakt],
+      ["solana-migration-graph", SinkSnapshotsUrlParam.pendingUakt]
+    ] as const)("says nothing about the window of the %s %s, which is not a daily figure", (kind, urlParam) => {
+      expect(describeLatestWindow(findGraphMetric(kind, urlParam)!, latestPoint)).toBeUndefined();
+    });
+
+    it.each([
+      ["graph", SnapshotsUrlParam.dailyUsdSpent],
+      ["graph", SnapshotsUrlParam.dailyNetUsdSpent],
+      ["bme-graph", BmeSnapshotsUrlParam.dailyNetAktBurned]
+    ] as const)("says nothing about the %s %s before its series loads", (kind, urlParam) => {
+      expect(describeLatestWindow(findGraphMetric(kind, urlParam)!, [])).toBeUndefined();
     });
   });
 

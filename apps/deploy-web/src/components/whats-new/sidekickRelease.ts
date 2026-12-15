@@ -4,6 +4,8 @@ import { findTourTarget, TOUR_TARGET } from "./tourTargets";
 
 export const SIDEKICK_RELEASE_ID = "sidekick-2026-12";
 
+export const SIDEKICK_RELEASED_AT = new Date("2026-12-01T00:00:00Z");
+
 type Audience = {
   /** Below 640px the panel opens full screen, so a coach card beside it would cover it. */
   isPanelBesidePage: boolean;

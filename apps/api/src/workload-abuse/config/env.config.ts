@@ -61,6 +61,8 @@ const MAX_SIGNUP_REVIEW_WINDOW_HOURS = MAX_SIGNUP_REVIEW_WINDOW_MINUTES / 60;
 const MAX_DELETED_TRIAL_MEMORY_DAYS = 365;
 const MAX_DELETED_TRIAL_COOLDOWN_HOURS = MAX_DELETED_TRIAL_MEMORY_DAYS * 24;
 
+const MAX_DEVICE_TRIAL_HOLD_WINDOW_DAYS = 365;
+
 function parseMinutesList(raw: string, ctx: z.RefinementCtx): number[] {
   const entries = raw.split(",").map(entry => entry.trim());
 
@@ -183,6 +185,12 @@ export const envSchema = z.object({
   /** `report` grants the trial and only logs the hold it would have placed; the hold needs the review window above to be set. */
   WORKLOAD_ABUSE_SIGNUP_HOLD_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
   WORKLOAD_ABUSE_SIGNUP_HOLD_MIN_LINKED_ACCOUNTS: z.preprocess(blankToUndefined, z.coerce.number().int().positive().default(2)),
+  /** `report` grants the trial and only logs the hold a device that already got a trial on another account would have met. */
+  WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
+  WORKLOAD_ABUSE_DEVICE_TRIAL_HOLD_WINDOW_DAYS: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().positive().max(MAX_DEVICE_TRIAL_HOLD_WINDOW_DAYS).default(30)
+  ),
   /** `report` grants the trial and only logs the hold a browser refused at sign-up moments earlier would have met; `off` also stops recording refusals. */
   WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
   WORKLOAD_ABUSE_REFUSED_SIGNUP_HOLD_WINDOW_MINUTES: z.preprocess(

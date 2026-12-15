@@ -1,23 +1,26 @@
 import type { FC } from "react";
 import { useEffect, useId, useRef } from "react";
 import { Button } from "@akashnetwork/ui/components";
-import { MessageSquareIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowRightIcon, MessageSquareIcon, TriangleAlertIcon } from "lucide-react";
 
 import { useServices } from "@src/context/ServicesProvider";
-import { describeNotBiddingProviders } from "@src/utils/providerUtils";
+import { describeBiddingAlternative, describeNotBiddingProviders } from "@src/utils/providerUtils";
 
 export const DEPENDENCIES = {
   useServices
 };
 
+export type BiddingAlternative = { label: string; biddingProviderCount: number; onSwitch: () => void };
+
 type Props = {
   notBiddingCount: number;
   providerCount: number;
+  biddingAlternative?: BiddingAlternative;
   onRequestCompute: () => void;
   dependencies?: typeof DEPENDENCIES;
 };
 
-export const NotBiddingNotice: FC<Props> = ({ notBiddingCount, providerCount, onRequestCompute, dependencies: d = DEPENDENCIES }) => {
+export const NotBiddingNotice: FC<Props> = ({ notBiddingCount, providerCount, biddingAlternative, onRequestCompute, dependencies: d = DEPENDENCIES }) => {
   const titleId = useId();
   const { analyticsService } = d.useServices();
   const bidsUnlikely = notBiddingCount >= providerCount;
@@ -54,12 +57,22 @@ export const NotBiddingNotice: FC<Props> = ({ notBiddingCount, providerCount, on
           Bids are unlikely
         </h3>
         <p className="text-sm text-muted-foreground">
-          {describeNotBiddingProviders(notBiddingCount, providerCount)}. You can still request bids, or tell us what you need.
+          {describeNotBiddingProviders(notBiddingCount, providerCount)}.{" "}
+          {biddingAlternative && `${describeBiddingAlternative(biddingAlternative.label, biddingAlternative.biddingProviderCount)} `}You can still request bids,
+          or tell us what you need.
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={onRequestCompute} className="gap-2 bg-background">
-          <MessageSquareIcon className="h-4 w-4" aria-hidden="true" />
-          Request compute
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {biddingAlternative && (
+            <Button type="button" size="sm" onClick={biddingAlternative.onSwitch} className="gap-2">
+              Switch to {biddingAlternative.label}
+              <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          )}
+          <Button type="button" variant="outline" size="sm" onClick={onRequestCompute} className="gap-2 bg-background">
+            <MessageSquareIcon className="h-4 w-4" aria-hidden="true" />
+            Request compute
+          </Button>
+        </div>
       </div>
     </section>
   );

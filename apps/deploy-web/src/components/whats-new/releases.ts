@@ -1,12 +1,18 @@
 import type { TourStep } from "./SpotlightTour/SpotlightTour";
 import type { SceneId } from "./WhatsNewScenes/scenes";
-import { ORGANIZATIONS_RELEASE_ID } from "./organizationsRelease";
-import { SIDEKICK_RELEASE_ID } from "./sidekickRelease";
+import { ORGANIZATIONS_RELEASE_ID, ORGANIZATIONS_RELEASED_AT } from "./organizationsRelease";
+import { SIDEKICK_RELEASE_ID, SIDEKICK_RELEASED_AT } from "./sidekickRelease";
 
 /** Newest first: seeing a release retires it and every release listed after it. */
 export const WHATS_NEW_RELEASE_IDS = [SIDEKICK_RELEASE_ID, ORGANIZATIONS_RELEASE_ID] as const;
 
 export type WhatsNewReleaseId = (typeof WHATS_NEW_RELEASE_IDS)[number];
+
+/** Every release needs the moment it shipped: an account created from then on never knew Console without it, so it is never announced to that account. */
+export const WHATS_NEW_RELEASED_AT: Record<WhatsNewReleaseId, Date> = {
+  [SIDEKICK_RELEASE_ID]: SIDEKICK_RELEASED_AT,
+  [ORGANIZATIONS_RELEASE_ID]: ORGANIZATIONS_RELEASED_AT
+};
 
 export type WhatsNewSlide = { sceneId: SceneId; title: string; body: string };
 

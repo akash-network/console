@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import type { SeriesPoint } from "./series";
-import { axisTicks, daysOf, deltaPercent, fitSeries, labelIndexes, nearestIndex, sliceRange, summarize, toCompletedDaysSeries, toSeries } from "./series";
+import {
+  axisTicks,
+  daysOf,
+  deltaPercent,
+  fitSeries,
+  labelIndexes,
+  nearestIndex,
+  padFlatRange,
+  sliceRange,
+  summarize,
+  toSeries,
+  toSeriesAfterCompletedDays
+} from "./series";
 
 describe("series", () => {
   const padding = { top: 10, right: 20, bottom: 10, left: 10 };
@@ -37,8 +49,9 @@ describe("series", () => {
     });
   });
 
-  describe(toCompletedDaysSeries.name, () => {
-    it("keeps every snapshot under its own date", () => {
+  describe(toSeriesAfterCompletedDays.name, () => {
+    it("keeps every completed day under its own date and adds the current value after them", () => {
+      const now = Date.UTC(2026, 10, 9, 4);
       const graph = {
         snapshots: [
           { date: "2026-11-07T00:00:00.000Z", value: 2_000_000 },
@@ -48,20 +61,24 @@ describe("series", () => {
         compareValue: 2_000_000
       };
 
-      expect(toCompletedDaysSeries(graph, value => value / 1e6)).toEqual([
+      expect(toSeriesAfterCompletedDays(graph, value => value / 1e6, now)).toEqual([
         { time: Date.UTC(2026, 10, 7), value: 2 },
-        { time: Date.UTC(2026, 10, 8), value: 3 }
+        { time: Date.UTC(2026, 10, 8), value: 3 },
+        { time: now, value: 9 }
       ]);
     });
 
     it("keeps values as they are without a scale", () => {
       const graph = { snapshots: [{ date: "2026-11-09T00:00:00.000Z", value: 4 }], currentValue: 7, compareValue: 1 };
 
-      expect(toCompletedDaysSeries(graph)).toEqual([{ time: Date.UTC(2026, 10, 9), value: 4 }]);
+      expect(toSeriesAfterCompletedDays(graph, undefined, Date.UTC(2026, 10, 10, 4))).toEqual([
+        { time: Date.UTC(2026, 10, 9), value: 4 },
+        { time: Date.UTC(2026, 10, 10, 4), value: 7 }
+      ]);
     });
 
     it("is empty without snapshots", () => {
-      expect(toCompletedDaysSeries({ snapshots: [], currentValue: 7, compareValue: 1 })).toEqual([]);
+      expect(toSeriesAfterCompletedDays({ snapshots: [], currentValue: 7, compareValue: 1 })).toEqual([]);
     });
   });
 
@@ -143,6 +160,14 @@ describe("series", () => {
       expect(fitted.yOf(5)).toBe(60);
     });
 
+    it("widens the axis of a large flat series so its ticks differ", () => {
+      const fitted = fitSeries(points([5750, 5750]), 130, 120, padding);
+
+      expect(fitted.min).toBe(5175);
+      expect(fitted.max).toBe(6325);
+      expect(fitted.yOf(5750)).toBe(60);
+    });
+
     it("draws a single point at the left edge", () => {
       expect(fitSeries(points([5]), 130, 120, padding).line).toBe("M10.0 60.0");
     });
@@ -152,6 +177,25 @@ describe("series", () => {
 
       expect(fitted.line).toBe("");
       expect(fitted.area).toBe("");
+    });
+  });
+
+  describe(padFlatRange.name, () => {
+    it("keeps a range that already spans values", () => {
+      expect(padFlatRange(10, 30)).toEqual({ min: 10, max: 30 });
+    });
+
+    it("pads a flat range by a tenth of its value", () => {
+      expect(padFlatRange(2_642_387, 2_642_387)).toEqual({ min: 2_378_148.3, max: 2_906_625.7 });
+    });
+
+    it("pads a flat negative range by a tenth of its size", () => {
+      expect(padFlatRange(-200, -200)).toEqual({ min: -220, max: -180 });
+    });
+
+    it("pads a flat range of small values by one", () => {
+      expect(padFlatRange(0, 0)).toEqual({ min: -1, max: 1 });
+      expect(padFlatRange(5, 5)).toEqual({ min: 4, max: 6 });
     });
   });
 

@@ -86,7 +86,7 @@ export class AutoLeaseHandler implements JobHandler<AutoLease> {
     const activeLeases = deployment.leases.filter(lease => lease.state === "active");
     if (activeLeases.length) return await this.#settleLeasedElsewhere(data, activeLeases);
 
-    const openBids = (await this.bidService.listForWallet(wallet, data.dseq)).filter(
+    const openBids = (await this.bidService.listLeasableForWallet(wallet, data.dseq)).filter(
       ({ bid }) => bid.state === "open" && !data.excludedProviders?.includes(bid.id.provider)
     );
     const now = new Date();
@@ -165,10 +165,15 @@ export class AutoLeaseHandler implements JobHandler<AutoLease> {
   }
 
   /** Reported only by the call that settled the match, so a retried tick never reports an outcome twice. */
-  async #settleUnmatched({ userId, dseq, activityId }: AutoLeaseData, reason: UnmatchedLeaseReason, counts: Partial<MatchCounts> = {}, error?: unknown) {
+  async #settleUnmatched(
+    { userId, dseq, activityId, excludedProviders }: AutoLeaseData,
+    reason: UnmatchedLeaseReason,
+    counts: Partial<MatchCounts> = {},
+    error?: unknown
+  ) {
     this.#logger.warn({ event: "AUTO_LEASE_UNMATCHED", dseq, activityId, reason, ...counts, error });
     const isSettled = await this.activityService.settle(activityId, unmatchedLeaseActivityOf({ userId, dseq }, reason));
-    if (isSettled) this.autoDeployAnalyticsService.trackUnmatched({ userId, dseq }, reason, counts);
+    if (isSettled) this.autoDeployAnalyticsService.trackUnmatched({ userId, dseq, excludedProviders }, reason, counts);
   }
 
   /** A provider picked outside the background lease, such as by a lease created during the request, ends the match without the close a missed deadline would bring. */

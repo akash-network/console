@@ -6,6 +6,7 @@ import { ActivityService } from "@src/activity/services/activity/activity.servic
 import type { WalletInitialized } from "@src/billing/repositories";
 import { ManagedSignerService, RpcMessageService } from "@src/billing/services";
 import { type CreateLogger, JOB_NAME, JobQueueService, LOGGER_FACTORY, TxService } from "@src/core";
+import { AutoDeployAnalyticsService } from "@src/deployment/services/auto-deploy-analytics/auto-deploy-analytics.service";
 import { AUTO_LEASE_RETRY_OPTIONS, AutoLease, autoLeaseKeyFor } from "@src/deployment/services/auto-lease/auto-lease.job";
 import { leaseWalletRefOf } from "@src/deployment/services/create-lease/create-lease.job";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
@@ -31,6 +32,7 @@ export class LeaseRematchService {
     private readonly activityService: ActivityService,
     private readonly jobQueueService: JobQueueService,
     private readonly txService: TxService,
+    private readonly autoDeployAnalyticsService: AutoDeployAnalyticsService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: LeaseRematchService.name });
@@ -52,6 +54,7 @@ export class LeaseRematchService {
     });
 
     this.#logger.info({ event: "LEASE_REMATCH_STARTED", activityId, dseq, excludedProviders });
+    this.autoDeployAnalyticsService.trackRematched({ userId, dseq, excludedProviders });
   }
 
   /** A group an earlier attempt already resumed is open again, so a retry resumes only what is still paused; the database fallback reports every group open, so its answer is never trusted. */

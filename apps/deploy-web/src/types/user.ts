@@ -27,6 +27,7 @@ export interface UserSettings {
   createdAt?: string | null;
   accountStatus?: AccountStatus;
   accountStatusReason?: string | null;
+  isTrialUnavailable?: boolean;
 }
 
 export type CustomUserProfile = UserProfile & UserSettings;

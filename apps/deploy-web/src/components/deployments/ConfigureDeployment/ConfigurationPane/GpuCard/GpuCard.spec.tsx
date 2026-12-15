@@ -114,6 +114,19 @@ describe(GpuCard.name, () => {
     expect(screen.getByRole("combobox", { name: "GPU model" })).toHaveTextContent("Any GPU");
   });
 
+  it("tells a trial up front that a GPU needs credits while still offering the GPU pickers", () => {
+    setup({ needsCreditsForGpu: true });
+
+    expect(screen.getByText(/GPUs aren't included in your free trial/)).toHaveTextContent("then add credits to deploy");
+    expect(screen.getByRole("button", { name: "Increase GPUs" })).toBeEnabled();
+  });
+
+  it("says nothing about credits to an account that can deploy a GPU", () => {
+    setup({});
+
+    expect(screen.queryByText(/GPUs aren't included in your free trial/)).not.toBeInTheDocument();
+  });
+
   it("offers the GPU interconnect inside the card", () => {
     setup({ hasGpu: false });
 
@@ -502,7 +515,7 @@ describe(GpuCard.name, () => {
 
       await user.click(screen.getByRole("combobox", { name: "GPU model" }));
 
-      const unlikelyBids = "Bids are unlikely. None of the 2 providers bid on recent test deployments of this GPU.";
+      const unlikelyBids = "Bids are unlikely. None of the 2 providers bid on recent deployments of this GPU.";
       expect(await screen.findByRole("option", { name: "NVIDIA a100" })).toHaveAccessibleDescription(`14 free GPUs on 2 providers. ${unlikelyBids}`);
       expect(new Set(CustomTooltip.mock.calls.map(([props]) => props.title))).toEqual(new Set([unlikelyBids]));
     });
@@ -1320,6 +1333,7 @@ describe(GpuCard.name, () => {
     noGpuCount?: number | null;
     onUnlock?: () => void;
     onUnlockInterconnect?: () => void;
+    needsCreditsForGpu?: boolean;
     dependencies?: Partial<typeof DEPENDENCIES>;
   }) {
     const values = defaultServiceWithPlacement({
@@ -1384,6 +1398,7 @@ describe(GpuCard.name, () => {
           locked={input.locked}
           onUnlock={input.onUnlock}
           onUnlockInterconnect={input.onUnlockInterconnect}
+          needsCreditsForGpu={input.needsCreditsForGpu}
           dependencies={{
             ...DEPENDENCIES,
             useGpuModels,

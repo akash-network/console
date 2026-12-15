@@ -191,14 +191,10 @@ export class AccountDeletionService {
     if (gitDeploymentCount === 0) return;
 
     this.reportBlocked(userId, "team_git_deployments");
-    throw createError(
-      409,
-      "Delete the Git deployments you created in team organizations before deleting your account. For a team you have left, ask one of its owners to delete them.",
-      {
-        errorCode: TEAM_GIT_DEPLOYMENTS_ERROR_CODE,
-        data: { gitDeploymentCount }
-      }
-    );
+    throw createError(409, "Delete the Git deployments you created in team organizations before deleting your account.", {
+      errorCode: TEAM_GIT_DEPLOYMENTS_ERROR_CODE,
+      data: { gitDeploymentCount }
+    });
   }
 
   private assertForfeitAcknowledged(userId: string, { forfeitableBalanceUsd }: AccountDeletionEligibility, acknowledgedForfeitUsd: number): void {

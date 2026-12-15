@@ -56,7 +56,7 @@ flusher=$!
 (
   build
   echo $? > "$STATE/status"
-) 2>&1 | tr -d '\\000' | tee -a "$LOG"
+) 2>&1 | tee -a "$LOG"
 
 status=failed
 [ "$(cat "$STATE/status" 2>/dev/null)" = "0" ] && status=succeeded
@@ -65,7 +65,8 @@ status=failed
 : > "$STATE/done"
 wait "$flusher"
 failures=0
-while [ "$(cat "$STATE/sent")" -lt "$(wc -c < "$LOG" | tr -d ' ')" ] && [ "$failures" -lt 20 ]; do
+drain_deadline=$(( $(date +%s) + 120 ))
+while [ "$(cat "$STATE/sent")" -lt "$(wc -c < "$LOG" | tr -d ' ')" ] && [ "$failures" -lt 20 ] && [ "$(date +%s)" -lt "$drain_deadline" ]; do
   flush_logs || { failures=$((failures + 1)); sleep 2; }
 done
 
@@ -92,6 +93,7 @@ export type BuildRunnerInput = {
   image: string;
   registryCredentials?: RegistryCredentials;
   insecureRegistryHost?: string;
+  runImage?: string;
   reportUrl: string;
   reportToken: string;
   timeoutSeconds: number;
@@ -109,13 +111,19 @@ export function buildRunnerEnv(input: BuildRunnerInput): Record<string, string> 
     CONSOLE_COMMIT: input.commitSha,
     CONSOLE_IMAGE: input.image,
     CONSOLE_REGISTRY_AUTH: input.registryCredentials ? registryAuthOf(input.registryCredentials) : "",
-    CONSOLE_CREATOR_FLAGS: input.insecureRegistryHost ? `-insecure-registry=${input.insecureRegistryHost}` : "",
+    CONSOLE_CREATOR_FLAGS: creatorFlagsOf(input),
     CONSOLE_REPORT_URL: input.reportUrl,
     CONSOLE_REPORT_TOKEN: input.reportToken,
     CONSOLE_BUILD_TIMEOUT_SECONDS: String(input.timeoutSeconds),
     CONSOLE_MAX_SOURCE_KB: String(input.maxSourceKb),
     CONSOLE_KEEP_ALIVE: String(input.keepAlive)
   };
+}
+
+function creatorFlagsOf({ insecureRegistryHost, runImage }: BuildRunnerInput): string {
+  const flags = [insecureRegistryHost && `-insecure-registry=${insecureRegistryHost}`, runImage && `-run-image=${runImage}`];
+
+  return flags.filter(Boolean).join(" ");
 }
 
 function registryAuthOf({ host, username, password }: RegistryCredentials): string {

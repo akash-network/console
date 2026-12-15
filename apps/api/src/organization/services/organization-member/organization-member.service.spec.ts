@@ -7,6 +7,7 @@ import type { AuthService } from "@src/auth/services/auth.service";
 import type { CustomerEmailSyncService } from "@src/billing/services/customer-email-sync/customer-email-sync.service";
 import type { TxService } from "@src/core/services";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import type { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import type { OrganizationRole } from "@src/organization/model-schemas/organization-member/organization-member.schema";
 import type {
   OrganizationMemberOutput,
@@ -492,6 +493,23 @@ describe(OrganizationMemberService.name, () => {
       expect(repositories.delete.deleteById).toHaveBeenCalledWith(member.id);
     });
 
+    it("refuses to remove a member who created Git deployments in the organization, keeping the membership", async () => {
+      const member = createOrganizationMember({ role: "member" });
+      const { service, repositories, appRepository, departedMemberAlertsService } = setup({ member, callerIsOwner: true, gitDeploymentsOfLeavingMember: 2 });
+
+      await expect(service.removeMember(member.id)).rejects.toMatchObject({
+        status: 409,
+        message: "Delete the Git deployments this member created in the organization before removing them.",
+        errorCode: "member_git_deployments",
+        data: { gitDeploymentCount: 2 }
+      });
+
+      expect(appRepository.unscoped).toHaveBeenCalledWith("member-access-validation");
+      expect(appRepository.countCreatedByIn).toHaveBeenCalledWith(member.userId, member.organizationId);
+      expect(repositories.delete.deleteById).not.toHaveBeenCalled();
+      expect(departedMemberAlertsService.stopTeamAlertsTo).not.toHaveBeenCalled();
+    });
+
     it("stops the team's alerts to the removed member", async () => {
       const member = createOrganizationMember({ role: "member" });
       const { service, context, departedMemberAlertsService } = setup({ member, callerIsOwner: true });
@@ -613,6 +631,25 @@ describe(OrganizationMemberService.name, () => {
       expect(organizationMemberRepository.deleteById).toHaveBeenCalledWith(callerMembership?.id);
       expect(departedMemberAlertsService.stopTeamAlertsTo).toHaveBeenCalledWith(caller.id, context.organizationId);
       expect(organizationMemberRepository.accessibleBy).not.toHaveBeenCalled();
+    });
+
+    it("refuses to leave while the caller created Git deployments in the organization, keeping the membership", async () => {
+      const { service, context, caller, appRepository, organizationMemberRepository, departedMemberAlertsService } = setup({
+        callerRole: "member",
+        gitDeploymentsOfLeavingMember: 1
+      });
+
+      await expect(service.leave(context.organizationId)).rejects.toMatchObject({
+        status: 409,
+        message: "Delete the Git deployments you created in this organization before leaving it.",
+        errorCode: "member_git_deployments",
+        data: { gitDeploymentCount: 1 }
+      });
+
+      expect(appRepository.unscoped).toHaveBeenCalledWith("member-access-validation");
+      expect(appRepository.countCreatedByIn).toHaveBeenCalledWith(caller.id, context.organizationId);
+      expect(organizationMemberRepository.deleteById).not.toHaveBeenCalled();
+      expect(departedMemberAlertsService.stopTeamAlertsTo).not.toHaveBeenCalled();
     });
 
     it.each(["admin", "billing", "viewer"] as const)("lets a caller with role %s leave", async callerRole => {
@@ -819,6 +856,7 @@ describe(OrganizationMemberService.name, () => {
     context?: OrganizationContext | null;
     grants?: ProjectGrantOfMember[];
     liveProjectIds?: string[];
+    gitDeploymentsOfLeavingMember?: number;
   }) {
     const caller = createUser();
     const context = input.context === undefined ? createOrganizationContext() : input.context;
@@ -859,6 +897,9 @@ describe(OrganizationMemberService.name, () => {
     const projectRepository = mock<ProjectRepository>();
     projectRepository.accessibleBy.mockReturnValue(projectReads);
     const organizationActivityService = mock<OrganizationActivityService>();
+    const appRepository = mock<AppRepository>();
+    appRepository.unscoped.mockReturnValue(appRepository);
+    appRepository.countCreatedByIn.mockResolvedValue(input.gitDeploymentsOfLeavingMember ?? 0);
     const service = new OrganizationMemberService(
       organizationMemberRepository,
       projectMemberRepository,
@@ -868,7 +909,8 @@ describe(OrganizationMemberService.name, () => {
       executionContextService,
       txService,
       departedMemberAlertsService,
-      customerEmailSyncService
+      customerEmailSyncService,
+      appRepository
     );
 
     return {
@@ -888,6 +930,7 @@ describe(OrganizationMemberService.name, () => {
       txService,
       departedMemberAlertsService,
       customerEmailSyncService,
+      appRepository,
       context: context ?? createOrganizationContext()
     };
   }

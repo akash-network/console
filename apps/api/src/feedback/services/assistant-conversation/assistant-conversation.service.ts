@@ -8,6 +8,7 @@ import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import { TxService } from "@src/core/services/tx/tx.service";
+import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
 import type {
   EndAssistantConversationRequest,
   EndAssistantConversationResponse,
@@ -101,6 +102,7 @@ export class AssistantConversationService {
     private readonly userBlockService: AssistantUserBlockService,
     private readonly jobQueueService: JobQueueService,
     private readonly txService: TxService,
+    private readonly blockedGpuService: BlockedGpuService,
     @inject(FEEDBACK_CONFIG) private readonly config: FeedbackConfig,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
@@ -399,6 +401,7 @@ export class AssistantConversationService {
     return buildAssistantSystemPrompt({
       supportUrl: this.config.ASSISTANT_SUPPORT_URL,
       isTrialing,
+      isTrialGpuDisabled: isTrialing === true && this.blockedGpuService.isEveryGpuBlocked(),
       page: context?.page,
       dseq: context?.dseq,
       configureFormOpen,

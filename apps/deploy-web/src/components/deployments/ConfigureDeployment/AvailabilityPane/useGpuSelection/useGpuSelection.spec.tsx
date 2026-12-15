@@ -33,6 +33,21 @@ describe(useGpuSelection.name, () => {
     });
   });
 
+  it("records a pick under the source it is given, for a model and for no gpu", () => {
+    const { result, analyticsService } = setup({ services: [gpuService("web", "p1", 2, { vendor: "nvidia", name: "h100" })] });
+
+    act(() => result.current.selection.select({ kind: "model", vendor: "nvidia", name: "a100" }, "not_bidding_notice"));
+    act(() => result.current.selection.select({ kind: "no-gpu" }, "not_bidding_notice"));
+
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_gpu_type_selected", {
+      category: "deployments",
+      model: "a100",
+      vendor: "nvidia",
+      source: "not_bidding_notice"
+    });
+    expect(analyticsService.track).toHaveBeenCalledWith("configure_gpu_count_changed", { category: "deployments", count: 0, source: "not_bidding_notice" });
+  });
+
   it("adds one gpu of the picked model to the placement's first service while none asks for a gpu", () => {
     const { result, profile, dirtyFields } = setup({
       services: [defaultService("p2", { title: "other" }), defaultService("p1", { title: "web" }), defaultService("p1", { title: "api" })]
@@ -96,13 +111,31 @@ describe(useGpuSelection.name, () => {
     expect(result.current.selection.canSelect({ kind: "no-gpu" })).toBe(true);
   });
 
+  it("lets a trial pick any model, a blocked one included, while every GPU is locked for the trial so it can see its bids", () => {
+    const { result, profile } = setup({ isRestricted: true, isGpuLocked: true, services: [gpuService("web", "p1", 1, { vendor: "nvidia", name: "t4" })] });
+    const blocked = { kind: "model" as const, vendor: "nvidia", name: "h100" };
+
+    expect(result.current.selection.canSelect(blocked)).toBe(true);
+    act(() => result.current.selection.select(blocked));
+
+    expect(profile(0).gpuModels).toEqual([expect.objectContaining({ name: "h100" })]);
+  });
+
+  it("changes the gpu count while every GPU is locked for the trial", () => {
+    const { result, profile } = setup({ isRestricted: true, isGpuLocked: true, services: [gpuService("web", "p1", 1, { vendor: "nvidia", name: "h100" })] });
+
+    act(() => result.current.selection.selectGpuCount(4));
+
+    expect(profile(0).gpu).toBe(4);
+  });
+
   it("lets a paying user pick any model", () => {
     const { result } = setup({ isRestricted: false, services: [] });
 
     expect(result.current.selection.canSelect({ kind: "model", vendor: "nvidia", name: "h100" })).toBe(true);
   });
 
-  function setup(input: { services: Service[]; isRestricted?: boolean }) {
+  function setup(input: { services: Service[]; isRestricted?: boolean; isGpuLocked?: boolean }) {
     const values: SdlBuilderFormValuesType = {
       services: input.services,
       placements: [
@@ -114,7 +147,7 @@ describe(useGpuSelection.name, () => {
     const analyticsService = mock<AnalyticsService>();
     const dependencies: typeof DEPENDENCIES = {
       useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService }),
-      useTrialGate: vi.fn(() => ({ isRestricted: input.isRestricted ?? false, isWalletReady: true }))
+      useTrialGate: vi.fn(() => ({ isRestricted: input.isRestricted ?? false, isWalletReady: true, isGpuLocked: input.isGpuLocked ?? false }))
     };
     const Wrapper = ({ children }: PropsWithChildren) => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values, resolver: zodFormResolver(SdlBuilderFormValuesSchema) });

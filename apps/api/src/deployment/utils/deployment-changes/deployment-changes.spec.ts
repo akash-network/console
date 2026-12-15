@@ -9,8 +9,14 @@ type SdlServices = SDLInput["services"];
 describe(deploymentChangesOf.name, () => {
   const UNNAMED = { from: null, to: undefined };
 
-  it("names the image a service now runs", () => {
+  it("names the image a service ran before and the one it now runs", () => {
     const changes = changesOf({ web: { image: "nginx" } }, { web: { image: "nginx:1.27" } });
+
+    expect(changes).toEqual({ services: [{ service: "web", image: "nginx:1.27", previousImage: "nginx" }] });
+  });
+
+  it("names only the image of a service the update added", () => {
+    const changes = deploymentChangesOf({ name: UNNAMED, services: { before: {}, after: { web: { image: "nginx:1.27" } }, patched: ["web"] } });
 
     expect(changes).toEqual({ services: [{ service: "web", image: "nginx:1.27" }] });
   });
@@ -98,7 +104,7 @@ describe(deploymentChangesOf.name, () => {
       }
     });
 
-    expect(changes).toEqual({ services: [{ service: "web", image: "nginx:1.27" }] });
+    expect(changes).toEqual({ services: [{ service: "web", image: "nginx:1.27", previousImage: "nginx" }] });
   });
 
   it("leaves out a patched service whose fields all stayed as they were", () => {
@@ -111,7 +117,7 @@ describe(deploymentChangesOf.name, () => {
       }
     });
 
-    expect(changes).toEqual({ services: [{ service: "web", image: "nginx:1.27" }] });
+    expect(changes).toEqual({ services: [{ service: "web", image: "nginx:1.27", previousImage: "nginx" }] });
   });
 
   it("names nothing for a patched service neither side declares", () => {
@@ -143,7 +149,7 @@ describe(deploymentChangesOf.name, () => {
       services: { before: { web: { image: "nginx" } }, after: { web: { image: "nginx:1.27" } }, patched: ["web"] }
     });
 
-    expect(changes).toEqual({ name: { from: "web", to: "web-update" }, services: [{ service: "web", image: "nginx:1.27" }] });
+    expect(changes).toEqual({ name: { from: "web", to: "web-update" }, services: [{ service: "web", image: "nginx:1.27", previousImage: "nginx" }] });
   });
 
   function changesOf(before: SdlServices, after: SdlServices) {

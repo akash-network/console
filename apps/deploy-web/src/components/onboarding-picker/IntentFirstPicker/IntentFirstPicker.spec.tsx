@@ -34,6 +34,18 @@ describe(IntentFirstPicker.name, () => {
     expect(screen.getByRole("button", { name: /Run an AI model/ })).toBeInTheDocument();
   });
 
+  it("describes running a model as AkashML or credits while every GPU is locked for the trial", () => {
+    setup({ isGpuLocked: true });
+
+    expect(screen.getByRole("button", { name: /Run an AI model/ })).toHaveTextContent("Hosted models on AkashML, or your own on a GPU once you add credits.");
+  });
+
+  it("keeps describing running a model on trial GPUs while GPUs aren't locked", () => {
+    setup({ isGpuLocked: false });
+
+    expect(screen.getByRole("button", { name: /Run an AI model/ })).toHaveTextContent("Open models on the GPUs your trial can use now.");
+  });
+
   it("keeps asking the question when the url names an intent that isn't offered", () => {
     setup({ searchParams: "intent=unknown" });
 
@@ -287,6 +299,7 @@ describe(IntentFirstPicker.name, () => {
     maxMemoryGi?: number;
     onRedeemCoupon?: () => void;
     onboardingApiKey?: OnboardingApiKey;
+    isGpuLocked?: boolean;
     dependencies?: Partial<typeof DEPENDENCIES>;
   }) {
     const push = vi.fn();
@@ -309,6 +322,7 @@ describe(IntentFirstPicker.name, () => {
         urlService: UrlService,
         analyticsService
       });
+    const useTrialGate: typeof DEPENDENCIES.useTrialGate = () => ({ isRestricted: true, isWalletReady: true, isGpuLocked: input.isGpuLocked ?? false });
 
     render(
       <IntentFirstPicker
@@ -316,7 +330,7 @@ describe(IntentFirstPicker.name, () => {
         onDeployTemplate={onDeployTemplate}
         onDeployImage={onDeployImage}
         onRedeemCoupon={input.onRedeemCoupon}
-        dependencies={MockComponents(DEPENDENCIES, { useRouter, useSearchParams, useServices, useOnboardingApiKey, ...input.dependencies })}
+        dependencies={MockComponents(DEPENDENCIES, { useRouter, useSearchParams, useServices, useOnboardingApiKey, useTrialGate, ...input.dependencies })}
       />
     );
 

@@ -10,6 +10,7 @@ import { defaultPlacement, defaultService, SSH_VM_IMAGES } from "@src/utils/sdl/
 import { HELLO_WORLD_IMAGE } from "@src/utils/templates";
 import type { AvailabilityPane } from "../AvailabilityPane/AvailabilityPane";
 import type { ConfigureEditor } from "../ConfigureEditor/ConfigureEditor";
+import { useImageFieldCue } from "../ImageFieldCueProvider/ImageFieldCueProvider";
 import type { MarketplacePane } from "../MarketplacePane/MarketplacePane";
 import type { DeploymentCost } from "../useDeploymentCost/useDeploymentCost";
 import type { DeploymentIntent } from "../useDeploymentFlow/deploymentIntent";
@@ -26,6 +27,7 @@ import { SSH_KEY_REQUIRED_REASON } from "./SshKeyStepDialog/SshKeyStepDialog";
 import { ConfigureWorkspace, DEPENDENCIES } from "./ConfigureWorkspace";
 
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MockComponents } from "@tests/unit/mocks";
 
 describe(ConfigureWorkspace.name, () => {
@@ -220,6 +222,70 @@ describe(ConfigureWorkspace.name, () => {
       act(() => onInvalid?.({ services: { 1: { image: { type: "manual", message: "Image is required" } } } } as FieldErrors<SdlBuilderFormValuesType>));
 
       expect(onSelectService).toHaveBeenCalledWith("api");
+    });
+
+    it("points at the image of the service a rejected request found without one", () => {
+      const { useRequestQuotes } = setup({ webImage: "nginx" });
+      const { onInvalid } = useRequestQuotes.mock.calls.at(-1)![0];
+
+      act(() => onInvalid?.({ services: { 1: { image: { type: "manual", message: "Image is required" } } } } as FieldErrors<SdlBuilderFormValuesType>));
+
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("api:refused_submit");
+    });
+
+    it("reveals a service a rejected request found invalid for something other than its image without pointing at the image", () => {
+      const { useRequestQuotes, onSelectService } = setup({ webImage: "nginx" });
+      const { onInvalid } = useRequestQuotes.mock.calls.at(-1)![0];
+
+      act(() => onInvalid?.({ services: { 1: { title: { type: "manual", message: "Name is required" } } } } as FieldErrors<SdlBuilderFormValuesType>));
+
+      expect(onSelectService).toHaveBeenCalledWith("api");
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("none");
+    });
+
+    it.each<[string, FieldErrors<SdlBuilderFormValuesType>]>([
+      ["names only a placement", { placements: { 1: { name: { type: "manual", message: "Name is required" } } } } as FieldErrors<SdlBuilderFormValuesType>],
+      [
+        "names a placement beside other services",
+        { services: {}, placements: { 1: { name: { type: "manual", message: "Name is required" } } } } as FieldErrors<SdlBuilderFormValuesType>
+      ]
+    ])("reveals the placement's service without pointing at its image when a rejected request %s", (_, errors) => {
+      const { useRequestQuotes, onSelectService } = setup({ webImage: "nginx" });
+      const { onInvalid } = useRequestQuotes.mock.calls.at(-1)![0];
+
+      act(() => onInvalid?.(errors));
+
+      expect(onSelectService).toHaveBeenCalledWith("api");
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("none");
+    });
+
+    it("selects nothing when a rejected request names no service or placement", () => {
+      const { useRequestQuotes, onSelectService } = setup({});
+      const { onInvalid } = useRequestQuotes.mock.calls.at(-1)![0];
+
+      act(() => onInvalid?.({}));
+
+      expect(onSelectService).not.toHaveBeenCalled();
+    });
+
+    it("points at the image field when the deployment opens without an image", () => {
+      setup({ webImage: "", selectedServiceId: "web" });
+
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("web:arrival");
+    });
+
+    it("points at no image field when the service the deployment opens on already has an image", () => {
+      setup({ webImage: "nginx", selectedServiceId: "web" });
+
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("none");
+    });
+
+    it("drops the cue once the image field followed it", async () => {
+      setup({ webImage: "", selectedServiceId: "web" });
+
+      await userEvent.click(screen.getByRole("button", { name: "Follow image field cue" }));
+
+      expect(screen.getByRole("status", { name: "image field cue" })).toHaveTextContent("none");
     });
 
     it("offers the import and the reset in the editor toolbar", () => {
@@ -819,7 +885,7 @@ describe(ConfigureWorkspace.name, () => {
     const onReset = vi.fn();
     const onDiscard = vi.fn();
     const dependencies = MockComponents(DEPENDENCIES, {
-      ConfigureEditor: vi.fn(() => <span>editor</span>),
+      ConfigureEditor: vi.fn(ConfigureEditorStub),
       AvailabilityPane: vi.fn(() => <button type="button">Choose a provider</button>),
       LockedDeploymentRail: vi.fn(() => <span>rail</span>),
       MarketplacePane: vi.fn(() => (
@@ -936,6 +1002,19 @@ describe(ConfigureWorkspace.name, () => {
       ...service,
       profile: { ...service.profile, hasGpu: true, gpu: 1, gpuModels: models.map(name => ({ vendor: "nvidia", name, memory: "", interface: "" })) }
     };
+  }
+
+  function ConfigureEditorStub() {
+    const { cue, onCueFollowed } = useImageFieldCue();
+    return (
+      <div>
+        <span>editor</span>
+        <output aria-label="image field cue">{cue ? `${cue.serviceId}:${cue.reason}` : "none"}</output>
+        <button type="button" onClick={onCueFollowed}>
+          Follow image field cue
+        </button>
+      </div>
+    );
   }
 
   function SshKeyStepDialogStub({ serviceIndex }: ComponentProps<typeof SshKeyStepDialog>) {

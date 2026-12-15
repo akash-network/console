@@ -10,12 +10,27 @@ import { DeltaLabel, Eyebrow, LoadError, Panel } from "@/components/stats/Panel"
 import { RangePicker } from "@/components/stats/Toggles";
 import { useFlag } from "@/hooks/useFlag";
 import type { GraphKind, GraphMetric, GraphSources } from "@/lib/graphMetrics/graphMetrics";
-import { findGraphMetric, GRAPH_METRICS, graphMetricHref, groupGraphMetrics, selectEnabledGraphMetrics, toMetricSeries } from "@/lib/graphMetrics/graphMetrics";
+import {
+  describeLatestWindow,
+  findGraphMetric,
+  GRAPH_METRICS,
+  graphMetricHref,
+  groupGraphMetrics,
+  selectEnabledGraphMetrics,
+  toMetricSeries
+} from "@/lib/graphMetrics/graphMetrics";
 import type { RangeKey, SeriesPoint } from "@/lib/series/series";
 import { daysOf, deltaPercent, sliceRange, summarize } from "@/lib/series/series";
 import { EMPTY_VALUE, formatLongDate, formatPercent } from "@/lib/statsFormat/statsFormat";
 import { cn } from "@/lib/utils";
-import { useBmeDashboardData, useDashboardData, useGraphSnapshot, useProviderGraphSnapshot, useSinkDashboardData } from "@/queries";
+import {
+  useBmeDashboardData,
+  useDashboardData,
+  useFrozenWalletsDashboardData,
+  useGraphSnapshot,
+  useProviderGraphSnapshot,
+  useSinkDashboardData
+} from "@/queries";
 
 type MetricGroups = ReturnType<typeof groupGraphMetrics>;
 
@@ -32,11 +47,13 @@ export function GraphPage({ kind, urlParam }: { kind: GraphKind; urlParam: strin
   const { data: dashboard } = useDashboardData();
   const { data: bme } = useBmeDashboardData();
   const { data: sink } = useSinkDashboardData();
+  const { data: frozenWallets } = useFrozenWalletsDashboardData();
   const rangedSeries = useMemo(() => (series ? sliceRange(series, daysOf(range)) : []), [series, range]);
+  const latestWindow = describeLatestWindow(metric, rangedSeries);
 
   return (
     <div className="grid items-start gap-4 pt-7 lg:grid-cols-[264px_minmax(0,1fr)]">
-      <GraphSidebar activeMetric={metric} metricGroups={metricGroups} sources={{ dashboard, bme, sink }} />
+      <GraphSidebar activeMetric={metric} metricGroups={metricGroups} sources={{ dashboard, bme, sink, frozenWallets }} />
 
       <div className="flex min-w-0 flex-col gap-4">
         <Panel className="flex flex-col gap-4 px-5 py-[22px] sm:px-6">
@@ -64,12 +81,19 @@ export function GraphPage({ kind, urlParam }: { kind: GraphKind; urlParam: strin
               {rangedSeries.length ? metric.formatValue(rangedSeries[rangedSeries.length - 1].value) : EMPTY_VALUE}
             </span>
             {rangedSeries.length > 1 && <DeltaLabel className="text-[13px]" percent={deltaPercent(rangedSeries, 0)} period={range.toLowerCase()} />}
+            {latestWindow && <span className="font-mono text-[11px] uppercase text-faint">{latestWindow}</span>}
           </div>
 
           {!series && isError ? (
             <LoadError subject={metric.label.toLowerCase()} onRetry={refetch} className="h-[400px]" />
           ) : (
-            <ZoomableChart series={series ?? []} rangedSeries={rangedSeries} formatValue={metric.formatValue} formatAxisValue={metric.formatAxisValue} />
+            <ZoomableChart
+              series={series ?? []}
+              rangedSeries={rangedSeries}
+              formatValue={metric.formatValue}
+              formatAxisValue={metric.formatAxisValue}
+              hasWholeNumberAxis={metric.hasWholeNumberAxis}
+            />
           )}
         </Panel>
 

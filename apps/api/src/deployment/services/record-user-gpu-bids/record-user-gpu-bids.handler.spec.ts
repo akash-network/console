@@ -25,7 +25,7 @@ describe(RecordUserGpuBidsHandler.name, () => {
         version: 1
       });
 
-      const check = { vendor: "nvidia", model: "h100", source: "user-deployment", dseq: "123", checkedAt: CHECKED_AT };
+      const check = { vendor: "nvidia", model: "h100", source: "user-deployment", dseq: "123", deployer: "akash1owner", checkedAt: CHECKED_AT };
       expect(gpuBidCheckRepository.insertMany).toHaveBeenCalledWith([
         { ...check, provider: "akash1bidder", screened: true, bid: true },
         { ...check, provider: "akash1silent", screened: true, bid: false },

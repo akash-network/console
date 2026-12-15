@@ -1,15 +1,15 @@
 import createError from "http-errors";
-import { inject, singleton } from "tsyringe";
+import { singleton } from "tsyringe";
 import { z } from "zod";
 
-import { type CreateLogger, LOGGER_FACTORY } from "@src/core";
+import { JobQueueService } from "@src/core";
 import { TxService } from "@src/core/services/tx/tx.service";
 import { isValidGithubSignature } from "@src/git-deployment/lib/github-signature/github-signature";
 import { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import { GithubInstallationRepository } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
 import { GithubWebhookDeliveryRepository } from "@src/git-deployment/repositories/github-webhook-delivery/github-webhook-delivery.repository";
-import { AppBuildService } from "@src/git-deployment/services/app-build/app-build.service";
 import { GithubService } from "@src/git-deployment/services/github/github.service";
+import { QueuePushedAppBuild } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.job";
 
 const BRANCH_REF_PREFIX = "refs/heads/";
 const SKIP_MARKERS = ["[skip ci]", "[ci skip]", "[skip deploy]"];
@@ -34,21 +34,16 @@ export type GithubDelivery = { id: string; event: string; signature: string | un
 /** Everything in a delivery is untrusted until the signature holds, and stays untrusted text afterwards: nothing in it reaches a command or a path. */
 @singleton()
 export class GithubWebhookService {
-  readonly #logger: ReturnType<CreateLogger>;
-
   constructor(
     private readonly githubService: GithubService,
     private readonly githubWebhookDeliveryRepository: GithubWebhookDeliveryRepository,
     private readonly githubInstallationRepository: GithubInstallationRepository,
     private readonly appRepository: AppRepository,
-    private readonly appBuildService: AppBuildService,
-    private readonly txService: TxService,
-    @inject(LOGGER_FACTORY) createLogger: CreateLogger
-  ) {
-    this.#logger = createLogger({ context: GithubWebhookService.name });
-  }
+    private readonly jobQueueService: JobQueueService,
+    private readonly txService: TxService
+  ) {}
 
-  /** The delivery is recorded in the transaction that acts on it, so a delivery that failed halfway is handled in full when GitHub sends it again. */
+  /** The delivery is recorded in the transaction that queues its work, so a delivery that failed halfway is handled in full when it is sent again. */
   async receive({ id, event, signature, payload }: GithubDelivery): Promise<void> {
     const secret = this.githubService.app?.webhookSecret;
 
@@ -70,6 +65,7 @@ export class GithubWebhookService {
     if (SKIP_MARKERS.some(marker => commit.message.includes(marker))) return;
 
     const branch = push.ref.slice(BRANCH_REF_PREFIX.length);
+    const receivedAt = new Date().toISOString();
     const installations = await this.githubInstallationRepository
       .unscoped("git-deployment-webhooks")
       .findByInstallationIdAcrossOrganizations(String(push.installation.id));
@@ -79,12 +75,14 @@ export class GithubWebhookService {
     );
 
     for (const app of apps.filter(({ autoDeploy, productionBranch }) => autoDeploy && productionBranch === branch)) {
-      const build = await this.appBuildService.queue(app, {
-        trigger: "push",
-        branch,
-        commit: { sha: commit.id, message: commit.message, author: commit.author?.name ?? null }
-      });
-      this.#logger.info({ event: "APP_BUILD_QUEUED_FROM_PUSH", appId: app.id, buildId: build.id });
+      await this.jobQueueService.enqueue(
+        new QueuePushedAppBuild({
+          appId: app.id,
+          branch,
+          commit: { sha: commit.id, message: commit.message, author: commit.author?.name ?? null },
+          receivedAt
+        })
+      );
     }
   }
 

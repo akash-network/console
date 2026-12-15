@@ -126,7 +126,7 @@ describe("PATCH /v1/deployments/{dseq}?async=true", () => {
     expect(await activityOf(apiKey, data.activityId)).toMatchObject({
       type: "deployment_update",
       status: "pending",
-      meta: { dseq: DSEQ, manifestVersion: data.manifestVersion, changes: { services: [{ service: "web", image: "nginx:1.27" }] } }
+      meta: { dseq: DSEQ, manifestVersion: data.manifestVersion, changes: { services: [{ service: "web", image: "nginx:1.27", previousImage: "nginx" }] } }
     });
     expect(broadcast).not.toHaveBeenCalled();
     expect(providerService.sendManifest).not.toHaveBeenCalled();
@@ -186,7 +186,7 @@ describe("PATCH /v1/deployments/{dseq}?async=true", () => {
       expect.objectContaining({
         type: "deployment_update",
         status: "succeeded",
-        meta: { dseq: DSEQ, manifestVersion: data.manifestVersion, changes: { services: [{ service: "web", image: "nginx:1.27" }] } }
+        meta: { dseq: DSEQ, manifestVersion: data.manifestVersion, changes: { services: [{ service: "web", image: "nginx:1.27", previousImage: "nginx" }] } }
       })
     ]);
   });

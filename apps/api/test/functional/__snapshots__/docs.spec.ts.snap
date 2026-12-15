@@ -1700,6 +1700,10 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                                               "description": "The image the service now runs, when the update changed it.",
                                               "type": "string",
                                             },
+                                            "previousImage": {
+                                              "description": "The image the service ran before, when the update changed it on a service that already had one.",
+                                              "type": "string",
+                                            },
                                             "removedEnv": {
                                               "description": "Environment variables the update removed, by name.",
                                               "items": {
@@ -2129,6 +2133,10 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                                       },
                                       "image": {
                                         "description": "The image the service now runs, when the update changed it.",
+                                        "type": "string",
+                                      },
+                                      "previousImage": {
+                                        "description": "The image the service ran before, when the update changed it on a service that already had one.",
                                         "type": "string",
                                       },
                                       "removedEnv": {
@@ -3747,7 +3755,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                         "type": "string",
                       },
                       "name": {
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                         "type": "string",
                       },
                       "projectId": {
@@ -4067,7 +4075,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                   "data": {
                     "properties": {
                       "name": {
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                         "type": "string",
                       },
                     },
@@ -4740,7 +4748,7 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                             "type": "boolean",
                           },
                           "isNotBidding": {
-                            "description": "Present when the request asks for a GPU model: true when Console's GPU checks of the requested models listed the provider on every check of the last 48 hours, at least 3 of them, and it bid on none",
+                            "description": "Present when the request asks for a GPU model: true when Console's GPU checks of the requested models listed the provider on every check of the last 48 hours, at least 3 of them, and it bid on none; once Console enforces its user deployment rule, also true when, in the last 2 hours, at least 3 Console deployments of a requested model from at least 2 deployer addresses listed the provider since its last bid on that model and it bid on none, unless, in that window, it bid on another requested model that has not met the same bar since",
                             "type": "boolean",
                           },
                           "lastCheckBidAt": {
@@ -16699,6 +16707,121 @@ services:
         ],
       },
     },
+    "/v1/frozen-wallets/dashboard-data": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "compare": {
+                      "nullable": true,
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                        },
+                        "heldUakt": {
+                          "type": "number",
+                        },
+                        "liquidUakt": {
+                          "type": "number",
+                        },
+                        "ownerFrozenWalletCount": {
+                          "type": "number",
+                        },
+                        "stakedUakt": {
+                          "type": "number",
+                        },
+                        "totalUakt": {
+                          "type": "number",
+                        },
+                        "unbondingUakt": {
+                          "type": "number",
+                        },
+                        "upgradeFrozenWalletCount": {
+                          "type": "number",
+                        },
+                        "walletCount": {
+                          "type": "number",
+                        },
+                      },
+                      "required": [
+                        "date",
+                        "walletCount",
+                        "ownerFrozenWalletCount",
+                        "upgradeFrozenWalletCount",
+                        "totalUakt",
+                        "liquidUakt",
+                        "stakedUakt",
+                        "unbondingUakt",
+                        "heldUakt",
+                      ],
+                      "type": "object",
+                    },
+                    "now": {
+                      "nullable": true,
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                        },
+                        "heldUakt": {
+                          "type": "number",
+                        },
+                        "liquidUakt": {
+                          "type": "number",
+                        },
+                        "ownerFrozenWalletCount": {
+                          "type": "number",
+                        },
+                        "stakedUakt": {
+                          "type": "number",
+                        },
+                        "totalUakt": {
+                          "type": "number",
+                        },
+                        "unbondingUakt": {
+                          "type": "number",
+                        },
+                        "upgradeFrozenWalletCount": {
+                          "type": "number",
+                        },
+                        "walletCount": {
+                          "type": "number",
+                        },
+                      },
+                      "required": [
+                        "date",
+                        "walletCount",
+                        "ownerFrozenWalletCount",
+                        "upgradeFrozenWalletCount",
+                        "totalUakt",
+                        "liquidUakt",
+                        "stakedUakt",
+                        "unbondingUakt",
+                        "heldUakt",
+                      ],
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "now",
+                    "compare",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Returns the latest frozen wallet figures and those of the day before, each null until a snapshot exists for it",
+          },
+        },
+        "security": [],
+        "summary": "Get the number of wallets frozen through the hold module and the AKT they own",
+        "tags": [
+          "Analytics",
+        ],
+      },
+    },
     "/v1/gpu": {
       "get": {
         "parameters": [
@@ -17178,6 +17301,14 @@ services:
                 "sinkRefundPendingUakt",
                 "sinkRefundedUakt",
                 "sinkUniqueSenders",
+                "frozenWalletCount",
+                "frozenByOwnerWalletCount",
+                "frozenByUpgradeWalletCount",
+                "frozenUakt",
+                "frozenLiquidUakt",
+                "frozenStakedUakt",
+                "frozenUnbondingUakt",
+                "frozenHeldUakt",
               ],
               "example": "dailyUAktSpent",
               "type": "string",
@@ -22502,7 +22633,7 @@ services:
             "description": "No such member in the active organization",
           },
           "409": {
-            "description": "The organization would be left without an owner (\`last_owner\`)",
+            "description": "The organization would be left without an owner (\`last_owner\`), or the member created Git deployments in it (\`member_git_deployments\`)",
           },
         },
         "security": [
@@ -23046,7 +23177,7 @@ services:
                         "description": "Creating or renaming is refused when the caller already belongs to another organization of this name, ignoring case. Organizations joined by invitation may share a name.",
                         "maxLength": 64,
                         "minLength": 1,
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                         "type": "string",
                       },
                     },
@@ -23209,7 +23340,7 @@ services:
             "description": "The organization is not the active one",
           },
           "409": {
-            "description": "Deployments of the organization are still running or being created (\`active_deployments\`)",
+            "description": "Deployments of the organization are still running or being created (\`active_deployments\`), or it still has Git deployments (\`git_deployments\`)",
           },
         },
         "security": [
@@ -23252,7 +23383,7 @@ services:
                         "description": "Creating or renaming is refused when the caller already belongs to another organization of this name, ignoring case. Organizations joined by invitation may share a name.",
                         "maxLength": 64,
                         "minLength": 1,
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                         "type": "string",
                       },
                     },
@@ -23464,7 +23595,7 @@ services:
             "description": "The organization is not the active one",
           },
           "409": {
-            "description": "The caller owns the organization and has to transfer ownership first (\`owner_cannot_leave\`)",
+            "description": "The caller owns the organization and has to transfer ownership first (\`owner_cannot_leave\`), or created Git deployments in it (\`member_git_deployments\`)",
           },
         },
         "security": [
@@ -25233,7 +25364,7 @@ services:
                         "example": "checkout-api",
                         "maxLength": 64,
                         "minLength": 1,
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                         "type": "string",
                       },
                     },
@@ -25551,7 +25682,7 @@ services:
                         "example": "checkout-api",
                         "maxLength": 64,
                         "minLength": 1,
-                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]*$",
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$",
                         "type": "string",
                       },
                     },
@@ -32999,6 +33130,10 @@ services:
                         "id": {
                           "type": "string",
                         },
+                        "isTrialUnavailable": {
+                          "description": "Whether a free trial is unavailable to this account, which can still deploy after adding funds",
+                          "type": "boolean",
+                        },
                         "onboardingSkippedAt": {
                           "format": "date-time",
                           "nullable": true,
@@ -33054,6 +33189,7 @@ services:
                         "accountStatus",
                         "whatsNewSeenReleaseIds",
                         "accountStatusReason",
+                        "isTrialUnavailable",
                       ],
                       "type": "object",
                     },

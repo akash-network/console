@@ -5,7 +5,15 @@ import type { PlacementOptions } from "@src/queries/usePlacementOptions";
 import type { SdlBuilderFormValuesType } from "@src/types";
 import type { GpuVendor } from "@src/types/gpu";
 import { defaultService } from "@src/utils/sdl/data";
-import { candidateGpuModels, listGpuAvailabilityRows, notifiableGpuOf, rankGpuAlternatives, requestedGpuLabel, requestedGpuOf } from "./gpuAvailability";
+import {
+  candidateGpuModels,
+  listBiddingGpuAlternatives,
+  listGpuAvailabilityRows,
+  notifiableGpuOf,
+  rankGpuAlternatives,
+  requestedGpuLabel,
+  requestedGpuOf
+} from "./gpuAvailability";
 
 const CATALOG: GpuVendor[] = [
   {
@@ -202,6 +210,79 @@ describe(rankGpuAlternatives.name, () => {
 
   function counts(values: (number | null)[]) {
     return values.map(count => ({ count, gpuCount: count, isLoading: false }));
+  }
+});
+
+describe(listBiddingGpuAlternatives.name, () => {
+  it("lists every model with a provider that is not flagged, the most such providers first, with their display names", () => {
+    const models = listBiddingGpuAlternatives(
+      [candidate("nvidia", "h100"), candidate("nvidia", "rtx4090"), candidate("nvidia", "a100")],
+      [
+        { count: 9, gpuCount: 9, notBiddingCount: 7, isLoading: false },
+        { count: 4, gpuCount: 4, notBiddingCount: 0, isLoading: false },
+        { count: 3, gpuCount: 3, notBiddingCount: 2, isLoading: false }
+      ],
+      CATALOG
+    );
+
+    expect(models).toEqual([
+      { vendor: "nvidia", name: "rtx4090", label: "RTX 4090", biddingProviderCount: 4 },
+      { vendor: "nvidia", name: "h100", label: "H100", biddingProviderCount: 2 },
+      { vendor: "nvidia", name: "a100", label: "A100", biddingProviderCount: 1 }
+    ]);
+  });
+
+  it("leaves out a model whose providers are all flagged, that fits no provider or whose count is unknown", () => {
+    const models = listBiddingGpuAlternatives(
+      [candidate("nvidia", "h100"), candidate("nvidia", "rtx4090"), candidate("nvidia", "a100"), candidate("nvidia", "t4")],
+      [
+        { count: 2, gpuCount: 2, notBiddingCount: 2, isLoading: false },
+        { count: 0, gpuCount: 0, notBiddingCount: 0, isLoading: false },
+        { count: null, gpuCount: null, isLoading: true }
+      ],
+      CATALOG
+    );
+
+    expect(models).toEqual([]);
+  });
+
+  it("leaves out a model whose count is kept from an earlier request, and lists it once the current request is counted", () => {
+    const candidates = [candidate("nvidia", "h100")];
+
+    expect(listBiddingGpuAlternatives(candidates, [{ count: 3, gpuCount: 3, notBiddingCount: 0, isStale: true, isLoading: false }], CATALOG)).toEqual([]);
+    expect(listBiddingGpuAlternatives(candidates, [{ count: 3, gpuCount: 3, notBiddingCount: 0, isStale: false, isLoading: false }], CATALOG)).toEqual([
+      { vendor: "nvidia", name: "h100", label: "H100", biddingProviderCount: 3 }
+    ]);
+  });
+
+  it("counts every provider as bidding against a screening that carries no flag", () => {
+    const models = listBiddingGpuAlternatives([candidate("nvidia", "h100")], [{ count: 3, gpuCount: 3, isLoading: false }], CATALOG);
+
+    expect(models).toEqual([{ vendor: "nvidia", name: "h100", label: "H100", biddingProviderCount: 3 }]);
+  });
+
+  it("orders models with as many bidding providers by label", () => {
+    const models = listBiddingGpuAlternatives(
+      [candidate("nvidia", "t4"), candidate("nvidia", "a100")],
+      [
+        { count: 3, gpuCount: 3, notBiddingCount: 1, isLoading: false },
+        { count: 2, gpuCount: 2, notBiddingCount: 0, isLoading: false }
+      ],
+      undefined
+    );
+
+    expect(models.map(model => model.label)).toEqual(["A100", "T4"]);
+  });
+
+  it("lists more models than the ranked alternatives keep", () => {
+    const candidates = ["a", "b", "c", "d", "e", "f"].map(name => candidate("nvidia", name));
+    const counts = [1, 2, 3, 4, 5, 6].map(count => ({ count, gpuCount: count, notBiddingCount: 0, isLoading: false }));
+
+    expect(listBiddingGpuAlternatives(candidates, counts, undefined).map(model => model.name)).toEqual(["f", "e", "d", "c", "b", "a"]);
+  });
+
+  function candidate(vendor: string, name: string) {
+    return { key: `${vendor}/${name}`, vendor, name };
   }
 });
 

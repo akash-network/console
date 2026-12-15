@@ -1,9 +1,50 @@
 import { faker } from "@faker-js/faker";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { DockerAppRuntimeService, type DockerCli } from "./docker-app-runtime.service";
+import { DockerAppRuntimeService, type DockerCli, dockerCliOver } from "./docker-app-runtime.service";
 
 import { createApp } from "@test/seeders/git-deployment.seeder";
+
+describe(dockerCliOver.name, () => {
+  it("runs docker with the arguments and returns what it printed, trimmed", async () => {
+    const exec = vi.fn(async () => ({ stdout: "  sha256:abc\n" }));
+
+    const output = await dockerCliOver(exec)(["pull", "registry.example.com/app:1"]);
+
+    expect(output).toBe("sha256:abc");
+    expect(exec).toHaveBeenCalledWith("docker", ["pull", "registry.example.com/app:1"], { maxBuffer: 1024 * 1024 });
+  });
+
+  it("reports a failed command by its subcommand and what docker printed, leaving out the arguments", async () => {
+    const token = faker.string.alphanumeric(40);
+    const failure = Object.assign(new Error(`Command failed: docker run --env CONSOLE_GIT_TOKEN=${token} builder`), {
+      stderr: "docker: Error response from daemon: Conflict. The container name is already in use.\n"
+    });
+    const exec = vi.fn(async () => {
+      throw failure;
+    });
+
+    const error = await dockerCliOver(exec)(["run", "--env", `CONSOLE_GIT_TOKEN=${token}`, "builder"]).catch((thrown: Error) => thrown);
+
+    expect(error).toMatchObject({ message: "docker run failed: docker: Error response from daemon: Conflict. The container name is already in use." });
+  });
+
+  it.each([
+    { thrown: Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT", stderr: "" }), reason: "an error code", ending: "ENOENT" },
+    { thrown: Object.assign(new Error("Command failed"), { code: 125, signal: null, stderr: "  \n" }), reason: "an exit code", ending: "125" },
+    { thrown: Object.assign(new Error("Command failed"), { code: null, signal: "SIGKILL" }), reason: "a signal", ending: "SIGKILL" },
+    { thrown: Object.assign(new Error("Command failed"), { code: 137, signal: "SIGKILL" }), reason: "an exit code and a signal", ending: "137 SIGKILL" },
+    { thrown: new Error("docker run --env CONSOLE_GIT_TOKEN=secret"), reason: "nothing but a message", ending: "no output" },
+    { thrown: null, reason: "nothing", ending: "no output" },
+    { thrown: Object.assign(new Error("failed"), { stderr: Buffer.from("binary"), code: {} }), reason: "output that is not text", ending: "no output" }
+  ])("reports how a failed command ended when docker printed nothing and threw $reason", async ({ thrown, ending }) => {
+    const exec = vi.fn(async () => {
+      throw thrown;
+    });
+
+    await expect(dockerCliOver(exec)(["rm", "--force", "console-app-1"])).rejects.toThrow(new Error(`docker rm failed: ${ending}`));
+  });
+});
 
 describe(DockerAppRuntimeService.name, () => {
   it("lets a finished build exit", () => {

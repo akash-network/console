@@ -3,6 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { BlockedGpuService } from "@src/deployment/services/blocked-gpu/blocked-gpu.service";
 import type { GpuRepository } from "@src/gpu/repositories/gpu.repository";
 import { TrialGpuAvailabilityService } from "./trial-gpu-availability.service";
@@ -101,6 +102,12 @@ describe(TrialGpuAvailabilityService.name, () => {
       expect(await service.getFreeTrialGpus()).toEqual([]);
     });
 
+    it("returns an empty list when GPUs are turned off for the trial", async () => {
+      const { service } = setup({ gpuNodes: [buildGpuNode({ vendor: "nvidia", modelName: "t4", allocatable: 4, allocated: 0 })], isEveryGpuBlocked: true });
+
+      expect(await service.getFreeTrialGpus()).toEqual([]);
+    });
+
     it("returns an empty list when no allowed gpu has free units", async () => {
       const { service } = setup({ gpuNodes: [buildGpuNode({ vendor: "nvidia", modelName: "t4", allocatable: 1, allocated: 1 })] });
 
@@ -157,14 +164,18 @@ describe(TrialGpuAvailabilityService.name, () => {
     });
   });
 
-  function setup(input: { gpuNodes: GpuNode[]; allowedAuditors?: string[]; blockedGpuModels?: string[] }) {
+  function setup(input: { gpuNodes: GpuNode[]; allowedAuditors?: string[]; blockedGpuModels?: string[]; isEveryGpuBlocked?: boolean }) {
     const gpuRepository = mock<GpuRepository>();
     gpuRepository.getGpuList.mockResolvedValue(input.gpuNodes);
     const billingConfig = mockConfigService<BillingConfigService>({
       MANAGED_WALLET_LEASE_ALLOWED_AUDITORS: input.allowedAuditors ?? ["akash1auditor"],
       MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS: input.blockedGpuModels ?? []
     });
-    const service = new TrialGpuAvailabilityService(gpuRepository, billingConfig, new BlockedGpuService(billingConfig));
+    const service = new TrialGpuAvailabilityService(
+      gpuRepository,
+      billingConfig,
+      new BlockedGpuService(billingConfig, mock<FeatureFlagsService>({ isEnabled: () => input.isEveryGpuBlocked ?? false }))
+    );
 
     return { service, gpuRepository };
   }
