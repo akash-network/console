@@ -343,6 +343,30 @@ describe("Git deployments", () => {
       expect(await response.json()).toMatchObject({ code: "app_repository_not_found" });
     });
 
+    it.each([
+      {
+        githubStatus: 403,
+        status: 403,
+        code: "github_access_refused",
+        message: "GitHub refused to let Console read this repository. Its owner may limit which apps and tokens can read it."
+      },
+      {
+        githubStatus: 500,
+        status: 503,
+        code: "github_unavailable",
+        message: "GitHub could not be read right now (it answered with status 500). Try again in a few minutes."
+      }
+    ])("tells why GitHub would not serve the repository when it answers $githubStatus", async ({ githubStatus, status, code, message }) => {
+      const { owner, request } = await setup();
+      const repository = createFakeRepository();
+      nock(github.url, { allowUnmocked: true }).get(`/repos/${repository}/contents`).query(true).reply(githubStatus, { message: "Refused" });
+
+      const response = await request("/v1/app-repositories/preview", { method: "POST", token: owner.token, body: { data: { repository } } });
+
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ code, message });
+    });
+
     it("answers 400 for something that names no GitHub repository", async () => {
       const { owner, request } = await setup();
 

@@ -74,10 +74,25 @@ describe(ImportAppPage.name, () => {
     expect(RepositorySource.mock.lastCall?.[0].error).toBe("Repository acme/web was not found.");
   });
 
-  it("explains a repository that could not be read when the API gives no reason", () => {
-    const { RepositorySource } = setup({ previewError: new Error("offline") });
+  it.each([
+    new ApiError(403, { message: "GitHub refused to let Console read this repository." }, "POST /v1/app-repositories/preview → 403"),
+    new ApiError(429, { message: "GitHub is limiting requests right now." }, "POST /v1/app-repositories/preview → 429"),
+    new ApiError(503, { message: "GitHub could not be read right now (it answered with status 500)." }, "POST /v1/app-repositories/preview → 503")
+  ])("passes on the reason the API gives when GitHub does not serve the repository: %s", previewError => {
+    const { RepositorySource } = setup({ previewError });
 
-    expect(RepositorySource.mock.lastCall?.[0].error).toBe("Couldn't read this repository. Check the address and try again.");
+    expect(RepositorySource.mock.lastCall?.[0].error).toBe((previewError.body as { message: string }).message);
+  });
+
+  it.each([
+    new Error("offline"),
+    new ApiError(500, { message: "Internal server error" }, "POST /v1/app-repositories/preview → 500"),
+    new ApiError(404, { message: "" }, "POST /v1/app-repositories/preview → 404"),
+    new ApiError(502, "<!DOCTYPE html><title>502 Bad gateway</title>", "POST /v1/app-repositories/preview → 502")
+  ])("explains a repository that could not be read when the API gives no reason: %s", previewError => {
+    const { RepositorySource } = setup({ previewError });
+
+    expect(RepositorySource.mock.lastCall?.[0].error).toBe("Couldn't read this repository right now. Try again in a moment.");
   });
 
   it("creates the App from the configuration and the repository Console read, then opens its first deployment", async () => {
@@ -159,14 +174,17 @@ describe(ImportAppPage.name, () => {
     expect(ConfigureApp.mock.lastCall?.[0]).toMatchObject({ isDeploying: false, error: "Add funds to deploy." });
   });
 
-  it("explains a deployment that did not start when the API gives no reason", async () => {
-    const { user, ConfigureApp } = setup({ createError: new Error("offline") });
+  it.each([new Error("offline"), new ApiError(500, { message: "Internal server error" }, "POST /v1/apps → 500")])(
+    "explains a deployment that did not start when the API gives no reason: %s",
+    async createError => {
+      const { user, ConfigureApp } = setup({ createError });
 
-    await user.click(screen.getByRole("button", { name: "choose private" }));
+      await user.click(screen.getByRole("button", { name: "choose private" }));
 
-    await waitFor(() => expect(ConfigureApp).toHaveBeenCalled());
-    expect(ConfigureApp.mock.lastCall?.[0].error).toBe("Couldn't start the deployment. Try again in a moment.");
-  });
+      await waitFor(() => expect(ConfigureApp).toHaveBeenCalled());
+      expect(ConfigureApp.mock.lastCall?.[0].error).toBe("Couldn't start the deployment. Try again in a moment.");
+    }
+  );
 
   it("goes back to the repository step", async () => {
     const { user } = setup({});

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { extractApiErrorMessage } from "@akashnetwork/openapi-sdk";
+import { extractApiErrorMessage, isApiError } from "@akashnetwork/openapi-sdk";
 import { useRouter, useSearchParams } from "next/navigation";
 import { NextSeo } from "next-seo";
 
@@ -14,8 +14,9 @@ import { type ChosenRepository, RepositorySource } from "../RepositorySource/Rep
 
 export const DEPENDENCIES = { Layout, RepositorySource, ConfigureApp, useRouter, useSearchParams, usePreviewAppRepositoryMutation, useCreateAppMutation };
 
-const READ_FAILURE = "Couldn't read this repository. Check the address and try again.";
+const READ_FAILURE = "Couldn't read this repository right now. Try again in a moment.";
 const DEPLOY_FAILURE = "Couldn't start the deployment. Try again in a moment.";
+const INTERNAL_SERVER_ERROR = 500;
 
 type Props = { dependencies?: typeof DEPENDENCIES };
 
@@ -65,7 +66,7 @@ export function ImportAppPage({ dependencies: d = DEPENDENCIES }: Props) {
           <d.ConfigureApp
             preview={chosen.preview}
             isDeploying={createApp.isPending}
-            error={createApp.isError ? extractApiErrorMessage(createApp.error) ?? DEPLOY_FAILURE : undefined}
+            error={createApp.isError ? reasonOf(createApp.error, DEPLOY_FAILURE) : undefined}
             onDeploy={configuration => startDeploy(chosen, configuration)}
             onBack={() => setChosen(undefined)}
           />
@@ -73,11 +74,18 @@ export function ImportAppPage({ dependencies: d = DEPENDENCIES }: Props) {
           <d.RepositorySource
             projectId={projectId}
             readingRepository={reading}
-            error={previewRepository.isError ? extractApiErrorMessage(previewRepository.error) ?? READ_FAILURE : undefined}
+            error={previewRepository.isError ? reasonOf(previewRepository.error, READ_FAILURE) : undefined}
             onChoose={startReading}
           />
         )}
       </div>
     </d.Layout>
   );
+}
+
+/** An internal error's message tells the user nothing, so only a refusal the API explains is shown as is. */
+function reasonOf(error: unknown, fallback: string): string {
+  const isInternalError = isApiError(error) && error.status === INTERNAL_SERVER_ERROR;
+
+  return (!isInternalError && extractApiErrorMessage(error)) || fallback;
 }

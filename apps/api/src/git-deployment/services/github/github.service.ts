@@ -11,6 +11,8 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
 /** Bounds what Console reads from a repository it knows nothing about. */
 export const MAX_REPOSITORY_FILE_BYTES = 256 * 1024;
+/** Cloudflare replaces the body of an origin 502 or 504 with its own page, which would hide the reason from the user. */
+const GITHUB_FAILURE_STATUS = 503;
 
 export type GithubRepository = { id: string; fullName: string; defaultBranch: string; isPrivate: boolean };
 export type GithubCommit = { sha: string; message: string; author: string | null };
@@ -110,6 +112,9 @@ export class GithubService {
 
     if (repository && response.status === 422) {
       throw createError(404, "The connected GitHub account has not given Console access to this repository.", { errorCode: "app_repository_not_found" });
+    }
+    if (response.status === 404) {
+      throw createError(404, "Console is no longer installed on this GitHub account. Connect it again.", { errorCode: "github_installation_not_found" });
     }
     if (!response.ok) throw githubError(response);
 
@@ -285,13 +290,22 @@ function isRateLimited(response: Response): boolean {
 
 function githubError(response: Response) {
   const { status } = response;
-  const isRateLimitedNow = isRateLimited(response);
 
-  return createError(
-    isRateLimitedNow ? 429 : 502,
-    isRateLimitedNow ? "GitHub is limiting requests right now. Try again in a few minutes." : `GitHub answered with status ${status}`,
-    {
-      errorCode: isRateLimitedNow ? "github_rate_limited" : "github_unavailable"
-    }
-  );
+  if (isRateLimited(response)) {
+    return createError(429, "GitHub is limiting requests right now. Try again in a few minutes.", { errorCode: "github_rate_limited" });
+  }
+  if (status === 403) {
+    return createError(403, "GitHub refused to let Console read this repository. Its owner may limit which apps and tokens can read it.", {
+      errorCode: "github_access_refused"
+    });
+  }
+  if (status === 404 || status === 409) {
+    return createError(404, "GitHub found nothing to read at this repository and branch. Check that both exist and have at least one commit.", {
+      errorCode: "github_content_not_found"
+    });
+  }
+
+  return createError(GITHUB_FAILURE_STATUS, `GitHub could not be read right now (it answered with status ${status}). Try again in a few minutes.`, {
+    errorCode: "github_unavailable"
+  });
 }
