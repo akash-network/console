@@ -153,6 +153,7 @@ export class FakeGithub {
     if (repositoryRequest) return this.#serveRepository(request, response, url, repositoryRequest[1], repositoryRequest[2] ?? "");
 
     if (request.method === "GET" && /^\/apps\/[^/]+\/installations\/new$/.test(path)) return this.#serveInstallScreen(response, url);
+    if (request.method === "GET" && path === "/login/oauth/authorize") return this.#serveAuthorizeScreen(response, url);
     if (request.method === "POST" && path === "/login/oauth/access_token") return this.#exchangeCode(request, response);
     if (request.method === "GET" && path === "/user/installations") {
       return request.headers.authorization === `Bearer ${FAKE_USER_TOKEN}`
@@ -206,6 +207,21 @@ export class FakeGithub {
         <p>on <strong>${this.accountLogin}</strong>, with read access to code in:</p>
         <ul>${repositories}</ul>
         <a id="install" href="${back.toString()}" style="display: inline-block; padding: 10px 16px; background: #1f883d; color: white; border-radius: 6px; text-decoration: none">Install &amp; Authorize</a>
+      </body>`
+    );
+  }
+
+  #serveAuthorizeScreen(response: ServerResponse, url: URL): void {
+    const back = new URL("/apps/github/callback", this.options.consoleUrl);
+    back.searchParams.set("code", FAKE_GITHUB_OAUTH_CODE);
+    back.searchParams.set("state", url.searchParams.get("state") ?? "");
+
+    response.writeHead(200, { "content-type": "text/html" }).end(
+      `<!doctype html><title>Authorize Akash Console (fake GitHub)</title>
+      <body style="font-family: system-ui; max-width: 560px; margin: 80px auto">
+        <p style="color: #b45309">This page stands in for GitHub in local tests.</p>
+        <h1>Authorize Akash Console</h1>
+        <a id="authorize" href="${back.toString()}" style="display: inline-block; padding: 10px 16px; background: #1f883d; color: white; border-radius: 6px; text-decoration: none">Authorize</a>
       </body>`
     );
   }

@@ -82,6 +82,8 @@ const UNRELEASED_GIT_DEPLOYMENT_ROUTES = [
   "POST /v1/apps",
   "POST /v1/apps/{id}/builds",
   "POST /v1/apps/{id}/builds/{buildId}/rollback",
+  "POST /v1/github/authorizations",
+  "POST /v1/github/authorize-urls",
   "POST /v1/github/install-urls",
   "POST /v1/github/installations"
 ];

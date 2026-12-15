@@ -4,9 +4,9 @@ import { Button, GithubLogo, Input, LoadingButton, Select, SelectContent, Select
 import { Globe, Lock, Search } from "lucide-react";
 
 import { rememberImportProject } from "@src/components/apps/importProject/importProject";
-import { useCreateGithubInstallUrlMutation, useGithubInstallationsQuery, useGithubRepositoriesQuery } from "@src/queries/useAppsQuery";
+import { useCreateGithubAuthorizeUrlMutation, useGithubInstallationsQuery, useGithubRepositoriesQuery } from "@src/queries/useAppsQuery";
 
-export const DEPENDENCIES = { useGithubInstallationsQuery, useGithubRepositoriesQuery, useCreateGithubInstallUrlMutation };
+export const DEPENDENCIES = { useGithubInstallationsQuery, useGithubRepositoriesQuery, useCreateGithubAuthorizeUrlMutation };
 
 export type ChosenRepository = { repository: string; githubInstallationId?: string };
 
@@ -35,14 +35,14 @@ export function RepositorySource({
   const [selectedInstallationId, setSelectedInstallationId] = useState<string>();
   const installationId = selectedInstallationId ?? installations[0]?.id;
   const repositories = d.useGithubRepositoriesQuery(installationId);
-  const installUrl = d.useCreateGithubInstallUrlMutation();
+  const authorizeUrl = d.useCreateGithubAuthorizeUrlMutation();
   const [search, setSearch] = useState("");
   const [publicRepository, setPublicRepository] = useState("");
   const matching = (repositories.data ?? []).filter(repository => repository.name.toLowerCase().includes(search.trim().toLowerCase()));
   const isReading = !!readingRepository;
 
   const connectGithub = async () => {
-    const { data } = await installUrl.mutateAsync(undefined);
+    const { data } = await authorizeUrl.mutateAsync(undefined);
     rememberImportProject(projectId);
     redirectTo(data.url);
   };
@@ -61,7 +61,7 @@ export function RepositorySource({
             Import from GitHub
           </h2>
           {installations.length > 0 && (
-            <LoadingButton variant="outline" size="sm" loading={installUrl.isPending} onClick={connectGithub}>
+            <LoadingButton variant="outline" size="sm" loading={authorizeUrl.isPending} onClick={connectGithub}>
               Add GitHub account
             </LoadingButton>
           )}
@@ -85,11 +85,11 @@ export function RepositorySource({
             <p className="text-sm text-muted-foreground">
               Connect a GitHub account and pick the repositories Console may read. Console gets read-only access to those repositories and nothing else.
             </p>
-            <LoadingButton loading={installUrl.isPending} onClick={connectGithub}>
+            <LoadingButton loading={authorizeUrl.isPending} onClick={connectGithub}>
               <GithubLogo className="mr-2 h-4 w-4" aria-hidden="true" />
               Connect GitHub
             </LoadingButton>
-            {installUrl.isError && (
+            {authorizeUrl.isError && (
               <p role="alert" className="text-sm text-destructive">
                 Couldn&apos;t start connecting GitHub. Try again in a moment.
               </p>

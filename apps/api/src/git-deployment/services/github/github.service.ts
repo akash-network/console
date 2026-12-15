@@ -63,12 +63,21 @@ export class GithubService {
     return url.toString();
   }
 
+  /** GitHub always sends the browser back from this screen, unlike the install screen, which stays put for an account that already has the app. */
+  authorizeUrl(state: string): string {
+    const url = new URL("/login/oauth/authorize", this.config.GITHUB_WEB_URL);
+    url.searchParams.set("client_id", this.#requireApp().clientId);
+    url.searchParams.set("state", state);
+
+    return url.toString();
+  }
+
   cloneUrl({ owner, name }: RepositoryReference): string {
     return new URL(`/${owner}/${name}.git`, this.config.GITHUB_WEB_URL).toString();
   }
 
-  /** The user token proves who is connecting and is dropped once the installation is checked: Console keeps no GitHub token. */
-  async findInstallationOfUser(code: string, installationId: string): Promise<GithubAccountInstallation | undefined> {
+  /** The user token proves who is connecting and is dropped once the installations are listed: Console keeps no GitHub token. */
+  async findInstallationsOfUser(code: string): Promise<GithubAccountInstallation[]> {
     const { clientId, clientSecret } = this.#requireApp();
     const response = await fetch(new URL("/login/oauth/access_token", this.config.GITHUB_WEB_URL), {
       method: "POST",
@@ -85,9 +94,8 @@ export class GithubService {
       userToken,
       page => page.installations
     );
-    const installation = installations.find(({ id }) => String(id) === installationId);
 
-    return installation && toAccountInstallation(installation);
+    return installations.map(toAccountInstallation);
   }
 
   /** Limited to one repository and to reading its contents when a repository is named, and always expires within an hour. */
