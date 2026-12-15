@@ -76,7 +76,8 @@ function buildCheck(name: ParityCheckName, config: EnvConfig, legacy: LegacyData
             v2BaseUrl: config.PARITY_V2_API_BASE_URL,
             heights: config.PARITY_HEIGHTS,
             addresses: config.PARITY_ADDRESSES,
-            sampleLimit: config.PARITY_SAMPLE_LIMIT
+            sampleLimit: config.PARITY_SAMPLE_LIMIT,
+            days: config.PARITY_DAYS
           })
         : skippedCheck(name, "LEGACY_API_BASE_URL and PARITY_V2_API_BASE_URL are not both set");
   }

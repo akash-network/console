@@ -1,13 +1,14 @@
-import type { NormalizedAddressTransactions, NormalizedBlockSummary } from "@src/parity/checks/http-normalizers";
+import type { NetworkGraphName, NormalizedAddressTransactions, NormalizedBlockSummary, V2AddressTransactions } from "@src/parity/checks/http-normalizers";
 import {
+  NETWORK_GRAPH_NAMES,
   normalizeLegacyAddressTransactions,
   normalizeLegacyBlock,
   normalizeLegacyBlockSummaries,
-  normalizeLegacyNetworkStats,
+  normalizeLegacyGraph,
   normalizeV2AddressTransactions,
   normalizeV2Block,
   normalizeV2BlockSummaries,
-  normalizeV2NetworkStats
+  normalizeV2NetworkDays
 } from "@src/parity/checks/http-normalizers";
 import { diffJson } from "@src/parity/json-diff";
 import type { CheckResult, Mismatch, ParityCheck } from "@src/parity/report";
@@ -19,7 +20,13 @@ export interface HttpCheckOptions {
   heights: number[];
   addresses: string[];
   sampleLimit: number;
+  days: number;
 }
+
+const SPEND_GRAPHS: ReadonlySet<NetworkGraphName> = new Set(["dailyUAktSpent", "dailyUUsdcSpent", "dailyUUsdSpent"]);
+
+/** The legacy indexer sums spend in floating point and converted the leases open at the ACT migration at a rate 0.09% off the chain's, so a day's spend only agrees to about one part in 100,000. */
+const DAILY_SPEND_RELATIVE_TOLERANCE = 1e-5;
 
 interface Part {
   name: string;
@@ -49,7 +56,7 @@ export class HttpCheck implements ParityCheck {
       await this.#runPart("block-detail", () => this.#blockDetail()),
       await this.#runPart("blocks-list", () => this.#blocksList()),
       await this.#runPart("address-transactions", () => this.#addressTransactions()),
-      await this.#runPart("network-stats", () => this.#networkStats())
+      await this.#runPart("network-days", () => this.#networkDays())
     ];
     const mismatches = parts.flatMap(part => part.mismatches);
     const status = mismatches.length > 0 ? "fail" : parts.every(part => part.skipped) ? "skipped" : "pass";
@@ -144,20 +151,23 @@ export class HttpCheck implements ParityCheck {
     }
   }
 
-  async #networkStats(): Promise<Part> {
-    const name = "network-stats";
-    const [dashboard, stats] = await Promise.all([this.#legacyOk("/v1/dashboard-data"), this.#v2Ok("/v1/network-stats?days=0")]);
-    const legacy = normalizeLegacyNetworkStats((dashboard as { now: unknown }).now);
-    const v2 = normalizeV2NetworkStats(stats);
-    if (legacy.height !== v2.height) return { name, summary: `skipped (legacy at ${legacy.height}, v2 at ${v2.height})`, skipped: true, mismatches: [] };
+  async #networkDays(): Promise<Part> {
+    const name = "network-days";
+    const v2Days = normalizeV2NetworkDays(await this.#v2Ok(`/v1/network-stats?days=${this.#options.days}`));
+    const mismatches: Mismatch[] = [];
+    const comparedDates = new Set<string>();
+    for (const graph of NETWORK_GRAPH_NAMES) {
+      const legacyDays = normalizeLegacyGraph(await this.#legacyOk(`/v1/graph-data/${graph}`));
+      for (const [date, v2Day] of v2Days) {
+        const legacyValue = legacyDays.get(date);
+        if (legacyValue === undefined) continue;
+        comparedDates.add(date);
+        if (!isSameDayValue(graph, legacyValue, v2Day[graph])) mismatches.push({ subject: `${date}.${graph}`, expected: legacyValue, actual: v2Day[graph] });
+      }
+    }
 
-    const mismatches = diffJson(legacy, v2, `network-stats@${legacy.height}`);
-    return {
-      name,
-      summary: mismatches.length === 0 ? `agree at height ${legacy.height}` : `differ at height ${legacy.height} (${mismatches.length} differences)`,
-      skipped: false,
-      mismatches
-    };
+    if (comparedDates.size === 0) return { name, summary: "skipped (no closed day served by both sides)", skipped: true, mismatches: [] };
+    return { name, summary: agreement(comparedDates.size, "closed day", "closed days", mismatches.length), skipped: false, mismatches };
   }
 
   async #legacy(path: string): Promise<JsonResponse> {
@@ -203,7 +213,7 @@ function compareResources<T>(
 }
 
 /** Entries are matched by hash, so one transaction present on a single side is reported once instead of shifting every entry after it. */
-function compareAddressHistory(subject: string, legacy: NormalizedAddressTransactions, v2: NormalizedAddressTransactions): Mismatch[] {
+function compareAddressHistory(subject: string, legacy: NormalizedAddressTransactions, v2: V2AddressTransactions): Mismatch[] {
   const mismatches: Mismatch[] = [];
   const v2ByHash = new Map(v2.transactions.map(tx => [tx.hash, tx]));
   for (const tx of legacy.transactions) {
@@ -216,6 +226,7 @@ function compareAddressHistory(subject: string, legacy: NormalizedAddressTransac
     v2ByHash.delete(tx.hash);
   }
   for (const tx of v2ByHash.values()) {
+    if (v2.hashesTheAddressDidNotSign.has(tx.hash)) continue;
     mismatches.push({ subject: `${subject}.transactions[${tx.hash}]`, expected: "missing", actual: `present at height ${tx.height}` });
   }
   return mismatches;
@@ -224,8 +235,8 @@ function compareAddressHistory(subject: string, legacy: NormalizedAddressTransac
 /** Both pages are newest first: entries above the other side's newest height come from a tip gap, and entries below the other side's oldest fall outside its page, so neither says anything about what was indexed. */
 function alignOnNewestSharedHeight(
   legacy: NormalizedAddressTransactions,
-  v2: NormalizedAddressTransactions
-): { legacy: NormalizedAddressTransactions; v2: NormalizedAddressTransactions } | undefined {
+  v2: V2AddressTransactions
+): { legacy: NormalizedAddressTransactions; v2: V2AddressTransactions } | undefined {
   const legacyTop = legacy.transactions[0]?.height;
   const v2Top = v2.transactions[0]?.height;
   if (legacyTop === undefined || v2Top === undefined) {
@@ -240,8 +251,13 @@ function alignOnNewestSharedHeight(
   const sharedFloor = Math.max(oldestHeight(legacyBelowTop), oldestHeight(v2BelowTop));
   return {
     legacy: { transactions: legacyBelowTop.filter(tx => (tx.height ?? 0) >= sharedFloor) },
-    v2: { transactions: v2BelowTop.filter(tx => (tx.height ?? 0) >= sharedFloor) }
+    v2: { ...v2, transactions: v2BelowTop.filter(tx => (tx.height ?? 0) >= sharedFloor) }
   };
+}
+
+function isSameDayValue(graph: NetworkGraphName, legacy: number, v2: number): boolean {
+  if (!SPEND_GRAPHS.has(graph)) return legacy === v2;
+  return Math.abs(legacy - v2) <= Math.abs(legacy) * DAILY_SPEND_RELATIVE_TOLERANCE;
 }
 
 function oldestHeight(transactions: NormalizedAddressTransactions["transactions"]): number {
