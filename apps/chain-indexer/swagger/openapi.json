@@ -1936,6 +1936,73 @@
         }
       }
     },
+    "/v1/wallet-freezes/owner-count": {
+      "get": {
+        "operationId": "getOwnerWalletFreezeCount",
+        "summary": "Count the wallets frozen by a transaction between two blocks",
+        "tags": [
+          "Wallet freezes"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The first block counted",
+              "example": 29880227
+            },
+            "required": true,
+            "description": "The first block counted",
+            "name": "firstHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The last block counted",
+              "example": 29970000
+            },
+            "required": true,
+            "description": "The last block counted",
+            "name": "lastHeight",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many wallets a successful transaction froze in those blocks, at most 500,000 of them a request; wallets an upgrade froze are not counted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "number",
+                          "description": "Wallets a transaction froze, which is every freeze an owner or a grantee asked for"
+                        }
+                      },
+                      "required": [
+                        "count"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The event log does not reach the last block yet"
+          }
+        }
+      }
+    },
     "/v1/network-stats": {
       "get": {
         "operationId": "getNetworkStats",

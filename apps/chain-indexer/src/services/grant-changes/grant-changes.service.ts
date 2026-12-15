@@ -1,10 +1,10 @@
 import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
-import { BlockEvents, Blocks, EventTypes, IndexerState, Messages, MessageTypes, Transactions } from "@src/db/schema";
+import { BlockEvents, EventTypes, Messages, MessageTypes, Transactions } from "@src/db/schema";
 import { decodeEventLog } from "@src/events/event-log-codec";
+import { isEventLogIndexedThrough } from "@src/events/event-log-reach";
 import type { GrantChange } from "@src/http-schemas/grant-changes.schema";
-import { replayStream } from "@src/pipeline/modules";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import type { Registry } from "@src/providers/type-registry.provider";
@@ -19,9 +19,6 @@ export interface GrantChangesFilter extends GrantFilter {
 }
 
 type PositionedChange = GrantChangeInBlock & { height: number };
-
-/** While a replay rebuilds the event log, live sync leaves it to the replay, so it reaches only as far as the replay has got. */
-const EVENTS_REPLAY_STREAM = replayStream("events");
 
 /** Reads how a grant changed out of the event log: the messages that made authz save or delete it, with the granter's coins each one moved. */
 @singleton()
@@ -68,13 +65,6 @@ export class GrantChangesService {
       return message ? [{ ...change, type: message.type, data: toProtoJson(this.#registry, message.type, message.body) }] : [];
     });
   }
-}
-
-async function isEventLogIndexedThrough(tx: ChainTransaction, height: number): Promise<boolean> {
-  const [block] = await tx.select({ height: Blocks.height }).from(Blocks).where(eq(Blocks.height, height));
-  const [replay] = await tx.select({ lastHeight: IndexerState.lastHeight }).from(IndexerState).where(eq(IndexerState.stream, EVENTS_REPLAY_STREAM));
-
-  return block !== undefined && (replay === undefined || replay.lastHeight >= height);
 }
 
 async function findChanges(tx: ChainTransaction, { afterHeight, before, ...grant }: GrantChangesFilter): Promise<PositionedChange[]> {

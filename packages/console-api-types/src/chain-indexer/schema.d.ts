@@ -283,6 +283,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/wallet-freezes/owner-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count the wallets frozen by a transaction between two blocks */
+        get: operations["getOwnerWalletFreezeCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/network-stats": {
         parameters: {
             query?: never;
@@ -996,6 +1013,43 @@ export interface operations {
                         }[];
                     };
                 };
+            };
+        };
+    };
+    getOwnerWalletFreezeCount: {
+        parameters: {
+            query: {
+                /** @description The first block counted */
+                firstHeight: number;
+                /** @description The last block counted */
+                lastHeight: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many wallets a successful transaction froze in those blocks, at most 500,000 of them a request; wallets an upgrade froze are not counted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description Wallets a transaction froze, which is every freeze an owner or a grantee asked for */
+                            count: number;
+                        };
+                    };
+                };
+            };
+            /** @description The event log does not reach the last block yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

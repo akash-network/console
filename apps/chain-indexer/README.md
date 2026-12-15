@@ -250,6 +250,7 @@ The table belongs to the `staking` module: `BACKFILL_MODULE=staking BACKFILL_RES
 | Grant messages (`backfill-trial-credit-spend`)                    | `chain_indexer_grant_messages`          | `GET /v1/messages`, `GET /v1/addresses/{address}/first-transaction` |
 | Bids on single-GPU deployments (GPU prices)                       | `chain_indexer_gpu_deployment_bids`     | `GET /v1/gpu-deployment-bids`                                       |
 | Provider revenue (`GET /internal/financial`)                      | `chain_indexer_provider_lease_revenues` | `GET /v1/provider-lease-revenues`                                   |
+| Wallets frozen by their owner (frozen-wallet dashboard snapshot)  | `chain_indexer_owner_wallet_freezes`    | `GET /v1/wallet-freezes/owner-count`                                |
 
 Apart from the dashboard, these are every read `apps/api` makes of the legacy `transaction`, `message`, `addressReference` and `transaction_event` tables, which this database has no equivalent of. The rest of its chain reads go through the compatibility views below. The dashboard runs on the views too, and more exactly: there `compare` is the first block 24 hours before the newest one, as in the legacy database, while `chain_indexer_dashboard_stats` answers it from the nearest day close. Leave that flag off once `apps/api` reads the views.
 
