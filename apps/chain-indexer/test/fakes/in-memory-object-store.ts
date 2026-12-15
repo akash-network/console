@@ -3,8 +3,8 @@ import type { ArchiveObjectStore } from "@src/providers/archive.provider";
 /**
  * Stateful stand-in for the GCS SDK slice the archive uses, with real generation semantics:
  * save with ifGenerationMatch 0 throws code 412 when the key already exists, download throws
- * code 404 when absent, delete honors ignoreNotFound. Errors carry numeric `code` like the
- * SDK's ApiError so the service's duck-typed detection works unchanged.
+ * code 404 when absent, delete honors ignoreNotFound, and a listing comes back in key order.
+ * Errors carry numeric `code` like the SDK's ApiError so the service's duck-typed detection works unchanged.
  */
 export class InMemoryObjectStore implements ArchiveObjectStore {
   readonly objects = new Map<string, Buffer>();
@@ -38,8 +38,17 @@ export class InMemoryObjectStore implements ArchiveObjectStore {
             throw httpError(404, `object ${objectKey} not found`);
           }
           this.objects.delete(objectKey);
-        }
-      })
+        },
+        exists: async (): Promise<[boolean]> => [this.objects.has(`${name}/${key}`)]
+      }),
+      getFiles: async (query: { prefix: string; maxResults: number }): Promise<[Array<{ name: string }>]> => {
+        const bucketPrefix = `${name}/`;
+        const names = [...this.objects.keys()]
+          .filter(objectKey => objectKey.startsWith(`${bucketPrefix}${query.prefix}`))
+          .map(objectKey => objectKey.slice(bucketPrefix.length))
+          .sort();
+        return [names.slice(0, query.maxResults).map(objectName => ({ name: objectName }))];
+      }
     };
   }
 

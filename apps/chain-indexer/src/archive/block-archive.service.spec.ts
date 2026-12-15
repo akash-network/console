@@ -42,6 +42,30 @@ describe(BlockArchiveService.name, () => {
     expect(store.objects.size).toBe(0);
   });
 
+  it("finds the lowest staged height, whatever order the blocks were staged in", async () => {
+    const { service } = setup();
+    await service.putChunkIfAbsent({ start: 1, end: 999 }, buildChunkRecords(1, 999));
+    await service.putStagedBlockIfAbsent(buildRawBlockRecord(10_500));
+    await service.putStagedBlockIfAbsent(buildRawBlockRecord(9_999));
+
+    await expect(service.oldestStagedHeight()).resolves.toBe(9_999);
+  });
+
+  it("finds no staged height when only chunks are archived", async () => {
+    const { service } = setup();
+    await service.putChunkIfAbsent({ start: 1, end: 999 }, buildChunkRecords(1, 999));
+
+    await expect(service.oldestStagedHeight()).resolves.toBeNull();
+  });
+
+  it("tells a range with a chunk from one without", async () => {
+    const { service } = setup();
+    await service.putChunkIfAbsent({ start: 2_000, end: 2_999 }, buildChunkRecords(2_000, 2_999));
+
+    await expect(service.hasChunk({ start: 2_000, end: 2_999 })).resolves.toBe(true);
+    await expect(service.hasChunk({ start: 3_000, end: 3_999 })).resolves.toBe(false);
+  });
+
   it("round-trips a staged block", async () => {
     const { service } = setup();
     const record = buildRawBlockRecord(42);
