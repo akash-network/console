@@ -80,6 +80,8 @@ type Props = {
   locked?: boolean;
   /** Returns whether a GPU model is blocked for the current (trial) user; blocked models lock in the model picker. */
   isBlockedModel?: (vendor?: string | null, model?: string | null) => boolean;
+  /** The trial can't deploy on any GPU, so the card says up front that one needs credits, while still letting the trial pick one to see its bids. */
+  needsCreditsForGpu?: boolean;
   /** A trial wallet can't opt into the GPU interconnect. */
   isInterconnectTrialBlocked?: boolean;
   onUnlock?: () => void;
@@ -94,6 +96,7 @@ export const GpuCard: FC<Props> = ({
   serviceIndex,
   locked = false,
   isBlockedModel = () => false,
+  needsCreditsForGpu = false,
   isInterconnectTrialBlocked = false,
   onUnlock,
   onUnlockInterconnect,
@@ -151,6 +154,12 @@ export const GpuCard: FC<Props> = ({
       >
         <fieldset disabled={locked} className="flex flex-col gap-4 border-0 p-0">
           <p className="text-sm text-muted-foreground">Add accelerators for inference, training or rendering.</p>
+          {needsCreditsForGpu && (
+            <p className="flex items-start gap-2 text-sm text-muted-foreground">
+              <LockIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>GPUs aren&apos;t included in your free trial. Pick one to see which providers can run it, then add credits to deploy.</span>
+            </p>
+          )}
 
           {fields.length > 0 ? (
             <d.GpuModelFields
@@ -726,7 +735,7 @@ function AvailabilityColumnLabels() {
 type AvailabilityHintProps = {
   providerCount: number | null;
   gpuCount: number | null;
-  /** Flags only a model none of whose providers bid on recent test deployments, so a few silent ones among many never deter. */
+  /** Flags only a model none of whose providers bid on recent deployments, so a few silent ones among many never deter. */
   bidsUnlikely?: boolean;
   CustomTooltip?: typeof DEPENDENCIES.CustomTooltip;
 };

@@ -1,12 +1,16 @@
 import type { ComponentProps } from "react";
+import { useMemo, useState } from "react";
+import { FormProvider, useForm } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 
-import type { ServiceType } from "@src/types";
-import { defaultService } from "@src/utils/sdl/data";
-import type { ServiceCard } from "../ServiceCard/ServiceCard";
-import { ServiceStack } from "./ServiceStack";
+import type { SdlBuilderFormValuesType, ServiceType } from "@src/types";
+import { defaultPlacement, defaultService } from "@src/utils/sdl/data";
+import type { ImageFieldCue } from "../../ImageFieldCueProvider/ImageFieldCueProvider";
+import { ImageFieldCueProvider } from "../../ImageFieldCueProvider/ImageFieldCueProvider";
+import { DEPENDENCIES as SERVICE_CARD_DEPENDENCIES, ServiceCard } from "../ServiceCard/ServiceCard";
+import { DEPENDENCIES, ServiceStack } from "./ServiceStack";
 
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 type CardProps = ComponentProps<typeof ServiceCard>;
@@ -46,6 +50,42 @@ describe(ServiceStack.name, () => {
     rerender({ selectedServiceId: "api" });
 
     expect(cardProps("api").isExpanded).toBe(true);
+  });
+
+  it("expands the selected service's card again when an image field cue points at it", () => {
+    const { cardProps, rerender } = setup({ selectedServiceId: "api" });
+    act(() => cardProps("api").onExpandedChange(false));
+    expect(cardProps("api").isExpanded).toBe(false);
+
+    rerender({ cue: { serviceId: "api", reason: "refused_submit" } });
+
+    expect(cardProps("api").isExpanded).toBe(true);
+  });
+
+  it("expands the card an image field cue points at when the stack is first shown", () => {
+    const { cardProps } = setup({ selectedServiceId: "web", cue: { serviceId: "api", reason: "refused_submit" } });
+
+    expect(cardProps("api").isExpanded).toBe(true);
+  });
+
+  it("lets the user collapse a card again while the cue that opened it still stands", () => {
+    const cue: ImageFieldCue = { serviceId: "api", reason: "refused_submit" };
+    const { cardProps, rerender } = setup({ selectedServiceId: "api", cue });
+
+    act(() => cardProps("api").onExpandedChange(false));
+    rerender({ cue });
+
+    expect(cardProps("api").isExpanded).toBe(false);
+  });
+
+  it("opens a collapsed service and puts the focus in its image field when a cue points at it", async () => {
+    const { raiseCue } = setupWithImageFields();
+    await userEvent.click(screen.getByRole("button", { name: "Collapse api" }));
+    expect(within(screen.getByRole("region", { name: "api service" })).queryByRole("textbox", { name: "Docker image" })).not.toBeInTheDocument();
+
+    raiseCue({ serviceId: "api", reason: "refused_submit" });
+
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "api service" })).getByRole("textbox", { name: "Docker image" })).toHaveFocus());
   });
 
   it("selects a service when its card is expanded", () => {
@@ -104,12 +144,12 @@ describe(ServiceStack.name, () => {
     expect(screen.getByRole("button", { name: "Add service" })).toBeDisabled();
   });
 
-  function setup(input: { selectedServiceId?: string; canRemoveService?: boolean; locked?: CardProps["locked"] }) {
+  function setup(input: { selectedServiceId?: string; canRemoveService?: boolean; locked?: CardProps["locked"]; cue?: ImageFieldCue }) {
     const ServiceCard = vi.fn((props: CardProps) => <div>{props.service.title}</div>);
     const onSelectService = vi.fn();
     const onRemoveService = vi.fn();
     const onAddService = vi.fn(() => "db");
-    const stack = (overrides: { selectedServiceId?: string; services?: ComponentProps<typeof ServiceStack>["services"] }) => (
+    const stack = (overrides: { selectedServiceId?: string; services?: ComponentProps<typeof ServiceStack>["services"]; cue?: ImageFieldCue }) => (
       <ServiceStack
         services={overrides.services ?? defaultServices()}
         selectedServiceId={overrides.selectedServiceId ?? input.selectedServiceId ?? "web"}
@@ -118,7 +158,7 @@ describe(ServiceStack.name, () => {
         onRemoveService={onRemoveService}
         onAddService={onAddService}
         locked={input.locked}
-        dependencies={{ ServiceCard }}
+        dependencies={{ ServiceCard, useImageFieldCue: () => ({ cue: overrides.cue ?? input.cue ?? null, onCueFollowed: vi.fn() }) }}
       />
     );
     const rendered = render(stack({}));
@@ -131,6 +171,40 @@ describe(ServiceStack.name, () => {
       rerender: (overrides: Parameters<typeof stack>[0]) => rendered.rerender(stack(overrides)),
       cardProps: (serviceId: string) => ServiceCard.mock.calls.filter(([props]) => props.service.id === serviceId).at(-1)?.[0] as CardProps
     };
+  }
+
+  function setupWithImageFields() {
+    const placement = { ...defaultPlacement(), id: "placement-1" };
+    const values: SdlBuilderFormValuesType = { placements: [placement], services: [service("web"), service("api")], endpoints: [] };
+    let raiseCue: (cue: ImageFieldCue) => void = () => undefined;
+    const Harness = () => {
+      const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values });
+      const [cue, setCue] = useState<ImageFieldCue | null>(null);
+      const cueContext = useMemo(() => ({ cue, onCueFollowed: () => setCue(null) }), [cue]);
+      raiseCue = setCue;
+      return (
+        <FormProvider {...form}>
+          <ImageFieldCueProvider value={cueContext}>
+            <ServiceStack
+              services={values.services.map((stacked, index) => ({ service: stacked, index }))}
+              selectedServiceId="api"
+              onSelectService={vi.fn()}
+              canRemoveService
+              onRemoveService={vi.fn()}
+              onAddService={vi.fn(() => "db")}
+              dependencies={{ ...DEPENDENCIES, ServiceCard: ServiceCardWithImageSectionOnly }}
+            />
+          </ImageFieldCueProvider>
+        </FormProvider>
+      );
+    };
+    render(<Harness />);
+
+    return { raiseCue: (cue: ImageFieldCue) => act(() => raiseCue(cue)) };
+  }
+
+  function ServiceCardWithImageSectionOnly(props: CardProps) {
+    return <ServiceCard {...props} dependencies={{ ...SERVICE_CARD_DEPENDENCIES, HardwareSection: () => null, AdditionalSection: () => null }} />;
   }
 
   function defaultServices() {

@@ -9,7 +9,7 @@ import { UserWalletRepository } from "@src/billing/repositories";
 import { UserRepository } from "./user.repository";
 
 import { seedOrganization } from "@test/seeders/db/organization.seeder";
-import { seedOwnWalletOf } from "@test/seeders/db/user-with-wallet.seeder";
+import { seedOwnWalletOf, seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
 
 describe(UserRepository.name, () => {
   describe("markAsActive", () => {
@@ -201,6 +201,122 @@ describe(UserRepository.name, () => {
     });
   });
 
+  describe("markTrialUnavailable", () => {
+    it("marks a user's trial unavailable once, keeping the first time", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+
+      await userRepository.markTrialUnavailable(user.id);
+      const firstMarkedAt = (await userRepository.findById(user.id))?.trialUnavailableAt;
+      await userRepository.markTrialUnavailable(user.id);
+      const secondMarkedAt = (await userRepository.findById(user.id))?.trialUnavailableAt;
+
+      expect(firstMarkedAt).toBeInstanceOf(Date);
+      expect(secondMarkedAt).toEqual(firstMarkedAt);
+    });
+
+    it("marks a user whose own wallet is not activated yet", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      await seedOwnWalletOf(user.id);
+
+      await userRepository.markTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeInstanceOf(Date);
+    });
+
+    it("leaves a user whose own wallet is already activated unmarked", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      const wallet = await seedOwnWalletOf(user.id);
+      await container.resolve(UserWalletRepository).claimActivation(wallet.id, { endTrial: false });
+
+      await userRepository.markTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeNull();
+    });
+
+    it("marks a user whatever wallet another user has activated, and leaves that user unmarked", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      const otherUser = await createTestUser();
+      const otherWallet = await seedOwnWalletOf(otherUser.id);
+      await container.resolve(UserWalletRepository).claimActivation(otherWallet.id, { endTrial: false });
+
+      await userRepository.markTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeInstanceOf(Date);
+      expect((await userRepository.findById(otherUser.id))?.trialUnavailableAt).toBeNull();
+    });
+  });
+
+  describe("markTrialUnavailable and clearTrialUnavailable under an ability", () => {
+    it("leave a user the attached ability may not update as they were", async () => {
+      const { userRepository, createTestUser } = setup();
+      const unmarkedUser = await createTestUser();
+      const markedUser = await createTestUser();
+      await userRepository.markTrialUnavailable(markedUser.id);
+      const scopedToSomeoneElse = userRepository.accessibleBy(
+        createMongoAbility([{ action: "update", subject: "User", conditions: { id: faker.string.uuid() } }]),
+        "update"
+      );
+
+      await scopedToSomeoneElse.markTrialUnavailable(unmarkedUser.id);
+      await scopedToSomeoneElse.clearTrialUnavailable(markedUser.id);
+
+      expect((await userRepository.findById(unmarkedUser.id))?.trialUnavailableAt).toBeNull();
+      expect((await userRepository.findById(markedUser.id))?.trialUnavailableAt).toBeInstanceOf(Date);
+    });
+
+    it("write a user the attached ability may update", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      const scopedToUser = userRepository.accessibleBy(createMongoAbility([{ action: "update", subject: "User", conditions: { id: user.id } }]), "update");
+
+      await scopedToUser.markTrialUnavailable(user.id);
+      const markedAt = (await userRepository.findById(user.id))?.trialUnavailableAt;
+      await scopedToUser.clearTrialUnavailable(user.id);
+
+      expect(markedAt).toBeInstanceOf(Date);
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeNull();
+    });
+  });
+
+  describe("clearTrialUnavailable", () => {
+    it("clears the mark of that user only", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      const otherUser = await createTestUser();
+      await userRepository.markTrialUnavailable(user.id);
+      await userRepository.markTrialUnavailable(otherUser.id);
+
+      await userRepository.clearTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeNull();
+      expect((await userRepository.findById(otherUser.id))?.trialUnavailableAt).toBeInstanceOf(Date);
+    });
+
+    it("lets the trial be marked unavailable again afterwards", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+      await userRepository.markTrialUnavailable(user.id);
+      await userRepository.clearTrialUnavailable(user.id);
+
+      await userRepository.markTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeInstanceOf(Date);
+    });
+
+    it("leaves a user that was never marked as they were", async () => {
+      const { userRepository, createTestUser } = setup();
+      const user = await createTestUser();
+
+      await userRepository.clearTrialUnavailable(user.id);
+
+      expect((await userRepository.findById(user.id))?.trialUnavailableAt).toBeNull();
+    });
+  });
+
   describe("findTrialUsersByFingerprint", () => {
     it("matches only users whose trial wallet is activated", async () => {
       const { userRepository, createTestUser } = setup();
@@ -245,6 +361,70 @@ describe(UserRepository.name, () => {
       const matches = await userRepository.findTrialUsersByFingerprint(fingerprint, currentUser.id);
 
       expect(matches).toEqual([{ id: trialUser.id }]);
+    });
+  });
+
+  describe("findGrantedTrialByFingerprint", () => {
+    it("matches the device's accounts that got a trial inside the window, latest trial first, however long ago they were last active", async () => {
+      const { userRepository, fingerprint, signup, seedAccount } = await setupDevice();
+      const idleForWeeks = await seedAccount({ isTrialing: true, activatedAt: subDays(new Date(), 20) }, { lastActiveAt: subDays(new Date(), 20) });
+      const stillActive = await seedAccount({ isTrialing: true, activatedAt: subHours(new Date(), 1) }, { lastActiveAt: new Date() });
+
+      const matches = await userRepository.findGrantedTrialByFingerprint(fingerprint, signup.id, 30);
+
+      expect(matches).toEqual([
+        { id: stillActive.id, email: stillActive.email },
+        { id: idleForWeeks.id, email: idleForWeeks.email }
+      ]);
+    });
+
+    it("matches a trial that has since ended by converting or by being wiped for abuse", async () => {
+      const { userRepository, userWalletRepository, fingerprint, signup, seedAccount } = await setupDevice();
+      const converted = await seedAccount({ isTrialing: false, activatedAt: subDays(new Date(), 6), trialEndedAt: subDays(new Date(), 5) });
+      const wiped = await seedAccount({ isTrialing: true, activatedAt: subDays(new Date(), 4) });
+      await userWalletRepository.lockForAbuse(wiped.walletId, "hard_signature");
+      const wipedBeforeTrialEndWasRecorded = await seedAccount({
+        isTrialing: false,
+        activatedAt: subDays(new Date(), 3),
+        abuseLockedAt: subDays(new Date(), 2)
+      });
+
+      const matches = await userRepository.findGrantedTrialByFingerprint(fingerprint, signup.id, 30);
+
+      expect(matches.map(match => match.id)).toEqual([wipedBeforeTrialEndWasRecorded.id, wiped.id, converted.id]);
+    });
+
+    it("matches no account whose wallet never got a trial, whether it was paid for, refused its trial or never activated", async () => {
+      const { userRepository, userWalletRepository, fingerprint, signup, seedAccount } = await setupDevice();
+      const paid = await seedAccount({ isTrialing: true });
+      await userWalletRepository.claimActivation(paid.walletId, { endTrial: true });
+      const refused = await seedAccount({ isTrialing: true });
+      await userWalletRepository.activateLockedForAbuse(refused.walletId, "deleted_trial_account");
+      await seedAccount({ isTrialing: true });
+
+      const matches = await userRepository.findGrantedTrialByFingerprint(fingerprint, signup.id, 30);
+
+      expect(matches).toEqual([]);
+    });
+
+    it("matches no trial granted before the window", async () => {
+      const { userRepository, fingerprint, signup, seedAccount } = await setupDevice();
+      const insideWindow = await seedAccount({ isTrialing: true, activatedAt: subDays(new Date(), 29) });
+      await seedAccount({ isTrialing: true, activatedAt: subDays(new Date(), 31) });
+
+      const matches = await userRepository.findGrantedTrialByFingerprint(fingerprint, signup.id, 30);
+
+      expect(matches.map(match => match.id)).toEqual([insideWindow.id]);
+    });
+
+    it("matches neither a trial on another device nor the asking account's own", async () => {
+      const { userRepository, fingerprint, seedAccount } = await setupDevice();
+      const asking = await seedAccount({ isTrialing: true, activatedAt: subDays(new Date(), 1) });
+      await seedAccount({ isTrialing: true, activatedAt: subDays(new Date(), 1) }, { lastFingerprint: faker.string.alphanumeric(24) });
+
+      const matches = await userRepository.findGrantedTrialByFingerprint(fingerprint, asking.id, 30);
+
+      expect(matches).toEqual([]);
     });
   });
 
@@ -411,6 +591,23 @@ describe(UserRepository.name, () => {
       await expect(userRepository.findIdsWithVerifiedEmail(`jane@${domain}`)).resolves.toEqual([]);
     });
   });
+
+  async function setupDevice() {
+    const userRepository = container.resolve(UserRepository);
+    const fingerprint = faker.string.alphanumeric(24);
+
+    return {
+      userRepository,
+      userWalletRepository: container.resolve(UserWalletRepository),
+      fingerprint,
+      signup: await userRepository.create({ ...newUserInput(), lastFingerprint: fingerprint }),
+      seedAccount: async (wallet: Parameters<typeof seedUserWithWallet>[0], user: { lastActiveAt?: Date; lastFingerprint?: string } = {}) => {
+        const seeded = await seedUserWithWallet({ activatedAt: null, ...wallet, user: { ...newUserInput(), lastFingerprint: fingerprint, ...user } });
+
+        return { id: seeded.user.id, email: seeded.user.email, walletId: seeded.wallet.id };
+      }
+    };
+  }
 
   function setupDomain() {
     const userRepository = container.resolve(UserRepository);

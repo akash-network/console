@@ -736,6 +736,8 @@ export interface paths {
                 whatsNewSeenReleaseIds: string[];
                 /** @description Why the account is suspended or terminated, as written for the user; null while active */
                 accountStatusReason: string | null;
+                /** @description Whether a free trial is unavailable to this account, which can still deploy after adding funds */
+                isTrialUnavailable: boolean;
               };
             };
           };
@@ -5383,7 +5385,15 @@ export interface paths {
             | "sinkVoidedUakt"
             | "sinkRefundPendingUakt"
             | "sinkRefundedUakt"
-            | "sinkUniqueSenders";
+            | "sinkUniqueSenders"
+            | "frozenWalletCount"
+            | "frozenByOwnerWalletCount"
+            | "frozenByUpgradeWalletCount"
+            | "frozenUakt"
+            | "frozenLiquidUakt"
+            | "frozenStakedUakt"
+            | "frozenUnbondingUakt"
+            | "frozenHeldUakt";
         };
         cookie?: never;
       };
@@ -5754,6 +5764,65 @@ export interface paths {
                 /** @description AKT sent to Solana, capped per delegator at its liquid unbonded AKT */
                 sentFromLiquidUakt: number;
               }[];
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/frozen-wallets/dashboard-data": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the number of wallets frozen through the hold module and the AKT they own */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Returns the latest frozen wallet figures and those of the day before, each null until a snapshot exists for it */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              now: {
+                date: string;
+                walletCount: number;
+                ownerFrozenWalletCount: number;
+                upgradeFrozenWalletCount: number;
+                totalUakt: number;
+                liquidUakt: number;
+                stakedUakt: number;
+                unbondingUakt: number;
+                heldUakt: number;
+              } | null;
+              compare: {
+                date: string;
+                walletCount: number;
+                ownerFrozenWalletCount: number;
+                upgradeFrozenWalletCount: number;
+                totalUakt: number;
+                liquidUakt: number;
+                stakedUakt: number;
+                unbondingUakt: number;
+                heldUakt: number;
+              } | null;
             };
           };
         };
@@ -16340,7 +16409,7 @@ export interface operations {
                 /** @description Downtime clipped to that day, in seconds (max 86400) */
                 downtimeSeconds: number;
               }[];
-              /** @description Present when the request asks for a GPU model: true when Console's GPU checks of the requested models listed the provider on every check of the last 48 hours, at least 3 of them, and it bid on none */
+              /** @description Present when the request asks for a GPU model: true when Console's GPU checks of the requested models listed the provider on every check of the last 48 hours, at least 3 of them, and it bid on none; once Console enforces its user deployment rule, also true when, in the last 2 hours, at least 3 Console deployments of a requested model from at least 2 deployer addresses listed the provider since its last bid on that model and it bid on none, unless, in that window, it bid on another requested model that has not met the same bar since */
               isNotBidding?: boolean;
               /**
                * Format: date-time
@@ -17812,6 +17881,8 @@ export interface operations {
                       service: string;
                       /** @description The image the service now runs, when the update changed it. */
                       image?: string;
+                      /** @description The image the service ran before, when the update changed it on a service that already had one. */
+                      previousImage?: string;
                       /** @description Environment variables the update added, by name. */
                       addedEnv?: string[];
                       /** @description Environment variables the update gave a new value, by name. */
@@ -17970,6 +18041,8 @@ export interface operations {
                     service: string;
                     /** @description The image the service now runs, when the update changed it. */
                     image?: string;
+                    /** @description The image the service ran before, when the update changed it on a service that already had one. */
+                    previousImage?: string;
                     /** @description Environment variables the update added, by name. */
                     addedEnv?: string[];
                     /** @description Environment variables the update gave a new value, by name. */
@@ -18966,7 +19039,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Deployments of the organization are still running or being created (`active_deployments`) */
+      /** @description Deployments of the organization are still running or being created (`active_deployments`), or it still has Git deployments (`git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -19117,7 +19190,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`) */
+      /** @description The caller owns the organization and has to transfer ownership first (`owner_cannot_leave`), or created Git deployments in it (`member_git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -19847,7 +19920,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The organization would be left without an owner (`last_owner`) */
+      /** @description The organization would be left without an owner (`last_owner`), or the member created Git deployments in it (`member_git_deployments`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -25654,6 +25727,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description Another change to the App is still in progress (`app_busy`) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   listAppBuilds: {
@@ -25773,6 +25853,13 @@ export interface operations {
       };
       /** @description App not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another change to the App is still in progress (`app_busy`) */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -25905,7 +25992,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The build never became ready, or production already runs it */
+      /** @description The build never became ready, production already runs it, or another change to the App is still in progress (`app_busy`) */
       409: {
         headers: {
           [name: string]: unknown;

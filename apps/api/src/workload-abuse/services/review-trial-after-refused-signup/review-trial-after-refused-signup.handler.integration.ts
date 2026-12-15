@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { type ApiPgDatabase, JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
+import { CORE_CONFIG } from "@src/core/providers/config.provider";
+import { INTERNAL_TOKEN_HEADER } from "@src/middlewares/internal-token/internal-token.middleware";
+import { app } from "@src/rest-app";
 import type { UserOutput } from "@src/user/repositories";
 import { RefusedSignupService } from "@src/workload-abuse/services/refused-signup/refused-signup.service";
 import { TrialSignupHoldService } from "@src/workload-abuse/services/trial-signup-hold/trial-signup-hold.service";
@@ -52,6 +55,16 @@ describe(ReviewTrialAfterRefusedSignupHandler.name, () => {
         ].join("\n")
       }
     ]);
+  });
+
+  it("holds the trial of an account created in a browser whose refusal the auth provider reported", async () => {
+    const { browser, reportRefusalIn, signUpIn, isHeld } = await setup();
+    const report = await reportRefusalIn(browser);
+    const account = await signUpIn(browser, "next@fresh-domain.xyz");
+
+    expect(report.status).toBe(204);
+    expect(await isHeld(account)).toBe(true);
+    expect(await findJobRows(ReviewTrialAfterRefusedSignup[JOB_NAME], { singletonKey: reviewTrialAfterRefusedSignupKeyFor(account.id) })).toHaveLength(1);
   });
 
   it("grants the trial of an account created in a browser that was never refused", async () => {
@@ -157,6 +170,12 @@ describe(ReviewTrialAfterRefusedSignupHandler.name, () => {
       slackPosts,
       browser: { ip: faker.internet.ipv4(), userAgent: `Mozilla/5.0 Chrome/${faker.number.int({ min: 100, max: 999 })}.0` },
       refuseSignupIn: (browser: { ip: string; userAgent: string }) => refusedSignupService.remember(browser),
+      reportRefusalIn: async (browser: { ip: string; userAgent: string }) =>
+        await app.request("/internal/auth/refused-signups", {
+          method: "POST",
+          headers: { "content-type": "application/json", [INTERNAL_TOKEN_HEADER]: container.resolve(CORE_CONFIG).INTERNAL_API_TOKEN ?? "" },
+          body: JSON.stringify(browser)
+        }),
       signUpIn: (browser: { ip: string; userAgent: string }, email: string) =>
         seedUser({ userId: faker.string.uuid(), email, emailVerified: true, lastIp: browser.ip, lastUserAgent: browser.userAgent }),
       isHeld: (user: UserOutput) => holdService.isHeld(user),

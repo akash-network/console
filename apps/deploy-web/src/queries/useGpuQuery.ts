@@ -29,11 +29,12 @@ export function useProviderGpus(providerAddress: string) {
   });
 }
 
-export function useTrialGpuAvailability() {
+export function useTrialGpuAvailability({ enabled = true }: { enabled?: boolean } = {}) {
   const { publicConsoleApiHttpClient } = useServices();
   return useQuery({
     queryKey: QueryKeys.getTrialGpuAvailabilityKey(),
     queryFn: () => publicConsoleApiHttpClient.get<{ data: TrialGpuAvailability[] }>(ApiUrlService.trialGpuAvailability()).then(response => response.data.data),
-    staleTime: TRIAL_GPU_AVAILABILITY_STALE_TIME_MS
+    staleTime: TRIAL_GPU_AVAILABILITY_STALE_TIME_MS,
+    enabled
   });
 }

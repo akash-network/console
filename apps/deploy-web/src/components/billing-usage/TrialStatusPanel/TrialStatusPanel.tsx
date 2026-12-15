@@ -6,11 +6,13 @@ import { Clock, Cpu, Lock, Timer } from "lucide-react";
 import { BONUS_PERCENT, MAX_BONUS } from "@src/components/billing-usage/FirstPurchaseBonusAlert/FirstPurchaseBonusAlert";
 import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
 import { useAddCredits } from "@src/hooks/useAddCredits";
+import { useFlag } from "@src/hooks/useFlag";
 import { useTrialStatus } from "./useTrialStatus";
 
 export const DEPENDENCIES = {
   useTrialStatus,
   useAddCredits,
+  useFlag,
   Button,
   Card,
   Progress,
@@ -26,13 +28,18 @@ const UNLOCK_SHEET_DESCRIPTION = "Purchase credits to unlock GPUs, unlimited run
 export const TrialStatusPanel: React.FunctionComponent<{ dependencies?: typeof DEPENDENCIES }> = ({ dependencies: d = DEPENDENCIES }) => {
   const trial = d.useTrialStatus();
   const openAddCredits = d.useAddCredits();
+  const isTrialGpuDisabled = d.useFlag("trial_gpu_disabled");
 
   if (!trial.isTrialing) return null;
 
   const limitations = [
     { icon: <d.Clock className="h-4 w-4 text-muted-foreground" />, text: `Deployments close automatically after ${trial.deploymentDurationHours} hours` },
-    { icon: <d.Cpu className="h-4 w-4 text-muted-foreground" />, text: "High-end GPUs are locked, though lower-end GPUs stay available" },
-    { icon: <d.Lock className="h-4 w-4 text-muted-foreground" />, text: "GPU interconnect and GPU-backed confidential compute are unavailable" }
+    ...(isTrialGpuDisabled
+      ? [{ icon: <d.Lock className="h-4 w-4 text-muted-foreground" />, text: "GPUs are locked. Purchase credits to deploy on any GPU" }]
+      : [
+          { icon: <d.Cpu className="h-4 w-4 text-muted-foreground" />, text: "High-end GPUs are locked, though lower-end GPUs stay available" },
+          { icon: <d.Lock className="h-4 w-4 text-muted-foreground" />, text: "GPU interconnect and GPU-backed confidential compute are unavailable" }
+        ])
   ];
 
   return (

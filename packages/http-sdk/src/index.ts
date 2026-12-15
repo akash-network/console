@@ -17,6 +17,7 @@ export * from "./lease/lease-state";
 export * from "./utils/isHttpError";
 export * from "./git-hub/git-hub-http.service";
 export * from "./cosmos";
+export * from "./hold/hold-http.service";
 export * from "./stripe/stripe.service";
 export * from "./stripe/stripe.types";
 export { createHttpClient, type HttpClient, type HttpClientOptions } from "./utils/httpClient";

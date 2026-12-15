@@ -43,6 +43,42 @@ const NO_QUERY = { isLoading: false, isError: false, isSuccess: false, data: und
 
 const REMOVED_ERROR = new ApiError(410, { code: "template_removed", message: "This template was removed", data: { title: "Open WebUI + vLLM" } }, "410");
 
+const GPU_SDL = `
+version: "2.0"
+services:
+  app:
+    image: comfyui
+    expose:
+      - port: 8188
+        to:
+          - global: true
+profiles:
+  compute:
+    app:
+      resources:
+        cpu:
+          units: 6
+        memory:
+          size: 35Gi
+        gpu:
+          units: 1
+          attributes:
+            vendor:
+              nvidia:
+        storage:
+          size: 50Gi
+  placement:
+    akash:
+      pricing:
+        app:
+          denom: uact
+          amount: 10000
+deployment:
+  app:
+    akash:
+      profile: app
+      count: 1
+`;
 const SECRET_REFERENCE_SDL = 'version: "2.0"\nservices:\n  web:\n    image: nginx\n    env:\n      - "API_KEY=ac-secret://API_KEY"\n';
 
 describe(ConfigureDeployment.name, () => {
@@ -533,6 +569,49 @@ describe(ConfigureDeployment.name, () => {
       expect.objectContaining({ initialSdl: SECRET_REFERENCE_SDL, intent: expect.objectContaining({ sdlStrategy: "edit" }) }),
       expect.anything()
     );
+  });
+
+  it("hands a GPU auto-deploy to the manual form when the trial doesn't include GPUs, so the trial sees its bids and pays at review", () => {
+    const { AutoDeployFlow, ConfigureDeploymentForm } = setup({
+      templateId: "tpl-1",
+      sdlStrategy: "default",
+      bidStrategy: "auto",
+      autoDeployStart: "tpl-1",
+      isGpuLocked: true,
+      template: { isLoading: false, isError: false, data: mock<TemplateOutput>({ deploy: GPU_SDL }) }
+    });
+
+    expect(AutoDeployFlow).not.toHaveBeenCalled();
+    expect(ConfigureDeploymentForm).toHaveBeenCalledWith(
+      expect.objectContaining({ initialSdl: GPU_SDL, intent: expect.objectContaining({ sdlStrategy: "edit" }) }),
+      expect.anything()
+    );
+  });
+
+  it("keeps a GPU auto-deploy on the auto flow for an account that can deploy GPUs", () => {
+    const { AutoDeployFlow, ConfigureDeploymentForm } = setup({
+      templateId: "tpl-1",
+      sdlStrategy: "default",
+      bidStrategy: "auto",
+      autoDeployStart: "tpl-1",
+      isGpuLocked: false,
+      template: { isLoading: false, isError: false, data: mock<TemplateOutput>({ deploy: GPU_SDL }) }
+    });
+
+    expect(ConfigureDeploymentForm).not.toHaveBeenCalled();
+    expect(AutoDeployFlow).toHaveBeenCalledWith(expect.objectContaining({ sdl: GPU_SDL }), expect.anything());
+  });
+
+  it("keeps an auto-deploy without a GPU on the auto flow when the trial doesn't include GPUs", () => {
+    const { AutoDeployFlow } = setup({
+      templateId: helloWorldTemplate.code,
+      sdlStrategy: "default",
+      bidStrategy: "auto",
+      autoDeployStart: helloWorldTemplate.code,
+      isGpuLocked: true
+    });
+
+    expect(AutoDeployFlow).toHaveBeenCalledWith(expect.objectContaining({ sdl: helloWorldTemplate.content }), expect.anything());
   });
 
   it("keeps an auto-deploy intent on the auto flow when its SDL references no secret", () => {
@@ -1189,7 +1268,10 @@ describe(ConfigureDeployment.name, () => {
 
       it.each([
         { label: "an awesome-akash template", input: { templateId: "tpl-1", isTemplateMarketplaceEnabled: true } },
-        { label: "a resumed draft", input: { templateId: "tpl-1", isTemplateMarketplaceEnabled: true, draftId: "resumed", drafts: { resumed: { sdl: "resumed: sdl" } } } },
+        {
+          label: "a resumed draft",
+          input: { templateId: "tpl-1", isTemplateMarketplaceEnabled: true, draftId: "resumed", drafts: { resumed: { sdl: "resumed: sdl" } } }
+        },
         {
           label: "a resumed draft of a Console template",
           input: {
@@ -1907,6 +1989,7 @@ describe(ConfigureDeployment.name, () => {
     sourceDseq?: string;
     urlTemplateVersion?: string;
     routerWritesUrl?: boolean;
+    isGpuLocked?: boolean;
   }) {
     sessionStorage.clear();
     const store = createStore();
@@ -2048,6 +2131,7 @@ describe(ConfigureDeployment.name, () => {
       useTrackTemplateEvent,
       useRecordTemplateView,
       useServices: () => mock<ReturnType<typeof DEPENDENCIES.useServices>>({ analyticsService }),
+      useTrialGate: () => ({ isRestricted: !!input.isGpuLocked, isWalletReady: true, isGpuLocked: input.isGpuLocked ?? false }),
       Snackbar: vi.fn(() => null) as never
     };
 

@@ -1,6 +1,7 @@
 import createError from "http-errors";
-import { singleton } from "tsyringe";
+import { inject, singleton } from "tsyringe";
 
+import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { signGithubAppJwt } from "@src/git-deployment/lib/github-app-jwt/github-app-jwt";
 import type { RepositoryReference } from "@src/git-deployment/lib/repository-reference/repository-reference";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
@@ -30,7 +31,14 @@ type InstallationPayload = { id: number; account: { login: string; type: string 
 /** Every call Console makes to GitHub, so another Git provider can later stand behind the same shape. */
 @singleton()
 export class GithubService {
-  constructor(@InjectGitDeploymentConfig() private readonly config: GitDeploymentConfig) {}
+  readonly #logger: ReturnType<CreateLogger>;
+
+  constructor(
+    @InjectGitDeploymentConfig() private readonly config: GitDeploymentConfig,
+    @inject(LOGGER_FACTORY) createLogger: CreateLogger
+  ) {
+    this.#logger = createLogger({ context: GithubService.name });
+  }
 
   /** Undefined until every GitHub App setting is present, so a half-configured environment offers public repositories only. */
   get app(): GithubAppCredentials | undefined {
@@ -200,8 +208,20 @@ export class GithubService {
 
   /** Reads made for no installation fall back to Console's own token, which only lifts GitHub's anonymous rate limit: callers still refuse private repositories. */
   async #requestUrl(url: string, token?: string, headers: Record<string, string> = {}): Promise<Response> {
+    const sharedToken = token ? undefined : this.config.GITHUB_PAT;
+    const response = await this.#fetch(url, token ?? sharedToken, headers);
+
+    if (response.status !== 401 || !sharedToken) return response;
+
+    this.#logger.warn({ event: "GITHUB_SHARED_TOKEN_REFUSED", reason: "GitHub answered 401 to GITHUB_PAT, so the read was retried anonymously" });
+    await response.body?.cancel();
+
+    return await this.#fetch(url, undefined, headers);
+  }
+
+  async #fetch(url: string, token: string | undefined, headers: Record<string, string>): Promise<Response> {
     return await fetch(url, {
-      headers: { ...githubHeaders(token ?? this.config.GITHUB_PAT), ...headers },
+      headers: { ...githubHeaders(token), ...headers },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     });
   }

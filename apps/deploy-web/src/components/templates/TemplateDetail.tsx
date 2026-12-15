@@ -17,7 +17,7 @@ import { useUser } from "@src/hooks/useUser";
 import type { ApiTemplate } from "@src/types";
 import { UrlService } from "@src/utils/urlUtils";
 import Layout from "../layout/Layout";
-import { needsTrialBlockedGpu } from "./TemplateDeploysAs/templateDeploymentSummary";
+import { needsGpu, needsTrialBlockedGpu } from "./TemplateDeploysAs/templateDeploymentSummary";
 import { TemplateDeploysAs } from "./TemplateDeploysAs/TemplateDeploysAs";
 import { TemplateDocuments } from "./TemplateDocuments/TemplateDocuments";
 import { describeAwesomeAkashTemplate } from "./templateEvents/templateEvents";
@@ -53,7 +53,11 @@ export const TemplateDetail: FC<TemplateDetailProps> = ({ template, dependencies
   d.useTrackTemplateEvent("template_page_viewed", isMarketplaceEnabled ? describeAwesomeAkashTemplate(template.id) : undefined);
   const { publicConfig } = d.useServices();
   const blockedGpuModels = publicConfig.NEXT_PUBLIC_MANAGED_WALLET_TRIAL_BLOCKED_GPU_MODELS;
-  const isGpuBlockedForTrial = useMemo(() => needsTrialBlockedGpu(template.deploy, blockedGpuModels), [template.deploy, blockedGpuModels]);
+  const isTrialGpuDisabled = d.useFlag("trial_gpu_disabled");
+  const isGpuBlockedForTrial = useMemo(
+    () => (isTrialGpuDisabled ? needsGpu(template.deploy) : needsTrialBlockedGpu(template.deploy, blockedGpuModels)),
+    [isTrialGpuDisabled, template.deploy, blockedGpuModels]
+  );
   const offersTrialGpuAlternatives = isTrialing && isGpuBlockedForTrial;
   const { user } = d.useUser();
   const deployUrl = UrlService.configureDeployment({ templateId: template.id });
@@ -102,7 +106,9 @@ export const TemplateDetail: FC<TemplateDetailProps> = ({ template, dependencies
           <d.TemplateDocuments template={template} showsSdl className="-mx-4 sm:mx-0" />
 
           <aside className="flex min-w-0 flex-col gap-3.5">
-            {offersTrialGpuAlternatives && <d.BlockedGpuAlternatives templateId={template.id} placement="template_detail" />}
+            {offersTrialGpuAlternatives && (
+              <d.BlockedGpuAlternatives templateId={template.id} placement="template_detail" {...(isTrialGpuDisabled ? { isEveryGpuLocked: true } : {})} />
+            )}
             <d.TemplateDeploysAs sdl={template.deploy} />
 
             <section aria-labelledby={beforeYouDeployId} className="rounded-[14px] border border-border bg-card px-4 py-3.5 shadow-sm">

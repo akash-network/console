@@ -7,6 +7,7 @@ import { ArrowRight, Container, LayoutTemplate, Lock, Rocket, Sparkles, Terminal
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
+import { useTrialGate } from "@src/components/deployments/ConfigureDeployment/ConfigurationPane/HardwareSection/useTrialGate/useTrialGate";
 import { DeploymentTemplatePickerCard } from "@src/components/deployments/DeploymentTemplatePickerCard/DeploymentTemplatePickerCard";
 import { ApiKeySetup } from "@src/components/onboarding-picker/ApiKeySetup/ApiKeySetup";
 import { useOnboardingApiKey } from "@src/components/onboarding-picker/ApiKeySetup/useOnboardingApiKey";
@@ -39,12 +40,15 @@ export const ONBOARDING_INTENTS: readonly OnboardingIntent[] = [
   { id: "model", Icon: Sparkles, title: "Run an AI model", description: "Open models on the GPUs your trial can use now.", isAvailable: true }
 ];
 
+const LOCKED_GPU_MODEL_DESCRIPTION = "Hosted models on AkashML, or your own on a GPU once you add credits.";
+
 const QUESTION = "What do you want to do first?";
 
 export const DEPENDENCIES = {
   useRouter,
   useSearchParams,
   useServices,
+  useTrialGate,
   useOnboardingApiKey,
   DeploymentTemplatePickerCard,
   ApiKeySetup,
@@ -64,7 +68,10 @@ export function IntentFirstPicker({ isOutOfCredit, onDeployTemplate, onDeployIma
   const router = d.useRouter();
   const searchParams = d.useSearchParams();
   const { urlService, analyticsService } = d.useServices();
-  const intents = ONBOARDING_INTENTS.filter(intent => intent.isAvailable);
+  const { isGpuLocked } = d.useTrialGate();
+  const intents = ONBOARDING_INTENTS.filter(intent => intent.isAvailable).map(intent =>
+    intent.id === "model" && isGpuLocked ? { ...intent, description: LOCKED_GPU_MODEL_DESCRIPTION } : intent
+  );
   const selectedIntent = intents.find(intent => intent.id === searchParams?.get("intent"));
   const onboardingApiKey = d.useOnboardingApiKey({ enabled: selectedIntent?.id === "tools" });
   const footer = <Footer hasApiKey={!!onboardingApiKey.createdApiKey} onRedeemCoupon={onRedeemCoupon} SkipOnboardingButton={d.SkipOnboardingButton} />;

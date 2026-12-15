@@ -93,7 +93,8 @@ type Props = {
  */
 export const HardwareSection: FC<Props> = ({ serviceIndex, locked = false, showsDeploymentLimit = true, dependencies: d = DEPENDENCIES }) => {
   d.useRevalidateUniqueness(`services.${serviceIndex}.profile.storage`, storageUniquenessKey);
-  const { isRestricted } = d.useTrialGate();
+  const { isRestricted, isGpuLocked } = d.useTrialGate();
+  const isEditable = !locked;
   const openAddCredits = d.useAddCredits();
 
   const unlock = (reason: UnlockReason) => () => openAddCredits({ initialTab: "purchase", suggestFirstDeployment: false, ...UNLOCK_REQUESTS[reason] });
@@ -102,14 +103,17 @@ export const HardwareSection: FC<Props> = ({ serviceIndex, locked = false, shows
    * True only for GPU selections the trial blocks and only while the pane is editable — so the lock never
    * fights the quote-lock read-only state. Uses {@link isTrialBlockedGpuSelection}, which also treats an
    * empty ("any") model as blocked for a vendor with blocked models (UI-only, stricter than the SDL policy).
+   * With every GPU locked nothing is blocked here: the trial picks any GPU to see its bids and pays at review.
    */
-  const isBlockedModel = (vendor?: string | null, model?: string | null) => isRestricted && !locked && isTrialBlockedGpuSelection(vendor, model);
+  const isPickingRestricted = isRestricted && isEditable && !isGpuLocked;
+  const isBlockedModel = (vendor?: string | null, model?: string | null) => isPickingRestricted && isTrialBlockedGpuSelection(vendor, model);
+  const isGpuFeatureBlocked = isPickingRestricted && isTrialGpuRestrictionActive();
 
   return (
     <div className="flex flex-col gap-2 px-4">
       <p className="font-mono text-xs uppercase text-muted-foreground">Hardware</p>
-      {!locked && showsDeploymentLimit && isRestricted && <d.TrialGpuBlockHint />}
-      {!locked && showsDeploymentLimit && <d.TrialResourceLimitHint onUnlock={unlock("size_limit")} />}
+      {isEditable && showsDeploymentLimit && isRestricted && <d.TrialGpuBlockHint isGpuLocked={isGpuLocked} />}
+      {isEditable && showsDeploymentLimit && <d.TrialResourceLimitHint onUnlock={unlock("size_limit")} />}
       <div className="flex flex-col gap-4">
         <d.CollapsibleCard locked={locked} title="Presets" icon={<PackageOpenIcon className="h-4 w-4" />} infoTooltip={presetsTooltip}>
           <d.PresetsCard serviceIndex={serviceIndex} locked={locked} isBlockedModel={isBlockedModel} onUnlock={unlock("preset")} />
@@ -119,7 +123,8 @@ export const HardwareSection: FC<Props> = ({ serviceIndex, locked = false, shows
           serviceIndex={serviceIndex}
           locked={locked}
           isBlockedModel={isBlockedModel}
-          isInterconnectTrialBlocked={isRestricted && !locked && isTrialGpuRestrictionActive()}
+          needsCreditsForGpu={isGpuLocked && isEditable}
+          isInterconnectTrialBlocked={isGpuFeatureBlocked}
           onUnlock={unlock("gpu")}
           onUnlockInterconnect={unlock("gpu_interconnect")}
         />
@@ -128,12 +133,7 @@ export const HardwareSection: FC<Props> = ({ serviceIndex, locked = false, shows
           <d.ComputeResourcesCard serviceIndex={serviceIndex} locked={locked} />
         </d.CollapsibleCard>
 
-        <d.SecurityCard
-          serviceIndex={serviceIndex}
-          locked={locked}
-          isGpuBlocked={isRestricted && !locked && isTrialGpuRestrictionActive()}
-          onUnlock={unlock("confidential_gpu")}
-        />
+        <d.SecurityCard serviceIndex={serviceIndex} locked={locked} isGpuBlocked={isGpuFeatureBlocked} onUnlock={unlock("confidential_gpu")} />
 
         <d.RamStorageCard serviceIndex={serviceIndex} locked={locked} />
 

@@ -10,6 +10,17 @@ const SinkGraphDataNamesConst = [
   "sinkUniqueSenders"
 ] as const;
 
+const FrozenWalletGraphDataNamesConst = [
+  "frozenWalletCount",
+  "frozenByOwnerWalletCount",
+  "frozenByUpgradeWalletCount",
+  "frozenUakt",
+  "frozenLiquidUakt",
+  "frozenStakedUakt",
+  "frozenUnbondingUakt",
+  "frozenHeldUakt"
+] as const;
+
 const AuthorizedGraphDataNamesConst = [
   "dailyUAktSpent",
   "dailyUActSpent",
@@ -41,12 +52,15 @@ const AuthorizedGraphDataNamesConst = [
   "outstandingAct",
   "vaultAkt",
   "collateralRatio",
-  ...SinkGraphDataNamesConst
+  ...SinkGraphDataNamesConst,
+  ...FrozenWalletGraphDataNamesConst
 ] as const;
 
 export type AuthorizedGraphDataName = (typeof AuthorizedGraphDataNamesConst)[number];
 
 export type SinkGraphDataName = (typeof SinkGraphDataNamesConst)[number];
+
+export type FrozenWalletGraphDataName = (typeof FrozenWalletGraphDataNamesConst)[number];
 
 export type DashboardGraphDataName = Extract<
   AuthorizedGraphDataName,
@@ -71,6 +85,10 @@ export const AuthorizedGraphDataNames: AuthorizedGraphDataName[] = [...Authorize
 
 export function isSinkGraphDataName(x: AuthorizedGraphDataName): x is SinkGraphDataName {
   return SinkGraphDataNamesConst.some(name => name === x);
+}
+
+export function isFrozenWalletGraphDataName(x: AuthorizedGraphDataName): x is FrozenWalletGraphDataName {
+  return FrozenWalletGraphDataNamesConst.some(name => name === x);
 }
 
 export function isValidGraphDataName(x: string): x is AuthorizedGraphDataName {

@@ -2,14 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { ORGANIZATIONS_RELEASE_ID, ORGANIZATIONS_RELEASED_AT } from "./organizationsRelease";
-import { SIDEKICK_RELEASE_ID } from "./sidekickRelease";
+import { SIDEKICK_RELEASE_ID, SIDEKICK_RELEASED_AT } from "./sidekickRelease";
 import type { DEPENDENCIES } from "./useWhatsNewAudience";
 import { useWhatsNewAudience } from "./useWhatsNewAudience";
 
 import { renderHook } from "@testing-library/react";
 
 const BEFORE_ORGANIZATIONS = "2026-09-01T00:00:00Z";
-const AFTER_ORGANIZATIONS = "2026-11-20T00:00:00Z";
+const BETWEEN_ORGANIZATIONS_AND_SIDEKICK = "2026-11-20T00:00:00Z";
+const AFTER_EVERY_RELEASE = "2026-12-05T00:00:00Z";
 const AGREED = { copyVersion: "2026-10-01", processingAcceptedAt: "2026-11-02T00:00:00Z", reviewOptIn: false, updatedAt: "2026-11-02T00:00:00Z" };
 
 type Consent = typeof AGREED | null;
@@ -21,8 +22,20 @@ describe(useWhatsNewAudience.name, () => {
     expect(result.current.available).toEqual([SIDEKICK_RELEASE_ID, ORGANIZATIONS_RELEASE_ID]);
   });
 
-  it("announces Sidekick to someone who never agreed to its consent", () => {
-    const { result } = setup({ accountCreatedAt: AFTER_ORGANIZATIONS, consent: null });
+  it("offers every release for replay to an account created after they all shipped", () => {
+    const { result } = setup({ accountCreatedAt: AFTER_EVERY_RELEASE, consent: null });
+
+    expect(result.current.available).toEqual([SIDEKICK_RELEASE_ID, ORGANIZATIONS_RELEASE_ID]);
+  });
+
+  it("announces nothing to an account created after every release shipped, even one that never agreed to Sidekick's consent", () => {
+    const { result } = setup({ accountCreatedAt: AFTER_EVERY_RELEASE, consent: null });
+
+    expect(result.current.news).toEqual([]);
+  });
+
+  it("announces Sidekick to an account older than it that never agreed to its consent", () => {
+    const { result } = setup({ accountCreatedAt: BETWEEN_ORGANIZATIONS_AND_SIDEKICK, consent: null });
 
     expect(result.current.news).toEqual([SIDEKICK_RELEASE_ID]);
   });
@@ -83,6 +96,20 @@ describe(useWhatsNewAudience.name, () => {
       const { result } = setup({ accountCreatedAt, consent: null });
 
       expect(result.current.news).toBeNull();
+    });
+  });
+
+  describe("when the account was created around the Sidekick release", () => {
+    it("announces Sidekick to an account created just before it shipped", () => {
+      const { result } = setup({ accountCreatedAt: new Date(SIDEKICK_RELEASED_AT.getTime() - 1).toISOString(), consent: null });
+
+      expect(result.current.news).toEqual([SIDEKICK_RELEASE_ID]);
+    });
+
+    it("keeps Sidekick from an account created the moment it shipped, which never knew Console without it", () => {
+      const { result } = setup({ accountCreatedAt: SIDEKICK_RELEASED_AT.toISOString(), consent: null });
+
+      expect(result.current.news).toEqual([]);
     });
   });
 

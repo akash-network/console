@@ -4,6 +4,7 @@ import { container } from "tsyringe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
+import { FrozenWalletDayRepository } from "@src/dashboard/repositories/frozen-wallet-day/frozen-wallet-day.repository";
 import { TrialCreditSpendDayRepository } from "@src/dashboard/repositories/trial-credit-spend-day/trial-credit-spend-day.repository";
 import { AuthorizedGraphDataNames } from "@src/dashboard/services/stats/stats.types";
 import { app, initDb } from "@src/rest-app";
@@ -165,16 +166,19 @@ describe("Graph Data", () => {
     await Promise.all([
       createAkashBlock({
         datetime: threeDaysAgo,
-        height: 100
+        height: 100,
+        totalUUsdSpent: 1000
       }),
       createAkashBlock({
         datetime: twoDaysAgo,
-        height: 200
+        height: 200,
+        totalUUsdSpent: 3000
       }),
       createAkashBlock({
         datetime: yesterday,
         height: 300,
-        isProcessed: true
+        isProcessed: true,
+        totalUUsdSpent: 6000
       })
     ]);
 
@@ -215,6 +219,22 @@ describe("Graph Data", () => {
     await Promise.all(
       [threeDaysAgo, twoDaysAgo, yesterday].map(day => trialCreditSpendDayRepository.upsert({ network, date: formatUTCDate(day), uusdSpent: 1 }))
     );
+
+    const frozenWalletDayRepository = container.resolve(FrozenWalletDayRepository);
+    await Promise.all(
+      [threeDaysAgo, twoDaysAgo, yesterday].map((day, index) =>
+        frozenWalletDayRepository.upsert({
+          network,
+          date: formatUTCDate(day),
+          walletCount: 5750 + index,
+          ownerFrozenWalletCount: index,
+          liquidUakt: 10 + index,
+          stakedUakt: 20 + index,
+          unbondingUakt: 3000 - index,
+          heldUakt: 400 + index
+        })
+      )
+    );
   });
 
   afterAll(async () => {
@@ -222,7 +242,7 @@ describe("Graph Data", () => {
   });
 
   describe("GET /v1/graph-data/{dataName}", () => {
-    AuthorizedGraphDataNames.forEach(dataName => {
+    AuthorizedGraphDataNames.filter(dataName => dataName !== "dailyUUsdSpentNetOfTrialCredits").forEach(dataName => {
       it(`returns graph data for ${dataName}`, async () => {
         const response = await app.request(`/v1/graph-data/${dataName}`);
 
@@ -239,6 +259,21 @@ describe("Graph Data", () => {
             { date: formatUTCDate(yesterday) + "T00:00:00.000Z", value: data.currentValue }
           ]
         });
+      });
+    });
+
+    it("returns daily spend net of trial credits per completed day, and over the last 24 hours as the current value", async () => {
+      const response = await app.request("/v1/graph-data/dailyUUsdSpentNetOfTrialCredits");
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        currentValue: 3000,
+        compareValue: 2000,
+        snapshots: [
+          { date: formatUTCDate(threeDaysAgo) + "T00:00:00.000Z", value: 999 },
+          { date: formatUTCDate(twoDaysAgo) + "T00:00:00.000Z", value: 1999 },
+          { date: formatUTCDate(yesterday) + "T00:00:00.000Z", value: 2999 }
+        ]
       });
     });
 

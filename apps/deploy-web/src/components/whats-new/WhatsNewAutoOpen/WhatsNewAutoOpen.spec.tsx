@@ -2,10 +2,15 @@ import { createStore, Provider as JotaiProvider } from "jotai";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { DEPENDENCIES as IS_ONBOARDED_DEPENDENCIES } from "@src/hooks/useIsOnboarded";
+import { useIsOnboarded } from "@src/hooks/useIsOnboarded";
 import type { WhatsNewView } from "@src/store/whatsNewStore";
 import { seenWhatsNewReleasesAtom, whatsNewViewAtom } from "@src/store/whatsNewStore";
 import { ORGANIZATIONS_RELEASE_ID } from "../organizationsRelease";
 import type { WhatsNewReleaseId } from "../releases";
+import { SIDEKICK_RELEASE_ID, SIDEKICK_RELEASED_AT } from "../sidekickRelease";
+import type { DEPENDENCIES as AUDIENCE_DEPENDENCIES } from "../useWhatsNewAudience";
+import { useWhatsNewAudience } from "../useWhatsNewAudience";
 import type { DEPENDENCIES } from "./WhatsNewAutoOpen";
 import { WhatsNewAutoOpen } from "./WhatsNewAutoOpen";
 
@@ -137,6 +142,24 @@ describe(WhatsNewAutoOpen.name, () => {
     expect(openWhatsNew).toHaveBeenCalledOnce();
   });
 
+  describe("when the account skipped onboarding", () => {
+    it("stays quiet for an account created after the newest release shipped", () => {
+      const { openWhatsNew } = setup({ accountThatSkippedOnboarding: { createdAt: SIDEKICK_RELEASED_AT.toISOString() } });
+
+      act(() => vi.advanceTimersByTime(5000));
+
+      expect(openWhatsNew).not.toHaveBeenCalled();
+    });
+
+    it("announces the newest release to an account created before it shipped", () => {
+      const { openWhatsNew } = setup({ accountThatSkippedOnboarding: { createdAt: new Date(SIDEKICK_RELEASED_AT.getTime() - 1).toISOString() } });
+
+      act(() => vi.advanceTimersByTime(1100));
+
+      expect(openWhatsNew).toHaveBeenCalledExactlyOnceWith("first_visit", SIDEKICK_RELEASE_ID);
+    });
+  });
+
   it("waits for the organization to load, since the announcement depends on its type", () => {
     const { openWhatsNew, rerenderWith } = setup({ isOrganizationLoading: true });
 
@@ -220,6 +243,7 @@ describe(WhatsNewAutoOpen.name, () => {
       hasOrganizationFailedToLoad?: boolean;
       otherDialog?: OtherDialog;
       news?: WhatsNewReleaseId[] | null;
+      accountThatSkippedOnboarding?: { createdAt: string };
     } = {}
   ) {
     vi.useFakeTimers();
@@ -228,6 +252,27 @@ describe(WhatsNewAutoOpen.name, () => {
     store.set(seenWhatsNewReleasesAtom, input.seenReleases ?? []);
     store.set(whatsNewViewAtom, input.view ?? null);
     const openWhatsNew = vi.fn<ReturnType<typeof DEPENDENCIES.useOpenWhatsNew>>();
+    const skipper = input.accountThatSkippedOnboarding;
+    const user = input.isUserLoading
+      ? undefined
+      : buildUser({ whatsNewSeenReleaseIds: input.seenOnAccount, ...(skipper && { createdAt: skipper.createdAt, onboardingSkippedAt: skipper.createdAt }) });
+    const useUser: typeof DEPENDENCIES.useUser = () => mock<ReturnType<typeof DEPENDENCIES.useUser>>({ user, isLoading: !!input.isUserLoading });
+    const useIsOnboardedAfterSkipping: typeof DEPENDENCIES.useIsOnboarded = () =>
+      useIsOnboarded({
+        useUser,
+        useWallet: () => mock<ReturnType<typeof IS_ONBOARDED_DEPENDENCIES.useWallet>>({ hasWallet: false }),
+        useLeaseExistenceQuery: () => mock<ReturnType<typeof IS_ONBOARDED_DEPENDENCIES.useLeaseExistenceQuery>>({ data: false }),
+        useActiveOrganization: () => mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ activeOrganization: undefined })
+      });
+    const useAudienceThatNeverUsedSidekick: typeof DEPENDENCIES.useWhatsNewAudience = () =>
+      useWhatsNewAudience({
+        useUser,
+        useAssistantPrivacyQuery: () =>
+          mock<ReturnType<typeof AUDIENCE_DEPENDENCIES.useAssistantPrivacyQuery>>({
+            data: { consent: null, storedConversationCount: 0 },
+            isError: false
+          })
+      });
 
     type PageState = {
       pathname: string | null;
@@ -241,14 +286,10 @@ describe(WhatsNewAutoOpen.name, () => {
       usePathname: () => state.pathname as string,
       useActiveOrganization: () =>
         mock<ReturnType<typeof DEPENDENCIES.useActiveOrganization>>({ isLoading: state.isOrganizationLoading, isError: state.hasOrganizationFailedToLoad }),
-      useIsOnboarded: () => state.isOnboarded,
-      useWhatsNewAudience: () => ({ available: [ORGANIZATIONS_RELEASE_ID], news: state.news }),
+      useIsOnboarded: skipper ? useIsOnboardedAfterSkipping : () => state.isOnboarded,
+      useWhatsNewAudience: skipper ? useAudienceThatNeverUsedSidekick : () => ({ available: [ORGANIZATIONS_RELEASE_ID], news: state.news }),
       useOpenWhatsNew: () => openWhatsNew,
-      useUser: () =>
-        mock<ReturnType<typeof DEPENDENCIES.useUser>>({
-          user: input.isUserLoading ? undefined : buildUser({ whatsNewSeenReleaseIds: input.seenOnAccount }),
-          isLoading: !!input.isUserLoading
-        })
+      useUser
     });
     const renderWith = (state: PageState) => (
       <JotaiProvider store={store}>

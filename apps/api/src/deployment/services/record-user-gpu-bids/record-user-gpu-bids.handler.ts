@@ -53,13 +53,18 @@ export class RecordUserGpuBidsHandler implements JobHandler<RecordUserGpuBids> {
     const bids = await findDeploymentBids(this.#chainSdk, owner, dseq);
     const checkedAt = new Date();
 
-    await this.gpuBidCheckRepository.insertMany(groups.flatMap(group => toCheckRows(group, bids, dseq, checkedAt)));
+    await this.gpuBidCheckRepository.insertMany(groups.flatMap(group => toCheckRows(group, bids, { owner, dseq }, checkedAt)));
     await this.unmetGpuDemandService.recordZeroBids({ asks: findZeroBidAsks(groups, bids), actorId: owner, occurredAt: checkedAt });
   }
 }
 
 /** A group leased early counts only the providers that bid on it, since the others had less than the wait to do so. */
-function toCheckRows({ gseq, vendor, model, screened, wasOpenThroughWait }: ScreenedGpuGroup, bids: Bid[], dseq: string, checkedAt: Date): GpuBidCheckInsert[] {
+function toCheckRows(
+  { gseq, vendor, model, screened, wasOpenThroughWait }: ScreenedGpuGroup,
+  bids: Bid[],
+  { owner, dseq }: { owner: string; dseq: string },
+  checkedAt: Date
+): GpuBidCheckInsert[] {
   const bidders = new Set(bids.flatMap(({ id }) => (id?.gseq === gseq ? [id.provider] : [])));
   const providers = new Set([...(wasOpenThroughWait ? screened : []), ...bidders]);
 
@@ -69,6 +74,7 @@ function toCheckRows({ gseq, vendor, model, screened, wasOpenThroughWait }: Scre
     model,
     source: "user-deployment",
     dseq,
+    deployer: owner,
     screened: screened.includes(provider),
     bid: bidders.has(provider),
     checkedAt

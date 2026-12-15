@@ -44,12 +44,32 @@ describe(TrialGpuBlockHint.name, () => {
     expect(BlockedGpuAlternatives).not.toHaveBeenCalled();
   });
 
-  function setup(input: { gpuModel: string; hasGpu?: boolean; templateId?: string; isRouterReady?: boolean }) {
+  it("offers the locked-gpu alternatives for any gpu while every gpu is locked for the trial", () => {
+    const { BlockedGpuAlternatives } = setup({ gpuModel: "v100", templateId: "gemma-3-4b-v100", isGpuLocked: true });
+
+    expect(BlockedGpuAlternatives).toHaveBeenCalledWith({ templateId: "gemma-3-4b-v100", placement: "configure", isEveryGpuLocked: true }, expect.anything());
+  });
+
+  it.each([
+    { case: "no gpu", hasGpu: false, gpuCount: 1 },
+    { case: "a gpu count of zero", hasGpu: true, gpuCount: 0 }
+  ])("stays out of the way of a deployment with $case while every gpu is locked for the trial", ({ hasGpu, gpuCount }) => {
+    const { BlockedGpuAlternatives } = setup({ gpuModel: "h100", hasGpu, gpuCount, isGpuLocked: true });
+
+    expect(BlockedGpuAlternatives).not.toHaveBeenCalled();
+  });
+
+  function setup(input: { gpuModel: string; hasGpu?: boolean; gpuCount?: number; templateId?: string; isRouterReady?: boolean; isGpuLocked?: boolean }) {
     const base = defaultServiceWithPlacement();
     const service = base.services[0];
     const values: SdlBuilderFormValuesType = {
       placements: base.placements,
-      services: [{ ...service, profile: { ...service.profile, hasGpu: input.hasGpu ?? true, gpuModels: [{ vendor: "nvidia", name: input.gpuModel }] } }],
+      services: [
+        {
+          ...service,
+          profile: { ...service.profile, hasGpu: input.hasGpu ?? true, gpu: input.gpuCount ?? 1, gpuModels: [{ vendor: "nvidia", name: input.gpuModel }] }
+        }
+      ],
       endpoints: []
     };
     const BlockedGpuAlternatives = vi.fn(ComponentMock);
@@ -66,7 +86,7 @@ describe(TrialGpuBlockHint.name, () => {
       const form = useForm<SdlBuilderFormValuesType>({ defaultValues: values });
       return <FormProvider {...form}>{children}</FormProvider>;
     };
-    render(<TrialGpuBlockHint dependencies={dependencies} />, { wrapper: Wrapper });
+    render(<TrialGpuBlockHint isGpuLocked={input.isGpuLocked} dependencies={dependencies} />, { wrapper: Wrapper });
 
     return { BlockedGpuAlternatives };
   }

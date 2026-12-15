@@ -31,6 +31,7 @@ export function createUser({
   accountStatus = "active",
   teamOrganizationLimit = null,
   projectsPerOrganizationLimit = null,
+  trialUnavailableAt = null,
   createdAt = faker.date.recent(),
   trial = false
 }: Partial<UserOutput> = {}): UserOutput {
@@ -63,6 +64,7 @@ export function createUser({
     accountStatus,
     teamOrganizationLimit,
     projectsPerOrganizationLimit,
+    trialUnavailableAt,
     createdAt,
     trial
   };

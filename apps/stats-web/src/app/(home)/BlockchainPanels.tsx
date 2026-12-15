@@ -87,7 +87,15 @@ export function LatestTransactionsPanel() {
   );
 }
 
-export function ChainPanel({ chainStats, className }: { chainStats: DashboardData["chainStats"] | undefined; className?: string }) {
+export function ChainPanel({
+  chainStats,
+  frozenWalletCount,
+  className
+}: {
+  chainStats: DashboardData["chainStats"] | undefined;
+  frozenWalletCount: number | undefined;
+  className?: string;
+}) {
   const bondedShare = chainStats?.totalSupply ? (chainStats.bondedTokens / chainStats.totalSupply) * 100 : 0;
 
   return (
@@ -98,6 +106,7 @@ export function ChainPanel({ chainStats, className }: { chainStats: DashboardDat
       <SideRow label="Staking APR" value={formatPercent(chainStats?.stakingAPR !== undefined ? chainStats.stakingAPR * 100 : undefined)} />
       <SideRow label="Inflation" value={formatPercent(chainStats && chainStats.inflation * 100)} muted />
       <SideRow label="Community pool" value={`${formatCompact(chainStats && chainStats.communityPool / 1e6)} AKT`} muted />
+      <SideRow label="Frozen wallets" href={UrlService.frozenWallets()} value={formatNumber(frozenWalletCount)} muted />
       <div className="flex flex-col gap-[7px] pt-3">
         <div className="flex justify-between gap-3 text-xs">
           <span className="text-muted-foreground">Bonded</span>

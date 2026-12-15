@@ -133,6 +133,17 @@ describe(TemplateDetail.name, () => {
     );
   });
 
+  it.each([
+    { case: "a template that needs any gpu", deploy: H100_SDL.replace("h100", "rtx3060ti"), offers: true },
+    { case: "a template without a gpu", deploy: "version: '2.0'", offers: false }
+  ])("offers the locked-gpu alternatives to a trial user on $case while every gpu is locked for the trial: $offers", ({ deploy, offers }) => {
+    const { BlockedGpuAlternatives } = setup({ template: { deploy }, isTrialing: true, isTrialGpuDisabled: true });
+
+    expect(BlockedGpuAlternatives.mock.calls.map(call => call[0])).toEqual(
+      offers ? [{ templateId: "akash-network-awesome-akash-comfyui", placement: "template_detail", isEveryGpuLocked: true }] : []
+    );
+  });
+
   it("names the template as an Official one without a version for the page view event, with the marketplace on", () => {
     const { useTrackTemplateEvent } = setup({ isMarketplaceEnabled: true });
 
@@ -155,6 +166,7 @@ describe(TemplateDetail.name, () => {
     isTrialing?: boolean;
     isSignedIn?: boolean;
     isMarketplaceEnabled?: boolean;
+    isTrialGpuDisabled?: boolean;
   }) {
     const template: ApiTemplate = {
       id: "akash-network-awesome-akash-comfyui",
@@ -171,7 +183,9 @@ describe(TemplateDetail.name, () => {
     const TemplateDocuments = vi.fn(() => null);
     const TemplateDeploysAs = vi.fn(() => null);
     const BlockedGpuAlternatives = vi.fn(ComponentMock);
-    const useFlag = vi.fn((flag: string) => flag === "template_marketplace" && !!input.isMarketplaceEnabled);
+    const useFlag = vi.fn(
+      (flag: string) => (flag === "template_marketplace" && !!input.isMarketplaceEnabled) || (flag === "trial_gpu_disabled" && !!input.isTrialGpuDisabled)
+    );
     const useTrackTemplateEvent = vi.fn<typeof DEPENDENCIES.useTrackTemplateEvent>();
     const useWallet: typeof DEPENDENCIES.useWallet = () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? false });
     const useServices: typeof DEPENDENCIES.useServices = () =>

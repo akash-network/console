@@ -27,6 +27,7 @@ import {
 } from "./organization-member.service";
 
 import { seedDeploymentSetting } from "@test/seeders/db/deployment-setting.seeder";
+import { seedApp } from "@test/seeders/db/git-deployment.seeder";
 import { seedOrganizationMember, seedOrganizationWithOwner, seedProject, seedProjectMember } from "@test/seeders/db/organization.seeder";
 import { seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 import { createOrganizationContext } from "@test/seeders/organization-context.seeder";
@@ -201,6 +202,27 @@ describe(OrganizationMemberService.name, () => {
       ]);
     });
 
+    it("keeps a member who created a Git deployment in the organization, and removes them once it is deleted", async () => {
+      const { service, repository, organization, project, owners, runAs } = await setup();
+      const member = await seedUser();
+      const membership = await seedOrganizationMember({ organizationId: organization.id, userId: member.id, role: "member" });
+      const app = await seedApp({ organizationId: organization.id, projectId: project.id, userId: member.id });
+      await seedApp({ organizationId: organization.id, projectId: project.id, userId: owners[0].user.id });
+
+      await expect(runAs(owners[0].user, "owner", () => service.removeMember(membership.id))).rejects.toMatchObject({
+        status: 409,
+        errorCode: "member_git_deployments",
+        data: { gitDeploymentCount: 1 }
+      });
+      expect(await repository.findById(membership.id)).toMatchObject({ id: membership.id });
+
+      const Apps = resolveTable("Apps");
+      await container.resolve<ApiPgDatabase>(POSTGRES_DB).delete(Apps).where(eq(Apps.id, app.id));
+      await runAs(owners[0].user, "owner", () => service.removeMember(membership.id));
+
+      expect(await repository.findById(membership.id)).toBeUndefined();
+    });
+
     it("queues stopping the team's alerts to the removed member, keyed on a digest of their address", async () => {
       const { service, organization, owners, runAs } = await setup();
       const member = await seedUser({ email: faker.internet.email() });
@@ -234,6 +256,28 @@ describe(OrganizationMemberService.name, () => {
       ]);
       const jobs = await findJobRows(StopTeamAlertsToDepartedMember[JOB_NAME], { data: { userId: member.id } });
       expect(jobs.map(({ data }) => data)).toEqual([expect.objectContaining({ organizationId: organization.id, userId: member.id })]);
+    });
+
+    it("keeps a member who created a Git deployment in the team from leaving it, while one they created elsewhere does not", async () => {
+      const { service, repository, organization, project, runAs } = await setup();
+      const elsewhere = await seedOrganizationWithOwner();
+      const member = elsewhere.user;
+      const membership = await seedOrganizationMember({ organizationId: organization.id, userId: member.id, role: "member" });
+      await seedApp({ organizationId: elsewhere.organization.id, projectId: elsewhere.project.id, userId: member.id });
+      const app = await seedApp({ organizationId: organization.id, projectId: project.id, userId: member.id });
+
+      await expect(runAs(member, "member", () => service.leave(organization.id))).rejects.toMatchObject({
+        status: 409,
+        errorCode: "member_git_deployments",
+        data: { gitDeploymentCount: 1 }
+      });
+      expect(await repository.findById(membership.id)).toMatchObject({ id: membership.id });
+
+      const Apps = resolveTable("Apps");
+      await container.resolve<ApiPgDatabase>(POSTGRES_DB).delete(Apps).where(eq(Apps.id, app.id));
+      await runAs(member, "member", () => service.leave(organization.id));
+
+      expect(await repository.findById(membership.id)).toBeUndefined();
     });
 
     it("refuses a member who is handed ownership while leaving", async () => {

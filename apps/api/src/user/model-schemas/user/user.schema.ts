@@ -52,6 +52,8 @@ export const Users = pgTable(
     teamOrganizationLimit: integer("team_organization_limit"),
     /** Applies to every organization this user created; null falls back to PROJECTS_PER_ORGANIZATION_LIMIT. */
     projectsPerOrganizationLimit: integer("projects_per_organization_limit"),
+    /** Set when a free trial is refused and cleared once the user's own wallet is activated; records no reason. */
+    trialUnavailableAt: timestamp("trial_unavailable_at", { withTimezone: true }),
     createdAt: timestamp("created_at").defaultNow()
   },
   table => ({
