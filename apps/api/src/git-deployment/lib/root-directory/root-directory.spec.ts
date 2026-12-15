@@ -18,7 +18,8 @@ describe(parseRootDirectory.name, () => {
     { input: "apps/-web", rootDirectory: "apps/-web" },
     { input: "apps/$(reboot)", rootDirectory: "apps/$(reboot)" },
     { input: "apps/'web\"", rootDirectory: "apps/'web\"" },
-    { input: "apps/wéb", rootDirectory: "apps/wéb" }
+    { input: "apps/wéb", rootDirectory: "apps/wéb" },
+    { input: "apps/\ud83d\ude80", rootDirectory: "apps/\ud83d\ude80" }
   ])("normalizes $input to $rootDirectory", ({ input, rootDirectory }) => {
     expect(parseRootDirectory(input)).toEqual({ ok: true, rootDirectory });
   });
@@ -49,8 +50,10 @@ describe(parseRootDirectory.name, () => {
     { name: "a delete", input: "apps/web\u007f" },
     { name: "a C1 control", input: "apps/\u0085web" },
     { name: "a right-to-left override", input: "apps/\u202eweb" },
-    { name: "a zero-width space", input: "apps/\u200bweb" }
+    { name: "a zero-width space", input: "apps/\u200bweb" },
+    { name: "a lone high surrogate", input: "apps/\ud800" },
+    { name: "a lone low surrogate", input: "apps/\udc00web" }
   ])("refuses a path holding $name", ({ input }) => {
-    expect(parseRootDirectory(input)).toEqual({ ok: false, reason: "The root directory cannot hold control characters" });
+    expect(parseRootDirectory(input)).toEqual({ ok: false, reason: "The root directory cannot hold control or invalid characters" });
   });
 });

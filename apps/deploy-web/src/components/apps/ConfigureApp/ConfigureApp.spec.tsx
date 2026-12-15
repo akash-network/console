@@ -59,6 +59,8 @@ describe(ConfigureApp.name, () => {
     const { user, onRootDirectoryChange } = setup({ preview: buildRepositoryPreview(), detectedRootDirectory: "apps/web" });
 
     expect(screen.getByRole("textbox", { name: "Root directory" })).toHaveValue("apps/web");
+    expect(screen.getByRole("textbox", { name: "Root directory" })).toBeValid();
+    expect(screen.getByRole("textbox", { name: "Root directory" })).toHaveAccessibleDescription(ROOT_DIRECTORY_HINT);
     await user.click(screen.getByRole("textbox", { name: "Root directory" }));
     await user.type(screen.getByRole("textbox", { name: "Root directory" }), "  ");
     await user.tab();
@@ -75,6 +77,15 @@ describe(ConfigureApp.name, () => {
     expect(onRootDirectoryChange).toHaveBeenCalledExactlyOnceWith("apps/web");
   });
 
+  it("supersedes a pending detection when the root directory goes back to the one detected", async () => {
+    const { user, onRootDirectoryChange } = setup({ preview: buildRepositoryPreview(), detectedRootDirectory: "", isDetecting: true });
+
+    await user.click(screen.getByRole("textbox", { name: "Root directory" }));
+    await user.tab();
+
+    expect(onRootDirectoryChange).toHaveBeenCalledExactlyOnceWith("");
+  });
+
   it("shows that it is detecting the framework again", () => {
     setup({ preview: buildRepositoryPreview({ preset: { id: "next", label: "Next.js" } }), isDetecting: true });
 
@@ -84,8 +95,11 @@ describe(ConfigureApp.name, () => {
   it("shows why the root directory could not be read in place of its hint", () => {
     setup({ preview: buildRepositoryPreview(), detectionError: "Directory apps/web was not found on branch main" });
 
+    const input = screen.getByRole("textbox", { name: "Root directory" });
     expect(screen.getByRole("alert")).toHaveTextContent("Directory apps/web was not found on branch main");
-    expect(screen.getByRole("textbox", { name: "Root directory" })).toHaveClass("ring-destructive");
+    expect(input).toHaveClass("ring-destructive");
+    expect(input).toBeInvalid();
+    expect(input).toHaveAccessibleDescription("Directory apps/web was not found on branch main");
     expect(screen.queryByText(ROOT_DIRECTORY_HINT)).not.toBeInTheDocument();
   });
 

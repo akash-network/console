@@ -1,12 +1,12 @@
 export type RootDirectoryParse = { ok: true; rootDirectory: string | null } | { ok: false; reason: string };
 
-const CONTROL_OR_FORMAT_CHARACTER = /[\p{Cc}\p{Cf}]/u;
+const CONTROL_FORMAT_OR_LONE_SURROGATE = /[\p{Cc}\p{Cf}\p{Cs}]/u;
 
 /** The result names a path inside a checkout, so input that could leave it or read differently to Git, GitHub and a shell is refused rather than repaired. */
 export function parseRootDirectory(input: string): RootDirectoryParse {
   const trimmed = input.trim();
 
-  if (CONTROL_OR_FORMAT_CHARACTER.test(input)) return refuse("The root directory cannot hold control characters");
+  if (CONTROL_FORMAT_OR_LONE_SURROGATE.test(input)) return refuse("The root directory cannot hold control or invalid characters");
   if (trimmed.includes("\\")) return refuse("Separate the folders of the root directory with /, not \\");
   if (trimmed.startsWith("/")) return refuse("Enter the root directory relative to the repository, like apps/web");
 

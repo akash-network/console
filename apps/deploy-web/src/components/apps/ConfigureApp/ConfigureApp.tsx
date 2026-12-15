@@ -1,5 +1,5 @@
 "use client";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import {
   Button,
   GithubLogo,
@@ -56,6 +56,7 @@ export function ConfigureApp({
   const [name, setName] = useState(preview.suggestedName);
   const [branch, setBranch] = useState(preview.defaultBranch);
   const [rootDirectory, setRootDirectory] = useState(detectedRootDirectory);
+  const rootDirectoryHintId = useId();
   const [port, setPort] = useState(String(DEFAULT_PORT));
   const [sizeId, setSizeId] = useState(COMPUTE_SIZES[0].id);
   const [variables, setVariables] = useState("");
@@ -72,7 +73,7 @@ export function ConfigureApp({
   };
 
   const detectRootDirectory = () => {
-    if (rootDirectory.trim() !== detectedRootDirectory || detectionError) onRootDirectoryChange(rootDirectory.trim());
+    if (rootDirectory.trim() !== detectedRootDirectory || detectionError || isDetecting) onRootDirectoryChange(rootDirectory.trim());
   };
 
   return (
@@ -95,13 +96,15 @@ export function ConfigureApp({
           onChange={event => setRootDirectory(event.target.value)}
           onBlur={detectRootDirectory}
           error={!!detectionError}
+          aria-invalid={!!detectionError}
+          aria-describedby={rootDirectoryHintId}
         />
         {detectionError ? (
-          <p role="alert" className="text-[13px] text-destructive">
+          <p id={rootDirectoryHintId} role="alert" className="text-[13px] text-destructive">
             {detectionError}
           </p>
         ) : (
-          <p className="text-[13px] text-muted-foreground">
+          <p id={rootDirectoryHintId} className="text-[13px] text-muted-foreground">
             The folder your app lives in, such as apps/web in a monorepo. Leave empty for the repository root.
           </p>
         )}

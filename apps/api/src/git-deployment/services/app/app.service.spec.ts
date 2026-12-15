@@ -295,7 +295,8 @@ describe(AppService.name, () => {
       const reference = { owner: "ACME", name: "web-shop" };
       expect(view).toEqual({ app, latestBuild, repositoryAccess: "installation" });
       expect(githubService.findCommit).toHaveBeenCalledWith(reference, "trunk", "ghs_installation_token");
-      expect(githubService.listFiles).toHaveBeenCalledWith(reference, null, "trunk", "ghs_installation_token");
+      expect(githubService.listFiles).toHaveBeenCalledWith(reference, null, commit.sha, "ghs_installation_token");
+      expect(githubService.readFile).toHaveBeenCalledWith(reference, "package.json", commit.sha, "ghs_installation_token");
       expect(deploymentProjectService.resolveFilingProject).toHaveBeenCalledWith(projectId);
       expect(txService.transaction).toHaveBeenCalledTimes(1);
       expect(appRepository.accessibleBy).toHaveBeenCalledWith(ability, "create");
@@ -342,15 +343,16 @@ describe(AppService.name, () => {
       await service.create(createInput({ repository: "acme/web-shop", branch: "release" }));
 
       expect(githubService.findCommit).toHaveBeenCalledWith({ owner: "acme", name: "web-shop" }, "release", undefined);
-      expect(githubService.listFiles).toHaveBeenCalledWith({ owner: "acme", name: "web-shop" }, null, "release", undefined);
+      expect(githubService.listFiles).toHaveBeenCalledWith({ owner: "acme", name: "web-shop" }, null, commit.sha, undefined);
       expect(appRepository.create).toHaveBeenCalledWith(expect.objectContaining({ productionBranch: "release" }));
       expect(appBuildService.queue).toHaveBeenCalledWith(app, { trigger: "import", branch: "release", commit });
     });
 
     it("creates the app in the root directory asked for, detecting the framework there", async () => {
+      const commit = createGithubCommit();
       const { service, githubService, appRepository } = setup();
       githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/monorepo", defaultBranch: "main" }));
-      githubService.findCommit.mockResolvedValue(createGithubCommit());
+      githubService.findCommit.mockResolvedValue(commit);
       githubService.listFiles.mockResolvedValue(["requirements.txt"]);
       githubService.readFile.mockResolvedValue("django==5.0\n");
       appRepository.create.mockResolvedValue(createApp({ githubInstallationId: null, rootDirectory: "services/api" }));
@@ -358,8 +360,8 @@ describe(AppService.name, () => {
       await service.create(createInput({ repository: "acme/monorepo", rootDirectory: "services/api" }));
 
       const reference = { owner: "acme", name: "monorepo" };
-      expect(githubService.listFiles).toHaveBeenCalledWith(reference, "services/api", "main", undefined);
-      expect(githubService.readFile).toHaveBeenCalledWith(reference, "services/api/requirements.txt", "main", undefined);
+      expect(githubService.listFiles).toHaveBeenCalledWith(reference, "services/api", commit.sha, undefined);
+      expect(githubService.readFile).toHaveBeenCalledWith(reference, "services/api/requirements.txt", commit.sha, undefined);
       expect(appRepository.create).toHaveBeenCalledWith(expect.objectContaining({ rootDirectory: "services/api", preset: "django" }));
     });
 
