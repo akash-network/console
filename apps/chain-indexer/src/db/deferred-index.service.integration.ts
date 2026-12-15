@@ -13,7 +13,7 @@ describe(DeferredIndexService.name, () => {
 
     const deferred = await service.defer();
 
-    expect(deferred).toEqual(expect.arrayContaining(["transactions_hash_idx", "messages_type_id_idx", "leases_provider_idx"]));
+    expect(deferred).toEqual(expect.arrayContaining(["transactions_hash_idx", "messages_type_id_height_idx", "leases_provider_idx"]));
     expect(await indexNames(db)).toEqual(before.filter(name => !deferred.includes(name)));
     expect(await service.listDeferred()).toEqual(deferred);
   });

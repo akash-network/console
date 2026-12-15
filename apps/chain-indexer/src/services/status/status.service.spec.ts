@@ -77,11 +77,11 @@ describe(StatusService.name, () => {
   });
 
   it("lists the indexes a backfill left deferred", async () => {
-    const { service } = setup({ checkpoints: [], deadLetterCounts: [], deferredIndexes: ["messages_type_id_idx", "transactions_hash_idx"] });
+    const { service } = setup({ checkpoints: [], deadLetterCounts: [], deferredIndexes: ["messages_type_id_height_idx", "transactions_hash_idx"] });
 
     const status = await service.getStatus();
 
-    expect(status.data.deferredIndexes).toEqual(["messages_type_id_idx", "transactions_hash_idx"]);
+    expect(status.data.deferredIndexes).toEqual(["messages_type_id_height_idx", "transactions_hash_idx"]);
     expect(StatusResponseSchema.parse(status)).toEqual(status);
   });
 

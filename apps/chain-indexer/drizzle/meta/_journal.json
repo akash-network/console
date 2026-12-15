@@ -232,6 +232,13 @@
       "when": 1797223085777,
       "tag": "0032_balance_reason_unrecorded_history",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797308799680,
+      "tag": "0033_messages_type_height_index",
+      "breakpoints": true
     }
   ]
 }

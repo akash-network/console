@@ -86,7 +86,7 @@ export const Messages = cosmosSchema.table(
       .references(() => MessageTypes.id),
     body: jsonb("body")
   },
-  t => [primaryKey({ columns: [t.height, t.txIndex, t.index] }), index("messages_type_id_idx").on(t.typeId)]
+  t => [primaryKey({ columns: [t.height, t.txIndex, t.index] }), index("messages_type_id_height_idx").on(t.typeId, t.height, t.txIndex, t.index)]
 );
 
 export const EventTypes = cosmosSchema.table(

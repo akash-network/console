@@ -33,11 +33,15 @@ export class AddressTransactionsService {
 
   /** The block of the first transaction the address signed or moved coins in; null for an address that has none. */
   async findFirstHeight(address: string): Promise<number | null> {
+    const accountId = await this.#findAccountId(address);
+    if (accountId === undefined) {
+      return null;
+    }
+
     const [first] = await this.#db
       .select({ height: AccountTxs.height })
       .from(AccountTxs)
-      .innerJoin(Accounts, eq(Accounts.id, AccountTxs.accountId))
-      .where(eq(Accounts.address, address))
+      .where(eq(AccountTxs.accountId, accountId))
       .orderBy(asc(AccountTxs.height))
       .limit(1);
 
@@ -45,15 +49,15 @@ export class AddressTransactionsService {
   }
 
   async list(address: string, page: Page): Promise<ListAddressTransactionsResponse["data"]> {
-    const [account] = await this.#db.select({ id: Accounts.id }).from(Accounts).where(eq(Accounts.address, address));
-    if (!account) {
+    const accountId = await this.#findAccountId(address);
+    if (accountId === undefined) {
       return { hasMore: false, transactions: [] };
     }
 
     const rows = await this.#db
       .select({ height: AccountTxs.height, txIndex: AccountTxs.txIndex, roles: AccountTxs.roles })
       .from(AccountTxs)
-      .where(eq(AccountTxs.accountId, account.id))
+      .where(eq(AccountTxs.accountId, accountId))
       .orderBy(desc(AccountTxs.height), desc(AccountTxs.txIndex))
       .limit(page.limit + 1)
       .offset(page.skip);
@@ -98,6 +102,12 @@ export class AddressTransactionsService {
         return toAddressTransaction(row.transaction, row.datetime, decodeRoles(hit.roles), messagesByHeight.get(hit.height)?.get(hit.txIndex) ?? []);
       })
     };
+  }
+
+  /** The activity log is read by account id on its own, never joined to the address: with the join the planner reads an address's whole history and sorts it. */
+  async #findAccountId(address: string): Promise<number | undefined> {
+    const [account] = await this.#db.select({ id: Accounts.id }).from(Accounts).where(eq(Accounts.address, address));
+    return account?.id;
   }
 }
 
