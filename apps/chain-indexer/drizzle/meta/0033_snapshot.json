@@ -3753,7 +3753,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"cosmos\".\"transactions\".\"memo\" IS NOT NULL",
+          "where": "length(\"cosmos\".\"transactions\".\"memo\") <= 256",
           "concurrently": false,
           "method": "btree",
           "with": {}

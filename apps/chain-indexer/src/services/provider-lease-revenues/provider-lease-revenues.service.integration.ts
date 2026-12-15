@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
@@ -42,6 +43,21 @@ describe(ProviderLeaseRevenuesService.name, () => {
     expect(fromEarlier).toEqual([
       { hostUri: "https://b.example", usdEarned: "5.00" },
       { hostUri: "https://a.example", usdEarned: "4.50" }
+    ]);
+  });
+
+  it("stores a transaction whose memo is too long for an index entry, and still finds the leases taken with the memo asked for", async () => {
+    const { service, db } = await setup();
+    const memoPastTheIndexEntryLimit = Array.from({ length: 150 }, (_, part) => createHash("sha256").update(String(part)).digest("base64")).join("");
+
+    await db
+      .insert(Transactions)
+      .values({ height: 12, index: 900, hash: Buffer.from("120900", "hex"), code: 0, gasUsed: 1, gasWanted: 1, fee: [], memo: memoPastTheIndexEntryLimit });
+
+    expect(memoPastTheIndexEntryLimit.length).toBeGreaterThan(6000);
+    expect(await service.list({ memo: MEMO, afterHeight: 10 })).toEqual([
+      { hostUri: "https://b.example", usdEarned: "5.00" },
+      { hostUri: "https://a.example", usdEarned: "1.50" }
     ]);
   });
 

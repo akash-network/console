@@ -266,11 +266,11 @@ describe("akash provider schema", () => {
     expect(hashIndex.config.columns.map(column => ("name" in column ? column.name : undefined))).toEqual(["hash"]);
   });
 
-  it("orders the transactions that carry a memo by memo and height, leaving out the ones without", () => {
+  it("orders the transactions by memo and height, leaving out the ones without a memo or with one too long for an index entry", () => {
     const memoIndex = getTableConfig(Transactions).indexes.find(index => index.config.name === "transactions_memo_height_idx")!;
 
     expect(memoIndex.config.columns.map(column => ("name" in column ? column.name : undefined))).toEqual(["memo", "height", "index"]);
-    expect(new PgDialect().sqlToQuery(memoIndex.config.where!).sql).toBe('"cosmos"."transactions"."memo" IS NOT NULL');
+    expect(new PgDialect().sqlToQuery(memoIndex.config.where!).sql).toBe('length("cosmos"."transactions"."memo") <= 256');
   });
 
   it("answers which deployment a lease-creating message belongs to from the lease-created index alone", () => {

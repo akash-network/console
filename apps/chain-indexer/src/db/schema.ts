@@ -45,6 +45,9 @@ export interface FeeCoin {
   amount: string;
 }
 
+/** A b-tree entry holds at most about 2,700 bytes and a block can carry a transaction with a longer memo, so the memo index and the lookups through it stop at this many characters. */
+export const MAX_INDEXED_MEMO_LENGTH = 256;
+
 export const Transactions = cosmosSchema.table(
   "transactions",
   {
@@ -68,7 +71,7 @@ export const Transactions = cosmosSchema.table(
     index("transactions_hash_idx").using("hash", t.hash),
     index("transactions_memo_height_idx")
       .on(t.memo, t.height, t.index)
-      .where(sql`${t.memo} IS NOT NULL`)
+      .where(sql`length(${t.memo}) <= ${sql.raw(String(MAX_INDEXED_MEMO_LENGTH))}`)
   ]
 );
 
