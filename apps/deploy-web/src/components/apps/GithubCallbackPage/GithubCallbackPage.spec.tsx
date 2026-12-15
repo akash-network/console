@@ -225,6 +225,26 @@ describe(GithubCallbackPage.name, () => {
       expect(within(screen.getByRole("button", { name: "Connect acme" })).queryByRole("status")).not.toBeInTheDocument();
     });
 
+    it("disables installing on another account while the chosen installation connects", async () => {
+      const { user, createInstallUrl } = setup({ ...AUTHORIZATION_PARAMS, installations: [ACME, OCTOCAT] });
+
+      await user.click(screen.getByRole("button", { name: "Connect octocat" }));
+      await user.click(screen.getByRole("button", { name: "Install on another GitHub account" }));
+
+      expect(screen.getByRole("button", { name: "Install on another GitHub account" })).toBeDisabled();
+      expect(createInstallUrl).not.toHaveBeenCalled();
+    });
+
+    it("disables every row while GitHub's install screen is being prepared", async () => {
+      const { user, connect } = setup({ ...AUTHORIZATION_PARAMS, installations: [ACME, OCTOCAT], isInstallUrlPending: true });
+
+      await user.click(screen.getByRole("button", { name: "Connect acme" }));
+
+      expect(screen.getByRole("button", { name: "Connect acme" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Connect octocat" })).toBeDisabled();
+      expect(connect).not.toHaveBeenCalled();
+    });
+
     it("keeps the list with the reason when the API refuses to connect the chosen installation", async () => {
       const { user } = setup({
         ...AUTHORIZATION_PARAMS,
@@ -237,6 +257,7 @@ describe(GithubCallbackPage.name, () => {
       expect(screen.getByRole("alert")).toHaveTextContent("This GitHub connection has expired.");
       expect(screen.getByRole("button", { name: "Connect acme" })).toBeEnabled();
       expect(screen.getByRole("button", { name: "Connect octocat" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Install on another GitHub account" })).toBeEnabled();
     });
 
     it("sends the user to GitHub's install screen to install on another account", async () => {

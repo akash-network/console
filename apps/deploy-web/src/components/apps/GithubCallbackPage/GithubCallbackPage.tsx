@@ -170,6 +170,8 @@ type InstallationPickerProps = {
 };
 
 function InstallationPicker({ installations, connectingInstallation, isOpeningGithub, error, importPage, onConnect, onInstall }: InstallationPickerProps) {
+  const isConnecting = !!connectingInstallation;
+
   return (
     <>
       <h1 className="text-base font-semibold">Choose a GitHub account</h1>
@@ -185,7 +187,7 @@ function InstallationPicker({ installations, connectingInstallation, isOpeningGi
                 size="sm"
                 variant="outline"
                 loading={connectingInstallation === installation.choice}
-                disabled={!!connectingInstallation}
+                disabled={isConnecting || isOpeningGithub}
                 aria-label={`Connect ${installation.accountLogin}`}
                 onClick={() => onConnect(installation.choice)}
               >
@@ -201,7 +203,7 @@ function InstallationPicker({ installations, connectingInstallation, isOpeningGi
         </p>
       )}
       <div className="flex flex-wrap justify-center gap-2">
-        <LoadingButton size="sm" variant="outline" loading={isOpeningGithub} onClick={onInstall}>
+        <LoadingButton size="sm" variant="outline" loading={isOpeningGithub} disabled={isConnecting} onClick={onInstall}>
           Install on another GitHub account
         </LoadingButton>
         <BackToImport importPage={importPage} />
