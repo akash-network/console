@@ -3,6 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { envSchema } from "@src/git-deployment/config/env.config";
+import type { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 import { IMAGE_MEASURE_DEADLINE_MS, ImageRegistryService, MAX_IMAGE_LAYERS, MAX_INDEX_ENTRIES, MAX_MANIFEST_BYTES } from "./image-registry.service";
 
 const HOST = "registry.example.com";
@@ -390,6 +391,118 @@ describe(ImageRegistryService.name, () => {
       await expect(service.findPushedImage(IMAGE)).rejects.toThrow("The image registry answered with status 200 for build build-1");
     });
 
+    it("switches to a pull token Console signs itself once a registry in token auth mode challenges, and keeps it for the whole measurement", async () => {
+      const { service, fetchMock, registryTokenService } = setup({
+        host: HOST,
+        username: "pusher",
+        password: "hunter2",
+        pullToken: "signed-pull-token",
+        routes: {
+          [ROOT_URL]: init =>
+            bearerOnly(init, "signed-pull-token", () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST })),
+          [`${BASE_URL}/blobs/${CONFIG_DIGEST}`]: init => bearerOnly(init, "signed-pull-token", () => blobResponse(1_000)),
+          [`${BASE_URL}/blobs/${APP_LAYER_DIGEST}`]: init => bearerOnly(init, "signed-pull-token", () => blobResponse(2_000))
+        }
+      });
+
+      const image = await service.findPushedImage(IMAGE);
+
+      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 3_000 });
+      expect(registryTokenService.signConsolePullToken).toHaveBeenCalledTimes(1);
+      expect(registryTokenService.signConsolePullToken).toHaveBeenCalledWith("app-1");
+      expect(authorizationsSentBy(fetchMock)).toEqual([
+        "Basic cHVzaGVyOmh1bnRlcjI=",
+        "Bearer signed-pull-token",
+        "Bearer signed-pull-token",
+        "Bearer signed-pull-token"
+      ]);
+    });
+
+    it("asks a registry in token auth mode with a token straight away when Console has no shared credential", async () => {
+      const { service, fetchMock } = setup({
+        host: HOST,
+        pullToken: "signed-pull-token",
+        routes: {
+          [ROOT_URL]: init =>
+            bearerOnly(init, "signed-pull-token", () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST })),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1_000, [APP_LAYER_DIGEST]: 2_000 })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: 3_000 });
+      expect(authorizationsSentBy(fetchMock).slice(0, 2)).toEqual([undefined, "Bearer signed-pull-token"]);
+    });
+
+    it("throws on the challenge when Console signs no registry tokens", async () => {
+      const { service, fetchMock } = setup({ host: HOST, routes: { [ROOT_URL]: () => bearerChallenge() } });
+
+      await expect(service.findPushedImage(IMAGE)).rejects.toThrow("The image registry answered with status 401 for build build-1");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("signs no token for a 401 that asks for Basic credentials", async () => {
+      const { service, registryTokenService } = setup({
+        host: HOST,
+        pullToken: "signed-pull-token",
+        routes: { [ROOT_URL]: () => new Response(null, { status: 401, headers: { "www-authenticate": 'Basic realm="bearer registry"' } }) }
+      });
+
+      await expect(service.findPushedImage(IMAGE)).rejects.toThrow("The image registry answered with status 401 for build build-1");
+      expect(registryTokenService.signConsolePullToken).not.toHaveBeenCalled();
+    });
+
+    it("signs no token for a 401 without a challenge", async () => {
+      const { service, registryTokenService } = setup({
+        host: HOST,
+        pullToken: "signed-pull-token",
+        routes: { [ROOT_URL]: () => new Response(null, { status: 401 }) }
+      });
+
+      await expect(service.findPushedImage(IMAGE)).rejects.toThrow("The image registry answered with status 401 for build build-1");
+      expect(registryTokenService.signConsolePullToken).not.toHaveBeenCalled();
+    });
+
+    it("signs no token for a challenge on an answer other than 401", async () => {
+      const { service, registryTokenService } = setup({
+        host: HOST,
+        pullToken: "signed-pull-token",
+        routes: {
+          [ROOT_URL]: () => new Response(null, { status: 403, headers: { "www-authenticate": 'Bearer realm="https://console.test/v1/registry/token"' } })
+        }
+      });
+
+      await expect(service.findPushedImage(IMAGE)).rejects.toThrow("The image registry answered with status 403 for build build-1");
+      expect(registryTokenService.signConsolePullToken).not.toHaveBeenCalled();
+    });
+
+    it("signs only once, and leaves the size unknown, when the registry refuses the token it signed for a blob", async () => {
+      const { service, registryTokenService } = setup({
+        host: HOST,
+        pullToken: "signed-pull-token",
+        routes: {
+          [ROOT_URL]: init =>
+            bearerOnly(init, "signed-pull-token", () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST })),
+          [`${BASE_URL}/blobs/${CONFIG_DIGEST}`]: () => bearerChallenge(),
+          ...blobRoutes({ [APP_LAYER_DIGEST]: 2_000 })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+      expect(registryTokenService.signConsolePullToken).toHaveBeenCalledTimes(1);
+    });
+
+    it("signs only once when the registry refuses the token it signed", async () => {
+      const { service, fetchMock, registryTokenService } = setup({
+        host: HOST,
+        pullToken: "signed-pull-token",
+        routes: { [ROOT_URL]: () => bearerChallenge() }
+      });
+
+      await expect(service.findPushedImage(IMAGE)).rejects.toThrow("The image registry answered with status 401 for build build-1");
+      expect(registryTokenService.signConsolePullToken).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
     it("throws a 503 without asking anyone when there is no registry", async () => {
       const { service, fetchMock } = setup({ routes: {} });
 
@@ -411,9 +524,26 @@ describe(ImageRegistryService.name, () => {
   }
 
   function blobRoutes(sizes: Record<string, number>, baseUrl = BASE_URL) {
-    return Object.fromEntries(
-      Object.entries(sizes).map(([digest, size]) => [`${baseUrl}/blobs/${digest}`, () => new Response(null, { headers: { "content-length": String(size) } })])
-    );
+    return Object.fromEntries(Object.entries(sizes).map(([digest, size]) => [`${baseUrl}/blobs/${digest}`, () => blobResponse(size)]));
+  }
+
+  function blobResponse(size: number) {
+    return new Response(null, { headers: { "content-length": String(size) } });
+  }
+
+  function bearerChallenge() {
+    return new Response(null, {
+      status: 401,
+      headers: { "www-authenticate": 'Bearer realm="https://console.test/v1/registry/token",service="registry.example.com",scope="repository:apps/app-1:pull"' }
+    });
+  }
+
+  function bearerOnly(init: RequestInit | undefined, token: string, answer: () => Response) {
+    return new Headers(init?.headers).get("authorization") === `Bearer ${token}` ? answer() : bearerChallenge();
+  }
+
+  function authorizationsSentBy(fetchMock: ReturnType<typeof setup>["fetchMock"]) {
+    return fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization") ?? undefined);
   }
 
   function expectSizeUnknownBecause(logger: ReturnType<typeof setup>["logger"], message: string) {
@@ -424,7 +554,14 @@ describe(ImageRegistryService.name, () => {
     return fetchMock.mock.calls.map(([url]) => String(url));
   }
 
-  function setup(input: { host?: string; username?: string; password?: string; insecure?: "true" | "false"; routes?: Record<string, () => Response> }) {
+  function setup(input: {
+    host?: string;
+    username?: string;
+    password?: string;
+    insecure?: "true" | "false";
+    pullToken?: string;
+    routes?: Record<string, (init?: RequestInit) => Response>;
+  }) {
     const config = envSchema.parse({
       GIT_DEPLOYMENTS_REGISTRY_HOST: input.host,
       GIT_DEPLOYMENTS_REGISTRY_USERNAME: input.username,
@@ -434,16 +571,18 @@ describe(ImageRegistryService.name, () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       init?.signal?.throwIfAborted();
 
-      return input.routes?.[String(url)]?.() ?? new Response(null, { status: 404 });
+      return input.routes?.[String(url)]?.(init) ?? new Response(null, { status: 404 });
     });
     onTestFinished(() => {
       vi.restoreAllMocks();
     });
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
-    const service = new ImageRegistryService(config, createLogger);
+    const registryTokenService = mock<RegistryTokenService>();
+    registryTokenService.signConsolePullToken.mockResolvedValue(input.pullToken);
+    const service = new ImageRegistryService(config, registryTokenService, createLogger);
 
-    return { service, fetchMock, logger, createLogger };
+    return { service, fetchMock, logger, createLogger, registryTokenService };
   }
 });
 
