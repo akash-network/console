@@ -735,6 +735,19 @@ describe("Git deployments", () => {
       expect(await findApp(deployedApp.id)).toMatchObject({ productionBuildId: rollback.id, productionDeploymentRef: deployedApp.productionDeploymentRef });
     });
 
+    it("answers 402 with the deployment refusal and queues no rollback when the owner cannot fund it", async () => {
+      const { owner, request, seedDeployedApp, findBuildsOf, findApp } = await setup();
+      const { deployedApp, earlier, live } = await seedDeployedApp(owner);
+      runtime.makeUnfunded(owner.user.id);
+
+      const response = await request(`/v1/apps/${deployedApp.id}/builds/${earlier.id}/rollback`, { method: "POST", token: owner.token });
+
+      expect(response.status).toBe(402);
+      expect(await response.json()).toMatchObject({ message: UNFUNDED_MESSAGE, code: "insufficient_balance" });
+      expect((await findBuildsOf(deployedApp.id)).map(build => build.id).sort()).toEqual([earlier.id, live.id].sort());
+      expect(await findApp(deployedApp.id)).toMatchObject({ productionBuildId: live.id });
+    });
+
     it("refuses a build that never became ready", async () => {
       const { owner, request, seedDeployedApp } = await setup();
       const { deployedApp } = await seedDeployedApp(owner);

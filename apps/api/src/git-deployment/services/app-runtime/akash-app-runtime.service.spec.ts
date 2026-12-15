@@ -86,6 +86,25 @@ describe(AkashAppRuntimeService.name, () => {
       expect(deploymentWriterService.assertCanFundCreate).toHaveBeenCalledWith(expect.objectContaining({ projectId: undefined }));
     });
 
+    it("checks for an owner whose App is not filed yet", async () => {
+      const owner = { userId: faker.string.uuid(), organizationId: faker.string.uuid(), projectId: faker.string.uuid() };
+      const { service, deploymentWriterService, userRepository, organizationContextResolver, user } = setup();
+
+      await service.assertCanStartBuild(owner);
+
+      expect(userRepository.findById).toHaveBeenCalledWith(owner.userId);
+      expect(organizationContextResolver.resolveBoundTo).toHaveBeenCalledWith(user, owner.organizationId);
+      expect(deploymentWriterService.assertCanFundCreate).toHaveBeenCalledWith(expect.objectContaining({ projectId: owner.projectId, userId: user.id }));
+    });
+
+    it("refuses to check for an owner who no longer exists", async () => {
+      const owner = { userId: faker.string.uuid(), organizationId: faker.string.uuid(), projectId: null };
+      const { service, deploymentWriterService } = setup({ user: null });
+
+      await expect(service.assertCanStartBuild(owner)).rejects.toThrow(`User ${owner.userId}, the owner of this App, no longer exists`);
+      expect(deploymentWriterService.assertCanFundCreate).not.toHaveBeenCalled();
+    });
+
     it("passes on the refusal of a build the owner cannot fund", async () => {
       const { service, deploymentWriterService } = setup();
       const refusal = createError(402, "Not enough balance to cover the deployment deposit.", { errorCode: "insufficient_balance" });
@@ -159,7 +178,7 @@ describe(AkashAppRuntimeService.name, () => {
       const { service, deploymentWriterService } = setup({ user: null });
 
       await expect(service.startBuild(app, { buildId: faker.string.uuid(), builderImage: "heroku/builder:24", script: "echo build", env: {} })).rejects.toThrow(
-        `The owner of App ${app.id} no longer exists`
+        `User ${app.userId}, the owner of this App, no longer exists`
       );
       expect(deploymentWriterService.createInBackground).not.toHaveBeenCalled();
     });
@@ -460,6 +479,27 @@ describe(AkashAppRuntimeService.name, () => {
 
       await service.assertCanDeploy(createApp({ productionDeploymentRef: "2222222" }), { image: "registry.example.com/apps/x@sha256:abc" });
 
+      expect(deploymentWriterService.assertCanFundCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it("checks nothing while the production deployment's create is still queued, since deploy waits for it", async () => {
+      const app = createApp({ productionDeploymentRef: "2222222" });
+      const { service, deploymentWriterService, deploymentReaderService, jobQueueService, wallet } = setup();
+      deploymentReaderService.findByUserIdAndDseq.mockRejectedValue(createError(404, "Deployment not found"));
+      jobQueueService.findPendingJobData.mockResolvedValue(mock<JobPayload<CreateDeployment>>());
+
+      await service.assertCanDeploy(app, { image: "registry.example.com/apps/x@sha256:abc" });
+
+      expect(jobQueueService.findPendingJobData).toHaveBeenCalledWith(CreateDeployment, `createDeployment.${wallet.id}.2222222`);
+      expect(deploymentWriterService.assertCanFundCreate).not.toHaveBeenCalled();
+    });
+
+    it("checks without looking for a queued create when the app has no production deployment", async () => {
+      const { service, deploymentWriterService, jobQueueService } = setup();
+
+      await service.assertCanDeploy(createApp({ productionDeploymentRef: null }), { image: "registry.example.com/apps/x@sha256:abc" });
+
+      expect(jobQueueService.findPendingJobData).not.toHaveBeenCalled();
       expect(deploymentWriterService.assertCanFundCreate).toHaveBeenCalledTimes(1);
     });
 

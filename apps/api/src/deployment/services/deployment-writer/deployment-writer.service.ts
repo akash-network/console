@@ -172,6 +172,8 @@ type CreateOnChainOptions = { retry?: boolean; assertMayStillSign?: () => Promis
 
 type CreateDeploymentMsg = ReturnType<RpcMessageService["getCreateDeploymentMsg"]>;
 
+const TRIAL_ORPHAN_MAX_LIVE_BLOCKS = 0;
+
 /** The project is read off the record the request filed, which only a project the caller could write to in the wallet's organization reaches. */
 function filingOf(accepted: AcceptedDeploymentCreate, definition: DeploymentSettingsOutput): { actingUserId: string; filingProjectId?: string } {
   return { actingUserId: accepted.userId, filingProjectId: definition.projectId ?? undefined };
@@ -423,11 +425,13 @@ export class DeploymentWriterService {
     };
   }
 
-  /** Raises the balance and budget refusals a create of this secret-free document would meet, without recording anything or reclaiming a trial's orphans, for a caller that queues the create for later. */
+  /** Raises the balance and budget refusals a create of this secret-free document would meet, without recording or closing anything, for a caller that queues the create for later; a trial holding orphans the create would reclaim first is left to the create. */
   public async assertCanFundCreate(input: { userId: string; sdl: string; projectId?: string }): Promise<void> {
     const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId);
     const wallet = await this.walletReaderService.getWalletByUserId(input.userId);
     const resolved = await this.#resolveDeployableSdl(input.sdl, { isTrialing: !!wallet.isTrialing });
+
+    if (wallet.isTrialing && (await this.#mayHoldTrialOrphans(wallet))) return;
 
     await this.#assertCreateFundable(input.userId, wallet, this.#createDeploymentMessageOf(wallet, Date.now().toString(), resolved), projectId);
   }
@@ -442,6 +446,16 @@ export class DeploymentWriterService {
       hash: manifestVersion,
       reclamation: manifest.reclamation
     });
+  }
+
+  /** A failed lookup counts as orphans found, because the create's own reclaim is best-effort and goes ahead regardless. */
+  async #mayHoldTrialOrphans(wallet: WalletInitialized): Promise<boolean> {
+    try {
+      return await this.staleDeploymentsCleaner.hasAbandonedForWallet(wallet, TRIAL_ORPHAN_MAX_LIVE_BLOCKS);
+    } catch (error) {
+      this.logger.warn({ event: "TRIAL_ORPHAN_LOOKUP_FAILED", address: wallet.address, error });
+      return true;
+    }
   }
 
   async #assertCreateFundable(userId: string, wallet: WalletInitialized, message: CreateDeploymentMsg, projectId: string | undefined): Promise<void> {
@@ -790,7 +804,7 @@ export class DeploymentWriterService {
    */
   private async reclaimTrialOrphanedDeployments(wallet: WalletInitialized): Promise<void> {
     try {
-      await this.staleDeploymentsCleaner.cleanUpForWallet(wallet, 0);
+      await this.staleDeploymentsCleaner.cleanUpForWallet(wallet, TRIAL_ORPHAN_MAX_LIVE_BLOCKS);
     } catch (error) {
       this.logger.warn({ event: "TRIAL_ORPHAN_CLEANUP_FAILED", address: wallet.address, error });
     }

@@ -1,7 +1,7 @@
 import createError from "http-errors";
 
 import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
-import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun, BuildState } from "@src/git-deployment/services/app-runtime/app-runtime";
+import type { AppOwner, AppRelease, AppRuntime, AppRuntimeStatus, BuildRun, BuildState } from "@src/git-deployment/services/app-runtime/app-runtime";
 
 const FIRST_DSEQ = 1_000_000;
 
@@ -24,8 +24,8 @@ export class FakeAppRuntime implements AppRuntime {
   readonly #unfundedUserIds = new Set<string>();
   #nextDseq = FIRST_DSEQ;
 
-  async assertCanStartBuild(app: AppOutput): Promise<void> {
-    this.#refuseWhenUnfunded(app);
+  async assertCanStartBuild(owner: AppOwner): Promise<void> {
+    this.#refuseWhenUnfunded(owner);
   }
 
   async assertCanDeploy(app: AppOutput): Promise<void> {
@@ -98,8 +98,8 @@ export class FakeAppRuntime implements AppRuntime {
     return this.#removedAppIds.has(appId);
   }
 
-  #refuseWhenUnfunded(app: AppOutput): void {
-    if (this.#unfundedUserIds.has(app.userId)) throw createError(402, UNFUNDED_MESSAGE, { errorCode: "insufficient_balance" });
+  #refuseWhenUnfunded(owner: AppOwner): void {
+    if (this.#unfundedUserIds.has(owner.userId)) throw createError(402, UNFUNDED_MESSAGE, { errorCode: "insufficient_balance" });
   }
 
   #refuseWhenUnavailable(app: AppOutput): void {

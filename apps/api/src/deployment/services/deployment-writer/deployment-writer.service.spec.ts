@@ -1708,13 +1708,46 @@ describe(DeploymentWriterService.name, () => {
       expect(userRepository.markOnboarded).not.toHaveBeenCalled();
     });
 
-    it("leaves a trial's orphaned deployments open, resolving the document as a trial's", async () => {
-      const { service, sdlService, staleDeploymentsCleaner } = setup({ isTrialing: true });
+    it("checks a trial without orphans, resolving the document as a trial's and closing nothing", async () => {
+      const { service, sdlService, staleDeploymentsCleaner, signerService } = setup({ isTrialing: true });
+      staleDeploymentsCleaner.hasAbandonedForWallet.mockResolvedValue(false);
 
       await service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS });
 
       expect(sdlService.generateResolvedManifest).toHaveBeenCalledWith(expect.objectContaining({ isTrialing: true }));
+      expect(staleDeploymentsCleaner.hasAbandonedForWallet).toHaveBeenCalledWith(expect.objectContaining({ id: wallet.id, address: wallet.address }), 0);
       expect(staleDeploymentsCleaner.cleanUpForWallet).not.toHaveBeenCalled();
+      expect(signerService.assertCanBroadcast).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a trial holding orphans to the create, which reclaims them before its own check", async () => {
+      const { service, staleDeploymentsCleaner, signerService, depositLedger } = setup({ isTrialing: true });
+      staleDeploymentsCleaner.hasAbandonedForWallet.mockResolvedValue(true);
+
+      await service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS });
+
+      expect(staleDeploymentsCleaner.cleanUpForWallet).not.toHaveBeenCalled();
+      expect(signerService.assertCanBroadcast).not.toHaveBeenCalled();
+      expect(depositLedger.assertWithinBudgets).not.toHaveBeenCalled();
+    });
+
+    it("leaves a trial to the create when its orphans cannot be looked up", async () => {
+      const { service, staleDeploymentsCleaner, signerService, logger } = setup({ isTrialing: true });
+      const lookupFailure = new Error("chain db unavailable");
+      staleDeploymentsCleaner.hasAbandonedForWallet.mockRejectedValue(lookupFailure);
+
+      await service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS });
+
+      expect(signerService.assertCanBroadcast).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith({ event: "TRIAL_ORPHAN_LOOKUP_FAILED", address: wallet.address, error: lookupFailure });
+    });
+
+    it("does not look for orphans of a paying wallet", async () => {
+      const { service, staleDeploymentsCleaner } = setup();
+
+      await service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS });
+
+      expect(staleDeploymentsCleaner.hasAbandonedForWallet).not.toHaveBeenCalled();
     });
 
     it("passes on the signer's refusal without checking the budget", async () => {

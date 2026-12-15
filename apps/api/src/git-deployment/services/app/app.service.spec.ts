@@ -167,23 +167,38 @@ describe(AppService.name, () => {
   });
 
   describe("create", () => {
-    it("checks outside the transaction that the owner can fund the first build before queueing it", async () => {
-      const { service, githubService, appRepository, appBuildService, txService, runtime } = setup();
+    it("checks that the caller can fund the first build in the filing project before the transaction that files the app", async () => {
+      const projectId = faker.string.uuid();
+      const { service, githubService, appRepository, appBuildService, deploymentProjectService, txService, runtime, user, organization } = setup();
       githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop" }));
       githubService.findCommit.mockResolvedValue(createGithubCommit());
+      deploymentProjectService.resolveFilingProject.mockResolvedValue(projectId);
       const app = createApp();
       appRepository.create.mockResolvedValue(app);
       appBuildService.queue.mockResolvedValue(createAppBuild({ appId: app.id }));
 
       await service.create(createInput({ repository: "acme/web-shop" }));
 
-      expect(runtime.assertCanStartBuild).toHaveBeenCalledWith(app);
-      expect(txService.outsideTransaction).toHaveBeenCalledTimes(1);
-      expect(runtime.assertCanStartBuild.mock.invocationCallOrder[0]).toBeLessThan(appBuildService.queue.mock.invocationCallOrder[0]);
+      expect(runtime.assertCanStartBuild).toHaveBeenCalledWith({ userId: user.id, organizationId: organization.id, projectId });
+      expect(runtime.assertCanStartBuild.mock.invocationCallOrder[0]).toBeLessThan(txService.transaction.mock.invocationCallOrder[0]);
     });
 
-    it("queues no build when the owner cannot fund it", async () => {
-      const { service, githubService, appRepository, appBuildService, runtime } = setup();
+    it("checks the first build in no project when the app is filed in none", async () => {
+      const { service, githubService, appRepository, appBuildService, deploymentProjectService, runtime } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop" }));
+      githubService.findCommit.mockResolvedValue(createGithubCommit());
+      deploymentProjectService.resolveFilingProject.mockResolvedValue(undefined);
+      const app = createApp();
+      appRepository.create.mockResolvedValue(app);
+      appBuildService.queue.mockResolvedValue(createAppBuild({ appId: app.id }));
+
+      await service.create(createInput({ repository: "acme/web-shop" }));
+
+      expect(runtime.assertCanStartBuild).toHaveBeenCalledWith(expect.objectContaining({ projectId: null }));
+    });
+
+    it("files no app and queues no build when the owner cannot fund it", async () => {
+      const { service, githubService, appRepository, appBuildService, runtime, txService } = setup();
       githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop" }));
       githubService.findCommit.mockResolvedValue(createGithubCommit());
       appRepository.create.mockResolvedValue(createApp());
@@ -192,6 +207,8 @@ describe(AppService.name, () => {
 
       await expect(service.create(createInput({ repository: "acme/web-shop" }))).rejects.toBe(refusal);
 
+      expect(txService.transaction).not.toHaveBeenCalled();
+      expect(appRepository.create).not.toHaveBeenCalled();
       expect(appBuildService.queue).not.toHaveBeenCalled();
     });
 
