@@ -4,11 +4,11 @@ import {
   normalizeLegacyAddressTransactions,
   normalizeLegacyBlock,
   normalizeLegacyBlockSummaries,
-  normalizeLegacyNetworkStats,
+  normalizeLegacyGraph,
   normalizeV2AddressTransactions,
   normalizeV2Block,
   normalizeV2BlockSummaries,
-  normalizeV2NetworkStats
+  normalizeV2NetworkDays
 } from "@src/parity/checks/http-normalizers";
 
 const V2_PROPOSER = { address: "P", operatorAddress: null, accountAddress: null, moniker: null, avatarUrl: null };
@@ -120,8 +120,8 @@ describe("http normalizers", () => {
       ]
     });
 
-    expect(legacy).toEqual(v2);
-    expect(v2).toEqual({ transactions: [{ height: 9, hash: "T", isSuccess: true, messageTypes: ["/x"] }] });
+    expect(v2.transactions).toEqual(legacy.transactions);
+    expect(v2).toEqual({ transactions: [{ height: 9, hash: "T", isSuccess: true, messageTypes: ["/x"] }], hashesTheAddressDidNotSign: new Set() });
   });
 
   it("compares an address history transaction's message types regardless of the order the legacy side lists them in", () => {
@@ -152,49 +152,92 @@ describe("http normalizers", () => {
       ]
     });
 
-    expect(legacy).toEqual(v2);
+    expect(v2.transactions).toEqual(legacy.transactions);
   });
 
-  it("reduces both network stat shapes to whole u-denom and micro-USD spend and active resources", () => {
-    const legacy = normalizeLegacyNetworkStats({
-      height: 50,
-      activeLeaseCount: 2,
-      totalLeaseCount: 9,
-      activeCPU: 1000,
-      activeGPU: 1,
-      activeMemory: 2048,
-      activeStorage: 4096,
-      totalUAktSpent: 123.4,
-      totalUUsdcSpent: 10,
-      totalUActSpent: 0,
-      totalUUsdSpent: 1_234_567.8
-    });
-    const v2 = normalizeV2NetworkStats({
-      height: 50,
-      datetime: "d",
-      activeLeaseCount: 2,
-      totalLeaseCount: 9,
-      transactionCount: 77,
-      activeProviderCount: 3,
-      active: { cpuUnits: 1000, gpuUnits: 1, memoryBytes: 2048, ephemeralStorageBytes: 4000, persistentStorageBytes: 96 },
-      totalSpent: { uakt: "123.400000000000000000", uusdc: "10", uact: "0" },
-      totalUsdSpent: "1.234567800000000000",
-      daily: []
+  it("lists the transactions the address did not sign", () => {
+    const tx = { datetime: "d", code: 0, gasUsed: 1, error: null, gasWanted: 1, fee: [], memo: null, messages: [] };
+
+    const v2 = normalizeV2AddressTransactions({
+      hasMore: false,
+      transactions: [
+        { ...tx, height: 9, hash: "SIGNED", roles: ["signer", "sender"] },
+        { ...tx, height: 8, hash: "RECEIVED", roles: ["receiver"] },
+        { ...tx, height: 7, hash: "PAID_FEE", roles: ["sender"] }
+      ]
     });
 
-    expect(legacy).toEqual(v2);
-    expect(v2).toEqual({
-      height: 50,
-      activeLeaseCount: 2,
-      totalLeaseCount: 9,
-      activeCpu: 1000,
-      activeGpu: 1,
-      activeMemory: 2048,
-      activeStorage: 4096,
-      totalUaktSpent: 123,
-      totalUusdcSpent: 10,
-      totalUactSpent: 0,
-      totalUusdSpent: 1_234_567
+    expect(v2.hashesTheAddressDidNotSign).toEqual(new Set(["RECEIVED", "PAID_FEE"]));
+  });
+
+  it("keeps a legacy graph's closed days by date and drops the open day stamped with its newest block's time", () => {
+    const days = normalizeLegacyGraph({
+      currentValue: 9,
+      compareValue: 8,
+      snapshots: [
+        { date: "2026-01-01T00:00:00.000Z", value: 5 },
+        { date: "2026-01-02T00:00:00.000Z", value: 6.5 },
+        { date: "2026-01-03T04:07:17.713Z", value: 9 }
+      ]
     });
+
+    expect(days).toEqual(
+      new Map([
+        ["2026-01-01", 5],
+        ["2026-01-02", 6.5]
+      ])
+    );
+  });
+
+  it("reduces a closed day to the legacy graph values, with USDC and ACT as one stablecoin figure and USD in micro units", () => {
+    const days = normalizeV2NetworkDays({
+      height: 50,
+      datetime: "d",
+      activeLeaseCount: 0,
+      totalLeaseCount: 0,
+      transactionCount: 0,
+      activeProviderCount: 0,
+      active: { cpuUnits: 0, gpuUnits: 0, memoryBytes: 0, ephemeralStorageBytes: 0, persistentStorageBytes: 0 },
+      totalSpent: { uakt: "0", uusdc: "0", uact: "0" },
+      totalUsdSpent: "0",
+      daily: [
+        {
+          date: "2026-01-01",
+          closeHeight: 40,
+          activeLeaseCount: 2,
+          totalLeaseCount: 9,
+          totalTransactionCount: 77,
+          dailyLeaseCount: 3,
+          activeProviderCount: 4,
+          active: { cpuUnits: 1000, gpuUnits: 1, memoryBytes: 2048, ephemeralStorageBytes: 4000, persistentStorageBytes: 96 },
+          totalSpent: { uakt: "0", uusdc: "0", uact: "0" },
+          dailySpent: { uakt: "123.400000000000000000", uusdc: "10.5", uact: "20.25" },
+          dailyUsdSpent: "1.234567800000000000",
+          totalUsdSpent: "0"
+        },
+        {
+          date: "2026-01-02",
+          closeHeight: 45,
+          activeLeaseCount: 2,
+          totalLeaseCount: 9,
+          totalTransactionCount: 77,
+          dailyLeaseCount: 0,
+          activeProviderCount: 4,
+          active: { cpuUnits: 1000, gpuUnits: 1, memoryBytes: 2048, ephemeralStorageBytes: 4000, persistentStorageBytes: 96 },
+          totalSpent: { uakt: "0", uusdc: "0", uact: "0" },
+          dailySpent: { uakt: "5", uusdc: "10.5", uact: "20.25" },
+          dailyUsdSpent: null,
+          totalUsdSpent: "0"
+        }
+      ]
+    });
+
+    const closing = { activeLeaseCount: 2, totalLeaseCount: 9, activeCPU: 1000, activeGPU: 1, activeMemory: 2048, activeStorage: 4096 };
+    expect(days).toEqual(
+      new Map([
+        ["2026-01-01", { ...closing, dailyLeaseCount: 3, dailyUAktSpent: 123.4, dailyUUsdcSpent: 30.75, dailyUUsdSpent: 1_234_567.8 }],
+        ["2026-01-02", { ...closing, dailyLeaseCount: 0, dailyUAktSpent: 5, dailyUUsdcSpent: 30.75, dailyUUsdSpent: 30.75 }]
+      ])
+    );
   });
 });

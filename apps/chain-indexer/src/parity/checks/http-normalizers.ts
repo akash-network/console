@@ -6,6 +6,10 @@ import { GetNetworkStatsResponseSchema } from "@src/http-schemas/network-stats.s
 
 const MICRO_UNITS_PER_TOKEN = 1_000_000;
 
+const MIDNIGHT_UTC = "T00:00:00.000Z";
+
+const DATE_LENGTH = "YYYY-MM-DD".length;
+
 export interface NormalizedBlockSummary {
   height: number;
   datetime: string;
@@ -37,19 +41,27 @@ export interface NormalizedAddressTransactions {
   transactions: NormalizedTransaction[];
 }
 
-export interface NormalizedNetworkStats {
-  height: number;
-  activeLeaseCount: number;
-  totalLeaseCount: number;
-  activeCpu: number;
-  activeGpu: number;
-  activeMemory: number;
-  activeStorage: number;
-  totalUaktSpent: number;
-  totalUusdcSpent: number;
-  totalUactSpent: number;
-  totalUusdSpent: number;
+export interface V2AddressTransactions extends NormalizedAddressTransactions {
+  hashesTheAddressDidNotSign: Set<string>;
 }
+
+/** The legacy graphs the dashboard draws from a day's closing totals, under the names the legacy API serves them by. */
+export const NETWORK_GRAPH_NAMES = [
+  "activeLeaseCount",
+  "totalLeaseCount",
+  "dailyLeaseCount",
+  "activeCPU",
+  "activeGPU",
+  "activeMemory",
+  "activeStorage",
+  "dailyUAktSpent",
+  "dailyUUsdcSpent",
+  "dailyUUsdSpent"
+] as const;
+
+export type NetworkGraphName = (typeof NETWORK_GRAPH_NAMES)[number];
+
+export type NetworkDayValues = Record<NetworkGraphName, number>;
 
 const LegacyMessageSchema = z.object({ type: z.string() });
 
@@ -70,21 +82,7 @@ const LegacyAddressTransactionsSchema = z.object({
   results: z.array(LegacyTransactionSchema.extend({ height: z.number() }))
 });
 
-export const LegacyDashboardSchema = z.object({
-  now: z.object({
-    height: z.number(),
-    activeLeaseCount: z.number(),
-    totalLeaseCount: z.number(),
-    activeCPU: z.number(),
-    activeGPU: z.number(),
-    activeMemory: z.number(),
-    activeStorage: z.number(),
-    totalUAktSpent: z.number(),
-    totalUUsdcSpent: z.number(),
-    totalUActSpent: z.number(),
-    totalUUsdSpent: z.number()
-  })
-});
+const LegacyGraphSchema = z.object({ snapshots: z.array(z.object({ date: z.string(), value: z.number() })) });
 
 export function normalizeLegacyBlockSummaries(body: unknown): Map<number, NormalizedBlockSummary> {
   return byHeight(z.array(LegacyBlockSummarySchema).parse(body));
@@ -145,7 +143,7 @@ export function normalizeLegacyAddressTransactions(body: unknown): NormalizedAdd
   };
 }
 
-export function normalizeV2AddressTransactions(body: unknown): NormalizedAddressTransactions {
+export function normalizeV2AddressTransactions(body: unknown): V2AddressTransactions {
   const page = ListAddressTransactionsResponseSchema.shape.data.parse(body);
   return {
     transactions: page.transactions.map(tx => ({
@@ -153,42 +151,39 @@ export function normalizeV2AddressTransactions(body: unknown): NormalizedAddress
       hash: tx.hash,
       isSuccess: tx.code === 0,
       messageTypes: sortedMessageTypes(tx.messages)
-    }))
+    })),
+    hashesTheAddressDidNotSign: new Set(page.transactions.filter(tx => !tx.roles.includes("signer")).map(tx => tx.hash))
   };
 }
 
-export function normalizeLegacyNetworkStats(body: unknown): NormalizedNetworkStats {
-  const now = LegacyDashboardSchema.shape.now.parse(body);
-  return {
-    height: now.height,
-    activeLeaseCount: now.activeLeaseCount,
-    totalLeaseCount: now.totalLeaseCount,
-    activeCpu: now.activeCPU,
-    activeGpu: now.activeGPU,
-    activeMemory: now.activeMemory,
-    activeStorage: now.activeStorage,
-    totalUaktSpent: wholeUnits(now.totalUAktSpent),
-    totalUusdcSpent: wholeUnits(now.totalUUsdcSpent),
-    totalUactSpent: wholeUnits(now.totalUActSpent),
-    totalUusdSpent: wholeUnits(now.totalUUsdSpent)
-  };
+/** The legacy API appends the open day to a graph under the time of its newest block, so only a snapshot stamped at midnight is a closed day. */
+export function normalizeLegacyGraph(body: unknown): Map<string, number> {
+  const { snapshots } = LegacyGraphSchema.parse(body);
+  return new Map(snapshots.filter(snapshot => snapshot.date.endsWith(MIDNIGHT_UTC)).map(snapshot => [snapshot.date.slice(0, DATE_LENGTH), snapshot.value]));
 }
 
-export function normalizeV2NetworkStats(body: unknown): NormalizedNetworkStats {
+export function normalizeV2NetworkDays(body: unknown): Map<string, NetworkDayValues> {
   const stats = GetNetworkStatsResponseSchema.shape.data.parse(body);
-  return {
-    height: stats.height,
-    activeLeaseCount: stats.activeLeaseCount,
-    totalLeaseCount: stats.totalLeaseCount,
-    activeCpu: stats.active.cpuUnits,
-    activeGpu: stats.active.gpuUnits,
-    activeMemory: stats.active.memoryBytes,
-    activeStorage: stats.active.ephemeralStorageBytes + stats.active.persistentStorageBytes,
-    totalUaktSpent: wholeUnits(stats.totalSpent.uakt),
-    totalUusdcSpent: wholeUnits(stats.totalSpent.uusdc),
-    totalUactSpent: wholeUnits(stats.totalSpent.uact),
-    totalUusdSpent: wholeUnits(Number(stats.totalUsdSpent) * MICRO_UNITS_PER_TOKEN)
-  };
+  return new Map(
+    stats.daily.map(day => {
+      const stablecoinSpent = Number(day.dailySpent.uusdc) + Number(day.dailySpent.uact);
+      return [
+        day.date,
+        {
+          activeLeaseCount: day.activeLeaseCount,
+          totalLeaseCount: day.totalLeaseCount,
+          dailyLeaseCount: day.dailyLeaseCount,
+          activeCPU: day.active.cpuUnits,
+          activeGPU: day.active.gpuUnits,
+          activeMemory: day.active.memoryBytes,
+          activeStorage: day.active.ephemeralStorageBytes + day.active.persistentStorageBytes,
+          dailyUAktSpent: Number(day.dailySpent.uakt),
+          dailyUUsdcSpent: stablecoinSpent,
+          dailyUUsdSpent: day.dailyUsdSpent === null ? stablecoinSpent : Number(day.dailyUsdSpent) * MICRO_UNITS_PER_TOKEN
+        }
+      ];
+    })
+  );
 }
 
 function byHeight(summaries: NormalizedBlockSummary[]): Map<number, NormalizedBlockSummary> {
@@ -203,9 +198,4 @@ function byHeight(summaries: NormalizedBlockSummary[]): Map<number, NormalizedBl
       }
     ])
   );
-}
-
-/** The legacy API accumulates spend in floating point and v2 keeps 18 decimals, so only the whole u-denom units are comparable. */
-function wholeUnits(amount: number | string): number {
-  return Math.floor(Number(amount));
 }

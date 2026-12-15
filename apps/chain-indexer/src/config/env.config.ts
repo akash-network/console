@@ -133,6 +133,8 @@ const rawEnvSchema = z.object({
   PARITY_ADDRESSES: commaSeparatedList,
   /** Page size for the http check's list endpoints; the api role caps lists at 100. */
   PARITY_SAMPLE_LIMIT: z.coerce.number().int().min(1).max(100).default(20),
+  /** Closed UTC days of dashboard graph data the http check compares; the api role serves at most a year. */
+  PARITY_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   /** File the parity report is written to as JSON, in addition to the log. */
   PARITY_OUTPUT: z.preprocess(emptyStringAsUndefined, z.string().optional()),
   DRIZZLE_MIGRATIONS_FOLDER: z.string().default("./drizzle"),
