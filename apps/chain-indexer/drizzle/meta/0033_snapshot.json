@@ -1,5 +1,5 @@
 {
-  "id": "1f773149-6438-4b16-956c-072019526cf8",
+  "id": "b6a0139f-2400-4857-8186-6a6cb3ba2520",
   "prevId": "6747ebca-dee6-4686-8b11-e761a99d883e",
   "version": "7",
   "dialect": "postgresql",
@@ -3728,6 +3728,34 @@
           "isUnique": false,
           "concurrently": false,
           "method": "hash",
+          "with": {}
+        },
+        "transactions_memo_height_idx": {
+          "name": "transactions_memo_height_idx",
+          "columns": [
+            {
+              "expression": "memo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "height",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "index",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"cosmos\".\"transactions\".\"memo\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
           "with": {}
         }
       },

@@ -63,7 +63,13 @@ export const Transactions = cosmosSchema.table(
     codespace: text("codespace"),
     errorLog: text("error_log")
   },
-  t => [primaryKey({ columns: [t.height, t.index] }), index("transactions_hash_idx").using("hash", t.hash)]
+  t => [
+    primaryKey({ columns: [t.height, t.index] }),
+    index("transactions_hash_idx").using("hash", t.hash),
+    index("transactions_memo_height_idx")
+      .on(t.memo, t.height, t.index)
+      .where(sql`${t.memo} IS NOT NULL`)
+  ]
 );
 
 export const MessageTypes = cosmosSchema.table(

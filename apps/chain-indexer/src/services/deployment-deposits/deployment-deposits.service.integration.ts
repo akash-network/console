@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 
@@ -138,6 +139,36 @@ describe(DeploymentDepositsService.name, () => {
     expect(deposits.map(deposit => ({ kind: deposit.kind, height: deposit.height, amount: deposit.amount }))).toEqual([
       { kind: "deployment_create", height: 10, amount: "5000000" }
     ]);
+  });
+
+  it("lists a top-up made in the block its deployment closed in, when the window starts on that block", async () => {
+    const { service, db } = await setup();
+    await db.update(Deployments).set({ closedHeight: 11 }).where(eq(Deployments.dseq, "7"));
+
+    const { deposits } = await service.list({
+      owners: [OWNER],
+      dseq: "7",
+      from: new Date("2026-08-11T00:01:06Z"),
+      to: new Date("2026-08-11T00:01:12Z"),
+      limit: 100
+    });
+
+    expect(deposits.map(deposit => ({ kind: deposit.kind, height: deposit.height }))).toEqual([{ kind: "top_up", height: 11 }]);
+  });
+
+  it("leaves out a deployment that closed before the window", async () => {
+    const { service, db } = await setup();
+    await db.update(Deployments).set({ closedHeight: 10 }).where(eq(Deployments.dseq, "7"));
+
+    const { deposits } = await service.list({
+      owners: [OWNER],
+      dseq: "7",
+      from: new Date("2026-08-11T00:01:06Z"),
+      to: new Date("2026-08-13T00:00:00Z"),
+      limit: 100
+    });
+
+    expect(deposits).toEqual([]);
   });
 
   it("finds nothing in a window that starts after the newest block", async () => {

@@ -53,6 +53,7 @@ export class DeploymentDepositsService {
   }
 
   /** The window is narrowed to block heights before anything is joined, so a page costs what happened in the window rather than the owners' whole history. */
+  /** Only the deployments open at some point of the window are probed for events, so an owner's closed history costs nothing. */
   async list({ owners, dseq, from, to, limit, after }: DeploymentDepositsFilter): Promise<ListDeploymentDepositsResponse["data"]> {
     const ownerAddresses = sql.join(
       owners.map(owner => sql`${owner}`),
@@ -68,6 +69,8 @@ export class DeploymentDepositsService {
         FROM ${Deployments}
         INNER JOIN ${Accounts} ON ${Accounts.id} = ${Deployments.ownerAccountId}
         WHERE ${Accounts.address} IN (${ownerAddresses}) ${onlyThatDeployment}
+          AND ${Deployments.createdHeight} < ${firstHeightAtOrAfter(to)}
+          AND (${Deployments.closedHeight} IS NULL OR ${Deployments.closedHeight} >= ${firstHeightAtOrAfter(from)})
       ),
       funding AS (
         SELECT owned.id, owned.owner, owned.dseq, funded.type, funded.height, funded.ordinal, funded.tx_index, funded.msg_index, funded.details
