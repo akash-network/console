@@ -1,12 +1,11 @@
-import { generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 
 const ECDSA_WITH_SHA256 = "2a8648ce3d040302";
 const COMMON_NAME = "550403";
 
 /** Node can sign but not issue certificates, so this assembles the DER of a self-signed P-256 certificate itself. */
-export function createSelfSignedCertificate(input: { commonName?: string; privateKey?: KeyObject; publicKey?: KeyObject } = {}) {
-  const pair =
-    input.privateKey && input.publicKey ? { privateKey: input.privateKey, publicKey: input.publicKey } : generateKeyPairSync("ec", { namedCurve: "P-256" });
+export function createSelfSignedCertificate(input: { commonName?: string } = {}) {
+  const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const name = sequence(set(sequence(der(0x06, Buffer.from(COMMON_NAME, "hex")), der(0x0c, Buffer.from(input.commonName ?? "registry-token")))));
   const algorithm = sequence(der(0x06, Buffer.from(ECDSA_WITH_SHA256, "hex")));
   const now = Date.now();

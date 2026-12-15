@@ -11,15 +11,15 @@ const ACCESS = [{ type: "repository" as const, name: "apps/app-1", actions: ["pu
 
 describe(RegistryTokenSigner.name, () => {
   describe("sign", () => {
-    it("returns an ES256 token carrying the certificate chain the registry trusts it by", async () => {
-      const { signer, leaf, intermediate } = setup({ withIntermediate: true });
+    it("returns an ES256 token carrying every configured certificate in x5c, its own first", async () => {
+      const { signer, leaf, nextCertificate } = setup({ withNextCertificate: true });
 
       const { token } = await signer.sign({ subject: "build_1", access: ACCESS, ttlSeconds: 300, now: NOW });
 
       expect(decodeProtectedHeader(token)).toEqual({
         alg: "ES256",
         typ: "JWT",
-        x5c: [leaf.certificateDer.toString("base64"), intermediate?.certificateDer.toString("base64")]
+        x5c: [leaf.certificateDer.toString("base64"), nextCertificate?.certificateDer.toString("base64")]
       });
     });
 
@@ -117,16 +117,16 @@ describe(RegistryTokenSigner.name, () => {
     );
   });
 
-  function setup(input: { withIntermediate?: boolean }) {
+  function setup(input: { withNextCertificate?: boolean }) {
     const leaf = createSelfSignedCertificate({ commonName: "console-api" });
-    const intermediate = input.withIntermediate ? createSelfSignedCertificate({ commonName: "intermediate" }) : undefined;
+    const nextCertificate = input.withNextCertificate ? createSelfSignedCertificate({ commonName: "next" }) : undefined;
     const signer = new RegistryTokenSigner({
       privateKey: leaf.privateKeyPem,
-      certificate: `${leaf.certificatePem}${intermediate?.certificatePem ?? ""}`,
+      certificate: `${leaf.certificatePem}${nextCertificate?.certificatePem ?? ""}`,
       issuer: "console-api",
       service: "registry.example.com"
     });
 
-    return { signer, leaf, intermediate };
+    return { signer, leaf, nextCertificate };
   }
 });

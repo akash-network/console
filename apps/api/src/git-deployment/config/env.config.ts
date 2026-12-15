@@ -9,7 +9,7 @@ function optionalString() {
 }
 
 function positiveInt(defaultValue: number) {
-  return z.coerce.number().int().positive().optional().default(defaultValue);
+  return z.preprocess(blankToUndefined, z.coerce.number().int().positive().optional().default(defaultValue));
 }
 
 function booleanFlag() {
