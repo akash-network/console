@@ -416,6 +416,7 @@ describe(AppBuildService.name, () => {
           CONSOLE_CLONE_URL: "https://github.com/acme/web-shop.git",
           CONSOLE_GIT_TOKEN: "ghs_installation_token",
           CONSOLE_COMMIT: build.commitSha,
+          CONSOLE_APP_DIR: "",
           CONSOLE_IMAGE: `${REGISTRY_HOST}/apps/${app.id}:${build.id}`,
           CONSOLE_REGISTRY_AUTH: JSON.stringify({
             [REGISTRY_HOST]: `Basic ${Buffer.from(`${registryCredentials.username}:${registryCredentials.password}`).toString("base64")}`
@@ -431,6 +432,17 @@ describe(AppBuildService.name, () => {
       });
       expect(appBuildRepository.transition).toHaveBeenNthCalledWith(2, build.id, ["building"], { buildRef: "build-lease-5" });
       expect(runtime.stopBuild).not.toHaveBeenCalled();
+    });
+
+    it("builds the root directory of an App in a monorepo", async () => {
+      const app = createApp({ githubInstallationId: null, rootDirectory: "apps/web" });
+      const build = createAppBuild({ appId: app.id, status: "queued" });
+      const { service, runtime } = setup({ build, app });
+      runtime.startBuild.mockResolvedValue("build-lease-6");
+
+      await service.start(build.id);
+
+      expect(runtime.startBuild).toHaveBeenCalledWith(app, expect.objectContaining({ env: expect.objectContaining({ CONSOLE_APP_DIR: "apps/web" }) }));
     });
 
     it("builds a public repository without a token, through an insecure registry, on a runtime whose builds exit", async () => {

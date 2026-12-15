@@ -405,6 +405,7 @@ export class AppBuildService {
       cloneUrl: this.githubService.cloneUrl(reference),
       gitToken: await this.#gitTokenFor(app),
       commitSha: build.commitSha,
+      rootDirectory: app.rootDirectory,
       image: this.imageRegistryService.pushReferenceOf({ appId: app.id, buildId: build.id }),
       registryCredentials: this.imageRegistryService.credentials,
       insecureRegistryHost: this.imageRegistryService.insecureHost,

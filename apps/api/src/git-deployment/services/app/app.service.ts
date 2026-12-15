@@ -34,6 +34,8 @@ export type RepositoryInspection = {
 
 type RepositorySource = { repository: string; githubInstallationId?: string | null };
 
+type AppSource = { branch: string; rootDirectory: string | null };
+
 type ReadableRepository = { reference: RepositoryReference; repository: GithubRepository; token?: string };
 
 @singleton()
@@ -57,7 +59,7 @@ export class AppService {
     const { reference, repository, token } = await this.#readable(source);
     const [branches, preset] = await Promise.all([
       this.githubService.listBranches(reference, token),
-      this.#detectPreset(reference, repository.defaultBranch, token)
+      this.#detectPreset(reference, { branch: repository.defaultBranch, rootDirectory: source.rootDirectory ?? null }, token)
     ]);
 
     return {
@@ -74,7 +76,8 @@ export class AppService {
     const { reference, repository, token } = await this.#readable(input);
     const branch = input.branch ?? repository.defaultBranch;
     const commit = await this.#latestCommit(reference, branch, token);
-    const preset = await this.#detectPreset(reference, branch, token);
+    const rootDirectory = input.rootDirectory ?? null;
+    const preset = await this.#detectPreset(reference, { branch, rootDirectory }, token);
     const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId);
     const organizationId = this.executionContextService.get("ORGANIZATION_CONTEXT")?.organizationId;
 
@@ -93,6 +96,7 @@ export class AppService {
         repository: repository.fullName,
         githubInstallationId: input.githubInstallationId ?? null,
         productionBranch: branch,
+        rootDirectory,
         preset: preset.id,
         port: input.port,
         cpu: input.cpu,
@@ -205,11 +209,18 @@ export class AppService {
   }
 
   /** Frameworks are told apart by what a manifest lists, languages by the manifest merely being there, so only the first kind is read. */
-  async #detectPreset(reference: RepositoryReference, branch: string, token: string | undefined): Promise<AppPreset> {
-    const rootFiles = new Set(await this.githubService.listRootFiles(reference, branch, token));
-    const present = PRESET_PROBE_FILES.filter(file => rootFiles.has(file));
+  async #detectPreset(reference: RepositoryReference, { branch, rootDirectory }: AppSource, token: string | undefined): Promise<AppPreset> {
+    const files = await this.githubService.listFiles(reference, rootDirectory, branch, token);
+
+    if (!files) {
+      throw createError(400, `Directory ${rootDirectory} was not found on branch ${branch}`, { errorCode: "app_root_directory_not_found" });
+    }
+
+    const present = PRESET_PROBE_FILES.filter(file => files.includes(file));
     const contents = await Promise.all(
-      present.map(async file => (PRESET_MANIFEST_FILES.includes(file) ? (await this.githubService.readFile(reference, file, branch, token)) ?? "" : ""))
+      present.map(async file =>
+        PRESET_MANIFEST_FILES.includes(file) ? (await this.githubService.readFile(reference, pathIn(rootDirectory, file), branch, token)) ?? "" : ""
+      )
     );
 
     return detectPreset(Object.fromEntries(present.map((file, index) => [file, contents[index]])));
@@ -248,6 +259,10 @@ export class AppService {
 
     return await this.githubService.createInstallationToken(installation.installationId, reference);
   }
+}
+
+function pathIn(directory: string | null, file: string): string {
+  return directory ? `${directory}/${file}` : file;
 }
 
 function repositoryNameOf(fullName: string): string {

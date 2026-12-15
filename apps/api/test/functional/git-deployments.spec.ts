@@ -58,6 +58,11 @@ const MB = 1024 * 1024;
 const GB = 1024 * MB;
 const CONFIG_BYTES = 4_000;
 const NEXT_APP = { "package.json": JSON.stringify({ name: "web", dependencies: { next: "15.0.0" } }), "pages/index.js": "export default () => 'hi';\n" };
+const MONOREPO = {
+  "package.json": JSON.stringify({ name: "monorepo", workspaces: ["apps/*"] }),
+  "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { astro: "5.0.0" } }),
+  "apps/web/src/pages/index.astro": "<h1>hi</h1>\n"
+};
 
 const FLAG_GATED_ROUTES = [
   { method: "POST", path: "/v1/app-repositories/preview" },
@@ -367,6 +372,51 @@ describe("Git deployments", () => {
       expect(await response.json()).toMatchObject({ code, message });
     });
 
+    it("detects the framework of the root directory of a monorepo", async () => {
+      const { owner, request } = await setup();
+      const repository = createFakeRepository({ files: MONOREPO });
+
+      const response = await request("/v1/app-repositories/preview", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { repository, rootDirectory: "./apps/web/" } }
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ data: { repository, preset: { id: "astro", label: "Astro" } } });
+    });
+
+    it("answers 400 for a root directory the default branch does not have", async () => {
+      const { owner, request } = await setup();
+      const repository = createFakeRepository({ files: MONOREPO });
+
+      const response = await request("/v1/app-repositories/preview", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { repository, rootDirectory: "apps/api" } }
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "app_root_directory_not_found", message: "Directory apps/api was not found on branch main" });
+    });
+
+    it.each(["../secrets", "apps/../..", "/etc", "apps\\web", "apps/web\u0000"])(
+      "answers 400 for the root directory %j, which could leave the repository",
+      async rootDirectory => {
+        const { owner, request } = await setup();
+        const repository = createFakeRepository({ files: MONOREPO });
+
+        const response = await request("/v1/app-repositories/preview", {
+          method: "POST",
+          token: owner.token,
+          body: { data: { repository, rootDirectory } }
+        });
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ code: "validation_error", data: [expect.objectContaining({ path: ["data", "rootDirectory"] })] });
+      }
+    );
+
     it("answers 400 for something that names no GitHub repository", async () => {
       const { owner, request } = await setup();
 
@@ -425,6 +475,52 @@ describe("Git deployments", () => {
         latestBuild: { id: buildId, status: "ready", hasImage: true, isProduction: true, error: null }
       });
       expect(await readBuild(createdApp.id, buildId, owner.token)).toMatchObject({ logs: "Building with Cloud Native Buildpacks\n", status: "ready" });
+    });
+
+    it("builds the root directory of a monorepo", async () => {
+      const { owner, request, findApp } = await setup();
+      const repository = createFakeRepository({ files: MONOREPO });
+
+      const created = await request("/v1/apps", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { name: "web", repository, rootDirectory: "apps//web/" } }
+      });
+      const { data: createdApp } = (await created.json()) as AppResponse;
+      const buildId = createdApp.latestBuild?.id ?? "";
+      await expectJobCompleted(JOB, { data: { buildId, step: "start" } });
+
+      expect(created.status).toBe(201);
+      expect(createdApp).toMatchObject({ rootDirectory: "apps/web", preset: "astro" });
+      expect(await findApp(createdApp.id)).toMatchObject({ rootDirectory: "apps/web" });
+      expect(runtime.runOf(buildId)?.env).toMatchObject({ CONSOLE_APP_DIR: "apps/web" });
+    });
+
+    it("files the repository root for an app that names no root directory", async () => {
+      const { owner, request, findApp } = await setup();
+      const repository = createFakeRepository();
+
+      const created = await request("/v1/apps", { method: "POST", token: owner.token, body: { data: { name: "web", repository, rootDirectory: "" } } });
+      const { data: createdApp } = (await created.json()) as AppResponse;
+
+      expect(created.status).toBe(201);
+      expect(createdApp).toMatchObject({ rootDirectory: null, preset: "nextjs" });
+      expect(await findApp(createdApp.id)).toMatchObject({ rootDirectory: null });
+    });
+
+    it.each([
+      { reason: "the branch does not have", rootDirectory: "apps/api", code: "app_root_directory_not_found" },
+      { reason: "climbs out of the repository", rootDirectory: "apps/web/../../..", code: "validation_error" },
+      { reason: "is over 256 characters long", rootDirectory: "a".repeat(257), code: "validation_error" }
+    ])("answers 400 and files nothing for a root directory that $reason", async ({ rootDirectory, code }) => {
+      const { owner, request, findAppsOf } = await setup();
+      const repository = createFakeRepository({ files: MONOREPO });
+
+      const response = await request("/v1/apps", { method: "POST", token: owner.token, body: { data: { name: "web", repository, rootDirectory } } });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code });
+      expect(await findAppsOf(owner.organization.id)).toEqual([]);
     });
 
     it("answers 402 with the deployment refusal and files nothing when the owner cannot fund the first build", async () => {
@@ -939,9 +1035,9 @@ describe("Git deployments", () => {
     return `sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
   }
 
-  function createFakeRepository({ isPrivate = false }: { isPrivate?: boolean } = {}) {
+  function createFakeRepository({ isPrivate = false, files = NEXT_APP }: { isPrivate?: boolean; files?: Record<string, string> } = {}) {
     const repository = `${github.accountLogin}/${faker.string.alphanumeric({ length: 12, casing: "lower" })}`;
-    github.createRepository(repository, NEXT_APP, { isPrivate });
+    github.createRepository(repository, files, { isPrivate });
 
     return repository;
   }

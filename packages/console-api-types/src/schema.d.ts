@@ -25387,6 +25387,11 @@ export interface operations {
              * @description The connected GitHub installation that can read the repository. Leave out for a public repository, which then gets no automatic deploys.
              */
             githubInstallationId?: string;
+            /**
+             * @description The folder of the repository to build, such as `apps/web` in a monorepo. Leave out, or send an empty string, to build the repository root.
+             * @example apps/web
+             */
+            rootDirectory?: string;
           };
         };
       };
@@ -25470,6 +25475,8 @@ export interface operations {
                */
               repositoryAccess: "installation" | "public" | "disconnected";
               productionBranch: string;
+              /** @description The folder of the repository the App is built from. Null for the repository root. */
+              rootDirectory: string | null;
               preset: string | null;
               port: number;
               cpu: number;
@@ -25543,6 +25550,11 @@ export interface operations {
             githubInstallationId?: string;
             /** @description The production branch. Defaults to the repository's default branch. */
             branch?: string;
+            /**
+             * @description The folder of the repository to build, such as `apps/web` in a monorepo. Leave out, or send an empty string, to build the repository root.
+             * @example apps/web
+             */
+            rootDirectory?: string;
             /** Format: uuid */
             projectId?: string;
             /**
@@ -25585,6 +25597,8 @@ export interface operations {
                */
               repositoryAccess: "installation" | "public" | "disconnected";
               productionBranch: string;
+              /** @description The folder of the repository the App is built from. Null for the repository root. */
+              rootDirectory: string | null;
               preset: string | null;
               port: number;
               cpu: number;
@@ -25679,6 +25693,8 @@ export interface operations {
                */
               repositoryAccess: "installation" | "public" | "disconnected";
               productionBranch: string;
+              /** @description The folder of the repository the App is built from. Null for the repository root. */
+              rootDirectory: string | null;
               preset: string | null;
               port: number;
               cpu: number;

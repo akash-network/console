@@ -137,6 +137,22 @@ describe(DockerAppRuntimeService.name, () => {
       expect(env).toEqual({ CONSOLE_APP_ENV: appEnv });
     });
 
+    it("hands the build its root directory through the environment, off the docker command line", async () => {
+      const { service, docker } = setup();
+
+      await service.startBuild(createApp(), {
+        buildId: faker.string.uuid(),
+        builderImage: "heroku/builder:24",
+        script: "echo build",
+        env: { CONSOLE_APP_DIR: "apps/$(id)" }
+      });
+
+      const [args, env] = docker.mock.calls[0];
+      expect(args).toEqual(expect.arrayContaining(["--env", "CONSOLE_APP_DIR"]));
+      expect(args.join(" ")).not.toContain("apps/$(id)");
+      expect(env).toEqual({ CONSOLE_APP_DIR: "apps/$(id)" });
+    });
+
     it("fails when docker cannot start the build container", async () => {
       const { service, docker } = setup();
       docker.mockRejectedValue(new Error("Unable to find image 'heroku/builder:24' locally"));

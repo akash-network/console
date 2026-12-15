@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,7 +17,8 @@ describe(buildRunnerEnv.name, () => {
         gitToken: "ghs_installation-token",
         registryCredentials: { host: "registry.example.com", username: "builder", password: "s3cret" },
         insecureRegistryHost: "registry.example.com:5000",
-        runImage: "registry.example.com:5000/base/heroku-24:24"
+        runImage: "registry.example.com:5000/base/heroku-24:24",
+        rootDirectory: "apps/web"
       })
     );
 
@@ -26,6 +27,7 @@ describe(buildRunnerEnv.name, () => {
       CONSOLE_CLONE_URL: "https://github.com/akash-network/console.git",
       CONSOLE_GIT_TOKEN: "ghs_installation-token",
       CONSOLE_COMMIT: "0123456789abcdef0123456789abcdef01234567",
+      CONSOLE_APP_DIR: "apps/web",
       CONSOLE_IMAGE: "registry.example.com/apps/app-1:build-1",
       CONSOLE_REGISTRY_AUTH: '{"registry.example.com":"Basic YnVpbGRlcjpzM2NyZXQ="}',
       CONSOLE_CREATOR_FLAGS: "-insecure-registry=registry.example.com:5000 -run-image=registry.example.com:5000/base/heroku-24:24",
@@ -57,6 +59,7 @@ describe(buildRunnerEnv.name, () => {
     expect(env).toEqual(
       expect.objectContaining({
         CONSOLE_GIT_TOKEN: "",
+        CONSOLE_APP_DIR: "",
         CONSOLE_REGISTRY_AUTH: "",
         CONSOLE_CREATOR_FLAGS: "",
         CONSOLE_KEEP_ALIVE: "false"
@@ -103,8 +106,9 @@ const REGISTRY_CREDENTIALS = { host: "registry.example.com", username: "builder"
 
 describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
   it("sends the report token and the content type to Console in curl's config on stdin, off curl's command line", async () => {
-    const { requests, commands } = await setup({});
+    const { requests, commands, exitCode } = await setup({});
 
+    expect(exitCode).toBe(0);
     expect(requests.map(({ path, headers }) => [path, headers["x-console-build-token"], headers["content-type"]])).toEqual(
       expect.arrayContaining([
         ["/v1/app-builds/build-1/logs?offset=0", REPORT_TOKEN, "text/plain"],
@@ -221,9 +225,89 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     expect(existsSync(join(platformDir, "escape"))).toBe(false);
   });
 
-  async function setup(input: Partial<BuildRunnerInput> & { rawAppEnv?: string }) {
+  it("builds the repository root when the App names no root directory", async () => {
+    const { commands, state } = await setup({});
+
+    expect(creatorArgumentsOf(commands)).toContain(`-app=${state}/source`);
+  });
+
+  it("builds the root directory of a monorepo", async () => {
+    const { commands, exitCode, sourceDir } = await setup({
+      rootDirectory: "apps/web",
+      checkout: ({ sourceDir }) => mkdirSync(join(sourceDir, "apps/web"), { recursive: true })
+    });
+
+    expect(exitCode).toBe(0);
+    expect(creatorArgumentsOf(commands)).toContain(`-app=${realpathSync(sourceDir)}/apps/web`);
+  });
+
+  it("builds a root directory reached through a link that stays inside the checkout", async () => {
+    const { commands, exitCode, sourceDir } = await setup({
+      rootDirectory: "apps/web",
+      checkout: ({ sourceDir }) => {
+        mkdirSync(join(sourceDir, "packages/web"), { recursive: true });
+        mkdirSync(join(sourceDir, "apps"));
+        symlinkSync("../packages/web", join(sourceDir, "apps/web"));
+      }
+    });
+
+    expect(exitCode).toBe(0);
+    expect(creatorArgumentsOf(commands)).toContain(`-app=${realpathSync(sourceDir)}/packages/web`);
+  });
+
+  it("passes a root directory with shell syntax in its name as data, never as code", async () => {
+    const rootDirectory = "apps/$(touch pwned)`touch pwned`;touch pwned";
+    const { commands, exitCode, sourceDir } = await setup({
+      rootDirectory,
+      checkout: ({ sourceDir }) => mkdirSync(join(sourceDir, rootDirectory), { recursive: true })
+    });
+
+    expect(exitCode).toBe(0);
+    expect(creatorArgumentsOf(commands)).toContain(`-app=${realpathSync(sourceDir)}/${rootDirectory}`);
+    expect(existsSync(join(sourceDir, "pwned"))).toBe(false);
+  });
+
+  it.each([
+    { reason: "is missing from the commit", checkout: () => undefined },
+    { reason: "names a file", checkout: ({ sourceDir }: CheckoutPaths) => writeFileSync(join(sourceDir, "web"), "") }
+  ])("fails the build without running the lifecycle when the root directory $reason", async ({ checkout }) => {
+    const { commands, exitCode, log, requests } = await setup({ rootDirectory: "web", checkout });
+
+    expect(exitCode).toBe(1);
+    expect(log).toContain("The root directory web is not a directory of this commit\n");
+    expect(commands.filter(({ name }) => name === "timeout")).toEqual([]);
+    expect(requests.at(-1)?.body).toBe('{"status":"failed"}');
+  });
+
+  it.each([
+    { target: "an absolute path outside", linkTo: ({ workDir }: CheckoutPaths) => join(workDir, "outside") },
+    { target: "a relative path outside", linkTo: () => "../../outside" },
+    { target: "the folder holding the checkout", linkTo: () => ".." },
+    { target: "a sibling whose name starts like the checkout", linkTo: ({ workDir }: CheckoutPaths) => join(workDir, "state/source-elsewhere") }
+  ])("fails the build without running the lifecycle when the root directory links to $target", async ({ linkTo }) => {
+    const { commands, exitCode, log, requests } = await setup({
+      rootDirectory: "web",
+      checkout: paths => {
+        mkdirSync(join(paths.workDir, "outside"));
+        mkdirSync(join(paths.workDir, "state/source-elsewhere"));
+        symlinkSync(linkTo(paths), join(paths.sourceDir, "web"));
+      }
+    });
+
+    expect(exitCode).toBe(1);
+    expect(log).toContain("The root directory web leads out of the repository\n");
+    expect(commands.filter(({ name }) => name === "timeout")).toEqual([]);
+    expect(requests.at(-1)?.body).toBe('{"status":"failed"}');
+  });
+
+  async function setup(input: Partial<BuildRunnerInput> & { rawAppEnv?: string; checkout?: (paths: CheckoutPaths) => void }) {
+    const { checkout, rawAppEnv, ...runnerInput } = input;
     const workDir = mkdtempSync(join(tmpdir(), "build-runner-"));
     onTestFinished(() => rmSync(workDir, { recursive: true, force: true }));
+    const stateDir = join(workDir, "state");
+    const sourceDir = join(stateDir, "source");
+    mkdirSync(sourceDir, { recursive: true });
+    checkout?.({ sourceDir, workDir });
     const { url, requests } = await startConsoleStub();
     const commandsFile = join(workDir, "commands");
     const binDir = join(workDir, "bin");
@@ -233,24 +317,30 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     writeRecordingStub({ binDir, name: "timeout", commandsFile, ending: "exit 0" });
     writeRecordingStub({ binDir, name: "curl", commandsFile, ending: `exec "${pathOf("curl")}" "$@"` });
 
-    const state = join(workDir, "state");
-    const { rawAppEnv, ...runnerInput } = input;
     const runnerEnv = buildRunnerEnv(createScriptInput({ reportUrl: `${url}/v1/app-builds/build-1`, ...runnerInput }));
 
-    const runner = spawn("sh", ["-c", BUILD_RUNNER_SCRIPT.replace("STATE=/tmp/console-build", `STATE=${state}`)], {
+    const runner = spawn("sh", ["-c", BUILD_RUNNER_SCRIPT.replace("STATE=/tmp/console-build", `STATE=${stateDir}`)], {
       env: { ...runnerEnv, ...(rawAppEnv !== undefined && { CONSOLE_APP_ENV: rawAppEnv }), PATH: `${binDir}:${process.env.PATH}` },
       stdio: "ignore"
     });
     const [exitCode] = await once(runner, "close");
-
-    expect(exitCode).toBe(0);
 
     const logs = requests
       .filter(({ path }) => path.includes("/logs"))
       .map(({ body }) => body)
       .join("");
 
-    return { requests, commands: recordedCommandsOf(commandsFile), state, platformDir: join(state, "platform"), logs };
+    return {
+      requests,
+      commands: recordedCommandsOf(commandsFile),
+      exitCode,
+      log: readFileSync(join(stateDir, "build.log"), "utf8"),
+      logs,
+      state: stateDir,
+      platformDir: join(stateDir, "platform"),
+      sourceDir,
+      workDir
+    };
   }
 });
 
@@ -289,6 +379,12 @@ function recordedCommandsOf(commandsFile: string) {
 
       return { name, args: args.split("\x1d").slice(0, -1), gitConfig: [gitConfigCount, gitConfigKey, gitConfigValue], registryAuth };
     });
+}
+
+type CheckoutPaths = { sourceDir: string; workDir: string };
+
+function creatorArgumentsOf(commands: ReturnType<typeof recordedCommandsOf>): string[] {
+  return commands.find(({ name, args }) => name === "timeout" && args[1] === "/cnb/lifecycle/creator")?.args ?? [];
 }
 
 function argumentsOf(commands: ReturnType<typeof recordedCommandsOf>): string {
