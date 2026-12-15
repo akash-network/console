@@ -47,21 +47,25 @@ flush_logs() {
   report "logs?offset=$sent" "text/plain" "@$STATE/chunk" && echo $((sent + length)) > "$STATE/sent"
 }
 
-app_directory() {
-  if [ -z "$CONSOLE_APP_DIR" ]; then
-    printf '%s\n' "$STATE/source"
-    return
-  fi
+resolve_path() {
+  resolved=$(realpath -- "$1" && echo x) || return 1
+  resolved=\${resolved%?x}
+}
+
+select_app_directory() {
+  app_dir="$STATE/source"
+  [ -n "$CONSOLE_APP_DIR" ] || return 0
   if [ ! -d "$STATE/source/$CONSOLE_APP_DIR" ]; then
-    printf 'The root directory %s is not a directory of this commit\n' "$CONSOLE_APP_DIR" >&2
+    printf 'The root directory %s is not a directory of this commit\n' "$CONSOLE_APP_DIR"
     return 1
   fi
-  source_root=$(realpath -- "$STATE/source") || return 1
-  app_dir=$(realpath -- "$STATE/source/$CONSOLE_APP_DIR") || return 1
-  case "$app_dir/" in
-    "$source_root"/*) printf '%s\n' "$app_dir" ;;
+  resolve_path "$STATE/source" || return 1
+  source_root=$resolved
+  resolve_path "$STATE/source/$CONSOLE_APP_DIR" || return 1
+  case "$resolved/" in
+    "$source_root"/*) app_dir=$resolved ;;
     *)
-      printf 'The root directory %s leads out of the repository\n' "$CONSOLE_APP_DIR" >&2
+      printf 'The root directory %s leads out of the repository\n' "$CONSOLE_APP_DIR"
       return 1
       ;;
   esac
@@ -81,7 +85,7 @@ build() {
     return 1
   fi
   write_app_env || return 1
-  app_dir=$(app_directory) || return 1
+  select_app_directory || return 1
   echo "Building with Cloud Native Buildpacks"
   CNB_PLATFORM_API=0.13 CNB_REGISTRY_AUTH="$CONSOLE_REGISTRY_AUTH" timeout "$CONSOLE_BUILD_TIMEOUT_SECONDS" \\
     /cnb/lifecycle/creator -app="$app_dir" -platform="$STATE/platform" -layers="$STATE/layers" -cache-dir="$STATE/cache" -log-level=info -no-color $CONSOLE_CREATOR_FLAGS "$CONSOLE_IMAGE"

@@ -255,6 +255,21 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     expect(creatorArgumentsOf(commands)).toContain(`-app=${realpathSync(sourceDir)}/packages/web`);
   });
 
+  it("keeps a trailing newline of the resolved root directory instead of building a sibling it names", async () => {
+    const { commands, exitCode, sourceDir } = await setup({
+      rootDirectory: "apps/web",
+      checkout: ({ sourceDir, workDir }) => {
+        mkdirSync(join(workDir, "outside"));
+        mkdirSync(join(sourceDir, "apps/x\n"), { recursive: true });
+        symlinkSync("x\n", join(sourceDir, "apps/web"));
+        symlinkSync(join(workDir, "outside"), join(sourceDir, "apps/x"));
+      }
+    });
+
+    expect(exitCode).toBe(0);
+    expect(creatorArgumentsOf(commands)).toContain(`-app=${realpathSync(sourceDir)}/apps/x\n`);
+  });
+
   it("passes a root directory with shell syntax in its name as data, never as code", async () => {
     const rootDirectory = "apps/$(touch pwned)`touch pwned`;touch pwned";
     const { commands, exitCode, sourceDir } = await setup({
