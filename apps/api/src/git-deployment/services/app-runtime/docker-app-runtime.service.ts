@@ -7,14 +7,14 @@ import { container, inject, type InjectionToken, singleton } from "tsyringe";
 import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
 import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun } from "./app-runtime";
 
-export type DockerCli = (args: string[]) => Promise<string>;
+export type DockerCli = (args: string[], env?: Record<string, string>) => Promise<string>;
 
-type DockerExec = (file: string, args: string[], options: { maxBuffer: number }) => Promise<{ stdout: string }>;
+type DockerExec = (file: string, args: string[], options: { maxBuffer: number; env: NodeJS.ProcessEnv }) => Promise<{ stdout: string }>;
 
 /** A failed command's own message repeats its arguments, which carry tokens and registry passwords, so only what Docker printed, or how it ended, is passed on. */
 export function dockerCliOver(exec: DockerExec): DockerCli {
-  return async args => {
-    const outcome = await exec("docker", args, { maxBuffer: 1024 * 1024 }).then(
+  return async (args, env = {}) => {
+    const outcome = await exec("docker", args, { maxBuffer: 1024 * 1024, env: { ...process.env, ...env } }).then(
       ({ stdout }) => ({ stdout }),
       (error: unknown) => ({ printed: printedBy(error) })
     );
@@ -48,28 +48,33 @@ export class DockerAppRuntimeService implements AppRuntime {
 
   constructor(@inject(DOCKER_CLI) private readonly docker: DockerCli) {}
 
+  /** Docker reads each build variable's value from its own environment, so the build's tokens never reach its command line. */
   async startBuild(_app: AppOutput, { buildId, builderImage, script, env }: BuildRun): Promise<string> {
     const name = `console-build-${buildId}`;
+    const buildEnv = reachableFromContainer(env);
 
-    await this.docker([
-      "run",
-      "--detach",
-      "--rm",
-      "--name",
-      name,
-      "--cap-drop",
-      "ALL",
-      "--security-opt",
-      "no-new-privileges",
-      "--add-host",
-      "host.docker.internal:host-gateway",
-      ...envFlagsOf(reachableFromContainer(env)),
-      "--entrypoint",
-      "sh",
-      builderImage,
-      "-c",
-      script
-    ]);
+    await this.docker(
+      [
+        "run",
+        "--detach",
+        "--rm",
+        "--name",
+        name,
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--add-host",
+        "host.docker.internal:host-gateway",
+        ...Object.keys(buildEnv).flatMap(variable => ["--env", variable]),
+        "--entrypoint",
+        "sh",
+        builderImage,
+        "-c",
+        script
+      ],
+      buildEnv
+    );
 
     return name;
   }
