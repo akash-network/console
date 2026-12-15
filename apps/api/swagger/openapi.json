@@ -45825,7 +45825,7 @@
       "post": {
         "operationId": "createGithubInstallation",
         "summary": "Finish connecting a GitHub account",
-        "description": "Takes what GitHub sent the user back with, and connects the installation once GitHub lists it among the installations the user can reach.",
+        "description": "Takes what GitHub sent the user back with, or a choice from the authorizations endpoint, and connects the installation once GitHub lists it among the installations the user can reach.",
         "tags": [
           "GitHub"
         ],
@@ -45842,27 +45842,44 @@
                 "type": "object",
                 "properties": {
                   "data": {
-                    "type": "object",
-                    "properties": {
-                      "installationId": {
-                        "type": "string",
-                        "pattern": "^\\d{1,20}$"
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "installationId": {
+                            "type": "string",
+                            "pattern": "^\\d{1,20}$"
+                          },
+                          "code": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "state": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          }
+                        },
+                        "required": [
+                          "installationId",
+                          "code",
+                          "state"
+                        ]
                       },
-                      "code": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 200
-                      },
-                      "state": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2000
+                      {
+                        "type": "object",
+                        "properties": {
+                          "choice": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          }
+                        },
+                        "required": [
+                          "choice"
+                        ]
                       }
-                    },
-                    "required": [
-                      "installationId",
-                      "code",
-                      "state"
                     ]
                   }
                 },
@@ -45970,6 +45987,186 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "503": {
+            "description": "This Console environment has no GitHub App"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/github/authorize-urls": {
+      "post": {
+        "operationId": "createGithubAuthorizeUrl",
+        "summary": "Start connecting a GitHub account the app may already be installed on",
+        "description": "Answers with the address of GitHub's authorization screen, which sends the user back to Console with the installations they can reach.",
+        "tags": [
+          "GitHub"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Where to send the user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "description": "GitHub's own screen for authorizing the app, which always sends the user back."
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "503": {
+            "description": "This Console environment has no GitHub App"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/github/authorizations": {
+      "post": {
+        "operationId": "createGithubAuthorization",
+        "summary": "List the GitHub installations a user can connect",
+        "description": "Takes what GitHub's authorization screen sent the user back with, and lists the installations of the app the user can reach, each with a choice that connects it.",
+        "tags": [
+          "GitHub"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "state": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "state"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The installations the user can connect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "installations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "accountLogin": {
+                                "type": "string"
+                              },
+                              "accountType": {
+                                "type": "string"
+                              },
+                              "connectedId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid",
+                                "description": "The connected GitHub account, when the organization already has this installation."
+                              },
+                              "choice": {
+                                "type": "string",
+                                "description": "Connects this installation when sent to the installations endpoint, for a few minutes."
+                              }
+                            },
+                            "required": [
+                              "accountLogin",
+                              "accountType",
+                              "connectedId",
+                              "choice"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "installations"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The connection was started elsewhere, has expired, or GitHub refused the authorization"
           },
           "401": {
             "description": "Unauthorized"

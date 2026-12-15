@@ -8924,7 +8924,7 @@ export interface paths {
     put?: never;
     /**
      * Finish connecting a GitHub account
-     * @description Takes what GitHub sent the user back with, and connects the installation once GitHub lists it among the installations the user can reach.
+     * @description Takes what GitHub sent the user back with, or a choice from the authorizations endpoint, and connects the installation once GitHub lists it among the installations the user can reach.
      */
     post: operations["createGithubInstallation"];
     delete?: never;
@@ -8947,6 +8947,46 @@ export interface paths {
      * @description Answers with the address of GitHub's own screen, where the user installs the app and picks the repositories Console may read.
      */
     post: operations["createGithubInstallUrl"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/authorize-urls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start connecting a GitHub account the app may already be installed on
+     * @description Answers with the address of GitHub's authorization screen, which sends the user back to Console with the installations they can reach.
+     */
+    post: operations["createGithubAuthorizeUrl"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/authorizations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * List the GitHub installations a user can connect
+     * @description Takes what GitHub's authorization screen sent the user back with, and lists the installations of the app the user can reach, each with a choice that connects it.
+     */
+    post: operations["createGithubAuthorization"];
     delete?: never;
     options?: never;
     head?: never;
@@ -26059,11 +26099,15 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
-          data: {
-            installationId: string;
-            code: string;
-            state: string;
-          };
+          data:
+            | {
+                installationId: string;
+                code: string;
+                state: string;
+              }
+            | {
+                choice: string;
+              };
         };
       };
     };
@@ -26137,6 +26181,122 @@ export interface operations {
             };
           };
         };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description This Console environment has no GitHub App */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createGithubAuthorizeUrl: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Where to send the user */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uri
+               * @description GitHub's own screen for authorizing the app, which always sends the user back.
+               */
+              url: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description This Console environment has no GitHub App */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createGithubAuthorization: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            code: string;
+            state: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The installations the user can connect */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              installations: {
+                accountLogin: string;
+                accountType: string;
+                /**
+                 * Format: uuid
+                 * @description The connected GitHub account, when the organization already has this installation.
+                 */
+                connectedId: string | null;
+                /** @description Connects this installation when sent to the installations endpoint, for a few minutes. */
+                choice: string;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description The connection was started elsewhere, has expired, or GitHub refused the authorization */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Unauthorized */
       401: {

@@ -61,6 +61,20 @@ describe(GithubService.name, () => {
     });
   });
 
+  describe("authorizeUrl", () => {
+    it("returns GitHub's authorization screen for the app's client, carrying the state", () => {
+      const { service } = setup({ settings: APP_SETTINGS });
+
+      expect(service.authorizeUrl("payload.signature")).toBe(`${WEB_URL}/login/oauth/authorize?client_id=Iv1.client-id&state=payload.signature`);
+    });
+
+    it("throws a 503 when the GitHub App is not configured", () => {
+      const { service } = setup({});
+
+      expect(() => service.authorizeUrl("payload.signature")).toThrow(expect.objectContaining(NOT_CONFIGURED));
+    });
+  });
+
   describe("cloneUrl", () => {
     it("returns the repository's Git URL on GitHub", () => {
       const { service } = setup({});
@@ -69,8 +83,8 @@ describe(GithubService.name, () => {
     });
   });
 
-  describe("findInstallationOfUser", () => {
-    it("returns the installation the user can reach, exchanging the code for a user token first", async () => {
+  describe("findInstallationsOfUser", () => {
+    it("returns every installation the user can reach, exchanging the code for a user token first", async () => {
       const { service, requests } = setup({
         settings: { ...APP_SETTINGS, GITHUB_PAT: "console-pat" },
         responses: [
@@ -84,9 +98,12 @@ describe(GithubService.name, () => {
         ]
       });
 
-      const installation = await service.findInstallationOfUser("oauth-code", "222");
+      const installations = await service.findInstallationsOfUser("oauth-code");
 
-      expect(installation).toEqual({ installationId: "222", accountLogin: "akash-network", accountType: "Organization" });
+      expect(installations).toEqual([
+        { installationId: "111", accountLogin: "someone-else", accountType: "User" },
+        { installationId: "222", accountLogin: "akash-network", accountType: "Organization" }
+      ]);
       expect(requests()).toEqual([
         {
           url: `${WEB_URL}/login/oauth/access_token`,
@@ -103,7 +120,7 @@ describe(GithubService.name, () => {
       ]);
     });
 
-    it("finds an installation listed past GitHub's first page", async () => {
+    it("returns installations listed past GitHub's first page", async () => {
       const nextPage = `${API_URL}/user/installations?per_page=100&page=2`;
       const { service, requests } = setup({
         settings: APP_SETTINGS,
@@ -116,28 +133,25 @@ describe(GithubService.name, () => {
         ]
       });
 
-      const installation = await service.findInstallationOfUser("oauth-code", "222");
+      const installations = await service.findInstallationsOfUser("oauth-code");
 
-      expect(installation).toEqual({ installationId: "222", accountLogin: "akash-network", accountType: "Organization" });
+      expect(installations).toEqual([
+        { installationId: "111", accountLogin: "someone-else", accountType: "User" },
+        { installationId: "222", accountLogin: "akash-network", accountType: "Organization" }
+      ]);
       expect(requests()[2]).toEqual({ url: nextPage, headers: { ...GITHUB_HEADERS, Authorization: "Bearer user-token" }, signal: expect.any(AbortSignal) });
     });
 
-    it("returns undefined when the user cannot reach the installation", async () => {
-      const { service } = setup({
-        settings: APP_SETTINGS,
-        responses: [
-          jsonResponse({ access_token: "user-token" }),
-          jsonResponse({ installations: [{ id: 111, account: { login: "someone-else", type: "User" } }] })
-        ]
-      });
+    it("returns no installation when the user reaches none", async () => {
+      const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ access_token: "user-token" }), jsonResponse({ installations: [] })] });
 
-      expect(await service.findInstallationOfUser("oauth-code", "222")).toBeUndefined();
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
     });
 
     it("throws a 400 when GitHub refuses the code", async () => {
       const { service, requests } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ error: "bad_verification_code" })] });
 
-      await expect(service.findInstallationOfUser("oauth-code", "222")).rejects.toMatchObject({
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({
         status: 400,
         message: "GitHub did not accept this authorization. Start connecting again.",
         errorCode: "github_authorization_refused"
@@ -148,19 +162,19 @@ describe(GithubService.name, () => {
     it("throws a 400 when the code exchange answers with an error status", async () => {
       const { service } = setup({ settings: APP_SETTINGS, responses: [new Response("Internal Server Error", { status: 500 })] });
 
-      await expect(service.findInstallationOfUser("oauth-code", "222")).rejects.toMatchObject({ status: 400, errorCode: "github_authorization_refused" });
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 400, errorCode: "github_authorization_refused" });
     });
 
     it("throws a 502 when the user's installations cannot be listed", async () => {
       const { service } = setup({ settings: APP_SETTINGS, responses: [jsonResponse({ access_token: "user-token" }), jsonResponse({}, 500)] });
 
-      await expect(service.findInstallationOfUser("oauth-code", "222")).rejects.toMatchObject({ status: 502, errorCode: "github_unavailable" });
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 502, errorCode: "github_unavailable" });
     });
 
     it("throws a 503 without calling GitHub when the GitHub App is not configured", async () => {
       const { service, requests } = setup({});
 
-      await expect(service.findInstallationOfUser("oauth-code", "222")).rejects.toMatchObject(NOT_CONFIGURED);
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject(NOT_CONFIGURED);
       expect(requests()).toEqual([]);
     });
   });

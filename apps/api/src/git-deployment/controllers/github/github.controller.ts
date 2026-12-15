@@ -3,6 +3,9 @@ import { singleton } from "tsyringe";
 import { Protected } from "@src/auth/services/auth.service";
 import type {
   ConnectGithubInstallationRequest,
+  CreateGithubAuthorizationRequest,
+  GithubAuthorizationResponse,
+  GithubAuthorizeUrlResponse,
   GithubConnectionResponse,
   GithubInstallationResponse,
   GithubInstallUrlResponse,
@@ -29,6 +32,22 @@ export class GithubController {
   @Protected([{ action: "create", subject: "App" }])
   async createInstallUrl(): Promise<GithubInstallUrlResponse> {
     return { data: { url: this.githubConnectionService.createInstallUrl() } };
+  }
+
+  @Protected([{ action: "create", subject: "App" }])
+  async createAuthorizeUrl(): Promise<GithubAuthorizeUrlResponse> {
+    return { data: { url: this.githubConnectionService.createAuthorizeUrl() } };
+  }
+
+  @Protected([{ action: "create", subject: "App" }])
+  async createAuthorization(input: CreateGithubAuthorizationRequest["data"]): Promise<GithubAuthorizationResponse> {
+    const installations = await this.githubConnectionService.listReachableInstallations(input);
+
+    return {
+      data: {
+        installations: installations.map(({ accountLogin, accountType, connectedId, choice }) => ({ accountLogin, accountType, connectedId, choice }))
+      }
+    };
   }
 
   @Protected([{ action: "create", subject: "App" }])

@@ -18,7 +18,12 @@ import type {
   ListAppBuildsResponse,
   ListAppsResponse
 } from "@src/git-deployment/http-schemas/app.schema";
-import type { GithubInstallUrlResponse, ListGithubRepositoriesResponse } from "@src/git-deployment/http-schemas/github.schema";
+import type {
+  GithubAuthorizationResponse,
+  GithubAuthorizeUrlResponse,
+  GithubInstallUrlResponse,
+  ListGithubRepositoriesResponse
+} from "@src/git-deployment/http-schemas/github.schema";
 import { signInstallState } from "@src/git-deployment/lib/install-state/install-state";
 import { mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
 import { APP_RUNTIME } from "@src/git-deployment/providers/app-runtime.provider";
@@ -58,6 +63,8 @@ const FLAG_GATED_ROUTES = [
   { method: "POST", path: "/v1/apps/{id}/builds/{buildId}/rollback" },
   { method: "GET", path: "/v1/github/installations" },
   { method: "POST", path: "/v1/github/install-urls" },
+  { method: "POST", path: "/v1/github/authorize-urls" },
+  { method: "POST", path: "/v1/github/authorizations" },
   { method: "POST", path: "/v1/github/installations" },
   { method: "GET", path: "/v1/github/installations/{id}/repositories" }
 ];
@@ -177,6 +184,74 @@ describe("Git deployments", () => {
 
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: "github_installation_forbidden" });
+      expect(await findInstallations(owner.organization.id)).toEqual([]);
+    });
+
+    it("connects an installation the user picks after GitHub's authorization screen", async () => {
+      const { owner, request, findInstallations } = await setup();
+
+      const authorizeUrlResponse = await request("/v1/github/authorize-urls", { method: "POST", token: owner.token });
+      const { data } = (await authorizeUrlResponse.json()) as GithubAuthorizeUrlResponse;
+      const callback = await followAuthorizeScreen(data.url);
+      const authorizationResponse = await request("/v1/github/authorizations", { method: "POST", token: owner.token, body: { data: callback } });
+      const { data: authorization } = (await authorizationResponse.json()) as GithubAuthorizationResponse;
+      const response = await request("/v1/github/installations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { choice: authorization.installations[0]?.choice } }
+      });
+
+      const authorizeUrl = new URL(data.url);
+      expect(authorizeUrlResponse.status).toBe(201);
+      expect(`${authorizeUrl.origin}${authorizeUrl.pathname}`).toBe(`${github.url}/login/oauth/authorize`);
+      expect(authorizeUrl.searchParams.get("client_id")).toBe("functional-client-id");
+      expect(authorizationResponse.status).toBe(201);
+      expect(authorization.installations).toEqual([
+        { accountLogin: github.accountLogin, accountType: "Organization", connectedId: null, choice: expect.any(String) }
+      ]);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({ data: { id: expect.any(String), accountLogin: github.accountLogin, accountType: "Organization" } });
+      expect(await findInstallations(owner.organization.id)).toEqual([
+        expect.objectContaining({ installationId: String(github.installationId), userId: owner.user.id, removedAt: null })
+      ]);
+    });
+
+    it("marks an installation the organization already connected", async () => {
+      const { owner, request } = await setup();
+      const connected = await seedGithubInstallation({
+        organizationId: owner.organization.id,
+        installationId: String(github.installationId),
+        accountLogin: github.accountLogin
+      });
+
+      const response = await request("/v1/github/authorizations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { code: FAKE_GITHUB_OAUTH_CODE, state: installStateFor(owner) } }
+      });
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({ data: { installations: [expect.objectContaining({ connectedId: connected.id })] } });
+    });
+
+    it("refuses an installation choice made by another user", async () => {
+      const { owner, signUp, request, findInstallations } = await setup();
+      const someoneElse = await signUp();
+      const authorization = await request("/v1/github/authorizations", {
+        method: "POST",
+        token: someoneElse.token,
+        body: { data: { code: FAKE_GITHUB_OAUTH_CODE, state: installStateFor(someoneElse) } }
+      });
+      const { data } = (await authorization.json()) as GithubAuthorizationResponse;
+
+      const response = await request("/v1/github/installations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { choice: data.installations[0]?.choice } }
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "github_install_state_invalid" });
       expect(await findInstallations(owner.organization.id)).toEqual([]);
     });
 
@@ -708,6 +783,13 @@ describe("Git deployments", () => {
       code: callback.searchParams.get("code"),
       state: callback.searchParams.get("state")
     };
+  }
+
+  async function followAuthorizeScreen(url: string) {
+    const screen = await (await fetch(url)).text();
+    const callback = new URL(/href="([^"]+)"/.exec(screen)?.[1] ?? WEB_URL);
+
+    return { code: callback.searchParams.get("code"), state: callback.searchParams.get("state") };
   }
 
   function installStateFor({ user, organization }: { user: { id: string }; organization: { id: string } }) {
