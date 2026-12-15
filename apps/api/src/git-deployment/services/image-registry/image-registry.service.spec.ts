@@ -1,13 +1,26 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
+import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { envSchema } from "@src/git-deployment/config/env.config";
-import { ImageRegistryService } from "./image-registry.service";
+import { IMAGE_MEASURE_DEADLINE_MS, ImageRegistryService, MAX_IMAGE_LAYERS, MAX_INDEX_ENTRIES, MAX_MANIFEST_BYTES } from "./image-registry.service";
 
 const HOST = "registry.example.com";
 const IMAGE = { appId: "app-1", buildId: "build-1" };
-const DIGEST = "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945";
-const MANIFEST_TYPES =
-  "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json";
+const BASE_URL = "https://registry.example.com/v2/apps/app-1";
+const ROOT_URL = `${BASE_URL}/manifests/build-1`;
+const DIGEST = digestOf("4");
+const AMD64_DIGEST = digestOf("a");
+const ARM64_DIGEST = digestOf("b");
+const CONFIG_DIGEST = digestOf("c");
+const ARM64_CONFIG_DIGEST = digestOf("d");
+const BASE_LAYER_DIGEST = digestOf("e");
+const APP_LAYER_DIGEST = digestOf("f");
+const OCI_IMAGE = "application/vnd.oci.image.manifest.v1+json";
+const DOCKER_IMAGE = "application/vnd.docker.distribution.manifest.v2+json";
+const OCI_INDEX = "application/vnd.oci.image.index.v1+json";
+const DOCKER_LIST = "application/vnd.docker.distribution.manifest.list.v2+json";
+const MANIFEST_TYPES = `${OCI_INDEX}, ${DOCKER_LIST}, ${OCI_IMAGE}, ${DOCKER_IMAGE}`;
 const NOT_CONFIGURED = {
   status: 503,
   message: "Git deployments have no image registry in this Console environment",
@@ -64,73 +77,376 @@ describe(ImageRegistryService.name, () => {
   });
 
   describe("findPushedImage", () => {
-    it("returns the image by the digest the registry answers with", async () => {
-      const { service, fetchMock } = setup({ host: HOST, username: "pusher", password: "hunter2", response: manifestResponse(200, DIGEST) });
+    it("returns the image by the digest the registry answers with, and the bytes the registry reports for each of its blobs", async () => {
+      const { service, fetchMock } = setup({
+        host: HOST,
+        username: "pusher",
+        password: "hunter2",
+        routes: {
+          [ROOT_URL]: () => manifestResponse(imageManifest(CONFIG_DIGEST, [BASE_LAYER_DIGEST, APP_LAYER_DIGEST]), { digest: DIGEST }),
+          ...blobRoutes({ [CONFIG_DIGEST]: 7_000, [BASE_LAYER_DIGEST]: 30_000_000, [APP_LAYER_DIGEST]: 4_500_000 })
+        }
+      });
 
       const image = await service.findPushedImage(IMAGE);
 
-      expect(image).toBe(`registry.example.com/apps/app-1@${DIGEST}`);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(fetchMock).toHaveBeenCalledWith("https://registry.example.com/v2/apps/app-1/manifests/build-1", {
-        method: "HEAD",
+      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 34_507_000 });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(fetchMock).toHaveBeenCalledWith(ROOT_URL, {
         headers: { Accept: MANIFEST_TYPES, Authorization: "Basic cHVzaGVyOmh1bnRlcjI=" },
+        signal: expect.any(AbortSignal)
+      });
+      expect(fetchMock).toHaveBeenCalledWith(`${BASE_URL}/blobs/${BASE_LAYER_DIGEST}`, {
+        method: "HEAD",
+        headers: { Authorization: "Basic cHVzaGVyOmh1bnRlcjI=" },
         signal: expect.any(AbortSignal)
       });
     });
 
     it("asks a plain HTTP registry over HTTP, without credentials when it has none", async () => {
-      const { service, fetchMock } = setup({ host: HOST, insecure: "true", response: manifestResponse(200, DIGEST) });
+      const { service, fetchMock } = setup({
+        host: HOST,
+        insecure: "true",
+        routes: {
+          "http://registry.example.com/v2/apps/app-1/manifests/build-1": () =>
+            manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST }),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1_000, [APP_LAYER_DIGEST]: 2_000 }, "http://registry.example.com/v2/apps/app-1")
+        }
+      });
 
-      await service.findPushedImage(IMAGE);
-
+      expect(await service.findPushedImage(IMAGE)).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 3_000 });
       expect(fetchMock).toHaveBeenCalledWith("http://registry.example.com/v2/apps/app-1/manifests/build-1", {
-        method: "HEAD",
         headers: { Accept: MANIFEST_TYPES },
+        signal: expect.any(AbortSignal)
+      });
+      expect(fetchMock).toHaveBeenCalledWith(`http://registry.example.com/v2/apps/app-1/blobs/${CONFIG_DIGEST}`, {
+        method: "HEAD",
+        headers: {},
         signal: expect.any(AbortSignal)
       });
     });
 
+    it("counts every image of a multi-platform index, and a blob the images share only once", async () => {
+      const { service, fetchMock } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => manifestResponse(indexOf([AMD64_DIGEST, ARM64_DIGEST]), { digest: DIGEST, mediaType: DOCKER_LIST }),
+          [`${BASE_URL}/manifests/${AMD64_DIGEST}`]: () => manifestResponse(imageManifest(CONFIG_DIGEST, [BASE_LAYER_DIGEST]), { mediaType: DOCKER_IMAGE }),
+          [`${BASE_URL}/manifests/${ARM64_DIGEST}`]: () => manifestResponse(imageManifest(ARM64_CONFIG_DIGEST, [BASE_LAYER_DIGEST, APP_LAYER_DIGEST])),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1_000, [ARM64_CONFIG_DIGEST]: 2_000, [BASE_LAYER_DIGEST]: 20_000, [APP_LAYER_DIGEST]: 40_000 })
+        }
+      });
+
+      const image = await service.findPushedImage(IMAGE);
+
+      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 63_000 });
+      expect(urlsAskedOf(fetchMock).filter(url => url === `${BASE_URL}/blobs/${BASE_LAYER_DIGEST}`)).toHaveLength(1);
+    });
+
+    it("reads an image an index names twice only once", async () => {
+      const { service, fetchMock } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => manifestResponse(indexOf([AMD64_DIGEST, AMD64_DIGEST]), { digest: DIGEST, mediaType: OCI_INDEX }),
+          [`${BASE_URL}/manifests/${AMD64_DIGEST}`]: () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST])),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1_000, [APP_LAYER_DIGEST]: 2_000 })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: 3_000 });
+      expect(urlsAskedOf(fetchMock).filter(url => url === `${BASE_URL}/manifests/${AMD64_DIGEST}`)).toHaveLength(1);
+    });
+
+    it("accepts a manifest whose media type carries parameters", async () => {
+      const { service } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST, mediaType: `${OCI_IMAGE}; charset=utf-8` }),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1_000, [APP_LAYER_DIGEST]: 2_000 })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: 3_000 });
+    });
+
+    it("leaves the size unknown, and warns, when an index names another index", async () => {
+      const { service, logger, createLogger } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => manifestResponse(indexOf([AMD64_DIGEST]), { digest: DIGEST, mediaType: OCI_INDEX }),
+          [`${BASE_URL}/manifests/${AMD64_DIGEST}`]: () => manifestResponse(indexOf([ARM64_DIGEST]), { mediaType: OCI_INDEX })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: undefined });
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "IMAGE_SIZE_UNKNOWN",
+        appId: "app-1",
+        reference: "build-1",
+        error: expect.objectContaining({ message: "The index of build-1 names another index" })
+      });
+      expect(createLogger).toHaveBeenCalledWith({ context: "ImageRegistryService" });
+    });
+
+    it("leaves the size unknown without reading any image of an index that names too many", async () => {
+      const digests = Array.from({ length: MAX_INDEX_ENTRIES + 1 }, (_, index) => `sha256:${index.toString(16).padStart(64, "0")}`);
+      const { service, fetchMock } = setup({
+        host: HOST,
+        routes: { [ROOT_URL]: () => manifestResponse(indexOf(digests), { digest: DIGEST, mediaType: OCI_INDEX }) }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads every image of an index that names as many as allowed", async () => {
+      const digests = Array.from({ length: MAX_INDEX_ENTRIES }, (_, index) => digestOf(index.toString(16)));
+      const { service } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => manifestResponse(indexOf(digests), { digest: DIGEST, mediaType: OCI_INDEX }),
+          ...Object.fromEntries(
+            digests.map(digest => [`${BASE_URL}/manifests/${digest}`, () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]))])
+          ),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1_000, [APP_LAYER_DIGEST]: 2_000 })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: 3_000 });
+    });
+
+    it("leaves the size unknown when an image has more layers than allowed", async () => {
+      const layers = Array.from({ length: MAX_IMAGE_LAYERS + 1 }, () => APP_LAYER_DIGEST);
+      const { service } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => manifestResponse(imageManifest(CONFIG_DIGEST, layers), { digest: DIGEST }),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1, [APP_LAYER_DIGEST]: 1 })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+    });
+
+    it("leaves the size unknown when the registry cannot return an image an index names", async () => {
+      const { service, logger } = setup({
+        host: HOST,
+        routes: { [ROOT_URL]: () => manifestResponse(indexOf([AMD64_DIGEST]), { digest: DIGEST, mediaType: OCI_INDEX }) }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+      expectSizeUnknownBecause(logger, "The image registry answered with status 404 for a manifest");
+    });
+
+    it("leaves the size unknown without asking further when an index names something other than a digest", async () => {
+      const { service, fetchMock } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => manifestResponse({ manifests: [{ digest: "../../other-app/manifests/latest" }] }, { digest: DIGEST, mediaType: OCI_INDEX })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the size unknown for a manifest that is neither an image nor an index", async () => {
+      const { service, fetchMock, logger } = setup({
+        host: HOST,
+        routes: { [ROOT_URL]: () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST, mediaType: "application/json" }) }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expectSizeUnknownBecause(logger, 'The image registry answered with a manifest of unsupported type "application/json"');
+    });
+
+    it("leaves the size unknown for a manifest the registry gives no media type", async () => {
+      const { service, logger } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => new Response(new TextEncoder().encode(JSON.stringify(indexOf([AMD64_DIGEST]))), { headers: { "docker-content-digest": DIGEST } })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+      expectSizeUnknownBecause(logger, 'The image registry answered with a manifest of unsupported type ""');
+    });
+
+    it("leaves the size unknown for an image with no layers", async () => {
+      const { service } = setup({
+        host: HOST,
+        routes: { [ROOT_URL]: () => manifestResponse(imageManifest(CONFIG_DIGEST, []), { digest: DIGEST }), ...blobRoutes({ [CONFIG_DIGEST]: 1_000 }) }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+    });
+
+    it("leaves the size unknown for a manifest larger than the bound, without reading it whole", async () => {
+      const oversized = JSON.stringify({ ...imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), annotations: { padding: "x".repeat(MAX_MANIFEST_BYTES) } });
+      const { service, logger } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => new Response(oversized, { headers: { "content-type": OCI_IMAGE, "docker-content-digest": DIGEST } }),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1, [APP_LAYER_DIGEST]: 1 })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+      expectSizeUnknownBecause(logger, `The manifest is larger than ${MAX_MANIFEST_BYTES} bytes`);
+    });
+
+    it("measures a manifest of exactly the bound", async () => {
+      const manifest = JSON.stringify(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]));
+      const padded = `${manifest}${" ".repeat(MAX_MANIFEST_BYTES - manifest.length)}`;
+      const { service } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => new Response(padded, { headers: { "content-type": OCI_IMAGE, "docker-content-digest": DIGEST } }),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1, [APP_LAYER_DIGEST]: 2 })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: 3 });
+    });
+
+    it("leaves the size unknown when the registry cannot answer for a blob", async () => {
+      const { service, logger } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST }),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1_000 }),
+          [`${BASE_URL}/blobs/${APP_LAYER_DIGEST}`]: () => new Response(null, { status: 500, headers: { "content-length": "2000" } })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+      expectSizeUnknownBecause(logger, `The image registry answered with status 500 and no size for blob ${APP_LAYER_DIGEST}`);
+    });
+
+    it("leaves the size unknown when the registry gives no size for a blob", async () => {
+      const { service } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST }),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1_000 }),
+          [`${BASE_URL}/blobs/${APP_LAYER_DIGEST}`]: () => new Response(null, { status: 200 })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+    });
+
+    it.each(["12 bytes", "-12"])("leaves the size unknown when the registry gives a blob the size %j", async contentLength => {
+      const { service } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST }),
+          ...blobRoutes({ [CONFIG_DIGEST]: 1_000 }),
+          [`${BASE_URL}/blobs/${APP_LAYER_DIGEST}`]: () => new Response(null, { status: 200, headers: { "content-length": contentLength } })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+    });
+
+    it("leaves the size unknown once the whole measurement runs past its deadline", async () => {
+      const deadline = new AbortController();
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => (ms === IMAGE_MEASURE_DEADLINE_MS ? deadline.signal : timeout(ms)));
+      const { service, fetchMock } = setup({
+        host: HOST,
+        routes: {
+          [ROOT_URL]: () => {
+            deadline.abort(new Error("deadline"));
+            return manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST });
+          },
+          ...blobRoutes({ [CONFIG_DIGEST]: 1_000, [APP_LAYER_DIGEST]: 2_000 })
+        }
+      });
+
+      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: undefined });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
     it("returns undefined when the build pushed no image", async () => {
-      const { service } = setup({ host: HOST, response: manifestResponse(404) });
+      const { service } = setup({ host: HOST, routes: {} });
 
       expect(await service.findPushedImage(IMAGE)).toBeUndefined();
     });
 
     it("throws when the registry fails", async () => {
-      const { service } = setup({ host: HOST, response: manifestResponse(500, DIGEST) });
+      const { service } = setup({
+        host: HOST,
+        routes: { [ROOT_URL]: () => new Response(null, { status: 500, headers: { "docker-content-digest": DIGEST } }) }
+      });
 
       await expect(service.findPushedImage(IMAGE)).rejects.toThrow("The image registry answered with status 500 for build build-1");
     });
 
     it("throws when the registry answers without a digest", async () => {
-      const { service } = setup({ host: HOST, response: manifestResponse(200) });
+      const { service } = setup({ host: HOST, routes: { [ROOT_URL]: () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST])) } });
 
       await expect(service.findPushedImage(IMAGE)).rejects.toThrow("The image registry answered with status 200 for build build-1");
     });
 
     it("throws a 503 without asking anyone when there is no registry", async () => {
-      const { service, fetchMock } = setup({ response: manifestResponse(200, DIGEST) });
+      const { service, fetchMock } = setup({ routes: {} });
 
       await expect(service.findPushedImage(IMAGE)).rejects.toMatchObject(NOT_CONFIGURED);
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 
-  function manifestResponse(status: number, digest?: string) {
-    return new Response(null, { status, headers: digest ? { "docker-content-digest": digest } : {} });
+  function imageManifest(config: string, layers: string[]) {
+    return { config: { digest: config, size: 1 }, layers: layers.map(digest => ({ digest, size: 1 })) };
   }
 
-  function setup(input: { host?: string; username?: string; password?: string; insecure?: "true" | "false"; response?: Response }) {
+  function indexOf(digests: string[]) {
+    return { manifests: digests.map(digest => ({ digest, size: 500 })) };
+  }
+
+  function manifestResponse(manifest: unknown, { digest, mediaType = OCI_IMAGE }: { digest?: string; mediaType?: string } = {}) {
+    return new Response(JSON.stringify(manifest), { headers: { "content-type": mediaType, ...(digest && { "docker-content-digest": digest }) } });
+  }
+
+  function blobRoutes(sizes: Record<string, number>, baseUrl = BASE_URL) {
+    return Object.fromEntries(
+      Object.entries(sizes).map(([digest, size]) => [`${baseUrl}/blobs/${digest}`, () => new Response(null, { headers: { "content-length": String(size) } })])
+    );
+  }
+
+  function expectSizeUnknownBecause(logger: ReturnType<typeof setup>["logger"], message: string) {
+    expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "IMAGE_SIZE_UNKNOWN", error: expect.objectContaining({ message }) }));
+  }
+
+  function urlsAskedOf(fetchMock: ReturnType<typeof setup>["fetchMock"]) {
+    return fetchMock.mock.calls.map(([url]) => String(url));
+  }
+
+  function setup(input: { host?: string; username?: string; password?: string; insecure?: "true" | "false"; routes?: Record<string, () => Response> }) {
     const config = envSchema.parse({
       GIT_DEPLOYMENTS_REGISTRY_HOST: input.host,
       GIT_DEPLOYMENTS_REGISTRY_USERNAME: input.username,
       GIT_DEPLOYMENTS_REGISTRY_PASSWORD: input.password,
       GIT_DEPLOYMENTS_REGISTRY_INSECURE: input.insecure
     });
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(input.response ?? manifestResponse(404));
-    onTestFinished(() => fetchMock.mockRestore());
-    const service = new ImageRegistryService(config);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      init?.signal?.throwIfAborted();
 
-    return { service, fetchMock };
+      return input.routes?.[String(url)]?.() ?? new Response(null, { status: 404 });
+    });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const logger = mock<ReturnType<CreateLogger>>();
+    const createLogger = vi.fn<CreateLogger>(() => logger);
+    const service = new ImageRegistryService(config, createLogger);
+
+    return { service, fetchMock, logger, createLogger };
   }
 });
+
+function digestOf(hexCharacter: string) {
+  return `sha256:${hexCharacter.repeat(64)}`;
+}
