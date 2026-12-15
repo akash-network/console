@@ -164,6 +164,73 @@ describe(AkashAppRuntimeService.name, () => {
     });
   });
 
+  describe("getBuildState", () => {
+    it("reads the build lease off the chain with the wallet of the app's owner", async () => {
+      const { service, deploymentReaderService, walletReaderService, wallet, user } = setup();
+      deploymentReaderService.findByWalletAndDseqWithoutProviderStatus.mockResolvedValue(
+        createGetDeploymentResponseData({ state: "active", leases: [createDeploymentLease({ state: "active" })] })
+      );
+
+      const state = await service.getBuildState(createApp({ userId: user.id }), "3333333");
+
+      expect(state).toBe("alive");
+      expect(walletReaderService.getWalletByUserId).toHaveBeenCalledWith(user.id);
+      expect(deploymentReaderService.findByWalletAndDseqWithoutProviderStatus).toHaveBeenCalledWith(wallet, "3333333");
+      expect(deploymentReaderService.findByUserIdAndDseq).not.toHaveBeenCalled();
+    });
+
+    it("reports a build lease still waiting for its lease as alive", async () => {
+      const { service, deploymentReaderService } = setup();
+      deploymentReaderService.findByWalletAndDseqWithoutProviderStatus.mockResolvedValue(createGetDeploymentResponseData({ state: "active", leases: [] }));
+
+      expect(await service.getBuildState(createApp(), "3333333")).toBe("alive");
+    });
+
+    it("reports a build lease that is not on chain yet as alive", async () => {
+      const { service, deploymentReaderService } = setup();
+      deploymentReaderService.findByWalletAndDseqWithoutProviderStatus.mockRejectedValue(createError(404, "Deployment not found"));
+
+      expect(await service.getBuildState(createApp(), "3333333")).toBe("alive");
+    });
+
+    it("reports a closed build lease as gone", async () => {
+      const { service, deploymentReaderService } = setup();
+      deploymentReaderService.findByWalletAndDseqWithoutProviderStatus.mockResolvedValue(
+        createGetDeploymentResponseData({ state: "closed", leases: [createDeploymentLease({ state: "active" })] })
+      );
+
+      expect(await service.getBuildState(createApp(), "3333333")).toBe("gone");
+    });
+
+    it("reports a build lease whose provider closed every lease as gone", async () => {
+      const { service, deploymentReaderService } = setup();
+      deploymentReaderService.findByWalletAndDseqWithoutProviderStatus.mockResolvedValue(
+        createGetDeploymentResponseData({
+          state: "active",
+          leases: [createDeploymentLease({ state: "closed" }), createDeploymentLease({ state: "insufficient_funds" })]
+        })
+      );
+
+      expect(await service.getBuildState(createApp(), "3333333")).toBe("gone");
+    });
+
+    it("reports a build lease with one lease still active as alive", async () => {
+      const { service, deploymentReaderService } = setup();
+      deploymentReaderService.findByWalletAndDseqWithoutProviderStatus.mockResolvedValue(
+        createGetDeploymentResponseData({ state: "active", leases: [createDeploymentLease({ state: "closed" }), createDeploymentLease({ state: "active" })] })
+      );
+
+      expect(await service.getBuildState(createApp(), "3333333")).toBe("alive");
+    });
+
+    it("fails when the build lease cannot be read", async () => {
+      const { service, deploymentReaderService } = setup();
+      deploymentReaderService.findByWalletAndDseqWithoutProviderStatus.mockRejectedValue(new Error("chain node timeout"));
+
+      await expect(service.getBuildState(createApp(), "3333333")).rejects.toThrow("chain node timeout");
+    });
+  });
+
   describe("deploy", () => {
     it("creates the production deployment of an app that has none and returns its dseq", async () => {
       const app = createApp({

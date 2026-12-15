@@ -337,11 +337,11 @@ describe(AppBuildService.name, () => {
       expect(txService.afterCommit).not.toHaveBeenCalled();
     });
 
-    it("logs a lease that cannot be stopped instead of failing", async () => {
+    it("logs a lease that cannot be stopped and queues another try instead of failing", async () => {
       const app = createApp();
       const building = createAppBuild({ appId: app.id, status: "building", buildRef: "build-lease-4" });
       const error = new Error("provider unreachable");
-      const { service, appBuildRepository, txService, runtime, logger, createLogger } = setup();
+      const { service, appBuildRepository, txService, runtime, jobQueueService, logger, createLogger } = setup();
       appBuildRepository.findUnfinishedByAppId.mockResolvedValue([building]);
       appBuildRepository.transition.mockResolvedValue({ ...building, status: "cancelled" });
       runtime.stopBuild.mockRejectedValue(error);
@@ -350,12 +350,35 @@ describe(AppBuildService.name, () => {
       txService.afterCommit.mock.calls[0][0]();
 
       expect(createLogger).toHaveBeenCalledWith({ context: "AppBuildService" });
-      await vi.waitFor(() => expect(logger.error).toHaveBeenCalledWith({ event: "APP_BUILD_STOP_FAILED", appId: app.id, buildRef: "build-lease-4", error }));
+      await vi.waitFor(() =>
+        expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: building.id, step: "stop", buildRef: "build-lease-4" }), {
+          startAfter: expect.any(Date)
+        })
+      );
+      expect(logger.error).toHaveBeenCalledWith({ event: "APP_BUILD_STOP_FAILED", appId: app.id, buildRef: "build-lease-4", error });
+    });
+
+    it("logs a stop whose retry cannot be queued either instead of failing", async () => {
+      const app = createApp();
+      const building = createAppBuild({ appId: app.id, status: "building", buildRef: "build-lease-24" });
+      const error = new Error("database unreachable");
+      const { service, appBuildRepository, txService, runtime, jobQueueService, logger } = setup();
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([building]);
+      appBuildRepository.transition.mockResolvedValue({ ...building, status: "cancelled" });
+      runtime.stopBuild.mockRejectedValue(new Error("provider unreachable"));
+      jobQueueService.enqueue.mockRejectedValue(error);
+
+      await service.cancelUnfinished(app);
+      txService.afterCommit.mock.calls[0][0]();
+
+      await vi.waitFor(() =>
+        expect(logger.error).toHaveBeenCalledWith({ event: "APP_BUILD_STOP_RETRY_NOT_QUEUED", buildId: building.id, buildRef: "build-lease-24", error })
+      );
     });
   });
 
   describe("start", () => {
-    it("moves a queued build to building, schedules its expiry and starts the runner with everything it reports back with", async () => {
+    it("moves a queued build to building, schedules its expiry and first progress check and starts the runner with everything it reports back with", async () => {
       freezeTime(NOW);
       const installation = createGithubInstallation();
       const app = createApp({ repository: "acme/web-shop", githubInstallationId: installation.id });
@@ -378,6 +401,9 @@ describe(AppBuildService.name, () => {
       });
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "expire" }), {
         startAfter: new Date("2026-12-01T10:30:00.000Z")
+      });
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "check" }), {
+        startAfter: new Date("2026-12-01T10:01:00.000Z")
       });
       expect(unscopedGithubInstallationRepository.findById).toHaveBeenCalledWith(installation.id);
       expect(githubService.createInstallationToken).toHaveBeenCalledWith(installation.installationId, { owner: "acme", name: "web-shop" });
@@ -505,6 +531,21 @@ describe(AppBuildService.name, () => {
       await service.start(build.id);
 
       expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-6");
+    });
+
+    it("queues another try at stopping the lease it just started when the build was cancelled meanwhile and the stop failed", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "queued" });
+      const { service, appBuildRepository, runtime, jobQueueService } = setup({ build, app });
+      appBuildRepository.transition.mockResolvedValueOnce({ ...build, status: "building" }).mockResolvedValueOnce(undefined);
+      runtime.startBuild.mockResolvedValue("build-lease-25");
+      runtime.stopBuild.mockRejectedValue(new Error("provider unreachable"));
+
+      await service.start(build.id);
+
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "stop", buildRef: "build-lease-25" }), {
+        startAfter: expect.any(Date)
+      });
     });
 
     it("fails the build with the reason the runtime gave when the runner cannot start", async () => {
@@ -670,13 +711,33 @@ describe(AppBuildService.name, () => {
       expect(appBuildRepository.appendLogs).toHaveBeenCalledWith(build.id, { receivedBytes: 10, chunkBytes: 4, text: "efgh" });
     });
 
-    it("ignores a chunk that is already stored in full", async () => {
+    it("stores nothing of a chunk that is already stored in full but counts it as the build still working", async () => {
       const { build, token } = reportingBuild({ status: "building", logsReceivedBytes: 10 });
       const { service, appBuildRepository } = setup({ build });
 
       await service.appendLogs(build.id, token, 6, Buffer.from("abcd"));
 
       expect(appBuildRepository.appendLogs).not.toHaveBeenCalled();
+      expect(appBuildRepository.touch).toHaveBeenCalledWith(build.id);
+    });
+
+    it("counts an empty chunk at the end of the stored log as the build still working", async () => {
+      const { build, token } = reportingBuild({ status: "building", logsReceivedBytes: 10 });
+      const { service, appBuildRepository } = setup({ build });
+
+      await service.appendLogs(build.id, token, 10, Buffer.alloc(0));
+
+      expect(appBuildRepository.appendLogs).not.toHaveBeenCalled();
+      expect(appBuildRepository.touch).toHaveBeenCalledWith(build.id);
+    });
+
+    it("counts nothing from a chunk with new text but the text it stores", async () => {
+      const { build, token } = reportingBuild({ status: "building", logsReceivedBytes: 10 });
+      const { service, appBuildRepository } = setup({ build });
+
+      await service.appendLogs(build.id, token, 10, Buffer.from("a"));
+
+      expect(appBuildRepository.touch).not.toHaveBeenCalled();
     });
 
     it("ignores logs of a build that is no longer building", async () => {
@@ -686,6 +747,16 @@ describe(AppBuildService.name, () => {
       await service.appendLogs(build.id, token, 0, Buffer.from("late line"));
 
       expect(appBuildRepository.appendLogs).not.toHaveBeenCalled();
+      expect(appBuildRepository.touch).not.toHaveBeenCalled();
+    });
+
+    it("ignores an empty chunk of a build that is no longer building", async () => {
+      const { build, token } = reportingBuild({ status: "failed", logsReceivedBytes: 4 });
+      const { service, appBuildRepository } = setup({ build });
+
+      await service.appendLogs(build.id, token, 4, Buffer.alloc(0));
+
+      expect(appBuildRepository.touch).not.toHaveBeenCalled();
     });
 
     it("strips terminal control sequences and NUL characters from the stored text", async () => {
@@ -983,15 +1054,19 @@ describe(AppBuildService.name, () => {
       expect(runtime.stopBuild).not.toHaveBeenCalled();
     });
 
-    it("fails the build even when its lease cannot be stopped", async () => {
+    it("fails the build even when its lease cannot be stopped, and queues another try at stopping it a minute later", async () => {
+      freezeTime(NOW);
       const app = createApp();
       const { build, token } = reportingBuild({ appId: app.id, status: "building", buildRef: "build-lease-10" });
-      const { service, appBuildRepository, runtime } = setup({ build, app });
+      const { service, appBuildRepository, runtime, jobQueueService } = setup({ build, app });
       runtime.stopBuild.mockRejectedValue(new Error("provider unreachable"));
 
       await service.reportResult(build.id, token, "failed");
 
       expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["building"], expect.objectContaining({ status: "failed" }));
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "stop", buildRef: "build-lease-10" }), {
+        startAfter: new Date("2026-12-01T10:01:00.000Z")
+      });
     });
 
     it("ignores a result for a build that is no longer building", async () => {
@@ -1051,13 +1126,16 @@ describe(AppBuildService.name, () => {
     it("deploys even when the build lease cannot be stopped", async () => {
       const app = createApp();
       const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc`, buildRef: "build-lease-13" });
-      const { service, runtime } = setup({ build, app });
+      const { service, runtime, jobQueueService } = setup({ build, app });
       runtime.stopBuild.mockRejectedValue(new Error("provider unreachable"));
       runtime.deploy.mockResolvedValue("1234567");
 
       await service.deploy(build.id);
 
       expect(runtime.deploy).toHaveBeenCalledTimes(1);
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "stop", buildRef: "build-lease-13" }), {
+        startAfter: expect.any(Date)
+      });
     });
 
     it("fails the build with the reason the runtime gave when the deployment cannot be updated", async () => {
@@ -1402,6 +1480,33 @@ describe(AppBuildService.name, () => {
       expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-17");
     });
 
+    it("logs the expiry as an interrupted build so the team can count it", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "building", buildRef: "build-lease-26" });
+      const { service, logger } = setup({ build, app });
+
+      await service.expire(build.id);
+
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "APP_BUILD_INTERRUPTED",
+        appId: app.id,
+        buildId: build.id,
+        buildRef: "build-lease-26",
+        reason: "time_limit"
+      });
+    });
+
+    it("logs nothing when the build ended on its own just before its time limit", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "building", buildRef: "build-lease-27" });
+      const { service, appBuildRepository, logger } = setup({ build, app });
+      appBuildRepository.transition.mockResolvedValue(undefined);
+
+      await service.expire(build.id);
+
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
     it("leaves a build that moved past building alone", async () => {
       const app = createApp();
       const build = createAppBuild({ appId: app.id, status: "deploying", buildRef: "build-lease-18" });
@@ -1419,6 +1524,251 @@ describe(AppBuildService.name, () => {
       await service.expire(faker.string.uuid());
 
       expect(appBuildRepository.transition).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("check", () => {
+    it("fails a build whose lease ended under it as interrupted, stops what is left of it and logs it", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "building", buildRef: "build-lease-30", logsReceivedBytes: 120, updatedAt: NOW });
+      const { service, appBuildRepository, runtime, jobQueueService, logger } = setup({ build, app });
+      runtime.getBuildState.mockResolvedValue("gone");
+
+      await service.check(build.id);
+
+      expect(runtime.getBuildState).toHaveBeenCalledWith(app, "build-lease-30");
+      expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["building"], {
+        status: "failed",
+        error: "The build was interrupted because the provider running it ended its lease. Your code did not cause this; deploy again to retry.",
+        finishedAt: NOW
+      });
+      expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-30");
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "APP_BUILD_INTERRUPTED",
+        appId: app.id,
+        buildId: build.id,
+        buildRef: "build-lease-30",
+        reason: "lease_closed"
+      });
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("fails a build whose runner has not reported for five minutes as interrupted and stops its lease", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({
+        appId: app.id,
+        status: "building",
+        buildRef: "build-lease-31",
+        logsReceivedBytes: 1,
+        updatedAt: new Date("2026-12-01T09:55:00.000Z")
+      });
+      const { service, appBuildRepository, runtime, jobQueueService, logger } = setup({ build, app });
+
+      await service.check(build.id);
+
+      expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["building"], {
+        status: "failed",
+        error: "The build was interrupted because the machine running it stopped responding. Your code did not cause this; deploy again to retry.",
+        finishedAt: NOW
+      });
+      expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-31");
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "APP_BUILD_INTERRUPTED",
+        appId: app.id,
+        buildId: build.id,
+        buildRef: "build-lease-31",
+        reason: "runner_silent"
+      });
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("checks a build whose runner reported less than five minutes ago again a minute later", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({
+        appId: app.id,
+        status: "building",
+        buildRef: "build-lease-32",
+        logsReceivedBytes: 1,
+        updatedAt: new Date("2026-12-01T09:55:00.001Z")
+      });
+      const { service, appBuildRepository, jobQueueService } = setup({ build, app });
+
+      await service.check(build.id);
+
+      expect(appBuildRepository.transition).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "check" }), {
+        startAfter: new Date("2026-12-01T10:01:00.000Z")
+      });
+    });
+
+    it("gives a runner that has not reported yet fifteen minutes to come up", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({
+        appId: app.id,
+        status: "building",
+        buildRef: "build-lease-33",
+        logsReceivedBytes: 0,
+        updatedAt: new Date("2026-12-01T09:45:00.001Z")
+      });
+      const { service, appBuildRepository, jobQueueService } = setup({ build, app });
+
+      await service.check(build.id);
+
+      expect(appBuildRepository.transition).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "check" }), expect.anything());
+    });
+
+    it("fails a build whose runner has not reported anything fifteen minutes after it started", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({
+        appId: app.id,
+        status: "building",
+        buildRef: "build-lease-34",
+        logsReceivedBytes: 0,
+        updatedAt: new Date("2026-12-01T09:45:00.000Z")
+      });
+      const { service, appBuildRepository, logger } = setup({ build, app });
+
+      await service.check(build.id);
+
+      expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["building"], {
+        status: "failed",
+        error: "The build was interrupted because no machine started running it in time. Your code did not cause this; deploy again to retry.",
+        finishedAt: NOW
+      });
+      expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "APP_BUILD_INTERRUPTED", reason: "runner_never_started" }));
+    });
+
+    it("judges a build whose lease was never recorded by its reports alone", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({
+        appId: app.id,
+        status: "building",
+        buildRef: null,
+        logsReceivedBytes: 0,
+        updatedAt: new Date("2026-12-01T09:40:00.000Z")
+      });
+      const { service, appBuildRepository, unscopedAppRepository, runtime } = setup({ build, app });
+
+      await service.check(build.id);
+
+      expect(unscopedAppRepository.findById).not.toHaveBeenCalled();
+      expect(runtime.getBuildState).not.toHaveBeenCalled();
+      expect(runtime.stopBuild).not.toHaveBeenCalled();
+      expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["building"], expect.objectContaining({ status: "failed" }));
+    });
+
+    it("judges a build by its reports alone when its lease cannot be read, and logs the failed read", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "building", buildRef: "build-lease-35", logsReceivedBytes: 1, updatedAt: NOW });
+      const error = new Error("chain node unreachable");
+      const { service, appBuildRepository, runtime, jobQueueService, logger } = setup({ build, app });
+      runtime.getBuildState.mockRejectedValue(error);
+
+      await service.check(build.id);
+
+      expect(logger.warn).toHaveBeenCalledWith({ event: "APP_BUILD_LEASE_CHECK_FAILED", buildId: build.id, buildRef: "build-lease-35", error });
+      expect(appBuildRepository.transition).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "check" }), expect.anything());
+    });
+
+    it("reads no lease of a build whose app was deleted", async () => {
+      freezeTime(NOW);
+      const build = createAppBuild({ status: "building", buildRef: "build-lease-36", logsReceivedBytes: 1, updatedAt: NOW });
+      const { service, runtime } = setup({ build, app: undefined });
+
+      await service.check(build.id);
+
+      expect(runtime.getBuildState).not.toHaveBeenCalled();
+    });
+
+    it("logs nothing when the build ended on its own while it was being checked", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "building", buildRef: "build-lease-37", logsReceivedBytes: 1, updatedAt: NOW });
+      const { service, appBuildRepository, runtime, logger } = setup({ build, app });
+      runtime.getBuildState.mockResolvedValue("gone");
+      appBuildRepository.transition.mockResolvedValue(undefined);
+
+      await service.check(build.id);
+
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it("stops checking a build that moved past building", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", buildRef: "build-lease-38" });
+      const { service, runtime, jobQueueService } = setup({ build, app });
+
+      await service.check(build.id);
+
+      expect(runtime.getBuildState).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("does nothing for a build that no longer exists", async () => {
+      const { service, jobQueueService } = setup({ build: undefined });
+
+      await service.check(faker.string.uuid());
+
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("stop", () => {
+    it("stops the lease named by the step", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "failed", buildRef: "build-lease-40" });
+      const { service, runtime } = setup({ build, app });
+
+      await service.stop(build.id, "build-lease-41");
+
+      expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-41");
+    });
+
+    it("lets a failed stop through, so the queue tries again", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "failed", buildRef: "build-lease-42" });
+      const { service, runtime } = setup({ build, app });
+      runtime.stopBuild.mockRejectedValue(new Error("provider unreachable"));
+
+      await expect(service.stop(build.id, "build-lease-42")).rejects.toThrow("provider unreachable");
+    });
+
+    it("does nothing for a step that names no lease", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "failed" });
+      const { service, appBuildRepository, runtime } = setup({ build, app });
+
+      await service.stop(build.id, undefined);
+
+      expect(appBuildRepository.findById).not.toHaveBeenCalled();
+      expect(runtime.stopBuild).not.toHaveBeenCalled();
+    });
+
+    it("does nothing for a build that no longer exists", async () => {
+      const { service, unscopedAppRepository, runtime } = setup({ build: undefined, app: createApp() });
+
+      await service.stop(faker.string.uuid(), "build-lease-43");
+
+      expect(unscopedAppRepository.findById).not.toHaveBeenCalled();
+      expect(runtime.stopBuild).not.toHaveBeenCalled();
+    });
+
+    it("does nothing for a build whose app was deleted", async () => {
+      const build = createAppBuild({ status: "failed", buildRef: "build-lease-44" });
+      const { service, runtime } = setup({ build, app: undefined });
+
+      await service.stop(build.id, "build-lease-44");
+
+      expect(runtime.stopBuild).not.toHaveBeenCalled();
     });
   });
 
@@ -1471,6 +1821,7 @@ describe(AppBuildService.name, () => {
     const runtime = mock<AppRuntime>({ keepsFinishedBuildsAlive: input.keepsFinishedBuildsAlive ?? true });
     runtime.startBuild.mockResolvedValue(`build-lease-${faker.string.numeric(6)}`);
     runtime.stopBuild.mockResolvedValue();
+    runtime.getBuildState.mockResolvedValue("alive");
     const config: GitDeploymentConfig = {
       ...envSchema.parse({}),
       GIT_DEPLOYMENTS_BUILDER_IMAGE: BUILDER_IMAGE,

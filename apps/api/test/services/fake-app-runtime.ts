@@ -1,5 +1,5 @@
 import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
-import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun } from "@src/git-deployment/services/app-runtime/app-runtime";
+import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun, BuildState } from "@src/git-deployment/services/app-runtime/app-runtime";
 
 const FIRST_DSEQ = 1_000_000;
 
@@ -14,6 +14,7 @@ export class FakeAppRuntime implements AppRuntime {
   readonly #releases = new Map<string, AppRelease[]>();
   readonly #statuses = new Map<string, AppRuntimeStatus>();
   readonly #stoppedBuildRefs = new Set<string>();
+  readonly #endedBuildRefs = new Set<string>();
   readonly #removedAppIds = new Set<string>();
   readonly #unavailableAppIds = new Set<string>();
   #nextDseq = FIRST_DSEQ;
@@ -27,6 +28,10 @@ export class FakeAppRuntime implements AppRuntime {
 
   async stopBuild(_app: AppOutput, buildRef: string): Promise<void> {
     this.#stoppedBuildRefs.add(buildRef);
+  }
+
+  async getBuildState(_app: AppOutput, buildRef: string): Promise<BuildState> {
+    return this.#endedBuildRefs.has(buildRef) ? "gone" : "alive";
   }
 
   async deploy(app: AppOutput, release: AppRelease): Promise<string> {
@@ -46,6 +51,10 @@ export class FakeAppRuntime implements AppRuntime {
 
   serve(appId: string, status: AppRuntimeStatus): void {
     this.#statuses.set(appId, status);
+  }
+
+  endBuild(buildRef: string): void {
+    this.#endedBuildRefs.add(buildRef);
   }
 
   makeUnavailable(appId: string): void {

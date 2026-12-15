@@ -55,6 +55,14 @@ export class AppBuildRepository extends BaseRepository<Table, AppBuildInput, App
     return row;
   }
 
+  /** Records that the build was heard from, which is how a build that went silent is told apart from one still working. */
+  async touch(id: string): Promise<void> {
+    await this.cursor
+      .update(this.table)
+      .set({ updatedAt: sql`now()` })
+      .where(eq(this.table.id, id));
+  }
+
   /** Appends only when the build has sent exactly `receivedBytes` so far, so a chunk applied by an earlier attempt is not applied twice. */
   async appendLogs(id: string, { receivedBytes, text, chunkBytes }: { receivedBytes: number; text: string; chunkBytes: number }): Promise<boolean> {
     const rows = await this.cursor

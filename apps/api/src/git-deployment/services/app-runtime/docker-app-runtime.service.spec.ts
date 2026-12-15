@@ -143,6 +143,39 @@ describe(DockerAppRuntimeService.name, () => {
     });
   });
 
+  describe("getBuildState", () => {
+    it("reports a running build container as alive", async () => {
+      const { service, docker } = setup();
+      docker.mockResolvedValue("true");
+
+      const state = await service.getBuildState(createApp(), "console-build-1");
+
+      expect(state).toBe("alive");
+      expect(docker).toHaveBeenCalledWith(["container", "inspect", "--format", "{{.State.Running}}", "console-build-1"]);
+    });
+
+    it("reports a build container that stopped running as gone", async () => {
+      const { service, docker } = setup();
+      docker.mockResolvedValue("false");
+
+      expect(await service.getBuildState(createApp(), "console-build-1")).toBe("gone");
+    });
+
+    it("reports a build container that was removed as gone", async () => {
+      const { service, docker } = setup();
+      docker.mockRejectedValue(new Error("docker container failed: Error response from daemon: No such container: console-build-1"));
+
+      expect(await service.getBuildState(createApp(), "console-build-1")).toBe("gone");
+    });
+
+    it("fails when docker cannot be asked about the build container", async () => {
+      const { service, docker } = setup();
+      docker.mockRejectedValue(new Error("docker container failed: Cannot connect to the Docker daemon"));
+
+      await expect(service.getBuildState(createApp(), "console-build-1")).rejects.toThrow("Cannot connect to the Docker daemon");
+    });
+  });
+
   describe("deploy", () => {
     it("replaces the app container on the host port the previous one published, passing the port as PORT", async () => {
       const app = createApp({ port: 3000, env: { NODE_ENV: "production" } });

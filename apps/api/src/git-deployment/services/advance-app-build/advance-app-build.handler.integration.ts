@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { addMinutes, subMinutes } from "date-fns";
+import { addMinutes, addSeconds, subMinutes } from "date-fns";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,7 @@ import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { hashReportToken } from "@src/git-deployment/lib/report-token/report-token";
 import type { AppBuildStatus } from "@src/git-deployment/model-schemas";
 import { APP_RUNTIME } from "@src/git-deployment/providers/app-runtime.provider";
-import { NOT_READY_MESSAGE, STOPPED_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
+import { LEASE_CLOSED_MESSAGE, NOT_READY_MESSAGE, RUNNER_SILENT_MESSAGE, STOPPED_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
 import { GithubService } from "@src/git-deployment/services/github/github.service";
 import { AdvanceAppBuildHandler } from "./advance-app-build.handler";
 import { AdvanceAppBuild, type AppBuildStep } from "./advance-app-build.job";
@@ -65,7 +65,7 @@ describe(AdvanceAppBuildHandler.name, () => {
       });
     });
 
-    it("queues the expiry of a started build for when its time limit runs out", async () => {
+    it("queues the expiry of a started build for when its time limit runs out, and its first progress check", async () => {
       const { app, advance } = await setup({ withInstallation: true });
       const build = await seedAppBuild({ appId: app.id, status: "queued" });
 
@@ -73,6 +73,7 @@ describe(AdvanceAppBuildHandler.name, () => {
 
       const [expiry] = await findJobRows(JOB, { data: { buildId: build.id, step: "expire" }, state: "created" });
       expect(new Date(expiry.start_after).getTime()).toBeGreaterThan(addMinutes(new Date(), 29).getTime());
+      expect(await findJobRows(JOB, { data: { buildId: build.id, step: "check" }, state: "created" })).toHaveLength(1);
     });
 
     it("fails a queued build whose GitHub installation was removed without starting anything", async () => {
@@ -172,8 +173,61 @@ describe(AdvanceAppBuildHandler.name, () => {
     });
   });
 
+  describe("check", () => {
+    it("fails a build whose lease ended under it as interrupted and stops what is left of it", async () => {
+      const { app, advance, findBuild } = await setup();
+      const build = await seedAppBuild({ appId: app.id, status: "building", buildRef: buildRefOf(faker.string.uuid()), logsReceivedBytes: 12 });
+      runtime.endBuild(build.buildRef!);
+
+      await advance(build.id, "check");
+
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", error: LEASE_CLOSED_MESSAGE, finishedAt: expect.any(Date) });
+      expect(runtime.hasStoppedBuild(build.buildRef!)).toBe(true);
+      expect(await findJobRows(JOB, { data: { buildId: build.id, step: "check" }, state: "created" })).toHaveLength(0);
+    });
+
+    it("fails a build whose runner stopped reporting as interrupted and stops its lease", async () => {
+      const { app, advance, findBuild } = await setup();
+      const build = await seedAppBuild({
+        appId: app.id,
+        status: "building",
+        buildRef: buildRefOf(faker.string.uuid()),
+        logsReceivedBytes: 12,
+        updatedAt: subMinutes(new Date(), 6)
+      });
+
+      await advance(build.id, "check");
+
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", error: RUNNER_SILENT_MESSAGE });
+      expect(runtime.hasStoppedBuild(build.buildRef!)).toBe(true);
+    });
+
+    it("checks a build that is still reporting again a minute later", async () => {
+      const { app, advance, findBuild } = await setup();
+      const build = await seedAppBuild({ appId: app.id, status: "building", buildRef: buildRefOf(faker.string.uuid()), logsReceivedBytes: 12 });
+
+      await advance(build.id, "check");
+
+      expect(await findBuild(build.id)).toEqual(build);
+      const [nextCheck] = await findJobRows(JOB, { data: { buildId: build.id, step: "check" }, state: "created" });
+      expect(new Date(nextCheck.start_after).getTime()).toBeGreaterThan(addSeconds(new Date(), 50).getTime());
+    });
+  });
+
+  describe("stop", () => {
+    it("stops the build lease the step names", async () => {
+      const { app, advance } = await setup();
+      const build = await seedAppBuild({ appId: app.id, status: "failed", buildRef: buildRefOf(faker.string.uuid()) });
+
+      await advance(build.id, "stop", undefined, build.buildRef!);
+
+      expect(runtime.hasStoppedBuild(build.buildRef!)).toBe(true);
+    });
+  });
+
   it.each<{ step: AppBuildStep; status: AppBuildStatus }>([
     { step: "start", status: "cancelled" },
+    { step: "check", status: "deploying" },
     { step: "deploy", status: "failed" },
     { step: "watch", status: "ready" },
     { step: "expire", status: "deploying" }
@@ -204,9 +258,9 @@ describe(AdvanceAppBuildHandler.name, () => {
     const app = await seedApp({ organizationId: organization.id, projectId: project.id, userId: user.id, githubInstallationId: installation?.id ?? null });
     vi.spyOn(container.resolve(GithubService), "createInstallationToken").mockResolvedValue(INSTALLATION_TOKEN);
 
-    async function advance(buildId: string, step: AppBuildStep, deadline?: Date) {
+    async function advance(buildId: string, step: AppBuildStep, deadline?: Date, buildRef?: string) {
       const singletonKey = `${buildId}.${step}.enqueued-by-test`;
-      await enqueue(new AdvanceAppBuild({ buildId, step, deadline: deadline?.toISOString() }), { singletonKey });
+      await enqueue(new AdvanceAppBuild({ buildId, step, deadline: deadline?.toISOString(), buildRef }), { singletonKey });
       await startWorkers();
       await expectJobCompleted(JOB, { singletonKey });
     }
