@@ -2,7 +2,7 @@ import { inject, singleton } from "tsyringe";
 
 import { decodeRecords, encodeRecords } from "@src/archive/archive-codec";
 import type { ChunkRange, RawBlockRecord } from "@src/archive/archive-layout";
-import { chunkKey, stagedBlockKey } from "@src/archive/archive-layout";
+import { chunkKey, heightOfStagedBlockKey, stagedBlockKey, stagedBlockPrefix } from "@src/archive/archive-layout";
 import type { EnvConfig } from "@src/config/env.config";
 import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { ArchiveObjectStore } from "@src/providers/archive.provider";
@@ -50,6 +50,18 @@ export class BlockArchiveService {
   async getChunk(range: ChunkRange): Promise<RawBlockRecord[] | null> {
     const buffer = await this.#download(chunkKey(await this.#resolveChainId(), range));
     return buffer ? decodeRecords(buffer) : null;
+  }
+
+  async hasChunk(range: ChunkRange): Promise<boolean> {
+    const [exists] = await this.#file(chunkKey(await this.#resolveChainId(), range)).exists();
+    return exists;
+  }
+
+  /** Objects list in key order and the heights in the keys are zero-padded, so the first staged object is the lowest height. */
+  async oldestStagedHeight(): Promise<number | null> {
+    const chainId = await this.#resolveChainId();
+    const [files] = await this.#bucket().getFiles({ prefix: stagedBlockPrefix(chainId), maxResults: 1, autoPaginate: false });
+    return files.length === 0 ? null : heightOfStagedBlockKey(chainId, files[0].name);
   }
 
   async getStagedBlock(height: number): Promise<RawBlockRecord | null> {
@@ -125,10 +137,14 @@ export class BlockArchiveService {
   }
 
   #file(key: string): ReturnType<ReturnType<ArchiveObjectStore["bucket"]>["file"]> {
+    return this.#bucket().file(key);
+  }
+
+  #bucket(): ReturnType<ArchiveObjectStore["bucket"]> {
     if (!this.#storage || !this.#config.ARCHIVE_BUCKET) {
       throw new Error("Raw block archive is disabled; check isEnabled() before calling the archive");
     }
-    return this.#storage.bucket(this.#config.ARCHIVE_BUCKET).file(key);
+    return this.#storage.bucket(this.#config.ARCHIVE_BUCKET);
   }
 
   /**

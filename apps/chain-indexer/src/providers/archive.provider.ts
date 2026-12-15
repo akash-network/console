@@ -14,7 +14,9 @@ export interface ArchiveObjectStore {
       save(data: Buffer, options: { resumable: boolean; contentType: string; preconditionOpts: { ifGenerationMatch: number } }): Promise<void>;
       download(): Promise<[Buffer]>;
       delete(options?: { ignoreNotFound?: boolean }): Promise<unknown>;
+      exists(): Promise<[boolean]>;
     };
+    getFiles(query: { prefix: string; maxResults: number; autoPaginate: false }): Promise<[Array<{ name: string }>, ...unknown[]]>;
   };
 }
 

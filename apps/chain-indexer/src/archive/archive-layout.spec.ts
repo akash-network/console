@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chunkKey, chunkRangeFor, isRangeContained, stagedBlockKey } from "@src/archive/archive-layout";
+import { chunkKey, chunkRangeFor, heightOfStagedBlockKey, heightsIn, isRangeContained, stagedBlockKey, stagedBlockPrefix } from "@src/archive/archive-layout";
 
 describe(chunkRangeFor.name, () => {
   it("starts the first chunk range at height 1, since no block has height 0", () => {
@@ -56,5 +56,24 @@ describe(chunkKey.name, () => {
 describe(stagedBlockKey.name, () => {
   it("builds a zero-padded staged block key under the chain id", () => {
     expect(stagedBlockKey("sandbox-01", 1_234)).toBe("sandbox-01/blocks/0000001234.json.zst");
+  });
+});
+
+describe(stagedBlockPrefix.name, () => {
+  it("covers a chain's staged blocks and none of its chunks", () => {
+    expect(stagedBlockKey("sandbox-01", 7).startsWith(stagedBlockPrefix("sandbox-01"))).toBe(true);
+    expect(chunkKey("sandbox-01", { start: 1, end: 999 }).startsWith(stagedBlockPrefix("sandbox-01"))).toBe(false);
+  });
+});
+
+describe(heightOfStagedBlockKey.name, () => {
+  it("reads the height back out of a staged block key", () => {
+    expect(heightOfStagedBlockKey("akashnet-2", stagedBlockKey("akashnet-2", 29_912_000))).toBe(29_912_000);
+  });
+});
+
+describe(heightsIn.name, () => {
+  it("lists every height of a range, both ends included", () => {
+    expect(heightsIn({ start: 1, end: 4 })).toEqual([1, 2, 3, 4]);
   });
 });

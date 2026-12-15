@@ -44,8 +44,20 @@ export function chunkKey(chainId: string, range: ChunkRange): string {
   return `${chainId}/chunks/${padHeight(range.start)}-${padHeight(range.end)}.ndjson.zst`;
 }
 
+export function heightsIn(range: ChunkRange): number[] {
+  return Array.from({ length: chunkBlockCount(range) }, (_, offset) => range.start + offset);
+}
+
+export function stagedBlockPrefix(chainId: string): string {
+  return `${chainId}/blocks/`;
+}
+
 export function stagedBlockKey(chainId: string, height: number): string {
-  return `${chainId}/blocks/${padHeight(height)}.json.zst`;
+  return `${stagedBlockPrefix(chainId)}${padHeight(height)}.json.zst`;
+}
+
+export function heightOfStagedBlockKey(chainId: string, key: string): number {
+  return Number.parseInt(key.slice(stagedBlockPrefix(chainId).length), 10);
 }
 
 function padHeight(height: number): string {
