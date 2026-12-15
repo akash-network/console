@@ -15,12 +15,14 @@ import {
   Deployments,
   Leases,
   MessageDeadLetters,
+  Messages,
   NetworkRollups,
   ProposalDeposits,
   Proposals,
   ProposalVotes,
   ProviderAuditSignatures,
   Providers,
+  Transactions,
   UnbondingDelegations,
   Validators
 } from "@src/db/schema";
@@ -237,6 +239,38 @@ describe("akash provider schema", () => {
     }));
 
     expect(indexes).toEqual([{ name: "blocks_datetime_idx", columns: ["datetime"], method: "btree" }]);
+  });
+
+  it("orders one type's messages by height and position, so a height window of one type is one index range", () => {
+    const indexes = getTableConfig(Messages).indexes.map(index => ({
+      name: index.config.name,
+      columns: index.config.columns.map(column => ("name" in column ? column.name : undefined))
+    }));
+
+    expect(indexes).toEqual([{ name: "messages_type_id_height_idx", columns: ["type_id", "height", "tx_index", "index"] }]);
+  });
+
+  it("orders the transactions that carry a memo by memo and height, leaving out the ones without", () => {
+    const memoIndex = getTableConfig(Transactions).indexes.find(index => index.config.name === "transactions_memo_height_idx")!;
+
+    expect(memoIndex.config.columns.map(column => ("name" in column ? column.name : undefined))).toEqual(["memo", "height", "index"]);
+    expect(new PgDialect().sqlToQuery(memoIndex.config.where!).sql).toBe('"cosmos"."transactions"."memo" IS NOT NULL');
+  });
+
+  it("answers which deployment a lease-creating message belongs to from the lease-created index alone", () => {
+    const indexes = getTableConfig(DeploymentEvents).indexes.map(index => ({
+      name: index.config.name,
+      columns: index.config.columns.map(column => ("name" in column ? column.name : undefined)),
+      where: new PgDialect().sqlToQuery(index.config.where!).sql
+    }));
+
+    expect(indexes).toEqual([
+      {
+        name: "deployment_events_lease_created_idx",
+        columns: ["height", "tx_index", "msg_index", "deployment_id"],
+        where: `"akash"."deployment_events"."type" = 'lease_created'`
+      }
+    ]);
   });
 
   it("lets a block be matched to the day it closes through a unique index on the close height", () => {

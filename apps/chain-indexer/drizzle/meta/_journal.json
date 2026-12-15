@@ -239,6 +239,13 @@
       "when": 1797309504149,
       "tag": "0033_message_type_and_memo_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797310179329,
+      "tag": "0034_lease_created_index_deployment",
+      "breakpoints": true
     }
   ]
 }

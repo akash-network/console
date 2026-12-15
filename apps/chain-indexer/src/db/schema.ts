@@ -613,7 +613,7 @@ export const DeploymentEvents = akashSchema.table(
   t => [
     primaryKey({ columns: [t.deploymentId, t.height, t.ordinal] }),
     index("deployment_events_lease_created_idx")
-      .on(t.height, t.txIndex, t.msgIndex)
+      .on(t.height, t.txIndex, t.msgIndex, t.deploymentId)
       .where(sql`${t.type} = 'lease_created'`)
   ]
 );
