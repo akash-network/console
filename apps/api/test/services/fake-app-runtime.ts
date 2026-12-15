@@ -1,7 +1,11 @@
+import createError from "http-errors";
+
 import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
-import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun, BuildState } from "@src/git-deployment/services/app-runtime/app-runtime";
+import type { AppOwner, AppRelease, AppRuntime, AppRuntimeStatus, BuildRun, BuildState } from "@src/git-deployment/services/app-runtime/app-runtime";
 
 const FIRST_DSEQ = 1_000_000;
+
+export const UNFUNDED_MESSAGE = "Not enough balance to cover the deployment deposit. Add credits or turn on auto recharge to continue.";
 
 export function buildRefOf(buildId: string): string {
   return `build-${buildId}`;
@@ -17,7 +21,16 @@ export class FakeAppRuntime implements AppRuntime {
   readonly #endedBuildRefs = new Set<string>();
   readonly #removedAppIds = new Set<string>();
   readonly #unavailableAppIds = new Set<string>();
+  readonly #unfundedUserIds = new Set<string>();
   #nextDseq = FIRST_DSEQ;
+
+  async assertCanStartBuild(owner: AppOwner): Promise<void> {
+    this.#refuseWhenUnfunded(owner);
+  }
+
+  async assertCanDeploy(app: AppOutput): Promise<void> {
+    this.#refuseWhenUnfunded(app);
+  }
 
   async startBuild(app: AppOutput, run: BuildRun): Promise<string> {
     this.#refuseWhenUnavailable(app);
@@ -57,6 +70,10 @@ export class FakeAppRuntime implements AppRuntime {
     this.#endedBuildRefs.add(buildRef);
   }
 
+  makeUnfunded(userId: string): void {
+    this.#unfundedUserIds.add(userId);
+  }
+
   makeUnavailable(appId: string): void {
     this.#unavailableAppIds.add(appId);
   }
@@ -79,6 +96,10 @@ export class FakeAppRuntime implements AppRuntime {
 
   hasRemoved(appId: string): boolean {
     return this.#removedAppIds.has(appId);
+  }
+
+  #refuseWhenUnfunded(owner: AppOwner): void {
+    if (this.#unfundedUserIds.has(owner.userId)) throw createError(402, UNFUNDED_MESSAGE, { errorCode: "insufficient_balance" });
   }
 
   #refuseWhenUnavailable(app: AppOutput): void {

@@ -44,7 +44,7 @@ import type { UserOutput } from "@src/user/repositories";
 import { createGithubInstallationId, seedApp, seedAppBuild, seedGithubInstallation } from "@test/seeders/db/git-deployment.seeder";
 import { fileIntoPersonalOrganization } from "@test/seeders/db/organization.seeder";
 import { seedOrganizationWallet, seedUser } from "@test/seeders/db/user-with-wallet.seeder";
-import { buildRefOf, FakeAppRuntime } from "@test/services/fake-app-runtime";
+import { buildRefOf, FakeAppRuntime, UNFUNDED_MESSAGE } from "@test/services/fake-app-runtime";
 import { FAKE_GITHUB_OAUTH_CODE, FakeGithub } from "@test/services/fake-github";
 import { expectJobCompleted, findJobRows, makeJobDue, useJobWorkers } from "@test/services/job-queue-harness";
 
@@ -424,6 +424,18 @@ describe("Git deployments", () => {
       expect(await readBuild(createdApp.id, buildId, owner.token)).toMatchObject({ logs: "Building with Cloud Native Buildpacks\n", status: "ready" });
     });
 
+    it("answers 402 with the deployment refusal and files nothing when the owner cannot fund the first build", async () => {
+      const { owner, request, findAppsOf } = await setup();
+      runtime.makeUnfunded(owner.user.id);
+      const repository = createFakeRepository();
+
+      const response = await request("/v1/apps", { method: "POST", token: owner.token, body: { data: { name: "web", repository } } });
+
+      expect(response.status).toBe(402);
+      expect(await response.json()).toMatchObject({ message: UNFUNDED_MESSAGE, code: "insufficient_balance" });
+      expect(await findAppsOf(owner.organization.id)).toEqual([]);
+    });
+
     it("answers a private repository named without an installation like a missing one", async () => {
       const { owner, request, findAppsOf } = await setup();
       const repository = createFakeRepository({ isPrivate: true });
@@ -723,6 +735,19 @@ describe("Git deployments", () => {
       expect(await findApp(deployedApp.id)).toMatchObject({ productionBuildId: rollback.id, productionDeploymentRef: deployedApp.productionDeploymentRef });
     });
 
+    it("answers 402 with the deployment refusal and queues no rollback when the owner cannot fund it", async () => {
+      const { owner, request, seedDeployedApp, findBuildsOf, findApp } = await setup();
+      const { deployedApp, earlier, live } = await seedDeployedApp(owner);
+      runtime.makeUnfunded(owner.user.id);
+
+      const response = await request(`/v1/apps/${deployedApp.id}/builds/${earlier.id}/rollback`, { method: "POST", token: owner.token });
+
+      expect(response.status).toBe(402);
+      expect(await response.json()).toMatchObject({ message: UNFUNDED_MESSAGE, code: "insufficient_balance" });
+      expect((await findBuildsOf(deployedApp.id)).map(build => build.id).sort()).toEqual([earlier.id, live.id].sort());
+      expect(await findApp(deployedApp.id)).toMatchObject({ productionBuildId: live.id });
+    });
+
     it("refuses a build that never became ready", async () => {
       const { owner, request, seedDeployedApp } = await setup();
       const { deployedApp } = await seedDeployedApp(owner);
@@ -746,6 +771,19 @@ describe("Git deployments", () => {
   });
 
   describe("POST /v1/apps/{id}/builds", () => {
+    it("answers 402 with the deployment refusal and leaves the unfinished build running when the owner cannot fund a new one", async () => {
+      const { owner, request, seedFollowingApp, findBuildsOf } = await setup();
+      const { followingApp } = await seedFollowingApp(owner);
+      const unfinished = await seedAppBuild({ appId: followingApp.id, status: "building" });
+      runtime.makeUnfunded(owner.user.id);
+
+      const response = await request(`/v1/apps/${followingApp.id}/builds`, { method: "POST", token: owner.token });
+
+      expect(response.status).toBe(402);
+      expect(await response.json()).toMatchObject({ message: UNFUNDED_MESSAGE, code: "insufficient_balance" });
+      expect(await findBuildsOf(followingApp.id)).toEqual([expect.objectContaining({ id: unfinished.id, status: "building" })]);
+    });
+
     it("builds the newest commit of the production branch and replaces the unfinished build", async () => {
       const { owner, request, seedFollowingApp, findBuild } = await setup();
       const { followingApp, repository } = await seedFollowingApp(owner);

@@ -76,9 +76,14 @@ export class AppService {
     const commit = await this.#latestCommit(reference, branch, token);
     const preset = await this.#detectPreset(reference, branch, token);
     const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId);
+    const organizationId = this.executionContextService.get("ORGANIZATION_CONTEXT")?.organizationId;
+
+    if (!organizationId) throw createError(404, "Organization not found");
+
+    await this.runtime.assertCanStartBuild({ userId: this.authService.currentUser.id, organizationId, projectId: projectId ?? null });
 
     return await this.txService.transaction(async () => {
-      await this.#holdOrganization();
+      await this.#holdOrganization(organizationId);
       if (projectId) await this.deploymentProjectService.holdFilingProject(projectId);
 
       const app = await this.appRepository.accessibleBy(this.authService.ability, "create").create({
@@ -102,11 +107,8 @@ export class AppService {
   }
 
   /** Deleting a team counts its Git deployments under this same row lock, so one created at that moment is either counted or refused here. */
-  async #holdOrganization(): Promise<void> {
-    const organizationId = this.executionContextService.get("ORGANIZATION_CONTEXT")?.organizationId;
-    const organization = organizationId
-      ? await this.organizationRepository.findOneByAndLock({ id: organizationId, deletedAt: null }, { strength: "no key update" })
-      : undefined;
+  async #holdOrganization(organizationId: string): Promise<void> {
+    const organization = await this.organizationRepository.findOneByAndLock({ id: organizationId, deletedAt: null }, { strength: "no key update" });
 
     if (!organization) throw createError(404, "Organization not found");
   }
@@ -154,6 +156,7 @@ export class AppService {
     const app = await this.#find(appId, "update");
     const { reference, token } = await this.#readable(app);
     const commit = await this.#latestCommit(reference, app.productionBranch, token);
+    await this.runtime.assertCanStartBuild(app);
 
     return { app, build: await this.appBuildService.queue(app, { trigger: "manual", branch: app.productionBranch, commit }) };
   }
@@ -169,6 +172,8 @@ export class AppService {
     if (app.productionBuildId === target.id) {
       throw createError(409, "Production already runs this deployment", { errorCode: "app_build_already_live" });
     }
+
+    await this.runtime.assertCanDeploy(app, { image: target.image });
 
     return { app, build: await this.appBuildService.queueRollback(app, target) };
   }

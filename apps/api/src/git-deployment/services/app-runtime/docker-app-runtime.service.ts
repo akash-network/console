@@ -48,6 +48,8 @@ export class DockerAppRuntimeService implements AppRuntime {
 
   constructor(@inject(DOCKER_CLI) private readonly docker: DockerCli) {}
 
+  async assertCanStartBuild(): Promise<void> {}
+
   /** Docker reads each build variable's value from its own environment, so the build's tokens never reach its command line. */
   async startBuild(_app: AppOutput, { buildId, builderImage, script, env }: BuildRun): Promise<string> {
     const name = `console-build-${buildId}`;
@@ -94,6 +96,8 @@ export class DockerAppRuntimeService implements AppRuntime {
       throw error;
     }
   }
+
+  async assertCanDeploy(): Promise<void> {}
 
   /** The image is pulled before the running container is removed, so a release that cannot be pulled leaves the App as it was; the replacement keeps the host port. */
   async deploy(app: AppOutput, { image }: AppRelease): Promise<string> {
