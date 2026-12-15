@@ -124,6 +124,19 @@ describe(DockerAppRuntimeService.name, () => {
       );
     });
 
+    it("hands the App's variables to the build through docker's environment, off its command line and unrewritten", async () => {
+      const buildId = faker.string.uuid();
+      const appEnv = `NPM_TOKEN:${Buffer.from("npm_secret").toString("base64")} NEXT_PUBLIC_API_URL:${Buffer.from("http://localhost:3000").toString("base64")}`;
+      const { service, docker } = setup();
+
+      await service.startBuild(createApp(), { buildId, builderImage: "heroku/builder:24", script: "echo build", env: { CONSOLE_APP_ENV: appEnv } });
+
+      const [args, env] = docker.mock.lastCall!;
+      expect(args.slice(args.indexOf("--env"), args.indexOf("--entrypoint"))).toEqual(["--env", "CONSOLE_APP_ENV"]);
+      expect(args.join(" ")).not.toContain(appEnv);
+      expect(env).toEqual({ CONSOLE_APP_ENV: appEnv });
+    });
+
     it("fails when docker cannot start the build container", async () => {
       const { service, docker } = setup();
       docker.mockRejectedValue(new Error("Unable to find image 'heroku/builder:24' locally"));

@@ -4,6 +4,8 @@ import { appBuildStatusEnum, appBuildTriggerEnum, MAX_APP_NAME_LENGTH, MAX_BRANC
 
 export const MAX_APP_ENV_VARIABLES = 1000;
 export const MAX_APP_ENV_BYTES = 64 * 1024;
+/** A build writes each name as one file name, which the filesystem caps at 255 bytes. */
+export const MAX_APP_ENV_NAME_LENGTH = 255;
 
 const RepositorySchema = z.string().trim().min(1).max(MAX_REPOSITORY_NAME_LENGTH).openapi({
   description: "A GitHub repository, as `owner/name` or as its `https://github.com/owner/name` address.",
@@ -16,8 +18,15 @@ const GithubInstallationIdSchema = z.string().uuid().openapi({
 
 const BranchSchema = z.string().trim().min(1).max(MAX_BRANCH_NAME_LENGTH);
 
+const EnvNameSchema = z
+  .string()
+  .max(MAX_APP_ENV_NAME_LENGTH, `Variable names hold at most ${MAX_APP_ENV_NAME_LENGTH} characters`)
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Variable names hold letters, digits and underscores, and do not start with a digit");
+
+const EnvValueSchema = z.string().refine(value => !value.includes("\0"), "Variable values cannot hold a NUL character");
+
 const EnvSchema = z
-  .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Variable names hold letters, digits and underscores, and do not start with a digit"), z.string())
+  .record(EnvNameSchema, EnvValueSchema)
   .refine(env => Object.keys(env).length <= MAX_APP_ENV_VARIABLES, `An App holds at most ${MAX_APP_ENV_VARIABLES} variables`)
   .refine(env => Buffer.byteLength(JSON.stringify(env)) <= MAX_APP_ENV_BYTES, "The variables of an App hold at most 64 KB in total")
   .refine(env => !("PORT" in env), "PORT is set by Console from the port of the App");

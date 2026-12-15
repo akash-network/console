@@ -391,13 +391,14 @@ describe("Git deployments", () => {
       const created = await request("/v1/apps", {
         method: "POST",
         token: owner.token,
-        body: { data: { name: "web", repository, githubInstallationId: installation.id } }
+        body: { data: { name: "web", repository, githubInstallationId: installation.id, env: { NEXT_PUBLIC_API_URL: "https://api.example.com" } } }
       });
       const { data: createdApp } = (await created.json()) as AppResponse;
       const buildId = createdApp.latestBuild?.id ?? "";
       runtime.serve(createdApp.id, { state: "ready", url });
       const digest = servePushedImage(createdApp.id, buildId);
       await expectJobCompleted(JOB, { data: { buildId, step: "start" } });
+      const buildEnv = runtime.runOf(buildId)?.env;
       const token = runtime.reportTokenOf(buildId) ?? "";
       const logsResponse = await reportLogs(buildId, { offset: 0, chunk: "Building with Cloud Native Buildpacks\n", token });
       const resultResponse = await reportResult(buildId, { status: "succeeded", token });
@@ -415,6 +416,8 @@ describe("Git deployments", () => {
         latestBuild: { id: buildId, trigger: "import", status: "queued", branch: "main" }
       });
       expect([logsResponse.status, resultResponse.status]).toEqual([204, 204]);
+      expect(buildEnv).toMatchObject({ CONSOLE_APP_ENV: `NEXT_PUBLIC_API_URL:${Buffer.from("https://api.example.com").toString("base64")}` });
+      expect(buildEnv).not.toHaveProperty("NEXT_PUBLIC_API_URL");
       expect(runtime.releasesOf(createdApp.id)).toEqual([{ image: `${REGISTRY_HOST}/apps/${createdApp.id}@${digest}`, credentials: undefined }]);
       expect(await readApp(createdApp.id, owner.token)).toMatchObject({
         productionUrl: url,

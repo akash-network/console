@@ -381,7 +381,7 @@ describe(AppBuildService.name, () => {
     it("moves a queued build to building, schedules its expiry and first progress check and starts the runner with everything it reports back with", async () => {
       freezeTime(NOW);
       const installation = createGithubInstallation();
-      const app = createApp({ repository: "acme/web-shop", githubInstallationId: installation.id });
+      const app = createApp({ repository: "acme/web-shop", githubInstallationId: installation.id, env: { NEXT_PUBLIC_API_URL: "https://api.example.com" } });
       const build = createAppBuild({ appId: app.id, status: "queued" });
       const { service, appBuildRepository, jobQueueService, runtime, githubService, unscopedGithubInstallationRepository, txService, registryCredentials } =
         setup({ build, app, config: { GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES: 30, GIT_DEPLOYMENTS_MAX_SOURCE_KB: 2048 } });
@@ -425,7 +425,8 @@ describe(AppBuildService.name, () => {
           CONSOLE_REPORT_TOKEN: expect.stringMatching(/^[\w-]{43}$/),
           CONSOLE_BUILD_TIMEOUT_SECONDS: "1800",
           CONSOLE_MAX_SOURCE_KB: "2048",
-          CONSOLE_KEEP_ALIVE: "true"
+          CONSOLE_KEEP_ALIVE: "true",
+          CONSOLE_APP_ENV: "NEXT_PUBLIC_API_URL:aHR0cHM6Ly9hcGkuZXhhbXBsZS5jb20="
         }
       });
       expect(appBuildRepository.transition).toHaveBeenNthCalledWith(2, build.id, ["building"], { buildRef: "build-lease-5" });
