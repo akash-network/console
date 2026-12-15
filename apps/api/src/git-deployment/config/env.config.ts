@@ -38,6 +38,12 @@ const envFields = z.object({
   GIT_DEPLOYMENTS_REGISTRY_USERNAME: optionalString(),
   GIT_DEPLOYMENTS_REGISTRY_PASSWORD: optionalString(),
   GIT_DEPLOYMENTS_REGISTRY_INSECURE: booleanFlag(),
+  /** Signs the tokens a registry in token auth mode accepts, with this API as its realm; token auth stays off unless the key, certificate, service and issuer are all set. */
+  GIT_DEPLOYMENTS_REGISTRY_TOKEN_PRIVATE_KEY: optionalString(),
+  GIT_DEPLOYMENTS_REGISTRY_TOKEN_CERTIFICATE: optionalString(),
+  GIT_DEPLOYMENTS_REGISTRY_TOKEN_SERVICE: optionalString(),
+  GIT_DEPLOYMENTS_REGISTRY_TOKEN_ISSUER: optionalString(),
+  GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS: positiveInt(300),
   /** A copy of the builder's run image in the registry above: a new App's first build then links its base layers instead of downloading and uploading them again. */
   GIT_DEPLOYMENTS_RUN_IMAGE: optionalString(),
   /** Where a build reports its logs and result when it cannot reach this API at `SERVER_ORIGIN`, as a build in a local container cannot. */
