@@ -70,9 +70,33 @@ describe(TemplateRateLimitRepository.name, () => {
 
     it("answers at least one second for an action about to leave the window", async () => {
       const { repository, user, organization } = await setup();
-      await seedEvents([{ action: "create", userId: user.id, organizationId: organization.id, minutesAgo: 59.999 }]);
+      await seedEvents([{ action: "create", userId: user.id, organizationId: organization.id, minutesAgo: 3599 / 60 }]);
 
       expect(await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 1, ...HOUR })).toBe(1);
+    });
+  });
+
+  describe("when the user or the organization of an action is deleted", () => {
+    it("keeps counting the action against the organization after its user is deleted", async () => {
+      const { repository, user, organization } = await setup();
+      await seedEvents([{ action: "create", userId: user.id, organizationId: organization.id, minutesAgo: 30 }]);
+
+      await db()
+        .delete(resolveTable("Users"))
+        .where(eq(resolveTable("Users").id, user.id));
+
+      expectAbout(await repository.findSecondsUntilRoom("create", { organizationId: organization.id }, { max: 1, ...HOUR }), 30 * 60);
+    });
+
+    it("keeps counting the action against the user after its organization is deleted", async () => {
+      const { repository, user, organization } = await setup();
+      await seedEvents([{ action: "create", userId: user.id, organizationId: organization.id, minutesAgo: 30 }]);
+
+      await db()
+        .delete(resolveTable("Organizations"))
+        .where(eq(resolveTable("Organizations").id, organization.id));
+
+      expectAbout(await repository.findSecondsUntilRoom("create", { userId: user.id }, { max: 1, ...HOUR }), 30 * 60);
     });
   });
 
@@ -123,6 +147,22 @@ describe(TemplateRateLimitRepository.name, () => {
       ]);
       expect(await findEventsOf(otherOrganization.id)).toEqual([{ action: "create", minutesAgo: 61 }]);
     });
+
+    it("drops the expired records of the action left by deleted organizations", async () => {
+      const { repository, user, organization } = await setup();
+      const deletedOrganization = await seedOrganization();
+      await seedEvents([
+        { action: "create", userId: user.id, organizationId: deletedOrganization.id, minutesAgo: 61 },
+        { action: "create", userId: user.id, organizationId: deletedOrganization.id, minutesAgo: 59 }
+      ]);
+      await db()
+        .delete(resolveTable("Organizations"))
+        .where(eq(resolveTable("Organizations").id, deletedOrganization.id));
+
+      await repository.pruneOutsideWindow("create", organization.id, HOUR.windowSeconds);
+
+      expect(await findEventsOf({ userId: user.id })).toEqual([{ action: "create", minutesAgo: 59 }]);
+    });
   });
 
   function expectAbout(seconds: number | undefined, expected: number) {
@@ -130,20 +170,22 @@ describe(TemplateRateLimitRepository.name, () => {
     expect(seconds).toBeLessThanOrEqual(expected + 1);
   }
 
+  function db() {
+    return container.resolve<ApiPgDatabase>(POSTGRES_DB);
+  }
+
   async function seedEvents(events: SeededEvent[]) {
-    await container
-      .resolve<ApiPgDatabase>(POSTGRES_DB)
+    await db()
       .insert(resolveTable("TemplateRateLimitEvents"))
       .values(events.map(({ minutesAgo, ...event }) => ({ ...event, happenedAt: sql`now() - make_interval(secs => ${minutesAgo * 60})` })));
   }
 
-  async function findEventsOf(organizationId: string) {
+  async function findEventsOf(scope: string | { userId: string }) {
     const events = resolveTable("TemplateRateLimitEvents");
-    const rows = await container
-      .resolve<ApiPgDatabase>(POSTGRES_DB)
+    const rows = await db()
       .select({ action: events.action, minutesAgo: sql<string>`round(extract(epoch from now() - ${events.happenedAt}) / 60)` })
       .from(events)
-      .where(eq(events.organizationId, organizationId))
+      .where(typeof scope === "string" ? eq(events.organizationId, scope) : eq(events.userId, scope.userId))
       .orderBy(events.action, events.happenedAt);
 
     return rows.map(row => ({ action: row.action, minutesAgo: Number(row.minutesAgo) }));

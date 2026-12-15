@@ -1,5 +1,5 @@
 {
-  "id": "2105c2ad-6fcf-4faf-b058-d5f23a5d1508",
+  "id": "6320a191-3d88-45b8-a783-fe88893ea8fe",
   "prevId": "57f11354-c85b-416c-9fa4-8c42bf3e8893",
   "version": "7",
   "dialect": "postgresql",
@@ -8922,13 +8922,13 @@
           "name": "user_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "organization_id": {
           "name": "organization_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "happened_at": {
           "name": "happened_at",
@@ -9005,7 +9005,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "template_rate_limit_events_organization_id_organizations_id_fk": {
@@ -9018,7 +9018,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

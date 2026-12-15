@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
@@ -47,12 +47,13 @@ export class TemplateRateLimitRepository {
     await this.#cursor.insert(this.events).values({ action, userId, organizationId });
   }
 
+  /** Also drops expired events of deleted organizations, which no organization would prune otherwise. */
   async pruneOutsideWindow(action: RateLimitedTemplateAction, organizationId: string, windowSeconds: number): Promise<void> {
     await this.#cursor
       .delete(this.events)
       .where(
         and(
-          eq(this.events.organizationId, organizationId),
+          or(eq(this.events.organizationId, organizationId), isNull(this.events.organizationId)),
           eq(this.events.action, action),
           lte(this.events.happenedAt, sql`now() - make_interval(secs => ${windowSeconds})`)
         )

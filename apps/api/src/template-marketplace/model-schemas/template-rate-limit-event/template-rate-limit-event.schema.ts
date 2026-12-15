@@ -8,7 +8,7 @@ export const templateRateLimitedActionEnum = pgEnum("template_rate_limited_actio
 
 export type RateLimitedTemplateAction = (typeof templateRateLimitedActionEnum.enumValues)[number];
 
-/** Append-only, so deleting what an action wrote never gives the action back; rows outside every window are pruned. */
+/** Append-only, and an event outlives a deleted user or organization, so no deletion gives an action back; rows outside the window are pruned. */
 export const TemplateRateLimitEvents = pgTable(
   "template_rate_limit_events",
   {
@@ -17,12 +17,8 @@ export const TemplateRateLimitEvents = pgTable(
       .notNull()
       .default(sql`uuid_generate_v4()`),
     action: templateRateLimitedActionEnum("action").notNull(),
-    userId: uuid("user_id")
-      .references(() => Users.id, { onDelete: "cascade" })
-      .notNull(),
-    organizationId: uuid("organization_id")
-      .references(() => Organizations.id, { onDelete: "cascade" })
-      .notNull(),
+    userId: uuid("user_id").references(() => Users.id, { onDelete: "set null" }),
+    organizationId: uuid("organization_id").references(() => Organizations.id, { onDelete: "set null" }),
     happenedAt: timestamp("happened_at", { withTimezone: true }).defaultNow().notNull()
   },
   table => ({
