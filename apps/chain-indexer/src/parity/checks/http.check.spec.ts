@@ -198,6 +198,40 @@ describe(HttpCheck.name, () => {
     expect(result.mismatches).toEqual([{ subject: `${DAY_2}.activeLeaseCount`, expected: 4, actual: 1 }]);
   });
 
+  it("fails when a closing count differs by less than the tolerance a day's spend is given", async () => {
+    const { check } = setup({
+      v2Overrides: {
+        [`${V2}/v1/network-stats?days=2`]: {
+          data: v2Stats([v2Day(DAY_1), { ...v2Day(DAY_2), active: { ...v2Day(DAY_2).active, memoryBytes: 64_000_000_000 } }])
+        }
+      },
+      legacyOverrides: { [`${LEGACY}/v1/graph-data/activeMemory`]: legacyGraph({ [DAY_1]: 4, [DAY_2]: 64_000_000_004 }) }
+    });
+
+    const result = await check.run();
+
+    expect(result.mismatches).toEqual([{ subject: `${DAY_2}.activeMemory`, expected: 64_000_000_004, actual: 64_000_000_000 }]);
+  });
+
+  it("accepts a day on which neither side records stablecoin spend", async () => {
+    const { check } = setup({
+      v2Overrides: {
+        [`${V2}/v1/network-stats?days=2`]: {
+          data: v2Stats([v2Day(DAY_1), { ...v2Day(DAY_2), dailySpent: { ...v2Day(DAY_2).dailySpent, uusdc: "0", uact: "0" }, dailyUsdSpent: "0.5" }])
+        }
+      },
+      legacyOverrides: {
+        [`${LEGACY}/v1/graph-data/dailyUUsdcSpent`]: legacyGraph({ [DAY_1]: 2_000_000, [DAY_2]: 0 }),
+        [`${LEGACY}/v1/graph-data/dailyUUsdSpent`]: legacyGraph({ [DAY_1]: 2_500_000, [DAY_2]: 500_000 })
+      }
+    });
+
+    const result = await check.run();
+
+    expect(result.status).toBe("pass");
+    expect(result.summary).toContain("network-days: 2 closed days agree");
+  });
+
   it("accepts a day's spend that differs by less than one part in 100,000", async () => {
     const { check } = setup({ legacyOverrides: { [`${LEGACY}/v1/graph-data/dailyUUsdcSpent`]: legacyGraph({ [DAY_1]: 2_000_019, [DAY_2]: 1_999_981 }) } });
 
