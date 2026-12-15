@@ -21,7 +21,7 @@ import { SINK_EVENT_TYPES } from "@src/sink/sink-deriver";
 import { STAKING_UNBONDING_EVENT_TYPES } from "@src/staking/staking-unbonding-deriver";
 
 /**
- * The ledger derives balances and reasons from the coin/transfer/mint/burn/slash events; the gov events carry
+ * The ledger derives balances and reasons from the coin/transfer/mint/burn/slash/commission events; the gov events carry
  * proposal ids and lifecycle transitions for the governance handler; the akash events catch deployment and
  * lease closes that happen as side effects of other messages (group close, overdraw) — `akash.v1` is the
  * legacy string-attribute event of early mainnet, the typed events are the current chain's. The bme events
@@ -39,6 +39,7 @@ const RELEVANT_EVENT_TYPES = new Set([
   "coinbase",
   "burn",
   "slash",
+  "withdraw_commission",
   "submit_proposal",
   "active_proposal",
   "inactive_proposal",

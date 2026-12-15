@@ -3,7 +3,7 @@ import type { ModuleAddressRegistry } from "@src/pipeline/balance/module-address
 
 export type BalanceReason = (typeof balanceChangeReason.enumValues)[number];
 
-/** What the classifier knows about one coin movement: who moved it, the correlated counterparty, whether it credits the holder, and any coincident mint/burn/slash. */
+/** What the classifier knows about one coin movement: who moved it, the correlated counterparty, whether it credits the holder, whether a transaction moved it, and any coincident mint/burn/slash or commission withdrawal. */
 export interface ReasonContext {
   address: string;
   counterpartyAddress: string | null;
@@ -12,10 +12,9 @@ export interface ReasonContext {
   isBurn: boolean;
   isSlash: boolean;
   isCredit: boolean;
-  msgTypeUrl: string | null;
+  isInTransaction: boolean;
+  isCommissionPayout: boolean;
 }
-
-const WITHDRAW_VALIDATOR_COMMISSION = "/cosmos.distribution.v1beta1.MsgWithdrawValidatorCommission";
 
 /**
  * Reason heuristic. Coincident mint/burn/slash win first (they are unambiguous), then the holder's own module
@@ -62,21 +61,11 @@ export function classifyReason(ctx: ReasonContext, registry: ModuleAddressRegist
   return ctx.denom.startsWith("ibc/") ? "ibc" : "transfer";
 }
 
-/**
- * A payout leaving the distribution module is a delegator reward, or commission when the withdraw came from a
- * validator's own commission message. Direction is measured against the module itself, not the row's holder:
- * whether the module is the holder being debited or the counterparty a holder is credited from, the outflow is
- * classified the same on both legs. A flow *into* the module (e.g. MsgFundCommunityPool) is not a reward, so it
- * falls back to a plain transfer. An outflow with no signer message is a community-pool spend (EndBlock, no
- * msg_index), not a reward withdrawal — those always carry a withdraw message type.
- */
+/** Only a transaction withdraws rewards or commission: what the module pays out at the end of a block is a community-pool spend, and what flows into it is funding. */
 function classifyDistributionFlow(ctx: ReasonContext, distributionIsHolder: boolean): BalanceReason {
   const leavesModule = distributionIsHolder ? !ctx.isCredit : ctx.isCredit;
-  if (!leavesModule) {
+  if (!leavesModule || !ctx.isInTransaction) {
     return "transfer";
   }
-  if (ctx.msgTypeUrl === WITHDRAW_VALIDATOR_COMMISSION) {
-    return "commission";
-  }
-  return ctx.msgTypeUrl === null ? "transfer" : "reward";
+  return ctx.isCommissionPayout ? "commission" : "reward";
 }

@@ -442,6 +442,18 @@ describe(BlockDecoderService.name, () => {
     ]);
   });
 
+  it("captures a commission withdrawal's event so the ledger can tell its payout from a reward", () => {
+    const { decoder } = setup();
+    const txResult = {
+      code: 0,
+      events: [event("withdraw_rewards", { amount: "7uakt", validator: "akashvaloper1v" }), event("withdraw_commission", { amount: "5uakt" })]
+    };
+
+    const decoded = decoder.decode(buildBlock({ txs: [buildMsgSendTx().toString("base64")] }), buildBlockResults([txResult]));
+
+    expect(decoded.transactions[0].events).toEqual([{ type: "withdraw_commission", attributes: { amount: "5uakt" } }]);
+  });
+
   it("captures oracle price events so the ACT migration can track the conversion rate", () => {
     const { decoder } = setup();
 
