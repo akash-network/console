@@ -148,14 +148,15 @@ describe(AppBuildRepository.name, () => {
       expect(all.map(({ id }) => id)).toEqual([newest.id, middle.id, oldest.id]);
     });
 
-    it("leaves out the log and the report token hash", async () => {
+    it("leaves out the log, the report token hash and the registry secret hash", async () => {
       const { repository, app } = await setup();
-      await seedAppBuild({ appId: app.id, logs: "Building\n", reportTokenHash: "a".repeat(64) });
+      await seedAppBuild({ appId: app.id, logs: "Building\n", reportTokenHash: "a".repeat(64), registrySecretHash: "b".repeat(64) });
 
       const [build] = await repository.findNewestFirstByAppId(app.id, 1);
 
       expect(Object.keys(build)).not.toContain("logs");
       expect(Object.keys(build)).not.toContain("reportTokenHash");
+      expect(Object.keys(build)).not.toContain("registrySecretHash");
       expect(build).toMatchObject({ appId: app.id, logsReceivedBytes: 0 });
     });
   });
