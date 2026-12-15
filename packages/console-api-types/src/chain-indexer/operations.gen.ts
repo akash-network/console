@@ -17,6 +17,7 @@ export const operations = {
     "listGpuDeploymentBids": { path: "/v1/gpu-deployment-bids", method: "get", operationId: "listGpuDeploymentBids", pathParams: [], queryParams: ["minHeight","limit","after"], hasBody: false },
     "listGrantChanges": { path: "/v1/grants/{granter}/{grantee}/changes", method: "get", operationId: "listGrantChanges", pathParams: ["granter","grantee"], queryParams: ["msgTypeUrl","afterHeight","beforeHeight","beforeTxIndex"], hasBody: false },
     "listProviderLeaseRevenues": { path: "/v1/provider-lease-revenues", method: "get", operationId: "listProviderLeaseRevenues", pathParams: [], queryParams: ["memo","afterHeight"], hasBody: false },
+    "getOwnerWalletFreezeCount": { path: "/v1/wallet-freezes/owner-count", method: "get", operationId: "getOwnerWalletFreezeCount", pathParams: [], queryParams: ["firstHeight","lastHeight"], hasBody: false },
     "getNetworkStats": { path: "/v1/network-stats", method: "get", operationId: "getNetworkStats", pathParams: [], queryParams: ["days"], hasBody: false },
   },
 } as const;

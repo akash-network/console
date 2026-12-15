@@ -10,6 +10,7 @@ import { networkStatsRouter } from "@src/routes/network-stats/network-stats.rout
 import { providerLeaseRevenuesRouter } from "@src/routes/provider-lease-revenues/provider-lease-revenues.router";
 import { statusRouter } from "@src/routes/status/status.router";
 import { transactionsRouter } from "@src/routes/transactions/transactions.router";
+import { walletFreezesRouter } from "@src/routes/wallet-freezes/wallet-freezes.router";
 
 export {
   addressTransactionsRouter,
@@ -23,7 +24,8 @@ export {
   networkStatsRouter,
   providerLeaseRevenuesRouter,
   statusRouter,
-  transactionsRouter
+  transactionsRouter,
+  walletFreezesRouter
 };
 
 /** Every handler the app mounts, in mount order; the OpenAPI document is generated from the same list. */
@@ -39,5 +41,6 @@ export const apiHandlers = [
   gpuDeploymentBidsRouter,
   grantChangesRouter,
   providerLeaseRevenuesRouter,
+  walletFreezesRouter,
   networkStatsRouter
 ];

@@ -12,7 +12,8 @@ import {
   networkStatsRouter,
   providerLeaseRevenuesRouter,
   statusRouter,
-  transactionsRouter
+  transactionsRouter,
+  walletFreezesRouter
 } from "@src/routes";
 import { handlersForRole } from "@src/routes/handlers-for-role";
 
@@ -30,6 +31,7 @@ describe(handlersForRole.name, () => {
       gpuDeploymentBidsRouter,
       grantChangesRouter,
       providerLeaseRevenuesRouter,
+      walletFreezesRouter,
       networkStatsRouter
     ]);
   });

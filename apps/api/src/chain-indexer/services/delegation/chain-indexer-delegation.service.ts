@@ -15,7 +15,8 @@ export type DelegatedEndpoint =
   | "grantChanges"
   | "grantMessages"
   | "gpuDeploymentBids"
-  | "providerLeaseRevenues";
+  | "providerLeaseRevenues"
+  | "ownerWalletFreezes";
 
 const FLAG_BY_ENDPOINT: Record<DelegatedEndpoint, FeatureFlagValue> = {
   addressTransactions: FeatureFlags.CHAIN_INDEXER_ADDRESS_TRANSACTIONS,
@@ -27,7 +28,8 @@ const FLAG_BY_ENDPOINT: Record<DelegatedEndpoint, FeatureFlagValue> = {
   grantChanges: FeatureFlags.CHAIN_INDEXER_GRANT_CHANGES,
   grantMessages: FeatureFlags.CHAIN_INDEXER_GRANT_MESSAGES,
   gpuDeploymentBids: FeatureFlags.CHAIN_INDEXER_GPU_DEPLOYMENT_BIDS,
-  providerLeaseRevenues: FeatureFlags.CHAIN_INDEXER_PROVIDER_LEASE_REVENUES
+  providerLeaseRevenues: FeatureFlags.CHAIN_INDEXER_PROVIDER_LEASE_REVENUES,
+  ownerWalletFreezes: FeatureFlags.CHAIN_INDEXER_OWNER_WALLET_FREEZES
 };
 
 /** One flag per endpoint so a cutover is a flag flip and a rollback is the same flip back, with the legacy path always available. */
