@@ -11,6 +11,7 @@ export class InMemoryObjectStore implements ArchiveObjectStore {
   failNextSaveWith: Error | null = null;
   failNextDownloadWith: Error | null = null;
   failNextDeleteWith: Error | null = null;
+  failEveryDeleteWith: Error | null = null;
 
   bucket(name: string): ReturnType<ArchiveObjectStore["bucket"]> {
     return {
@@ -33,6 +34,9 @@ export class InMemoryObjectStore implements ArchiveObjectStore {
         },
         delete: async (options?: { ignoreNotFound?: boolean }) => {
           this.#throwInjected("failNextDeleteWith");
+          if (this.failEveryDeleteWith) {
+            throw this.failEveryDeleteWith;
+          }
           const objectKey = `${name}/${key}`;
           if (!this.objects.has(objectKey) && !options?.ignoreNotFound) {
             throw httpError(404, `object ${objectKey} not found`);

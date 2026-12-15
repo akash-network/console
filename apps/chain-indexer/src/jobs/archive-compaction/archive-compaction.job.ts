@@ -50,7 +50,7 @@ export class ArchiveCompactionJob {
 
       await this.#compact(range);
       compactedRanges++;
-      oldestStagedHeight = await this.#archive.oldestStagedHeight();
+      oldestStagedHeight = await this.#deleteStagedBlocksLeftIn(range);
       if (oldestStagedHeight !== null && oldestStagedHeight <= range.end) {
         throw new Error(`Staged blocks of ${range.start}-${range.end} are still there after their chunk was written, oldest ${oldestStagedHeight}`);
       }
@@ -68,6 +68,17 @@ export class ArchiveCompactionJob {
     }
     await this.#archive.deleteStagedBlocks(heights);
     this.#logger.info({ event: "ARCHIVE_RANGE_COMPACTED", startHeight: range.start, endHeight: range.end });
+  }
+
+  /** Storage answers a delete with a passing 503 now and then, so what a range still has staged is deleted once more before the run gives up on it. */
+  async #deleteStagedBlocksLeftIn(range: ChunkRange): Promise<number | null> {
+    const oldestStagedHeight = await this.#archive.oldestStagedHeight();
+    if (oldestStagedHeight === null || oldestStagedHeight > range.end) {
+      return oldestStagedHeight;
+    }
+
+    await this.#archive.deleteStagedBlocks(heightsIn({ start: oldestStagedHeight, end: range.end }));
+    return await this.#archive.oldestStagedHeight();
   }
 
   async #readBlock(height: number): Promise<RawBlockRecord> {

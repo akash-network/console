@@ -83,14 +83,24 @@ describe(ArchiveCompactionJob.name, () => {
 
   it("fails the run when a range's staged blocks cannot be deleted, so it does not go round the same range", async () => {
     const { job, store } = await setup({ syncedHeight: 5_000, stagedHeights: heights(2_000, 3_999) });
-    store.failNextDeleteWith = httpError(403, "delete denied");
+    store.failEveryDeleteWith = httpError(403, "delete denied");
 
     await expect(job.run(new AbortController().signal)).rejects.toThrow(
       "Staged blocks of 2000-2999 are still there after their chunk was written, oldest 2000"
     );
 
     expect(store.objects.has(SECOND_CHUNK)).toBe(true);
-    expect(stagedHeightsIn(store)).toEqual([2_000, ...heights(3_000, 3_999)]);
+    expect(stagedHeightsIn(store)).toEqual(heights(2_000, 3_999));
+  });
+
+  it("deletes a staged block again when storage refused its delete once, and goes on to the next range", async () => {
+    const { job, store, logger } = await setup({ syncedHeight: 5_000, stagedHeights: heights(2_000, 3_999) });
+    store.failNextDeleteWith = httpError(503, "We encountered an internal error. Please try again.");
+
+    await job.run(new AbortController().signal);
+
+    expect(stagedHeightsIn(store)).toEqual([]);
+    expect(logger.info).toHaveBeenLastCalledWith(expect.objectContaining({ event: "ARCHIVE_COMPACTION_RUN", compactedRanges: 2, oldestStagedHeight: null }));
   });
 
   it("works a backlog off a bounded number of ranges at a time, oldest first", async () => {
