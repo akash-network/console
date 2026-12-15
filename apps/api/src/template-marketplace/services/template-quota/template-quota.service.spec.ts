@@ -85,11 +85,12 @@ describe(TemplateQuotaService.name, () => {
     });
 
     it("locks the organization before reading its payments and counts", async () => {
-      const { service, organizationId, steps } = setup({ hasPaid: true, stored: { templates: 0, versions: 0 } });
+      const { service, organizationId, steps, organizationRepository } = setup({ hasPaid: true, stored: { templates: 0, versions: 0 } });
 
       await service.assertRoomFor("template", organizationId);
 
       expect(steps).toEqual([`lock organization ${organizationId}`, `has paid ${organizationId}`, `count ${organizationId}`]);
+      expect(organizationRepository.findOneByAndLock).toHaveBeenCalledWith({ id: organizationId }, { strength: "no key update" });
     });
   });
 
@@ -113,6 +114,6 @@ describe(TemplateQuotaService.name, () => {
     });
     const service = new TemplateQuotaService(templateQuotaRepository, stripeTransactionRepository, organizationRepository, input.config ?? CONFIG);
 
-    return { service, organizationId, steps };
+    return { service, organizationId, steps, organizationRepository };
   }
 });

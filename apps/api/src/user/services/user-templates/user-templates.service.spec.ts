@@ -247,7 +247,8 @@ describe(UserTemplatesService.name, () => {
         const { service, userTemplateRepository, templateRateLimiterService } = setup({ hasNoOrganization: true });
 
         await expect(service.saveTemplate(undefined, faker.string.uuid(), { ...createTemplateInput(), isPublic: false })).rejects.toMatchObject({
-          status: 403
+          status: 403,
+          message: "You cannot create templates"
         });
 
         expect(templateRateLimiterService.recordWithinLimits).not.toHaveBeenCalled();
