@@ -250,6 +250,22 @@ describe("akash provider schema", () => {
     expect(indexes).toEqual([{ name: "messages_type_id_height_idx", columns: ["type_id", "height", "tx_index", "index"] }]);
   });
 
+  it("keys messages by height, transaction and position", () => {
+    const config = getTableConfig(Messages);
+
+    expect(config.primaryKeys[0].columns.map(column => column.name)).toEqual(["height", "tx_index", "index"]);
+  });
+
+  it("keys transactions by height and position and finds one by hash through a hash index", () => {
+    const config = getTableConfig(Transactions);
+    const hashIndex = config.indexes.find(index => index.config.name === "transactions_hash_idx")!;
+
+    expect(config.primaryKeys[0].columns.map(column => column.name)).toEqual(["height", "index"]);
+    expect(config.indexes).toHaveLength(2);
+    expect(hashIndex.config.method).toBe("hash");
+    expect(hashIndex.config.columns.map(column => ("name" in column ? column.name : undefined))).toEqual(["hash"]);
+  });
+
   it("orders the transactions that carry a memo by memo and height, leaving out the ones without", () => {
     const memoIndex = getTableConfig(Transactions).indexes.find(index => index.config.name === "transactions_memo_height_idx")!;
 
