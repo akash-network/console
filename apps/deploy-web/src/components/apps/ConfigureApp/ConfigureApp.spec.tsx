@@ -242,6 +242,15 @@ describe(ConfigureApp.name, () => {
     expect(screen.queryByRole("region", { name: "Before you deploy" })).not.toBeInTheDocument();
   });
 
+  it("hides findings once the root directory is edited, before it is detected again", async () => {
+    const readiness: RepositoryPreview["readiness"] = [{ code: "node_no_start", severity: "warning", message: "No start script." }];
+    const { user } = setup({ preview: buildRepositoryPreview({ readiness }) });
+
+    await user.type(screen.getByRole("textbox", { name: "Root directory" }), "apps/web");
+
+    expect(screen.queryByRole("region", { name: "Before you deploy" })).not.toBeInTheDocument();
+  });
+
   function setup(input: {
     preview: RepositoryPreview;
     detectedRootDirectory?: string;

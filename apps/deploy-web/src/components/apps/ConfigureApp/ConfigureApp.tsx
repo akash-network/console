@@ -174,7 +174,7 @@ export function ConfigureApp({
         )}
       </div>
 
-      {!isDetecting && !detectionError && (
+      {!isDetecting && !detectionError && rootDirectory.trim() === detectedRootDirectory && (
         <ReadinessFindings findings={preview.readiness} checkedBranch={branch === preview.defaultBranch ? undefined : preview.defaultBranch} />
       )}
 
