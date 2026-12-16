@@ -19,6 +19,12 @@ describe(ReadinessFindings.name, () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("renders nothing when the API answered without findings", () => {
+    const { container } = setup({ findings: undefined });
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("lists errors first, then warnings, then notes, each named for what it means", () => {
     setup({ findings: [SUBMODULES, NO_START, NO_BUILDPACK] });
 
@@ -66,7 +72,7 @@ describe(ReadinessFindings.name, () => {
     expect(screen.queryByText(/Console checked/)).not.toBeInTheDocument();
   });
 
-  function setup(input: { findings: Finding[]; checkedBranch?: string }) {
+  function setup(input: { findings: Finding[] | undefined; checkedBranch?: string }) {
     return render(<ReadinessFindings findings={input.findings} checkedBranch={input.checkedBranch} />);
   }
 });

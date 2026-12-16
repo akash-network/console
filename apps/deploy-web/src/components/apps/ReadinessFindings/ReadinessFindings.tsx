@@ -7,7 +7,8 @@ import type { RepositoryPreview } from "../appBuild/appBuild";
 
 type ReadinessFinding = RepositoryPreview["readiness"][number];
 
-type Props = { findings: ReadinessFinding[]; checkedBranch?: string };
+/** Optional because an API released before readiness checks answers without them. */
+type Props = { findings?: ReadinessFinding[]; checkedBranch?: string };
 
 const SEVERITY_ORDER: Record<ReadinessFinding["severity"], number> = { error: 0, warning: 1, info: 2 };
 
@@ -24,7 +25,7 @@ const SEVERITY_STYLES = {
 export function ReadinessFindings({ findings, checkedBranch }: Props) {
   const headingId = useId();
 
-  if (findings.length === 0) return null;
+  if (!findings?.length) return null;
 
   const sorted = [...findings].sort((left, right) => SEVERITY_ORDER[left.severity] - SEVERITY_ORDER[right.severity]);
   const hasError = findings.some(({ severity }) => severity === "error");
