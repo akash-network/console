@@ -997,8 +997,6 @@ describe("Git deployments", () => {
     Object.assign(process.env, {
       GIT_DEPLOYMENTS_REGISTRY_HOST: REGISTRY_HOST,
       GIT_DEPLOYMENTS_REGISTRY_INSECURE: "true",
-      GIT_DEPLOYMENTS_REGISTRY_USERNAME: "",
-      GIT_DEPLOYMENTS_REGISTRY_PASSWORD: "",
       GIT_DEPLOYMENTS_CALLBACK_BASE_URL: callbackBaseUrl,
       GITHUB_API_URL: githubUrl,
       GITHUB_WEB_URL: githubUrl,

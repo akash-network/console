@@ -46,26 +46,6 @@ describe(ImageRegistryService.name, () => {
     });
   });
 
-  describe("credentials", () => {
-    it("returns the registry credentials when both are set", () => {
-      const { service } = setup({ host: HOST, username: "pusher", password: "hunter2" });
-
-      expect(service.credentials).toEqual({ host: HOST, username: "pusher", password: "hunter2" });
-    });
-
-    it("returns undefined without a password", () => {
-      const { service } = setup({ host: HOST, username: "pusher" });
-
-      expect(service.credentials).toBeUndefined();
-    });
-
-    it("returns undefined without a username", () => {
-      const { service } = setup({ host: HOST, password: "hunter2" });
-
-      expect(service.credentials).toBeUndefined();
-    });
-  });
-
   describe("issueBuildCredentials", () => {
     it("issues a credential named after the build, keeping only the hash of its secret, when the registry asks Console for tokens", () => {
       const { service } = setup({ host: HOST, username: "pusher", password: faker.string.alphanumeric(24), tokenAuth: true });
@@ -86,11 +66,10 @@ describe(ImageRegistryService.name, () => {
       expect(first.secretHash).not.toBe(second.secretHash);
     });
 
-    it("hands out the shared credential, with nothing to record, while the registry does not use token auth", () => {
-      const sharedPassword = faker.string.alphanumeric(24);
-      const { service } = setup({ host: HOST, username: "pusher", password: sharedPassword });
+    it("hands out no credential, never the operator one, while the registry does not use token auth", () => {
+      const { service } = setup({ host: HOST, username: "pusher", password: faker.string.alphanumeric(24) });
 
-      expect(service.issueBuildCredentials("build-1")).toEqual({ credentials: { host: HOST, username: "pusher", password: sharedPassword }, secretHash: null });
+      expect(service.issueBuildCredentials("build-1")).toEqual({ credentials: undefined, secretHash: null });
     });
   });
 
@@ -121,10 +100,10 @@ describe(ImageRegistryService.name, () => {
       expect(registryCredentialRepository.create).not.toHaveBeenCalled();
     });
 
-    it("returns the shared credential, storing nothing, while the registry does not use token auth", async () => {
+    it("returns no credential, never the operator one, and stores nothing while the registry does not use token auth", async () => {
       const { service, registryCredentialRepository } = setup({ host: HOST, username: "pusher", password: "hunter2" });
 
-      expect(await service.issuePullCredentials("app-1")).toEqual({ credentials: { host: HOST, username: "pusher", password: "hunter2" }, credentialId: null });
+      expect(await service.issuePullCredentials("app-1")).toEqual({ credentials: undefined, credentialId: null });
       expect(registryCredentialRepository.create).not.toHaveBeenCalled();
     });
   });
@@ -185,15 +164,8 @@ describe(ImageRegistryService.name, () => {
 
       expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 34_507_000 });
       expect(fetchMock).toHaveBeenCalledTimes(4);
-      expect(fetchMock).toHaveBeenCalledWith(ROOT_URL, {
-        headers: { Accept: MANIFEST_TYPES, Authorization: "Basic cHVzaGVyOmh1bnRlcjI=" },
-        signal: expect.any(AbortSignal)
-      });
-      expect(fetchMock).toHaveBeenCalledWith(`${BASE_URL}/blobs/${BASE_LAYER_DIGEST}`, {
-        method: "HEAD",
-        headers: { Authorization: "Basic cHVzaGVyOmh1bnRlcjI=" },
-        signal: expect.any(AbortSignal)
-      });
+      expect(fetchMock).toHaveBeenCalledWith(ROOT_URL, { headers: { Accept: MANIFEST_TYPES }, signal: expect.any(AbortSignal) });
+      expect(fetchMock).toHaveBeenCalledWith(`${BASE_URL}/blobs/${BASE_LAYER_DIGEST}`, { method: "HEAD", headers: {}, signal: expect.any(AbortSignal) });
     });
 
     it("asks a plain HTTP registry over HTTP, without credentials when it has none", async () => {
@@ -483,7 +455,7 @@ describe(ImageRegistryService.name, () => {
       await expect(service.findPushedImage(IMAGE)).rejects.toThrow("The image registry answered with status 200 for build build-1");
     });
 
-    it("switches to a pull token Console signs itself once a registry in token auth mode challenges, and keeps it for the whole measurement", async () => {
+    it("asks without credentials, never the operator one, and switches to a pull token Console signs itself once the registry challenges", async () => {
       const { service, fetchMock, registryTokenService } = setup({
         host: HOST,
         username: "pusher",
@@ -502,27 +474,7 @@ describe(ImageRegistryService.name, () => {
       expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 3_000 });
       expect(registryTokenService.signConsolePullToken).toHaveBeenCalledTimes(1);
       expect(registryTokenService.signConsolePullToken).toHaveBeenCalledWith("app-1");
-      expect(authorizationsSentBy(fetchMock)).toEqual([
-        "Basic cHVzaGVyOmh1bnRlcjI=",
-        "Bearer signed-pull-token",
-        "Bearer signed-pull-token",
-        "Bearer signed-pull-token"
-      ]);
-    });
-
-    it("asks a registry in token auth mode with a token straight away when Console has no shared credential", async () => {
-      const { service, fetchMock } = setup({
-        host: HOST,
-        pullToken: "signed-pull-token",
-        routes: {
-          [ROOT_URL]: init =>
-            bearerOnly(init, "signed-pull-token", () => manifestResponse(imageManifest(CONFIG_DIGEST, [APP_LAYER_DIGEST]), { digest: DIGEST })),
-          ...blobRoutes({ [CONFIG_DIGEST]: 1_000, [APP_LAYER_DIGEST]: 2_000 })
-        }
-      });
-
-      expect(await service.findPushedImage(IMAGE)).toMatchObject({ bytes: 3_000 });
-      expect(authorizationsSentBy(fetchMock).slice(0, 2)).toEqual([undefined, "Bearer signed-pull-token"]);
+      expect(authorizationsSentBy(fetchMock)).toEqual([undefined, "Bearer signed-pull-token", "Bearer signed-pull-token", "Bearer signed-pull-token"]);
     });
 
     it("throws on the challenge when Console signs no registry tokens", async () => {
@@ -657,8 +609,8 @@ describe(ImageRegistryService.name, () => {
   }) {
     const config = envSchema.parse({
       GIT_DEPLOYMENTS_REGISTRY_HOST: input.host,
-      GIT_DEPLOYMENTS_REGISTRY_USERNAME: input.username,
-      GIT_DEPLOYMENTS_REGISTRY_PASSWORD: input.password,
+      GIT_DEPLOYMENTS_REGISTRY_OPERATOR_USERNAME: input.username,
+      GIT_DEPLOYMENTS_REGISTRY_OPERATOR_PASSWORD: input.password,
       GIT_DEPLOYMENTS_REGISTRY_INSECURE: input.insecure
     });
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {

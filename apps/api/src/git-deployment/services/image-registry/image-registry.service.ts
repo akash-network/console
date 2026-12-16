@@ -26,17 +26,17 @@ const IndexSchema = z.object({ manifests: z.array(DescriptorSchema).min(1).max(M
 
 type BuiltImage = { appId: string; buildId: string };
 type ParsedManifest = { kind: "image"; blobDigests: string[] } | { kind: "index"; manifestDigests: string[] };
-/** Starts with the shared Basic credential and switches to a token Console signs itself once a registry in token auth mode asks for one. */
+/** Starts without credentials and switches to a token Console signs itself once a registry in token auth mode asks for one. */
 type RegistrySession = { authorization: string | undefined };
 type ManifestRequest = { appId: string; reference: string; deadline: AbortSignal; session: RegistrySession };
 
 /** `bytes` is what the registry holds for the image as measured blob by blob, and undefined when the registry could not account for every blob. */
 export type PushedImage = { reference: string; bytes: number | undefined };
 
-/** `credentialId` names the stored credential, and is null for the shared one, which is not stored. */
+/** `credentialId` names the stored credential, and both are absent without token auth. */
 export type IssuedPullCredentials = { credentials: RegistryCredentials | undefined; credentialId: string | null };
 
-/** `secretHash` is what the build record keeps of a credential only that build can push with, and null for the shared one. */
+/** `secretHash` is what the build record keeps of a credential only that build can push with, and null when there is none. */
 export type BuildRegistryCredentials = { credentials: RegistryCredentials | undefined; secretHash: string | null };
 
 /** One image repository per App, tagged by build, in the registry Console runs. */
@@ -57,25 +57,18 @@ export class ImageRegistryService {
     return `${this.#host}/${appRepositoryOf(appId)}:${buildId}`;
   }
 
-  /** One credential for pushing and pulling until each App gets its own (CON-2017). */
-  get credentials(): RegistryCredentials | undefined {
-    const { GIT_DEPLOYMENTS_REGISTRY_USERNAME: username, GIT_DEPLOYMENTS_REGISTRY_PASSWORD: password } = this.config;
-
-    return username && password ? { host: this.#host, username, password } : undefined;
-  }
-
-  /** A registry in token auth mode gets a credential that pushes only to the build's own App; before that, every build pushes with the shared one. */
+  /** A credential that pushes only to the build's own App; none without token auth, which only a local registry that asks for no credentials runs. */
   issueBuildCredentials(buildId: string): BuildRegistryCredentials {
-    if (!this.registryTokenService.isConfigured) return { credentials: this.credentials, secretHash: null };
+    if (!this.registryTokenService.isConfigured) return { credentials: undefined, secretHash: null };
 
     const { secret, hash } = mintRegistrySecret();
 
     return { credentials: { host: this.#host, username: buildRegistryUsernameOf(buildId), password: secret }, secretHash: hash };
   }
 
-  /** A registry in token auth mode gets a pull-only credential on the App's own repository, stored as a hash, since the secret lives only in the deployment's sealed SDL. */
+  /** A pull-only credential on the App's own repository, stored as a hash, since the secret lives only in the deployment's sealed SDL; none without token auth. */
   async issuePullCredentials(appId: string): Promise<IssuedPullCredentials> {
-    if (!this.registryTokenService.isConfigured) return { credentials: this.credentials, credentialId: null };
+    if (!this.registryTokenService.isConfigured) return { credentials: undefined, credentialId: null };
 
     const host = this.#host;
     const { secret, hash } = mintRegistrySecret();
@@ -182,9 +175,7 @@ export class ImageRegistryService {
   }
 
   #newSession(): RegistrySession {
-    const credentials = this.credentials;
-
-    return { authorization: credentials && `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}` };
+    return { authorization: undefined };
   }
 
   get #host(): string {

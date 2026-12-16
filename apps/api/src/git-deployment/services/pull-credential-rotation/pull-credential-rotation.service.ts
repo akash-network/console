@@ -13,7 +13,7 @@ export type PullCredentialRotationOutcome = "rotated" | "superseded" | "not_runn
 
 export type PullCredentialRotationSummary = Record<PullCredentialRotationOutcome | "would_rotate", number>;
 
-/** Moves Apps deployed before pull credentials existed off the shared credential, so it can be removed without breaking their next image pull. */
+/** Moves Apps deployed before pull credentials existed off the shared credential, which no longer reaches any App, so their next image pull keeps working. */
 @singleton()
 export class PullCredentialRotationService {
   readonly #logger: ReturnType<CreateLogger>;

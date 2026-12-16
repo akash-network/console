@@ -13,8 +13,10 @@ import { createSelfSignedCertificate } from "@test/services/self-signed-certific
 const REGISTRY_HOST = "registry.registry-token.test";
 const SERVICE = "registry.registry-token.test";
 const ISSUER = "console-api-functional";
-const SHARED_USERNAME = "functional-pusher";
-const SHARED_PASSWORD = faker.string.alphanumeric(32);
+const OPERATOR_USERNAME = "functional-pusher";
+const OPERATOR_PASSWORD = faker.string.alphanumeric(32);
+const RETIRED_SHARED_USERNAME = "console-builder";
+const RETIRED_SHARED_PASSWORD = faker.string.alphanumeric(32);
 const signing = createSelfSignedCertificate({ commonName: ISSUER });
 
 describe("Registry token", () => {
@@ -24,8 +26,10 @@ describe("Registry token", () => {
   beforeAll(async () => {
     Object.assign(process.env, {
       GIT_DEPLOYMENTS_REGISTRY_HOST: REGISTRY_HOST,
-      GIT_DEPLOYMENTS_REGISTRY_USERNAME: SHARED_USERNAME,
-      GIT_DEPLOYMENTS_REGISTRY_PASSWORD: SHARED_PASSWORD,
+      GIT_DEPLOYMENTS_REGISTRY_OPERATOR_USERNAME: OPERATOR_USERNAME,
+      GIT_DEPLOYMENTS_REGISTRY_OPERATOR_PASSWORD: OPERATOR_PASSWORD,
+      GIT_DEPLOYMENTS_REGISTRY_USERNAME: RETIRED_SHARED_USERNAME,
+      GIT_DEPLOYMENTS_REGISTRY_PASSWORD: RETIRED_SHARED_PASSWORD,
       GIT_DEPLOYMENTS_RUN_IMAGE: `${REGISTRY_HOST}/base/heroku-24:24`,
       GIT_DEPLOYMENTS_REGISTRY_TOKEN_PRIVATE_KEY: signing.privateKeyPem,
       GIT_DEPLOYMENTS_REGISTRY_TOKEN_CERTIFICATE: signing.certificatePem,
@@ -91,29 +95,35 @@ describe("Registry token", () => {
       await expectRefused(await requestToken({ username: `pull_${credential.id}`, password: secret, scopes: [] }));
     });
 
-    it("exchanges the shared credential for push and pull on any App, but never the catalog", async () => {
+    it("exchanges the operator credential for push and pull on base images only, never on an App nor the catalog", async () => {
       const { requestToken } = await setup();
       const appId = faker.string.uuid();
 
       const response = await requestToken({
-        username: SHARED_USERNAME,
-        password: SHARED_PASSWORD,
-        scopes: [`repository:apps/${appId}:push,pull`, "registry:catalog:*"]
+        username: OPERATOR_USERNAME,
+        password: OPERATOR_PASSWORD,
+        scopes: [`repository:apps/${appId}:push,pull`, "repository:base/heroku-24:push,pull", "registry:catalog:*"]
       });
       const { payload } = await jwtVerify(((await response.json()) as { token: string }).token, signing.publicKey);
 
       expect(response.status).toBe(200);
-      expect(payload).toMatchObject({ sub: SHARED_USERNAME, access: [{ type: "repository", name: `apps/${appId}`, actions: ["pull", "push"] }] });
+      expect(payload).toMatchObject({ sub: OPERATOR_USERNAME, access: [{ type: "repository", name: "base/heroku-24", actions: ["pull", "push"] }] });
     });
 
     it("answers a login, which asks for no scope, with a token granting nothing", async () => {
       const { requestToken } = await setup();
 
-      const response = await requestToken({ username: SHARED_USERNAME, password: SHARED_PASSWORD, scopes: [] });
+      const response = await requestToken({ username: OPERATOR_USERNAME, password: OPERATOR_PASSWORD, scopes: [] });
       const { payload } = await jwtVerify(((await response.json()) as { token: string }).token, signing.publicKey);
 
       expect(response.status).toBe(200);
       expect(payload.access).toEqual([]);
+    });
+
+    it("refuses the retired shared credential, which old SDLs still hold", async () => {
+      const { requestToken } = await setup();
+
+      await expectRefused(await requestToken({ username: RETIRED_SHARED_USERNAME, password: RETIRED_SHARED_PASSWORD, scopes: ["repository:base/heroku-24:push,pull"] }));
     });
 
     it("refuses a request without credentials", async () => {

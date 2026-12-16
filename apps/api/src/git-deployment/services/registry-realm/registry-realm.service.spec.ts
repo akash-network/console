@@ -33,27 +33,24 @@ describe(RegistryRealmService.name, () => {
       expect(registryCredentialRepository.findById).not.toHaveBeenCalled();
     });
 
-    describe("with the shared credential", () => {
-      it("grants push and pull on every App and base repository requested, and answers in the registry's token format", async () => {
+    describe("with the operator credential", () => {
+      it("grants push and pull on the base repositories requested and nothing on any App, and answers in the registry's token format", async () => {
         const { service, registryTokenService } = setup({});
 
         const response = await service.exchange({
           authorization: basic("pusher", "hunter2"),
-          scopes: ["repository:apps/app-1:push,pull", "repository:base/heroku-24:pull", "repository:other/x:pull", "registry:catalog:*"]
+          scopes: ["repository:apps/app-1:push,pull", "repository:base/heroku-24:push,pull", "repository:other/x:pull", "registry:catalog:*"]
         });
 
         expect(response).toEqual({ token: "signed-token", access_token: "signed-token", expires_in: 300, issued_at: "2026-12-15T12:00:00.000Z" });
         expect(registryTokenService.sign).toHaveBeenCalledWith({
           subject: "pusher",
-          access: [
-            { type: "repository", name: "apps/app-1", actions: ["pull", "push"] },
-            { type: "repository", name: "base/heroku-24", actions: ["pull"] }
-          ]
+          access: [{ type: "repository", name: "base/heroku-24", actions: ["pull", "push"] }]
         });
       });
 
       it("accepts a password holding a colon and an auth scheme in any case", async () => {
-        const { service } = setup({ sharedPassword: "hun:ter2" });
+        const { service } = setup({ operatorPassword: "hun:ter2" });
 
         await expect(service.exchange({ authorization: basic("pusher", "hun:ter2", "BASIC"), scopes: [] })).resolves.toMatchObject({ token: "signed-token" });
       });
@@ -64,23 +61,23 @@ describe(RegistryRealmService.name, () => {
         await expect(service.exchange({ authorization: basic("pusher", "hunter2", "Basic  "), scopes: [] })).resolves.toMatchObject({ token: "signed-token" });
       });
 
-      it.each(["build_robot", "pull_robot"])("accepts a shared username that starts like a scoped one: %s", async sharedUsername => {
-        const { service, registryTokenService } = setup({ sharedUsername });
+      it.each(["build_robot", "pull_robot"])("accepts an operator username that starts like a scoped one: %s", async operatorUsername => {
+        const { service, registryTokenService } = setup({ operatorUsername });
 
-        await expect(service.exchange({ authorization: basic(sharedUsername, "hunter2"), scopes: [] })).resolves.toMatchObject({ token: "signed-token" });
-        expect(registryTokenService.sign).toHaveBeenCalledWith({ subject: sharedUsername, access: [] });
+        await expect(service.exchange({ authorization: basic(operatorUsername, "hunter2"), scopes: [] })).resolves.toMatchObject({ token: "signed-token" });
+        expect(registryTokenService.sign).toHaveBeenCalledWith({ subject: operatorUsername, access: [] });
       });
 
-      it("refuses another password for the shared username", async () => {
+      it("refuses another password for the operator username", async () => {
         const { service, logger, createLogger, registryTokenService } = setup({});
 
         await expect(service.exchange({ authorization: basic("pusher", "hunter3"), scopes: [] })).rejects.toMatchObject(REFUSED);
         expect(registryTokenService.sign).not.toHaveBeenCalled();
-        expect(logger.warn).toHaveBeenCalledWith({ event: "REGISTRY_TOKEN_REFUSED", reason: "unknown_credentials", kind: "shared", id: undefined });
+        expect(logger.warn).toHaveBeenCalledWith({ event: "REGISTRY_TOKEN_REFUSED", reason: "unknown_credentials", kind: "operator", id: undefined });
         expect(createLogger).toHaveBeenCalledWith({ context: "RegistryRealmService" });
       });
 
-      it("refuses another username with the shared password", async () => {
+      it("refuses another username with the operator password", async () => {
         const { service, logger } = setup({});
 
         await expect(service.exchange({ authorization: basic("admin", "hunter2"), scopes: [] })).rejects.toMatchObject(REFUSED);
@@ -88,13 +85,13 @@ describe(RegistryRealmService.name, () => {
       });
 
       it.each([
-        { sharedUsername: "", sharedPassword: "" },
-        { sharedUsername: "pusher", sharedPassword: "" },
-        { sharedUsername: "", sharedPassword: "hunter2" }
-      ])("refuses every Basic credential when the shared credential is not set in full: %o", async shared => {
-        const { service } = setup(shared);
+        { operatorUsername: "", operatorPassword: "" },
+        { operatorUsername: "pusher", operatorPassword: "" },
+        { operatorUsername: "", operatorPassword: "hunter2" }
+      ])("refuses every Basic credential when the operator credential is not set in full: %o", async operator => {
+        const { service } = setup(operator);
 
-        await expect(service.exchange({ authorization: basic(shared.sharedUsername, shared.sharedPassword), scopes: [] })).rejects.toMatchObject(REFUSED);
+        await expect(service.exchange({ authorization: basic(operator.operatorUsername, operator.operatorPassword), scopes: [] })).rejects.toMatchObject(REFUSED);
         await expect(service.exchange({ authorization: basic("pusher", "hunter2"), scopes: [] })).rejects.toMatchObject(REFUSED);
       });
     });
@@ -102,7 +99,7 @@ describe(RegistryRealmService.name, () => {
     it.each([
       { case: "no authorization", authorization: undefined },
       { case: "a bearer token", authorization: "Bearer signed-token" },
-      { case: "the shared credential under another scheme", authorization: basic("pusher", "hunter2", "Bearer") },
+      { case: "the operator credential under another scheme", authorization: basic("pusher", "hunter2", "Bearer") },
       { case: "a Basic scheme without credentials", authorization: "Basic" },
       { case: "a scheme that only ends in Basic", authorization: basic("pusher", "hunter2", "XBasic") },
       { case: "Basic credentials followed by more text", authorization: `${basic("pusher", "hunter2")} extra` },
@@ -297,15 +294,15 @@ describe(RegistryRealmService.name, () => {
     return `${scheme} ${Buffer.from(`${username}:${password}`).toString("base64")}`;
   }
 
-  function setup(input: { tokenAuthConfigured?: boolean; sharedUsername?: string; sharedPassword?: string; host?: string; runImage?: string }) {
+  function setup(input: { tokenAuthConfigured?: boolean; operatorUsername?: string; operatorPassword?: string; host?: string; runImage?: string }) {
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
     const config = envSchema.parse({
       GIT_DEPLOYMENTS_REGISTRY_HOST: input.host ?? HOST,
-      GIT_DEPLOYMENTS_REGISTRY_USERNAME: input.sharedUsername ?? "pusher",
-      GIT_DEPLOYMENTS_REGISTRY_PASSWORD: input.sharedPassword ?? "hunter2",
+      GIT_DEPLOYMENTS_REGISTRY_OPERATOR_USERNAME: input.operatorUsername ?? "pusher",
+      GIT_DEPLOYMENTS_REGISTRY_OPERATOR_PASSWORD: input.operatorPassword ?? "hunter2",
       GIT_DEPLOYMENTS_RUN_IMAGE: input.runImage ?? RUN_IMAGE,
       GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES: String(BUILD_TIMEOUT_MINUTES)
     });
