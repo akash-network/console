@@ -44,6 +44,7 @@ describe("POST /internal/v1/reservations/{reservationId}/wallet", () => {
     await expect(container.resolve(UserWalletRepository).withReservationWallets().findById(body.data.id)).resolves.toMatchObject({
       organizationId: organization.id,
       reservationId: reservation.id,
+      address: body.data.address,
       userId: null,
       isTrialing: false,
       activatedAt: null,
