@@ -587,7 +587,22 @@ describe(StripeTransactionService.name, () => {
       }
     );
 
-    it.each(["succeeded", "processing", "canceled"] as const)("leaves an intent that is already %s alone", async liveStatus => {
+    it("records the row as canceled without canceling again when the intent is already canceled at Stripe", async () => {
+      const { service, stripe, stripeTransactionRepository, logger } = setup({
+        paymentIntent: createTestPaymentIntent({ id: "pi_canceled", status: "canceled" })
+      });
+      stripeTransactionRepository.findById.mockResolvedValue(
+        generateDatabaseStripeTransaction({ id: "tx_canceled", status: "requires_action", stripePaymentIntentId: "pi_canceled" })
+      );
+
+      await service.cancelAbandonedAuthentication("tx_canceled");
+
+      expect(stripe.paymentIntents.cancel).not.toHaveBeenCalled();
+      expect(stripeTransactionRepository.updateByPaymentIntentIdUnlessSettled).toHaveBeenCalledWith("pi_canceled", { status: "canceled" });
+      expect(logger.info).not.toHaveBeenCalledWith(expect.objectContaining({ event: "ABANDONED_AUTHENTICATION_CANCELED" }));
+    });
+
+    it.each(["succeeded", "processing"] as const)("leaves an intent that is already %s alone", async liveStatus => {
       const { service, stripe, stripeTransactionRepository } = setup({ paymentIntent: createTestPaymentIntent({ id: "pi_done", status: liveStatus }) });
       stripeTransactionRepository.findById.mockResolvedValue(
         generateDatabaseStripeTransaction({ id: "tx_done", status: "requires_action", stripePaymentIntentId: "pi_done" })

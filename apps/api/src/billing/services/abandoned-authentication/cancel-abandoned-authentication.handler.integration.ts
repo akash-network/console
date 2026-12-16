@@ -53,6 +53,19 @@ describe(CancelAbandonedAuthenticationHandler.name, () => {
     expect(await findTransaction(transaction.id)).toMatchObject({ status: "requires_action" });
   });
 
+  it("records a top-up as canceled when its intent was already canceled at Stripe but the row missed it", async () => {
+    const { transaction, paymentIntentId, enqueue, startWorkers, findTransaction } = await setup({ status: "requires_action" });
+    nock(STRIPE_API).get(`/v1/payment_intents/${paymentIntentId}`).reply(200, { id: paymentIntentId, object: "payment_intent", status: "canceled" });
+    const canceled = nock(STRIPE_API).post(`/v1/payment_intents/${paymentIntentId}/cancel`).reply(200, {});
+
+    await enqueue(new CancelAbandonedAuthentication({ transactionId: transaction.id }));
+    await startWorkers();
+
+    await expectJobCompleted(CancelAbandonedAuthentication[JOB_NAME], { data: { transactionId: transaction.id } });
+    expect(canceled.isDone()).toBe(false);
+    expect(await findTransaction(transaction.id)).toMatchObject({ status: "canceled" });
+  });
+
   it("keeps a top-up its failure webhook already recorded as failed", async () => {
     const { transaction, paymentIntentId, enqueue, startWorkers, findTransaction } = await setup({ status: "failed" });
     const retrieved = nock(STRIPE_API).get(`/v1/payment_intents/${paymentIntentId}`).reply(200, {});

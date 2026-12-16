@@ -482,6 +482,11 @@ export class StripeTransactionService {
 
     const paymentIntent = await this.stripe.paymentIntents.retrieve(transaction.stripePaymentIntentId);
 
+    if (paymentIntent.status === "canceled") {
+      await this.stripeTransactionRepository.updateByPaymentIntentIdUnlessSettled(paymentIntent.id, { status: "canceled" });
+      return;
+    }
+
     if (!UNFINISHED_AUTHENTICATION_STATUSES.has(paymentIntent.status)) {
       return;
     }
