@@ -121,6 +121,12 @@ describe(assessReadiness.name, () => {
       expect(assessReadiness(input({ files: ["requirements.txt", "Procfile"], contents: { Procfile: "app: gunicorn app:app\n" } }))).toEqual([]);
     });
 
+    it("finds nothing for a Procfile that lists its only process type twice", () => {
+      const procfile = "app: gunicorn app:app\napp: gunicorn main:app\n";
+
+      expect(assessReadiness(input({ files: ["requirements.txt", "Procfile"], contents: { Procfile: procfile } }))).toEqual([]);
+    });
+
     it.each([
       ["with Windows line endings", "release: migrate\r\nweb: gunicorn app:app\r\n"],
       ["indented and in capitals", "  WEB: gunicorn app:app"],
@@ -131,6 +137,7 @@ describe(assessReadiness.name, () => {
 
     it.each([
       ["an empty command", "web:   \n"],
+      ["an empty command beside another process", "web:\nworker: celery -A tasks worker\n"],
       ["a longer process name", "webhooks: python hooks.py\nworker: celery -A tasks worker\n"],
       ["a commented web line", "# web: gunicorn app:app\n"]
     ])("does not take a web line with %s for one", (_, procfile) => {

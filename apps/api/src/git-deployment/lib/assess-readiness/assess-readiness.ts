@@ -202,13 +202,13 @@ function lacksProcfileWebLine(present: ReadonlySet<string>, procfile: string | u
   if (!present.has("Procfile")) return true;
   if (procfile === undefined) return false;
 
-  const processTypes = new Set(
-    entriesOf(procfile, ":")
-      .filter(([key, command]) => !key.startsWith("#") && command !== "")
-      .map(([key]) => key)
-  );
+  const entries = entriesOf(procfile, ":").filter(([key]) => !key.startsWith("#"));
 
-  return !processTypes.has("web") && processTypes.size !== 1;
+  if (entries.some(([key, command]) => key === "web" && command !== "")) return false;
+
+  const hasEmptyCommand = entries.some(([, command]) => command === "");
+
+  return hasEmptyCommand || new Set(entries.map(([key]) => key)).size !== 1;
 }
 
 type PackageJson = { scripts?: unknown; dependencies?: unknown; devDependencies?: unknown };
