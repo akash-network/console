@@ -163,7 +163,8 @@ describe("Registry token", () => {
     }
 
     async function requestToken({ username, password, scopes }: { username: string; password: string; scopes: string[] }) {
-      const query = new URLSearchParams([["service", SERVICE], ...scopes.map(scope => ["scope", scope])]);
+      const query = new URLSearchParams({ service: SERVICE });
+      scopes.forEach(scope => query.append("scope", scope));
 
       return await fetch(`${apiUrl}/v1/registry/token?${query}`, {
         headers: { Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}` }
