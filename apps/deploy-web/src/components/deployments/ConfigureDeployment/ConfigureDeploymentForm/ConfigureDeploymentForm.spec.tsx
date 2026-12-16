@@ -1512,7 +1512,9 @@ describe(ConfigureDeploymentForm.name, () => {
         category: "deployments",
         stage: "blocked_variables",
         dseq: "42",
-        isContainerVm: false
+        isAutoDeploy: false,
+        isContainerVm: false,
+        inBackground: true
       });
       expect(screen.getByText("Enter a value for Admin email to continue.")).toBeInTheDocument();
       expect(screen.getByRole("textbox", { name: "Admin email" })).toHaveFocus();

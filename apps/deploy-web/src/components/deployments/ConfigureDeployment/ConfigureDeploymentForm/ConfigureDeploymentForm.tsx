@@ -468,7 +468,14 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   function deployFormValues() {
     const values = form.getValues();
     if (blockedReasonOf(values, askedValues, { isDeploymentCreated })) {
-      analyticsService.track("deploy_failed", { category: "deployments", stage: "blocked_variables", dseq: flow.dseq, isContainerVm });
+      analyticsService.track("deploy_failed", {
+        category: "deployments",
+        stage: "blocked_variables",
+        dseq: flow.dseq,
+        isAutoDeploy: false,
+        isContainerVm,
+        inBackground: true
+      });
       revealVariableIssues();
       return;
     }
