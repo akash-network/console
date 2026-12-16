@@ -8,6 +8,9 @@ import { CancelAbandonedAuthentication } from "./cancel-abandoned-authentication
 export class CancelAbandonedAuthenticationHandler implements JobHandler<CancelAbandonedAuthentication> {
   readonly accepts = CancelAbandonedAuthentication;
 
+  /** One waiting cleanup per top-up, so a replayed charge that re-arms it queues no second one. */
+  readonly policy = "short";
+
   constructor(private readonly stripeTransactionService: StripeTransactionService) {}
 
   requiresPermission(): JobPermissions {

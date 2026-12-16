@@ -7,10 +7,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { CancelAbandonedAuthenticationHandler } from "./cancel-abandoned-authentication.handler";
-import { CancelAbandonedAuthentication } from "./cancel-abandoned-authentication.job";
+import {
+  CancelAbandonedAuthentication,
+  cancelAbandonedAuthenticationKeyFor,
+  cancelAbandonedAuthenticationOptionsFor
+} from "./cancel-abandoned-authentication.job";
 
 import { seedPersonalOrganizationIdOf, seedUser } from "@test/seeders/db/user-with-wallet.seeder";
-import { expectJobCompleted, useJobWorkers } from "@test/services/job-queue-harness";
+import { expectJobCompleted, findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
 
 const STRIPE_API = "https://api.stripe.com";
 
@@ -59,6 +63,20 @@ describe(CancelAbandonedAuthenticationHandler.name, () => {
     await expectJobCompleted(CancelAbandonedAuthentication[JOB_NAME], { data: { transactionId: transaction.id } });
     expect(retrieved.isDone()).toBe(false);
     expect(await findTransaction(transaction.id)).toMatchObject({ status: "failed" });
+  });
+
+  it("keeps one waiting cleanup per top-up when a replayed charge arms it again", async () => {
+    const { transaction, enqueue } = await setup({ status: "requires_action" });
+    const job = new CancelAbandonedAuthentication({ transactionId: transaction.id });
+
+    await enqueue(job, cancelAbandonedAuthenticationOptionsFor(transaction.id));
+    await enqueue(job, cancelAbandonedAuthenticationOptionsFor(transaction.id));
+
+    const waiting = await findJobRows(CancelAbandonedAuthentication[JOB_NAME], {
+      singletonKey: cancelAbandonedAuthenticationKeyFor(transaction.id),
+      state: "created"
+    });
+    expect(waiting).toHaveLength(1);
   });
 
   async function setup(input: { status: "requires_action" | "failed" }) {

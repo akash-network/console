@@ -174,7 +174,7 @@ describe(StripeTransactionService.name, () => {
       });
 
       it.each(["requires_action", "requires_confirmation"] as const)("resumes 3DS with the live client secret when the intent is in %s", async liveStatus => {
-        const { service, stripe, stripeTransactionRepository } = setup();
+        const { service, stripe, stripeTransactionRepository, jobQueueService } = setup();
         const transaction = generateDatabaseStripeTransaction({ amount: 10000, status: "requires_action", stripePaymentIntentId: "pi_live" });
         stripeTransactionRepository.findOrCreateByIdempotencyKey.mockResolvedValue({ transaction, isNew: false });
         vi.mocked(stripe.paymentIntents.retrieve).mockResolvedValue(
@@ -192,6 +192,10 @@ describe(StripeTransactionService.name, () => {
           transactionId: transaction.id,
           transactionStatus: "requires_action"
         });
+        expect(jobQueueService.enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({ name: CancelAbandonedAuthentication[JOB_NAME], data: { transactionId: transaction.id } }),
+          { singletonKey: `cancelAbandonedAuthentication.${transaction.id}`, startAfter: 3600 }
+        );
       });
 
       it("defers the succeeded status to the webhook when a fresh keyed charge requires capture", async () => {
@@ -539,7 +543,7 @@ describe(StripeTransactionService.name, () => {
       expect(result).toMatchObject({ requiresAction: true, transactionId: "test-transaction-id" });
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(
         expect.objectContaining({ name: CancelAbandonedAuthentication[JOB_NAME], data: { transactionId: "test-transaction-id" } }),
-        { startAfter: 3600 }
+        { singletonKey: "cancelAbandonedAuthentication.test-transaction-id", startAfter: 3600 }
       );
     });
 

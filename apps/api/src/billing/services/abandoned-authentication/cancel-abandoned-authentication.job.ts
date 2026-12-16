@@ -11,6 +11,10 @@ export class CancelAbandonedAuthentication implements Job {
   constructor(public readonly data: { transactionId: string }) {}
 }
 
-export const CANCEL_ABANDONED_AUTHENTICATION_OPTIONS = {
-  startAfter: ABANDONED_AUTHENTICATION_CANCEL_DELAY_SECONDS
-} as const satisfies EnqueueOptions;
+export function cancelAbandonedAuthenticationKeyFor(transactionId: string): string {
+  return `cancelAbandonedAuthentication.${transactionId}`;
+}
+
+export function cancelAbandonedAuthenticationOptionsFor(transactionId: string): EnqueueOptions {
+  return { singletonKey: cancelAbandonedAuthenticationKeyFor(transactionId), startAfter: ABANDONED_AUTHENTICATION_CANCEL_DELAY_SECONDS };
+}

@@ -26,8 +26,8 @@ import {
   TRIAL_PRESERVING_TRANSACTION_TYPES
 } from "@src/billing/repositories";
 import {
-  CANCEL_ABANDONED_AUTHENTICATION_OPTIONS,
-  CancelAbandonedAuthentication
+  CancelAbandonedAuthentication,
+  cancelAbandonedAuthenticationOptionsFor
 } from "@src/billing/services/abandoned-authentication/cancel-abandoned-authentication.job";
 import { FirstPurchaseBonusService } from "@src/billing/services/first-purchase-bonus/first-purchase-bonus.service";
 import { PayerService, type StripeCustomerOwner } from "@src/billing/services/payer/payer.service";
@@ -281,6 +281,7 @@ export class StripeTransactionService {
 
       case "requires_action":
       case "requires_confirmation":
+        await this.#scheduleAbandonedAuthenticationCancel(transaction.id);
         return {
           success: false,
           paymentIntentId: paymentIntent.id,
@@ -497,7 +498,7 @@ export class StripeTransactionService {
   /** Best-effort: losing the cleanup only leaves the row awaiting authentication, which must never fail the charge the customer is about to authenticate. */
   async #scheduleAbandonedAuthenticationCancel(transactionId: string): Promise<void> {
     try {
-      await this.jobQueueService.enqueue(new CancelAbandonedAuthentication({ transactionId }), CANCEL_ABANDONED_AUTHENTICATION_OPTIONS);
+      await this.jobQueueService.enqueue(new CancelAbandonedAuthentication({ transactionId }), cancelAbandonedAuthenticationOptionsFor(transactionId));
     } catch (error) {
       this.loggerService.error({ event: "ABANDONED_AUTHENTICATION_CANCEL_NOT_SCHEDULED", transactionId, error });
     }
