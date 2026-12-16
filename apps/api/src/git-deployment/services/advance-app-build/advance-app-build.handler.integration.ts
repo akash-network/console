@@ -1,16 +1,20 @@
 import { faker } from "@faker-js/faker";
 import { addMinutes, addSeconds, subMinutes } from "date-fns";
 import { eq } from "drizzle-orm";
+import createError from "http-errors";
 import { container } from "tsyringe";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
+import { matchesRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
 import { hashReportToken } from "@src/git-deployment/lib/report-token/report-token";
 import type { AppBuildStatus } from "@src/git-deployment/model-schemas";
 import { APP_RUNTIME } from "@src/git-deployment/providers/app-runtime.provider";
 import { LEASE_CLOSED_MESSAGE, NOT_READY_MESSAGE, RUNNER_SILENT_MESSAGE, STOPPED_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
 import { GithubService } from "@src/git-deployment/services/github/github.service";
+import { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
+import { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 import { AdvanceAppBuildHandler } from "./advance-app-build.handler";
 import { AdvanceAppBuild, type AppBuildStep } from "./advance-app-build.job";
 
@@ -62,6 +66,37 @@ describe(AdvanceAppBuildHandler.name, () => {
         buildRef: buildRefOf(build.id),
         reportTokenHash: hashReportToken(run?.env.CONSOLE_REPORT_TOKEN ?? ""),
         startedAt: expect.any(Date)
+      });
+    });
+
+    it("hands a started build a registry credential of its own whose secret only the build row keeps the hash of when Console signs registry tokens", async () => {
+      const { app, advance, findBuild } = await setup({ withInstallation: true });
+      vi.spyOn(container.resolve(RegistryTokenService), "isConfigured", "get").mockReturnValue(true);
+      const build = await seedAppBuild({ appId: app.id, status: "queued" });
+
+      await advance(build.id, "start");
+
+      const { username, password } = registryLoginOf(runtime.runOf(build.id)?.env.CONSOLE_REGISTRY_AUTH);
+      const { registrySecretHash } = await findBuild(build.id);
+      expect(username).toBe(`build_${build.id}`);
+      expect(registrySecretHash).toEqual(expect.stringMatching(/^[0-9a-f]{64}$/));
+      expect(matchesRegistrySecret(password, registrySecretHash)).toBe(true);
+    });
+
+    it("fails a queued build no registry credential can be issued for, without starting anything", async () => {
+      const { app, advance, findBuild } = await setup({ withInstallation: true });
+      vi.spyOn(container.resolve(ImageRegistryService), "issueBuildCredentials").mockImplementation(() => {
+        throw createError(503, "Git deployments have no image registry in this Console environment");
+      });
+      const build = await seedAppBuild({ appId: app.id, status: "queued" });
+
+      await advance(build.id, "start");
+
+      expect(runtime.runOf(build.id)).toBeUndefined();
+      expect(await findBuild(build.id)).toMatchObject({
+        status: "failed",
+        error: "The build could not start: Git deployments have no image registry in this Console environment",
+        finishedAt: expect.any(Date)
       });
     });
 
@@ -241,6 +276,13 @@ describe(AdvanceAppBuildHandler.name, () => {
     expect(runtime.runOf(build.id)).toBeUndefined();
     expect(runtime.hasStoppedBuild(build.buildRef!)).toBe(false);
   });
+
+  function registryLoginOf(registryAuth: string | undefined) {
+    const [authorization] = Object.values(JSON.parse(registryAuth ?? "{}") as Record<string, string>);
+    const [username, password] = Buffer.from(authorization.replace(/^Basic /, ""), "base64").toString().split(":");
+
+    return { username, password };
+  }
 
   function imageOf(appId: string) {
     return `${REGISTRY_HOST}/apps/${appId}@sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;

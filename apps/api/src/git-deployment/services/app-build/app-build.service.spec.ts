@@ -595,6 +595,27 @@ describe(AppBuildService.name, () => {
       });
     });
 
+    it("fails the queued build without moving it to building or starting a runner when no registry credential can be issued", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "queued" });
+      const { service, appBuildRepository, imageRegistryService, jobQueueService, runtime } = setup({ build, app });
+      imageRegistryService.issueBuildCredentials.mockImplementation(() => {
+        throw createError(503, "Git deployments have no image registry in this Console environment");
+      });
+
+      await service.start(build.id);
+
+      expect(appBuildRepository.transition).toHaveBeenCalledTimes(1);
+      expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["queued"], {
+        status: "failed",
+        error: "The build could not start: Git deployments have no image registry in this Console environment",
+        finishedAt: NOW
+      });
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(runtime.startBuild).not.toHaveBeenCalled();
+    });
+
     it("fails the build with whatever the runtime threw when it is not an error", async () => {
       const app = createApp();
       const build = createAppBuild({ appId: app.id, status: "queued" });

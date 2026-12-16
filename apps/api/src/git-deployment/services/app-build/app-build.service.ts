@@ -17,7 +17,7 @@ import { GithubInstallationRepository } from "@src/git-deployment/repositories/g
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
 import { type AppRuntime, AppRuntimeBusyError } from "@src/git-deployment/services/app-runtime/app-runtime";
 import { type GithubCommit, GithubService } from "@src/git-deployment/services/github/github.service";
-import { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
+import { type BuildRegistryCredentials, ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
 
 const WATCH_INTERVAL_MS = 5_000;
 const MINUTE_MS = 60_000;
@@ -165,8 +165,11 @@ export class AppBuildService {
 
     if (!build || !app) return;
 
+    const registry = await this.#issueRegistryCredentialsOrFail(buildId);
+
+    if (!registry) return;
+
     const { token, hash } = mintReportToken();
-    const registry = this.imageRegistryService.issueBuildCredentials(buildId);
     const timeoutMinutes = this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES;
     const building = await this.txService.transaction(async () => {
       const moved = await this.appBuildRepository.transition(buildId, ["queued"], {
@@ -461,6 +464,16 @@ export class AppBuildService {
 
   async #lockExisting(appId: string): Promise<void> {
     if (!(await this.appRepository.unscoped("git-deployment-builds").lockById(appId))) throw createError(404, "App not found");
+  }
+
+  async #issueRegistryCredentialsOrFail(buildId: string): Promise<BuildRegistryCredentials | undefined> {
+    try {
+      return this.imageRegistryService.issueBuildCredentials(buildId);
+    } catch (error) {
+      this.#logger.error({ event: "APP_BUILD_START_FAILED", buildId, error });
+      await this.#fail(buildId, ["queued"], `The build could not start: ${messageOf(error)}`);
+      return undefined;
+    }
   }
 
   async #findApp(appId: string): Promise<AppOutput | undefined> {
