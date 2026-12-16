@@ -19,7 +19,7 @@ import { seedApp, seedAppBuild, seedRegistryCredential } from "@test/seeders/db/
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
 import { findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
 import { createSelfSignedCertificate } from "@test/services/self-signed-certificate";
-import { type BasicCredentials, registryClient, startTokenAuthRegistry, type TokenAuthRegistry } from "@test/services/token-auth-registry";
+import { basicAuthorizationOf, type BasicCredentials, registryClient, startTokenAuthRegistry, type TokenAuthRegistry } from "@test/services/token-auth-registry";
 
 const SERVICE = "registry.registry-isolation.test";
 const ISSUER = "console-api-registry-isolation";
@@ -363,7 +363,7 @@ describe("Registry isolation between Apps", () => {
       outcomes.forEach(({ own, crossPush, crossPull }) => {
         expect(own.statuses).toEqual([201, 201, 201]);
         crossPush.statuses.forEach(status => expect(DENIED).toContain(status));
-        expect([...DENIED, 404]).toContain(crossPull);
+        expect(DENIED).toContain(crossPull);
       });
       for (const { tenant, own } of outcomes) {
         const pulled = await tenant.pullClient.pullManifest(tenant.repository, "concurrent");
@@ -434,7 +434,7 @@ describe("Registry isolation between Apps", () => {
       scopes.forEach(scope => query.append("scope", scope));
       const realm = new URL("/v1/registry/token", `http://127.0.0.1:${(server.address() as { port: number }).port}`);
 
-      return await fetch(`${realm}?${query}`, { headers: { Authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}` } });
+      return await fetch(`${realm}?${query}`, { headers: { Authorization: basicAuthorizationOf(credentials) } });
     }
 
     async function exchange(credentials: BasicCredentials, scopes: string[]): Promise<string> {
