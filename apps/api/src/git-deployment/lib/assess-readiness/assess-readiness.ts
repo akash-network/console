@@ -72,9 +72,8 @@ const NODE_ENTRY_FILES = ["package.json", "server.js", "index.js"];
 const NODE_DEFAULT_SCRIPTS = ["server.js", "index.js"];
 const NODE_LOCKFILES = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml"];
 
-const PROCFILE_WEB_LINE = /^[ \t]*web[ \t]*:[ \t]*\S/im;
-const LFS_FILTER = /\bfilter[ \t]*=[ \t]*lfs\b/;
-const SUBMODULE_URL = /^[ \t]*url[ \t]*=[ \t]*(\S.*?)[ \t]*$/gm;
+/** Probe files are untrusted and up to 256 KB, so they are read line by line without backtracking regexes, and longer lines are skipped. */
+const MAX_PROBE_LINE_LENGTH = 2048;
 const FETCHABLE_SUBMODULE_URL = /^(https:\/\/|\.\.?\/)/i;
 
 /** Decides from file names and contents alone what the build and the App will run into; the repository is untrusted, so nothing is executed. */
@@ -193,7 +192,7 @@ function nodeStartFindingOf(
 function lacksProcfileWebLine(present: ReadonlySet<string>, procfile: string | undefined): boolean {
   if (!present.has("Procfile")) return true;
 
-  return procfile !== undefined && !PROCFILE_WEB_LINE.test(procfile);
+  return procfile !== undefined && !entriesOf(procfile, ":").some(([key, value]) => key === "web" && value !== "");
 }
 
 type PackageJson = { scripts?: unknown; dependencies?: unknown; devDependencies?: unknown };
@@ -224,7 +223,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function lfsFindingsOf(gitattributes: string | undefined): ReadinessFinding[] {
-  if (gitattributes === undefined || !LFS_FILTER.test(gitattributes)) return [];
+  if (gitattributes === undefined || !linesOf(gitattributes).some(line => line.split(/\s+/).includes("filter=lfs"))) return [];
 
   return [warning("lfs_files", "This repository uses Git LFS. Builds don't download LFS files, so your app gets small pointer files instead.")];
 }
@@ -232,7 +231,7 @@ function lfsFindingsOf(gitattributes: string | undefined): ReadinessFinding[] {
 function submoduleFindingsOf(gitmodules: string | undefined): ReadinessFinding[] {
   if (gitmodules === undefined) return [];
 
-  const unfetchable = [...gitmodules.matchAll(SUBMODULE_URL)].filter(([, url]) => !FETCHABLE_SUBMODULE_URL.test(url)).length;
+  const unfetchable = entriesOf(gitmodules, "=").filter(([key, url]) => key === "url" && !FETCHABLE_SUBMODULE_URL.test(url)).length;
 
   if (unfetchable > 0) {
     return [
@@ -244,6 +243,19 @@ function submoduleFindingsOf(gitmodules: string | undefined): ReadinessFinding[]
   }
 
   return [info("submodules", "Builds also fetch this repository's public submodules. Private submodules can't be fetched yet.")];
+}
+
+function linesOf(text: string): string[] {
+  return text.split("\n").filter(line => line.length <= MAX_PROBE_LINE_LENGTH);
+}
+
+/** Splits each line at its first separator into a lowercase key and a value, both trimmed. */
+function entriesOf(text: string, separator: string): [string, string][] {
+  return linesOf(text).flatMap(line => {
+    const index = line.indexOf(separator);
+
+    return index < 0 ? [] : [[line.slice(0, index).trim().toLowerCase(), line.slice(index + 1).trim()] as [string, string]];
+  });
 }
 
 function error(code: ReadinessCode, message: string): ReadinessFinding {

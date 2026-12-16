@@ -342,6 +342,42 @@ describe(assessReadiness.name, () => {
     });
   });
 
+  describe("when a probe file holds lines built to stall a backtracking parser", () => {
+    const PATHOLOGICAL_LENGTH = 256 * 1024;
+
+    it.each([
+      [".gitmodules", `url = x${" \t".repeat(PATHOLOGICAL_LENGTH / 2)}y`],
+      ["Procfile", `web${" ".repeat(PATHOLOGICAL_LENGTH)}x`],
+      [".gitattributes", `filter${" ".repeat(PATHOLOGICAL_LENGTH)}= lfs`]
+    ] as const)("reads a 256 KB line of %s in linear time", (file, line) => {
+      const startedAt = performance.now();
+
+      assessReadiness(input({ files: ["requirements.txt", "Procfile"], contents: { [file]: `${line}\n`.repeat(4) } }));
+
+      expect(performance.now() - startedAt).toBeLessThan(500);
+    });
+
+    it.each([
+      [2048, "warning"],
+      [2049, "info"]
+    ])("reads a .gitmodules line of %i characters as a %s", (length, severity) => {
+      const line = "url = git@github.com:acme/".padEnd(length, "a");
+
+      expect(assessReadiness(input({ files: ["go.mod"], contents: { ".gitmodules": `${line}\n` } }))[0].severity).toBe(severity);
+    });
+
+    it("ignores lines of a .gitmodules that are not url entries", () => {
+      expect(
+        assessReadiness(
+          input({
+            files: ["go.mod"],
+            contents: { ".gitmodules": '[submodule "a"]\n\tpath = git@github.com:acme/a.git\n\turl = https://github.com/acme/a.git\n' }
+          })
+        )[0].severity
+      ).toBe("info");
+    });
+  });
+
   it("lists build findings before LFS and submodule findings", () => {
     expect(
       assessReadiness(input({ files: ["index.html"], contents: { ".gitattributes": "*.bin filter=lfs", ".gitmodules": "" } })).map(({ code }) => code)
