@@ -153,16 +153,19 @@ export class GithubService {
     return commit && { sha: commit.sha, message: commit.commit.message, author: commit.commit.author?.name ?? null };
   }
 
-  /** Names of the files at the top of the repository, which is all detection looks at. */
-  async listRootFiles(reference: RepositoryReference, branch: string, token?: string): Promise<string[]> {
-    const entries = await this.#get<{ name: string; type: string }[]>(`${pathOf(reference)}/contents?ref=${encodeURIComponent(branch)}`, token);
+  /** Names of the files directly in one directory, the root when none is named, which is all detection looks at. Undefined when a named directory is not there. */
+  async listFiles(reference: RepositoryReference, directory: string | null, branch: string, token?: string): Promise<string[] | undefined> {
+    const path = `${contentsPathOf(reference, directory)}?ref=${encodeURIComponent(branch)}`;
+    const entries = directory ? await this.#find<unknown>(path, token) : await this.#get<unknown>(path, token);
 
-    return entries.filter(({ type }) => type === "file").map(({ name }) => name);
+    if (!Array.isArray(entries)) return undefined;
+
+    return (entries as { name: string; type: string }[]).filter(({ type }) => type === "file").map(({ name }) => name);
   }
 
   /** Undefined for a missing file and for one over the size bound, which detection treats the same way. */
   async readFile(reference: RepositoryReference, path: string, branch: string, token?: string): Promise<string | undefined> {
-    const response = await this.#request(`${pathOf(reference)}/contents/${encodeURIComponent(path)}?ref=${encodeURIComponent(branch)}`, token, {
+    const response = await this.#request(`${contentsPathOf(reference, path)}?ref=${encodeURIComponent(branch)}`, token, {
       Accept: "application/vnd.github.raw+json"
     });
 
@@ -251,6 +254,13 @@ function githubHeaders(token?: string): Record<string, string> {
 
 function pathOf({ owner, name }: RepositoryReference): string {
   return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+}
+
+/** Each segment is encoded on its own, since GitHub reads an encoded slash as part of a name. */
+function contentsPathOf(reference: RepositoryReference, path: string | null): string {
+  const segments = path ? path.split("/").map(encodeURIComponent) : [];
+
+  return [`${pathOf(reference)}/contents`, ...segments].join("/");
 }
 
 function toRepository(repository: RepositoryPayload): GithubRepository {

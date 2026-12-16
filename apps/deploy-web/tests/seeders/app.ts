@@ -43,6 +43,7 @@ export const buildApp = (overrides: Partial<App> = {}): App => {
     repository: `${faker.internet.username()}/${name}`,
     repositoryAccess: "installation",
     productionBranch: "main",
+    rootDirectory: null,
     preset: null,
     port: 8080,
     cpu: 0.5,

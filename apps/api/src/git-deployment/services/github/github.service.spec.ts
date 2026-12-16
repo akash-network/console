@@ -515,7 +515,7 @@ describe(GithubService.name, () => {
     });
   });
 
-  describe("listRootFiles", () => {
+  describe("listFiles", () => {
     it("returns the names of the files at the top of the repository, leaving out directories and links", async () => {
       const { service, requests } = setup({
         responses: [
@@ -528,7 +528,7 @@ describe(GithubService.name, () => {
         ]
       });
 
-      const files = await service.listRootFiles(REPOSITORY, "feature/dark-mode", "ghs_token");
+      const files = await service.listFiles(REPOSITORY, null, "feature/dark-mode", "ghs_token");
 
       expect(files).toEqual(["package.json", "Dockerfile"]);
       expect(requests()).toEqual([
@@ -538,6 +538,39 @@ describe(GithubService.name, () => {
           signal: expect.any(AbortSignal)
         }
       ]);
+    });
+
+    it("lists a directory of the repository, encoding each of its folders on its own", async () => {
+      const { service, requests } = setup({ responses: [jsonResponse([{ name: "package.json", type: "file" }])] });
+
+      const files = await service.listFiles(REPOSITORY, "apps/my web#1", "main");
+
+      expect(files).toEqual(["package.json"]);
+      expect(requests()).toEqual([expect.objectContaining({ url: `${API_URL}/repos/akash-network/console/contents/apps/my%20web%231?ref=main` })]);
+    });
+
+    it("throws a 404 when the repository root cannot be read", async () => {
+      const { service } = setup({ responses: [jsonResponse({ message: "Not Found" }, 404)] });
+
+      await expect(service.listFiles(REPOSITORY, null, "main")).rejects.toMatchObject({ status: 404, errorCode: "github_content_not_found" });
+    });
+
+    it("returns undefined for a missing directory", async () => {
+      const { service } = setup({ responses: [jsonResponse({ message: "Not Found" }, 404)] });
+
+      expect(await service.listFiles(REPOSITORY, "apps/web", "main")).toBeUndefined();
+    });
+
+    it("returns undefined for a path that names a file", async () => {
+      const { service } = setup({ responses: [jsonResponse({ name: "web", type: "file", content: "" })] });
+
+      expect(await service.listFiles(REPOSITORY, "apps/web", "main")).toBeUndefined();
+    });
+
+    it("throws a 503 when GitHub fails", async () => {
+      const { service } = setup({ responses: [jsonResponse({}, 500)] });
+
+      await expect(service.listFiles(REPOSITORY, "apps/web", "main")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
     });
   });
 
@@ -550,7 +583,7 @@ describe(GithubService.name, () => {
       expect(content).toBe('{"name":"web"}');
       expect(requests()).toEqual([
         {
-          url: `${API_URL}/repos/akash-network/console/contents/apps%2Fweb%2Fpackage.json?ref=feature%2Fdark-mode`,
+          url: `${API_URL}/repos/akash-network/console/contents/apps/web/package.json?ref=feature%2Fdark-mode`,
           headers: { ...GITHUB_HEADERS, Accept: "application/vnd.github.raw+json", Authorization: "Bearer ghs_token" },
           signal: expect.any(AbortSignal)
         }

@@ -25,6 +25,18 @@ fetch_commit() {
     git fetch -q --depth 1 origin "$CONSOLE_COMMIT"
 }
 
+write_app_env() {
+  mkdir -p "$STATE/platform/env" || return 1
+  count=0
+  for variable in $CONSOLE_APP_ENV; do
+    name=\${variable%%:*}
+    case "$name" in ""|[0-9]*|*[!A-Za-z0-9_]*) continue ;; esac
+    printf '%s' "\${variable#*:}" | base64 -d > "$STATE/platform/env/$name" || return 1
+    count=$((count + 1))
+  done
+  echo "Passing $count App variables to the build"
+}
+
 flush_logs() {
   sent=$(cat "$STATE/sent")
   size=$(wc -c < "$LOG" | tr -d ' ')
@@ -33,6 +45,30 @@ flush_logs() {
   [ "$length" -le 262144 ] || length=262144
   tail -c "+$((sent + 1))" "$LOG" | head -c "$length" > "$STATE/chunk"
   report "logs?offset=$sent" "text/plain" "@$STATE/chunk" && echo $((sent + length)) > "$STATE/sent"
+}
+
+resolve_path() {
+  resolved=$(realpath -- "$1" && echo x) || return 1
+  resolved=\${resolved%?x}
+}
+
+select_app_directory() {
+  app_dir="$STATE/source"
+  [ -n "$CONSOLE_APP_DIR" ] || return 0
+  if [ ! -d "$STATE/source/$CONSOLE_APP_DIR" ]; then
+    printf 'The root directory %s is not a directory of this commit\n' "$CONSOLE_APP_DIR"
+    return 1
+  fi
+  resolve_path "$STATE/source" || return 1
+  source_root=$resolved
+  resolve_path "$STATE/source/$CONSOLE_APP_DIR" || return 1
+  case "$resolved/" in
+    "$source_root"/*) app_dir=$resolved ;;
+    *)
+      printf 'The root directory %s leads out of the repository\n' "$CONSOLE_APP_DIR"
+      return 1
+      ;;
+  esac
 }
 
 build() {
@@ -48,9 +84,11 @@ build() {
     echo "The repository is larger than the source limit of $CONSOLE_MAX_SOURCE_KB KB"
     return 1
   fi
+  write_app_env || return 1
+  select_app_directory || return 1
   echo "Building with Cloud Native Buildpacks"
   CNB_PLATFORM_API=0.13 CNB_REGISTRY_AUTH="$CONSOLE_REGISTRY_AUTH" timeout "$CONSOLE_BUILD_TIMEOUT_SECONDS" \\
-    /cnb/lifecycle/creator -app="$STATE/source" -layers="$STATE/layers" -cache-dir="$STATE/cache" -log-level=info -no-color $CONSOLE_CREATOR_FLAGS "$CONSOLE_IMAGE"
+    /cnb/lifecycle/creator -app="$app_dir" -platform="$STATE/platform" -layers="$STATE/layers" -cache-dir="$STATE/cache" -log-level=info -no-color $CONSOLE_CREATOR_FLAGS "$CONSOLE_IMAGE"
 }
 
 heartbeat() {
@@ -102,6 +140,8 @@ fi
 [ "$status" = "succeeded" ]
 `;
 
+const APP_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 export type RegistryCredentials = { host: string; username: string; password: string };
 
 export type BuildRunnerInput = {
@@ -110,6 +150,8 @@ export type BuildRunnerInput = {
   /** Reads one repository for one hour. Absent for a public repository. */
   gitToken?: string;
   commitSha: string;
+  /** Relative to the checkout and already validated; the script still refuses one that is missing or resolves outside it. */
+  rootDirectory?: string | null;
   image: string;
   registryCredentials?: RegistryCredentials;
   insecureRegistryHost?: string;
@@ -118,6 +160,8 @@ export type BuildRunnerInput = {
   reportToken: string;
   timeoutSeconds: number;
   maxSourceKb: number;
+  /** The App's own variables, handed to the buildpacks as platform environment rather than set on the script's own process. */
+  appEnv: Record<string, string>;
   /** A lease restarts a container that exits, which would build again, so a build on a lease idles until Console closes it. */
   keepAlive: boolean;
 };
@@ -129,6 +173,7 @@ export function buildRunnerEnv(input: BuildRunnerInput): Record<string, string> 
     CONSOLE_CLONE_URL: input.cloneUrl,
     CONSOLE_GIT_TOKEN: input.gitToken ?? "",
     CONSOLE_COMMIT: input.commitSha,
+    CONSOLE_APP_DIR: input.rootDirectory ?? "",
     CONSOLE_IMAGE: input.image,
     CONSOLE_REGISTRY_AUTH: input.registryCredentials ? registryAuthOf(input.registryCredentials) : "",
     CONSOLE_CREATOR_FLAGS: creatorFlagsOf(input),
@@ -136,8 +181,17 @@ export function buildRunnerEnv(input: BuildRunnerInput): Record<string, string> 
     CONSOLE_REPORT_TOKEN: input.reportToken,
     CONSOLE_BUILD_TIMEOUT_SECONDS: String(input.timeoutSeconds),
     CONSOLE_MAX_SOURCE_KB: String(input.maxSourceKb),
-    CONSOLE_KEEP_ALIVE: String(input.keepAlive)
+    CONSOLE_KEEP_ALIVE: String(input.keepAlive),
+    CONSOLE_APP_ENV: appEnvOf(input.appEnv)
   };
+}
+
+/** A value travels as base64 so the script never reads it as shell code, and a name that is not a plain file name is dropped. */
+function appEnvOf(env: Record<string, string>): string {
+  return Object.entries(env)
+    .filter(([name]) => APP_ENV_NAME.test(name))
+    .map(([name, value]) => `${name}:${Buffer.from(value).toString("base64")}`)
+    .join(" ");
 }
 
 function creatorFlagsOf({ insecureRegistryHost, runImage }: BuildRunnerInput): string {

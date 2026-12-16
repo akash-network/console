@@ -1,9 +1,19 @@
 import { z } from "@hono/zod-openapi";
 
-import { appBuildStatusEnum, appBuildTriggerEnum, MAX_APP_NAME_LENGTH, MAX_BRANCH_NAME_LENGTH, MAX_REPOSITORY_NAME_LENGTH } from "../model-schemas";
+import { parseRootDirectory } from "../lib/root-directory/root-directory";
+import {
+  appBuildStatusEnum,
+  appBuildTriggerEnum,
+  MAX_APP_NAME_LENGTH,
+  MAX_BRANCH_NAME_LENGTH,
+  MAX_REPOSITORY_NAME_LENGTH,
+  MAX_ROOT_DIRECTORY_LENGTH
+} from "../model-schemas";
 
 export const MAX_APP_ENV_VARIABLES = 1000;
 export const MAX_APP_ENV_BYTES = 64 * 1024;
+/** A build writes each name as one file name, which the filesystem caps at 255 bytes. */
+export const MAX_APP_ENV_NAME_LENGTH = 255;
 
 const RepositorySchema = z.string().trim().min(1).max(MAX_REPOSITORY_NAME_LENGTH).openapi({
   description: "A GitHub repository, as `owner/name` or as its `https://github.com/owner/name` address.",
@@ -16,8 +26,32 @@ const GithubInstallationIdSchema = z.string().uuid().openapi({
 
 const BranchSchema = z.string().trim().min(1).max(MAX_BRANCH_NAME_LENGTH);
 
+const EnvNameSchema = z
+  .string()
+  .max(MAX_APP_ENV_NAME_LENGTH, `Variable names hold at most ${MAX_APP_ENV_NAME_LENGTH} characters`)
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Variable names hold letters, digits and underscores, and do not start with a digit");
+
+const EnvValueSchema = z.string().refine(value => !value.includes("\0"), "Variable values cannot hold a NUL character");
+
+export const RootDirectorySchema = z
+  .string()
+  .max(MAX_ROOT_DIRECTORY_LENGTH)
+  .transform((value, context) => {
+    const parsed = parseRootDirectory(value);
+
+    if (parsed.ok) return parsed.rootDirectory;
+
+    context.addIssue({ code: "custom", message: parsed.reason });
+
+    return z.NEVER;
+  })
+  .openapi({
+    description: "The folder of the repository to build, such as `apps/web` in a monorepo. Leave out, or send an empty string, to build the repository root.",
+    example: "apps/web"
+  });
+
 const EnvSchema = z
-  .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Variable names hold letters, digits and underscores, and do not start with a digit"), z.string())
+  .record(EnvNameSchema, EnvValueSchema)
   .refine(env => Object.keys(env).length <= MAX_APP_ENV_VARIABLES, `An App holds at most ${MAX_APP_ENV_VARIABLES} variables`)
   .refine(env => Buffer.byteLength(JSON.stringify(env)) <= MAX_APP_ENV_BYTES, "The variables of an App hold at most 64 KB in total")
   .refine(env => !("PORT" in env), "PORT is set by Console from the port of the App");
@@ -25,7 +59,7 @@ const EnvSchema = z
 const PresetSchema = z.object({ id: z.string(), label: z.string() });
 
 export const InspectAppRepositoryRequestSchema = z.object({
-  data: z.object({ repository: RepositorySchema, githubInstallationId: GithubInstallationIdSchema.optional() })
+  data: z.object({ repository: RepositorySchema, githubInstallationId: GithubInstallationIdSchema.optional(), rootDirectory: RootDirectorySchema.optional() })
 });
 
 export const InspectAppRepositoryResponseSchema = z.object({
@@ -45,6 +79,7 @@ export const CreateAppRequestSchema = z.object({
     repository: RepositorySchema,
     githubInstallationId: GithubInstallationIdSchema.optional(),
     branch: BranchSchema.optional().openapi({ description: "The production branch. Defaults to the repository's default branch." }),
+    rootDirectory: RootDirectorySchema.optional(),
     projectId: z.string().uuid().optional(),
     port: z
       .number()
@@ -97,6 +132,7 @@ export const AppSchema = z.object({
       "`public` Apps are read without a GitHub installation and deploy only on request. `disconnected` Apps lost their installation and stopped deploying."
   }),
   productionBranch: z.string(),
+  rootDirectory: z.string().nullable().openapi({ description: "The folder of the repository the App is built from. Null for the repository root." }),
   preset: z.string().nullable(),
   port: z.number(),
   cpu: z.number(),

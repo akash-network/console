@@ -44284,6 +44284,12 @@
                         "type": "string",
                         "format": "uuid",
                         "description": "The connected GitHub installation that can read the repository. Leave out for a public repository, which then gets no automatic deploys."
+                      },
+                      "rootDirectory": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "description": "The folder of the repository to build, such as `apps/web` in a monorepo. Leave out, or send an empty string, to build the repository root.",
+                        "example": "apps/web"
                       }
                     },
                     "required": [
@@ -44429,6 +44435,12 @@
                         "maxLength": 255,
                         "description": "The production branch. Defaults to the repository's default branch."
                       },
+                      "rootDirectory": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "description": "The folder of the repository to build, such as `apps/web` in a monorepo. Leave out, or send an empty string, to build the repository root.",
+                        "example": "apps/web"
+                      },
                       "projectId": {
                         "type": "string",
                         "format": "uuid"
@@ -44514,6 +44526,11 @@
                         },
                         "productionBranch": {
                           "type": "string"
+                        },
+                        "rootDirectory": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The folder of the repository the App is built from. Null for the repository root."
                         },
                         "preset": {
                           "type": "string",
@@ -44639,6 +44656,7 @@
                         "repository",
                         "repositoryAccess",
                         "productionBranch",
+                        "rootDirectory",
                         "preset",
                         "port",
                         "cpu",
@@ -44732,6 +44750,11 @@
                           },
                           "productionBranch": {
                             "type": "string"
+                          },
+                          "rootDirectory": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "The folder of the repository the App is built from. Null for the repository root."
                           },
                           "preset": {
                             "type": "string",
@@ -44857,6 +44880,7 @@
                           "repository",
                           "repositoryAccess",
                           "productionBranch",
+                          "rootDirectory",
                           "preset",
                           "port",
                           "cpu",
@@ -44962,6 +44986,11 @@
                         },
                         "productionBranch": {
                           "type": "string"
+                        },
+                        "rootDirectory": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The folder of the repository the App is built from. Null for the repository root."
                         },
                         "preset": {
                           "type": "string",
@@ -45087,6 +45116,7 @@
                         "repository",
                         "repositoryAccess",
                         "productionBranch",
+                        "rootDirectory",
                         "preset",
                         "port",
                         "cpu",

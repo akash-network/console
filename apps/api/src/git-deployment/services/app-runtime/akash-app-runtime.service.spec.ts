@@ -1,7 +1,7 @@
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
 import createError from "http-errors";
-import { dump } from "js-yaml";
+import { dump, load } from "js-yaml";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -17,7 +17,7 @@ import type { DeploymentReaderService } from "@src/deployment/services/deploymen
 import type { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
 import { envSchema, type GitDeploymentConfig } from "@src/git-deployment/config/env.config";
 import { appDeploymentSdl, buildLeaseSdl } from "@src/git-deployment/lib/app-sdl/app-sdl";
-import { BUILD_RUNNER_SCRIPT } from "@src/git-deployment/lib/build-runner/build-runner";
+import { BUILD_RUNNER_SCRIPT, buildRunnerEnv } from "@src/git-deployment/lib/build-runner/build-runner";
 import type { OrganizationContextResolver } from "@src/organization/services/organization-context/organization-context.resolver";
 import type { AuditorService } from "@src/provider/services/auditors/auditors.service";
 import type { UserOutput, UserRepository } from "@src/user/repositories";
@@ -144,6 +144,34 @@ describe(AkashAppRuntimeService.name, () => {
         userId: user.id,
         autoLease: true
       });
+    });
+
+    it("puts the App's variables in the build lease under one runner variable, so none can set a runner variable of its own", async () => {
+      const app = createApp({ env: { NEXT_PUBLIC_API_URL: "https://api.example.com", PATH: "/nowhere", CONSOLE_IMAGE: "attacker.example.com/image" } });
+      const env = buildRunnerEnv({
+        repository: "acme/web-shop",
+        cloneUrl: "https://github.com/acme/web-shop.git",
+        commitSha: faker.git.commitSha(),
+        image: "registry.example.com/apps/app-1:build-1",
+        reportUrl: "https://console-api.example.com/v1/app-builds/build-1",
+        reportToken: "report-token",
+        timeoutSeconds: 1800,
+        maxSourceKb: 1024,
+        appEnv: app.env,
+        keepAlive: true
+      });
+      const { service, deploymentWriterService } = setup();
+      deploymentWriterService.createInBackground.mockResolvedValue(acceptedCreate("7654321"));
+
+      await service.startBuild(app, { buildId: faker.string.uuid(), builderImage: "heroku/builder:24", script: BUILD_RUNNER_SCRIPT, env });
+
+      const sdl = load(deploymentWriterService.createInBackground.mock.calls[0][0].sdl) as { services: Record<string, { env: string[] }> };
+      const envLines = Object.values(sdl.services).flatMap(service => service.env);
+      expect(envLines).toContain(
+        `CONSOLE_APP_ENV=NEXT_PUBLIC_API_URL:${base64Of("https://api.example.com")} PATH:${base64Of("/nowhere")} CONSOLE_IMAGE:${base64Of("attacker.example.com/image")}`
+      );
+      expect(envLines).toContain("CONSOLE_IMAGE=registry.example.com/apps/app-1:build-1");
+      expect(envLines.filter(line => !line.startsWith("CONSOLE_"))).toEqual([]);
     });
 
     it("runs as the owner of the app, with their organization and their rights", async () => {
@@ -731,4 +759,8 @@ function runningDeployment(
   status.services[serviceName] = { ...status.services[serviceName], ...service };
 
   return createGetDeploymentResponseData({ state: "active", leases: [createDeploymentLease({ status })] });
+}
+
+function base64Of(value: string): string {
+  return Buffer.from(value).toString("base64");
 }

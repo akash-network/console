@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { extractApiErrorMessage, isApiError } from "@akashnetwork/openapi-sdk";
 import { useRouter, useSearchParams } from "next/navigation";
 import { NextSeo } from "next-seo";
@@ -20,25 +20,53 @@ const INTERNAL_SERVER_ERROR = 500;
 
 type Props = { dependencies?: typeof DEPENDENCIES };
 
-type Chosen = ChosenRepository & { preview: RepositoryPreview };
+type Chosen = ChosenRepository & { preview: RepositoryPreview; rootDirectory: string };
 
 /** Two steps: pick a repository, then confirm what Console worked out about it. The first deploy starts from the second. */
 export function ImportAppPage({ dependencies: d = DEPENDENCIES }: Props) {
   const router = d.useRouter();
   const projectId = d.useSearchParams()?.get("projectId") ?? undefined;
   const previewRepository = d.usePreviewAppRepositoryMutation();
+  const detectInDirectory = d.usePreviewAppRepositoryMutation();
   const createApp = d.useCreateAppMutation();
   const [reading, setReading] = useState<string>();
   const [chosen, setChosen] = useState<Chosen>();
+  const [detecting, setDetecting] = useState(false);
+  const [detectionError, setDetectionError] = useState<string>();
+  const latestDetection = useRef(0);
 
   const readRepository = async (source: ChosenRepository) => {
     setReading(source.repository);
     try {
       const { data: preview } = await previewRepository.mutateAsync({ data: source });
-      setChosen({ ...source, preview });
+      setChosen({ ...source, preview, rootDirectory: "" });
     } finally {
       setReading(undefined);
     }
+  };
+
+  const detectIn = async (source: Chosen, rootDirectory: string) => {
+    const detection = ++latestDetection.current;
+    const isLatest = () => latestDetection.current === detection;
+    setDetecting(true);
+    setDetectionError(undefined);
+    try {
+      const { data: preview } = await detectInDirectory.mutateAsync({
+        data: { repository: source.repository, githubInstallationId: source.githubInstallationId, rootDirectory }
+      });
+      if (isLatest()) setChosen({ ...source, preview, rootDirectory });
+    } catch (error) {
+      if (isLatest()) setDetectionError(reasonOf(error, READ_FAILURE));
+    } finally {
+      if (isLatest()) setDetecting(false);
+    }
+  };
+
+  const goBack = () => {
+    latestDetection.current++;
+    setDetecting(false);
+    setDetectionError(undefined);
+    setChosen(undefined);
   };
 
   const startReading = (source: ChosenRepository) => {
@@ -65,10 +93,14 @@ export function ImportAppPage({ dependencies: d = DEPENDENCIES }: Props) {
         {chosen ? (
           <d.ConfigureApp
             preview={chosen.preview}
+            detectedRootDirectory={chosen.rootDirectory}
+            isDetecting={detecting}
+            detectionError={detectionError}
             isDeploying={createApp.isPending}
             error={createApp.isError ? reasonOf(createApp.error, DEPLOY_FAILURE) : undefined}
+            onRootDirectoryChange={rootDirectory => detectIn(chosen, rootDirectory)}
             onDeploy={configuration => startDeploy(chosen, configuration)}
-            onBack={() => setChosen(undefined)}
+            onBack={goBack}
           />
         ) : (
           <d.RepositorySource

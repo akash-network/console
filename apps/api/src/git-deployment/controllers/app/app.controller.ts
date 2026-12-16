@@ -46,6 +46,7 @@ function toAppOutput({ app, latestBuild, repositoryAccess }: AppView): AppOutput
     repository: app.repository,
     repositoryAccess,
     productionBranch: app.productionBranch,
+    rootDirectory: app.rootDirectory,
     preset: app.preset,
     port: app.port,
     cpu: app.cpu,

@@ -155,8 +155,12 @@ export class DockerAppRuntimeService implements AppRuntime {
 }
 
 /** A build runs in a container while the registry, the API and the Git server of a local setup listen on the host, which a container reaches under another name. */
+const VERBATIM_BUILD_VARIABLES = new Set(["CONSOLE_APP_DIR"]);
+
 function reachableFromContainer(env: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).map(([name, value]) => [name, value.replaceAll("localhost:", "host.docker.internal:")]));
+  return Object.fromEntries(
+    Object.entries(env).map(([name, value]) => [name, VERBATIM_BUILD_VARIABLES.has(name) ? value : value.replaceAll("localhost:", "host.docker.internal:")])
+  );
 }
 
 function isMissingContainer(error: unknown): boolean {

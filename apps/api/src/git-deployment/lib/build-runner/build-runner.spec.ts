@@ -1,6 +1,7 @@
+import { faker } from "@faker-js/faker";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -16,7 +17,8 @@ describe(buildRunnerEnv.name, () => {
         gitToken: "ghs_installation-token",
         registryCredentials: { host: "registry.example.com", username: "builder", password: "s3cret" },
         insecureRegistryHost: "registry.example.com:5000",
-        runImage: "registry.example.com:5000/base/heroku-24:24"
+        runImage: "registry.example.com:5000/base/heroku-24:24",
+        rootDirectory: "apps/web"
       })
     );
 
@@ -25,6 +27,7 @@ describe(buildRunnerEnv.name, () => {
       CONSOLE_CLONE_URL: "https://github.com/akash-network/console.git",
       CONSOLE_GIT_TOKEN: "ghs_installation-token",
       CONSOLE_COMMIT: "0123456789abcdef0123456789abcdef01234567",
+      CONSOLE_APP_DIR: "apps/web",
       CONSOLE_IMAGE: "registry.example.com/apps/app-1:build-1",
       CONSOLE_REGISTRY_AUTH: '{"registry.example.com":"Basic YnVpbGRlcjpzM2NyZXQ="}',
       CONSOLE_CREATOR_FLAGS: "-insecure-registry=registry.example.com:5000 -run-image=registry.example.com:5000/base/heroku-24:24",
@@ -32,8 +35,22 @@ describe(buildRunnerEnv.name, () => {
       CONSOLE_REPORT_TOKEN: "report-token",
       CONSOLE_BUILD_TIMEOUT_SECONDS: "1800",
       CONSOLE_MAX_SOURCE_KB: "1048576",
-      CONSOLE_KEEP_ALIVE: "true"
+      CONSOLE_KEEP_ALIVE: "true",
+      CONSOLE_APP_ENV: ""
     });
+  });
+
+  it("carries the App's variables in one runner variable of names and base64 values, so none of them reaches the runner's own environment", () => {
+    const env = buildRunnerEnv(createInput({ appEnv: { NEXT_PUBLIC_API_URL: "https://api.example.com", PATH: "/nowhere", EMPTY: "" } }));
+
+    expect(env.CONSOLE_APP_ENV).toBe("NEXT_PUBLIC_API_URL:aHR0cHM6Ly9hcGkuZXhhbXBsZS5jb20= PATH:L25vd2hlcmU= EMPTY:");
+    expect(Object.keys(env).filter(name => !name.startsWith("CONSOLE_"))).toEqual([]);
+  });
+
+  it("drops an App variable whose name could not be a plain file name", () => {
+    const env = buildRunnerEnv(createInput({ appEnv: { "../escape": "a", "1ST": "b", "WITH SPACE": "c", "A:B": "d", "": "e", _KEPT_1: "f" } }));
+
+    expect(env.CONSOLE_APP_ENV).toBe("_KEPT_1:Zg==");
   });
 
   it("returns empty values for a public repository and a registry without credentials", () => {
@@ -42,6 +59,7 @@ describe(buildRunnerEnv.name, () => {
     expect(env).toEqual(
       expect.objectContaining({
         CONSOLE_GIT_TOKEN: "",
+        CONSOLE_APP_DIR: "",
         CONSOLE_REGISTRY_AUTH: "",
         CONSOLE_CREATOR_FLAGS: "",
         CONSOLE_KEEP_ALIVE: "false"
@@ -75,6 +93,7 @@ describe(buildRunnerEnv.name, () => {
       reportToken: "report-token",
       timeoutSeconds: 1800,
       maxSourceKb: 1_048_576,
+      appEnv: {},
       keepAlive: true,
       ...overrides
     };
@@ -87,8 +106,9 @@ const REGISTRY_CREDENTIALS = { host: "registry.example.com", username: "builder"
 
 describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
   it("sends the report token and the content type to Console in curl's config on stdin, off curl's command line", async () => {
-    const { requests, commands } = await setup({});
+    const { requests, commands, exitCode } = await setup({});
 
+    expect(exitCode).toBe(0);
     expect(requests.map(({ path, headers }) => [path, headers["x-console-build-token"], headers["content-type"]])).toEqual(
       expect.arrayContaining([
         ["/v1/app-builds/build-1/logs?offset=0", REPORT_TOKEN, "text/plain"],
@@ -142,9 +162,167 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     ]);
   });
 
-  async function setup(input: Partial<BuildRunnerInput>) {
+  it("writes each App variable byte for byte to its own file of the platform directory it hands the lifecycle", async () => {
+    const appEnv = {
+      NEXT_PUBLIC_API_URL: "https://api.example.com",
+      MULTILINE: "line one\nline \"two\" with \\ and 'quotes'\n",
+      UNICODE: "caf\u00e9 \u2603",
+      EMPTY: ""
+    };
+    const { commands, platformDir } = await setup({ appEnv });
+
+    expect(readdirSync(join(platformDir, "env")).sort()).toEqual(Object.keys(appEnv).sort());
+    expect(Object.fromEntries(Object.keys(appEnv).map(name => [name, readFileSync(join(platformDir, "env", name), "utf8")]))).toEqual(appEnv);
+    expect(commands.find(({ name }) => name === "timeout")?.args).toContain(`-platform=${platformDir}`);
+  });
+
+  it("hands an empty platform directory to the lifecycle for an App without variables", async () => {
+    const { platformDir, logs } = await setup({});
+
+    expect(readdirSync(join(platformDir, "env"))).toEqual([]);
+    expect(logs).toContain("Passing 0 App variables to the build\n");
+  });
+
+  it("never runs an App variable's value as shell code", async () => {
+    const workDir = mkdtempSync(join(tmpdir(), "build-runner-injection-"));
+    onTestFinished(() => rmSync(workDir, { recursive: true, force: true }));
+    const injected = join(workDir, "injected");
+    const appEnv = { SUBSHELL: `$(touch ${injected})`, BACKTICKS: `\`touch ${injected}\``, BREAKOUT: `"; touch ${injected}; echo "` };
+    const { platformDir } = await setup({ appEnv });
+
+    expect(existsSync(injected)).toBe(false);
+    expect(readFileSync(join(platformDir, "env", "BREAKOUT"), "utf8")).toBe(appEnv.BREAKOUT);
+  });
+
+  it("keeps App variables off every command line and out of the build log, logging only how many were passed", async () => {
+    const secret = `npm_${faker.string.alphanumeric(36)}`;
+    const { commands, logs } = await setup({ appEnv: { NPM_TOKEN: secret, NEXT_PUBLIC_API_URL: "https://api.example.com" } });
+
+    expect(argumentsOf(commands)).not.toContain(secret);
+    expect(argumentsOf(commands)).not.toContain(Buffer.from(secret).toString("base64"));
+    expect(logs).not.toContain(secret);
+    expect(logs).toContain("Passing 2 App variables to the build\n");
+  });
+
+  it("leaves the runner's own variables alone when the App sets ones of the same name", async () => {
+    const { commands, platformDir } = await setup({ appEnv: { PATH: "/nowhere", CONSOLE_IMAGE: "attacker.example.com/image" } });
+
+    expect(commands.find(({ name }) => name === "timeout")).toMatchObject({
+      args: expect.arrayContaining(["/cnb/lifecycle/creator", "registry.example.com/apps/app-1:build-1"]),
+      registryAuth: ""
+    });
+    expect(readFileSync(join(platformDir, "env", "PATH"), "utf8")).toBe("/nowhere");
+  });
+
+  it("skips an item of the App variables whose name could leave the platform directory", async () => {
+    const encoded = (value: string) => Buffer.from(value).toString("base64");
+    const { platformDir, state } = await setup({
+      rawAppEnv: `../escape:${encoded("a")} 1ST:${encoded("b")} :${encoded("c")} env/NESTED:${encoded("d")} KEPT:${encoded("e")}`
+    });
+
+    expect(readdirSync(join(platformDir, "env"))).toEqual(["KEPT"]);
+    expect(existsSync(join(state, "escape"))).toBe(false);
+    expect(existsSync(join(platformDir, "escape"))).toBe(false);
+  });
+
+  it("builds the repository root when the App names no root directory", async () => {
+    const { commands, state } = await setup({});
+
+    expect(creatorArgumentsOf(commands)).toContain(`-app=${state}/source`);
+  });
+
+  it("builds the root directory of a monorepo", async () => {
+    const { commands, exitCode, sourceDir } = await setup({
+      rootDirectory: "apps/web",
+      checkout: ({ sourceDir }) => mkdirSync(join(sourceDir, "apps/web"), { recursive: true })
+    });
+
+    expect(exitCode).toBe(0);
+    expect(creatorArgumentsOf(commands)).toContain(`-app=${realpathSync(sourceDir)}/apps/web`);
+  });
+
+  it("builds a root directory reached through a link that stays inside the checkout", async () => {
+    const { commands, exitCode, sourceDir } = await setup({
+      rootDirectory: "apps/web",
+      checkout: ({ sourceDir }) => {
+        mkdirSync(join(sourceDir, "packages/web"), { recursive: true });
+        mkdirSync(join(sourceDir, "apps"));
+        symlinkSync("../packages/web", join(sourceDir, "apps/web"));
+      }
+    });
+
+    expect(exitCode).toBe(0);
+    expect(creatorArgumentsOf(commands)).toContain(`-app=${realpathSync(sourceDir)}/packages/web`);
+  });
+
+  it("keeps a trailing newline of the resolved root directory instead of building a sibling it names", async () => {
+    const { commands, exitCode, sourceDir } = await setup({
+      rootDirectory: "apps/web",
+      checkout: ({ sourceDir, workDir }) => {
+        mkdirSync(join(workDir, "outside"));
+        mkdirSync(join(sourceDir, "apps/x\n"), { recursive: true });
+        symlinkSync("x\n", join(sourceDir, "apps/web"));
+        symlinkSync(join(workDir, "outside"), join(sourceDir, "apps/x"));
+      }
+    });
+
+    expect(exitCode).toBe(0);
+    expect(creatorArgumentsOf(commands)).toContain(`-app=${realpathSync(sourceDir)}/apps/x\n`);
+  });
+
+  it("passes a root directory with shell syntax in its name as data, never as code", async () => {
+    const rootDirectory = "apps/$(touch pwned)`touch pwned`;touch pwned";
+    const { commands, exitCode, sourceDir } = await setup({
+      rootDirectory,
+      checkout: ({ sourceDir }) => mkdirSync(join(sourceDir, rootDirectory), { recursive: true })
+    });
+
+    expect(exitCode).toBe(0);
+    expect(creatorArgumentsOf(commands)).toContain(`-app=${realpathSync(sourceDir)}/${rootDirectory}`);
+    expect(existsSync(join(sourceDir, "pwned"))).toBe(false);
+  });
+
+  it.each([
+    { reason: "is missing from the commit", checkout: () => undefined },
+    { reason: "names a file", checkout: ({ sourceDir }: CheckoutPaths) => writeFileSync(join(sourceDir, "web"), "") }
+  ])("fails the build without running the lifecycle when the root directory $reason", async ({ checkout }) => {
+    const { commands, exitCode, log, requests } = await setup({ rootDirectory: "web", checkout });
+
+    expect(exitCode).toBe(1);
+    expect(log).toContain("The root directory web is not a directory of this commit\n");
+    expect(commands.filter(({ name }) => name === "timeout")).toEqual([]);
+    expect(requests.at(-1)?.body).toBe('{"status":"failed"}');
+  });
+
+  it.each([
+    { target: "an absolute path outside", linkTo: ({ workDir }: CheckoutPaths) => join(workDir, "outside") },
+    { target: "a relative path outside", linkTo: () => "../../outside" },
+    { target: "the folder holding the checkout", linkTo: () => ".." },
+    { target: "a sibling whose name starts like the checkout", linkTo: ({ workDir }: CheckoutPaths) => join(workDir, "state/source-elsewhere") }
+  ])("fails the build without running the lifecycle when the root directory links to $target", async ({ linkTo }) => {
+    const { commands, exitCode, log, requests } = await setup({
+      rootDirectory: "web",
+      checkout: paths => {
+        mkdirSync(join(paths.workDir, "outside"));
+        mkdirSync(join(paths.workDir, "state/source-elsewhere"));
+        symlinkSync(linkTo(paths), join(paths.sourceDir, "web"));
+      }
+    });
+
+    expect(exitCode).toBe(1);
+    expect(log).toContain("The root directory web leads out of the repository\n");
+    expect(commands.filter(({ name }) => name === "timeout")).toEqual([]);
+    expect(requests.at(-1)?.body).toBe('{"status":"failed"}');
+  });
+
+  async function setup(input: Partial<BuildRunnerInput> & { rawAppEnv?: string; checkout?: (paths: CheckoutPaths) => void }) {
+    const { checkout, rawAppEnv, ...runnerInput } = input;
     const workDir = mkdtempSync(join(tmpdir(), "build-runner-"));
     onTestFinished(() => rmSync(workDir, { recursive: true, force: true }));
+    const stateDir = join(workDir, "state");
+    const sourceDir = join(stateDir, "source");
+    mkdirSync(sourceDir, { recursive: true });
+    checkout?.({ sourceDir, workDir });
     const { url, requests } = await startConsoleStub();
     const commandsFile = join(workDir, "commands");
     const binDir = join(workDir, "bin");
@@ -154,15 +332,30 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     writeRecordingStub({ binDir, name: "timeout", commandsFile, ending: "exit 0" });
     writeRecordingStub({ binDir, name: "curl", commandsFile, ending: `exec "${pathOf("curl")}" "$@"` });
 
-    const runner = spawn("sh", ["-c", BUILD_RUNNER_SCRIPT.replace("STATE=/tmp/console-build", `STATE=${join(workDir, "state")}`)], {
-      env: { ...buildRunnerEnv(createScriptInput({ reportUrl: `${url}/v1/app-builds/build-1`, ...input })), PATH: `${binDir}:${process.env.PATH}` },
+    const runnerEnv = buildRunnerEnv(createScriptInput({ reportUrl: `${url}/v1/app-builds/build-1`, ...runnerInput }));
+
+    const runner = spawn("sh", ["-c", BUILD_RUNNER_SCRIPT.replace("STATE=/tmp/console-build", `STATE=${stateDir}`)], {
+      env: { ...runnerEnv, ...(rawAppEnv !== undefined && { CONSOLE_APP_ENV: rawAppEnv }), PATH: `${binDir}:${process.env.PATH}` },
       stdio: "ignore"
     });
     const [exitCode] = await once(runner, "close");
 
-    expect(exitCode).toBe(0);
+    const logs = requests
+      .filter(({ path }) => path.includes("/logs"))
+      .map(({ body }) => body)
+      .join("");
 
-    return { requests, commands: recordedCommandsOf(commandsFile) };
+    return {
+      requests,
+      commands: recordedCommandsOf(commandsFile),
+      exitCode,
+      log: readFileSync(join(stateDir, "build.log"), "utf8"),
+      logs,
+      state: stateDir,
+      platformDir: join(stateDir, "platform"),
+      sourceDir,
+      workDir
+    };
   }
 });
 
@@ -203,6 +396,12 @@ function recordedCommandsOf(commandsFile: string) {
     });
 }
 
+type CheckoutPaths = { sourceDir: string; workDir: string };
+
+function creatorArgumentsOf(commands: ReturnType<typeof recordedCommandsOf>): string[] {
+  return commands.find(({ name, args }) => name === "timeout" && args[1] === "/cnb/lifecycle/creator")?.args ?? [];
+}
+
 function argumentsOf(commands: ReturnType<typeof recordedCommandsOf>): string {
   return commands.flatMap(({ args }) => args).join(" ");
 }
@@ -220,6 +419,7 @@ function createScriptInput(overrides: Partial<BuildRunnerInput> & { reportUrl: s
     reportToken: REPORT_TOKEN,
     timeoutSeconds: 1800,
     maxSourceKb: 1_048_576,
+    appEnv: {},
     keepAlive: false,
     ...overrides
   };

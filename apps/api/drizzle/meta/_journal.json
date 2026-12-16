@@ -1188,8 +1188,22 @@
     {
       "idx": 169,
       "version": "7",
-      "when": 1797373553770,
-      "tag": "0169_template_rate_limit_events",
+      "when": 1797372303930,
+      "tag": "0169_app_root_directory",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1797387891776,
+      "tag": "0170_registry_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1797395402123,
+      "tag": "0171_template_rate_limit_events",
       "breakpoints": true
     }
   ]

@@ -405,6 +405,7 @@ export class AppBuildService {
       cloneUrl: this.githubService.cloneUrl(reference),
       gitToken: await this.#gitTokenFor(app),
       commitSha: build.commitSha,
+      rootDirectory: app.rootDirectory,
       image: this.imageRegistryService.pushReferenceOf({ appId: app.id, buildId: build.id }),
       registryCredentials: this.imageRegistryService.credentials,
       insecureRegistryHost: this.imageRegistryService.insecureHost,
@@ -413,6 +414,7 @@ export class AppBuildService {
       reportToken,
       timeoutSeconds: this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES * 60,
       maxSourceKb: this.config.GIT_DEPLOYMENTS_MAX_SOURCE_KB,
+      appEnv: app.env,
       keepAlive: this.runtime.keepsFinishedBuildsAlive
     });
   }

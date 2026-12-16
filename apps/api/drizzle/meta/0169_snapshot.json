@@ -1,5 +1,5 @@
 {
-  "id": "6320a191-3d88-45b8-a783-fe88893ea8fe",
+  "id": "8ba060be-6252-416f-9046-5885c3f0419b",
   "prevId": "57f11354-c85b-416c-9fa4-8c42bf3e8893",
   "version": "7",
   "dialect": "postgresql",
@@ -8900,134 +8900,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.template_rate_limit_events": {
-      "name": "template_rate_limit_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_generate_v4()"
-        },
-        "action": {
-          "name": "action",
-          "type": "template_rate_limited_action",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "happened_at": {
-          "name": "happened_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "template_rate_limit_events_user_id_action_happened_at_idx": {
-          "name": "template_rate_limit_events_user_id_action_happened_at_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "action",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "happened_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "template_rate_limit_events_organization_id_action_happened_at_idx": {
-          "name": "template_rate_limit_events_organization_id_action_happened_at_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "action",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "happened_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "template_rate_limit_events_user_id_userSetting_id_fk": {
-          "name": "template_rate_limit_events_user_id_userSetting_id_fk",
-          "tableFrom": "template_rate_limit_events",
-          "tableTo": "userSetting",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "template_rate_limit_events_organization_id_organizations_id_fk": {
-          "name": "template_rate_limit_events_organization_id_organizations_id_fk",
-          "tableFrom": "template_rate_limit_events",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.template_reports": {
       "name": "template_reports",
       "schema": "",
@@ -10259,6 +10131,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "root_directory": {
+          "name": "root_directory",
+          "type": "varchar(256)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "preset": {
           "name": "preset",
           "type": "varchar(50)",
@@ -11276,16 +11154,6 @@
         "reinstate_publisher",
         "verify_publisher",
         "unverify_publisher"
-      ]
-    },
-    "public.template_rate_limited_action": {
-      "name": "template_rate_limited_action",
-      "schema": "public",
-      "values": [
-        "create",
-        "version",
-        "publish",
-        "report"
       ]
     },
     "public.template_report_reason": {

@@ -10,6 +10,8 @@ import { useSnackbar } from "notistack";
 import { LengthCounter } from "@src/components/shared/LengthCounter/LengthCounter";
 import { UserContentMarkdown } from "@src/components/shared/UserContentMarkdown/UserContentMarkdown";
 import { describeTemplateRefusal } from "@src/components/templates/describeTemplateRefusal";
+import { readTemplateRateLimit } from "@src/components/templates/publishing/readPublishRefusal";
+import { readTemplateQuota } from "@src/components/templates/quota/readTemplateQuota";
 import { rehypeRemoveDeployBadge } from "@src/components/templates/rehypeRemoveDeployBadge/rehypeRemoveDeployBadge";
 import { useCreateTemplateVersionMutation } from "@src/queries/useUserTemplateQueries";
 import type { TemplateVersionDetail } from "@src/types/marketplace-template";
@@ -66,9 +68,8 @@ export const TemplateReadmeTab: FC<TemplateReadmeTabProps> = ({ templateId, vers
         setHasNewerVersion(true);
         return;
       }
-      enqueueSnackbar(<Snackbar title="Couldn't save the README" subTitle={describeTemplateRefusal(error) ?? "Try again in a moment."} iconVariant="error" />, {
-        variant: "error"
-      });
+      const reason = describeTemplateRefusal(error) ?? readTemplateRateLimit(error) ?? readTemplateQuota(error) ?? "Try again in a moment.";
+      enqueueSnackbar(<Snackbar title="Couldn't save the README" subTitle={reason} iconVariant="error" />, { variant: "error" });
     }
   };
 

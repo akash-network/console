@@ -12,7 +12,16 @@ import userEvent from "@testing-library/user-event";
 import { buildApp, buildAppBuild, buildRepositoryPreview } from "@tests/seeders/app";
 
 const PREVIEW = buildRepositoryPreview({ repository: "acme/web", suggestedName: "web" });
-const CONFIGURATION: AppConfiguration = { name: "web", branch: "main", port: 3000, cpu: 1, memory: "1Gi", storage: "2Gi", env: { LOG_LEVEL: "info" } };
+const CONFIGURATION: AppConfiguration = {
+  name: "web",
+  branch: "main",
+  rootDirectory: "apps/web",
+  port: 3000,
+  cpu: 1,
+  memory: "1Gi",
+  storage: "2Gi",
+  env: { LOG_LEVEL: "info" }
+};
 
 describe(ImportAppPage.name, () => {
   it("opens on the repository step under New deployment", () => {
@@ -49,8 +58,9 @@ describe(ImportAppPage.name, () => {
     finishReading({ data: PREVIEW });
 
     await waitFor(() => expect(ConfigureApp).toHaveBeenCalled());
-    expect(ConfigureApp.mock.lastCall?.[0]).toMatchObject({ preview: PREVIEW, isDeploying: false });
+    expect(ConfigureApp.mock.lastCall?.[0]).toMatchObject({ preview: PREVIEW, detectedRootDirectory: "", isDetecting: false, isDeploying: false });
     expect(ConfigureApp.mock.lastCall?.[0].error).toBeUndefined();
+    expect(ConfigureApp.mock.lastCall?.[0].detectionError).toBeUndefined();
     expect(screen.queryByRole("button", { name: "choose private" })).not.toBeInTheDocument();
   });
 
@@ -186,6 +196,126 @@ describe(ImportAppPage.name, () => {
     }
   );
 
+  it("detects the framework again in the root directory chosen, for the same repository", async () => {
+    const { user, previewRepository, ConfigureApp } = setup({});
+    const detectedInDirectory = buildRepositoryPreview({ repository: "acme/web", preset: { id: "astro", label: "Astro" } });
+    let finishDetecting: (response: Awaited<ReturnType<typeof previewRepository>>) => void = () => undefined;
+
+    await user.click(screen.getByRole("button", { name: "choose private" }));
+    previewRepository.mockReturnValue(new Promise(resolve => (finishDetecting = resolve)));
+    await user.click(await screen.findByRole("button", { name: "detect apps/web" }));
+
+    expect(previewRepository).toHaveBeenLastCalledWith({
+      data: { repository: "https://github.com/acme/web", githubInstallationId: "inst-1", rootDirectory: "apps/web" }
+    });
+    expect(ConfigureApp.mock.lastCall?.[0]).toMatchObject({ preview: PREVIEW, detectedRootDirectory: "", isDetecting: true });
+
+    finishDetecting({ data: detectedInDirectory });
+
+    await waitFor(() =>
+      expect(ConfigureApp.mock.lastCall?.[0]).toMatchObject({ preview: detectedInDirectory, detectedRootDirectory: "apps/web", isDetecting: false })
+    );
+  });
+
+  it("passes on why the root directory could not be read, keeping the earlier detection", async () => {
+    const { user, previewRepository, ConfigureApp } = setup({});
+
+    await user.click(screen.getByRole("button", { name: "choose private" }));
+    previewRepository.mockRejectedValue(new ApiError(400, { message: "Directory apps/web was not found on branch main" }, "POST /v1/app-repositories/preview"));
+    await user.click(await screen.findByRole("button", { name: "detect apps/web" }));
+
+    await waitFor(() => expect(ConfigureApp.mock.lastCall?.[0].detectionError).toBe("Directory apps/web was not found on branch main"));
+    expect(ConfigureApp.mock.lastCall?.[0]).toMatchObject({ preview: PREVIEW, detectedRootDirectory: "", isDetecting: false });
+  });
+
+  it("clears the reason a root directory could not be read once another one is detected", async () => {
+    const { user, previewRepository, ConfigureApp } = setup({});
+
+    await user.click(screen.getByRole("button", { name: "choose private" }));
+    previewRepository.mockRejectedValueOnce(new Error("offline"));
+    await user.click(await screen.findByRole("button", { name: "detect apps/web" }));
+    await waitFor(() => expect(ConfigureApp.mock.lastCall?.[0].detectionError).toBe("Couldn't read this repository right now. Try again in a moment."));
+    await user.click(screen.getByRole("button", { name: "detect apps/api" }));
+
+    await waitFor(() => expect(ConfigureApp.mock.lastCall?.[0].detectedRootDirectory).toBe("apps/api"));
+    expect(ConfigureApp.mock.lastCall?.[0].detectionError).toBeUndefined();
+  });
+
+  it("keeps only the latest detection when the same root directory is chosen again", async () => {
+    const { user, previewRepository, ConfigureApp } = setup({});
+    const settles: Array<(response: Awaited<ReturnType<typeof previewRepository>>) => void> = [];
+
+    await user.click(screen.getByRole("button", { name: "choose private" }));
+    previewRepository.mockImplementation(() => new Promise(resolve => settles.push(resolve)));
+    await user.click(await screen.findByRole("button", { name: "detect apps/web" }));
+    await user.click(screen.getByRole("button", { name: "detect apps/api" }));
+    await user.click(screen.getByRole("button", { name: "detect apps/web" }));
+    settles[0]({ data: buildRepositoryPreview({ preset: { id: "astro", label: "Astro" } }) });
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(ConfigureApp.mock.lastCall?.[0]).toMatchObject({ preview: PREVIEW, isDetecting: true });
+  });
+
+  it("ignores an earlier detection that fails after another root directory was chosen", async () => {
+    const { user, previewRepository, ConfigureApp } = setup({});
+    const settles: Array<{ resolve: (response: Awaited<ReturnType<typeof previewRepository>>) => void; reject: (error: Error) => void }> = [];
+
+    await user.click(screen.getByRole("button", { name: "choose private" }));
+    previewRepository.mockImplementation(() => new Promise((resolve, reject) => settles.push({ resolve, reject })));
+    await user.click(await screen.findByRole("button", { name: "detect apps/web" }));
+    await user.click(screen.getByRole("button", { name: "detect apps/api" }));
+    settles[0].reject(new Error("too late"));
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(ConfigureApp.mock.lastCall?.[0]).toMatchObject({ preview: PREVIEW, detectedRootDirectory: "", isDetecting: true });
+    expect(ConfigureApp.mock.lastCall?.[0].detectionError).toBeUndefined();
+
+    const latest = buildRepositoryPreview({ preset: { id: "go", label: "Go" } });
+    settles[1].resolve({ data: latest });
+
+    await waitFor(() => expect(ConfigureApp.mock.lastCall?.[0]).toMatchObject({ preview: latest, detectedRootDirectory: "apps/api", isDetecting: false }));
+  });
+
+  it.each([
+    { outcome: "succeeds", settle: (resolve: () => void) => resolve() },
+    { outcome: "fails", settle: (_resolve: () => void, reject: () => void) => reject() }
+  ])("stays on the repository step when a detection that $outcome ends after going back", async ({ settle }) => {
+    const { user, previewRepository, ConfigureApp } = setup({});
+    let resolveDetection: () => void = () => undefined;
+    let rejectDetection: () => void = () => undefined;
+
+    await user.click(screen.getByRole("button", { name: "choose private" }));
+    previewRepository.mockReturnValue(
+      new Promise((resolve, reject) => {
+        resolveDetection = () => resolve({ data: PREVIEW });
+        rejectDetection = () => reject(new Error("offline"));
+      })
+    );
+    await user.click(await screen.findByRole("button", { name: "detect apps/web" }));
+    await user.click(screen.getByRole("button", { name: "back" }));
+    const renders = ConfigureApp.mock.calls.length;
+    settle(resolveDetection, rejectDetection);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(screen.getByRole("button", { name: "choose private" })).toBeInTheDocument();
+    expect(ConfigureApp).toHaveBeenCalledTimes(renders);
+  });
+
+  it("forgets the root directory step when going back and choosing again", async () => {
+    const { user, previewRepository, ConfigureApp } = setup({});
+
+    await user.click(screen.getByRole("button", { name: "choose private" }));
+    previewRepository.mockRejectedValueOnce(new Error("offline"));
+    await user.click(await screen.findByRole("button", { name: "detect apps/web" }));
+    await waitFor(() => expect(ConfigureApp.mock.lastCall?.[0].detectionError).toBeDefined());
+    await user.click(screen.getByRole("button", { name: "back" }));
+    await user.click(screen.getByRole("button", { name: "choose private" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "deploy" })).toBeInTheDocument());
+    expect(ConfigureApp.mock.lastCall?.[0]).toMatchObject({ detectedRootDirectory: "", isDetecting: false });
+    expect(ConfigureApp.mock.lastCall?.[0].detectionError).toBeUndefined();
+  });
+
   it("goes back to the repository step", async () => {
     const { user } = setup({});
 
@@ -220,10 +350,16 @@ describe(ImportAppPage.name, () => {
         </button>
       </>
     ));
-    const ConfigureApp = vi.fn<typeof DEPENDENCIES.ConfigureApp>(({ onDeploy, onBack }) => (
+    const ConfigureApp = vi.fn<typeof DEPENDENCIES.ConfigureApp>(({ onDeploy, onBack, onRootDirectoryChange }) => (
       <>
         <button type="button" onClick={() => onDeploy(CONFIGURATION)}>
           deploy
+        </button>
+        <button type="button" onClick={() => onRootDirectoryChange("apps/web")}>
+          detect apps/web
+        </button>
+        <button type="button" onClick={() => onRootDirectoryChange("apps/api")}>
+          detect apps/api
         </button>
         <button type="button" onClick={onBack}>
           back

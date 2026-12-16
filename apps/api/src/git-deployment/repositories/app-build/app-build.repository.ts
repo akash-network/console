@@ -9,7 +9,7 @@ import type { AppBuildStatus } from "@src/git-deployment/model-schemas";
 type Table = ApiPgTables["AppBuilds"];
 export type AppBuildInput = Partial<Table["$inferInsert"]>;
 export type AppBuildOutput = Table["$inferSelect"];
-export type AppBuildSummary = Omit<AppBuildOutput, "logs" | "reportTokenHash">;
+export type AppBuildSummary = Omit<AppBuildOutput, "logs" | "reportTokenHash" | "registrySecretHash">;
 
 export const UNFINISHED_BUILD_STATUSES: readonly AppBuildStatus[] = ["queued", "building", "deploying"];
 
@@ -76,7 +76,7 @@ export class AppBuildRepository extends BaseRepository<Table, AppBuildInput, App
 }
 
 function summaryColumnsOf(table: Table) {
-  const { logs: _logs, reportTokenHash: _reportTokenHash, ...columns } = getTableColumns(table);
+  const { logs: _logs, reportTokenHash: _reportTokenHash, registrySecretHash: _registrySecretHash, ...columns } = getTableColumns(table);
 
   return columns;
 }
