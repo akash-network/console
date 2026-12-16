@@ -338,7 +338,7 @@ describe(ImportAppPage.name, () => {
     const previewRepository = vi.fn<ReturnType<typeof DEPENDENCIES.usePreviewAppRepositoryMutation>["mutateAsync"]>().mockResolvedValue({ data: PREVIEW });
     const createApp = vi
       .fn<ReturnType<typeof DEPENDENCIES.useCreateAppMutation>["mutateAsync"]>()
-      .mockResolvedValue({ data: input.createdApp ?? buildApp({ id: "app-1" }) });
+      .mockResolvedValue({ data: { ...(input.createdApp ?? buildApp({ id: "app-1" })), readiness: [] } });
     const Layout = vi.fn<typeof DEPENDENCIES.Layout>(({ children }) => <>{children}</>);
     const RepositorySource = vi.fn<typeof DEPENDENCIES.RepositorySource>(({ onChoose }) => (
       <>

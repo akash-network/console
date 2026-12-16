@@ -8,6 +8,7 @@ import type {
   AppOutputSchema,
   AppResponse,
   CreateAppRequest,
+  CreateAppResponse,
   InspectAppRepositoryRequest,
   InspectAppRepositoryResponse,
   ListAppBuildsResponse,
@@ -74,8 +75,10 @@ export class AppController {
     { action: "sign", subject: "UserWallet" },
     { action: "create", subject: "App" }
   ])
-  async create(input: CreateAppRequest["data"]): Promise<AppResponse> {
-    return { data: toAppOutput(await this.appService.create(input)) };
+  async create(input: CreateAppRequest["data"]): Promise<CreateAppResponse> {
+    const created = await this.appService.create(input);
+
+    return { data: { ...toAppOutput(created), readiness: created.readiness } };
   }
 
   @Protected([{ action: "read", subject: "App" }])

@@ -68,6 +68,7 @@ export const buildRepositoryPreview = (overrides: Partial<RepositoryPreview> = {
     defaultBranch: "main",
     branches: ["main", "develop"],
     preset: { id: "node", label: "Node.js" },
+    readiness: [],
     suggestedName: name,
     ...overrides
   };

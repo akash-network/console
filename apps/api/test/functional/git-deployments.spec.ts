@@ -333,6 +333,10 @@ describe("Git deployments", () => {
           defaultBranch: "main",
           branches: ["main", "staging"],
           preset: { id: "nextjs", label: "Next.js" },
+          readiness: [
+            { code: "node_no_lockfile", severity: "warning", message: expect.stringContaining("package-lock.json") },
+            { code: "node_no_start", severity: "warning", message: expect.stringContaining("no start script") }
+          ],
           suggestedName: repository.split("/")[1]
         }
       });
@@ -504,7 +508,11 @@ describe("Git deployments", () => {
       const { data: createdApp } = (await created.json()) as AppResponse;
 
       expect(created.status).toBe(201);
-      expect(createdApp).toMatchObject({ rootDirectory: null, preset: "nextjs" });
+      expect(createdApp).toMatchObject({
+        rootDirectory: null,
+        preset: "nextjs",
+        readiness: [expect.objectContaining({ code: "node_no_lockfile" }), expect.objectContaining({ code: "node_no_start" })]
+      });
       expect(await findApp(createdApp.id)).toMatchObject({ rootDirectory: null });
     });
 

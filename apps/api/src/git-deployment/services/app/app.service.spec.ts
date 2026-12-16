@@ -26,6 +26,12 @@ import { createOrganization } from "@test/seeders/organization.seeder";
 import { createOrganizationContext } from "@test/seeders/organization-context.seeder";
 import { createUser } from "@test/seeders/user.seeder";
 
+const PROBE_CONTENTS: Record<string, string> = {
+  "requirements.txt": "flask==3.0\n",
+  Procfile: "worker: celery -A tasks worker\n",
+  ".gitattributes": "*.onnx filter=lfs diff=lfs merge=lfs -text\n"
+};
+
 const REPOSITORY_NOT_FOUND = "Repository not found. A private repository has to be imported through a connected GitHub account.";
 
 describe(AppService.name, () => {
@@ -34,8 +40,8 @@ describe(AppService.name, () => {
       const { service, githubService, githubInstallationRepository } = setup();
       githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop", defaultBranch: "trunk", isPrivate: false }));
       githubService.listBranches.mockResolvedValue(["trunk", "next"]);
-      githubService.listFiles.mockResolvedValue(["package.json", "README.md"]);
-      githubService.readFile.mockResolvedValue(JSON.stringify({ dependencies: { next: "15.0.0" } }));
+      githubService.listFiles.mockResolvedValue(["package.json", "package-lock.json", "README.md"]);
+      githubService.readFile.mockResolvedValue(JSON.stringify({ dependencies: { next: "15.0.0" }, scripts: { start: "next start" } }));
 
       const inspection = await service.inspectRepository({ repository: "https://github.com/acme/web-shop" });
 
@@ -46,6 +52,7 @@ describe(AppService.name, () => {
         defaultBranch: "trunk",
         branches: ["trunk", "next"],
         preset: { id: "nextjs", label: "Next.js" },
+        readiness: [],
         suggestedName: "web-shop"
       });
       expect(githubInstallationRepository.findConnectedById).not.toHaveBeenCalled();
@@ -180,7 +187,75 @@ describe(AppService.name, () => {
       });
     });
 
-    it("leaves detection to the build for a repository without any known file", async () => {
+    it("reads the Procfile and .gitattributes of the root and warns about what will go wrong", async () => {
+      const { service, githubService } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/api", defaultBranch: "main" }));
+      githubService.listFiles.mockResolvedValue(["requirements.txt", "Procfile", ".gitattributes", "app.py"]);
+      githubService.readFile.mockImplementation(async (_, path) => PROBE_CONTENTS[path]);
+
+      const inspection = await service.inspectRepository({ repository: "acme/api" });
+
+      expect(inspection.preset).toEqual({ id: "flask", label: "Flask" });
+      expect(inspection.readiness.map(({ code, severity }) => [code, severity])).toEqual([
+        ["python_no_procfile", "warning"],
+        ["lfs_files", "warning"]
+      ]);
+      expect(githubService.readFile.mock.calls.map(([, path]) => path).sort()).toEqual([".gitattributes", "Procfile", "requirements.txt"]);
+      expect(githubService.listFiles).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads the .gitmodules and .gitattributes at the top of a monorepo, where Git looks for them", async () => {
+      const { service, githubService } = setup();
+      const reference = { owner: "acme", name: "monorepo" };
+      githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/monorepo", defaultBranch: "main" }));
+      githubService.listFiles.mockImplementation(async (_, directory) =>
+        directory === "apps/api" ? ["go.mod", ".gitattributes"] : [".gitmodules", ".gitattributes", "package.json"]
+      );
+      githubService.readFile.mockImplementation(async (_, path) =>
+        path === ".gitmodules" ? '[submodule "x"]\n\turl = git@github.com:acme/x.git\n' : "* text=auto"
+      );
+
+      const inspection = await service.inspectRepository({ repository: "acme/monorepo", rootDirectory: "apps/api" });
+
+      expect(inspection.readiness.map(({ code, severity }) => [code, severity])).toEqual([["submodules", "warning"]]);
+      expect(githubService.listFiles).toHaveBeenCalledWith(reference, null, "main", undefined);
+      expect(githubService.readFile.mock.calls.map(([, path]) => path).sort()).toEqual([".gitattributes", ".gitmodules", "apps/api/.gitattributes"]);
+    });
+
+    it("finds LFS from the .gitattributes at the top of a monorepo", async () => {
+      const { service, githubService } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository());
+      githubService.listFiles.mockImplementation(async (_, directory) => (directory ? ["go.mod", ".gitattributes"] : [".gitattributes"]));
+      githubService.readFile.mockImplementation(async (_, path) => (path === ".gitattributes" ? "*.bin filter=lfs" : undefined));
+
+      const inspection = await service.inspectRepository({ repository: "acme/web-shop", rootDirectory: "apps/api" });
+
+      expect(inspection.readiness.map(({ code }) => code)).toEqual(["lfs_files"]);
+    });
+
+    it("notes submodules whose .gitmodules could not be read", async () => {
+      const { service, githubService } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository());
+      githubService.listFiles.mockResolvedValue(["go.mod", ".gitmodules"]);
+      githubService.readFile.mockResolvedValue(undefined);
+
+      const inspection = await service.inspectRepository({ repository: "acme/web-shop" });
+
+      expect(inspection.readiness.map(({ code, severity }) => [code, severity])).toEqual([["submodules", "info"]]);
+    });
+
+    it("finds no LFS or submodules in a monorepo whose top could not be listed", async () => {
+      const { service, githubService } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository());
+      githubService.listFiles.mockImplementation(async (_, directory) => (directory ? ["go.mod"] : undefined));
+
+      const inspection = await service.inspectRepository({ repository: "acme/web-shop", rootDirectory: "apps/api" });
+
+      expect(inspection.readiness).toEqual([]);
+      expect(githubService.readFile).not.toHaveBeenCalled();
+    });
+
+    it("leaves the preset to the build and says the build will fail for a repository without any known file", async () => {
       const { service, githubService } = setup();
       githubService.findRepository.mockResolvedValue(createGithubRepository());
       githubService.listFiles.mockResolvedValue(["README.md", "index.html"]);
@@ -188,6 +263,7 @@ describe(AppService.name, () => {
       const inspection = await service.inspectRepository({ repository: "acme/static-site" });
 
       expect(inspection.preset).toEqual({ id: "buildpacks", label: "Other (detected at build time)" });
+      expect(inspection.readiness.map(({ code, severity }) => [code, severity])).toEqual([["no_buildpack", "error"]]);
       expect(githubService.readFile).not.toHaveBeenCalled();
     });
   });
@@ -293,7 +369,12 @@ describe(AppService.name, () => {
       );
 
       const reference = { owner: "ACME", name: "web-shop" };
-      expect(view).toEqual({ app, latestBuild, repositoryAccess: "installation" });
+      expect(view).toEqual({
+        app,
+        latestBuild,
+        repositoryAccess: "installation",
+        readiness: [expect.objectContaining({ code: "node_no_lockfile" }), expect.objectContaining({ code: "node_no_start" })]
+      });
       expect(githubService.findCommit).toHaveBeenCalledWith(reference, "trunk", "ghs_installation_token");
       expect(githubService.listFiles).toHaveBeenCalledWith(reference, null, commit.sha, "ghs_installation_token");
       expect(githubService.readFile).toHaveBeenCalledWith(reference, "package.json", commit.sha, "ghs_installation_token");
@@ -380,7 +461,7 @@ describe(AppService.name, () => {
       expect(appBuildService.queue).not.toHaveBeenCalled();
     });
 
-    it("creates an app of a public repository without an installation", async () => {
+    it("creates an app of a public repository without an installation, even when its build is expected to fail", async () => {
       const { service, githubService, appRepository, appBuildService } = setup();
       githubService.findRepository.mockResolvedValue(createGithubRepository({ isPrivate: false }));
       githubService.findCommit.mockResolvedValue(createGithubCommit());
@@ -391,7 +472,7 @@ describe(AppService.name, () => {
 
       const view = await service.create(createInput({ repository: "acme/web-shop" }));
 
-      expect(view).toEqual({ app, latestBuild, repositoryAccess: "public" });
+      expect(view).toEqual({ app, latestBuild, repositoryAccess: "public", readiness: [expect.objectContaining({ code: "no_buildpack", severity: "error" })] });
       expect(appRepository.create).toHaveBeenCalledWith(expect.objectContaining({ githubInstallationId: null }));
     });
 
