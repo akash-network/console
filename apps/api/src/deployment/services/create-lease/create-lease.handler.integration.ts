@@ -25,7 +25,11 @@ import {
   reconcileLeaseCreateOptionsFor
 } from "@src/deployment/services/reconcile-lease-create/reconcile-lease-create.job";
 import { pendingLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
-import { ProviderService } from "@src/provider/services/provider/provider.service";
+import {
+  PROVIDER_MANIFEST_VERSION_STALE_ERROR_CODE,
+  PROVIDER_MANIFEST_VERSION_STALE_MESSAGE,
+  ProviderService
+} from "@src/provider/services/provider/provider.service";
 import { CreateLeaseHandler } from "./create-lease.handler";
 import { CREATE_LEASE_RETRY_OPTIONS, CreateLease, createLeaseKeyFor, leaseWalletRefOf, type OneClickPick } from "./create-lease.job";
 
@@ -79,6 +83,63 @@ describe(CreateLeaseHandler.name, () => {
     const leaseReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "onboarding_lease_created");
     expect(leaseReports).toEqual([
       [actorId, "onboarding_lease_created", { category: "onboarding", dseq: leases[0].dseq, providers: [leases[0].provider], pickedBy: "console" }]
+    ]);
+  });
+
+  it("reports a lease the member picked the provider for as created once, run the way a worker runs it", async () => {
+    const { createInBackground, awaitCompleted, analyticsService, actorId, leases, activityId } = await setup();
+
+    await createInBackground();
+
+    await awaitCompleted();
+    const leaseReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "lease_created");
+    expect(leaseReports).toEqual([
+      [
+        actorId,
+        "lease_created",
+        { category: "deployments", dseq: leases[0].dseq, providers: [leases[0].provider] },
+        { insertId: `lease_created:${activityId}` }
+      ]
+    ]);
+  });
+
+  it("reports a manifest the provider refused as a lease that failed at the manifest stage", async () => {
+    const { createInBackground, awaitCompleted, analyticsService, providerService, actorId, leases } = await setup();
+    providerService.sendManifest.mockRejectedValue(
+      createError(422, "refused", { errorCode: "provider_manifest_invalid", data: { reason: "invalid manifest" } })
+    );
+
+    await createInBackground();
+
+    await awaitCompleted();
+    const failureReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "lease_create_failed");
+    expect(failureReports).toEqual([
+      [
+        actorId,
+        "lease_create_failed",
+        { category: "deployments", dseq: leases[0].dseq, providers: [leases[0].provider], errorCode: "provider_manifest_invalid", failureStage: "manifest" },
+        { insertId: expect.stringMatching(/^lease_create_failed:/) }
+      ]
+    ]);
+  });
+
+  it("reports a provider still behind the chain as a manifest it did not receive, failed at the provider stage", async () => {
+    const { createInBackground, waitForJobIn, analyticsService, providerService, actorId, leases } = await setup();
+    providerService.sendManifest.mockRejectedValue(
+      createError(409, PROVIDER_MANIFEST_VERSION_STALE_MESSAGE, { errorCode: PROVIDER_MANIFEST_VERSION_STALE_ERROR_CODE })
+    );
+
+    await createInBackground({ retryLimit: 0 });
+
+    await waitForJobIn("failed");
+    const failureReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "lease_create_failed");
+    expect(failureReports).toEqual([
+      [
+        actorId,
+        "lease_create_failed",
+        { category: "deployments", dseq: leases[0].dseq, providers: [leases[0].provider], errorCode: "manifest_not_delivered", failureStage: "provider" },
+        { insertId: expect.stringMatching(/^lease_create_failed:/) }
+      ]
     ]);
   });
 
