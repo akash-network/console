@@ -3,6 +3,38 @@ import { describe, expect, it } from "vitest";
 import { envSchema } from "./env.config";
 
 describe("git deployment envSchema", () => {
+  describe("GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS", () => {
+    it("lets registry tokens live five minutes by default", () => {
+      expect(envSchema.parse({}).GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS).toBe(300);
+    });
+
+    it("reads the lifetime set", () => {
+      expect(envSchema.parse({ GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS: "120" }).GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS).toBe(120);
+    });
+
+    it.each(["0", "-1", "1.5", "five"])("refuses the lifetime %j", ttl => {
+      expect(envSchema.safeParse({ GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS: ttl }).success).toBe(false);
+    });
+  });
+
+  it("leaves registry token signing unset when its settings are blank", () => {
+    const config = envSchema.parse({
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_PRIVATE_KEY: "",
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_CERTIFICATE: "",
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_SERVICE: "",
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_ISSUER: "",
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS: ""
+    });
+
+    expect(config).toMatchObject({
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_PRIVATE_KEY: undefined,
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_CERTIFICATE: undefined,
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_SERVICE: undefined,
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_ISSUER: undefined,
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS: 300
+    });
+  });
+
   describe("GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB and GIT_DEPLOYMENTS_MAX_IMAGE_MB", () => {
     it("accepts the default limits", () => {
       const result = envSchema.safeParse({});
