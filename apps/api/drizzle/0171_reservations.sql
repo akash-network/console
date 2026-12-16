@@ -27,9 +27,9 @@ CREATE TABLE "reservation_versions" (
 	CONSTRAINT "reservation_versions_reservation_id_version_unique" UNIQUE("reservation_id","version")
 );
 --> statement-breakpoint
-ALTER TABLE "user_wallets" ADD COLUMN "reservation_id" uuid;--> statement-breakpoint
 ALTER TABLE "reservations" ADD CONSTRAINT "reservations_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reservation_versions" ADD CONSTRAINT "reservation_versions_reservation_id_reservations_id_fk" FOREIGN KEY ("reservation_id") REFERENCES "public"."reservations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "user_wallets" ADD COLUMN "reservation_id" uuid;--> statement-breakpoint
 ALTER TABLE "user_wallets" ADD CONSTRAINT "user_wallets_reservation_id_reservations_id_fk" FOREIGN KEY ("reservation_id") REFERENCES "public"."reservations"("id") ON DELETE no action ON UPDATE no action NOT VALID;--> statement-breakpoint
 CREATE UNIQUE INDEX "user_wallets_organization_id_unique_next" ON "user_wallets" USING btree ("organization_id") WHERE "user_wallets"."organization_id" IS NOT NULL AND "user_wallets"."reservation_id" IS NULL;--> statement-breakpoint
 DROP INDEX "user_wallets_organization_id_unique";--> statement-breakpoint
