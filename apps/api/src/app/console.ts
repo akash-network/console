@@ -19,6 +19,7 @@ import { TrialCreditSpendRollupService } from "@src/dashboard/services/trial-cre
 import { TopUpDeploymentsController } from "@src/deployment/controllers/deployment/top-up-deployments.controller";
 import { GpuBotController } from "@src/deployment/controllers/gpu-bot/gpu-bot.controller";
 import { LeaseGpuController } from "@src/deployment/controllers/lease-gpu.controller";
+import { PullCredentialRotationService } from "@src/git-deployment/services/pull-credential-rotation/pull-credential-rotation.service";
 import { GpuMarketPriceService } from "@src/gpu/services/gpu-market-price/gpu-market-price.service";
 import { ProviderController } from "@src/provider/controllers/provider/provider.controller";
 import { DataKeyRekeyController } from "@src/secret/controllers/data-key-rekey/data-key-rekey.controller";
@@ -291,6 +292,16 @@ program
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {
       return container.resolve(TeamSecretsResealController).resealTeamDeployments(options);
+    });
+  });
+
+program
+  .command("rotate-git-app-pull-credentials")
+  .description("Write a pull credential of its own into every running Git deployment App and revoke the ones it replaces, so the shared registry credential can be removed")
+  .option("-d, --dry-run", "Count the Apps that would get a new credential without changing anything", false)
+  .action(async (options, command) => {
+    await executeCliHandler(command.name(), async () => {
+      return container.resolve(PullCredentialRotationService).rotateAll({ dryRun: options.dryRun });
     });
   });
 

@@ -17,7 +17,7 @@ import { GithubInstallationRepository } from "@src/git-deployment/repositories/g
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
 import { type AppRuntime, AppRuntimeBusyError } from "@src/git-deployment/services/app-runtime/app-runtime";
 import { type GithubCommit, GithubService } from "@src/git-deployment/services/github/github.service";
-import { type BuildRegistryCredentials, ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
+import { type BuildRegistryCredentials, ImageRegistryService, type IssuedPullCredentials } from "@src/git-deployment/services/image-registry/image-registry.service";
 
 const WATCH_INTERVAL_MS = 5_000;
 const MINUTE_MS = 60_000;
@@ -266,17 +266,20 @@ export class AppBuildService {
     await this.#stopBuild(app, build);
 
     try {
+      const { credentials, credentialId } = await this.#issuePullCredentialsBeforeLocking(app.id);
+
       await this.txService.transaction(async () => {
         const lockedApp = await this.appRepository.unscoped("git-deployment-builds").lockById(app.id);
         const current = await this.appBuildRepository.findById(buildId);
 
         if (!lockedApp || current?.status !== "deploying" || !current.image) return;
 
-        const release = { image: current.image, credentials: this.imageRegistryService.credentials };
+        const release = { image: current.image, credentials };
         const productionDeploymentRef = await this.txService.outsideTransaction(() => this.runtime.deploy(lockedApp, release));
         const deadline = new Date(Date.now() + this.config.GIT_DEPLOYMENTS_DEPLOY_TIMEOUT_MINUTES * MINUTE_MS).toISOString();
 
-        await this.appRepository.unscoped("git-deployment-builds").updateById(app.id, { productionDeploymentRef });
+        await this.appRepository.unscoped("git-deployment-builds").updateById(app.id, { productionDeploymentRef, ...(credentialId && { registryCredentialId: credentialId }) });
+        if (credentialId) await this.imageRegistryService.revokePullCredentialsOtherThan(app.id, credentialId);
         await this.#watchLater(buildId, deadline);
       });
     } catch (error) {
@@ -285,6 +288,11 @@ export class AppBuildService {
       this.#logger.error({ event: "APP_DEPLOY_FAILED", buildId, error });
       await this.#fail(buildId, ["deploying"], `The deployment could not be updated: ${messageOf(error)}`);
     }
+  }
+
+  /** Committed on its own before the App is locked: a failure after the deployment took the credential must not roll it back, and its foreign key check would wait on the App's lock. */
+  async #issuePullCredentialsBeforeLocking(appId: string): Promise<IssuedPullCredentials> {
+    return await this.txService.outsideTransaction(() => this.imageRegistryService.issuePullCredentials(appId));
   }
 
   async watch(buildId: string, deadline: string | undefined): Promise<void> {

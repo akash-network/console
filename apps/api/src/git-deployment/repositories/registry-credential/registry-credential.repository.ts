@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
@@ -34,6 +34,13 @@ export class RegistryCredentialRepository {
       .update(this.table)
       .set({ revokedAt: sql`now()` })
       .where(and(eq(this.table.id, id), isNull(this.table.revokedAt)));
+  }
+
+  async revokeAllOfAppExcept(appId: string, keptId: string): Promise<void> {
+    await this.#cursor
+      .update(this.table)
+      .set({ revokedAt: sql`now()` })
+      .where(and(eq(this.table.appId, appId), isNull(this.table.revokedAt), ne(this.table.id, keptId)));
   }
 
   get #cursor() {

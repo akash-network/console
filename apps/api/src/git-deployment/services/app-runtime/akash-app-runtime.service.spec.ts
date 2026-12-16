@@ -396,6 +396,20 @@ describe(AkashAppRuntimeService.name, () => {
       expect(deploymentWriterService.closeInBackgroundByUserIdAndDseq).not.toHaveBeenCalled();
     });
 
+    it("writes the release's pull credential into a production deployment it moves in place", async () => {
+      const app = createApp({ productionDeploymentRef: "2222222" });
+      const image = `registry.example.com/apps/${app.id}@sha256:def`;
+      const credentials = { host: "registry.example.com", username: "pull_4f1c", password: "s3cret" };
+      const { service, deploymentWriterService, deploymentReaderService, user, ability } = setup();
+      deploymentReaderService.findByUserIdAndDseq.mockResolvedValue(
+        createGetDeploymentResponseData({ dseq: "2222222", state: "active", leases: [createDeploymentLease({ dseq: "2222222" })] })
+      );
+
+      await service.deploy(app, { image, credentials });
+
+      expect(deploymentWriterService.patchByUserIdAndDseq).toHaveBeenCalledWith(user.id, "2222222", { services: { app: { image, credentials } } }, ability);
+    });
+
     it.each([
       { case: "no provider ever leased", leases: [] },
       { case: "its provider stopped holding", leases: [createDeploymentLease({ dseq: "2222222", state: "closed" })] }
@@ -539,6 +553,47 @@ describe(AkashAppRuntimeService.name, () => {
       await expect(service.assertCanDeploy(createApp({ productionDeploymentRef: null }), { image: "registry.example.com/apps/x@sha256:abc" })).rejects.toBe(
         refusal
       );
+    });
+  });
+
+  describe("updatePullCredentials", () => {
+    const credentials = { host: "registry.example.com", username: "pull_4f1c", password: "s3cret" };
+
+    it("writes only the credential into the production deployment a provider holds", async () => {
+      const app = createApp({ productionDeploymentRef: "2222222" });
+      const { service, deploymentWriterService, deploymentReaderService, user, ability } = setup();
+      deploymentReaderService.findByUserIdAndDseq.mockResolvedValue(
+        createGetDeploymentResponseData({ dseq: "2222222", state: "active", leases: [createDeploymentLease({ dseq: "2222222" })] })
+      );
+
+      expect(await service.updatePullCredentials(app, credentials)).toBe(true);
+      expect(deploymentWriterService.patchByUserIdAndDseq).toHaveBeenCalledWith(user.id, "2222222", { services: { app: { credentials } } }, ability);
+    });
+
+    it("writes nothing for an App that was never deployed", async () => {
+      const { service, deploymentWriterService, deploymentReaderService } = setup();
+
+      expect(await service.updatePullCredentials(createApp({ productionDeploymentRef: null }), credentials)).toBe(false);
+      expect(deploymentReaderService.findByUserIdAndDseq).not.toHaveBeenCalled();
+      expect(deploymentWriterService.patchByUserIdAndDseq).not.toHaveBeenCalled();
+    });
+
+    it("writes nothing into a deployment no provider holds", async () => {
+      const app = createApp({ productionDeploymentRef: "2222222" });
+      const { service, deploymentWriterService, deploymentReaderService } = setup();
+      deploymentReaderService.findByUserIdAndDseq.mockResolvedValue(createGetDeploymentResponseData({ dseq: "2222222", state: "active", leases: [] }));
+
+      expect(await service.updatePullCredentials(app, credentials)).toBe(false);
+      expect(deploymentWriterService.patchByUserIdAndDseq).not.toHaveBeenCalled();
+    });
+
+    it("writes nothing into a deployment that is not on chain", async () => {
+      const app = createApp({ productionDeploymentRef: "2222222" });
+      const { service, deploymentWriterService, deploymentReaderService } = setup();
+      deploymentReaderService.findByUserIdAndDseq.mockRejectedValue(createError(404, "Deployment not found"));
+
+      expect(await service.updatePullCredentials(app, credentials)).toBe(false);
+      expect(deploymentWriterService.patchByUserIdAndDseq).not.toHaveBeenCalled();
     });
   });
 

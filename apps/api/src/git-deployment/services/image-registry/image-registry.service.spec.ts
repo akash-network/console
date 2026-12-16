@@ -5,6 +5,7 @@ import { mock } from "vitest-mock-extended";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { envSchema } from "@src/git-deployment/config/env.config";
 import { matchesRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
+import type { RegistryCredentialRepository } from "@src/git-deployment/repositories/registry-credential/registry-credential.repository";
 import type { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 import { IMAGE_MEASURE_DEADLINE_MS, ImageRegistryService, MAX_IMAGE_LAYERS, MAX_INDEX_ENTRIES, MAX_MANIFEST_BYTES } from "./image-registry.service";
 
@@ -90,6 +91,51 @@ describe(ImageRegistryService.name, () => {
       const { service } = setup({ host: HOST, username: "pusher", password: sharedPassword });
 
       expect(service.issueBuildCredentials("build-1")).toEqual({ credentials: { host: HOST, username: "pusher", password: sharedPassword }, secretHash: null });
+    });
+  });
+
+  describe("issuePullCredentials", () => {
+    it("stores a pull credential for the App, keeping only the hash of its secret, and returns it named after its id", async () => {
+      const { service, registryCredentialRepository } = setup({ host: HOST, username: "pusher", password: "hunter2", tokenAuth: true });
+      registryCredentialRepository.create.mockImplementation(async ({ appId, secretHash }) => ({
+        id: "credential-1",
+        appId,
+        secretHash,
+        createdAt: new Date(),
+        revokedAt: null
+      }));
+
+      const { credentials, credentialId } = await service.issuePullCredentials("app-1");
+
+      const { appId, secretHash } = registryCredentialRepository.create.mock.calls[0][0];
+      expect(appId).toBe("app-1");
+      expect(credentialId).toBe("credential-1");
+      expect(credentials).toEqual({ host: HOST, username: "pull_credential-1", password: expect.stringMatching(/^[\w-]{43}$/) });
+      expect(matchesRegistrySecret(credentials?.password ?? "", secretHash)).toBe(true);
+    });
+
+    it("stores nothing when there is no registry", async () => {
+      const { service, registryCredentialRepository } = setup({ tokenAuth: true });
+
+      await expect(service.issuePullCredentials("app-1")).rejects.toMatchObject(NOT_CONFIGURED);
+      expect(registryCredentialRepository.create).not.toHaveBeenCalled();
+    });
+
+    it("returns the shared credential, storing nothing, while the registry does not use token auth", async () => {
+      const { service, registryCredentialRepository } = setup({ host: HOST, username: "pusher", password: "hunter2" });
+
+      expect(await service.issuePullCredentials("app-1")).toEqual({ credentials: { host: HOST, username: "pusher", password: "hunter2" }, credentialId: null });
+      expect(registryCredentialRepository.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("revokePullCredentialsOtherThan", () => {
+    it("revokes every pull credential of the App but the one kept", async () => {
+      const { service, registryCredentialRepository } = setup({ host: HOST });
+
+      await service.revokePullCredentialsOtherThan("app-1", "credential-1");
+
+      expect(registryCredentialRepository.revokeAllOfAppExcept).toHaveBeenCalledWith("app-1", "credential-1");
     });
   });
 
@@ -611,9 +657,10 @@ describe(ImageRegistryService.name, () => {
     const createLogger = vi.fn<CreateLogger>(() => logger);
     const registryTokenService = mock<RegistryTokenService>({ isConfigured: input.tokenAuth ?? false });
     registryTokenService.signConsolePullToken.mockResolvedValue(input.pullToken);
-    const service = new ImageRegistryService(config, registryTokenService, createLogger);
+    const registryCredentialRepository = mock<RegistryCredentialRepository>();
+    const service = new ImageRegistryService(config, registryTokenService, registryCredentialRepository, createLogger);
 
-    return { service, fetchMock, logger, createLogger, registryTokenService };
+    return { service, fetchMock, logger, createLogger, registryTokenService, registryCredentialRepository };
   }
 });
 

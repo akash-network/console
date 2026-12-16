@@ -1,5 +1,6 @@
 import createError from "http-errors";
 
+import type { RegistryCredentials } from "@src/git-deployment/lib/build-runner/build-runner";
 import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
 import type { AppOwner, AppRelease, AppRuntime, AppRuntimeStatus, BuildRun, BuildState } from "@src/git-deployment/services/app-runtime/app-runtime";
 
@@ -17,6 +18,7 @@ export class FakeAppRuntime implements AppRuntime {
   readonly #runs = new Map<string, BuildRun>();
   readonly #releases = new Map<string, AppRelease[]>();
   readonly #statuses = new Map<string, AppRuntimeStatus>();
+  readonly #rotatedCredentials = new Map<string, RegistryCredentials>();
   readonly #stoppedBuildRefs = new Set<string>();
   readonly #endedBuildRefs = new Set<string>();
   readonly #removedAppIds = new Set<string>();
@@ -50,8 +52,17 @@ export class FakeAppRuntime implements AppRuntime {
   async deploy(app: AppOutput, release: AppRelease): Promise<string> {
     this.#refuseWhenUnavailable(app);
     this.#releases.set(app.id, [...this.releasesOf(app.id), release]);
+    this.#rotatedCredentials.delete(app.id);
 
     return app.productionDeploymentRef ?? String(this.#nextDseq++);
+  }
+
+  async updatePullCredentials(app: AppOutput, credentials: RegistryCredentials): Promise<boolean> {
+    if (this.releasesOf(app.id).length === 0) return false;
+
+    this.#rotatedCredentials.set(app.id, credentials);
+
+    return true;
   }
 
   async getStatus(app: AppOutput): Promise<AppRuntimeStatus> {
@@ -88,6 +99,11 @@ export class FakeAppRuntime implements AppRuntime {
 
   releasesOf(appId: string): AppRelease[] {
     return this.#releases.get(appId) ?? [];
+  }
+
+  /** What the App's deployment pulls with now: the last credentials rotated into it, or else those of its last release. */
+  pullCredentialsOf(appId: string): RegistryCredentials | undefined {
+    return this.#rotatedCredentials.get(appId) ?? this.releasesOf(appId).at(-1)?.credentials;
   }
 
   hasStoppedBuild(buildRef: string): boolean {

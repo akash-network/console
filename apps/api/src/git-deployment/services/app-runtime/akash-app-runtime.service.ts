@@ -13,7 +13,7 @@ import { CreateDeployment, createDeploymentKeyFor } from "@src/deployment/servic
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
 import { appDeploymentSdl, buildLeaseSdl } from "@src/git-deployment/lib/app-sdl/app-sdl";
-import { BUILD_RUNNER_SCRIPT } from "@src/git-deployment/lib/build-runner/build-runner";
+import { BUILD_RUNNER_SCRIPT, type RegistryCredentials } from "@src/git-deployment/lib/build-runner/build-runner";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
 import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
 import { OrganizationContextResolver } from "@src/organization/services/organization-context/organization-context.resolver";
@@ -123,7 +123,7 @@ export class AkashAppRuntimeService implements AppRuntime {
       }
 
       if (dseq && previous && isLeased(previous)) {
-        await this.deploymentWriterService.patchByUserIdAndDseq(userId, dseq, { services: { [GENERATED_SERVICE_NAME]: { image: release.image } } }, ability);
+        await this.deploymentWriterService.patchByUserIdAndDseq(userId, dseq, { services: { [GENERATED_SERVICE_NAME]: { image: release.image, ...(release.credentials && { credentials: release.credentials }) } } }, ability);
 
         return dseq;
       }
@@ -151,6 +151,22 @@ export class AkashAppRuntimeService implements AppRuntime {
       if (dseq && !previous && (await this.#isCreateQueued(userId, dseq))) return;
 
       await this.deploymentWriterService.assertCanFundCreate({ sdl: appSdlOf(app, release), projectId: app.projectId ?? undefined, userId });
+    });
+  }
+
+  async updatePullCredentials(app: AppOutput, credentials: RegistryCredentials): Promise<boolean> {
+    const dseq = app.productionDeploymentRef;
+
+    if (!dseq) return false;
+
+    return await this.#asOwnerOf(app, async ({ userId, ability }) => {
+      const deployment = await this.#findDeployment(userId, dseq);
+
+      if (!deployment || !isLeased(deployment)) return false;
+
+      await this.deploymentWriterService.patchByUserIdAndDseq(userId, dseq, { services: { [GENERATED_SERVICE_NAME]: { credentials } } }, ability);
+
+      return true;
     });
   }
 
