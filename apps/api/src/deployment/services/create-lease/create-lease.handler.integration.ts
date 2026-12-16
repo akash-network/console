@@ -25,7 +25,11 @@ import {
   reconcileLeaseCreateOptionsFor
 } from "@src/deployment/services/reconcile-lease-create/reconcile-lease-create.job";
 import { pendingLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
-import { ProviderService } from "@src/provider/services/provider/provider.service";
+import {
+  PROVIDER_MANIFEST_VERSION_STALE_ERROR_CODE,
+  PROVIDER_MANIFEST_VERSION_STALE_MESSAGE,
+  ProviderService
+} from "@src/provider/services/provider/provider.service";
 import { CreateLeaseHandler } from "./create-lease.handler";
 import { CREATE_LEASE_RETRY_OPTIONS, CreateLease, createLeaseKeyFor, leaseWalletRefOf, type OneClickPick } from "./create-lease.job";
 
@@ -114,6 +118,26 @@ describe(CreateLeaseHandler.name, () => {
         actorId,
         "lease_create_failed",
         { category: "deployments", dseq: leases[0].dseq, providers: [leases[0].provider], errorCode: "provider_manifest_invalid", failureStage: "manifest" },
+        { insertId: expect.stringMatching(/^lease_create_failed:/) }
+      ]
+    ]);
+  });
+
+  it("reports a provider still behind the chain as a manifest it did not receive, failed at the provider stage", async () => {
+    const { createInBackground, waitForJobIn, analyticsService, providerService, actorId, leases } = await setup();
+    providerService.sendManifest.mockRejectedValue(
+      createError(409, PROVIDER_MANIFEST_VERSION_STALE_MESSAGE, { errorCode: PROVIDER_MANIFEST_VERSION_STALE_ERROR_CODE })
+    );
+
+    await createInBackground({ retryLimit: 0 });
+
+    await waitForJobIn("failed");
+    const failureReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "lease_create_failed");
+    expect(failureReports).toEqual([
+      [
+        actorId,
+        "lease_create_failed",
+        { category: "deployments", dseq: leases[0].dseq, providers: [leases[0].provider], errorCode: "manifest_not_delivered", failureStage: "provider" },
         { insertId: expect.stringMatching(/^lease_create_failed:/) }
       ]
     ]);

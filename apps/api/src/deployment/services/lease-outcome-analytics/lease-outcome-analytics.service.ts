@@ -12,7 +12,6 @@ const FAILURE_STAGES_BY_ERROR_CODE: Record<string, LeaseFailureStage> = {
   provider_unreachable: "provider",
   manifest_not_delivered: "provider",
   provider_manifest_invalid: "manifest",
-  provider_manifest_version_stale: "manifest",
   lease_closed_before_manifest: "manifest"
 };
 

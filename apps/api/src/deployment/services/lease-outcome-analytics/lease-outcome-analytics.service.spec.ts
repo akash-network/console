@@ -46,7 +46,6 @@ describe(LeaseOutcomeAnalyticsService.name, () => {
       ["provider_unreachable", "provider"],
       ["manifest_not_delivered", "provider"],
       ["provider_manifest_invalid", "manifest"],
-      ["provider_manifest_version_stale", "manifest"],
       ["lease_closed_before_manifest", "manifest"],
       ["lease_not_created", "lease"],
       ["bid_closed", "lease"],
