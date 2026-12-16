@@ -49,6 +49,7 @@ export function createAppBuild(overrides: Partial<AppBuildOutput> = {}): AppBuil
     image: null,
     buildRef: null,
     reportTokenHash: null,
+    registrySecretHash: null,
     logs: "",
     logsReceivedBytes: 0,
     error: null,

@@ -1191,6 +1191,13 @@
       "when": 1797372303930,
       "tag": "0169_app_root_directory",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1797387891776,
+      "tag": "0170_registry_credentials",
+      "breakpoints": true
     }
   ]
 }
