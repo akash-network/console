@@ -25,6 +25,7 @@ import { DeploymentSettingRepository, UNFILED_DEPLOYMENT_ERROR_CODE } from "./de
 import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 import { seedDeploymentSetting } from "@test/seeders/db/deployment-setting.seeder";
 import { seedOrganization, seedOrganizationMember, seedOrganizationWithOwner, seedProject, seedProjectMember } from "@test/seeders/db/organization.seeder";
+import { seedReservation } from "@test/seeders/db/reservation.seeder";
 import { seedOrganizationWallet, seedPersonalOrganizationIdOf, seedUser, seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
 import { createLeaseGpuOffer } from "@test/seeders/lease-gpu-offer.seeder";
 import { createLeaseGpuReading } from "@test/seeders/lease-gpu-reading.seeder";
@@ -3817,6 +3818,17 @@ describe(DeploymentSettingRepository.name, () => {
         expect.objectContaining({ id: teamDeployment.id, walletId: teamWallet.id, address: teamWallet.address, walletIsTrialing: false })
       ]);
       expect(fromMember.map(deployment => deployment.id)).not.toContain(teamDeployment.id);
+    });
+
+    it("keeps funding the team deployment from the on-demand wallet when the team also holds a reservation's wallet", async () => {
+      const { deploymentSettingRepository, teamWallet, teamDeployment, team } = await setupTeamDeployment();
+      const reservation = await seedReservation({ organizationId: team.id });
+      await container.resolve(UserWalletRepository).getOrCreateForReservation({ reservationId: reservation.id, organizationId: team.id });
+
+      await expect(deploymentSettingRepository.findOwnerWalletId(teamDeployment.id)).resolves.toBe(teamWallet.id);
+      await expect(deploymentSettingRepository.findAutoTopUpDeploymentsByOwner(teamWallet.address!)).resolves.toEqual([
+        expect.objectContaining({ id: teamDeployment.id, walletId: teamWallet.id })
+      ]);
     });
 
     it("keeps funding the member's own deployments from the member's wallet", async () => {

@@ -1,9 +1,10 @@
 import { Trace } from "@akashnetwork/instrumentation";
 import subDays from "date-fns/subDays";
 import { and, asc, count, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm/sql/sql";
 import { singleton } from "tsyringe";
 
-import { StripeTransactions } from "@src/billing/model-schemas";
+import { isOnDemandWallet, StripeTransactions } from "@src/billing/model-schemas";
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
 import { OrgScopedRepository } from "@src/core/repositories/org-scoped.repository";
 import { TxService } from "@src/core/services";
@@ -72,6 +73,8 @@ export interface UserWalletPublicOutput {
 
 @singleton()
 export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserWallets"], UserWalletInput, UserWalletOutput> {
+  #includesReservationWallets = false;
+
   constructor(
     @InjectPg() protected readonly pg: ApiPgDatabase,
     @InjectPgTable("UserWallets") protected readonly table: ApiPgTables["UserWallets"],
@@ -82,7 +85,22 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
   }
 
   protected newInstance() {
-    return new UserWalletRepository(this.pg, this.table, this.txManager, this.executionContextService) as this;
+    const repository = new UserWalletRepository(this.pg, this.table, this.txManager, this.executionContextService) as this;
+    repository.#includesReservationWallets = this.#includesReservationWallets;
+
+    return repository;
+  }
+
+  /** Reservation wallets are invisible to every query unless asked for here, so no on-demand lookup or sweep can pick one up by accident. */
+  withReservationWallets(): this {
+    const repository = this.copy();
+    repository.#includesReservationWallets = true;
+
+    return repository;
+  }
+
+  protected whereAccessibleBy(where: SQL | undefined): SQL | undefined {
+    return super.whereAccessibleBy(this.#includesReservationWallets ? where : and(where, isOnDemandWallet(this.table)));
   }
 
   /** The user's own wallet whichever organization is active, filed into the user's personal organization when it is created. */
@@ -299,6 +317,7 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
       .from(this.table)
       .where(
         and(
+          isOnDemandWallet(this.table),
           gte(this.table.activatedAt, from),
           lt(this.table.activatedAt, to),
           or(eq(this.table.isTrialing, true), gt(this.table.abuseLockedAt, this.table.activatedAt))
@@ -364,6 +383,35 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
       .update(this.table)
       .set({ organizationId: null })
       .where(this.whereAccessibleBy(eq(this.table.id, id)));
+  }
+
+  async findOneByReservationId(reservationId: string) {
+    const wallet = await this.cursor.query.UserWallets.findFirst({
+      where: this.withReservationWallets().whereAccessibleBy(eq(this.table.reservationId, reservationId))
+    });
+    if (!wallet) return undefined;
+
+    return this.toOutput(wallet);
+  }
+
+  /** A reservation's wallet never trials and belongs to no user; the unique reservation id decides who creates it. */
+  async getOrCreateForReservation(input: { reservationId: string; organizationId: string }): Promise<{ wallet: UserWalletOutput; isNew: boolean }> {
+    const repository = this.unscoped("wallet-provisioning");
+    const foundWallet = await repository.findOneByReservationId(input.reservationId);
+    if (foundWallet) return { wallet: foundWallet, isNew: false };
+
+    const [newWallet] = await this.cursor
+      .insert(this.table)
+      .values({ userId: null, organizationId: input.organizationId, reservationId: input.reservationId, createdByUserId: null, isTrialing: false })
+      .onConflictDoNothing({ target: [this.table.reservationId] })
+      .returning();
+
+    if (newWallet) {
+      return { wallet: this.toOutput(newWallet), isNew: true };
+    }
+
+    const wallet = await repository.findOneByReservationId(input.reservationId);
+    return { wallet: this.requireWrittenRow(wallet), isNew: false };
   }
 
   async findOneByAddress(address: string) {

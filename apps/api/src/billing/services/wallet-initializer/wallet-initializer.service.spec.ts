@@ -791,6 +791,49 @@ describe(WalletInitializerService.name, () => {
     });
   });
 
+  describe("ensureReservationWallet", () => {
+    it("creates the reservation's wallet under its organization and saves a derived address without granting anything", async () => {
+      const reservation = { id: faker.string.uuid(), organizationId: faker.string.uuid() };
+      const bareWallet = createOrganizationWallet({
+        organizationId: reservation.organizationId,
+        reservationId: reservation.id,
+        address: null as unknown as string,
+        activatedAt: null
+      });
+      const getOrCreateReservationWallet = vi.fn().mockResolvedValue({ wallet: bareWallet, isNew: true });
+      const updateWalletById = vi.fn().mockImplementation(async (id, patch) => ({ ...bareWallet, ...patch }));
+
+      const di = setup({ getOrCreateReservationWallet, updateWalletById });
+      const managedUserWalletService = di.resolve(ManagedUserWalletService) as MockProxy<ManagedUserWalletService>;
+      managedUserWalletService.createWallet.mockResolvedValue({ address: "akash1reservation" });
+
+      const result = await di.resolve(WalletInitializerService).ensureReservationWallet(reservation);
+
+      expect(getOrCreateReservationWallet).toHaveBeenCalledWith({ reservationId: reservation.id, organizationId: reservation.organizationId });
+      expect(managedUserWalletService.createWallet).toHaveBeenCalledWith({ addressIndex: bareWallet.id });
+      expect(updateWalletById).toHaveBeenCalledWith(bareWallet.id, { address: "akash1reservation" });
+      expect(managedUserWalletService.createAndAuthorizeTrialSpending).not.toHaveBeenCalled();
+      expect(managedUserWalletService.authorizeSpending).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ id: bareWallet.id, address: "akash1reservation", reservationId: reservation.id, userId: null });
+    });
+
+    it("returns the reservation's existing wallet without deriving an address again", async () => {
+      const existingWallet = createOrganizationWallet({ reservationId: faker.string.uuid() });
+      const getOrCreateReservationWallet = vi.fn().mockResolvedValue({ wallet: existingWallet, isNew: false });
+      const updateWalletById = vi.fn();
+
+      const di = setup({ getOrCreateReservationWallet, updateWalletById });
+
+      const result = await di
+        .resolve(WalletInitializerService)
+        .ensureReservationWallet({ id: existingWallet.reservationId!, organizationId: existingWallet.organizationId! });
+
+      expect(di.resolve(ManagedUserWalletService).createWallet).not.toHaveBeenCalled();
+      expect(updateWalletById).not.toHaveBeenCalled();
+      expect(result).toEqual(existingWallet);
+    });
+  });
+
   function lockEnsuredWallet(getOrCreateWallet: UserWalletRepository["getOrCreate"] | undefined): UserWalletRepository["findOneByAndLock"] {
     return vi.fn(async () => (await vi.mocked(getOrCreateWallet)?.mock.results.at(-1)?.value)?.wallet);
   }
@@ -798,6 +841,7 @@ describe(WalletInitializerService.name, () => {
   function setup(input?: {
     getOrCreateWallet?: UserWalletRepository["getOrCreate"];
     getOrCreateOrganizationWallet?: UserWalletRepository["getOrCreateForOrganization"];
+    getOrCreateReservationWallet?: UserWalletRepository["getOrCreateForReservation"];
     updateWalletById?: UserWalletRepository["updateById"];
     findWalletAndLock?: UserWalletRepository["findOneByAndLock"];
     deleteWalletById?: UserWalletRepository["deleteById"];
@@ -822,6 +866,7 @@ describe(WalletInitializerService.name, () => {
       mock<UserWalletRepository>({
         getOrCreate: input?.getOrCreateWallet,
         getOrCreateForOrganization: input?.getOrCreateOrganizationWallet,
+        getOrCreateForReservation: input?.getOrCreateReservationWallet,
         updateById: input?.updateWalletById,
         findOneByAndLock: input?.findWalletAndLock ?? lockEnsuredWallet(input?.getOrCreateWallet),
         deleteById: input?.deleteWalletById ?? vi.fn(),
@@ -831,6 +876,7 @@ describe(WalletInitializerService.name, () => {
           return this as unknown as UserWalletRepository;
         },
         unscoped: vi.fn().mockReturnThis(),
+        withReservationWallets: vi.fn().mockReturnThis(),
         toPublic: (value, trialWindow) => ({
           ...value,
           isTrialing: !!value.isTrialing,

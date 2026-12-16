@@ -5,6 +5,7 @@ import { ReferralService } from "@src/affiliate/services/referral/referral.servi
 import { TrialStarted } from "@src/billing/events/trial-started";
 import {
   isWalletInitialized,
+  type ReservationOutput,
   type UserWalletOutput,
   type UserWalletPublicOutput,
   UserWalletRepository,
@@ -154,12 +155,19 @@ export class WalletInitializerService {
     return await this.#withDerivedAddress(wallet);
   }
 
+  /** Idempotent like {@link ensureTeamWallet}, and only derives the address: the reservation's wallet gets no grant until it is funded on purpose. */
+  async ensureReservationWallet(reservation: Pick<ReservationOutput, "id" | "organizationId">): Promise<WalletInitialized> {
+    const { wallet } = await this.userWalletRepository.getOrCreateForReservation({ reservationId: reservation.id, organizationId: reservation.organizationId });
+
+    return await this.#withDerivedAddress(wallet);
+  }
+
   /** The address is derived from the row id and written outside the active organization, which is not the new wallet's when a team is being created. */
   async #withDerivedAddress(wallet: UserWalletOutput): Promise<WalletInitialized> {
     if (isWalletInitialized(wallet)) return wallet;
 
     const { address } = await this.walletManager.createWallet({ addressIndex: wallet.id });
-    await this.userWalletRepository.unscoped("wallet-provisioning").updateById(wallet.id, { address });
+    await this.userWalletRepository.unscoped("wallet-provisioning").withReservationWallets().updateById(wallet.id, { address });
     return { ...wallet, address };
   }
 }
