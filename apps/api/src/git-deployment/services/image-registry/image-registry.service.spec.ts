@@ -1,3 +1,4 @@
+import { faker } from "@faker-js/faker";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -66,7 +67,7 @@ describe(ImageRegistryService.name, () => {
 
   describe("issueBuildCredentials", () => {
     it("issues a credential named after the build, keeping only the hash of its secret, when the registry asks Console for tokens", () => {
-      const { service } = setup({ host: HOST, username: "pusher", password: "hunter2", tokenAuth: true });
+      const { service } = setup({ host: HOST, username: "pusher", password: faker.string.alphanumeric(24), tokenAuth: true });
 
       const { credentials, secretHash } = service.issueBuildCredentials("build-1");
 
@@ -85,9 +86,10 @@ describe(ImageRegistryService.name, () => {
     });
 
     it("hands out the shared credential, with nothing to record, while the registry does not use token auth", () => {
-      const { service } = setup({ host: HOST, username: "pusher", password: "hunter2" });
+      const sharedPassword = faker.string.alphanumeric(24);
+      const { service } = setup({ host: HOST, username: "pusher", password: sharedPassword });
 
-      expect(service.issueBuildCredentials("build-1")).toEqual({ credentials: { host: HOST, username: "pusher", password: "hunter2" }, secretHash: null });
+      expect(service.issueBuildCredentials("build-1")).toEqual({ credentials: { host: HOST, username: "pusher", password: sharedPassword }, secretHash: null });
     });
   });
 
