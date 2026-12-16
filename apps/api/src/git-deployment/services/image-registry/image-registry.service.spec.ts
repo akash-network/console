@@ -3,6 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { envSchema } from "@src/git-deployment/config/env.config";
+import { matchesRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
 import type { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 import { IMAGE_MEASURE_DEADLINE_MS, ImageRegistryService, MAX_IMAGE_LAYERS, MAX_INDEX_ENTRIES, MAX_MANIFEST_BYTES } from "./image-registry.service";
 
@@ -60,6 +61,33 @@ describe(ImageRegistryService.name, () => {
       const { service } = setup({ host: HOST, password: "hunter2" });
 
       expect(service.credentials).toBeUndefined();
+    });
+  });
+
+  describe("issueBuildCredentials", () => {
+    it("issues a credential named after the build, keeping only the hash of its secret, when the registry asks Console for tokens", () => {
+      const { service } = setup({ host: HOST, username: "pusher", password: "hunter2", tokenAuth: true });
+
+      const { credentials, secretHash } = service.issueBuildCredentials("build-1");
+
+      expect(credentials).toEqual({ host: HOST, username: "build_build-1", password: expect.stringMatching(/^[\w-]{43}$/) });
+      expect(matchesRegistrySecret(credentials?.password ?? "", secretHash)).toBe(true);
+    });
+
+    it("issues a different secret to every build", () => {
+      const { service } = setup({ host: HOST, tokenAuth: true });
+
+      const first = service.issueBuildCredentials("build-1");
+      const second = service.issueBuildCredentials("build-1");
+
+      expect(first.credentials?.password).not.toBe(second.credentials?.password);
+      expect(first.secretHash).not.toBe(second.secretHash);
+    });
+
+    it("hands out the shared credential, with nothing to record, while the registry does not use token auth", () => {
+      const { service } = setup({ host: HOST, username: "pusher", password: "hunter2" });
+
+      expect(service.issueBuildCredentials("build-1")).toEqual({ credentials: { host: HOST, username: "pusher", password: "hunter2" }, secretHash: null });
     });
   });
 
@@ -560,6 +588,7 @@ describe(ImageRegistryService.name, () => {
     password?: string;
     insecure?: "true" | "false";
     pullToken?: string;
+    tokenAuth?: boolean;
     routes?: Record<string, (init?: RequestInit) => Response>;
   }) {
     const config = envSchema.parse({
@@ -578,7 +607,7 @@ describe(ImageRegistryService.name, () => {
     });
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
-    const registryTokenService = mock<RegistryTokenService>();
+    const registryTokenService = mock<RegistryTokenService>({ isConfigured: input.tokenAuth ?? false });
     registryTokenService.signConsolePullToken.mockResolvedValue(input.pullToken);
     const service = new ImageRegistryService(config, registryTokenService, createLogger);
 

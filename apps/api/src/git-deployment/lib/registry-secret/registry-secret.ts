@@ -19,3 +19,11 @@ export function matchesRegistrySecret(secret: string, expectedHash: string | nul
 
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
+
+export function buildRegistryUsernameOf(buildId: string): string {
+  return `build_${buildId}`;
+}
+
+export function pullRegistryUsernameOf(credentialId: string): string {
+  return `pull_${credentialId}`;
+}

@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import type { RegistryCredentials } from "@src/git-deployment/lib/build-runner/build-runner";
+import { buildRegistryUsernameOf, mintRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
 import { appRepositoryOf } from "@src/git-deployment/lib/registry-token/registry-scope";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
 import { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
@@ -31,6 +32,9 @@ type ManifestRequest = { appId: string; reference: string; deadline: AbortSignal
 /** `bytes` is what the registry holds for the image as measured blob by blob, and undefined when the registry could not account for every blob. */
 export type PushedImage = { reference: string; bytes: number | undefined };
 
+/** `secretHash` is what the build record keeps of a credential only that build can push with, and null for the shared one. */
+export type BuildRegistryCredentials = { credentials: RegistryCredentials | undefined; secretHash: string | null };
+
 /** One image repository per App, tagged by build, in the registry Console runs. */
 @singleton()
 export class ImageRegistryService {
@@ -53,6 +57,15 @@ export class ImageRegistryService {
     const { GIT_DEPLOYMENTS_REGISTRY_USERNAME: username, GIT_DEPLOYMENTS_REGISTRY_PASSWORD: password } = this.config;
 
     return username && password ? { host: this.#host, username, password } : undefined;
+  }
+
+  /** A registry in token auth mode gets a credential that pushes only to the build's own App; before that, every build pushes with the shared one. */
+  issueBuildCredentials(buildId: string): BuildRegistryCredentials {
+    if (!this.registryTokenService.isConfigured) return { credentials: this.credentials, secretHash: null };
+
+    const { secret, hash } = mintRegistrySecret();
+
+    return { credentials: { host: this.#host, username: buildRegistryUsernameOf(buildId), password: secret }, secretHash: hash };
   }
 
   get insecureHost(): string | undefined {

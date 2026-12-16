@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { inject, singleton } from "tsyringe";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
-import { matchesRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
+import { buildRegistryUsernameOf, matchesRegistrySecret, pullRegistryUsernameOf } from "@src/git-deployment/lib/registry-secret/registry-secret";
 import { appRepositoryOf, grantRegistryAccess, type RegistryGrant } from "@src/git-deployment/lib/registry-token/registry-scope";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
 import { AppBuildRepository } from "@src/git-deployment/repositories/app-build/app-build.repository";
@@ -94,7 +94,7 @@ export class RegistryRealmService {
     const runImageRepository = this.#runImageRepository;
 
     return {
-      subject: `build_${buildId}`,
+      subject: buildRegistryUsernameOf(buildId),
       grants: [
         { repository: appRepositoryOf(build.appId), actions: ["pull", "push"] },
         ...(runImageRepository ? [{ repository: runImageRepository, actions: ["pull"] as const }] : [])
@@ -108,7 +108,7 @@ export class RegistryRealmService {
     if (!credential || !matchesRegistrySecret(secret, credential.secretHash)) return { refused: "unknown_credentials", kind: "pull", id: credentialId };
     if (credential.revokedAt) return { refused: "credential_revoked", kind: "pull", id: credentialId };
 
-    return { subject: `pull_${credentialId}`, grants: [{ repository: appRepositoryOf(credential.appId), actions: ["pull"] }] };
+    return { subject: pullRegistryUsernameOf(credentialId), grants: [{ repository: appRepositoryOf(credential.appId), actions: ["pull"] }] };
   }
 
   #isSharedUsername(username: string): boolean {

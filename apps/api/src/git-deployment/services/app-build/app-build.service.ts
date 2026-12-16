@@ -5,7 +5,7 @@ import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { TxService } from "@src/core/services/tx/tx.service";
-import { BUILD_RUNNER_SCRIPT, buildRunnerEnv } from "@src/git-deployment/lib/build-runner/build-runner";
+import { BUILD_RUNNER_SCRIPT, buildRunnerEnv, type RegistryCredentials } from "@src/git-deployment/lib/build-runner/build-runner";
 import { matchesReportToken, mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
 import { parseRepositoryReference } from "@src/git-deployment/lib/repository-reference/repository-reference";
 import type { AppBuildStatus, AppBuildTrigger } from "@src/git-deployment/model-schemas";
@@ -166,9 +166,15 @@ export class AppBuildService {
     if (!build || !app) return;
 
     const { token, hash } = mintReportToken();
+    const registry = this.imageRegistryService.issueBuildCredentials(buildId);
     const timeoutMinutes = this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES;
     const building = await this.txService.transaction(async () => {
-      const moved = await this.appBuildRepository.transition(buildId, ["queued"], { status: "building", reportTokenHash: hash, startedAt: new Date() });
+      const moved = await this.appBuildRepository.transition(buildId, ["queued"], {
+        status: "building",
+        reportTokenHash: hash,
+        registrySecretHash: registry.secretHash,
+        startedAt: new Date()
+      });
 
       if (moved) {
         await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "expire" }), { startAfter: new Date(Date.now() + timeoutMinutes * MINUTE_MS) });
@@ -185,7 +191,7 @@ export class AppBuildService {
         buildId,
         builderImage: this.config.GIT_DEPLOYMENTS_BUILDER_IMAGE,
         script: BUILD_RUNNER_SCRIPT,
-        env: await this.#runnerEnvFor(app, building, token)
+        env: await this.#runnerEnvFor(app, building, { reportToken: token, registryCredentials: registry.credentials })
       });
       const recorded = await this.appBuildRepository.transition(buildId, ["building"], { buildRef });
 
@@ -394,7 +400,11 @@ export class AppBuildService {
     return wallet?.isTrialing !== false;
   }
 
-  async #runnerEnvFor(app: AppOutput, build: AppBuildOutput, reportToken: string): Promise<Record<string, string>> {
+  async #runnerEnvFor(
+    app: AppOutput,
+    build: AppBuildOutput,
+    { reportToken, registryCredentials }: { reportToken: string; registryCredentials: RegistryCredentials | undefined }
+  ): Promise<Record<string, string>> {
     const reference = parseRepositoryReference(app.repository);
     const callbackBaseUrl = this.config.GIT_DEPLOYMENTS_CALLBACK_BASE_URL ?? this.coreConfigService.get("SERVER_ORIGIN");
 
@@ -407,7 +417,7 @@ export class AppBuildService {
       commitSha: build.commitSha,
       rootDirectory: app.rootDirectory,
       image: this.imageRegistryService.pushReferenceOf({ appId: app.id, buildId: build.id }),
-      registryCredentials: this.imageRegistryService.credentials,
+      registryCredentials,
       insecureRegistryHost: this.imageRegistryService.insecureHost,
       runImage: this.config.GIT_DEPLOYMENTS_RUN_IMAGE,
       reportUrl: `${callbackBaseUrl}/v1/app-builds/${build.id}`,
