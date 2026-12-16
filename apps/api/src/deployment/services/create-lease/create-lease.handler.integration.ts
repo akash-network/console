@@ -82,6 +82,43 @@ describe(CreateLeaseHandler.name, () => {
     ]);
   });
 
+  it("reports a lease the member picked the provider for as created once, run the way a worker runs it", async () => {
+    const { createInBackground, awaitCompleted, analyticsService, actorId, leases, activityId } = await setup();
+
+    await createInBackground();
+
+    await awaitCompleted();
+    const leaseReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "lease_created");
+    expect(leaseReports).toEqual([
+      [
+        actorId,
+        "lease_created",
+        { category: "deployments", dseq: leases[0].dseq, providers: [leases[0].provider] },
+        { insertId: `lease_created:${activityId}` }
+      ]
+    ]);
+  });
+
+  it("reports a manifest the provider refused as a lease that failed at the manifest stage", async () => {
+    const { createInBackground, awaitCompleted, analyticsService, providerService, actorId, leases } = await setup();
+    providerService.sendManifest.mockRejectedValue(
+      createError(422, "refused", { errorCode: "provider_manifest_invalid", data: { reason: "invalid manifest" } })
+    );
+
+    await createInBackground();
+
+    await awaitCompleted();
+    const failureReports = analyticsService.track.mock.calls.filter(([, eventName]) => eventName === "lease_create_failed");
+    expect(failureReports).toEqual([
+      [
+        actorId,
+        "lease_create_failed",
+        { category: "deployments", dseq: leases[0].dseq, providers: [leases[0].provider], errorCode: "provider_manifest_invalid", failureStage: "manifest" },
+        { insertId: expect.stringMatching(/^lease_create_failed:/) }
+      ]
+    ]);
+  });
+
   it("creates a team wallet's leases with that wallet for a member who still has access to its project, from the definition another member filed", async () => {
     const { createInBackground, findActivity, awaitCompleted, signerService, providerService, wallet, actorId } = await setup({ inTeam: true });
 
