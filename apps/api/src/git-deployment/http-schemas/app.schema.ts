@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { READINESS_CODES, READINESS_SEVERITIES } from "../lib/assess-readiness/assess-readiness";
 import { parseRootDirectory } from "../lib/root-directory/root-directory";
 import {
   appBuildStatusEnum,
@@ -58,6 +59,18 @@ const EnvSchema = z
 
 const PresetSchema = z.object({ id: z.string(), label: z.string() });
 
+const ReadinessFindingSchema = z.object({
+  code: z.enum(READINESS_CODES),
+  severity: z.enum(READINESS_SEVERITIES).openapi({
+    description: "`error`: the build will fail. `warning`: the build may succeed but the App will likely not start or work as expected. `info`: worth knowing."
+  }),
+  message: z.string()
+});
+
+const ReadinessSchema = z.array(ReadinessFindingSchema).openapi({
+  description: "What Console expects to go wrong, read from a few files of the repository without running anything. It never blocks an import."
+});
+
 export const InspectAppRepositoryRequestSchema = z.object({
   data: z.object({ repository: RepositorySchema, githubInstallationId: GithubInstallationIdSchema.optional(), rootDirectory: RootDirectorySchema.optional() })
 });
@@ -69,6 +82,7 @@ export const InspectAppRepositoryResponseSchema = z.object({
     defaultBranch: z.string(),
     branches: z.array(z.string()),
     preset: PresetSchema,
+    readiness: ReadinessSchema,
     suggestedName: z.string()
   })
 });
@@ -150,6 +164,7 @@ export const AppIdParamsSchema = z.object({ id: z.string().uuid() });
 export const AppBuildParamsSchema = z.object({ id: z.string().uuid(), buildId: z.string().uuid() });
 
 export const AppResponseSchema = z.object({ data: AppSchema });
+export const CreateAppResponseSchema = z.object({ data: AppSchema.extend({ readiness: ReadinessSchema }) });
 export const ListAppsResponseSchema = z.object({ data: z.array(AppSchema) });
 export const AppBuildResponseSchema = z.object({ data: AppBuildSchema });
 export const ListAppBuildsResponseSchema = z.object({ data: z.array(AppBuildSchema) });
@@ -165,6 +180,7 @@ export type CreateAppRequest = z.infer<typeof CreateAppRequestSchema>;
 export type AppBuildOutputSchema = z.infer<typeof AppBuildSchema>;
 export type AppOutputSchema = z.infer<typeof AppSchema>;
 export type AppResponse = z.infer<typeof AppResponseSchema>;
+export type CreateAppResponse = z.infer<typeof CreateAppResponseSchema>;
 export type ListAppsResponse = z.infer<typeof ListAppsResponseSchema>;
 export type AppBuildResponse = z.infer<typeof AppBuildResponseSchema>;
 export type ListAppBuildsResponse = z.infer<typeof ListAppBuildsResponseSchema>;

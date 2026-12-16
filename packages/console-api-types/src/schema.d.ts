@@ -25413,6 +25413,25 @@ export interface operations {
                 id: string;
                 label: string;
               };
+              /** @description What Console expects to go wrong, read from a few files of the repository without running anything. It never blocks an import. */
+              readiness: {
+                /** @enum {string} */
+                code:
+                  | "no_buildpack"
+                  | "rust_unsupported"
+                  | "python_no_dependency_file"
+                  | "python_no_procfile"
+                  | "node_no_lockfile"
+                  | "node_no_start"
+                  | "lfs_files"
+                  | "submodules";
+                /**
+                 * @description `error`: the build will fail. `warning`: the build may succeed but the App will likely not start or work as expected. `info`: worth knowing.
+                 * @enum {string}
+                 */
+                severity: "error" | "warning" | "info";
+                message: string;
+              }[];
               suggestedName: string;
             };
           };
@@ -25577,7 +25596,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The App, with its first build queued */
+      /** @description The App, with its first build queued and what Console expects to go wrong with it */
       201: {
         headers: {
           [name: string]: unknown;
@@ -25630,6 +25649,25 @@ export interface operations {
               } | null;
               createdAt: string;
               updatedAt: string;
+              /** @description What Console expects to go wrong, read from a few files of the repository without running anything. It never blocks an import. */
+              readiness: {
+                /** @enum {string} */
+                code:
+                  | "no_buildpack"
+                  | "rust_unsupported"
+                  | "python_no_dependency_file"
+                  | "python_no_procfile"
+                  | "node_no_lockfile"
+                  | "node_no_start"
+                  | "lfs_files"
+                  | "submodules";
+                /**
+                 * @description `error`: the build will fail. `warning`: the build may succeed but the App will likely not start or work as expected. `info`: worth knowing.
+                 * @enum {string}
+                 */
+                severity: "error" | "warning" | "info";
+                message: string;
+              }[];
             };
           };
         };

@@ -17,6 +17,7 @@ import { Lock } from "lucide-react";
 
 import type { RepositoryPreview } from "../appBuild/appBuild";
 import { COMPUTE_SIZES, DEFAULT_PORT, isValidPort, parseVariables } from "../appSettings/appSettings";
+import { ReadinessFindings } from "../ReadinessFindings/ReadinessFindings";
 
 export type AppConfiguration = {
   name: string;
@@ -172,6 +173,10 @@ export function ConfigureApp({
           <p className="text-[13px] text-muted-foreground">One NAME=value per line. They&apos;re available during the build and at runtime.</p>
         )}
       </div>
+
+      {!isDetecting && !detectionError && rootDirectory.trim() === detectedRootDirectory && (
+        <ReadinessFindings findings={preview.readiness} checkedBranch={branch === preview.defaultBranch ? undefined : preview.defaultBranch} />
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-destructive">
