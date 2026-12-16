@@ -10,6 +10,7 @@ import { shouldReportError } from "@src/services/query-error-policy/query-error-
 import { settingsIdAtom } from "@src/store/settingsStore";
 import type { Project } from "@src/types/project";
 import { servicesPatchBetween } from "@src/utils/sdl/sdlServicesPatch";
+import { SSH_VM_IMAGES } from "@src/utils/sdl/vmImages";
 import { UrlService } from "@src/utils/urlUtils";
 import type { DeploymentIntent } from "./deploymentIntent";
 import type { DEPENDENCIES, DeploymentFlowActions, PendingCreate } from "./useDeploymentFlow";
@@ -27,6 +28,7 @@ const SEAL_CONTEXT = {
 
 const STALE_KEY_MESSAGE = "Sealed to a key the console no longer holds; refetch the SDL secrets context";
 
+const CONTAINER_VM_SDL = `version: "2.0"\nservices:\n  vm:\n    image: ${SSH_VM_IMAGES["Ubuntu 24.04"]}\n`;
 const REFERENCED_SDL = 'version: "2.0"\nservices:\n  web:\n    image: nginx\n    env:\n      - "API_KEY=ac-secret://s0_e0"\n';
 
 describe(useDeploymentFlow.name, () => {
@@ -2173,14 +2175,14 @@ describe(useDeploymentFlow.name, () => {
 
       await act(async () => result.current.actions.deploy("sdl"));
 
-      const leaseProperties = { category: "deployments", label: "Create lease", dseq: "555", ...resources };
+      const leaseProperties = { category: "deployments", label: "Create lease", dseq: "555", isContainerVm: false, ...resources };
       expect(holdActivityEvents).toHaveBeenCalledWith(
         "activity-1",
         expect.objectContaining({
           succeeded: [
             { event: "create_lease", properties: leaseProperties },
             { event: "create_gpu_deployment", properties: leaseProperties },
-            { event: "send_manifest", properties: { category: "deployments", label: "Send manifest after creating lease", dseq: "555" } }
+            { event: "send_manifest", properties: { category: "deployments", label: "Send manifest after creating lease", dseq: "555", isContainerVm: false } }
           ]
         })
       );
@@ -2210,7 +2212,7 @@ describe(useDeploymentFlow.name, () => {
           failed: [
             {
               event: "deploy_failed",
-              properties: { category: "deployments", stage: "background_lease", dseq: "555", isAutoDeploy: false, inBackground: true }
+              properties: { category: "deployments", stage: "background_lease", dseq: "555", isAutoDeploy: false, isContainerVm: false, inBackground: true }
             }
           ]
         })
@@ -2425,6 +2427,7 @@ describe(useDeploymentFlow.name, () => {
         category: "deployments",
         label: "Create lease",
         dseq: "555",
+        isContainerVm: false,
         gpuAmount: 0,
         cpuAmount: 2,
         memoryAmount: 1024,
@@ -2433,7 +2436,8 @@ describe(useDeploymentFlow.name, () => {
       expect(analyticsService.track).toHaveBeenCalledWith("send_manifest", {
         category: "deployments",
         label: "Send manifest after creating lease",
-        dseq: "555"
+        dseq: "555",
+        isContainerVm: false
       });
     });
 
@@ -2450,6 +2454,7 @@ describe(useDeploymentFlow.name, () => {
         category: "deployments",
         label: "Create lease",
         dseq: "555",
+        isContainerVm: false,
         gpuAmount: 1,
         cpuAmount: 4,
         memoryAmount: 2048,
@@ -2467,6 +2472,31 @@ describe(useDeploymentFlow.name, () => {
       expect(analyticsService.track).not.toHaveBeenCalledWith("create_gpu_deployment", expect.anything());
     });
 
+    it("tags the lease events of a deployment that runs a container VM", async () => {
+      const { result, analyticsService } = renderDeployedFlow({ gpuAmount: 0, cpuAmount: 2, memoryAmount: 1024, storageAmount: 2048 });
+
+      act(() => result.current.actions.requestQuotes(CONTAINER_VM_SDL));
+
+      await settleSeal();
+      act(() => result.current.actions.selectProvider("placement-1", "akash1a/555/1/3"));
+      act(() => result.current.actions.deploy(CONTAINER_VM_SDL));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("create_lease", expect.objectContaining({ isContainerVm: true }));
+      expect(analyticsService.track).toHaveBeenCalledWith("send_manifest", expect.objectContaining({ isContainerVm: true }));
+    });
+
+    it("does not tag the lease events of a deployment whose images are not container VMs", async () => {
+      const { result, analyticsService } = renderDeployedFlow({ gpuAmount: 0, cpuAmount: 2, memoryAmount: 1024, storageAmount: 2048 });
+
+      act(() => result.current.actions.requestQuotes(REFERENCED_SDL));
+
+      await settleSeal();
+      act(() => result.current.actions.selectProvider("placement-1", "akash1a/555/1/3"));
+      act(() => result.current.actions.deploy(REFERENCED_SDL));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("create_lease", expect.objectContaining({ isContainerVm: false }));
+    });
+
     function renderDeployedFlow(resources: { gpuAmount: number; cpuAmount: number; memoryAmount: number; storageAmount: number }) {
       const createDeployment = mockMutation();
       createDeployment.mutate.mockImplementation((_i, o) => o.onSuccess({ data: { dseq: "555", manifest: "M" } }));
@@ -2477,7 +2507,7 @@ describe(useDeploymentFlow.name, () => {
   });
 
   describe("deploy failure analytics", () => {
-    const FAILED_DEPLOY = { category: "deployments", dseq: "555", isAutoDeploy: false, inBackground: true };
+    const FAILED_DEPLOY = { category: "deployments", dseq: "555", isAutoDeploy: false, isContainerVm: false, inBackground: true };
 
     it("tracks deploy_failed at the manifest_build stage when the manifest cannot be built", () => {
       const { result, analyticsService } = renderFlow({ intent: { dseq: "555" }, manifestFromSdl: () => null });
@@ -2588,6 +2618,19 @@ describe(useDeploymentFlow.name, () => {
       });
     });
 
+    it("tells a failed container VM deploy apart from other images", async () => {
+      const { result, analyticsService } = await renderLeasingFlow({ createLease: mockMutation(vi.fn((_i, o) => o.onError(new Error("network")))) });
+
+      act(() => result.current.actions.deploy(CONTAINER_VM_SDL));
+
+      expect(analyticsService.track).toHaveBeenCalledWith("deploy_failed", {
+        ...FAILED_DEPLOY,
+        stage: "lease_create",
+        isContainerVm: true,
+        errorKind: "unknown"
+      });
+    });
+
     it("classifies a lease that timed out at the gateway, which answers without the api's error code", async () => {
       const gatewayTimeout = new ApiError(504, "<html>Gateway Timeout</html>", "POST /v1/leases → 504");
       const { result, analyticsService } = await renderLeasingFlow({ createLease: mockMutation(vi.fn((_i, o) => o.onError(gatewayTimeout))) });
@@ -2662,7 +2705,7 @@ describe(useDeploymentFlow.name, () => {
   });
 
   describe("when a deploy the user confirmed takes too long", () => {
-    const TIMED_OUT_DEPLOY = { category: "deployments", stage: "lease_timeout", dseq: "555", isAutoDeploy: false, inBackground: true };
+    const TIMED_OUT_DEPLOY = { category: "deployments", stage: "lease_timeout", dseq: "555", isAutoDeploy: false, isContainerVm: false, inBackground: true };
     const LEASE_REQUEST = { async: "true", manifest: "M", leases: [{ dseq: "555", gseq: 1, oseq: 3, provider: "akash1a" }] };
 
     it("reports the timeout and tells the user once 30 s pass with neither a lease nor an activity", async () => {

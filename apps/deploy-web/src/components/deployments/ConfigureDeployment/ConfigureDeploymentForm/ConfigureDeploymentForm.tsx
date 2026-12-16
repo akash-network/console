@@ -24,6 +24,7 @@ import { parseBidId } from "@src/utils/bids/bidId";
 import { getPlacementGseq } from "@src/utils/sdl/placementGseq";
 import { severalRegionPicksOf } from "@src/utils/sdl/placementRegions";
 import { resolveSdlSecrets, secretReferenceNamesIn } from "@src/utils/sdl/sdlSecrets";
+import { isVmImage } from "@src/utils/sdl/vmImages";
 import { usePublishConfigureForm } from "../assistantConfigureForm/usePublishConfigureForm";
 import type { InitialState } from "../configureFormState/configureFormState";
 import { draftableSdlOf, getInitialState, regenerateSdl, sdlOfImportedState } from "../configureFormState/configureFormState";
@@ -134,6 +135,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   const selectedPlacement = resolveSelectedPlacement(services, placements, selectedServiceId || lastSelectedServiceId.current);
   const lastSelectedPlacementId = useRef(selectedPlacement.id);
   const isDeploymentCreated = !!flow.dseq;
+  const isContainerVm = (services ?? []).some(service => isVmImage(service?.image ?? ""));
   const variablesBlockedReason = useMemo(
     () => blockedReasonOf({ services }, askedValues, { isDeploymentCreated }),
     [services, askedValues, isDeploymentCreated]
@@ -442,6 +444,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     analyticsService.track("review_deploy_opened", {
       category: "deployments",
       dseq: flow.dseq,
+      isContainerVm,
       placementCount: placements.length,
       selectionCount: Object.keys(selections).length
     });
@@ -453,6 +456,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
     analyticsService.track("review_deploy_dismissed", {
       category: "deployments",
       dseq: flow.dseq,
+      isContainerVm,
       isTrialing,
       fundingState,
       fitsAvailableCredit: fundingState === null ? null : fundingState !== "not-enough-available",
@@ -464,6 +468,14 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
   function deployFormValues() {
     const values = form.getValues();
     if (blockedReasonOf(values, askedValues, { isDeploymentCreated })) {
+      analyticsService.track("deploy_failed", {
+        category: "deployments",
+        stage: "blocked_variables",
+        dseq: flow.dseq,
+        isAutoDeploy: false,
+        isContainerVm,
+        inBackground: true
+      });
       revealVariableIssues();
       return;
     }
@@ -574,7 +586,7 @@ export const ConfigureDeploymentForm: FC<Props> = ({ initialSdl, initialName, in
               onRuntimeLimitHoursChange={setRuntimeLimitHours}
               onBack={closeReview}
               onConfirm={() => {
-                analyticsService.track("review_deploy_confirmed", { category: "deployments", dseq: flow.dseq });
+                analyticsService.track("review_deploy_confirmed", { category: "deployments", dseq: flow.dseq, isContainerVm });
                 setReviewOpen(false);
                 deployFormValues();
               }}

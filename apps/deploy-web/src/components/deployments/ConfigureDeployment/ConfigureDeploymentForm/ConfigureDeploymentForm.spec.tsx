@@ -1251,7 +1251,7 @@ describe(ConfigureDeploymentForm.name, () => {
 
     act(() => lastWorkspaceProps(ConfigureWorkspace).onDeploy());
 
-    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_opened", expect.objectContaining({ category: "deployments" }));
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_opened", expect.objectContaining({ category: "deployments", isContainerVm: false }));
   });
 
   it("reports the completed selection count when the modal auto-opens after the last provider is picked", async () => {
@@ -1268,8 +1268,37 @@ describe(ConfigureDeploymentForm.name, () => {
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
     await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
-    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_confirmed", expect.objectContaining({ category: "deployments" }));
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_confirmed", expect.objectContaining({ category: "deployments", isContainerVm: false }));
     expect(flow.actions.deploy).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ secrets: {} }));
+  });
+
+  it("tags the review of a deployment that runs a container VM from opening to confirmation", async () => {
+    const { analyticsService } = setup({ initialSdl: VM_SDL_WITHOUT_KEY, Workspace: ProviderSelectProbeWorkspace });
+
+    await userEvent.click(screen.getByRole("button", { name: "select provider" }));
+    await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
+
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_opened", expect.objectContaining({ isContainerVm: true }));
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_confirmed", expect.objectContaining({ isContainerVm: true }));
+  });
+
+  it("tags the review of a deployment where only one of its services runs a container VM", () => {
+    const { ConfigureWorkspace, analyticsService } = setup({
+      initialSdl: TWO_SERVICE_SDL.replace("image: node:18", "image: ghcr.io/akash-network/ubuntu-2404-ssh:2")
+    });
+
+    act(() => lastWorkspaceProps(ConfigureWorkspace).onDeploy());
+
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_opened", expect.objectContaining({ isContainerVm: true }));
+  });
+
+  it("tags the dismissed review of a deployment that runs a container VM", async () => {
+    const { analyticsService } = setup({ initialSdl: VM_SDL_WITHOUT_KEY, Workspace: ProviderSelectProbeWorkspace });
+
+    await userEvent.click(screen.getByRole("button", { name: "select provider" }));
+    await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
+
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_dismissed", expect.objectContaining({ isContainerVm: true }));
   });
 
   it("hands the typed secret values to the deploy", async () => {
@@ -1301,7 +1330,7 @@ describe(ConfigureDeploymentForm.name, () => {
     await userEvent.click(screen.getByRole("button", { name: "select provider" }));
     await userEvent.click(screen.getByRole("button", { name: "back to marketplace" }));
 
-    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_dismissed", expect.objectContaining({ category: "deployments" }));
+    expect(analyticsService.track).toHaveBeenCalledWith("review_deploy_dismissed", expect.objectContaining({ category: "deployments", isContainerVm: false }));
   });
 
   it("records a dismissal with the trial, whether the deployment fits the credit, and how long the review was open", async () => {
@@ -1466,7 +1495,7 @@ describe(ConfigureDeploymentForm.name, () => {
     });
 
     it.each(["confirm and deploy", "retry"])("blocks a deploy sent from the review with %s once a required variable is cleared", async action => {
-      const { flow } = setup({
+      const { flow, analyticsService } = setup({
         initialSdl: FILLED_TEMPLATE_SDL,
         templateSource: templateSourceOf(),
         Workspace: TemplateProbeWorkspace,
@@ -1479,6 +1508,14 @@ describe(ConfigureDeploymentForm.name, () => {
       await userEvent.click(screen.getByRole("button", { name: action }));
 
       expect(flow.actions.deploy).not.toHaveBeenCalled();
+      expect(analyticsService.track).toHaveBeenCalledWith("deploy_failed", {
+        category: "deployments",
+        stage: "blocked_variables",
+        dseq: "42",
+        isAutoDeploy: false,
+        isContainerVm: false,
+        inBackground: true
+      });
       expect(screen.getByText("Enter a value for Admin email to continue.")).toBeInTheDocument();
       expect(screen.getByRole("textbox", { name: "Admin email" })).toHaveFocus();
     });
