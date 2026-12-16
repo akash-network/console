@@ -31,7 +31,7 @@ fetch_submodules() {
   echo "Fetching submodules"
   GIT_ALLOW_PROTOCOL=https GIT_TERMINAL_PROMPT=0 git submodule update --init --recursive --depth 1 && return 0
   echo "Some submodules could not be fetched, so the build continues without them."
-  echo "Builds only fetch public submodules with an https:// address."
+  echo "Builds only fetch public submodules over https."
 }
 
 check_source_size() {

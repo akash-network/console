@@ -48,6 +48,9 @@ type SourceInspection = { preset: AppPreset; readiness: ReadinessFinding[] };
 /** A listed file whose content could not be read maps to undefined. */
 type ReadFiles = Record<string, string | undefined>;
 
+/** Only preset detection's own files may fail an import; a failed read of a file only readiness looks at counts as unknown content. */
+const PRESET_READ_FILES: ReadonlySet<string> = new Set(PRESET_PROBE_FILES);
+
 type RepositorySource = { repository: string; githubInstallationId?: string | null };
 
 /** `ref` is what GitHub reads, a commit once one is pinned; `branch` only names it to the user. */
@@ -234,7 +237,7 @@ export class AppService {
       throw createError(400, `Directory ${rootDirectory} was not found on branch ${branch}`, { errorCode: "app_root_directory_not_found" });
     }
 
-    const rootFiles = rootDirectory ? (await this.githubService.listFiles(reference, null, ref, token)) ?? [] : files;
+    const rootFiles = rootDirectory ? (await this.githubService.listFiles(reference, null, ref, token).catch(() => undefined)) ?? [] : files;
     const [appDirectoryReads, rootReads] = await Promise.all([
       this.#readListed(reference, { ref, token, directory: rootDirectory, listed: files, wanted: APP_DIRECTORY_READ_FILES }),
       this.#readListed(reference, { ref, token, directory: null, listed: rootFiles, wanted: rootDirectory ? REPOSITORY_ROOT_READ_FILES : [".gitmodules"] })
@@ -265,7 +268,13 @@ export class AppService {
     }: { ref: string; token: string | undefined; directory: string | null; listed: string[]; wanted: readonly ReadinessReadFile[] }
   ): Promise<ReadFiles> {
     const present = wanted.filter(file => listed.includes(file));
-    const contents = await Promise.all(present.map(file => this.githubService.readFile(reference, pathIn(directory, file), ref, token)));
+    const contents = await Promise.all(
+      present.map(file => {
+        const read = this.githubService.readFile(reference, pathIn(directory, file), ref, token);
+
+        return PRESET_READ_FILES.has(file) ? read : read.catch(() => undefined);
+      })
+    );
 
     return Object.fromEntries(present.map((file, index) => [file, contents[index]]));
   }

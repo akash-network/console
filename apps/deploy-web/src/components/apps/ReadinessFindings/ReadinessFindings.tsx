@@ -7,7 +7,7 @@ import type { RepositoryPreview } from "../appBuild/appBuild";
 
 type ReadinessFinding = RepositoryPreview["readiness"][number];
 
-type Props = { findings: ReadinessFinding[] };
+type Props = { findings: ReadinessFinding[]; checkedBranch?: string };
 
 const SEVERITY_ORDER: Record<ReadinessFinding["severity"], number> = { error: 0, warning: 1, info: 2 };
 
@@ -21,7 +21,7 @@ const SEVERITY_STYLES = {
 } satisfies Record<ReadinessFinding["severity"], unknown>;
 
 /** Findings never disable Deploy, since Console reads only a few files and the user may know better. */
-export function ReadinessFindings({ findings }: Props) {
+export function ReadinessFindings({ findings, checkedBranch }: Props) {
   const headingId = useId();
 
   if (findings.length === 0) return null;
@@ -46,6 +46,7 @@ export function ReadinessFindings({ findings }: Props) {
           );
         })}
       </ul>
+      {checkedBranch && <p className="text-[13px] text-muted-foreground">Console checked the {checkedBranch} branch, not the one you picked.</p>}
       {hasError && <p className="text-[13px] text-muted-foreground">Console only looked at a few files, so you can still deploy.</p>}
     </section>
   );

@@ -62,6 +62,7 @@ describe(assessReadiness.name, () => {
   describe("when a buildpack other than Node.js or Python builds the code", () => {
     it.each([
       ["Ruby", ["Gemfile", "Gemfile.lock"]],
+      ["Ruby from its Gemfile.lock alone, ahead of Node.js", ["Gemfile.lock", "server.js"]],
       ["Maven", ["pom.xml"]],
       ["Maven with a YAML POM", ["pom.yml"]],
       ["Gradle", ["settings.gradle.kts"]],
@@ -72,6 +73,16 @@ describe(assessReadiness.name, () => {
       [".NET with a single C# file", ["Program.cs"]]
     ])("finds nothing for %s", (_, files) => {
       expect(assessReadiness(input({ files }))).toEqual([]);
+    });
+
+    it("fails the build of a Gemfile without a Gemfile.lock even beside a package.json, since Ruby comes first", () => {
+      expect(assessReadiness(input({ files: ["Gemfile", "package.json", "package-lock.json"], contents: { "package.json": PACKAGE_WITH_START } }))).toEqual([
+        {
+          code: "no_buildpack",
+          severity: "error",
+          message: "Ruby apps need a Gemfile.lock to build. Run bundle install and commit the lockfile, or the build will fail."
+        }
+      ]);
     });
 
     it("lets a language the builder supports win over Cargo.toml", () => {
@@ -94,14 +105,20 @@ describe(assessReadiness.name, () => {
       ]);
     });
 
-    it("warns that a Procfile without a web line won't start the App", () => {
-      expect(assessReadiness(input({ files: ["requirements.txt", "Procfile"], contents: { Procfile: "worker: celery -A tasks worker\n" } }))).toEqual([
+    it("warns that a Procfile of several processes without a web line won't start the App", () => {
+      const procfile = "worker: celery -A tasks worker\nbeat: celery -A tasks beat\n";
+
+      expect(assessReadiness(input({ files: ["requirements.txt", "Procfile"], contents: { Procfile: procfile } }))).toEqual([
         {
           code: "python_no_procfile",
           severity: "warning",
           message: "The Procfile has no web line, so the App won't start. Add one, such as web: gunicorn app:app."
         }
       ]);
+    });
+
+    it("finds nothing for a Procfile whose only process is not named web, since the buildpack starts it by default", () => {
+      expect(assessReadiness(input({ files: ["requirements.txt", "Procfile"], contents: { Procfile: "app: gunicorn app:app\n" } }))).toEqual([]);
     });
 
     it.each([
@@ -114,7 +131,7 @@ describe(assessReadiness.name, () => {
 
     it.each([
       ["an empty command", "web:   \n"],
-      ["a longer process name", "webhooks: python hooks.py\n"],
+      ["a longer process name", "webhooks: python hooks.py\nworker: celery -A tasks worker\n"],
       ["a commented web line", "# web: gunicorn app:app\n"]
     ])("does not take a web line with %s for one", (_, procfile) => {
       expect(assessReadiness(input({ files: ["requirements.txt", "Procfile"], contents: { Procfile: procfile } })).map(({ code }) => code)).toEqual([
@@ -128,6 +145,20 @@ describe(assessReadiness.name, () => {
 
     it("fails the build of a Python app without a dependency file Heroku installs from", () => {
       expect(assessReadiness(input({ files: ["pyproject.toml", "Procfile"], contents: { Procfile: "web: uvicorn main:app" } }))).toEqual([
+        {
+          code: "python_no_dependency_file",
+          severity: "error",
+          message: "Python apps need a requirements.txt, poetry.lock or uv.lock to build. The build will fail."
+        }
+      ]);
+    });
+
+    it.each(["requirements", "Requirements.txt", "requirments.txt"])("builds as Python a repository with a misspelled %s", misspelled => {
+      expect(
+        assessReadiness(
+          input({ files: ["package.json", "package-lock.json", misspelled, "Procfile"], contents: { "package.json": PACKAGE_WITH_START, Procfile: "web: x" } })
+        )
+      ).toEqual([
         {
           code: "python_no_dependency_file",
           severity: "error",
@@ -185,12 +216,23 @@ describe(assessReadiness.name, () => {
       ).toEqual([]);
     });
 
+    it("finds no start problem for a Procfile whose only process the buildpack starts by default", () => {
+      expect(
+        assessReadiness(
+          input({
+            files: ["package.json", "package-lock.json", "Procfile"],
+            contents: { "package.json": PACKAGE_WITHOUT_START, Procfile: "app: node app.js" }
+          })
+        )
+      ).toEqual([]);
+    });
+
     it("warns about a Procfile without a web line, which keeps the buildpack from running npm start", () => {
       expect(
         assessReadiness(
           input({
             files: ["package.json", "package-lock.json", "Procfile"],
-            contents: { "package.json": PACKAGE_WITH_START, Procfile: "worker: node worker.js" }
+            contents: { "package.json": PACKAGE_WITH_START, Procfile: "worker: node worker.js\nclock: node clock.js" }
           })
         )
       ).toEqual([
@@ -286,6 +328,13 @@ describe(assessReadiness.name, () => {
     it("finds nothing for attributes without the LFS filter", () => {
       expect(assessReadiness(input({ files: ["go.mod"], contents: { ".gitattributes": "* text=auto eol=lf\n*.lfsdata binary\n" } }))).toEqual([]);
     });
+
+    it.each([
+      ["at the start of the line", "# *.psd filter=lfs diff=lfs merge=lfs -text\n"],
+      ["after indentation", "  #*.psd filter=lfs\n"]
+    ])("finds nothing for an LFS rule commented out %s", (_, gitattributes) => {
+      expect(assessReadiness(input({ files: ["go.mod"], contents: { ".gitattributes": gitattributes } }))).toEqual([]);
+    });
   });
 
   describe("when the repository has submodules", () => {
@@ -311,6 +360,15 @@ describe(assessReadiness.name, () => {
       ]);
     });
 
+    it.each([
+      ["fetches", '"https://github.com/acme/ui.git"', "info"],
+      ["warns about", '"git@github.com:acme/ui.git"', "warning"]
+    ])("%s a submodule whose quoted address is %s", (_, url, severity) => {
+      const gitmodules = `[submodule "ui"]\n\tpath = ui\n\turl = ${url}\n`;
+
+      expect(assessReadiness(input({ files: ["go.mod"], contents: { ".gitmodules": gitmodules } })).map(finding => finding.severity)).toEqual([severity]);
+    });
+
     it("notes the submodules of a .gitmodules it could not read", () => {
       expect(assessReadiness(input({ files: ["go.mod"], contents: { ".gitmodules": "" } })).map(({ severity }) => severity)).toEqual(["info"]);
     });
@@ -328,7 +386,7 @@ describe(assessReadiness.name, () => {
         {
           code: "submodules",
           severity: "warning",
-          message: `Builds only fetch submodules with an https:// address, so ${count} won't be fetched.`
+          message: `Builds only fetch submodules over https, so ${count} won't be fetched.`
         }
       ]);
     });
@@ -337,7 +395,7 @@ describe(assessReadiness.name, () => {
       const gitmodules = '[submodule "a"]\n\turl = git@github.com:acme/a.git\n[submodule "b"]\n\turl = /srv/b\n';
 
       expect(assessReadiness(input({ files: ["go.mod"], contents: { ".gitmodules": gitmodules } }))[0].message).toBe(
-        "Builds only fetch submodules with an https:// address, so 2 submodules won't be fetched."
+        "Builds only fetch submodules over https, so 2 submodules won't be fetched."
       );
     });
   });

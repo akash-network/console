@@ -219,6 +219,19 @@ describe(ConfigureApp.name, () => {
     expect(screen.getByRole("button", { name: "Deploy" })).toBeEnabled();
   });
 
+  it("says which branch the findings come from once another production branch is picked", async () => {
+    const readiness: RepositoryPreview["readiness"] = [{ code: "node_no_start", severity: "warning", message: "No start script." }];
+    const { user } = setup({ preview: buildRepositoryPreview({ readiness, defaultBranch: "main", branches: ["main", "release"] }) });
+    const note = "Console checked the main branch, not the one you picked.";
+
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Production branch" }));
+    await user.click(screen.getByRole("option", { name: "release" }));
+
+    expect(screen.getByRole("region", { name: "Before you deploy" })).toHaveTextContent(note);
+  });
+
   it.each([
     { reason: "while the root directory is detected again", isDetecting: true, detectionError: undefined },
     { reason: "once the root directory could not be read", isDetecting: false, detectionError: "offline" }

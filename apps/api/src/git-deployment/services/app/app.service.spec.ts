@@ -28,7 +28,7 @@ import { createUser } from "@test/seeders/user.seeder";
 
 const PROBE_CONTENTS: Record<string, string> = {
   "requirements.txt": "flask==3.0\n",
-  Procfile: "worker: celery -A tasks worker\n",
+  Procfile: "worker: celery -A tasks worker\nbeat: celery -A tasks beat\n",
   ".gitattributes": "*.onnx filter=lfs diff=lfs merge=lfs -text\n"
 };
 
@@ -220,6 +220,40 @@ describe(AppService.name, () => {
       expect(inspection.readiness.map(({ code, severity }) => [code, severity])).toEqual([["submodules", "warning"]]);
       expect(githubService.listFiles).toHaveBeenCalledWith(reference, null, "main", undefined);
       expect(githubService.readFile.mock.calls.map(([, path]) => path).sort()).toEqual([".gitattributes", ".gitmodules", "apps/api/.gitattributes"]);
+    });
+
+    it("still previews a repository whose files only readiness reads fail to load", async () => {
+      const { service, githubService } = setup();
+      githubService.findRepository.mockResolvedValue(createGithubRepository());
+      githubService.listFiles.mockImplementation(async (_, directory) => {
+        if (!directory) throw createError(502, "GitHub is unavailable");
+
+        return ["requirements.txt", "Procfile", ".gitattributes", "app.py"];
+      });
+      githubService.readFile.mockImplementation(async (_, path) => {
+        if (path === "apps/api/requirements.txt") return "flask==3.0\n";
+
+        throw createError(502, "GitHub is unavailable");
+      });
+
+      const inspection = await service.inspectRepository({ repository: "acme/web-shop", rootDirectory: "apps/api" });
+
+      expect(inspection.preset).toEqual({ id: "flask", label: "Flask" });
+      expect(inspection.readiness).toEqual([]);
+    });
+
+    it("fails a preview whose preset files fail to load", async () => {
+      const { service, githubService } = setup();
+      const failure = createError(502, "GitHub is unavailable");
+      githubService.findRepository.mockResolvedValue(createGithubRepository());
+      githubService.listFiles.mockResolvedValue(["requirements.txt", "Procfile"]);
+      githubService.readFile.mockImplementation(async (_, path) => {
+        if (path === "requirements.txt") throw failure;
+
+        return "web: gunicorn app:app\n";
+      });
+
+      await expect(service.inspectRepository({ repository: "acme/web-shop" })).rejects.toBe(failure);
     });
 
     it("finds LFS from the .gitattributes at the top of a monorepo", async () => {

@@ -355,9 +355,7 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     });
 
     expect(exitCode).toBe(0);
-    expect(logs).toContain(
-      "Some submodules could not be fetched, so the build continues without them.\nBuilds only fetch public submodules with an https:// address.\n"
-    );
+    expect(logs).toContain("Some submodules could not be fetched, so the build continues without them.\nBuilds only fetch public submodules over https.\n");
     expect(creatorArgumentsOf(commands)).not.toEqual([]);
   });
 

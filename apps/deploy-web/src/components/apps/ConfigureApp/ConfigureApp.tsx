@@ -174,7 +174,9 @@ export function ConfigureApp({
         )}
       </div>
 
-      {!isDetecting && !detectionError && <ReadinessFindings findings={preview.readiness} />}
+      {!isDetecting && !detectionError && (
+        <ReadinessFindings findings={preview.readiness} checkedBranch={branch === preview.defaultBranch ? undefined : preview.defaultBranch} />
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-destructive">

@@ -54,7 +54,19 @@ describe(ReadinessFindings.name, () => {
     expect(screen.queryByText(DEPLOY_ANYWAY)).not.toBeInTheDocument();
   });
 
-  function setup(input: { findings: Finding[] }) {
-    return render(<ReadinessFindings findings={input.findings} />);
+  it("names the branch the findings were read from", () => {
+    setup({ findings: [NO_START], checkedBranch: "main" });
+
+    expect(screen.getByRole("region", { name: "Before you deploy" })).toHaveTextContent("Console checked the main branch, not the one you picked.");
+  });
+
+  it("names no branch when the findings describe the one picked", () => {
+    setup({ findings: [NO_START] });
+
+    expect(screen.queryByText(/Console checked/)).not.toBeInTheDocument();
+  });
+
+  function setup(input: { findings: Finding[]; checkedBranch?: string }) {
+    return render(<ReadinessFindings findings={input.findings} checkedBranch={input.checkedBranch} />);
   }
 });

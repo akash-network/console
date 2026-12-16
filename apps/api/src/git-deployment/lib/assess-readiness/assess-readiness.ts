@@ -32,7 +32,7 @@ type Buildpack = "python" | "ruby" | "java" | "scala" | "go" | "php" | "dotnet" 
 /** Mirrors the detection order of heroku/builder:24, where the first group whose buildpacks all pass builds the App. */
 const BUILDPACK_DETECTION_ORDER: ReadonlyArray<{ buildpack: Buildpack; detects: (files: ReadonlySet<string>) => boolean }> = [
   { buildpack: "python", detects: files => PYTHON_PROJECT_FILES.some(file => files.has(file)) },
-  { buildpack: "ruby", detects: files => files.has("Gemfile.lock") },
+  { buildpack: "ruby", detects: files => files.has("Gemfile") || files.has("Gemfile.lock") },
   { buildpack: "java", detects: files => JAVA_PROJECT_FILES.some(file => files.has(file)) },
   { buildpack: "scala", detects: files => [...files].some(file => file.endsWith(".sbt")) },
   { buildpack: "go", detects: files => files.has("go.mod") },
@@ -57,7 +57,14 @@ const PYTHON_PROJECT_FILES = [
   "server.py",
   "setup.cfg",
   "setup.py",
-  "uv.lock"
+  "uv.lock",
+  "requeriments.txt",
+  "requirement.txt",
+  "requirements",
+  "requirements.text",
+  "Requirements.txt",
+  "requirements.txt.txt",
+  "requirments.txt"
 ];
 const PYTHON_DEPENDENCY_FILES = ["requirements.txt", "poetry.lock", "uv.lock"];
 const JAVA_PROJECT_FILES = [
@@ -74,7 +81,7 @@ const NODE_LOCKFILES = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml"];
 
 /** Probe files are untrusted and up to 256 KB, so they are read line by line without backtracking regexes, and longer lines are skipped. */
 const MAX_PROBE_LINE_LENGTH = 2048;
-const FETCHABLE_SUBMODULE_URL = /^(https:\/\/|\.\.?\/)/i;
+const FETCHABLE_SUBMODULE_URL = /^"?(https:\/\/|\.\.?\/)/i;
 
 /** Decides from file names and contents alone what the build and the App will run into; the repository is untrusted, so nothing is executed. */
 export function assessReadiness({ files, contents }: ReadinessInput): ReadinessFinding[] {
@@ -87,9 +94,14 @@ export function assessReadiness({ files, contents }: ReadinessInput): ReadinessF
 function buildFindingsOf(buildpack: Buildpack | undefined, present: ReadonlySet<string>, contents: ReadinessInput["contents"]): ReadinessFinding[] {
   if (!buildpack) return [unbuildableFindingOf(present)];
   if (buildpack === "python") return pythonFindingsOf(present, contents.Procfile);
+  if (buildpack === "ruby") return present.has("Gemfile.lock") ? [] : [rubyNoLockfileFinding()];
   if (buildpack === "nodejs") return present.has("package.json") ? nodeFindingsOf(present, contents) : [unbuildableFindingOf(present)];
 
   return [];
+}
+
+function rubyNoLockfileFinding(): ReadinessFinding {
+  return error("no_buildpack", "Ruby apps need a Gemfile.lock to build. Run bundle install and commit the lockfile, or the build will fail.");
 }
 
 /** The Node.js buildpack also claims a lone server.js or index.js, then fails its build for want of a package.json. */
@@ -100,10 +112,6 @@ function unbuildableFindingOf(present: ReadonlySet<string>): ReadinessFinding {
 
   if (present.has("Dockerfile")) {
     return error("no_buildpack", "Console can't build from a Dockerfile yet, and found nothing else here it knows how to build. The build will fail.");
-  }
-
-  if (present.has("Gemfile")) {
-    return error("no_buildpack", "Ruby apps need a Gemfile.lock to build. Run bundle install and commit the lockfile, or the build will fail.");
   }
 
   if (NODE_DEFAULT_SCRIPTS.some(file => present.has(file))) {
@@ -189,10 +197,18 @@ function nodeStartFindingOf(
   return undefined;
 }
 
+/** The Procfile buildpack starts the web process by default, or the only process when there is just one. */
 function lacksProcfileWebLine(present: ReadonlySet<string>, procfile: string | undefined): boolean {
   if (!present.has("Procfile")) return true;
+  if (procfile === undefined) return false;
 
-  return procfile !== undefined && !entriesOf(procfile, ":").some(([key, value]) => key === "web" && value !== "");
+  const processTypes = new Set(
+    entriesOf(procfile, ":")
+      .filter(([key, command]) => !key.startsWith("#") && command !== "")
+      .map(([key]) => key)
+  );
+
+  return !processTypes.has("web") && processTypes.size !== 1;
 }
 
 type PackageJson = { scripts?: unknown; dependencies?: unknown; devDependencies?: unknown };
@@ -223,9 +239,13 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function lfsFindingsOf(gitattributes: string | undefined): ReadinessFinding[] {
-  if (gitattributes === undefined || !linesOf(gitattributes).some(line => line.split(/\s+/).includes("filter=lfs"))) return [];
+  if (gitattributes === undefined || !linesOf(gitattributes).some(tracksLfsFiles)) return [];
 
   return [warning("lfs_files", "This repository uses Git LFS. Builds don't download LFS files, so your app gets small pointer files instead.")];
+}
+
+function tracksLfsFiles(gitattributesLine: string): boolean {
+  return !gitattributesLine.trimStart().startsWith("#") && gitattributesLine.split(/\s+/).includes("filter=lfs");
 }
 
 function submoduleFindingsOf(gitmodules: string | undefined): ReadinessFinding[] {
@@ -235,10 +255,7 @@ function submoduleFindingsOf(gitmodules: string | undefined): ReadinessFinding[]
 
   if (unfetchable > 0) {
     return [
-      warning(
-        "submodules",
-        `Builds only fetch submodules with an https:// address, so ${unfetchable === 1 ? "1 submodule" : `${unfetchable} submodules`} won't be fetched.`
-      )
+      warning("submodules", `Builds only fetch submodules over https, so ${unfetchable === 1 ? "1 submodule" : `${unfetchable} submodules`} won't be fetched.`)
     ];
   }
 
