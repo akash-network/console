@@ -545,6 +545,19 @@ describe(UserWalletRepository.name, () => {
       expect(again).toEqual({ isNew: false, wallet: reservationWallet });
     });
 
+    it("creates the reservation's wallet exactly once across concurrent attempts", async () => {
+      const { organization } = await seedOrganizationWithOwner();
+      const reservation = await seedReservation({ organizationId: organization.id });
+      const { userWalletRepository } = await setup();
+
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => userWalletRepository.getOrCreateForReservation({ reservationId: reservation.id, organizationId: organization.id }))
+      );
+
+      expect(results.filter(result => result.isNew)).toHaveLength(1);
+      expect(new Set(results.map(result => result.wallet.id)).size).toBe(1);
+    });
+
     it("refuses a reservation's wallet that belongs to a user", async () => {
       const { organization } = await seedOrganizationWithOwner();
       const reservation = await seedReservation({ organizationId: organization.id });
@@ -816,7 +829,10 @@ describe(UserWalletRepository.name, () => {
     const createOnDemand = async () =>
       (await userWalletRepository.getOrCreateForOrganization({ organizationId: organization.id, createdByUserId: owner.id })).wallet;
     const onDemandWallet = onDemandFirst ? await createOnDemand() : undefined;
-    const { wallet: reservationWallet } = await userWalletRepository.getOrCreateForReservation({ reservationId: reservation.id, organizationId: organization.id });
+    const { wallet: reservationWallet } = await userWalletRepository.getOrCreateForReservation({
+      reservationId: reservation.id,
+      organizationId: organization.id
+    });
 
     return { userWalletRepository, organization, owner, reservation, onDemandWallet, reservationWallet };
   }
