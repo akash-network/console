@@ -32,7 +32,8 @@ const WITHHELD_ROUTES = [
   "POST /v1/stripe/transactions/{id}/invoice",
   "POST /v1/app-builds/{buildId}/logs",
   "POST /v1/app-builds/{buildId}/result",
-  "POST /v1/github/webhooks"
+  "POST /v1/github/webhooks",
+  "GET /v1/registry/token"
 ];
 const WITHHELD_FEEDBACK_ROUTES = [
   "POST /v1/feedback",

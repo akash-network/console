@@ -9,6 +9,10 @@ export type RegistryAccess = { type: "repository"; name: string; actions: Regist
 export type RegistryGrant = { repository: string; actions: readonly RegistryAction[] };
 
 const MAX_REPOSITORY_NAME_LENGTH = 255;
+
+export function appRepositoryOf(appId: string): string {
+  return `apps/${appId}`;
+}
 const REPOSITORY_NAME = /^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*$/;
 
 /** Only repositories are ever granted, so `registry:catalog:*` and every other resource type a client asks for are dropped. */

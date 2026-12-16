@@ -1,0 +1,176 @@
+import { faker } from "@faker-js/faker";
+import { serve, type ServerType } from "@hono/node-server";
+import { decodeProtectedHeader, jwtVerify } from "jose";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { mintRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
+import { app } from "@src/rest-app";
+
+import { seedApp, seedAppBuild, seedRegistryCredential } from "@test/seeders/db/git-deployment.seeder";
+import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
+import { createSelfSignedCertificate } from "@test/services/self-signed-certificate";
+
+const REGISTRY_HOST = "registry.registry-token.test";
+const SERVICE = "registry.registry-token.test";
+const ISSUER = "console-api-functional";
+const SHARED_USERNAME = "functional-pusher";
+const SHARED_PASSWORD = faker.string.alphanumeric(32);
+const signing = createSelfSignedCertificate({ commonName: ISSUER });
+
+describe("Registry token", () => {
+  let server: ServerType;
+  let apiUrl: string;
+
+  beforeAll(async () => {
+    Object.assign(process.env, {
+      GIT_DEPLOYMENTS_REGISTRY_HOST: REGISTRY_HOST,
+      GIT_DEPLOYMENTS_REGISTRY_USERNAME: SHARED_USERNAME,
+      GIT_DEPLOYMENTS_REGISTRY_PASSWORD: SHARED_PASSWORD,
+      GIT_DEPLOYMENTS_RUN_IMAGE: `${REGISTRY_HOST}/base/heroku-24:24`,
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_PRIVATE_KEY: signing.privateKeyPem,
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_CERTIFICATE: signing.certificatePem,
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_SERVICE: SERVICE,
+      GIT_DEPLOYMENTS_REGISTRY_TOKEN_ISSUER: ISSUER
+    });
+    ({ server, url: apiUrl } = await startApiServer());
+  });
+
+  afterAll(async () => {
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  describe("GET /v1/registry/token", () => {
+    it("exchanges a building build's credential for a token on its App and the run image, signed with the registry's certificate", async () => {
+      const { seedBuildingBuild, requestToken } = await setup();
+      const { build, secret } = await seedBuildingBuild();
+
+      const response = await requestToken({
+        username: `build_${build.id}`,
+        password: secret,
+        scopes: [`repository:apps/${build.appId}:push,pull`, "repository:base/heroku-24:pull", `repository:apps/${faker.string.uuid()}:pull`]
+      });
+      const body = (await response.json()) as { token: string; access_token: string; expires_in: number; issued_at: string };
+      const { payload } = await jwtVerify(body.token, signing.publicKey, { issuer: ISSUER, audience: SERVICE });
+
+      expect(response.status).toBe(200);
+      expect(body).toEqual({ token: body.token, access_token: body.token, expires_in: 300, issued_at: expect.any(String) });
+      expect(decodeProtectedHeader(body.token).x5c).toEqual([signing.certificateDer.toString("base64")]);
+      expect(payload).toMatchObject({
+        sub: `build_${build.id}`,
+        access: [
+          { type: "repository", name: `apps/${build.appId}`, actions: ["pull", "push"] },
+          { type: "repository", name: "base/heroku-24", actions: ["pull"] }
+        ]
+      });
+    });
+
+    it("refuses the credential of a build that has finished", async () => {
+      const { seedBuildingBuild, requestToken } = await setup();
+      const { build, secret } = await seedBuildingBuild({ status: "ready" });
+
+      const response = await requestToken({ username: `build_${build.id}`, password: secret, scopes: [`repository:apps/${build.appId}:pull`] });
+
+      await expectRefused(response);
+    });
+
+    it("exchanges an App's pull credential for a pull-only token on that App", async () => {
+      const { seedPullCredential, requestToken } = await setup();
+      const { credential, secret } = await seedPullCredential();
+
+      const response = await requestToken({ username: `pull_${credential.id}`, password: secret, scopes: [`repository:apps/${credential.appId}:push,pull`] });
+      const { payload } = await jwtVerify(((await response.json()) as { token: string }).token, signing.publicKey);
+
+      expect(response.status).toBe(200);
+      expect(payload).toMatchObject({ sub: `pull_${credential.id}`, access: [{ type: "repository", name: `apps/${credential.appId}`, actions: ["pull"] }] });
+    });
+
+    it("refuses a revoked pull credential", async () => {
+      const { seedPullCredential, requestToken } = await setup();
+      const { credential, secret } = await seedPullCredential({ revokedAt: new Date() });
+
+      await expectRefused(await requestToken({ username: `pull_${credential.id}`, password: secret, scopes: [] }));
+    });
+
+    it("exchanges the shared credential for push and pull on any App, but never the catalog", async () => {
+      const { requestToken } = await setup();
+      const appId = faker.string.uuid();
+
+      const response = await requestToken({
+        username: SHARED_USERNAME,
+        password: SHARED_PASSWORD,
+        scopes: [`repository:apps/${appId}:push,pull`, "registry:catalog:*"]
+      });
+      const { payload } = await jwtVerify(((await response.json()) as { token: string }).token, signing.publicKey);
+
+      expect(response.status).toBe(200);
+      expect(payload).toMatchObject({ sub: SHARED_USERNAME, access: [{ type: "repository", name: `apps/${appId}`, actions: ["pull", "push"] }] });
+    });
+
+    it("answers a login, which asks for no scope, with a token granting nothing", async () => {
+      const { requestToken } = await setup();
+
+      const response = await requestToken({ username: SHARED_USERNAME, password: SHARED_PASSWORD, scopes: [] });
+      const { payload } = await jwtVerify(((await response.json()) as { token: string }).token, signing.publicKey);
+
+      expect(response.status).toBe(200);
+      expect(payload.access).toEqual([]);
+    });
+
+    it("refuses a request without credentials", async () => {
+      await expectRefused(await fetch(`${apiUrl}/v1/registry/token?service=${SERVICE}`));
+    });
+
+    it("refuses a wrong secret the same way as an unknown build", async () => {
+      const { seedBuildingBuild, requestToken } = await setup();
+      const { build } = await seedBuildingBuild();
+
+      const wrongSecret = await requestToken({ username: `build_${build.id}`, password: mintRegistrySecret().secret, scopes: [] });
+      const unknownBuild = await requestToken({ username: `build_${faker.string.uuid()}`, password: mintRegistrySecret().secret, scopes: [] });
+
+      expect(await expectRefused(wrongSecret)).toEqual(await expectRefused(unknownBuild));
+    });
+  });
+
+  async function expectRefused(response: Response) {
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBe('Basic realm="Akash Console registry"');
+
+    return await response.json();
+  }
+
+  async function startApiServer() {
+    return await new Promise<{ server: ServerType; url: string }>(resolve => {
+      const started = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, ({ port }) => resolve({ server: started, url: `http://127.0.0.1:${port}` }));
+    });
+  }
+
+  async function setup() {
+    const { user, organization } = await seedOrganizationWithOwner();
+    const ownApp = await seedApp({ organizationId: organization.id, userId: user.id });
+
+    async function seedBuildingBuild(overrides: Partial<Parameters<typeof seedAppBuild>[0]> = {}) {
+      const { secret, hash } = mintRegistrySecret();
+      const build = await seedAppBuild({ appId: ownApp.id, status: "building", startedAt: new Date(), registrySecretHash: hash, ...overrides });
+
+      return { build, secret };
+    }
+
+    async function seedPullCredential(overrides: Partial<Parameters<typeof seedRegistryCredential>[0]> = {}) {
+      const { secret, hash } = mintRegistrySecret();
+      const credential = await seedRegistryCredential({ appId: ownApp.id, secretHash: hash, ...overrides });
+
+      return { credential, secret };
+    }
+
+    async function requestToken({ username, password, scopes }: { username: string; password: string; scopes: string[] }) {
+      const query = new URLSearchParams({ service: SERVICE });
+      scopes.forEach(scope => query.append("scope", scope));
+
+      return await fetch(`${apiUrl}/v1/registry/token?${query}`, {
+        headers: { Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}` }
+      });
+    }
+
+    return { seedBuildingBuild, seedPullCredential, requestToken };
+  }
+});
