@@ -466,6 +466,18 @@ describe(UserWalletRepository.name, () => {
       expect(first).toMatchObject({ isNew: true, wallet: { userId: null, organizationId: organization.id, createdByUserId: user.id, isTrialing: false } });
       expect(second).toEqual({ isNew: false, wallet: first.wallet });
     });
+
+    it("creates the organization's wallet exactly once across concurrent attempts", async () => {
+      const { userWalletRepository } = await setup();
+      const { organization, user } = await seedOrganizationWithOwner();
+
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => userWalletRepository.getOrCreateForOrganization({ organizationId: organization.id, createdByUserId: user.id }))
+      );
+
+      expect(results.filter(result => result.isNew)).toHaveLength(1);
+      expect(new Set(results.map(result => result.wallet.id)).size).toBe(1);
+    });
   });
 
   describe("detachFromOrganization", () => {
