@@ -7,11 +7,13 @@ import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { StripeTransactionRepository } from "@src/billing/repositories";
+import { CancelAbandonedAuthentication } from "@src/billing/services/abandoned-authentication/cancel-abandoned-authentication.job";
 import type { FirstPurchaseBonusService } from "@src/billing/services/first-purchase-bonus/first-purchase-bonus.service";
 import type { PayerService } from "@src/billing/services/payer/payer.service";
 import type { PaymentCreditService } from "@src/billing/services/payment-credit/payment-credit.service";
 import type { RefillService } from "@src/billing/services/refill/refill.service";
 import { IDEMPOTENCY_KEY_MISMATCH_ERROR_MESSAGE, PAYMENT_IN_PROGRESS_ERROR_MESSAGE } from "@src/billing/services/stripe-error/stripe-error.service";
+import { JOB_NAME } from "@src/core";
 import type { AnalyticsService } from "@src/core/services/analytics/analytics.service";
 import type { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
 import type { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
@@ -519,6 +521,128 @@ describe(StripeTransactionService.name, () => {
     });
   });
 
+  describe("when a top-up asks the customer to authenticate", () => {
+    const params = {
+      userId: TEST_CONSTANTS.USER_ID,
+      customer: TEST_CONSTANTS.CUSTOMER_ID,
+      payment_method: TEST_CONSTANTS.PAYMENT_METHOD_ID,
+      amount: 100,
+      confirm: true,
+      onAmountMismatch: "reject" as const
+    };
+
+    it("schedules the abandoned authentication to be canceled an hour later", async () => {
+      const { service, jobQueueService } = setup({ paymentIntent: createTestPaymentIntent({ status: "requires_action" }) });
+
+      const result = await service.createPaymentIntent(params);
+
+      expect(result).toMatchObject({ requiresAction: true, transactionId: "test-transaction-id" });
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({ name: CancelAbandonedAuthentication[JOB_NAME], data: { transactionId: "test-transaction-id" } }),
+        { startAfter: 3600 }
+      );
+    });
+
+    it("still hands the challenge to the customer when the cleanup cannot be scheduled", async () => {
+      const { service, jobQueueService, logger } = setup({ paymentIntent: createTestPaymentIntent({ status: "requires_action" }) });
+      const error = new Error("queue unavailable");
+      jobQueueService.enqueue.mockRejectedValue(error);
+
+      const result = await service.createPaymentIntent(params);
+
+      expect(result).toMatchObject({ success: false, requiresAction: true, clientSecret: "pi_test_123_secret" });
+      expect(logger.error).toHaveBeenCalledWith({ event: "ABANDONED_AUTHENTICATION_CANCEL_NOT_SCHEDULED", transactionId: "test-transaction-id", error });
+    });
+
+    it("schedules nothing for a charge that needs no authentication", async () => {
+      const { service, jobQueueService } = setup();
+
+      await service.createPaymentIntent(params);
+
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("cancelAbandonedAuthentication", () => {
+    it.each(["requires_action", "requires_confirmation", "requires_payment_method"] as const)(
+      "cancels an intent left in %s and records the row as canceled",
+      async liveStatus => {
+        const { service, stripe, stripeTransactionRepository, logger } = setup({
+          paymentIntent: createTestPaymentIntent({ id: "pi_stalled", status: liveStatus })
+        });
+        stripeTransactionRepository.findById.mockResolvedValue(
+          generateDatabaseStripeTransaction({ id: "tx_stalled", status: "requires_action", stripePaymentIntentId: "pi_stalled" })
+        );
+
+        await service.cancelAbandonedAuthentication("tx_stalled");
+
+        expect(stripe.paymentIntents.retrieve).toHaveBeenCalledWith("pi_stalled");
+        expect(stripe.paymentIntents.cancel).toHaveBeenCalledWith("pi_stalled", { cancellation_reason: "abandoned" });
+        expect(stripeTransactionRepository.updateByPaymentIntentIdUnlessSettled).toHaveBeenCalledWith("pi_stalled", { status: "canceled" });
+        expect(logger.info).toHaveBeenCalledWith({ event: "ABANDONED_AUTHENTICATION_CANCELED", transactionId: "tx_stalled", paymentIntentId: "pi_stalled" });
+      }
+    );
+
+    it.each(["succeeded", "processing", "canceled"] as const)("leaves an intent that is already %s alone", async liveStatus => {
+      const { service, stripe, stripeTransactionRepository } = setup({ paymentIntent: createTestPaymentIntent({ id: "pi_done", status: liveStatus }) });
+      stripeTransactionRepository.findById.mockResolvedValue(
+        generateDatabaseStripeTransaction({ id: "tx_done", status: "requires_action", stripePaymentIntentId: "pi_done" })
+      );
+
+      await service.cancelAbandonedAuthentication("tx_done");
+
+      expect(stripe.paymentIntents.retrieve).toHaveBeenCalledWith("pi_done");
+      expect(stripe.paymentIntents.cancel).not.toHaveBeenCalled();
+      expect(stripeTransactionRepository.updateByPaymentIntentIdUnlessSettled).not.toHaveBeenCalled();
+    });
+
+    it.each(["succeeded", "failed", "refunded", "canceled"] as const)("does not ask Stripe about a row that is already %s", async status => {
+      const { service, stripe, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findById.mockResolvedValue(
+        generateDatabaseStripeTransaction({ id: "tx_closed", status, stripePaymentIntentId: "pi_closed" })
+      );
+
+      await service.cancelAbandonedAuthentication("tx_closed");
+
+      expect(stripe.paymentIntents.retrieve).not.toHaveBeenCalled();
+      expect(stripe.paymentIntents.cancel).not.toHaveBeenCalled();
+    });
+
+    it("does nothing for a row that never recorded an intent", async () => {
+      const { service, stripe, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findById.mockResolvedValue(
+        generateDatabaseStripeTransaction({ id: "tx_bare", status: "created", stripePaymentIntentId: null })
+      );
+
+      await service.cancelAbandonedAuthentication("tx_bare");
+
+      expect(stripe.paymentIntents.retrieve).not.toHaveBeenCalled();
+    });
+
+    it("does nothing for a row that is gone", async () => {
+      const { service, stripe, stripeTransactionRepository } = setup();
+      stripeTransactionRepository.findById.mockResolvedValue(undefined);
+
+      await service.cancelAbandonedAuthentication("tx_gone");
+
+      expect(stripe.paymentIntents.retrieve).not.toHaveBeenCalled();
+    });
+
+    it("lets a refused cancel fail the job so it is retried", async () => {
+      const { service, stripe, stripeTransactionRepository } = setup({
+        paymentIntent: createTestPaymentIntent({ id: "pi_stalled", status: "requires_action" })
+      });
+      stripeTransactionRepository.findById.mockResolvedValue(
+        generateDatabaseStripeTransaction({ id: "tx_stalled", status: "requires_action", stripePaymentIntentId: "pi_stalled" })
+      );
+      const error = new Stripe.errors.StripeAPIError({ type: "api_error", message: "Service unavailable" });
+      vi.mocked(stripe.paymentIntents.cancel).mockRejectedValue(error);
+
+      await expect(service.cancelAbandonedAuthentication("tx_stalled")).rejects.toBe(error);
+      expect(stripeTransactionRepository.updateByPaymentIntentIdUnlessSettled).not.toHaveBeenCalled();
+    });
+  });
+
   describe("cancelUnauthenticatedPaymentIntent", () => {
     it("cancels the intent at Stripe and records the row as canceled", async () => {
       const { service, stripe, stripeTransactionRepository } = setup();
@@ -627,6 +751,7 @@ describe(StripeTransactionService.name, () => {
 
     const txService = mock<TxService>();
     txService.transaction.mockImplementation(async callback => await callback());
+    const jobQueueService = mock<JobQueueService>();
     const service = new StripeTransactionService(
       stripe,
       stripeTransactionRepository,
@@ -635,7 +760,7 @@ describe(StripeTransactionService.name, () => {
       timerService,
       mock<PayerService>(),
       mock<DomainEventsService>(),
-      mock<JobQueueService>(),
+      jobQueueService,
       mock<AnalyticsService>(),
       mock<OrganizationRepository>(),
       mock<PaymentCreditService>(),
@@ -688,6 +813,7 @@ describe(StripeTransactionService.name, () => {
       stripe,
       stripeTransactionRepository,
       timerService,
+      jobQueueService,
       logger
     };
   }
