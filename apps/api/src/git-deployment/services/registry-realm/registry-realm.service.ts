@@ -17,6 +17,7 @@ export const REGISTRY_REALM_CHALLENGE = 'Basic realm="Akash Console registry"';
 const MINUTE_MS = 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SCOPED_USERNAME = /^(build|pull)_(.*)$/;
+const BASIC_AUTHORIZATION = /^basic +(\S+)$/i;
 
 /** The transitional shared credential, kept to today's access minus catalog and delete so the cutover breaks nothing, and removed in rollout step 10. */
 const SHARED_CREDENTIAL_GRANTS: readonly RegistryGrant[] = [
@@ -68,6 +69,7 @@ export class RegistryRealmService {
 
   async #authenticate(credentials: BasicCredentials | undefined): Promise<Account | Refusal> {
     if (!credentials) return { refused: "no_basic_credentials", kind: "unknown" };
+    if (this.#isSharedUsername(credentials.username)) return this.#authenticateShared(credentials);
 
     const [, kind, id] = SCOPED_USERNAME.exec(credentials.username) ?? [];
 
@@ -77,7 +79,7 @@ export class RegistryRealmService {
       return kind === "build" ? await this.#authenticateBuild(id, credentials.password) : await this.#authenticatePull(id, credentials.password);
     }
 
-    return this.#authenticateShared(credentials);
+    return { refused: "unknown_credentials", kind: "unknown" };
   }
 
   async #authenticateBuild(buildId: string, secret: string): Promise<Account | Refusal> {
@@ -109,11 +111,14 @@ export class RegistryRealmService {
     return { subject: `pull_${credentialId}`, grants: [{ repository: appRepositoryOf(credential.appId), actions: ["pull"] }] };
   }
 
-  #authenticateShared({ username, password }: BasicCredentials): Account | Refusal {
-    const { GIT_DEPLOYMENTS_REGISTRY_USERNAME: sharedUsername, GIT_DEPLOYMENTS_REGISTRY_PASSWORD: sharedPassword } = this.config;
+  #isSharedUsername(username: string): boolean {
+    return username === this.config.GIT_DEPLOYMENTS_REGISTRY_USERNAME;
+  }
 
-    if (!sharedUsername || !sharedPassword || username !== sharedUsername) return { refused: "unknown_credentials", kind: "unknown" };
-    if (!digestsMatch(password, sharedPassword)) return { refused: "unknown_credentials", kind: "shared" };
+  #authenticateShared({ username, password }: BasicCredentials): Account | Refusal {
+    const sharedPassword = this.config.GIT_DEPLOYMENTS_REGISTRY_PASSWORD;
+
+    if (!sharedPassword || !digestsMatch(password, sharedPassword)) return { refused: "unknown_credentials", kind: "shared" };
 
     return { subject: username, grants: SHARED_CREDENTIAL_GRANTS };
   }
@@ -133,9 +138,9 @@ export class RegistryRealmService {
 }
 
 function parseBasicCredentials(authorization: string | undefined): BasicCredentials | undefined {
-  const [scheme, encoded] = authorization?.split(" ") ?? [];
+  const [, encoded] = BASIC_AUTHORIZATION.exec(authorization ?? "") ?? [];
 
-  if (scheme?.toLowerCase() !== "basic" || !encoded) return undefined;
+  if (!encoded) return undefined;
 
   const decoded = Buffer.from(encoded, "base64").toString("utf8");
   const separator = decoded.indexOf(":");

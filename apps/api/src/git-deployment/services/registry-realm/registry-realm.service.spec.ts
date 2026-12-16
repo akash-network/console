@@ -58,6 +58,19 @@ describe(RegistryRealmService.name, () => {
         await expect(service.exchange({ authorization: basic("pusher", "hun:ter2", "BASIC"), scopes: [] })).resolves.toMatchObject({ token: "signed-token" });
       });
 
+      it("accepts more than one space between the scheme and the credentials", async () => {
+        const { service } = setup({});
+
+        await expect(service.exchange({ authorization: basic("pusher", "hunter2", "Basic  "), scopes: [] })).resolves.toMatchObject({ token: "signed-token" });
+      });
+
+      it.each(["build_robot", "pull_robot"])("accepts a shared username that starts like a scoped one: %s", async sharedUsername => {
+        const { service, registryTokenService } = setup({ sharedUsername });
+
+        await expect(service.exchange({ authorization: basic(sharedUsername, "hunter2"), scopes: [] })).resolves.toMatchObject({ token: "signed-token" });
+        expect(registryTokenService.sign).toHaveBeenCalledWith({ subject: sharedUsername, access: [] });
+      });
+
       it("refuses another password for the shared username", async () => {
         const { service, logger, createLogger, registryTokenService } = setup({});
 
@@ -91,6 +104,8 @@ describe(RegistryRealmService.name, () => {
       { case: "a bearer token", authorization: "Bearer signed-token" },
       { case: "the shared credential under another scheme", authorization: basic("pusher", "hunter2", "Bearer") },
       { case: "a Basic scheme without credentials", authorization: "Basic" },
+      { case: "a scheme that only ends in Basic", authorization: basic("pusher", "hunter2", "XBasic") },
+      { case: "Basic credentials followed by more text", authorization: `${basic("pusher", "hunter2")} extra` },
       { case: "Basic credentials without a colon", authorization: `Basic ${Buffer.from("pusher").toString("base64")}` },
       { case: "Basic credentials without a username", authorization: `Basic ${Buffer.from(":hunter2").toString("base64")}` }
     ])("refuses $case", async ({ authorization }) => {
