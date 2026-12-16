@@ -42,6 +42,12 @@ describe(ReadinessFindings.name, () => {
     expect(screen.getByText(DEPLOY_ANYWAY)).toBeInTheDocument();
   });
 
+  it("says the user can still deploy when an error comes with warnings", () => {
+    setup({ findings: [NO_START, NO_BUILDPACK] });
+
+    expect(screen.getByText(DEPLOY_ANYWAY)).toBeInTheDocument();
+  });
+
   it("does not mention deploying anyway for warnings alone", () => {
     setup({ findings: [NO_START, SUBMODULES] });
 
