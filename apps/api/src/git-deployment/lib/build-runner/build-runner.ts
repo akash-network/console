@@ -47,6 +47,30 @@ flush_logs() {
   report "logs?offset=$sent" "text/plain" "@$STATE/chunk" && echo $((sent + length)) > "$STATE/sent"
 }
 
+resolve_path() {
+  resolved=$(realpath -- "$1" && echo x) || return 1
+  resolved=\${resolved%?x}
+}
+
+select_app_directory() {
+  app_dir="$STATE/source"
+  [ -n "$CONSOLE_APP_DIR" ] || return 0
+  if [ ! -d "$STATE/source/$CONSOLE_APP_DIR" ]; then
+    printf 'The root directory %s is not a directory of this commit\n' "$CONSOLE_APP_DIR"
+    return 1
+  fi
+  resolve_path "$STATE/source" || return 1
+  source_root=$resolved
+  resolve_path "$STATE/source/$CONSOLE_APP_DIR" || return 1
+  case "$resolved/" in
+    "$source_root"/*) app_dir=$resolved ;;
+    *)
+      printf 'The root directory %s leads out of the repository\n' "$CONSOLE_APP_DIR"
+      return 1
+      ;;
+  esac
+}
+
 build() {
   echo "Fetching $CONSOLE_REPOSITORY at $CONSOLE_COMMIT"
   mkdir -p "$STATE/source" "$STATE/layers" "$STATE/cache" || return 1
@@ -61,9 +85,10 @@ build() {
     return 1
   fi
   write_app_env || return 1
+  select_app_directory || return 1
   echo "Building with Cloud Native Buildpacks"
   CNB_PLATFORM_API=0.13 CNB_REGISTRY_AUTH="$CONSOLE_REGISTRY_AUTH" timeout "$CONSOLE_BUILD_TIMEOUT_SECONDS" \\
-    /cnb/lifecycle/creator -app="$STATE/source" -platform="$STATE/platform" -layers="$STATE/layers" -cache-dir="$STATE/cache" -log-level=info -no-color $CONSOLE_CREATOR_FLAGS "$CONSOLE_IMAGE"
+    /cnb/lifecycle/creator -app="$app_dir" -platform="$STATE/platform" -layers="$STATE/layers" -cache-dir="$STATE/cache" -log-level=info -no-color $CONSOLE_CREATOR_FLAGS "$CONSOLE_IMAGE"
 }
 
 heartbeat() {
@@ -125,6 +150,8 @@ export type BuildRunnerInput = {
   /** Reads one repository for one hour. Absent for a public repository. */
   gitToken?: string;
   commitSha: string;
+  /** Relative to the checkout and already validated; the script still refuses one that is missing or resolves outside it. */
+  rootDirectory?: string | null;
   image: string;
   registryCredentials?: RegistryCredentials;
   insecureRegistryHost?: string;
@@ -146,6 +173,7 @@ export function buildRunnerEnv(input: BuildRunnerInput): Record<string, string> 
     CONSOLE_CLONE_URL: input.cloneUrl,
     CONSOLE_GIT_TOKEN: input.gitToken ?? "",
     CONSOLE_COMMIT: input.commitSha,
+    CONSOLE_APP_DIR: input.rootDirectory ?? "",
     CONSOLE_IMAGE: input.image,
     CONSOLE_REGISTRY_AUTH: input.registryCredentials ? registryAuthOf(input.registryCredentials) : "",
     CONSOLE_CREATOR_FLAGS: creatorFlagsOf(input),

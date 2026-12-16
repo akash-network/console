@@ -1,5 +1,5 @@
 "use client";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import {
   Button,
   GithubLogo,
@@ -21,6 +21,7 @@ import { COMPUTE_SIZES, DEFAULT_PORT, isValidPort, parseVariables } from "../app
 export type AppConfiguration = {
   name: string;
   branch: string;
+  rootDirectory: string;
   port: number;
   cpu: number;
   memory: string;
@@ -30,16 +31,32 @@ export type AppConfiguration = {
 
 type Props = {
   preview: RepositoryPreview;
+  detectedRootDirectory: string;
+  isDetecting: boolean;
+  detectionError?: string;
   isDeploying: boolean;
   error?: string;
+  onRootDirectoryChange: (rootDirectory: string) => void;
   onDeploy: (configuration: AppConfiguration) => void;
   onBack: () => void;
 };
 
 /** Everything here has a working default, so a repository Console recognised deploys with one click. */
-export function ConfigureApp({ preview, isDeploying, error, onDeploy, onBack }: Props) {
+export function ConfigureApp({
+  preview,
+  detectedRootDirectory,
+  isDetecting,
+  detectionError,
+  isDeploying,
+  error,
+  onRootDirectoryChange,
+  onDeploy,
+  onBack
+}: Props) {
   const [name, setName] = useState(preview.suggestedName);
   const [branch, setBranch] = useState(preview.defaultBranch);
+  const [rootDirectory, setRootDirectory] = useState(detectedRootDirectory);
+  const rootDirectoryHintId = useId();
   const [port, setPort] = useState(String(DEFAULT_PORT));
   const [sizeId, setSizeId] = useState(COMPUTE_SIZES[0].id);
   const [variables, setVariables] = useState("");
@@ -52,7 +69,11 @@ export function ConfigureApp({ preview, isDeploying, error, onDeploy, onBack }: 
     if (!canDeploy) return;
 
     const { cpu, memory, storage } = COMPUTE_SIZES.find(size => size.id === sizeId) ?? COMPUTE_SIZES[0];
-    onDeploy({ name: name.trim(), branch, port: Number(port), cpu, memory, storage, env });
+    onDeploy({ name: name.trim(), branch, rootDirectory: rootDirectory.trim(), port: Number(port), cpu, memory, storage, env });
+  };
+
+  const detectRootDirectory = () => {
+    if (rootDirectory.trim() !== detectedRootDirectory || detectionError || isDetecting) onRootDirectoryChange(rootDirectory.trim());
   };
 
   return (
@@ -62,8 +83,31 @@ export function ConfigureApp({ preview, isDeploying, error, onDeploy, onBack }: 
         <span className="font-medium">{preview.repository}</span>
         {preview.isPrivate && <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-label="Private" />}
         <span className="ml-auto text-muted-foreground">
-          Detected: <span className="font-medium text-foreground">{preview.preset.label}</span>
+          Detected: <span className="font-medium text-foreground">{isDetecting ? "Detecting…" : preview.preset.label}</span>
         </span>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Input
+          label="Root directory"
+          placeholder="./"
+          value={rootDirectory}
+          maxLength={256}
+          onChange={event => setRootDirectory(event.target.value)}
+          onBlur={detectRootDirectory}
+          error={!!detectionError}
+          aria-invalid={!!detectionError}
+          aria-describedby={rootDirectoryHintId}
+        />
+        {detectionError ? (
+          <p id={rootDirectoryHintId} role="alert" className="text-[13px] text-destructive">
+            {detectionError}
+          </p>
+        ) : (
+          <p id={rootDirectoryHintId} className="text-[13px] text-muted-foreground">
+            The folder your app lives in, such as apps/web in a monorepo. Leave empty for the repository root.
+          </p>
+        )}
       </div>
 
       <div className="grid items-end gap-4 sm:grid-cols-2">

@@ -19,6 +19,7 @@ export function createApp(overrides: Partial<AppOutput> = {}): AppOutput {
     repository: createRepositoryName(),
     githubInstallationId: faker.string.uuid(),
     productionBranch: "main",
+    rootDirectory: null,
     preset: "node",
     port: faker.number.int({ min: 1024, max: 65535 }),
     cpu: 0.5,

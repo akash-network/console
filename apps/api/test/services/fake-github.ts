@@ -249,16 +249,15 @@ export class FakeGithub {
         const [sha, author, message] = git(repository.bareDir, "log", "-1", "--format=%H%x00%an%x00%B", decodeURIComponent(commitRequest[1])).split("\0");
         return json(response, 200, { sha, commit: { message: message.trim(), author: { name: author } } });
       }
-      if (rest === "/contents") {
-        const entries = git(repository.bareDir, "ls-tree", ref).split("\n").filter(Boolean);
-        return json(
-          response,
-          200,
-          entries.map(entry => ({ name: entry.split("\t")[1], type: entry.includes(" blob ") ? "file" : "dir" }))
-        );
-      }
+      if (rest === "/contents") return json(response, 200, treeEntriesOf(repository.bareDir, ref));
       if (fileRequest) {
-        const content = git(repository.bareDir, "show", `${ref}:${decodeURIComponent(fileRequest[1])}`);
+        const path = decodeURIComponent(fileRequest[1]);
+
+        if (git(repository.bareDir, "cat-file", "-t", `${ref}:${path}`) === "tree")
+          return json(response, 200, treeEntriesOf(repository.bareDir, `${ref}:${path}`));
+        if (request.headers.accept !== "application/vnd.github.raw+json") return json(response, 200, { name: path.split("/").pop(), path, type: "file" });
+
+        const content = git(repository.bareDir, "show", `${ref}:${path}`);
         response.writeHead(200, { "content-type": "text/plain", "content-length": Buffer.byteLength(content) }).end(content);
         return;
       }
@@ -326,6 +325,12 @@ function toRepositoryPayload({ id, fullName, isPrivate }: Repository) {
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function treeEntriesOf(bareDir: string, treeish: string) {
+  const entries = git(bareDir, "ls-tree", treeish).split("\n").filter(Boolean);
+
+  return entries.map(entry => ({ name: entry.split("\t")[1], type: entry.includes(" blob ") ? "file" : "dir" }));
 }
 
 function json(response: ServerResponse, status: number, body: unknown): void {
