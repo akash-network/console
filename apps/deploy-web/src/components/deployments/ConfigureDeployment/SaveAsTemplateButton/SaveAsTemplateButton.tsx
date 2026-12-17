@@ -9,6 +9,9 @@ import { deployTargetProjectIdAtom } from "@src/store/deployTargetStore";
 
 export const DEPENDENCIES = { useFlag, useSaveAsTemplate };
 
+/** Names the button for assistive tech at phone widths, where only its icon fits the toolbar. */
+const SAVE_AS_TEMPLATE_LABEL = "Save as template";
+
 type Props = {
   /** The live SDL, exactly what Deploy would submit, which the template starts from. */
   sdl: string;
@@ -30,12 +33,13 @@ export const SaveAsTemplateButton: FC<Props> = ({ sdl, deploymentName, disabled 
       type="button"
       variant="outline"
       size="sm"
+      aria-label={SAVE_AS_TEMPLATE_LABEL}
       disabled={disabled || !sdl}
       onClick={() => saveAsTemplate({ sdl, name: deploymentName, projectId })}
       className="gap-1.5"
     >
       <BookmarkPlus className="h-4 w-4" aria-hidden="true" />
-      Save as template
+      <span className="hidden sm:inline">{SAVE_AS_TEMPLATE_LABEL}</span>
     </Button>
   );
 };
