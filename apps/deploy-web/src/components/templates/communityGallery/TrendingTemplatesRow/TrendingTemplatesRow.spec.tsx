@@ -36,7 +36,7 @@ describe(TrendingTemplatesRow.name, () => {
       entries: [
         buildGalleryEntry({
           publisher: { name: "Northwind Labs", handle: "northwind", verified: false },
-          usage: { deploys: 318, stillUpAfter24h: null, forks: 0 }
+          usage: { deploys: 318, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 }
         })
       ]
     });
@@ -45,7 +45,9 @@ describe(TrendingTemplatesRow.name, () => {
   });
 
   it("says Official instead of a publisher for an Official template", () => {
-    setup({ entries: [buildGalleryEntry({ isOfficial: true, publisher: null, usage: { deploys: 1, stillUpAfter24h: null, forks: 0 } })] });
+    setup({
+      entries: [buildGalleryEntry({ isOfficial: true, publisher: null, usage: { deploys: 1, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 } })]
+    });
 
     expect(screen.getByText("Official · 1 deploy")).toBeInTheDocument();
   });

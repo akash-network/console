@@ -134,7 +134,7 @@ describe(GalleryEntryCard.name, () => {
   });
 
   it("shows versions, forks and deploys, shortening large numbers", () => {
-    setup({ entry: { versionCount: 4, usage: { deploys: 1284, stillUpAfter24h: null, forks: 37 } } });
+    setup({ entry: { versionCount: 4, usage: { deploys: 1284, stillUpAfter24h: null, stillUpAfter7d: null, forks: 37 } } });
 
     const usage = screen.getByRole("list", { name: "Usage" });
     expect(within(usage).getByTitle("Versions")).toHaveTextContent("Versions: 4");
@@ -143,7 +143,7 @@ describe(GalleryEntryCard.name, () => {
   });
 
   it("shows nothing rather than zero for forks and deploys nobody made", () => {
-    setup({ entry: { versionCount: 1, usage: { deploys: 0, stillUpAfter24h: null, forks: 0 } } });
+    setup({ entry: { versionCount: 1, usage: { deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 } } });
 
     const usage = screen.getByRole("list", { name: "Usage" });
     expect(within(usage).queryByTitle("Forks")).not.toBeInTheDocument();
@@ -152,23 +152,23 @@ describe(GalleryEntryCard.name, () => {
   });
 
   it("shows a single fork and a single deploy", () => {
-    setup({ entry: { usage: { deploys: 1, stillUpAfter24h: null, forks: 1 } } });
+    setup({ entry: { usage: { deploys: 1, stillUpAfter24h: null, stillUpAfter7d: null, forks: 1 } } });
 
     expect(screen.getByTitle("Forks")).toHaveTextContent("Forks: 1");
     expect(screen.getByTitle("Deploys")).toHaveTextContent("Deploys: 1");
   });
 
   it("shows the share still up after 24 h, rounded, and hides it without enough data", () => {
-    const { unmount } = setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0.936, forks: 0 } } });
+    const { unmount } = setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0.936, stillUpAfter7d: null, forks: 0 } } });
     expect(screen.getByText("· 94% still up after 24 h")).toBeInTheDocument();
     unmount();
 
-    setup({ entry: { usage: { deploys: 10, stillUpAfter24h: null, forks: 0 } } });
+    setup({ entry: { usage: { deploys: 10, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 } } });
     expect(screen.queryByText(/still up after 24 h/)).not.toBeInTheDocument();
   });
 
   it("shows a share of zero still up, which is data", () => {
-    setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0, forks: 0 } } });
+    setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0, stillUpAfter7d: null, forks: 0 } } });
 
     expect(screen.getByText("· 0% still up after 24 h")).toBeInTheDocument();
   });

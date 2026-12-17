@@ -115,8 +115,8 @@ describe(TemplateInsightsTab.name, () => {
       insights: buildInsights({
         current: totals({ deploys: 4 }),
         versions: [
-          { version: 1, deploys: 12, leases: 9, decidedLeases: 9, stillRunning: 8, leaseRate: 0.75, stillRunningRate: 0.889 },
-          { version: 2, deploys: 3, leases: 3, decidedLeases: 1, stillRunning: 1, leaseRate: null, stillRunningRate: null }
+          version({ version: 1, deploys: 12, leases: 9, decidedLeases: 9, stillRunning: 8, leaseRate: 0.75, stillRunningRate: 0.889 }),
+          version({ version: 2, deploys: 3, leases: 3, decidedLeases: 1, stillRunning: 1 })
         ]
       })
     });
@@ -198,10 +198,28 @@ describe(TemplateInsightsTab.name, () => {
       leases: 0,
       decidedLeases: 0,
       stillRunning: 0,
+      weekDecidedLeases: 0,
+      stillRunning7d: 0,
       forks: 0,
       leaseRate: null,
       stillRunningRate: null,
+      stillRunning7dRate: null,
       viewToDeployRate: null,
+      ...overrides
+    };
+  }
+
+  function version(overrides: Partial<TemplateInsights["versions"][number]> & Pick<TemplateInsights["versions"][number], "version">) {
+    return {
+      deploys: 0,
+      leases: 0,
+      decidedLeases: 0,
+      stillRunning: 0,
+      weekDecidedLeases: 0,
+      stillRunning7d: 0,
+      leaseRate: null,
+      stillRunningRate: null,
+      stillRunning7dRate: null,
       ...overrides
     };
   }
