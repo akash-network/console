@@ -154,11 +154,19 @@ describe(TemplatePage.name, () => {
     expect(screen.getByText("1,284 deploys · 94% still up after 24 h · Last deployed 2 hours ago")).toBeInTheDocument();
   });
 
+  it("shows the share still up after 7 days right after the 24 h one", () => {
+    setup({
+      template: { ...TEMPLATE, usage: { deploys: 40, stillUpAfter24h: 0.9, stillUpAfter7d: 0.614, lastDeployedAt: null, forks: 0, favorites: 0 } }
+    });
+
+    expect(screen.getByText("40 deploys · 90% still up after 24 h · 61% still up after 7 days")).toBeInTheDocument();
+  });
+
   it("drops the usage parts that have no data", () => {
     setup({ template: { ...TEMPLATE, usage: { deploys: 1, stillUpAfter24h: null, stillUpAfter7d: null, lastDeployedAt: null, forks: 0, favorites: 0 } } });
 
     expect(screen.getByText("1 deploy")).toBeInTheDocument();
-    expect(screen.queryByText(/still up after 24 h/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/still up after/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Last deployed/)).not.toBeInTheDocument();
   });
 

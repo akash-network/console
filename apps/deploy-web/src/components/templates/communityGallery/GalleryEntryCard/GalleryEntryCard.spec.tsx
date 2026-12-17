@@ -167,6 +167,16 @@ describe(GalleryEntryCard.name, () => {
     expect(screen.queryByText(/still up after 24 h/)).not.toBeInTheDocument();
   });
 
+  it("shows the share still up after 7 days next to the 24 h one, and hides it without enough data", () => {
+    const { unmount } = setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0.936, stillUpAfter7d: 0.614, forks: 0 } } });
+    expect(screen.getByText("· 94% still up after 24 h")).toBeInTheDocument();
+    expect(screen.getByText("· 61% still up after 7 days")).toBeInTheDocument();
+    unmount();
+
+    setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0.936, stillUpAfter7d: null, forks: 0 } } });
+    expect(screen.queryByText(/still up after 7 days/)).not.toBeInTheDocument();
+  });
+
   it("shows a share of zero still up, which is data", () => {
     setup({ entry: { usage: { deploys: 10, stillUpAfter24h: 0, stillUpAfter7d: null, forks: 0 } } });
 

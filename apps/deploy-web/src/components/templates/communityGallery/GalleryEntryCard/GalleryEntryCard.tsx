@@ -62,6 +62,7 @@ export const GalleryEntryCard: FC<GalleryEntryCardProps> = ({ entry, linksPublis
         )}
         {entry.origin === "awesome-akash" && <span>· awesome-akash</span>}
         {entry.usage.stillUpAfter24h !== null && <span>· {formatStillUp(entry.usage.stillUpAfter24h)}</span>}
+        {entry.usage.stillUpAfter7d !== null && <span>· {formatStillUp(entry.usage.stillUpAfter7d, "7 days")}</span>}
       </p>
 
       {!entry.isOfficial && (

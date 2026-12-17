@@ -478,6 +478,7 @@ function describeUsage(usage: MarketplaceTemplate["usage"], readAt: number): str
   const parts: string[] = [];
   if (usage.deploys > 0) parts.push(`${NUMBER_FORMAT.format(usage.deploys)} ${usage.deploys === 1 ? "deploy" : "deploys"}`);
   if (usage.stillUpAfter24h !== null) parts.push(`${Math.round(usage.stillUpAfter24h * 100)}% still up after 24 h`);
+  if (usage.stillUpAfter7d !== null) parts.push(`${Math.round(usage.stillUpAfter7d * 100)}% still up after 7 days`);
   if (usage.lastDeployedAt) parts.push(`Last deployed ${formatTimeSince(usage.lastDeployedAt, readAt)}`);
   if (usage.forks > 0) parts.push(`${NUMBER_FORMAT.format(usage.forks)} ${usage.forks === 1 ? "fork" : "forks"}`);
   if (usage.favorites > 0) parts.push(`${NUMBER_FORMAT.format(usage.favorites)} ${usage.favorites === 1 ? "favorite" : "favorites"}`);
