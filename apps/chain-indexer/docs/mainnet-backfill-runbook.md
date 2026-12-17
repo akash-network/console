@@ -25,12 +25,12 @@ The RPC pass is the one that cannot be tuned from this side: 28.8M blocks at 20 
 
 The long-running roles run from plain manifests in the cluster's GitOps repository, `ovrclk/k8s-console`, which Flux applies. Each chain has a folder under its namespace, such as `console/staging/chain-indexer-sandbox`. All roles use one image, `ghcr.io/akash-network/console-chain-indexer`: a `sync` Deployment (one replica, recreated rather than rolled), an `api` Deployment behind the `chain-indexer-<chain>-api` service on port 3000, and a `jobs` Deployment. The chain's ConfigMap sets `DRIZZLE_MIGRATIONS_FOLDER=./dist/drizzle`, where the image keeps the migrations. Secrets come from the Doppler project `chain-indexer`, through the DopplerSecrets in `console/doppler-operator-system`:
 
-| Doppler config            | Used by    | Keys                                                                                                         |
-| ------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------ |
-| `<namespace>-<chain>`     | sync, jobs | `POSTGRES_DB_URI` for the writer role, plus `RPC_NODE_ENDPOINTS`, `ARCHIVE_BUCKET` and a GCS key when needed |
-| `<namespace>-<chain>_api` | api        | `POSTGRES_DB_URI` for a read-only role, `SERVER_ORIGIN`                                                      |
+| Doppler config            | Used by    | Keys                                                                                 |
+| ------------------------- | ---------- | ------------------------------------------------------------------------------------ |
+| `<namespace>-<chain>`     | sync, jobs | `GCP_SERVICE_ACCOUNT_KEY` for the writer service account, plus any private RPC nodes |
+| `<namespace>-<chain>_api` | api        | `GCP_SERVICE_ACCOUNT_KEY` for the read-only service account                          |
 
-The archive uses Application Default Credentials. Outside GKE, store a service account key (JSON) under `ARCHIVE_SERVICE_ACCOUNT_KEY` in the writer config. The sync and jobs pods mount it and point `GOOGLE_APPLICATION_CREDENTIALS` at it.
+The database is a Cloud SQL instance that only accepts IAM logins, and the cluster runs outside GCP. So each pod runs a `cloud-sql-proxy` sidecar that logs in with the service account key (JSON) stored under `GCP_SERVICE_ACCOUNT_KEY`, and the app connects to `127.0.0.1:5432` with a `POSTGRES_DB_URI` that carries no password. The sync and jobs pods also point `GOOGLE_APPLICATION_CREDENTIALS` at the same key for the archive bucket. Settings that are not secret (`POSTGRES_DB_URI`, `ARCHIVE_BUCKET`, `GENESIS_IMPORT`) are set in the manifests.
 
 Every push to the `feat/indexer-scaffold-chain-indexer-app` branch that touches the app builds `ghcr.io/akash-network/console-chain-indexer:0.0.0-<commit sha>` (the "Build chain-indexer beta image" workflow). To deploy a build, open a pull request in `ovrclk/k8s-console` that sets that tag on the chain's three Deployments. Flux rolls it out once the pull request merges.
 
@@ -66,7 +66,7 @@ spec:
               value: "4999999"
 ```
 
-Mount the GCS key the same way as the sync pod when the Job reads or writes the archive.
+Give the Job the same `cloud-sql-proxy` sidecar, key mount and `POSTGRES_DB_URI` as the sync pod. A Job only completes when every container has exited, and the proxy never exits on its own. Declare it as an init container with `restartPolicy: Always` (Kubernetes 1.29 or later), which stops it once the backfill container is done.
 
 ## Phase 1: build the archive in parallel
 
