@@ -19,7 +19,13 @@ import { seedApp, seedAppBuild, seedRegistryCredential } from "@test/seeders/db/
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
 import { findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
 import { createSelfSignedCertificate } from "@test/services/self-signed-certificate";
-import { basicAuthorizationOf, type BasicCredentials, registryClient, startTokenAuthRegistry, type TokenAuthRegistry } from "@test/services/token-auth-registry";
+import {
+  basicAuthorizationOf,
+  type BasicCredentials,
+  registryClient,
+  startTokenAuthRegistry,
+  type TokenAuthRegistry
+} from "@test/services/token-auth-registry";
 
 const SERVICE = "registry.registry-isolation.test";
 const ISSUER = "console-api-registry-isolation";
@@ -60,7 +66,7 @@ describe("Registry isolation between Apps", () => {
 
   afterAll(async () => {
     await registry?.stop();
-    await new Promise(resolve => server?.close(resolve));
+    if (server) await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
   });
 
   describe("a build credential", () => {
@@ -76,8 +82,8 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("cannot pull another App's image, by tag or by digest", async () => {
-      const { victim, attacker } = await setup();
-      const { image } = await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, attacker, pushOwnImage } = await setup();
+      const image = await pushOwnImage(victim);
 
       expect(DENIED).toContain((await attacker.buildClient.pullManifest(victim.repository, victim.build.id)).status);
       expect(DENIED).toContain((await attacker.buildClient.pullManifest(victim.repository, image.manifestDigest)).status);
@@ -85,8 +91,8 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("cannot push to, overwrite or delete in another App's repository", async () => {
-      const { victim, attacker } = await setup();
-      const { image } = await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, attacker, pushOwnImage } = await setup();
+      const image = await pushOwnImage(victim);
 
       const { statuses } = await attacker.buildClient.pushImage(victim.repository, victim.build.id);
       const deletion = await attacker.buildClient.request(`/v2/${victim.repository}/manifests/${image.manifestDigest}`, { method: "DELETE" });
@@ -97,8 +103,8 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("cannot mount another App's layer into its own repository, nor read it there by digest", async () => {
-      const { victim, attacker } = await setup();
-      const { image } = await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, attacker, pushOwnImage } = await setup();
+      const image = await pushOwnImage(victim);
 
       const mount = await attacker.buildClient.mountBlob(attacker.repository, image.layer.digest, victim.repository);
 
@@ -108,8 +114,8 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("cannot reference another App's layer from a manifest in its own repository", async () => {
-      const { victim, attacker } = await setup();
-      const { image } = await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, attacker, pushOwnImage } = await setup();
+      const image = await pushOwnImage(victim);
       await attacker.buildClient.uploadBlob(attacker.repository, image.config);
 
       const manifest = await attacker.buildClient.request(`/v2/${attacker.repository}/manifests/stolen`, {
@@ -123,16 +129,16 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("cannot list the registry's repositories, nor another App's tags", async () => {
-      const { victim, attacker } = await setup();
-      await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, attacker, pushOwnImage } = await setup();
+      await pushOwnImage(victim);
 
       expect(DENIED).toContain((await attacker.buildClient.request("/v2/_catalog")).status);
       expect(DENIED).toContain((await attacker.buildClient.request(`/v2/${victim.repository}/tags/list`)).status);
     });
 
     it("cannot delete in its own repository either", async () => {
-      const { victim } = await setup();
-      const { image } = await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, pushOwnImage } = await setup();
+      const image = await pushOwnImage(victim);
 
       const deletion = await victim.buildClient.request(`/v2/${victim.repository}/manifests/${image.manifestDigest}`, { method: "DELETE" });
 
@@ -167,8 +173,8 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("gets nothing with another build's id or a wrong secret", async () => {
-      const { victim, attacker } = await setup();
-      await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, attacker, pushOwnImage } = await setup();
+      await pushOwnImage(victim);
       const borrowedId = registryClient(registry, { username: `build_${victim.build.id}`, password: attacker.buildSecret });
       const guessed = registryClient(registry, { username: `build_${victim.build.id}`, password: mintRegistrySecret().secret });
 
@@ -179,8 +185,8 @@ describe("Registry isolation between Apps", () => {
 
   describe("a pull credential", () => {
     it("pulls its own App's image", async () => {
-      const { victim } = await setup();
-      const { image } = await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, pushOwnImage } = await setup();
+      const image = await pushOwnImage(victim);
 
       const pulled = await victim.pullClient.pullManifest(victim.repository, image.manifestDigest);
 
@@ -197,16 +203,16 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("cannot pull another App's image", async () => {
-      const { victim, attacker } = await setup();
-      const { image } = await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, attacker, pushOwnImage } = await setup();
+      const image = await pushOwnImage(victim);
 
       expect(DENIED).toContain((await attacker.pullClient.pullManifest(victim.repository, image.manifestDigest)).status);
       expect(DENIED).toContain((await attacker.pullClient.request(`/v2/${victim.repository}/blobs/${image.layer.digest}`)).status);
     });
 
     it("stops working once revoked", async () => {
-      const { victim, revokePullCredential } = await setup();
-      const { image } = await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, revokePullCredential, pushOwnImage } = await setup();
+      const image = await pushOwnImage(victim);
       await revokePullCredential(victim.pullCredentialId);
 
       expect(DENIED).toContain((await victim.pullClient.pullManifest(victim.repository, image.manifestDigest)).status);
@@ -216,7 +222,10 @@ describe("Registry isolation between Apps", () => {
   describe("the realm", () => {
     it.each([
       { case: "a namespace wildcard", scope: (victimRepository: string) => `repository:${victimRepository.replace(/[^/]+$/, "*")}:pull` },
-      { case: "a path that climbs out of its own repository", scope: (victimRepository: string, ownRepository: string) => `repository:${ownRepository}/../${victimRepository.split("/")[1]}:pull` },
+      {
+        case: "a path that climbs out of its own repository",
+        scope: (victimRepository: string, ownRepository: string) => `repository:${ownRepository}/../${victimRepository.split("/")[1]}:pull`
+      },
       { case: "another App's repository in upper case", scope: (victimRepository: string) => `repository:${victimRepository.toUpperCase()}:pull` },
       { case: "a wildcard action", scope: (victimRepository: string) => `repository:${victimRepository}:*` },
       { case: "the catalog", scope: () => "registry:catalog:*" }
@@ -239,8 +248,8 @@ describe("Registry isolation between Apps", () => {
 
   describe("the registry", () => {
     it("refuses a token signed by a key outside its certificate bundle", async () => {
-      const { victim, pullWithToken } = await setup();
-      await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, pullWithToken, pushOwnImage } = await setup();
+      await pushOwnImage(victim);
       const forger = new RegistryTokenSigner({ privateKey: impostor.privateKeyPem, certificate: impostor.certificatePem, issuer: ISSUER, service: SERVICE });
       const { token } = await forger.sign({ subject: "forger", access: pullAccessTo(victim.repository), ttlSeconds: 300, now: Date.now() });
 
@@ -248,8 +257,8 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("refuses an unsigned token", async () => {
-      const { victim, pullWithToken } = await setup();
-      await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, pullWithToken, pushOwnImage } = await setup();
+      await pushOwnImage(victim);
       const now = Math.floor(Date.now() / 1000);
       const header = base64Url({ alg: "none", typ: "JWT" });
       const payload = base64Url({ iss: ISSUER, aud: SERVICE, sub: "forger", iat: now, nbf: now, exp: now + 300, access: pullAccessTo(victim.repository) });
@@ -258,8 +267,8 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("refuses a token whose claims were changed after signing", async () => {
-      const { victim, attacker, exchange, pullWithToken } = await setup();
-      await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, attacker, exchange, pullWithToken, pushOwnImage } = await setup();
+      await pushOwnImage(victim);
       const [header, payload, signature] = (await exchange(attacker.pullCredentials, [`repository:${attacker.repository}:pull`])).split(".");
       const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
       const tampered = base64Url({ ...claims, access: pullAccessTo(victim.repository) });
@@ -272,8 +281,8 @@ describe("Registry isolation between Apps", () => {
       { case: "a token for another registry", issuer: ISSUER, service: "registry.elsewhere.test", issuedMsAgo: 0 },
       { case: "a token from another issuer", issuer: "someone-else", service: SERVICE, issuedMsAgo: 0 }
     ])("refuses $case, even signed by Console's key", async ({ issuer, service, issuedMsAgo }) => {
-      const { victim, pullWithToken } = await setup();
-      await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, pullWithToken, pushOwnImage } = await setup();
+      await pushOwnImage(victim);
       const signer = new RegistryTokenSigner({ privateKey: signing.privateKeyPem, certificate: signing.certificatePem, issuer, service });
       const { token } = await signer.sign({ subject: "replayer", access: pullAccessTo(victim.repository), ttlSeconds: 300, now: Date.now() - issuedMsAgo });
 
@@ -281,8 +290,8 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("refuses a token signed with Console's key under another algorithm", async () => {
-      const { victim, pullWithToken } = await setup();
-      await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, pullWithToken, pushOwnImage } = await setup();
+      await pushOwnImage(victim);
       const token = await new SignJWT({ access: pullAccessTo(victim.repository) })
         .setProtectedHeader({ alg: "HS256", typ: "JWT", x5c: [signing.certificateDer.toString("base64")] })
         .setIssuer(ISSUER)
@@ -296,8 +305,8 @@ describe("Registry isolation between Apps", () => {
     });
 
     it("refuses anonymous access", async () => {
-      const { victim } = await setup();
-      await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const { victim, pushOwnImage } = await setup();
+      await pushOwnImage(victim);
       const anonymous = registryClient(registry, undefined);
 
       expect(DENIED).toContain((await anonymous.pullManifest(victim.repository, victim.build.id)).status);
@@ -314,7 +323,11 @@ describe("Registry isolation between Apps", () => {
         const target = tenants[(index * 7 + 3) % tenants.length];
         const kind = (["build", "pull", "wrong"] as const)[index % 3];
         const credentials =
-          kind === "build" ? tenant.buildCredentials : kind === "pull" ? tenant.pullCredentials : { ...tenant.buildCredentials, password: mintRegistrySecret().secret };
+          kind === "build"
+            ? tenant.buildCredentials
+            : kind === "pull"
+              ? tenant.pullCredentials
+              : { ...tenant.buildCredentials, password: mintRegistrySecret().secret };
         const expected =
           kind === "build"
             ? [{ type: "repository", name: tenant.repository, actions: ["pull", "push"] }]
@@ -374,9 +387,9 @@ describe("Registry isolation between Apps", () => {
 
   describe("Console", () => {
     it("reads the image a build pushed with a token of its own and moves the build on to its digest", async () => {
-      const { victim, reportBuildResult, findBuild } = await setup();
+      const { victim, reportBuildResult, findBuild, pushOwnImage } = await setup();
       await jobWorkers();
-      const { image } = await victim.buildClient.pushImage(victim.repository, victim.build.id);
+      const image = await pushOwnImage(victim);
 
       const response = await reportBuildResult(victim.build.id, victim.reportToken);
 
@@ -481,9 +494,30 @@ describe("Registry isolation between Apps", () => {
       await db.update(credentialsTable).set({ revokedAt: new Date() }).where(eq(credentialsTable.id, id));
     }
 
+    async function pushOwnImage(tenant: Awaited<ReturnType<typeof seedTenant>>) {
+      const { image, statuses } = await tenant.buildClient.pushImage(tenant.repository, tenant.build.id);
+
+      expect(statuses).toEqual([201, 201, 201]);
+
+      return image;
+    }
+
     const [victim, attacker] = await Promise.all([seedTenant(), seedTenant()]);
 
-    return { victim, attacker, seedTenant, exchange, exchangeRaw, pullWithToken, reportBuildResult, findBuild, endBuild, deleteApp, revokePullCredential };
+    return {
+      victim,
+      attacker,
+      seedTenant,
+      pushOwnImage,
+      exchange,
+      exchangeRaw,
+      pullWithToken,
+      reportBuildResult,
+      findBuild,
+      endBuild,
+      deleteApp,
+      revokePullCredential
+    };
   }
 });
 

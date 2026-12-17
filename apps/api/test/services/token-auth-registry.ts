@@ -20,7 +20,12 @@ export type BasicCredentials = { username: string; password: string };
 export type TokenAuthRegistry = { url: string; host: string; stop: () => Promise<void> };
 
 /** Starts a real registry in token auth mode that trusts only `rootCertificatePem`; it never calls the realm, which only its clients do. */
-export async function startTokenAuthRegistry(input: { realm: string; service: string; issuer: string; rootCertificatePem: string }): Promise<TokenAuthRegistry> {
+export async function startTokenAuthRegistry(input: {
+  realm: string;
+  service: string;
+  issuer: string;
+  rootCertificatePem: string;
+}): Promise<TokenAuthRegistry> {
   const certificateDir = mkdtempSync(join(tmpdir(), "registry-token-bundle-"));
   writeFileSync(join(certificateDir, "bundle.pem"), input.rootCertificatePem);
   const name = `console-registry-isolation-${randomBytes(4).toString("hex")}`;
@@ -189,7 +194,8 @@ async function exchangeAtRealm({ realm, service, scope }: BearerChallenge, crede
 
   const response = await fetch(`${realm}?${query}`, { headers: { Authorization: basicAuthorizationOf(credentials) } });
 
-  if (!response.ok) return undefined;
+  if (response.status >= 400 && response.status < 500) return undefined;
+  if (!response.ok) throw new Error(`The realm failed with status ${response.status}`);
 
   return ((await response.json()) as { token: string }).token;
 }
