@@ -12,7 +12,11 @@ describe("git deployment envSchema", () => {
       expect(envSchema.parse({ GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS: "120" }).GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS).toBe(120);
     });
 
-    it.each(["0", "-1", "1.5", "five"])("refuses the lifetime %j", ttl => {
+    it("reads a lifetime of fifteen minutes, the longest allowed", () => {
+      expect(envSchema.parse({ GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS: "900" }).GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS).toBe(900);
+    });
+
+    it.each(["0", "-1", "1.5", "five", "901"])("refuses the lifetime %j", ttl => {
       expect(envSchema.safeParse({ GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS: ttl }).success).toBe(false);
     });
   });

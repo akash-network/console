@@ -4,9 +4,10 @@ import { z } from "zod";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import type { RegistryCredentials } from "@src/git-deployment/lib/build-runner/build-runner";
-import { buildRegistryUsernameOf, mintRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
+import { buildRegistryUsernameOf, mintRegistrySecret, pullRegistryUsernameOf } from "@src/git-deployment/lib/registry-secret/registry-secret";
 import { appRepositoryOf } from "@src/git-deployment/lib/registry-token/registry-scope";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
+import { RegistryCredentialRepository } from "@src/git-deployment/repositories/registry-credential/registry-credential.repository";
 import { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -32,6 +33,9 @@ type ManifestRequest = { appId: string; reference: string; deadline: AbortSignal
 /** `bytes` is what the registry holds for the image as measured blob by blob, and undefined when the registry could not account for every blob. */
 export type PushedImage = { reference: string; bytes: number | undefined };
 
+/** `credentialId` names the stored credential, and is null for the shared one, which is not stored. */
+export type IssuedPullCredentials = { credentials: RegistryCredentials | undefined; credentialId: string | null };
+
 /** `secretHash` is what the build record keeps of a credential only that build can push with, and null for the shared one. */
 export type BuildRegistryCredentials = { credentials: RegistryCredentials | undefined; secretHash: string | null };
 
@@ -43,6 +47,7 @@ export class ImageRegistryService {
   constructor(
     @InjectGitDeploymentConfig() private readonly config: GitDeploymentConfig,
     private readonly registryTokenService: RegistryTokenService,
+    private readonly registryCredentialRepository: RegistryCredentialRepository,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: ImageRegistryService.name });
@@ -66,6 +71,27 @@ export class ImageRegistryService {
     const { secret, hash } = mintRegistrySecret();
 
     return { credentials: { host: this.#host, username: buildRegistryUsernameOf(buildId), password: secret }, secretHash: hash };
+  }
+
+  /** A registry in token auth mode gets a pull-only credential on the App's own repository, stored as a hash, since the secret lives only in the deployment's sealed SDL. */
+  async issuePullCredentials(appId: string): Promise<IssuedPullCredentials> {
+    if (!this.registryTokenService.isConfigured) return { credentials: this.credentials, credentialId: null };
+
+    const host = this.#host;
+    const { secret, hash } = mintRegistrySecret();
+    const { id } = await this.registryCredentialRepository.create({ appId, secretHash: hash });
+
+    return { credentials: { host, username: pullRegistryUsernameOf(id), password: secret }, credentialId: id };
+  }
+
+  async revokePullCredentialsOtherThan(appId: string, keptCredentialId: string): Promise<void> {
+    await this.registryCredentialRepository.revokeAllOfAppExcept(appId, keptCredentialId);
+  }
+
+  async isPullCredentialActive(credentialId: string): Promise<boolean> {
+    const credential = await this.registryCredentialRepository.findById(credentialId);
+
+    return !!credential && !credential.revokedAt;
   }
 
   get insecureHost(): string | undefined {

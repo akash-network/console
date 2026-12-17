@@ -31,6 +31,7 @@ export function createApp(overrides: Partial<AppOutput> = {}): AppOutput {
     productionDeploymentRef: null,
     productionBuildId: null,
     productionUrl: null,
+    registryCredentialId: null,
     createdAt: faker.date.recent(),
     updatedAt: faker.date.recent(),
     ...overrides

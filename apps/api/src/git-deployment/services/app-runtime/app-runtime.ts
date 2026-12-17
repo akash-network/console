@@ -28,6 +28,8 @@ export interface AppRuntime {
   deploy(app: AppOutput, release: AppRelease): Promise<string>;
   /** Refuses a release the App's owner cannot pay for, which only one needing a new deployment can be. */
   assertCanDeploy(app: AppOutput, release: AppRelease): Promise<void>;
+  /** Writes a new pull credential into the App's running deployment without changing its image; false when nothing is running to write it into. */
+  updatePullCredentials(app: AppOutput, credentials: RegistryCredentials): Promise<boolean>;
   getStatus(app: AppOutput): Promise<AppRuntimeStatus>;
   remove(app: AppOutput): Promise<void>;
 }

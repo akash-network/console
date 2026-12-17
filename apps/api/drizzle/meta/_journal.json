@@ -1198,6 +1198,13 @@
       "when": 1797387891776,
       "tag": "0170_registry_credentials",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1797444999133,
+      "tag": "0171_app_registry_credential",
+      "breakpoints": true
     }
   ]
 }

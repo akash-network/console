@@ -45,6 +45,8 @@ export const Apps = pgTable(
     productionDeploymentRef: varchar("production_deployment_ref", { length: 100 }),
     productionBuildId: uuid("production_build_id"),
     productionUrl: text("production_url"),
+    /** The pull credential Console wrote into the production deployment last; every other credential of the App is revoked. */
+    registryCredentialId: uuid("registry_credential_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
   },

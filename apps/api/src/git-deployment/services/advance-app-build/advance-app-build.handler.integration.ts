@@ -18,7 +18,7 @@ import { RegistryTokenService } from "@src/git-deployment/services/registry-toke
 import { AdvanceAppBuildHandler } from "./advance-app-build.handler";
 import { AdvanceAppBuild, type AppBuildStep } from "./advance-app-build.job";
 
-import { seedApp, seedAppBuild, seedGithubInstallation } from "@test/seeders/db/git-deployment.seeder";
+import { seedApp, seedAppBuild, seedGithubInstallation, seedRegistryCredential } from "@test/seeders/db/git-deployment.seeder";
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
 import { buildRefOf, FakeAppRuntime } from "@test/services/fake-app-runtime";
 import { deleteQueuedJobs, expectJobCompleted, findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
@@ -138,6 +138,36 @@ describe(AdvanceAppBuildHandler.name, () => {
       expect(await findApp(app.id)).toMatchObject({ productionDeploymentRef: expect.stringMatching(/^\d+$/), productionBuildId: null });
       expect(await findBuild(build.id)).toMatchObject({ status: "deploying" });
       expect(await findJobRows(JOB, { data: { buildId: build.id, step: "watch" }, state: "created" })).toHaveLength(1);
+    });
+
+    it("deploys with a pull credential of the App's own once the registry uses token auth, records it and revokes the ones the App held before", async () => {
+      const { app, advance, findApp, findCredentialsOf, useTokenAuth } = await setup();
+      useTokenAuth();
+      const previous = await seedRegistryCredential({ appId: app.id });
+      const build = await seedAppBuild({ appId: app.id, status: "deploying", image: imageOf(app.id) });
+
+      await advance(build.id, "deploy");
+
+      const credentials = await findCredentialsOf(app.id);
+      const issued = credentials.find(({ id }) => id !== previous.id);
+      const [release] = runtime.releasesOf(app.id);
+      expect(release.credentials).toEqual({ host: REGISTRY_HOST, username: `pull_${issued?.id}`, password: expect.any(String) });
+      expect(matchesRegistrySecret(release.credentials?.password ?? "", issued?.secretHash ?? null)).toBe(true);
+      expect(issued?.revokedAt).toBeNull();
+      expect(credentials.find(({ id }) => id === previous.id)?.revokedAt).toEqual(expect.any(Date));
+      expect(await findApp(app.id)).toMatchObject({ registryCredentialId: issued?.id });
+    });
+
+    it("keeps the credential the App's deployment holds when the runtime refuses the next one", async () => {
+      const { app, advance, findCredentialsOf, useTokenAuth } = await setup();
+      useTokenAuth();
+      const held = await seedRegistryCredential({ appId: app.id });
+      const build = await seedAppBuild({ appId: app.id, status: "deploying", image: imageOf(app.id) });
+      runtime.makeUnavailable(app.id);
+
+      await advance(build.id, "deploy");
+
+      expect((await findCredentialsOf(app.id)).find(({ id }) => id === held.id)?.revokedAt).toBeNull();
     });
 
     it("fails a deployment the runtime refuses", async () => {
@@ -292,6 +322,7 @@ describe(AdvanceAppBuildHandler.name, () => {
     const db = container.resolve<ApiPgDatabase>(POSTGRES_DB);
     const appsTable = resolveTable("Apps");
     const appBuildsTable = resolveTable("AppBuilds");
+    const credentialsTable = resolveTable("RegistryCredentials");
     const { enqueue, startWorkers } = await jobWorkers();
     const { user, organization, project } = await seedOrganizationWithOwner();
     const installation = input.withInstallation
@@ -319,6 +350,14 @@ describe(AdvanceAppBuildHandler.name, () => {
       return row;
     }
 
-    return { app, advance, findApp, findBuild };
+    async function findCredentialsOf(appId: string) {
+      return await db.select().from(credentialsTable).where(eq(credentialsTable.appId, appId));
+    }
+
+    function useTokenAuth() {
+      vi.spyOn(container.resolve(RegistryTokenService), "isConfigured", "get").mockReturnValue(true);
+    }
+
+    return { app, advance, findApp, findBuild, findCredentialsOf, useTokenAuth };
   }
 });
