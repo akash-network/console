@@ -1,12 +1,13 @@
-import { createStore, Provider as JotaiProvider } from "jotai";
 import { describe, expect, it, vi } from "vitest";
+import { mock } from "vitest-mock-extended";
 
-import { deployTargetProjectIdAtom } from "@src/store/deployTargetStore";
+import type { DeployTarget } from "@src/hooks/useDeployTarget/useDeployTarget";
 import type { DEPENDENCIES } from "./SaveAsTemplateButton";
 import { SaveAsTemplateButton } from "./SaveAsTemplateButton";
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { buildProject } from "@tests/seeders/project";
 
 describe(SaveAsTemplateButton.name, () => {
   it("opens template mode on the configuration, named after the deployment and filed in the project being deployed into", async () => {
@@ -18,7 +19,7 @@ describe(SaveAsTemplateButton.name, () => {
   });
 
   it("leaves the project to be asked for when none is chosen yet", async () => {
-    const { saveAsTemplate } = setup({ sdl: "live-sdl", deploymentName: "nginx", projectId: null });
+    const { saveAsTemplate } = setup({ sdl: "live-sdl", deploymentName: "nginx" });
 
     await userEvent.click(screen.getByRole("button", { name: "Save as template" }));
 
@@ -49,22 +50,20 @@ describe(SaveAsTemplateButton.name, () => {
     expect(screen.queryByRole("button", { name: "Save as template" })).not.toBeInTheDocument();
   });
 
-  function setup(input: { sdl: string; deploymentName?: string; projectId?: string | null; disabled?: boolean; isTemplateMarketplaceEnabled?: boolean }) {
+  function setup(input: { sdl: string; deploymentName?: string; projectId?: string; disabled?: boolean; isTemplateMarketplaceEnabled?: boolean }) {
     const saveAsTemplate = vi.fn();
     const useSaveAsTemplate: typeof DEPENDENCIES.useSaveAsTemplate = () => saveAsTemplate;
     const useFlag: typeof DEPENDENCIES.useFlag = flag => flag === "template_marketplace" && (input.isTemplateMarketplaceEnabled ?? true);
-    const store = createStore();
-    store.set(deployTargetProjectIdAtom, input.projectId ?? null);
+    const deployTarget = mock<DeployTarget>({ project: input.projectId ? buildProject({ id: input.projectId }) : undefined });
+    const useConfigureDeployTarget: typeof DEPENDENCIES.useConfigureDeployTarget = () => deployTarget;
 
     render(
-      <JotaiProvider store={store}>
-        <SaveAsTemplateButton
-          sdl={input.sdl}
-          deploymentName={input.deploymentName ?? "deployment"}
-          disabled={input.disabled}
-          dependencies={{ useFlag, useSaveAsTemplate }}
-        />
-      </JotaiProvider>
+      <SaveAsTemplateButton
+        sdl={input.sdl}
+        deploymentName={input.deploymentName ?? "deployment"}
+        disabled={input.disabled}
+        dependencies={{ useFlag, useSaveAsTemplate, useConfigureDeployTarget }}
+      />
     );
 
     return { saveAsTemplate };
