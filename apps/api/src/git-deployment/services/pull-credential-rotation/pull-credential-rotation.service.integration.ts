@@ -158,11 +158,7 @@ describe(PullCredentialRotationService.name, () => {
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
     const registryTokenService = mock<RegistryTokenService>({ isConfigured: input.tokenAuth ?? true });
-    const config = envSchema.parse({
-      GIT_DEPLOYMENTS_REGISTRY_HOST: REGISTRY_HOST,
-      GIT_DEPLOYMENTS_REGISTRY_USERNAME: SHARED_CREDENTIALS.username,
-      GIT_DEPLOYMENTS_REGISTRY_PASSWORD: SHARED_CREDENTIALS.password
-    });
+    const config = envSchema.parse({ GIT_DEPLOYMENTS_REGISTRY_HOST: REGISTRY_HOST });
     const imageRegistryService = new ImageRegistryService(config, registryTokenService, container.resolve(RegistryCredentialRepository), createLogger);
     const service = new PullCredentialRotationService(
       container.resolve(AppRepository),

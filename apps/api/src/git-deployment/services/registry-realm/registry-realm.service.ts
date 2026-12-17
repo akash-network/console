@@ -19,17 +19,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SCOPED_USERNAME = /^(build|pull)_(.*)$/;
 const BASIC_AUTHORIZATION = /^basic +(\S+)$/i;
 
-/** The transitional shared credential, kept to today's access minus catalog and delete so the cutover breaks nothing, and removed in rollout step 10. */
-const SHARED_CREDENTIAL_GRANTS: readonly RegistryGrant[] = [
-  { repository: "apps/*", actions: ["pull", "push"] },
-  { repository: "base/*", actions: ["pull", "push"] }
-];
+/** The operator credential maintains the base images every build starts from; Console never hands it to a build or a deployment, so it reaches no App. */
+const OPERATOR_CREDENTIAL_GRANTS: readonly RegistryGrant[] = [{ repository: "base/*", actions: ["pull", "push"] }];
 
 export type RegistryTokenResponse = { token: string; access_token: string; expires_in: number; issued_at: string };
 
 type BasicCredentials = { username: string; password: string };
 type Account = { subject: string; grants: readonly RegistryGrant[] };
-type Refusal = { refused: string; kind: "build" | "pull" | "shared" | "unknown"; id?: string };
+type Refusal = { refused: string; kind: "build" | "pull" | "operator" | "unknown"; id?: string };
 
 /** The realm of the registry Console runs: it swaps the Basic credentials in SDLs and build leases for a short-lived token scoped to one App. */
 @singleton()
@@ -69,7 +66,7 @@ export class RegistryRealmService {
 
   async #authenticate(credentials: BasicCredentials | undefined): Promise<Account | Refusal> {
     if (!credentials) return { refused: "no_basic_credentials", kind: "unknown" };
-    if (this.#isSharedUsername(credentials.username)) return this.#authenticateShared(credentials);
+    if (this.#isOperatorUsername(credentials.username)) return this.#authenticateOperator(credentials);
 
     const [, kind, id] = SCOPED_USERNAME.exec(credentials.username) ?? [];
 
@@ -111,16 +108,16 @@ export class RegistryRealmService {
     return { subject: pullRegistryUsernameOf(credentialId), grants: [{ repository: appRepositoryOf(credential.appId), actions: ["pull"] }] };
   }
 
-  #isSharedUsername(username: string): boolean {
-    return username === this.config.GIT_DEPLOYMENTS_REGISTRY_USERNAME;
+  #isOperatorUsername(username: string): boolean {
+    return username === this.config.GIT_DEPLOYMENTS_REGISTRY_OPERATOR_USERNAME;
   }
 
-  #authenticateShared({ username, password }: BasicCredentials): Account | Refusal {
-    const sharedPassword = this.config.GIT_DEPLOYMENTS_REGISTRY_PASSWORD;
+  #authenticateOperator({ username, password }: BasicCredentials): Account | Refusal {
+    const operatorPassword = this.config.GIT_DEPLOYMENTS_REGISTRY_OPERATOR_PASSWORD;
 
-    if (!sharedPassword || !digestsMatch(password, sharedPassword)) return { refused: "unknown_credentials", kind: "shared" };
+    if (!operatorPassword || !digestsMatch(password, operatorPassword)) return { refused: "unknown_credentials", kind: "operator" };
 
-    return { subject: username, grants: SHARED_CREDENTIAL_GRANTS };
+    return { subject: username, grants: OPERATOR_CREDENTIAL_GRANTS };
   }
 
   /** The run image's repository when it lives in this registry, which a build mounts the run image's layers from. */

@@ -38,8 +38,9 @@ const envFields = z.object({
   GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB: positiveInt(2 * 1024),
   /** Where builds push images, deployments pull them from, and the API reads an image's digest. */
   GIT_DEPLOYMENTS_REGISTRY_HOST: optionalString(),
-  GIT_DEPLOYMENTS_REGISTRY_USERNAME: optionalString(),
-  GIT_DEPLOYMENTS_REGISTRY_PASSWORD: optionalString(),
+  /** Pushes base images only and is never handed to a build or deployment; it must be a value the retired shared credential never used, since that one sits in old SDLs. */
+  GIT_DEPLOYMENTS_REGISTRY_OPERATOR_USERNAME: optionalString(),
+  GIT_DEPLOYMENTS_REGISTRY_OPERATOR_PASSWORD: optionalString(),
   GIT_DEPLOYMENTS_REGISTRY_INSECURE: booleanFlag(),
   /** Signs the tokens a registry in token auth mode accepts, with this API as its realm; token auth stays off unless the key, certificate, service and issuer are all set. */
   GIT_DEPLOYMENTS_REGISTRY_TOKEN_PRIVATE_KEY: optionalString(),
