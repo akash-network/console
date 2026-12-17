@@ -23,16 +23,18 @@ The RPC pass is the one that cannot be tuned from this side: 28.8M blocks at 20 
 
 ## Running on Kubernetes
 
-The `chain-indexer` chart in `akash-network/helm-charts` deploys the long-running roles from one image, `ghcr.io/akash-network/console-chain-indexer`: a `sync` Deployment (one replica, recreated rather than rolled), an `api` Deployment behind the `chain-indexer-<chain>-api` service on port 3000, and a `jobs` Deployment. It sets `DRIZZLE_MIGRATIONS_FOLDER=./dist/drizzle`, where the image keeps the migrations. Secrets come from the Doppler project `chain-indexer`:
+The long-running roles run from plain manifests in the cluster's GitOps repository, `ovrclk/k8s-console`, which Flux applies. Each chain has a folder under its namespace, such as `console/staging/chain-indexer-sandbox`. All roles use one image, `ghcr.io/akash-network/console-chain-indexer`: a `sync` Deployment (one replica, recreated rather than rolled), an `api` Deployment behind the `chain-indexer-<chain>-api` service on port 3000, and a `jobs` Deployment. The chain's ConfigMap sets `DRIZZLE_MIGRATIONS_FOLDER=./dist/drizzle`, where the image keeps the migrations. Secrets come from the Doppler project `chain-indexer`, through the DopplerSecrets in `console/doppler-operator-system`:
 
 | Doppler config            | Used by    | Keys                                                                                                         |
 | ------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------ |
 | `<namespace>-<chain>`     | sync, jobs | `POSTGRES_DB_URI` for the writer role, plus `RPC_NODE_ENDPOINTS`, `ARCHIVE_BUCKET` and a GCS key when needed |
 | `<namespace>-<chain>_api` | api        | `POSTGRES_DB_URI` for a read-only role, `SERVER_ORIGIN`                                                      |
 
-The archive uses Application Default Credentials. Outside GKE, store a service account key (JSON) under a key of the writer config and set the chart's `archive.credentialsKey` to that key's name. The sync pod then mounts it and points `GOOGLE_APPLICATION_CREDENTIALS` at it.
+The archive uses Application Default Credentials. Outside GKE, store a service account key (JSON) under `ARCHIVE_SERVICE_ACCOUNT_KEY` in the writer config. The sync and jobs pods mount it and point `GOOGLE_APPLICATION_CREDENTIALS` at it.
 
-The backfill Jobs of phases 1, 2 and 5 are not part of the chart, because each one is a one-off with its own range. Run them from the same image, reusing the chart's ConfigMap and writer secret, one Job name per range:
+Every push to the `feat/indexer-scaffold-chain-indexer-app` branch that touches the app builds `ghcr.io/akash-network/console-chain-indexer:0.0.0-<commit sha>` (the "Build chain-indexer beta image" workflow). To deploy a build, open a pull request in `ovrclk/k8s-console` that sets that tag on the chain's three Deployments. Flux rolls it out once the pull request merges.
+
+The backfill Jobs of phases 1, 2 and 5 are not in the GitOps repository, because each one is a one-off with its own range. Run them from the same image, reusing the chain's ConfigMap and writer secret, one Job name per range:
 
 ```yaml
 apiVersion: batch/v1
