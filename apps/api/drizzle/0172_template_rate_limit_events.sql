@@ -8,7 +8,7 @@ CREATE TABLE "template_rate_limit_events" (
 );
 --> statement-breakpoint
 CREATE INDEX "template_rate_limit_events_user_id_action_happened_at_idx" ON "template_rate_limit_events" USING btree ("user_id","action","happened_at");--> statement-breakpoint
-CREATE INDEX "template_rate_limit_events_organization_id_action_happened_at_idx" ON "template_rate_limit_events" USING btree ("organization_id","action","happened_at");--> statement-breakpoint
+CREATE INDEX "template_rate_limit_events_org_id_action_happened_at_idx" ON "template_rate_limit_events" USING btree ("organization_id","action","happened_at");--> statement-breakpoint
 INSERT INTO "template_rate_limit_events" ("action", "user_id", "organization_id", "happened_at")
 SELECT 'create', "author_id", "organization_id", "created_at" FROM "template"
 WHERE "created_at" > now() - interval '1 day';--> statement-breakpoint

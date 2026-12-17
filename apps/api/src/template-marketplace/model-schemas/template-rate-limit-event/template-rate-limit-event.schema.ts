@@ -23,7 +23,7 @@ export const TemplateRateLimitEvents = pgTable(
   },
   table => ({
     userIdActionHappenedAtIdx: index("template_rate_limit_events_user_id_action_happened_at_idx").on(table.userId, table.action, table.happenedAt),
-    organizationIdActionHappenedAtIdx: index("template_rate_limit_events_organization_id_action_happened_at_idx").on(
+    organizationIdActionHappenedAtIdx: index("template_rate_limit_events_org_id_action_happened_at_idx").on(
       table.organizationId,
       table.action,
       table.happenedAt

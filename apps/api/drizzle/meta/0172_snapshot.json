@@ -8966,8 +8966,8 @@
           "method": "btree",
           "with": {}
         },
-        "template_rate_limit_events_organization_id_action_happened_at_idx": {
-          "name": "template_rate_limit_events_organization_id_action_happened_at_idx",
+        "template_rate_limit_events_org_id_action_happened_at_idx": {
+          "name": "template_rate_limit_events_org_id_action_happened_at_idx",
           "columns": [
             {
               "expression": "organization_id",
