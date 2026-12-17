@@ -90,7 +90,7 @@ describe(toProtoJson.name, () => {
 
     expect(toProtoJson(registry, "/cosmos.bank.v1beta1.MsgSend", null)).toBeNull();
     expect(toProtoJson(registry, "/cosmos.bank.v1beta1.MsgSend", undefined)).toBeNull();
-    expect(toProtoJson(registry, "/akash.sink.v1.MsgSink", { fromAddress: "akash1from" })).toEqual({ fromAddress: "akash1from" });
+    expect(toProtoJson(registry, "/example.unknown.v1.MsgUnknown", { fromAddress: "akash1from" })).toEqual({ fromAddress: "akash1from" });
   });
 
   it("serves a body its type cannot rebuild, or whose type has no JSON form, as stored", () => {
