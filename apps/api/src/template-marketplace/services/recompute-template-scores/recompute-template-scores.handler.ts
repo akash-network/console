@@ -10,6 +10,7 @@ import { nextScoreWindowAt, RecomputeTemplateScores, recomputeTemplateScoresKeyF
 export function scoringSettingsOf(config: TemplateMarketplaceConfig): ScoringSettings {
   return {
     trialWeight: config.TEMPLATE_SCORE_TRIAL_WEIGHT,
+    sevenDayBonusWeight: config.TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT,
     popularHalfLifeDays: config.TEMPLATE_SCORE_POPULAR_HALF_LIFE_DAYS,
     popularWindowDays: config.TEMPLATE_SCORE_POPULAR_WINDOW_DAYS,
     trendingWindowDays: config.TEMPLATE_SCORE_TRENDING_WINDOW_DAYS,

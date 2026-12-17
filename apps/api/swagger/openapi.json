@@ -51985,6 +51985,13 @@
                 "maximum": 1,
                 "description": "The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases"
               },
+              "stillUpAfter7d": {
+                "type": "number",
+                "nullable": true,
+                "minimum": 0,
+                "maximum": 1,
+                "description": "The share of mainnet leases older than 7 days, counted since 7-day checks began, whose deployment was still running 7 days later, null below five such leases"
+              },
               "forks": {
                 "type": "integer",
                 "minimum": 0,
@@ -52000,6 +52007,7 @@
               "deploys",
               "lastDeployedAt",
               "stillUpAfter24h",
+              "stillUpAfter7d",
               "forks",
               "favorites"
             ]
@@ -52773,6 +52781,16 @@
             "minimum": 0,
             "description": "Deployments that got a provider at least a day ago, so whether they kept running is known"
           },
+          "weekDecidedLeases": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Deployments that got a provider at least 7 days ago, since 7-day checks began, so whether they ran a week is known"
+          },
+          "stillRunning7d": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Of those deployments, the ones still running 7 days after they got a provider"
+          },
           "forks": {
             "type": "integer",
             "minimum": 0
@@ -52791,6 +52809,13 @@
             "maximum": 1,
             "description": "Share of the decided deployments still running a day later, null while too few are behind it"
           },
+          "stillRunning7dRate": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Share of the deployments decided at a week still running 7 days after they got a provider, null while too few are behind it"
+          },
           "viewToDeployRate": {
             "type": "number",
             "nullable": true,
@@ -52806,9 +52831,12 @@
           "leases",
           "stillRunning",
           "decidedLeases",
+          "weekDecidedLeases",
+          "stillRunning7d",
           "forks",
           "leaseRate",
           "stillRunningRate",
+          "stillRunning7dRate",
           "viewToDeployRate"
         ]
       },
@@ -52918,6 +52946,16 @@
                       "type": "integer",
                       "minimum": 0
                     },
+                    "weekDecidedLeases": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Deployments that got a provider at least 7 days ago, since 7-day checks began, so whether they ran a week is known"
+                    },
+                    "stillRunning7d": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Of those deployments, the ones still running 7 days after they got a provider"
+                    },
                     "leaseRate": {
                       "type": "number",
                       "nullable": true,
@@ -52931,6 +52969,13 @@
                       "minimum": 0,
                       "maximum": 1,
                       "description": "Share of the version's decided deployments still running a day later, null while too few are behind it"
+                    },
+                    "stillRunning7dRate": {
+                      "type": "number",
+                      "nullable": true,
+                      "minimum": 0,
+                      "maximum": 1,
+                      "description": "Share of the version's deployments decided at a week still running 7 days later, null while too few are behind it"
                     }
                   },
                   "required": [
@@ -52939,8 +52984,11 @@
                     "leases",
                     "decidedLeases",
                     "stillRunning",
+                    "weekDecidedLeases",
+                    "stillRunning7d",
                     "leaseRate",
-                    "stillRunningRate"
+                    "stillRunningRate",
+                    "stillRunning7dRate"
                   ]
                 },
                 "description": "Every version ever deployed, over all time"
@@ -53029,6 +53077,13 @@
             "maximum": 1,
             "description": "The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases"
           },
+          "stillUpAfter7d": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 1,
+            "description": "The share of mainnet leases older than 7 days, counted since 7-day checks began, whose deployment was still running 7 days later, null below five such leases"
+          },
           "forks": {
             "type": "integer",
             "minimum": 0,
@@ -53038,6 +53093,7 @@
         "required": [
           "deploys",
           "stillUpAfter24h",
+          "stillUpAfter7d",
           "forks"
         ]
       },

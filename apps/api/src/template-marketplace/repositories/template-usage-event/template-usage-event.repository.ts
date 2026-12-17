@@ -1,7 +1,8 @@
-import { and, desc, eq, exists, gte, inArray, isNotNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gte, inArray, isNotNull, lt, ne, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias, type PgColumn } from "drizzle-orm/pg-core";
 import { singleton } from "tsyringe";
 
+import { UserWallets } from "@src/billing/model-schemas";
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
 import { TxService } from "@src/core/services";
 import type { TemplateUsageAction } from "@src/template-marketplace/model-schemas/template-usage-event/template-usage-event.schema";
@@ -16,13 +17,26 @@ export type TemplateUsageEventInput = Omit<Table["$inferInsert"], "id">;
 
 export type ForkEventInput = Pick<TemplateUsageEventInput, "templateRef" | "templateVersionId" | "organizationId" | "network"> & { userId: string };
 
-export type TemplateUsageSummary = { deploys: number; lastDeployedAt: Date | null; stillUpAfter24h: number | null; forks: number };
+export type TemplateUsageSummary = {
+  deploys: number;
+  lastDeployedAt: Date | null;
+  stillUpAfter24h: number | null;
+  stillUpAfter7d: number | null;
+  forks: number;
+};
 
 export type WatchedTemplate = { templateId: string; currentVersionId: string };
 
 export type VersionedTemplate = { templateId: string; versionNumber: number; isOfficial: boolean; visibility: TemplatesTable["$inferSelect"]["visibility"] };
 
-export type DeployCohortCounts = { deploys: number; leases: number; decidedLeases: number; stillRunning: number };
+export type DeployCohortCounts = {
+  deploys: number;
+  leases: number;
+  decidedLeases: number;
+  stillRunning: number;
+  weekDecidedLeases: number;
+  stillRunning7d: number;
+};
 
 export type DailyDeployCohort = DeployCohortCounts & { day: string };
 
@@ -32,20 +46,32 @@ export type DailyForkCount = { day: string; forks: number };
 
 export type ActivePublicTemplate = { id: string; title: string; organizationId: string };
 
-export const NO_TEMPLATE_USAGE: TemplateUsageSummary = { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, forks: 0 };
+export type LeaseDueWeekCheck = { deploymentSettingId: string; walletId: number; dseq: string; isTrial: boolean; leaseCreatedAt: Date };
 
-const SUMMARIZED_ACTIONS: TemplateUsageAction[] = ["deploy", "lease_created", "still_running_24h", "fork"];
+export const NO_TEMPLATE_USAGE: TemplateUsageSummary = { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 };
+
+const SUMMARIZED_ACTIONS: TemplateUsageAction[] = ["deploy", "lease_created", "still_running_24h", "still_running_7d", "fork"];
 
 const AWESOME_AKASH_ID_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._-]*$";
 
-type UsageCounts = { deploys: number; lastDeployedAt: Date | null; dayOldLeases: number; stillRunning: number; forks: number };
+type UsageCounts = {
+  deploys: number;
+  lastDeployedAt: Date | null;
+  dayOldLeases: number;
+  stillRunning: number;
+  weekOldLeases: number;
+  stillRunning7d: number;
+  forks: number;
+};
 
-/** Below this many day-old leases a still-up share swings too far on one deployment to show. */
+/** Below this many day-old (or week-old) leases a still-up share swings too far on one deployment to show. */
 const MIN_DAY_OLD_LEASES_FOR_STILL_UP_SHARE = 5;
 
 export const SHOWN_NETWORK = "mainnet";
 
 const LEASE_DECIDED_AFTER = sql`interval '24 hours'`;
+
+const LEASE_WEEK_DECIDED_AFTER = sql`interval '7 days'`;
 
 @singleton()
 export class TemplateUsageEventRepository {
@@ -210,7 +236,9 @@ export class TemplateUsageEventRepository {
   async countDailyDeployCohorts(templateId: string, since: string): Promise<DailyDeployCohort[]> {
     const day = this.#utcDayOf(this.table.createdAt);
 
-    return await this.#selectDeployCohorts({ day }, and(eq(this.table.templateRef, templateId), gte(this.table.createdAt, this.#startOfUtcDay(since)))).groupBy(day);
+    return await this.#selectDeployCohorts({ day }, and(eq(this.table.templateRef, templateId), gte(this.table.createdAt, this.#startOfUtcDay(since)))).groupBy(
+      day
+    );
   }
 
   /** Follows every deployment ever made from the template the same way, by the version it was made from. */
@@ -294,9 +322,63 @@ export class TemplateUsageEventRepository {
     return deploys;
   }
 
+  async findLeaseCreatedAt(deploymentSettingId: string): Promise<Date | undefined> {
+    const [lease] = await this.#cursor
+      .select({ createdAt: this.table.createdAt })
+      .from(this.table)
+      .where(and(eq(this.table.deploymentSettingId, deploymentSettingId), eq(this.table.action, "lease_created")));
+
+    return lease?.createdAt;
+  }
+
+  async hasAnyWeekCheck(network: string): Promise<boolean> {
+    const [weekCheck] = await this.#cursor
+      .select({ id: this.table.id })
+      .from(this.table)
+      .where(and(eq(this.table.network, network), eq(this.table.action, "still_running_7d")))
+      .limit(1);
+
+    return !!weekCheck;
+  }
+
+  /** Finds the deployments of the network that passed their 24-hour check with a lease started within the last week and no 7-day event yet, with the wallet of the organization that made them. */
+  async findLeasesDueWeekCheck(network: string): Promise<LeaseDueWeekCheck[]> {
+    const lease = alias(this.table, "lease");
+    const weekCheck = alias(this.table, "week_check");
+    const weekAgo = sql`now() - ${LEASE_WEEK_DECIDED_AFTER}`;
+
+    return await this.#cursor
+      .select({
+        deploymentSettingId: sql<string>`${this.table.deploymentSettingId}`,
+        walletId: UserWallets.id,
+        dseq: sql<string>`${this.table.dseq}`,
+        isTrial: this.table.isTrial,
+        leaseCreatedAt: lease.createdAt
+      })
+      .from(this.table)
+      .innerJoin(lease, and(eq(lease.deploymentSettingId, this.table.deploymentSettingId), eq(lease.action, "lease_created")))
+      .innerJoin(UserWallets, eq(UserWallets.organizationId, this.table.organizationId))
+      .where(
+        and(
+          eq(this.table.network, network),
+          eq(this.table.action, "still_running_24h"),
+          gte(this.table.createdAt, weekAgo),
+          gte(lease.createdAt, weekAgo),
+          isNotNull(this.table.dseq),
+          notExists(
+            this.#cursor
+              .select({ id: weekCheck.id })
+              .from(weekCheck)
+              .where(and(eq(weekCheck.deploymentSettingId, this.table.deploymentSettingId), eq(weekCheck.action, "still_running_7d")))
+          )
+        )
+      );
+  }
+
   #selectDeployCohorts<TKey extends Record<string, SQL>>(key: TKey, scope: SQL | undefined) {
     const lease = alias(this.table, "lease");
     const stillRunning = alias(this.table, "still_running");
+    const stillRunning7d = alias(this.table, "still_running_7d");
 
     return this.#cursor
       .select({
@@ -304,13 +386,16 @@ export class TemplateUsageEventRepository {
         deploys: sql<number>`count(*)`.mapWith(Number),
         leases: sql<number>`count(${lease.id})`.mapWith(Number),
         decidedLeases: sql<number>`count(${lease.id}) filter (where ${lease.createdAt} <= now() - ${LEASE_DECIDED_AFTER})`.mapWith(Number),
-        stillRunning: sql<number>`count(${stillRunning.id})`.mapWith(Number)
+        stillRunning: sql<number>`count(${stillRunning.id})`.mapWith(Number),
+        weekDecidedLeases: sql<number>`count(${lease.id}) filter (where ${this.#isWeekDecided(lease.createdAt)})`.mapWith(Number),
+        stillRunning7d: sql<number>`count(${stillRunning7d.id})`.mapWith(Number)
       })
       .from(this.table)
       .innerJoin(this.templates, eq(this.table.templateRef, sql`${this.templates.id}::text`))
       .leftJoin(this.templateVersions, eq(this.templateVersions.id, this.table.templateVersionId))
       .leftJoin(lease, and(eq(lease.deploymentSettingId, this.table.deploymentSettingId), eq(lease.action, "lease_created")))
       .leftJoin(stillRunning, and(eq(stillRunning.deploymentSettingId, this.table.deploymentSettingId), eq(stillRunning.action, "still_running_24h")))
+      .leftJoin(stillRunning7d, and(eq(stillRunning7d.deploymentSettingId, this.table.deploymentSettingId), eq(stillRunning7d.action, "still_running_7d")))
       .where(and(this.#shownTemplateEvents, eq(this.table.action, "deploy"), scope, this.#countedForItsTemplate));
   }
 
@@ -335,8 +420,21 @@ export class TemplateUsageEventRepository {
       lastDeployedAt: sql<Date | null>`max(${createdAt}) filter (where ${action} = 'deploy')`.mapWith(createdAt),
       dayOldLeases: sql<number>`count(*) filter (where ${action} = 'lease_created' and ${createdAt} <= now() - interval '24 hours')`.mapWith(Number),
       stillRunning: sql<number>`count(*) filter (where ${action} = 'still_running_24h')`.mapWith(Number),
+      weekOldLeases: sql<number>`count(*) filter (where ${action} = 'lease_created' and ${this.#isWeekDecided(createdAt)})`.mapWith(Number),
+      stillRunning7d: sql<number>`count(*) filter (where ${action} = 'still_running_7d')`.mapWith(Number),
       forks: sql<number>`count(*) filter (where ${action} = 'fork')`.mapWith(Number)
     };
+  }
+
+  /** Leases that passed their 24-hour check before the 7-day check existed never got one, so a lease only counts toward a 7-day share from a week before the first 7-day event. */
+  #isWeekDecided(leaseCreatedAt: PgColumn) {
+    const firstWeekCheck = alias(this.table, "first_week_check");
+    const weekChecksSince = this.#cursor
+      .select({ firstAt: sql`min(${firstWeekCheck.createdAt}) - ${LEASE_WEEK_DECIDED_AFTER}` })
+      .from(firstWeekCheck)
+      .where(and(eq(firstWeekCheck.network, SHOWN_NETWORK), eq(firstWeekCheck.action, "still_running_7d")));
+
+    return sql`${leaseCreatedAt} <= now() - ${LEASE_WEEK_DECIDED_AFTER} and ${leaseCreatedAt} >= (${weekChecksSince})`;
   }
 
   get #distinctDeployers() {
@@ -352,10 +450,17 @@ export class TemplateUsageEventRepository {
   }
 }
 
-function toUsageSummary({ deploys, lastDeployedAt, dayOldLeases, stillRunning, forks }: UsageCounts): TemplateUsageSummary {
-  return { deploys, lastDeployedAt, stillUpAfter24h: stillUpShare(stillRunning, dayOldLeases), forks };
+function toUsageSummary({ deploys, lastDeployedAt, dayOldLeases, stillRunning, weekOldLeases, stillRunning7d, forks }: UsageCounts): TemplateUsageSummary {
+  return {
+    deploys,
+    lastDeployedAt,
+    stillUpAfter24h: stillUpShare(stillRunning, dayOldLeases),
+    stillUpAfter7d: stillUpShare(stillRunning7d, weekOldLeases),
+    forks
+  };
 }
 
-function stillUpShare(stillRunning: number, dayOldLeases: number): number | null {
-  return dayOldLeases < MIN_DAY_OLD_LEASES_FOR_STILL_UP_SHARE ? null : stillRunning / dayOldLeases;
+/** Capped at one, since a 7-day check can land for a lease started just before the first one's week and so outside the leases counted. */
+function stillUpShare(stillRunning: number, decidedLeases: number): number | null {
+  return decidedLeases < MIN_DAY_OLD_LEASES_FOR_STILL_UP_SHARE ? null : Math.min(1, stillRunning / decidedLeases);
 }

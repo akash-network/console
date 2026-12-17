@@ -26,6 +26,12 @@ function share(fallback: number) {
   return z.preprocess(blankToUndefined, z.coerce.number().min(0).max(1).default(fallback));
 }
 
+const MAX_SCORE_BONUS_WEIGHT = 10;
+
+function bonusWeight(fallback: number) {
+  return z.preprocess(blankToUndefined, z.coerce.number().min(0).max(MAX_SCORE_BONUS_WEIGHT).default(fallback));
+}
+
 export const envSchema = z.object({
   TEMPLATE_CREATE_LIMIT_PER_USER: positiveInteger(20),
   TEMPLATE_CREATE_LIMIT_PER_ORGANIZATION: positiveInteger(60),
@@ -49,6 +55,7 @@ export const envSchema = z.object({
   TEMPLATE_SCORE_RECOMPUTE_INTERVAL_SECONDS: windowSeconds(HOUR_SECONDS),
   TEMPLATE_SCORE_MAX_TEMPLATES: positiveInteger(2000),
   TEMPLATE_SCORE_TRIAL_WEIGHT: share(0.25),
+  TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT: bonusWeight(2),
   TEMPLATE_SCORE_POPULAR_HALF_LIFE_DAYS: days(30),
   TEMPLATE_SCORE_POPULAR_WINDOW_DAYS: days(180),
   TEMPLATE_SCORE_TRENDING_WINDOW_DAYS: days(7),

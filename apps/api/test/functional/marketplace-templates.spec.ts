@@ -148,7 +148,7 @@ describe("Marketplace templates", () => {
           },
           canEdit: true,
           isFavorite: false,
-          usage: { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, forks: 0, favorites: 0 }
+          usage: { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0, favorites: 0 }
         }
       });
     });

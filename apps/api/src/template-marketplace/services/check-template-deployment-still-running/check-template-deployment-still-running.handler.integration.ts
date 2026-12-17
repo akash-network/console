@@ -57,6 +57,23 @@ describe(CheckTemplateDeploymentStillRunningHandler.name, () => {
     );
   });
 
+  it("follows a deployment still running after 24 hours up a week after its lease started, and records it once when still running then", async () => {
+    await jobWorkers();
+    const { handler, wallet, setting } = await setup({ lease: "active" });
+    const leaseCreatedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    await container.resolve(TemplateUsageService).recordLeaseCreated({ walletId: wallet.id, dseq: setting.dseq, leaseCreatedAt });
+    const [dayCheck] = await findChecks(checkTemplateDeploymentStillRunningKeyFor(setting.id));
+    await handler.handle(dayCheck.data);
+    const [weekCheck] = await findChecks(checkTemplateDeploymentStillRunningKeyFor(setting.id, "7d"));
+
+    await handler.handle(weekCheck.data);
+    await handler.handle(weekCheck.data);
+
+    expect(new Date(weekCheck.start_after)).toEqual(new Date(leaseCreatedAt.getTime() + 7 * 24 * 60 * 60 * 1000));
+    expect(weekCheck.data).toMatchObject({ deploymentSettingId: setting.id, walletId: wallet.id, dseq: setting.dseq, isTrial: true, checkpoint: "7d" });
+    expect((await findEventsOf(setting.id)).map(({ action }) => action).sort()).toEqual(["lease_created", "still_running_24h", "still_running_7d"]);
+  });
+
   it("records once when the job runs twice", async () => {
     const { handler, payload, setting } = await setup({ lease: "active" });
 
@@ -82,6 +99,10 @@ describe(CheckTemplateDeploymentStillRunningHandler.name, () => {
 
     expect(await findEventsOf(missingSettingId)).toEqual([]);
   });
+
+  async function findChecks(singletonKey: string) {
+    return await findJobRows<CheckTemplateDeploymentStillRunning["data"] & { version: 1 }>(CheckTemplateDeploymentStillRunning[JOB_NAME], { singletonKey });
+  }
 
   async function convertTrial(walletId: number) {
     const wallets = resolveTable("UserWallets");
