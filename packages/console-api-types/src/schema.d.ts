@@ -12600,6 +12600,18 @@ export interface operations {
                 } | null;
                 /** @description ID of the gallery template the deployment was created from, or null when it was not created from one. */
                 templateId: string | null;
+                /** @description The console template version the deployment was created from, or null when it was not created from one, or from one the caller cannot read or that was since deleted or removed. */
+                templateVersion: {
+                  /**
+                   * Format: uuid
+                   * @description ID of the console template, as GET /v1/user-templates/{id} takes it.
+                   */
+                  templateId: string;
+                  /** @description The template's title as it reads now. */
+                  title: string;
+                  /** @description Number of the version the deployment was created from, which may be older than the template's current one. */
+                  version: number;
+                } | null;
               } | null;
             };
           };

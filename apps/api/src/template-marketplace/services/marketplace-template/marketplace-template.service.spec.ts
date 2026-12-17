@@ -764,6 +764,38 @@ describe(MarketplaceTemplateService.name, () => {
     });
   });
 
+  describe("findSourceOfVersion", () => {
+    it("names the template and number of an earlier version to a reader who may not deploy it", async () => {
+      const current = createVersion({ version: 2 });
+      const template = createTemplateRow({ title: "Nginx", currentVersionId: current.id });
+      const earlier = createVersion({ templateId: template.id, version: 1 });
+      const { service, repository, readableRepository, templateVersionRepository } = setup({ template, rules: [{ action: "read", subject: "Template" }] });
+      templateVersionRepository.findById.mockResolvedValue(earlier);
+
+      const result = await service.findSourceOfVersion(earlier.id);
+
+      expect(result).toEqual({ templateId: template.id, title: "Nginx", version: 1 });
+      expect(templateVersionRepository.findById).toHaveBeenCalledWith(earlier.id);
+      expect(repository.accessibleBy).toHaveBeenCalledWith(expect.anything(), "read");
+      expect(readableRepository.findReadable).toHaveBeenCalledWith(template.id);
+    });
+
+    it("names nothing for a version of a template the caller may not read", async () => {
+      const { service, templateVersionRepository } = setup({ template: undefined, rules: [{ action: "read", subject: "Template" }] });
+      templateVersionRepository.findById.mockResolvedValue(createVersion());
+
+      expect(await service.findSourceOfVersion(faker.string.uuid())).toBeUndefined();
+    });
+
+    it("names nothing for an unknown version, without looking for a template", async () => {
+      const { service, repository, templateVersionRepository } = setup();
+      templateVersionRepository.findById.mockResolvedValue(undefined);
+
+      expect(await service.findSourceOfVersion(faker.string.uuid())).toBeUndefined();
+      expect(repository.findReadable).not.toHaveBeenCalled();
+    });
+  });
+
   describe("listInOrganization", () => {
     it("lists the active organization's templates within the caller's read rules, at most 200", async () => {
       const organizationId = faker.string.uuid();

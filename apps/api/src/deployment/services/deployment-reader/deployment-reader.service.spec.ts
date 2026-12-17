@@ -1,4 +1,5 @@
 import type { DeploymentHttpService, DeploymentListResponse, LeaseHttpService } from "@akashnetwork/http-sdk";
+import { faker } from "@faker-js/faker";
 import { AxiosError } from "axios";
 import { ConnectionError } from "sequelize";
 import { describe, expect, it, vi } from "vitest";
@@ -24,6 +25,7 @@ import type { FallbackLeaseReaderService } from "@src/deployment/services/fallba
 import type { LeaseGpusByLease, LeaseGpuService } from "@src/deployment/services/lease-gpu/lease-gpu.service";
 import type { MessageService } from "@src/deployment/services/message-service/message.service";
 import type { ProviderService } from "@src/provider/services/provider/provider.service";
+import type { MarketplaceTemplateService } from "@src/template-marketplace/services/marketplace-template/marketplace-template.service";
 import type { ProviderList } from "@src/types/provider";
 import { DeploymentReaderService, MAX_SEARCHABLE_DEPLOYMENTS } from "./deployment-reader.service";
 
@@ -50,7 +52,13 @@ describe(DeploymentReaderService.name, () => {
 
       const result = await service.findByUserIdAndDseq(wallet.userId, "12345");
 
-      expect(result.consoleSettings).toEqual({ sdl: "version: '2.0'", definition: { version: "2.0" }, manifestVersion: "BAUG", templateId: null });
+      expect(result.consoleSettings).toEqual({
+        sdl: "version: '2.0'",
+        definition: { version: "2.0" },
+        manifestVersion: "BAUG",
+        templateId: null,
+        templateVersion: null
+      });
     });
 
     it("returns the recorded sdl as JSON too, its secret references and all", async () => {
@@ -68,6 +76,37 @@ describe(DeploymentReaderService.name, () => {
       const result = await service.findByUserIdAndDseq(wallet.userId, "12345");
 
       expect(result.consoleSettings).toMatchObject({ templateId: "akash-network-awesome-akash-sdxl" });
+    });
+
+    it("names the console template version the deployment was created from", async () => {
+      const templateVersionId = faker.string.uuid();
+      const source = { templateId: faker.string.uuid(), title: "Nginx", version: 1 };
+      const { service, wallet, marketplaceTemplateService } = setup({ recorded: { sdl: "version: '2.0'", manifestVersion: "BAUG", templateVersionId } });
+      marketplaceTemplateService.findSourceOfVersion.mockResolvedValue(source);
+
+      const result = await service.findByUserIdAndDseq(wallet.userId, "12345");
+
+      expect(result.consoleSettings).toMatchObject({ templateId: null, templateVersion: source });
+      expect(marketplaceTemplateService.findSourceOfVersion).toHaveBeenCalledWith(templateVersionId);
+    });
+
+    it("names no console template when the caller cannot read the one the deployment was created from", async () => {
+      const { service, wallet, marketplaceTemplateService } = setup({
+        recorded: { sdl: "version: '2.0'", manifestVersion: "BAUG", templateVersionId: faker.string.uuid() }
+      });
+      marketplaceTemplateService.findSourceOfVersion.mockResolvedValue(undefined);
+
+      const result = await service.findByUserIdAndDseq(wallet.userId, "12345");
+
+      expect(result.consoleSettings).toMatchObject({ templateVersion: null });
+    });
+
+    it("looks up no console template for a deployment that names no template version", async () => {
+      const { service, wallet, marketplaceTemplateService } = setup({ recorded: { sdl: "version: '2.0'", manifestVersion: "BAUG" } });
+
+      await service.findByUserIdAndDseq(wallet.userId, "12345");
+
+      expect(marketplaceTemplateService.findSourceOfVersion).not.toHaveBeenCalled();
     });
 
     it("attaches the gpus the console read and the gpus the lease's bid offered to the lease they describe", async () => {
@@ -1188,7 +1227,9 @@ describe(DeploymentReaderService.name, () => {
       const result = await service.listWithResources({ address: wallet.address, skip: 0, limit: 100, status: "active" });
 
       expect(result.count).toBe(parseInt(fallbackDeploymentList.pagination.total));
-      expect(fallbackDeploymentReaderService.findAll).toHaveBeenCalledWith(expect.objectContaining({ owner: wallet.address, state: "active", skip: 0, limit: 100 }));
+      expect(fallbackDeploymentReaderService.findAll).toHaveBeenCalledWith(
+        expect.objectContaining({ owner: wallet.address, state: "active", skip: 0, limit: 100 })
+      );
     });
 
     it("reports the listed deployments' indexed active leases when the chain node drops the lease sweep mid-body", async () => {
@@ -1358,7 +1399,9 @@ describe(DeploymentReaderService.name, () => {
       indexedLeases?: ReturnType<typeof createLeaseApiResponse>[];
       leases?: ReturnType<typeof createLeaseApiResponse>[];
       leasePages?: { leases: ReturnType<typeof createLeaseApiResponse>[]; nextKey: string | null }[];
-      recorded?: (Pick<DeploymentSettingsOutput, "sdl" | "manifestVersion"> & { name?: string | null; templateId?: string | null }) | null;
+      recorded?:
+        | (Pick<DeploymentSettingsOutput, "sdl" | "manifestVersion"> & { name?: string | null; templateId?: string | null; templateVersionId?: string | null })
+        | null;
       listedDseqs?: string[];
       names?: Record<string, string | null>;
       settings?: Record<string, Partial<ListedDeploymentSetting>>;
@@ -1431,11 +1474,16 @@ describe(DeploymentReaderService.name, () => {
 
     const recorded = input.recorded === undefined ? { sdl: "version: '2.0'", manifestVersion: "BAUG", name: null } : input.recorded;
     const scopedDeploymentSettingRepository = mock<DeploymentSettingRepository>({
-      findOneOfWallet: vi
-        .fn()
-        .mockResolvedValue(
-          recorded ? mock<DeploymentSettingsOutput>({ ...recorded, name: recorded.name ?? null, templateId: recorded.templateId ?? null }) : undefined
-        ),
+      findOneOfWallet: vi.fn().mockResolvedValue(
+        recorded
+          ? mock<DeploymentSettingsOutput>({
+              ...recorded,
+              name: recorded.name ?? null,
+              templateId: recorded.templateId ?? null,
+              templateVersionId: recorded.templateVersionId ?? null
+            })
+          : undefined
+      ),
       findNamesByDseqs: vi.fn().mockResolvedValue(new Map(Object.entries(input.names ?? {}))),
       findListedSettings: vi
         .fn()
@@ -1467,6 +1515,7 @@ describe(DeploymentReaderService.name, () => {
       isDeploymentInProjectScope: vi.fn().mockResolvedValue(input.inProjectScope ?? true),
       filterDeploymentsInProjectScope: vi.fn(async (_wallet, dseqs) => input.reachableDseqs ?? [...dseqs])
     });
+    const marketplaceTemplateService = mock<MarketplaceTemplateService>();
 
     const service = new DeploymentReaderService(
       mocks.providerService,
@@ -1482,6 +1531,7 @@ describe(DeploymentReaderService.name, () => {
       leaseGpuService,
       deploymentArchiveReaderService,
       signerService,
+      marketplaceTemplateService,
       createLogger
     );
 
@@ -1496,7 +1546,8 @@ describe(DeploymentReaderService.name, () => {
       deploymentRepository,
       authService,
       leaseGpuService,
-      deploymentArchiveReaderService
+      deploymentArchiveReaderService,
+      marketplaceTemplateService
     };
   }
 });
