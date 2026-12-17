@@ -2,7 +2,7 @@ import { faker } from "@faker-js/faker";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import type { CreateLogger, JobQueueService } from "@src/core";
+import type { CreateLogger, JobQueueService, TxService } from "@src/core";
 import type { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import type {
   LeaseDueWeekCheck,
@@ -57,6 +57,40 @@ describe(ScheduleMissedTemplateWeekChecksHandler.name, () => {
       expect(templateUsageService.scheduleWeekCheck).not.toHaveBeenCalled();
     });
 
+    it("checks and queues inside one transaction, so a failed schedule leaves none of the run's checks queued", async () => {
+      const { handler, txService, templateUsageEventRepository, templateUsageService } = setup({ leases: [buildLease(), buildLease()] });
+      let insideTransaction = false;
+      txService.transaction.mockImplementation(async cb => {
+        insideTransaction = true;
+        try {
+          return await cb();
+        } finally {
+          insideTransaction = false;
+        }
+      });
+      const callsInsideTransaction: boolean[] = [];
+      templateUsageEventRepository.hasAnyWeekCheck.mockImplementation(async () => {
+        callsInsideTransaction.push(insideTransaction);
+        return false;
+      });
+      templateUsageService.scheduleWeekCheck.mockImplementation(async () => {
+        callsInsideTransaction.push(insideTransaction);
+      });
+
+      await handler.handle();
+
+      expect(callsInsideTransaction).toEqual([true, true, true]);
+      expect(txService.transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it("logs nothing when a 7-day event already ended the backfill", async () => {
+      const { handler, logger } = setup({ hasWeekCheck: true });
+
+      await handler.handle();
+
+      expect(logger.info).not.toHaveBeenCalled();
+    });
+
     it("throws a failed schedule so the job retries", async () => {
       const { handler, templateUsageService } = setup({ leases: [buildLease()] });
       const error = new Error("queue down");
@@ -89,15 +123,17 @@ describe(ScheduleMissedTemplateWeekChecksHandler.name, () => {
     templateUsageEventRepository.findLeasesDueWeekCheck.mockResolvedValue(input.leases ?? []);
     const templateUsageService = mock<TemplateUsageService>();
     const coreConfig = mockConfigService<CoreConfigService>({ NETWORK: input.network ?? "mainnet" });
+    const txService = mock<TxService>({ transaction: vi.fn(async cb => await cb()) as TxService["transaction"] });
     const logger = mock<ReturnType<CreateLogger>>();
     const handler = new ScheduleMissedTemplateWeekChecksHandler(
       jobQueueService,
       templateUsageEventRepository,
       templateUsageService,
       coreConfig,
+      txService,
       vi.fn<CreateLogger>(() => logger)
     );
 
-    return { handler, jobQueueService, templateUsageEventRepository, templateUsageService, logger };
+    return { handler, jobQueueService, templateUsageEventRepository, templateUsageService, txService, logger };
   }
 });

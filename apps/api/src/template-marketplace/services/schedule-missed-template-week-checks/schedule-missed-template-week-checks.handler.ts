@@ -1,6 +1,6 @@
 import { inject, singleton } from "tsyringe";
 
-import { type CreateLogger, type JobHandler, type JobPermissions, LOGGER_FACTORY } from "@src/core";
+import { type CreateLogger, type JobHandler, type JobPermissions, LOGGER_FACTORY, TxService } from "@src/core";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import { TemplateUsageEventRepository } from "@src/template-marketplace/repositories/template-usage-event/template-usage-event.repository";
@@ -21,6 +21,7 @@ export class ScheduleMissedTemplateWeekChecksHandler implements JobHandler<Sched
     private readonly templateUsageEventRepository: TemplateUsageEventRepository,
     private readonly templateUsageService: TemplateUsageService,
     private readonly coreConfig: CoreConfigService,
+    private readonly txService: TxService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: ScheduleMissedTemplateWeekChecksHandler.name });
@@ -39,17 +40,22 @@ export class ScheduleMissedTemplateWeekChecksHandler implements JobHandler<Sched
     }
   }
 
-  /** Stops for good once any 7-day event is recorded on the network, by when the first run has queued every check it could. */
+  /** Stops for good once any 7-day event is recorded on the network, so its checks are queued all or none: a partly queued run would let one of them end the retries. */
   async handle(): Promise<void> {
     const network = this.coreConfig.get("NETWORK");
-    if (await this.templateUsageEventRepository.hasAnyWeekCheck(network)) return;
 
-    const leases = await this.templateUsageEventRepository.findLeasesDueWeekCheck(network);
+    const leases = await this.txService.transaction(async () => {
+      if (await this.templateUsageEventRepository.hasAnyWeekCheck(network)) return undefined;
 
-    for (const lease of leases) {
-      await this.templateUsageService.scheduleWeekCheck(lease);
-    }
+      const leasesDueWeekCheck = await this.templateUsageEventRepository.findLeasesDueWeekCheck(network);
 
-    this.logger.info({ event: "TEMPLATE_WEEK_CHECKS_BACKFILLED", network, leases: leases.length });
+      for (const lease of leasesDueWeekCheck) {
+        await this.templateUsageService.scheduleWeekCheck(lease);
+      }
+
+      return leasesDueWeekCheck;
+    });
+
+    if (leases) this.logger.info({ event: "TEMPLATE_WEEK_CHECKS_BACKFILLED", network, leases: leases.length });
   }
 }

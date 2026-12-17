@@ -12,7 +12,9 @@ import { CheckTemplateDeploymentStillRunning, checkTemplateDeploymentStillRunnin
 import { createDeployment, createDeploymentGroup, createLease, createProvider } from "@test/seeders";
 import { seedDeploymentSetting } from "@test/seeders/db/deployment-setting.seeder";
 import { seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
-import { findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
+import { deleteCompletedJobs, expectJobCompleted, findJobRows, makeJobDue, useJobWorkers } from "@test/services/job-queue-harness";
+
+const CHECK_JOB_NAME = CheckTemplateDeploymentStillRunning[JOB_NAME];
 
 const jobWorkers = useJobWorkers(() => [container.resolve(CheckTemplateDeploymentStillRunningHandler)]);
 
@@ -57,17 +59,22 @@ describe(CheckTemplateDeploymentStillRunningHandler.name, () => {
     );
   });
 
-  it("follows a deployment still running after 24 hours up a week after its lease started, and records it once when still running then", async () => {
-    await jobWorkers();
-    const { handler, wallet, setting } = await setup({ lease: "active" });
+  it("follows a deployment still running after 24 hours up a week after its lease started, and records it once when still running then, run the way a worker runs it", async () => {
+    const { enqueue, startWorkers } = await jobWorkers();
+    const { wallet, setting } = await setup({ lease: "active" });
+    const dayCheckKey = checkTemplateDeploymentStillRunningKeyFor(setting.id);
+    const weekCheckKey = checkTemplateDeploymentStillRunningKeyFor(setting.id, "7d");
     const leaseCreatedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
     await container.resolve(TemplateUsageService).recordLeaseCreated({ walletId: wallet.id, dseq: setting.dseq, leaseCreatedAt });
-    const [dayCheck] = await findChecks(checkTemplateDeploymentStillRunningKeyFor(setting.id));
-    await handler.handle(dayCheck.data);
-    const [weekCheck] = await findChecks(checkTemplateDeploymentStillRunningKeyFor(setting.id, "7d"));
+    await startWorkers();
+    await expectJobCompleted(CHECK_JOB_NAME, { singletonKey: dayCheckKey });
+    const [weekCheck] = await findChecks(weekCheckKey);
 
-    await handler.handle(weekCheck.data);
-    await handler.handle(weekCheck.data);
+    await makeJobDue(CHECK_JOB_NAME, { singletonKey: weekCheckKey });
+    await expectJobCompleted(CHECK_JOB_NAME, { singletonKey: weekCheckKey });
+    await deleteCompletedJobs(CHECK_JOB_NAME);
+    await enqueue(new CheckTemplateDeploymentStillRunning(weekCheck.data), { singletonKey: weekCheckKey });
+    await expectJobCompleted(CHECK_JOB_NAME, { singletonKey: weekCheckKey });
 
     expect(new Date(weekCheck.start_after)).toEqual(new Date(leaseCreatedAt.getTime() + 7 * 24 * 60 * 60 * 1000));
     expect(weekCheck.data).toMatchObject({ deploymentSettingId: setting.id, walletId: wallet.id, dseq: setting.dseq, isTrial: true, checkpoint: "7d" });
@@ -101,7 +108,7 @@ describe(CheckTemplateDeploymentStillRunningHandler.name, () => {
   });
 
   async function findChecks(singletonKey: string) {
-    return await findJobRows<CheckTemplateDeploymentStillRunning["data"] & { version: 1 }>(CheckTemplateDeploymentStillRunning[JOB_NAME], { singletonKey });
+    return await findJobRows<CheckTemplateDeploymentStillRunning["data"] & { version: 1 }>(CHECK_JOB_NAME, { singletonKey });
   }
 
   async function convertTrial(walletId: number) {
