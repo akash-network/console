@@ -22,12 +22,21 @@ function stillRunning(templateRef: string, overrides: Partial<Parameters<typeof 
   return seedTemplateUsageEvent({ templateRef, action: "still_running_24h", createdAt: hoursAgo(1), ...overrides });
 }
 
+function ranWeek(templateRef: string, deploymentSettingId: string | null | undefined, overrides: Partial<Parameters<typeof seedTemplateUsageEvent>[0]> = {}) {
+  return seedTemplateUsageEvent({ templateRef, action: "still_running_7d", deploymentSettingId, createdAt: hoursAgo(1), ...overrides });
+}
+
 function deployed(templateRef: string, overrides: Partial<Parameters<typeof seedTemplateUsageEvent>[0]> = {}) {
   return seedTemplateUsageEvent({ templateRef, action: "deploy", createdAt: hoursAgo(1), ...overrides });
 }
 
 function scoreOf(templateRef: string, overrides: Partial<ScoredTemplate> = {}): ScoredTemplate {
-  return { source: "console", templateRef, ...scoreTemplate([{ ageDays: 0, paid: 2, trial: 0 }], 1, SEEDED_SCORING_SETTINGS), ...overrides };
+  return {
+    source: "console",
+    templateRef,
+    ...scoreTemplate([{ ageDays: 0, paid: 2, trial: 0, paid7d: 0, trial7d: 0 }], 1, SEEDED_SCORING_SETTINGS),
+    ...overrides
+  };
 }
 
 describe(TemplateScoreRepository.name, () => {
@@ -40,7 +49,7 @@ describe(TemplateScoreRepository.name, () => {
       await stillRunning(template.id, { userId: oftenUser.id, createdAt: new Date("2026-11-18T23:00:00.000Z") });
       await stillRunning(template.id, { userId: otherUser.id, createdAt: new Date("2026-11-18T10:00:00.000Z") });
 
-      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 1, paid: 2, trial: 0 }]);
+      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 1, paid: 2, trial: 0, paid7d: 0, trial7d: 0 }]);
     });
 
     it("counts the same user again on another day and for another template", async () => {
@@ -54,9 +63,9 @@ describe(TemplateScoreRepository.name, () => {
 
       expect(await findUserDays(repository)).toEqual(
         [
-          { source: "console", templateRef: template.id, ageDays: 1, paid: 2, trial: 0 },
-          { source: "console", templateRef: template.id, ageDays: 5, paid: 1, trial: 0 },
-          { source: "console", templateRef: otherTemplate.id, ageDays: 1, paid: 1, trial: 0 }
+          { source: "console", templateRef: template.id, ageDays: 1, paid: 2, trial: 0, paid7d: 0, trial7d: 0 },
+          { source: "console", templateRef: template.id, ageDays: 5, paid: 1, trial: 0, paid7d: 0, trial7d: 0 },
+          { source: "console", templateRef: otherTemplate.id, ageDays: 1, paid: 1, trial: 0, paid7d: 0, trial7d: 0 }
         ].sort(byTemplateAndAge)
       );
     });
@@ -69,7 +78,7 @@ describe(TemplateScoreRepository.name, () => {
       await stillRunning(template.id, { organizationId: otherOrganization.id });
       await stillRunning(template.id, { organizationId: null });
 
-      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 0, paid: 2, trial: 0 }]);
+      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 0, paid: 2, trial: 0, paid7d: 0, trial7d: 0 }]);
     });
 
     it("counts a user's day as a trial one only when every deployment that day was on a trial", async () => {
@@ -81,7 +90,43 @@ describe(TemplateScoreRepository.name, () => {
       await stillRunning(template.id, { userId: convertedUser.id, isTrial: false, createdAt: hoursAgo(2) });
       await stillRunning(template.id, { isTrial: false });
 
-      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 0, paid: 2, trial: 1 }]);
+      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 0, paid: 2, trial: 1, paid7d: 0, trial7d: 0 }]);
+    });
+
+    it("counts a user's day again among the 7-day survivors when a deployment that day also ran a week", async () => {
+      const { repository, template } = await setup();
+      const [weekUser, dayUser] = await Promise.all([seedUser(), seedUser()]);
+      const weekDeployment = await stillRunning(template.id, { userId: weekUser.id, createdAt: hoursAgo(2) });
+      await stillRunning(template.id, { userId: weekUser.id, createdAt: hoursAgo(3) });
+      await stillRunning(template.id, { userId: dayUser.id, createdAt: hoursAgo(2) });
+      await ranWeek(template.id, weekDeployment.deploymentSettingId, { userId: weekUser.id });
+
+      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 0, paid: 2, trial: 0, paid7d: 1, trial7d: 0 }]);
+    });
+
+    it("counts a 7-day survivor as a trial one only when every deployment that day that ran a week was on a trial", async () => {
+      const { repository, template } = await setup();
+      const [trialUser, mixedUser] = await Promise.all([seedUser(), seedUser()]);
+      const trialDeployment = await stillRunning(template.id, { userId: trialUser.id, isTrial: true });
+      const mixedTrialDeployment = await stillRunning(template.id, { userId: mixedUser.id, isTrial: true });
+      await stillRunning(template.id, { userId: mixedUser.id, isTrial: false });
+      await ranWeek(template.id, trialDeployment.deploymentSettingId, { userId: trialUser.id, isTrial: true });
+      await ranWeek(template.id, mixedTrialDeployment.deploymentSettingId, { userId: mixedUser.id, isTrial: true });
+
+      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 0, paid: 1, trial: 1, paid7d: 0, trial7d: 2 }]);
+    });
+
+    it("counts no 7-day survivor whose week ended after the run or whose 7-day event names another deployment", async () => {
+      const { repository, template } = await setup();
+      const deployment = await stillRunning(template.id, { createdAt: hoursAgo(30) });
+      await ranWeek(template.id, deployment.deploymentSettingId, { createdAt: new Date(NOW.getTime() + HOUR_MS) });
+      await stillRunning(template.id, { createdAt: hoursAgo(2) });
+      await ranWeek(template.id, faker.string.uuid());
+
+      expect(await findUserDays(repository)).toEqual([
+        { source: "console", templateRef: template.id, ageDays: 0, paid: 1, trial: 0, paid7d: 0, trial7d: 0 },
+        { source: "console", templateRef: template.id, ageDays: 1, paid: 1, trial: 0, paid7d: 0, trial7d: 0 }
+      ]);
     });
 
     it("counts mainnet deployments that were still running, and no other action or network", async () => {
@@ -94,7 +139,7 @@ describe(TemplateScoreRepository.name, () => {
       await seedTemplateUsageEvent({ templateRef: template.id, action: "fork", createdAt: hoursAgo(1) });
       await seedTemplateUsageEvent({ templateRef: template.id, action: "favorite", createdAt: hoursAgo(1) });
 
-      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 0, paid: 1, trial: 0 }]);
+      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 0, paid: 1, trial: 0, paid7d: 0, trial7d: 0 }]);
     });
 
     it("ages a day in whole days back from the run and reads no further than the lookback", async () => {
@@ -107,10 +152,10 @@ describe(TemplateScoreRepository.name, () => {
       await stillRunning(template.id, { createdAt: new Date(NOW.getTime() + HOUR_MS) });
 
       expect(await repository.findStillRunningUserDays({ now: NOW, lookbackDays: 10, maxTemplates: 100 })).toEqual([
-        { source: "console", templateRef: template.id, ageDays: 0, paid: 1, trial: 0 },
-        { source: "console", templateRef: template.id, ageDays: 1, paid: 1, trial: 0 },
-        { source: "console", templateRef: template.id, ageDays: 6, paid: 1, trial: 0 },
-        { source: "console", templateRef: template.id, ageDays: 9, paid: 1, trial: 0 }
+        { source: "console", templateRef: template.id, ageDays: 0, paid: 1, trial: 0, paid7d: 0, trial7d: 0 },
+        { source: "console", templateRef: template.id, ageDays: 1, paid: 1, trial: 0, paid7d: 0, trial7d: 0 },
+        { source: "console", templateRef: template.id, ageDays: 6, paid: 1, trial: 0, paid7d: 0, trial7d: 0 },
+        { source: "console", templateRef: template.id, ageDays: 9, paid: 1, trial: 0, paid7d: 0, trial7d: 0 }
       ]);
     });
 
@@ -123,7 +168,7 @@ describe(TemplateScoreRepository.name, () => {
       await stillRunning("<script>alert(1)</script>", { source: "awesome_akash" });
 
       expect(await findUserDays(repository)).toEqual([
-        { source: "awesome_akash", templateRef: "akash-network-awesome-akash-ollama", ageDays: 0, paid: 1, trial: 1 }
+        { source: "awesome_akash", templateRef: "akash-network-awesome-akash-ollama", ageDays: 0, paid: 1, trial: 1, paid7d: 0, trial7d: 0 }
       ]);
     });
 
@@ -133,7 +178,7 @@ describe(TemplateScoreRepository.name, () => {
       await stillRunning(template.id, { userId: null });
       await stillRunning(template.id);
 
-      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 0, paid: 1, trial: 0 }]);
+      expect(await findUserDays(repository)).toEqual([{ source: "console", templateRef: template.id, ageDays: 0, paid: 1, trial: 0, paid7d: 0, trial7d: 0 }]);
     });
 
     it("counts a template that is private, hidden or removed like any other, since staff still read why it ranked", async () => {
@@ -159,10 +204,10 @@ describe(TemplateScoreRepository.name, () => {
 
       expect(userDays).toEqual(
         [
-          { source: "console", templateRef: busier.id, ageDays: 0, paid: 1, trial: 0 },
-          { source: "console", templateRef: busier.id, ageDays: 1, paid: 1, trial: 0 },
-          { source: "console", templateRef: busiest.id, ageDays: 0, paid: 2, trial: 0 },
-          { source: "console", templateRef: busiest.id, ageDays: 1, paid: 1, trial: 0 }
+          { source: "console", templateRef: busier.id, ageDays: 0, paid: 1, trial: 0, paid7d: 0, trial7d: 0 },
+          { source: "console", templateRef: busier.id, ageDays: 1, paid: 1, trial: 0, paid7d: 0, trial7d: 0 },
+          { source: "console", templateRef: busiest.id, ageDays: 0, paid: 2, trial: 0, paid7d: 0, trial7d: 0 },
+          { source: "console", templateRef: busiest.id, ageDays: 1, paid: 1, trial: 0, paid7d: 0, trial7d: 0 }
         ].sort(byTemplateAndAge)
       );
     });

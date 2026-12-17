@@ -100,7 +100,7 @@ describe(MarketplaceTemplateService.name, () => {
         currentVersion: version,
         canEdit: false,
         isFavorite: false,
-        usage: { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, forks: 0, favorites: 0 }
+        usage: { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0, favorites: 0 }
       });
     });
 
@@ -219,7 +219,7 @@ describe(MarketplaceTemplateService.name, () => {
 
     it("reports the template's usage", async () => {
       const template = createTemplateRow();
-      const usage: TemplateUsageSummary = { deploys: 12, lastDeployedAt: faker.date.recent(), stillUpAfter24h: 0.75, forks: 4 };
+      const usage: TemplateUsageSummary = { deploys: 12, lastDeployedAt: faker.date.recent(), stillUpAfter24h: 0.75, stillUpAfter7d: null, forks: 4 };
       const { service, templateUsageEventRepository } = setup({ template, usages: new Map([[template.id, usage]]) });
 
       const result = await service.getTemplate(template.id);
@@ -862,7 +862,7 @@ describe(MarketplaceTemplateService.name, () => {
       const { service, readableRepository, templateUsageEventRepository } = setup({
         rules: [{ action: "read", subject: "Template" }],
         activeOrganizationId: organizationId,
-        usages: new Map([[deployed.id, { deploys: 3, lastDeployedAt, stillUpAfter24h: 0.5, forks: 0 }]])
+        usages: new Map([[deployed.id, { deploys: 3, lastDeployedAt, stillUpAfter24h: 0.5, stillUpAfter7d: null, forks: 0 }]])
       });
       readableRepository.listInOrganization.mockResolvedValue([deployed, quiet]);
 

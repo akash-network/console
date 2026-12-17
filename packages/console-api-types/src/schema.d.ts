@@ -10244,6 +10244,8 @@ export interface components {
         lastDeployedAt: string | null;
         /** @description The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases */
         stillUpAfter24h: number | null;
+        /** @description The share of mainnet leases older than 7 days, counted since 7-day checks began, whose deployment was still running 7 days later, null below five such leases */
+        stillUpAfter7d: number | null;
         /** @description Copies made on mainnet from outside the publishing organization, one per person a day */
         forks: number;
         /** @description The people who keep the template among their favorites */
@@ -10551,11 +10553,17 @@ export interface components {
       stillRunning: number;
       /** @description Deployments that got a provider at least a day ago, so whether they kept running is known */
       decidedLeases: number;
+      /** @description Deployments that got a provider at least 7 days ago, since 7-day checks began, so whether they ran a week is known */
+      weekDecidedLeases: number;
+      /** @description Of those deployments, the ones still running 7 days after they got a provider */
+      stillRunning7d: number;
       forks: number;
       /** @description Share of deployments that got a provider, null while too few are behind it */
       leaseRate: number | null;
       /** @description Share of the decided deployments still running a day later, null while too few are behind it */
       stillRunningRate: number | null;
+      /** @description Share of the deployments decided at a week still running 7 days after they got a provider, null while too few are behind it */
+      stillRunning7dRate: number | null;
       /** @description Deployments per view, null while too few are behind it */
       viewToDeployRate: number | null;
     };
@@ -10596,10 +10604,16 @@ export interface components {
           leases: number;
           decidedLeases: number;
           stillRunning: number;
+          /** @description Deployments that got a provider at least 7 days ago, since 7-day checks began, so whether they ran a week is known */
+          weekDecidedLeases: number;
+          /** @description Of those deployments, the ones still running 7 days after they got a provider */
+          stillRunning7d: number;
           /** @description Share of the version's deployments that got a provider, null while too few are behind it */
           leaseRate: number | null;
           /** @description Share of the version's decided deployments still running a day later, null while too few are behind it */
           stillRunningRate: number | null;
+          /** @description Share of the version's deployments decided at a week still running 7 days later, null while too few are behind it */
+          stillRunning7dRate: number | null;
         }[];
         /** @description What the numbers suggest, warnings first */
         hints: {
@@ -10628,6 +10642,8 @@ export interface components {
       deploys: number;
       /** @description The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases */
       stillUpAfter24h: number | null;
+      /** @description The share of mainnet leases older than 7 days, counted since 7-day checks began, whose deployment was still running 7 days later, null below five such leases */
+      stillUpAfter7d: number | null;
       /** @description Copies made on mainnet from outside the publishing organization, one per person a day */
       forks: number;
     };

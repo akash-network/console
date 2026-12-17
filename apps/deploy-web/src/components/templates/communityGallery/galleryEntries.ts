@@ -18,7 +18,7 @@ const UNPROMOTED_RANK = 2;
 
 const AWESOME_AKASH_PUBLISHER = "Akash Network";
 
-const NO_USAGE: CommunityTemplateUsage = { deploys: 0, stillUpAfter24h: null, forks: 0 };
+const NO_USAGE: CommunityTemplateUsage = { deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 };
 const NO_SCORES: TemplateScores = { popular: null, trending: null, isTrending: false };
 
 type OfficialUsage = CommunityTemplateGallery["officialUsage"][string];
@@ -87,7 +87,7 @@ function toAwesomeAkashEntry(template: TemplateOutputSummaryWithCategory, catego
     resources: template.hardware ?? null,
     versionCount: null,
     publishedAt: null,
-    usage: usage ? { deploys: usage.deploys, stillUpAfter24h: usage.stillUpAfter24h, forks: usage.forks } : NO_USAGE,
+    usage: usage ? { deploys: usage.deploys, stillUpAfter24h: usage.stillUpAfter24h, stillUpAfter7d: usage.stillUpAfter7d, forks: usage.forks } : NO_USAGE,
     scores: usage?.scores ?? NO_SCORES,
     curatedRank: promotionRank(template),
     searchText: toSearchText(template.name, template.summary, AWESOME_AKASH_PUBLISHER)

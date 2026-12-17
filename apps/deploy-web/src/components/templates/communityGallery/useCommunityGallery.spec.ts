@@ -30,20 +30,20 @@ const COMMUNITY: CommunityTemplateGallery = {
       title: "Open WebUI",
       categories: ["AI - GPU"],
       publishedAt: "2026-06-01T00:00:00.000Z",
-      usage: { deploys: 50, stillUpAfter24h: null, forks: 0 },
+      usage: { deploys: 50, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 },
       publisher: { name: "Lambda Garage", handle: "lambda-garage", verified: false }
     }),
     buildCommunityTemplateCard({
       title: "Pocket wallet",
       categories: ["Wallet"],
       publishedAt: "2026-09-01T00:00:00.000Z",
-      usage: { deploys: 5, stillUpAfter24h: null, forks: 0 },
+      usage: { deploys: 5, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 },
       publisher: { name: "Quarry", handle: "quarry", verified: false }
     })
   ],
   officialUsage: {
-    llama: { deploys: 20, stillUpAfter24h: null, forks: 0, scores: { popular: null, trending: null, isTrending: false } },
-    minecraft: { deploys: 70, stillUpAfter24h: null, forks: 0, scores: { popular: null, trending: null, isTrending: false } }
+    llama: { deploys: 20, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0, scores: { popular: null, trending: null, isTrending: false } },
+    minecraft: { deploys: 70, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0, scores: { popular: null, trending: null, isTrending: false } }
   },
   trendingRowMinTemplates: 3
 };

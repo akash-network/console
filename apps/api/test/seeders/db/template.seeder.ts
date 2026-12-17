@@ -21,6 +21,7 @@ export const SEEDED_TEMPLATE_SDL = "version: '2.0'";
 
 export const SEEDED_SCORING_SETTINGS: ScoringSettings = {
   trialWeight: 0.25,
+  sevenDayBonusWeight: 2,
   popularHalfLifeDays: 30,
   popularWindowDays: 180,
   trendingWindowDays: 7,

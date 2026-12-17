@@ -2,14 +2,21 @@ import { describe, expect, it } from "vitest";
 
 import { decayOf, scoreLookbackDays, scoreTemplate, scoreTemplates, type ScoringSettings, type StillRunningUserDays } from "./template-scores";
 
-const SETTINGS: ScoringSettings = { trialWeight: 0.25, popularHalfLifeDays: 30, popularWindowDays: 180, trendingWindowDays: 7, trendingMinVolume: 5 };
+const SETTINGS: ScoringSettings = {
+  trialWeight: 0.25,
+  sevenDayBonusWeight: 2,
+  popularHalfLifeDays: 30,
+  popularWindowDays: 180,
+  trendingWindowDays: 7,
+  trendingMinVolume: 5
+};
 
 function paidUsers(ageDays: number, paid: number): StillRunningUserDays {
-  return { ageDays, paid, trial: 0 };
+  return { ageDays, paid, trial: 0, paid7d: 0, trial7d: 0 };
 }
 
 function trialUsers(ageDays: number, trial: number): StillRunningUserDays {
-  return { ageDays, paid: 0, trial };
+  return { ageDays, paid: 0, trial, paid7d: 0, trial7d: 0 };
 }
 
 describe(decayOf.name, () => {
@@ -40,18 +47,31 @@ describe(scoreTemplate.name, () => {
       const { popularScore, breakdown } = scoreTemplate([paidUsers(0, 2), paidUsers(30, 4), paidUsers(60, 8)], 0, SETTINGS);
 
       expect(popularScore).toBe(6);
-      expect(breakdown.popular).toEqual({ windowDays: 180, halfLifeDays: 30, trialWeight: 0.25, paid: 14, trial: 0, decayedPaid: 6, decayedTrial: 0 });
+      expect(breakdown.popular).toEqual({
+        windowDays: 180,
+        halfLifeDays: 30,
+        trialWeight: 0.25,
+        sevenDayBonusWeight: 2,
+        paid: 14,
+        trial: 0,
+        paid7d: 0,
+        trial7d: 0,
+        decayedPaid: 6,
+        decayedTrial: 0,
+        decayedPaid7d: 0,
+        decayedTrial7d: 0
+      });
     });
 
     it("counts a trial user at the trial weight", () => {
-      const { popularScore, breakdown } = scoreTemplate([{ ageDays: 0, paid: 1, trial: 8 }, trialUsers(30, 8)], 0, SETTINGS);
+      const { popularScore, breakdown } = scoreTemplate([{ ageDays: 0, paid: 1, trial: 8, paid7d: 0, trial7d: 0 }, trialUsers(30, 8)], 0, SETTINGS);
 
       expect(popularScore).toBe(4);
       expect(breakdown.popular).toMatchObject({ paid: 1, trial: 16, decayedPaid: 1, decayedTrial: 12 });
     });
 
     it("ignores trial users entirely at a trial weight of zero", () => {
-      expect(scoreTemplate([{ ageDays: 0, paid: 3, trial: 50 }], 0, { ...SETTINGS, trialWeight: 0 }).popularScore).toBe(3);
+      expect(scoreTemplate([{ ageDays: 0, paid: 3, trial: 50, paid7d: 0, trial7d: 0 }], 0, { ...SETTINGS, trialWeight: 0 }).popularScore).toBe(3);
     });
 
     it("counts the last day of the popular window and nothing older", () => {
@@ -61,6 +81,55 @@ describe(scoreTemplate.name, () => {
 
       expect(popularScore).toBe(25.5843);
       expect(breakdown.popular).toMatchObject({ windowDays: 60, paid: 100, decayedPaid: 25.5843 });
+    });
+
+    it("adds the bonus weight for each user whose deployment also ran 7 days, so a 7-day survivor counts three times by default", () => {
+      const { popularScore, breakdown } = scoreTemplate(
+        [
+          { ageDays: 0, paid: 4, trial: 0, paid7d: 1, trial7d: 0 },
+          { ...paidUsers(30, 2), paid7d: 2 }
+        ],
+        0,
+        SETTINGS
+      );
+
+      expect(popularScore).toBe(9);
+      expect(breakdown.popular).toMatchObject({ sevenDayBonusWeight: 2, paid: 6, paid7d: 3, decayedPaid: 5, decayedPaid7d: 2 });
+    });
+
+    it("counts the bonus of a trial 7-day survivor at the trial weight", () => {
+      const { popularScore, breakdown } = scoreTemplate([{ ageDays: 0, paid: 0, trial: 4, paid7d: 0, trial7d: 2 }], 0, SETTINGS);
+
+      expect(popularScore).toBe(2);
+      expect(breakdown.popular).toMatchObject({ trial: 4, trial7d: 2, decayedTrial: 4, decayedTrial7d: 2 });
+    });
+
+    it("ranks a template whose deployments ran a week above one with the same 24-hour count whose deployments stopped sooner", () => {
+      const lasting = scoreTemplate([{ ageDays: 3, paid: 5, trial: 0, paid7d: 2, trial7d: 0 }], 0, SETTINGS);
+      const shortLived = scoreTemplate([paidUsers(3, 5)], 0, SETTINGS);
+
+      expect(lasting.popularScore).toBeGreaterThan(shortLived.popularScore);
+    });
+
+    it("ignores 7-day survivors at a bonus weight of zero", () => {
+      const settings = { ...SETTINGS, sevenDayBonusWeight: 0 };
+
+      expect(scoreTemplate([{ ageDays: 0, paid: 3, trial: 4, paid7d: 3, trial7d: 4 }], 0, settings).popularScore).toBe(4);
+    });
+
+    it("leaves Trending on the 24-hour count, whatever ran 7 days", () => {
+      const withSurvivors = scoreTemplate(
+        [
+          { ...paidUsers(0, 6), paid7d: 6 },
+          { ...paidUsers(7, 3), paid7d: 3 }
+        ],
+        0,
+        SETTINGS
+      );
+      const without = scoreTemplate([paidUsers(0, 6), paidUsers(7, 3)], 0, SETTINGS);
+
+      expect(withSurvivors.trendingScore).toBe(without.trendingScore);
+      expect(withSurvivors.breakdown.trending).toEqual(without.breakdown.trending);
     });
 
     it("rounds to four decimals", () => {
@@ -74,8 +143,21 @@ describe(scoreTemplate.name, () => {
         isTrending: false,
         weeklyDeployers: 3,
         breakdown: {
-          version: 1,
-          popular: { windowDays: 180, halfLifeDays: 30, trialWeight: 0.25, paid: 0, trial: 0, decayedPaid: 0, decayedTrial: 0 },
+          version: 2,
+          popular: {
+            windowDays: 180,
+            halfLifeDays: 30,
+            trialWeight: 0.25,
+            sevenDayBonusWeight: 2,
+            paid: 0,
+            trial: 0,
+            paid7d: 0,
+            trial7d: 0,
+            decayedPaid: 0,
+            decayedTrial: 0,
+            decayedPaid7d: 0,
+            decayedTrial7d: 0
+          },
           trending: {
             windowDays: 7,
             minVolume: 5,
@@ -177,7 +259,7 @@ describe(scoreTemplate.name, () => {
     });
 
     it("counts trial users toward the minimum volume at the trial weight", () => {
-      const atTheFloor = scoreTemplate([{ ageDays: 0, paid: 4, trial: 4 }], 0, SETTINGS);
+      const atTheFloor = scoreTemplate([{ ageDays: 0, paid: 4, trial: 4, paid7d: 0, trial7d: 0 }], 0, SETTINGS);
       const underTheFloor = scoreTemplate([trialUsers(0, 16)], 0, SETTINGS);
 
       expect(atTheFloor).toMatchObject({ trendingScore: 1, isTrending: true });
@@ -202,7 +284,10 @@ describe(scoreTemplate.name, () => {
     });
 
     it("rounds the weighted counts and the growth to four decimals", () => {
-      const { trendingScore, breakdown } = scoreTemplate([{ ageDays: 0, paid: 7, trial: 3 }, paidUsers(7, 6)], 0, { ...SETTINGS, trialWeight: 0.1 });
+      const { trendingScore, breakdown } = scoreTemplate([{ ageDays: 0, paid: 7, trial: 3, paid7d: 0, trial7d: 0 }, paidUsers(7, 6)], 0, {
+        ...SETTINGS,
+        trialWeight: 0.1
+      });
 
       expect(breakdown.trending.current.weighted).toBe(7.3);
       expect(trendingScore).toBe(0.2167);
@@ -230,7 +315,13 @@ describe(scoreTemplates.name, () => {
       { source: "console", templateRef: "a", popularScore: 14.2533, trendingScore: 1, isTrending: true, weeklyDeployers: 12 },
       { source: "console", templateRef: "b", popularScore: 1, trendingScore: 0, isTrending: false, weeklyDeployers: 0 }
     ]);
-    expect(scores[0].breakdown).toMatchObject({ version: 1, popular: { paid: 15 }, weeklyDeployers: 12 });
+    expect(scores[0].breakdown).toMatchObject({ version: 2, popular: { paid: 15 }, weeklyDeployers: 12 });
+  });
+
+  it("carries each user day's 7-day survivors into its template's score", () => {
+    const [score] = scoreTemplates([{ source: "console", templateRef: "a", ageDays: 0, paid: 1, trial: 2, paid7d: 1, trial7d: 2 }], [], SETTINGS);
+
+    expect(score.breakdown.popular).toMatchObject({ paid7d: 1, trial7d: 2 });
   });
 
   it("keeps a Console template apart from an awesome-akash one of the same name", () => {

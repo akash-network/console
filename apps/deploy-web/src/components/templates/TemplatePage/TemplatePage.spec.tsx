@@ -41,7 +41,7 @@ const TEMPLATE = buildMarketplaceTemplate({
     counts: { templates: 0, deploys: 0 }
   },
   currentVersion: CURRENT_VERSION,
-  usage: { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, forks: 0, favorites: 0 }
+  usage: { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0, favorites: 0 }
 });
 
 describe(TemplatePage.name, () => {
@@ -145,14 +145,17 @@ describe(TemplatePage.name, () => {
   it("shows deploys, the still-up share and how long before the read the last deploy was", () => {
     setup({
       readAt: Date.parse("2026-01-10T12:00:00.000Z"),
-      template: { ...TEMPLATE, usage: { deploys: 1284, stillUpAfter24h: 0.936, lastDeployedAt: "2026-01-10T10:00:00.000Z", forks: 0, favorites: 0 } }
+      template: {
+        ...TEMPLATE,
+        usage: { deploys: 1284, stillUpAfter24h: 0.936, stillUpAfter7d: null, lastDeployedAt: "2026-01-10T10:00:00.000Z", forks: 0, favorites: 0 }
+      }
     });
 
     expect(screen.getByText("1,284 deploys · 94% still up after 24 h · Last deployed 2 hours ago")).toBeInTheDocument();
   });
 
   it("drops the usage parts that have no data", () => {
-    setup({ template: { ...TEMPLATE, usage: { deploys: 1, stillUpAfter24h: null, lastDeployedAt: null, forks: 0, favorites: 0 } } });
+    setup({ template: { ...TEMPLATE, usage: { deploys: 1, stillUpAfter24h: null, stillUpAfter7d: null, lastDeployedAt: null, forks: 0, favorites: 0 } } });
 
     expect(screen.getByText("1 deploy")).toBeInTheDocument();
     expect(screen.queryByText(/still up after 24 h/)).not.toBeInTheDocument();
@@ -167,12 +170,12 @@ describe(TemplatePage.name, () => {
 
   it("adds forks and favorites to the usage line, in the singular for one", () => {
     const { unmount } = setup({
-      template: { ...TEMPLATE, usage: { deploys: 1284, lastDeployedAt: null, stillUpAfter24h: 0.94, forks: 1037, favorites: 214 } }
+      template: { ...TEMPLATE, usage: { deploys: 1284, lastDeployedAt: null, stillUpAfter24h: 0.94, stillUpAfter7d: null, forks: 1037, favorites: 214 } }
     });
     expect(screen.getByText("1,284 deploys · 94% still up after 24 h · 1,037 forks · 214 favorites")).toBeInTheDocument();
     unmount();
 
-    setup({ template: { ...TEMPLATE, usage: { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, forks: 1, favorites: 1 } } });
+    setup({ template: { ...TEMPLATE, usage: { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, stillUpAfter7d: null, forks: 1, favorites: 1 } } });
     expect(screen.getByText("1 fork · 1 favorite")).toBeInTheDocument();
   });
 
