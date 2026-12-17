@@ -123,7 +123,12 @@ export class AkashAppRuntimeService implements AppRuntime {
       }
 
       if (dseq && previous && isLeased(previous)) {
-        await this.deploymentWriterService.patchByUserIdAndDseq(userId, dseq, { services: { [GENERATED_SERVICE_NAME]: { image: release.image, ...(release.credentials && { credentials: release.credentials }) } } }, ability);
+        await this.deploymentWriterService.patchByUserIdAndDseq(
+          userId,
+          dseq,
+          { services: { [GENERATED_SERVICE_NAME]: { image: release.image, ...(release.credentials && { credentials: release.credentials }) } } },
+          ability
+        );
 
         return dseq;
       }

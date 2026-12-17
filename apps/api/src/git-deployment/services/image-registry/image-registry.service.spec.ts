@@ -146,7 +146,9 @@ describe(ImageRegistryService.name, () => {
       { state: "missing", stored: undefined, active: false }
     ])("answers $active for a $state pull credential", async ({ stored, active }) => {
       const { service, registryCredentialRepository } = setup({ host: HOST });
-      registryCredentialRepository.findById.mockResolvedValue(stored && { id: "credential-1", appId: "app-1", secretHash: "hash", createdAt: new Date(), ...stored });
+      registryCredentialRepository.findById.mockResolvedValue(
+        stored && { id: "credential-1", appId: "app-1", secretHash: "hash", createdAt: new Date(), ...stored }
+      );
 
       expect(await service.isPullCredentialActive("credential-1")).toBe(active);
       expect(registryCredentialRepository.findById).toHaveBeenCalledWith("credential-1");

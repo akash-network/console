@@ -1201,7 +1201,7 @@ export interface paths {
           };
           content?: never;
         };
-        /** @description Not allowed to change templates in this project */
+        /** @description Not allowed to change templates in this project, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`) */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1222,7 +1222,7 @@ export interface paths {
           };
           content?: never;
         };
-        /** @description With the template marketplace on, the caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`) */
+        /** @description The caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`) */
         429: {
           headers: {
             [name: string]: unknown;
@@ -21787,7 +21787,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The caller may not create templates */
+      /** @description The caller may not create templates, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`) */
       403: {
         headers: {
           [name: string]: unknown;
@@ -22556,7 +22556,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The caller may read the template but not change it */
+      /** @description The caller may read the template but not change it, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`) */
       403: {
         headers: {
           [name: string]: unknown;

@@ -3335,7 +3335,8 @@
                     "format": "uuid"
                   },
                   "sdl": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 131072
                   },
                   "title": {
                     "type": "string",
@@ -3392,7 +3393,7 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Not allowed to change templates in this project"
+            "description": "Not allowed to change templates in this project, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`)"
           },
           "404": {
             "description": "Project not found"
@@ -3401,7 +3402,7 @@
             "description": "With the template marketplace on, a save that would make a template public; publish it from its Share dialog instead (`template_publish_gate_required`)"
           },
           "429": {
-            "description": "With the template marketplace on, the caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`)"
+            "description": "The caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`)"
           }
         },
         "parameters": [
@@ -3439,7 +3440,8 @@
                     "format": "uuid"
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50000
                   }
                 },
                 "required": [
@@ -37254,7 +37256,7 @@
             "description": "The caller is not signed in"
           },
           "403": {
-            "description": "The caller may not create templates"
+            "description": "The caller may not create templates, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`)"
           },
           "404": {
             "description": "The project does not exist, or the template copied from does not exist or the caller may not read it (`template_copy_source_not_found`)"
@@ -38121,7 +38123,7 @@
             "description": "The caller is not signed in"
           },
           "403": {
-            "description": "The caller may read the template but not change it"
+            "description": "The caller may read the template but not change it, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`)"
           },
           "404": {
             "description": "The template does not exist or the caller may not read it"

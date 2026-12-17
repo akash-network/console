@@ -17,7 +17,11 @@ import { GithubInstallationRepository } from "@src/git-deployment/repositories/g
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
 import { type AppRuntime, AppRuntimeBusyError } from "@src/git-deployment/services/app-runtime/app-runtime";
 import { type GithubCommit, GithubService } from "@src/git-deployment/services/github/github.service";
-import { type BuildRegistryCredentials, ImageRegistryService, type IssuedPullCredentials } from "@src/git-deployment/services/image-registry/image-registry.service";
+import {
+  type BuildRegistryCredentials,
+  ImageRegistryService,
+  type IssuedPullCredentials
+} from "@src/git-deployment/services/image-registry/image-registry.service";
 
 const WATCH_INTERVAL_MS = 5_000;
 const MINUTE_MS = 60_000;
@@ -278,7 +282,9 @@ export class AppBuildService {
         const productionDeploymentRef = await this.txService.outsideTransaction(() => this.runtime.deploy(lockedApp, release));
         const deadline = new Date(Date.now() + this.config.GIT_DEPLOYMENTS_DEPLOY_TIMEOUT_MINUTES * MINUTE_MS).toISOString();
 
-        await this.appRepository.unscoped("git-deployment-builds").updateById(app.id, { productionDeploymentRef, ...(credentialId && { registryCredentialId: credentialId }) });
+        await this.appRepository
+          .unscoped("git-deployment-builds")
+          .updateById(app.id, { productionDeploymentRef, ...(credentialId && { registryCredentialId: credentialId }) });
         if (credentialId) await this.imageRegistryService.revokePullCredentialsOtherThan(app.id, credentialId);
         await this.#watchLater(buildId, deadline);
       });

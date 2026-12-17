@@ -297,7 +297,9 @@ program
 
 program
   .command("rotate-git-app-pull-credentials")
-  .description("Write a pull credential of its own into every running Git deployment App and revoke the ones it replaces, so the shared registry credential can be removed")
+  .description(
+    "Write a pull credential of its own into every running Git deployment App and revoke the ones it replaces, so the shared registry credential can be removed"
+  )
   .option("-d, --dry-run", "Count the Apps a real run would try to give a new credential, without changing anything", false)
   .action(async (options, command) => {
     await executeCliHandler(command.name(), async () => {

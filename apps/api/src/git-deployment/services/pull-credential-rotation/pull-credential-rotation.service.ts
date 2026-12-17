@@ -31,9 +31,18 @@ export class PullCredentialRotationService {
   }
 
   async rotateAll({ dryRun }: { dryRun: boolean }): Promise<PullCredentialRotationSummary> {
-    if (!this.registryTokenService.isConfigured) throw new Error("The image registry does not use token auth yet, so there are no pull credentials to rotate to");
+    if (!this.registryTokenService.isConfigured)
+      throw new Error("The image registry does not use token auth yet, so there are no pull credentials to rotate to");
 
-    const summary: PullCredentialRotationSummary = { rotated: 0, would_rotate: 0, superseded: 0, not_running: 0, release_in_progress: 0, app_gone: 0, failed: 0 };
+    const summary: PullCredentialRotationSummary = {
+      rotated: 0,
+      would_rotate: 0,
+      superseded: 0,
+      not_running: 0,
+      release_in_progress: 0,
+      app_gone: 0,
+      failed: 0
+    };
     const deployedApps = (await this.#apps.findNewestFirst()).filter(app => app.productionDeploymentRef);
 
     for (const app of deployedApps) {

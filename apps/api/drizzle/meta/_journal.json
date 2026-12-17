@@ -1205,6 +1205,13 @@
       "when": 1797444999133,
       "tag": "0171_app_registry_credential",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1797518473724,
+      "tag": "0172_template_rate_limit_events",
+      "breakpoints": true
     }
   ]
 }

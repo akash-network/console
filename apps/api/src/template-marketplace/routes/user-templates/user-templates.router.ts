@@ -128,6 +128,8 @@ marketplaceTemplatesRouter.openapi(getUserTemplateVersionRoute, async function r
 /** Field caps bound characters, not bytes, so a body with every field at its cap can exceed the default limit once JSON-escaped. */
 const MAX_TEMPLATE_WRITE_BODY_BYTES = 1024 * 1024;
 
+const QUOTA_REACHED_DESCRIPTION = "the organization reached the most templates or saved versions it may keep (`template_quota_reached`)";
+
 const RATE_LIMITED_DESCRIPTION = "The caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`)";
 
 const TEMPLATE_INVALID_DESCRIPTION = "The body is invalid, or the SDL or its asked values are refused (`template_invalid`, with the `issues` found)";
@@ -151,7 +153,7 @@ const createUserTemplateRoute = createRoute({
     },
     400: { description: `${TEMPLATE_INVALID_DESCRIPTION}, or a project must be named (\`project_required\`)` },
     401: { description: "The caller is not signed in" },
-    403: { description: "The caller may not create templates" },
+    403: { description: `The caller may not create templates, or ${QUOTA_REACHED_DESCRIPTION}` },
     404: {
       description: "The project does not exist, or the template copied from does not exist or the caller may not read it (`template_copy_source_not_found`)"
     },
@@ -184,7 +186,7 @@ const createUserTemplateVersionRoute = createRoute({
     },
     400: { description: TEMPLATE_INVALID_DESCRIPTION },
     401: { description: "The caller is not signed in" },
-    403: { description: "The caller may read the template but not change it" },
+    403: { description: `The caller may read the template but not change it, or ${QUOTA_REACHED_DESCRIPTION}` },
     404: { description: NOT_FOUND_DESCRIPTION },
     409: { description: "Another version was saved after the base version (`template_version_conflict`)" },
     429: { description: RATE_LIMITED_DESCRIPTION }

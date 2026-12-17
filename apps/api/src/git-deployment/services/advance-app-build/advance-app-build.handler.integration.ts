@@ -309,7 +309,9 @@ describe(AdvanceAppBuildHandler.name, () => {
 
   function registryLoginOf(registryAuth: string | undefined) {
     const [authorization] = Object.values(JSON.parse(registryAuth ?? "{}") as Record<string, string>);
-    const [username, password] = Buffer.from(authorization.replace(/^Basic /, ""), "base64").toString().split(":");
+    const [username, password] = Buffer.from(authorization.replace(/^Basic /, ""), "base64")
+      .toString()
+      .split(":");
 
     return { username, password };
   }

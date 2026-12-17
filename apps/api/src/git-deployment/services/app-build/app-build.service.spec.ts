@@ -1181,7 +1181,10 @@ describe(AppBuildService.name, () => {
       const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
       const { service, runtime, imageRegistryService, unscopedAppRepository } = setup({ build, app });
       const credentialId = faker.string.uuid();
-      imageRegistryService.issuePullCredentials.mockResolvedValue({ credentials: { host: REGISTRY_HOST, username: `pull_${credentialId}`, password: "s3cret" }, credentialId });
+      imageRegistryService.issuePullCredentials.mockResolvedValue({
+        credentials: { host: REGISTRY_HOST, username: `pull_${credentialId}`, password: "s3cret" },
+        credentialId
+      });
       runtime.deploy.mockResolvedValue("1234567");
 
       await service.deploy(build.id);
