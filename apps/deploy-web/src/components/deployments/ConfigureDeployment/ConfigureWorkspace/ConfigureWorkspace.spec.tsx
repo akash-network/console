@@ -299,6 +299,16 @@ describe(ConfigureWorkspace.name, () => {
       expect(dependencies.ResetConfigurationButton).toHaveBeenCalledWith(expect.objectContaining({ disabled: false, onReset }), expect.anything());
     });
 
+    it("offers saving the live configuration as a template in the editor toolbar", () => {
+      const { dependencies, editorProps } = setup({});
+      render(editorProps().toolbar as ReactElement);
+
+      expect(dependencies.SaveAsTemplateButton).toHaveBeenCalledWith(
+        expect.objectContaining({ sdl: "live-sdl", deploymentName: "shown-name", disabled: false }),
+        expect.anything()
+      );
+    });
+
     it("screens every placement so the picker has each placement's providers once screening pauses", () => {
       const { useScreenedProviders } = setup({});
 
