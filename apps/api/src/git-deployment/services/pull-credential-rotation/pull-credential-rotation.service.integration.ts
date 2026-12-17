@@ -55,6 +55,28 @@ describe(PullCredentialRotationService.name, () => {
     expect(logger.info).toHaveBeenCalledWith({ event: "PULL_CREDENTIAL_ROTATED", appId: app.id, outcome: "release_in_progress" });
   });
 
+  it("leaves an App to an overlapping run that revoked the credential this run issued, so its deployment keeps the one still valid", async () => {
+    const { service, seedRunningApp, findCredentialsOf, runtime, imageRegistryService, logger } = await setup();
+    const app = await seedRunningApp();
+    const issuePullCredentials = imageRegistryService.issuePullCredentials.bind(imageRegistryService);
+    let overlapping: Awaited<ReturnType<typeof issuePullCredentials>> | undefined;
+    vi.spyOn(imageRegistryService, "issuePullCredentials").mockImplementationOnce(async appId => {
+      const issued = await issuePullCredentials(appId);
+      overlapping = await issuePullCredentials(appId);
+      await runtime.updatePullCredentials(app, overlapping.credentials!);
+      await imageRegistryService.revokePullCredentialsOtherThan(appId, overlapping.credentialId!);
+
+      return issued;
+    });
+
+    const summary = await service.rotateAll({ dryRun: false });
+
+    expect(summary.superseded).toBe(1);
+    expect(runtime.pullCredentialsOf(app.id)).toEqual(overlapping?.credentials);
+    expect((await findCredentialsOf(app.id)).find(({ id }) => id === overlapping?.credentialId)?.revokedAt).toBeNull();
+    expect(logger.info).toHaveBeenCalledWith({ event: "PULL_CREDENTIAL_ROTATED", appId: app.id, outcome: "superseded" });
+  });
+
   it("revokes nothing for an App whose deployment is not running, so the credential it still holds keeps working", async () => {
     const { service, seedApp, findCredentialsOf, logger } = await setup();
     const app = await seedApp({ productionDeploymentRef: faker.string.numeric(7) });
@@ -106,6 +128,19 @@ describe(PullCredentialRotationService.name, () => {
     expect(runtime.pullCredentialsOf(app.id)).toEqual(SHARED_CREDENTIALS);
     expect(await findCredentialsOf(app.id)).toEqual([]);
     expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "PULL_CREDENTIAL_ROTATION_FINISHED", dryRun: true }));
+  });
+
+  it("counts an App with a release in progress as left to that release on a dry run, as a real run would", async () => {
+    const { service, seedRunningApp, findCredentialsOf } = await setup();
+    const app = await seedRunningApp();
+    const before = await service.rotateAll({ dryRun: true });
+    await seedAppBuild({ appId: app.id, status: "deploying" });
+
+    const after = await service.rotateAll({ dryRun: true });
+
+    expect(after.release_in_progress).toBe(before.release_in_progress + 1);
+    expect(after.would_rotate).toBe(before.would_rotate - 1);
+    expect(await findCredentialsOf(app.id)).toEqual([]);
   });
 
   it("refuses to run before the registry uses token auth", async () => {
@@ -160,6 +195,6 @@ describe(PullCredentialRotationService.name, () => {
       return row;
     }
 
-    return { service, runtime, logger, seedApp: seedOwnApp, seedRunningApp, findCredentialsOf, findApp };
+    return { service, runtime, logger, imageRegistryService, seedApp: seedOwnApp, seedRunningApp, findCredentialsOf, findApp };
   }
 });

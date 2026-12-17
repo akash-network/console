@@ -9,7 +9,7 @@ import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-ru
 import { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
 import { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 
-export type PullCredentialRotationOutcome = "rotated" | "not_running" | "release_in_progress" | "app_gone" | "failed";
+export type PullCredentialRotationOutcome = "rotated" | "superseded" | "not_running" | "release_in_progress" | "app_gone" | "failed";
 
 export type PullCredentialRotationSummary = Record<PullCredentialRotationOutcome | "would_rotate", number>;
 
@@ -33,11 +33,11 @@ export class PullCredentialRotationService {
   async rotateAll({ dryRun }: { dryRun: boolean }): Promise<PullCredentialRotationSummary> {
     if (!this.registryTokenService.isConfigured) throw new Error("The image registry does not use token auth yet, so there are no pull credentials to rotate to");
 
-    const summary: PullCredentialRotationSummary = { rotated: 0, would_rotate: 0, not_running: 0, release_in_progress: 0, app_gone: 0, failed: 0 };
+    const summary: PullCredentialRotationSummary = { rotated: 0, would_rotate: 0, superseded: 0, not_running: 0, release_in_progress: 0, app_gone: 0, failed: 0 };
     const deployedApps = (await this.#apps.findNewestFirst()).filter(app => app.productionDeploymentRef);
 
     for (const app of deployedApps) {
-      const outcome = dryRun ? "would_rotate" : await this.#rotateLogged(app);
+      const outcome = dryRun ? await this.#previewRotation(app.id) : await this.#rotateLogged(app);
 
       summary[outcome] += 1;
     }
@@ -45,6 +45,10 @@ export class PullCredentialRotationService {
     this.#logger.info({ event: "PULL_CREDENTIAL_ROTATION_FINISHED", dryRun, ...summary });
 
     return summary;
+  }
+
+  async #previewRotation(appId: string): Promise<"would_rotate" | "release_in_progress"> {
+    return (await this.#hasReleaseInProgress(appId)) ? "release_in_progress" : "would_rotate";
   }
 
   async #rotateLogged(app: AppOutput): Promise<PullCredentialRotationOutcome> {
@@ -61,9 +65,9 @@ export class PullCredentialRotationService {
     }
   }
 
-  /** A release in progress writes a credential of its own, so the App is left to it rather than raced; the credential is committed before the lock, which its foreign key check would wait on. */
+  /** A release in progress writes a credential of its own, so the App is left to it rather than raced; the credential is committed before the lock, which its foreign key check would wait on, so an overlapping run may have revoked it by the time the lock is held. */
   async #rotate(appId: string): Promise<PullCredentialRotationOutcome> {
-    if ((await this.appBuildRepository.findUnfinishedByAppId(appId)).length > 0) return "release_in_progress";
+    if (await this.#hasReleaseInProgress(appId)) return "release_in_progress";
 
     const { credentials, credentialId } = await this.txService.outsideTransaction(() => this.imageRegistryService.issuePullCredentials(appId));
 
@@ -71,7 +75,8 @@ export class PullCredentialRotationService {
       const app = await this.#apps.lockById(appId);
 
       if (!app) return "app_gone";
-      if ((await this.appBuildRepository.findUnfinishedByAppId(appId)).length > 0) return "release_in_progress";
+      if (await this.#hasReleaseInProgress(appId)) return "release_in_progress";
+      if (credentialId && !(await this.imageRegistryService.isPullCredentialActive(credentialId))) return "superseded";
 
       const written = !!credentials && !!credentialId && (await this.txService.outsideTransaction(() => this.runtime.updatePullCredentials(app, credentials)));
 
@@ -82,6 +87,10 @@ export class PullCredentialRotationService {
 
       return "rotated";
     });
+  }
+
+  async #hasReleaseInProgress(appId: string): Promise<boolean> {
+    return (await this.appBuildRepository.findUnfinishedByAppId(appId)).length > 0;
   }
 
   get #apps(): AppRepository {

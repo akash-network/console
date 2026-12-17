@@ -88,6 +88,12 @@ export class ImageRegistryService {
     await this.registryCredentialRepository.revokeAllOfAppExcept(appId, keptCredentialId);
   }
 
+  async isPullCredentialActive(credentialId: string): Promise<boolean> {
+    const credential = await this.registryCredentialRepository.findById(credentialId);
+
+    return !!credential && !credential.revokedAt;
+  }
+
   get insecureHost(): string | undefined {
     return this.config.GIT_DEPLOYMENTS_REGISTRY_INSECURE ? this.#host : undefined;
   }
