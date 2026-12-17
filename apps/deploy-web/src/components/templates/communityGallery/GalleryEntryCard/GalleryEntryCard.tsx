@@ -14,6 +14,8 @@ import { UrlService } from "@src/utils/urlUtils";
 
 export const COMMUNITY_CARD_NOTE = "Community · not reviewed by Akash";
 
+export const OFFICIAL_TEMPLATE_MARK_LABEL = "Official template";
+
 export const AWESOME_AKASH_PUBLISHER = { name: "Akash Network", handle: null, verified: true };
 
 export function galleryEntryHref(entry: Pick<GalleryEntry, "origin" | "id">): string {
@@ -29,6 +31,7 @@ export interface GalleryEntryCardProps {
 /** The title link stretches over the whole card and the publisher link sits above it, so the card holds two links and neither is inside the other. */
 export const GalleryEntryCard: FC<GalleryEntryCardProps> = ({ entry, linksPublisher = true }) => {
   const publisher = entry.publisher ?? AWESOME_AKASH_PUBLISHER;
+  const isOfficialWithoutPublisherCheck = entry.isOfficial && !publisher.verified;
 
   return (
     <article className="group relative flex flex-col rounded-[14px] border border-border bg-card px-[18px] pb-3.5 pt-4 text-card-foreground shadow-sm transition-[box-shadow,border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-blue-600/45 hover:shadow-[0_4px_12px_-6px_rgba(0,0,0,0.12),0_0_0_1px_rgba(37,99,235,0.18)]">
@@ -45,7 +48,8 @@ export const GalleryEntryCard: FC<GalleryEntryCardProps> = ({ entry, linksPublis
             {entry.title}
           </Link>
         </h3>
-        {entry.isOfficial ? <OfficialBadge /> : entry.scores.isTrending && <TrendingBadge />}
+        {isOfficialWithoutPublisherCheck && <OfficialTemplateMark />}
+        {!entry.isOfficial && entry.scores.isTrending && <TrendingBadge />}
       </div>
 
       <p className="mt-2.5 line-clamp-2 min-h-[34px] break-words text-[12.5px] leading-[17px] text-muted-foreground">{entry.summary}</p>
@@ -89,10 +93,14 @@ const UsageStat: FC<{ icon: LucideIcon; label: string; value: number }> = ({ ico
   </li>
 );
 
-export const OfficialBadge: FC = () => (
-  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-600/25 bg-blue-600/10 px-2 py-0.5 font-mono text-[11.5px] font-medium text-blue-600 dark:text-blue-400">
-    <BadgeCheck className="h-3 w-3" aria-hidden="true" />
-    Official
+const OfficialTemplateMark: FC = () => (
+  <span
+    role="img"
+    aria-label={OFFICIAL_TEMPLATE_MARK_LABEL}
+    title={OFFICIAL_TEMPLATE_MARK_LABEL}
+    className="relative z-[1] inline-flex shrink-0 text-blue-600 dark:text-blue-400"
+  >
+    <BadgeCheck className="h-4 w-4" aria-hidden="true" />
   </span>
 );
 
