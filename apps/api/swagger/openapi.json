@@ -5831,13 +5831,41 @@
                               "type": "string",
                               "nullable": true,
                               "description": "ID of the gallery template the deployment was created from, or null when it was not created from one."
+                            },
+                            "templateVersion": {
+                              "type": "object",
+                              "nullable": true,
+                              "properties": {
+                                "templateId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "description": "ID of the console template, as GET /v1/user-templates/{id} takes it."
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "description": "The template's title as it reads now."
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "exclusiveMinimum": true,
+                                  "description": "Number of the version the deployment was created from, which may be older than the template's current one."
+                                }
+                              },
+                              "required": [
+                                "templateId",
+                                "title",
+                                "version"
+                              ],
+                              "description": "The console template version the deployment was created from, or null when it was not created from one, or from one the caller cannot read or that was since deleted or removed."
                             }
                           },
                           "required": [
                             "sdl",
                             "manifestVersion",
                             "definition",
-                            "templateId"
+                            "templateId",
+                            "templateVersion"
                           ],
                           "description": "What the console recorded for this deployment, or null when it recorded nothing."
                         }
