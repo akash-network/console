@@ -120,6 +120,11 @@ export class DockerAppRuntimeService implements AppRuntime {
     return name;
   }
 
+  /** A local App pulls from a registry without credentials, so it has none to replace. */
+  async updatePullCredentials(): Promise<boolean> {
+    return false;
+  }
+
   async getStatus(app: AppOutput): Promise<AppRuntimeStatus> {
     const hostPort = await this.#findHostPort(app);
 

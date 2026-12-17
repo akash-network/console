@@ -5,6 +5,7 @@ import { ReverseDeletedPaymentCommissionHandler } from "@src/affiliate/services/
 import { SyncAffiliateCommissionHandler } from "@src/affiliate/services/affiliate-commission/sync-affiliate-commission.handler";
 import { InviteAffiliateHandler } from "@src/affiliate/services/affiliate-invitation/invite-affiliate.handler";
 import { ApiKeyExpiryReminderHandler } from "@src/auth/services/api-key-expiry-reminder/api-key-expiry-reminder.handler";
+import { CancelAbandonedAuthenticationHandler } from "@src/billing/services/abandoned-authentication/cancel-abandoned-authentication.handler";
 import { ActivateTrialHandler } from "@src/billing/services/activate-trial/activate-trial.handler";
 import { CardPaymentInvoiceHandler } from "@src/billing/services/card-payment-invoice/card-payment-invoice.handler";
 import { SyncStripeCustomerEmailHandler } from "@src/billing/services/customer-email-sync/sync-stripe-customer-email.handler";
@@ -207,6 +208,7 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(SweepFeedbackHandler),
     container.resolve(SyncAffiliateCommissionHandler),
     container.resolve(ReverseDeletedPaymentCommissionHandler),
+    container.resolve(CancelAbandonedAuthenticationHandler),
     container.resolve(InviteAffiliateHandler),
     container.resolve(SyncStripeCustomerEmailHandler),
     container.resolve(AdvanceAppBuildHandler),

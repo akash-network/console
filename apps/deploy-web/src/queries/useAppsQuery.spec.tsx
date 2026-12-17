@@ -275,6 +275,7 @@ describe("apps queries", () => {
         defaultBranch: "main",
         branches: ["main"],
         preset: { id: "next", label: "Next.js" },
+        readiness: [],
         suggestedName: "web"
       };
       const previewAppRepository = vi.fn<Sdk["previewAppRepository"]>().mockResolvedValue({ data: preview });
@@ -304,7 +305,7 @@ describe("apps queries", () => {
 
   describe(useCreateAppMutation.name, () => {
     it("creates the App and refreshes the list of Apps", async () => {
-      const createApp = vi.fn<Sdk["createApp"]>().mockResolvedValue({ data: buildApp() });
+      const createApp = vi.fn<Sdk["createApp"]>().mockResolvedValue({ data: { ...buildApp(), readiness: [] } });
       const { result, invalidateQueries } = await setup({ useHook: () => useCreateAppMutation(), sdk: { createApp } });
 
       await act(() => result.current.mutateAsync({ data: { name: "web", repository: "acme/web" } }));

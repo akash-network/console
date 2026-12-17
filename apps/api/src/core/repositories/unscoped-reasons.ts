@@ -11,6 +11,7 @@ export const UNSCOPED_REASONS = [
   "deployment-location",
   "email-domain-account-checks",
   "git-deployment-builds",
+  "git-deployment-pull-credential-rotation",
   "git-deployment-webhooks",
   "gpu-driver-statistics",
   "gpu-request-account-standing",

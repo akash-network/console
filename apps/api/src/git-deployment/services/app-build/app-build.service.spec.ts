@@ -397,6 +397,7 @@ describe(AppBuildService.name, () => {
       expect(appBuildRepository.transition).toHaveBeenNthCalledWith(1, build.id, ["queued"], {
         status: "building",
         reportTokenHash: hashReportToken(reportToken),
+        registrySecretHash: null,
         startedAt: NOW
       });
       expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AdvanceAppBuild({ buildId: build.id, step: "expire" }), {
@@ -432,6 +433,23 @@ describe(AppBuildService.name, () => {
       });
       expect(appBuildRepository.transition).toHaveBeenNthCalledWith(2, build.id, ["building"], { buildRef: "build-lease-5" });
       expect(runtime.stopBuild).not.toHaveBeenCalled();
+    });
+
+    it("records the hash of a credential of the build's own and hands the build that credential", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "queued" });
+      const { service, appBuildRepository, runtime, imageRegistryService } = setup({ build, app });
+      const buildCredentials = { host: REGISTRY_HOST, username: `build_${build.id}`, password: faker.string.alphanumeric(43) };
+      const secretHash = faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" });
+      imageRegistryService.issueBuildCredentials.mockReturnValue({ credentials: buildCredentials, secretHash });
+
+      await service.start(build.id);
+
+      expect(imageRegistryService.issueBuildCredentials).toHaveBeenCalledWith(build.id);
+      expect(appBuildRepository.transition).toHaveBeenNthCalledWith(1, build.id, ["queued"], expect.objectContaining({ registrySecretHash: secretHash }));
+      expect(runtime.startBuild.mock.calls[0][1].env.CONSOLE_REGISTRY_AUTH).toBe(
+        JSON.stringify({ [REGISTRY_HOST]: `Basic ${Buffer.from(`build_${build.id}:${buildCredentials.password}`).toString("base64")}` })
+      );
     });
 
     it("builds the root directory of an App in a monorepo", async () => {
@@ -575,6 +593,27 @@ describe(AppBuildService.name, () => {
         error: "The build could not start: insufficient balance",
         finishedAt: NOW
       });
+    });
+
+    it("fails the queued build without moving it to building or starting a runner when no registry credential can be issued", async () => {
+      freezeTime(NOW);
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "queued" });
+      const { service, appBuildRepository, imageRegistryService, jobQueueService, runtime } = setup({ build, app });
+      imageRegistryService.issueBuildCredentials.mockImplementation(() => {
+        throw createError(503, "Git deployments have no image registry in this Console environment");
+      });
+
+      await service.start(build.id);
+
+      expect(appBuildRepository.transition).toHaveBeenCalledTimes(1);
+      expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["queued"], {
+        status: "failed",
+        error: "The build could not start: Git deployments have no image registry in this Console environment",
+        finishedAt: NOW
+      });
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(runtime.startBuild).not.toHaveBeenCalled();
     });
 
     it("fails the build with whatever the runtime threw when it is not an error", async () => {
@@ -1118,6 +1157,67 @@ describe(AppBuildService.name, () => {
       expect(appBuildRepository.transition).not.toHaveBeenCalled();
     });
 
+    it("deploys with a pull credential committed for the App before its lock is taken", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, imageRegistryService, txService, unscopedAppRepository } = setup({ build, app });
+      const credentialId = faker.string.uuid();
+      const pullCredentials = { host: REGISTRY_HOST, username: `pull_${credentialId}`, password: faker.string.alphanumeric(43) };
+      imageRegistryService.issuePullCredentials.mockResolvedValue({ credentials: pullCredentials, credentialId });
+      runtime.deploy.mockResolvedValue("1234567");
+
+      await service.deploy(build.id);
+
+      expect(imageRegistryService.issuePullCredentials).toHaveBeenCalledWith(app.id);
+      expect(txService.outsideTransaction).toHaveBeenCalledTimes(2);
+      expect(txService.outsideTransaction.mock.invocationCallOrder[0]).toBeLessThan(imageRegistryService.issuePullCredentials.mock.invocationCallOrder[0]);
+      expect(imageRegistryService.issuePullCredentials.mock.invocationCallOrder[0]).toBeLessThan(txService.outsideTransaction.mock.invocationCallOrder[1]);
+      expect(imageRegistryService.issuePullCredentials.mock.invocationCallOrder[0]).toBeLessThan(unscopedAppRepository.lockById.mock.invocationCallOrder[0]);
+      expect(runtime.deploy).toHaveBeenCalledWith(app, { image: build.image, credentials: pullCredentials });
+    });
+
+    it("records the pull credential the deployment now holds and revokes every other one of the App, once the runtime took it", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, imageRegistryService, unscopedAppRepository } = setup({ build, app });
+      const credentialId = faker.string.uuid();
+      imageRegistryService.issuePullCredentials.mockResolvedValue({
+        credentials: { host: REGISTRY_HOST, username: `pull_${credentialId}`, password: "s3cret" },
+        credentialId
+      });
+      runtime.deploy.mockResolvedValue("1234567");
+
+      await service.deploy(build.id);
+
+      expect(unscopedAppRepository.updateById).toHaveBeenCalledWith(app.id, { productionDeploymentRef: "1234567", registryCredentialId: credentialId });
+      expect(imageRegistryService.revokePullCredentialsOtherThan).toHaveBeenCalledWith(app.id, credentialId);
+      expect(runtime.deploy.mock.invocationCallOrder[0]).toBeLessThan(imageRegistryService.revokePullCredentialsOtherThan.mock.invocationCallOrder[0]);
+    });
+
+    it("records and revokes nothing while the registry hands out no stored credential", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, imageRegistryService, unscopedAppRepository } = setup({ build, app });
+      runtime.deploy.mockResolvedValue("1234567");
+
+      await service.deploy(build.id);
+
+      expect(unscopedAppRepository.updateById).toHaveBeenCalledWith(app.id, { productionDeploymentRef: "1234567" });
+      expect(imageRegistryService.revokePullCredentialsOtherThan).not.toHaveBeenCalled();
+    });
+
+    it("revokes no pull credential of an App whose deployment the runtime refused", async () => {
+      const app = createApp();
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, imageRegistryService } = setup({ build, app });
+      imageRegistryService.issuePullCredentials.mockResolvedValue({ credentials: undefined, credentialId: faker.string.uuid() });
+      runtime.deploy.mockRejectedValue(new Error("The provider refused the lease"));
+
+      await service.deploy(build.id);
+
+      expect(imageRegistryService.revokePullCredentialsOtherThan).not.toHaveBeenCalled();
+    });
+
     it("deploys a rollback, which has no build lease, without stopping anything", async () => {
       const app = createApp();
       const build = createAppBuild({
@@ -1179,8 +1279,8 @@ describe(AppBuildService.name, () => {
 
       expect(unscopedAppRepository.lockById).toHaveBeenCalledWith(app.id);
       expect(unscopedAppRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(runtime.deploy.mock.invocationCallOrder[0]);
-      expect(txService.outsideTransaction).toHaveBeenCalledTimes(1);
-      expect(txService.outsideTransaction.mock.invocationCallOrder[0]).toBeLessThan(runtime.deploy.mock.invocationCallOrder[0]);
+      expect(txService.outsideTransaction).toHaveBeenCalledTimes(2);
+      expect(txService.outsideTransaction.mock.invocationCallOrder[1]).toBeLessThan(runtime.deploy.mock.invocationCallOrder[0]);
     });
 
     it("deploys the app as it reads under the lock", async () => {
@@ -1818,6 +1918,8 @@ describe(AppBuildService.name, () => {
     const registryCredentials = { host: REGISTRY_HOST, username: "console-builder", password: faker.internet.password() };
     const imageRegistryService = Object.assign(mock<ImageRegistryService>(), { credentials: registryCredentials, insecureHost: input.insecureRegistryHost });
     imageRegistryService.pushReferenceOf.mockImplementation(({ appId, buildId }) => `${REGISTRY_HOST}/apps/${appId}:${buildId}`);
+    imageRegistryService.issueBuildCredentials.mockReturnValue({ credentials: registryCredentials, secretHash: null });
+    imageRegistryService.issuePullCredentials.mockResolvedValue({ credentials: registryCredentials, credentialId: null });
     const jobQueueService = mock<JobQueueService>();
     const committedCallbacks: Array<() => void> = [];
     const txService = mock<TxService>({

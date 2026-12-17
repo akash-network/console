@@ -3,6 +3,7 @@ import { faker } from "@faker-js/faker";
 import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
 import type { AppBuildOutput } from "@src/git-deployment/repositories/app-build/app-build.repository";
 import type { GithubInstallationOutput } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
+import type { RegistryCredentialOutput } from "@src/git-deployment/repositories/registry-credential/registry-credential.repository";
 import type { GithubCommit, GithubRepository } from "@src/git-deployment/services/github/github.service";
 
 export function createRepositoryName() {
@@ -30,6 +31,7 @@ export function createApp(overrides: Partial<AppOutput> = {}): AppOutput {
     productionDeploymentRef: null,
     productionBuildId: null,
     productionUrl: null,
+    registryCredentialId: null,
     createdAt: faker.date.recent(),
     updatedAt: faker.date.recent(),
     ...overrides
@@ -57,6 +59,17 @@ export function createAppBuild(overrides: Partial<AppBuildOutput> = {}): AppBuil
     finishedAt: null,
     createdAt: faker.date.recent(),
     updatedAt: faker.date.recent(),
+    ...overrides
+  };
+}
+
+export function createRegistryCredential(overrides: Partial<RegistryCredentialOutput> = {}): RegistryCredentialOutput {
+  return {
+    id: faker.string.uuid(),
+    appId: faker.string.uuid(),
+    secretHash: faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" }),
+    createdAt: faker.date.recent(),
+    revokedAt: null,
     ...overrides
   };
 }

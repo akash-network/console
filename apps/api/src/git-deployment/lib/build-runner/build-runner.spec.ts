@@ -135,15 +135,22 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     const authHeader = `Authorization: Basic ${Buffer.from(`x-access-token:${GIT_TOKEN}`).toString("base64")}`;
 
     expect(commands.filter(({ name }) => name === "git")).toEqual([
-      { name: "git", args: ["init", "-q", "."], gitConfig: ["", "", ""], registryAuth: "" },
-      { name: "git", args: ["remote", "add", "origin", "https://github.com/acme/web-shop.git"], gitConfig: ["", "", ""], registryAuth: "" },
+      { name: "git", args: ["init", "-q", "."], gitConfig: ["", "", ""], allowedProtocols: "", registryAuth: "" },
+      {
+        name: "git",
+        args: ["remote", "add", "origin", "https://github.com/acme/web-shop.git"],
+        gitConfig: ["", "", ""],
+        allowedProtocols: "",
+        registryAuth: ""
+      },
       {
         name: "git",
         args: ["fetch", "-q", "--depth", "1", "origin", "0123456789abcdef0123456789abcdef01234567"],
         gitConfig: ["1", "http.extraHeader", authHeader],
+        allowedProtocols: "",
         registryAuth: ""
       },
-      { name: "git", args: ["checkout", "-q", "FETCH_HEAD"], gitConfig: ["", "", ""], registryAuth: "" }
+      { name: "git", args: ["checkout", "-q", "FETCH_HEAD"], gitConfig: ["", "", ""], allowedProtocols: "", registryAuth: "" }
     ]);
     expect(argumentsOf(commands)).not.toContain(GIT_TOKEN);
   });
@@ -315,8 +322,69 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     expect(requests.at(-1)?.body).toBe('{"status":"failed"}');
   });
 
-  async function setup(input: Partial<BuildRunnerInput> & { rawAppEnv?: string; checkout?: (paths: CheckoutPaths) => void }) {
-    const { checkout, rawAppEnv, ...runnerInput } = input;
+  it("fetches the submodules of a commit that has them over https only, without the Git token, before measuring the source", async () => {
+    const { commands, exitCode, logs } = await setup({
+      gitToken: GIT_TOKEN,
+      checkout: ({ sourceDir }) => writeFileSync(join(sourceDir, ".gitmodules"), '[submodule "lib"]\n\tpath = lib\n\turl = https://github.com/acme/lib.git\n')
+    });
+
+    expect(exitCode).toBe(0);
+    expect(commands.filter(({ name, args }) => name === "git" && args[0] === "submodule")).toEqual([
+      {
+        name: "git",
+        args: ["submodule", "update", "--init", "--recursive", "--depth", "1"],
+        gitConfig: ["", "", ""],
+        allowedProtocols: "https",
+        registryAuth: ""
+      }
+    ]);
+    expect(logs).toContain("Fetching submodules\n");
+  });
+
+  it("leaves submodules alone for a commit without a .gitmodules", async () => {
+    const { commands, logs } = await setup({});
+
+    expect(commands.filter(({ name, args }) => name === "git" && args[0] === "submodule")).toEqual([]);
+    expect(logs).not.toContain("Fetching submodules");
+  });
+
+  it("builds without the submodules it could not fetch and says so in the log", async () => {
+    const { commands, exitCode, logs } = await setup({
+      checkout: ({ sourceDir }) => writeFileSync(join(sourceDir, ".gitmodules"), ""),
+      gitEnding: '[ "$1" = submodule ] && exit 128\nexit 0'
+    });
+
+    expect(exitCode).toBe(0);
+    expect(logs).toContain("Some submodules could not be fetched, so the build continues without them.\nBuilds only fetch public submodules over https.\n");
+    expect(creatorArgumentsOf(commands)).not.toEqual([]);
+  });
+
+  it("fails the build without running the lifecycle when the submodules take the source over its limit", async () => {
+    const { commands, exitCode, log } = await setup({
+      maxSourceKb: 64,
+      checkout: ({ sourceDir }) => writeFileSync(join(sourceDir, ".gitmodules"), ""),
+      gitEnding: '[ "$1" = submodule ] && head -c 131072 /dev/zero > lib.bin\nexit 0'
+    });
+
+    expect(exitCode).toBe(1);
+    expect(log).toContain("Fetching submodules\nThe repository is larger than the source limit of 64 KB\n");
+    expect(commands.filter(({ name }) => name === "timeout")).toEqual([]);
+  });
+
+  it("refuses a submodule that points at a local path instead of an https:// address", async () => {
+    const { superproject, commitSha, secret } = createRepositoryWithLocalSubmodule();
+    const { exitCode, logs, sourceDir } = await setup({ cloneUrl: superproject, commitSha, gitEnding: `exec "${pathOf("git")}" "$@"` });
+
+    expect(exitCode).toBe(0);
+    expect(logs).toMatch(/transport 'file' not allowed/);
+    expect(logs).toContain("Some submodules could not be fetched, so the build continues without them.\n");
+    expect(readFileSync(join(sourceDir, "README.md"), "utf8")).toBe("superproject\n");
+    expect(existsSync(join(sourceDir, "lib", "secret.txt"))).toBe(false);
+    expect(logs).not.toContain(secret);
+  });
+
+  async function setup(input: Partial<BuildRunnerInput> & { rawAppEnv?: string; checkout?: (paths: CheckoutPaths) => void; gitEnding?: string }) {
+    const { checkout, rawAppEnv, gitEnding = "exit 0", ...runnerInput } = input;
     const workDir = mkdtempSync(join(tmpdir(), "build-runner-"));
     onTestFinished(() => rmSync(workDir, { recursive: true, force: true }));
     const stateDir = join(workDir, "state");
@@ -328,7 +396,7 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     const binDir = join(workDir, "bin");
     mkdirSync(binDir);
     writeFileSync(commandsFile, "");
-    writeRecordingStub({ binDir, name: "git", commandsFile, ending: "exit 0" });
+    writeRecordingStub({ binDir, name: "git", commandsFile, ending: gitEnding });
     writeRecordingStub({ binDir, name: "timeout", commandsFile, ending: "exit 0" });
     writeRecordingStub({ binDir, name: "curl", commandsFile, ending: `exec "${pathOf("curl")}" "$@"` });
 
@@ -379,7 +447,7 @@ function writeRecordingStub({ binDir, name, commandsFile, ending }: { binDir: st
   const record = [
     `printf '%s\\037' "${name}"`,
     `for argument in "$@"; do printf '%s\\035' "$argument"; done`,
-    `printf '\\037%s\\037%s\\037%s\\037%s\\036' "\${GIT_CONFIG_COUNT-}" "\${GIT_CONFIG_KEY_0-}" "\${GIT_CONFIG_VALUE_0-}" "\${CNB_REGISTRY_AUTH-}"`
+    `printf '\\037%s\\037%s\\037%s\\037%s\\037%s\\036' "\${GIT_CONFIG_COUNT-}" "\${GIT_CONFIG_KEY_0-}" "\${GIT_CONFIG_VALUE_0-}" "\${GIT_ALLOW_PROTOCOL-}" "\${CNB_REGISTRY_AUTH-}"`
   ].join("; ");
   writeFileSync(join(binDir, name), `#!/bin/sh\n{ ${record}; } >> "${commandsFile}"\n${ending}\n`);
   chmodSync(join(binDir, name), 0o755);
@@ -390,10 +458,49 @@ function recordedCommandsOf(commandsFile: string) {
     .split("\x1e")
     .filter(Boolean)
     .map(record => {
-      const [name, args, gitConfigCount, gitConfigKey, gitConfigValue, registryAuth] = record.split("\x1f");
+      const [name, args, gitConfigCount, gitConfigKey, gitConfigValue, allowedProtocols, registryAuth] = record.split("\x1f");
 
-      return { name, args: args.split("\x1d").slice(0, -1), gitConfig: [gitConfigCount, gitConfigKey, gitConfigValue], registryAuth };
+      return { name, args: args.split("\x1d").slice(0, -1), gitConfig: [gitConfigCount, gitConfigKey, gitConfigValue], allowedProtocols, registryAuth };
     });
+}
+
+function createRepositoryWithLocalSubmodule() {
+  const workDir = mkdtempSync(join(tmpdir(), "build-runner-submodule-"));
+  onTestFinished(() => rmSync(workDir, { recursive: true, force: true }));
+  const submodule = join(workDir, "local-lib");
+  const superproject = join(workDir, "superproject");
+  const secret = faker.string.alphanumeric(32);
+  runGit(workDir, "init", "-q", submodule);
+  writeFileSync(join(submodule, "secret.txt"), secret);
+  runGit(submodule, "add", "secret.txt");
+  runGit(submodule, "commit", "-q", "-m", "secret");
+  runGit(workDir, "init", "-q", superproject);
+  writeFileSync(join(superproject, "README.md"), "superproject\n");
+  runGit(superproject, "add", "README.md");
+  runGit(superproject, "-c", "protocol.file.allow=always", "submodule", "add", "-q", submodule, "lib");
+  runGit(superproject, "commit", "-q", "-m", "add a submodule");
+
+  return { superproject, commitSha: runGit(superproject, "rev-parse", "HEAD").trim(), secret };
+}
+
+function runGit(cwd: string, ...args: string[]): string {
+  const result = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: "Test",
+      GIT_AUTHOR_EMAIL: "test@example.com",
+      GIT_COMMITTER_NAME: "Test",
+      GIT_COMMITTER_EMAIL: "test@example.com"
+    }
+  });
+
+  if (result.status !== 0) throw new Error(result.stderr);
+
+  return result.stdout;
 }
 
 type CheckoutPaths = { sourceDir: string; workDir: string };

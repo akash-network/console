@@ -26,6 +26,7 @@ import type { ServicesPatch } from "@src/utils/sdl/sdlServicesPatch";
 import { isEmptyServicesPatch, servicesPatchBetween } from "@src/utils/sdl/sdlServicesPatch";
 import { sealSdlSecrets } from "@src/utils/sdl/sealSdlSecrets";
 import { hasSdlReference } from "@src/utils/sdl/storedDefinition";
+import { isVmImage } from "@src/utils/sdl/vmImages";
 import { hardcodedTemplates } from "@src/utils/templates";
 import { wait } from "@src/utils/timer";
 import { UrlService } from "@src/utils/urlUtils";
@@ -975,7 +976,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
   const deploy = useCallback(
     function deploy(sdl: string, options: DeployOptions = {}) {
       if (discardedRef.current) return;
-      const attempt: DeployAttempt = { dseq, isAutoDeploy: !!options.isAutoDeploy };
+      const attempt: DeployAttempt = { dseq, isAutoDeploy: !!options.isAutoDeploy, isContainerVm: runsContainerVm(sdl) };
 
       function trackDeployFailed(stage: DeployFailureStage, cause?: unknown) {
         const { event, properties } = deployFailedEventOf(stage, attempt, cause);
@@ -1021,7 +1022,7 @@ export function useDeploymentFlow({ intent, pendingCreate }: UseDeploymentFlowIn
       /** A corrected secret leaves the SDL untouched, because its reference is what the SDL carries, so an unchanged manifest still has to patch. */
       const hasTypedSecrets = Object.keys(options.secrets ?? {}).length > 0;
       const keepsStoredReference = hasSdlReference(sdl);
-      const deployEvents = deployEventsOf(activeDseq, dependencies.deploymentResourcesFromSdl(sdl));
+      const deployEvents = deployEventsOf(attempt, activeDseq, dependencies.deploymentResourcesFromSdl(sdl));
       const attemptNumber = ++deployAttemptRef.current;
       const isReplaced = () => attemptNumber !== deployAttemptRef.current;
       setDeployError(undefined);
@@ -1318,16 +1319,24 @@ function manifestFromSdl(sdl: string): string | null {
   }
 }
 
-/** No provider manifest can be built for a service without an image, which is what a form that never received the deployment's definition holds. */
-function servicesWithoutImageIn(sdl: string): string[] {
+function serviceImagesIn(sdl: string): [name: string, image: unknown][] {
   try {
     const services = (yaml.load(sdl) as { services?: Record<string, { image?: unknown } | null> }).services ?? {};
-    return Object.entries(services)
-      .filter(([, service]) => typeof service?.image !== "string" || !service.image.trim())
-      .map(([name]) => name);
+    return Object.entries(services).map(([name, service]) => [name, service?.image]);
   } catch {
     return [];
   }
+}
+
+/** No provider manifest can be built for a service without an image, which is what a form that never received the deployment's definition holds. */
+function servicesWithoutImageIn(sdl: string): string[] {
+  return serviceImagesIn(sdl)
+    .filter(([, image]) => typeof image !== "string" || !image.trim())
+    .map(([name]) => name);
+}
+
+function runsContainerVm(sdl: string): boolean {
+  return serviceImagesIn(sdl).some(([, image]) => typeof image === "string" && isVmImage(image));
 }
 
 function missingImageMessage(services: string[]): string {
@@ -1335,13 +1344,13 @@ function missingImageMessage(services: string[]): string {
   return `${subject} no image, so there's nothing to deploy. Set the image and try again.`;
 }
 
-function deployEventsOf(dseq: string, resources: ReturnType<typeof deploymentResourcesFromSdl>): HeldActivityEvent[] {
-  const leaseProperties = { category: "deployments" as const, label: "Create lease", dseq, ...resources };
+function deployEventsOf({ isContainerVm }: DeployAttempt, dseq: string, resources: ReturnType<typeof deploymentResourcesFromSdl>): HeldActivityEvent[] {
+  const leaseProperties = { category: "deployments" as const, label: "Create lease", dseq, isContainerVm, ...resources };
 
   return [
     { event: "create_lease", properties: leaseProperties },
     ...(resources.gpuAmount > 0 ? [{ event: "create_gpu_deployment" as const, properties: leaseProperties }] : []),
-    { event: "send_manifest", properties: { category: "deployments", label: "Send manifest after creating lease", dseq } }
+    { event: "send_manifest", properties: { category: "deployments", label: "Send manifest after creating lease", dseq, isContainerVm } }
   ];
 }
 
@@ -1359,7 +1368,7 @@ type DeployFailureStage =
   | "background_lease"
   | "lease_timeout";
 
-type DeployAttempt = { dseq: string | null; isAutoDeploy: boolean };
+type DeployAttempt = { dseq: string | null; isAutoDeploy: boolean; isContainerVm: boolean };
 
 /** Leaves the api's error message out, since it can echo what the user typed. */
 function deployFailedEventOf(stage: DeployFailureStage, attempt: DeployAttempt, cause?: unknown): HeldActivityEvent {

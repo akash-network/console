@@ -209,6 +209,48 @@ describe(ConfigureApp.name, () => {
     return new Promise<Event>(resolve => document.addEventListener("submit", resolve, { once: true }));
   }
 
+  it("shows what Console expects to go wrong above the Deploy button, which stays enabled", () => {
+    const readiness: RepositoryPreview["readiness"] = [{ code: "no_buildpack", severity: "error", message: "The build will fail." }];
+    setup({ preview: buildRepositoryPreview({ readiness }) });
+
+    const findings = screen.getByRole("region", { name: "Before you deploy" });
+    expect(findings).toHaveTextContent("The build will fail.");
+    expect(findings.compareDocumentPosition(screen.getByRole("button", { name: "Deploy" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeEnabled();
+  });
+
+  it("says which branch the findings come from once another production branch is picked", async () => {
+    const readiness: RepositoryPreview["readiness"] = [{ code: "node_no_start", severity: "warning", message: "No start script." }];
+    const { user } = setup({ preview: buildRepositoryPreview({ readiness, defaultBranch: "main", branches: ["main", "release"] }) });
+    const note = "Console checked the main branch, not the one you picked.";
+
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Production branch" }));
+    await user.click(screen.getByRole("option", { name: "release" }));
+
+    expect(screen.getByRole("region", { name: "Before you deploy" })).toHaveTextContent(note);
+  });
+
+  it.each([
+    { reason: "while the root directory is detected again", isDetecting: true, detectionError: undefined },
+    { reason: "once the root directory could not be read", isDetecting: false, detectionError: "offline" }
+  ])("hides findings of the previous root directory $reason", ({ isDetecting, detectionError }) => {
+    const readiness: RepositoryPreview["readiness"] = [{ code: "node_no_start", severity: "warning", message: "No start script." }];
+    setup({ preview: buildRepositoryPreview({ readiness }), isDetecting, detectionError });
+
+    expect(screen.queryByRole("region", { name: "Before you deploy" })).not.toBeInTheDocument();
+  });
+
+  it("hides findings once the root directory is edited, before it is detected again", async () => {
+    const readiness: RepositoryPreview["readiness"] = [{ code: "node_no_start", severity: "warning", message: "No start script." }];
+    const { user } = setup({ preview: buildRepositoryPreview({ readiness }) });
+
+    await user.type(screen.getByRole("textbox", { name: "Root directory" }), "apps/web");
+
+    expect(screen.queryByRole("region", { name: "Before you deploy" })).not.toBeInTheDocument();
+  });
+
   function setup(input: {
     preview: RepositoryPreview;
     detectedRootDirectory?: string;

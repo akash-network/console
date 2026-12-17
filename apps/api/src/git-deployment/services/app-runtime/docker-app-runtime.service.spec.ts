@@ -288,6 +288,15 @@ describe(DockerAppRuntimeService.name, () => {
     });
   });
 
+  describe("updatePullCredentials", () => {
+    it("has nothing to write, since a local App pulls without credentials", async () => {
+      const { service, docker } = setup();
+
+      expect(await service.updatePullCredentials()).toBe(false);
+      expect(docker).not.toHaveBeenCalled();
+    });
+  });
+
   describe("getStatus", () => {
     it("reports an app whose container publishes no port as gone", async () => {
       const { service, fetch } = setup({ published: undefined });

@@ -1,6 +1,7 @@
 /**
  * Runs inside the builder image as its unprivileged user: fetches one commit, builds it with the Cloud Native Buildpacks lifecycle and pushes the image, with no Docker daemon.
  * It carries no value of its own, so it can be read by anyone who can read the lease; everything secret arrives through the environment and stays off command lines, which any process can read.
+ * Submodules are fetched without the Git token, which reads only the imported repository, so their addresses in the untrusted .gitmodules never receive it.
  */
 export const BUILD_RUNNER_SCRIPT = `set -u
 STATE=/tmp/console-build
@@ -23,6 +24,22 @@ fetch_commit() {
   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader \\
     GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$CONSOLE_GIT_TOKEN" | base64 | tr -d '\\n')" \\
     git fetch -q --depth 1 origin "$CONSOLE_COMMIT"
+}
+
+fetch_submodules() {
+  [ -f .gitmodules ] || return 0
+  echo "Fetching submodules"
+  GIT_ALLOW_PROTOCOL=https GIT_TERMINAL_PROMPT=0 git submodule update --init --recursive --depth 1 && return 0
+  echo "Some submodules could not be fetched, so the build continues without them."
+  echo "Builds only fetch public submodules over https."
+}
+
+check_source_size() {
+  source_kb=$(du -sk . | cut -f1)
+  if [ "$source_kb" -gt "$CONSOLE_MAX_SOURCE_KB" ]; then
+    echo "The repository is larger than the source limit of $CONSOLE_MAX_SOURCE_KB KB"
+    return 1
+  fi
 }
 
 write_app_env() {
@@ -79,11 +96,9 @@ build() {
   git remote add origin "$CONSOLE_CLONE_URL" || return 1
   fetch_commit || return 1
   git checkout -q FETCH_HEAD || return 1
-  source_kb=$(du -sk . | cut -f1)
-  if [ "$source_kb" -gt "$CONSOLE_MAX_SOURCE_KB" ]; then
-    echo "The repository is larger than the source limit of $CONSOLE_MAX_SOURCE_KB KB"
-    return 1
-  fi
+  check_source_size || return 1
+  fetch_submodules
+  check_source_size || return 1
   write_app_env || return 1
   select_app_directory || return 1
   echo "Building with Cloud Native Buildpacks"

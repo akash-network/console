@@ -5,7 +5,7 @@ import { UserWalletRepository } from "@src/billing/repositories/user-wallet/user
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { TxService } from "@src/core/services/tx/tx.service";
-import { BUILD_RUNNER_SCRIPT, buildRunnerEnv } from "@src/git-deployment/lib/build-runner/build-runner";
+import { BUILD_RUNNER_SCRIPT, buildRunnerEnv, type RegistryCredentials } from "@src/git-deployment/lib/build-runner/build-runner";
 import { matchesReportToken, mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
 import { parseRepositoryReference } from "@src/git-deployment/lib/repository-reference/repository-reference";
 import type { AppBuildStatus, AppBuildTrigger } from "@src/git-deployment/model-schemas";
@@ -17,7 +17,11 @@ import { GithubInstallationRepository } from "@src/git-deployment/repositories/g
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
 import { type AppRuntime, AppRuntimeBusyError } from "@src/git-deployment/services/app-runtime/app-runtime";
 import { type GithubCommit, GithubService } from "@src/git-deployment/services/github/github.service";
-import { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
+import {
+  type BuildRegistryCredentials,
+  ImageRegistryService,
+  type IssuedPullCredentials
+} from "@src/git-deployment/services/image-registry/image-registry.service";
 
 const WATCH_INTERVAL_MS = 5_000;
 const MINUTE_MS = 60_000;
@@ -165,10 +169,19 @@ export class AppBuildService {
 
     if (!build || !app) return;
 
+    const registry = await this.#issueRegistryCredentialsOrFail(buildId);
+
+    if (!registry) return;
+
     const { token, hash } = mintReportToken();
     const timeoutMinutes = this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES;
     const building = await this.txService.transaction(async () => {
-      const moved = await this.appBuildRepository.transition(buildId, ["queued"], { status: "building", reportTokenHash: hash, startedAt: new Date() });
+      const moved = await this.appBuildRepository.transition(buildId, ["queued"], {
+        status: "building",
+        reportTokenHash: hash,
+        registrySecretHash: registry.secretHash,
+        startedAt: new Date()
+      });
 
       if (moved) {
         await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "expire" }), { startAfter: new Date(Date.now() + timeoutMinutes * MINUTE_MS) });
@@ -185,7 +198,7 @@ export class AppBuildService {
         buildId,
         builderImage: this.config.GIT_DEPLOYMENTS_BUILDER_IMAGE,
         script: BUILD_RUNNER_SCRIPT,
-        env: await this.#runnerEnvFor(app, building, token)
+        env: await this.#runnerEnvFor(app, building, { reportToken: token, registryCredentials: registry.credentials })
       });
       const recorded = await this.appBuildRepository.transition(buildId, ["building"], { buildRef });
 
@@ -257,17 +270,22 @@ export class AppBuildService {
     await this.#stopBuild(app, build);
 
     try {
+      const { credentials, credentialId } = await this.#issuePullCredentialsBeforeLocking(app.id);
+
       await this.txService.transaction(async () => {
         const lockedApp = await this.appRepository.unscoped("git-deployment-builds").lockById(app.id);
         const current = await this.appBuildRepository.findById(buildId);
 
         if (!lockedApp || current?.status !== "deploying" || !current.image) return;
 
-        const release = { image: current.image, credentials: this.imageRegistryService.credentials };
+        const release = { image: current.image, credentials };
         const productionDeploymentRef = await this.txService.outsideTransaction(() => this.runtime.deploy(lockedApp, release));
         const deadline = new Date(Date.now() + this.config.GIT_DEPLOYMENTS_DEPLOY_TIMEOUT_MINUTES * MINUTE_MS).toISOString();
 
-        await this.appRepository.unscoped("git-deployment-builds").updateById(app.id, { productionDeploymentRef });
+        await this.appRepository
+          .unscoped("git-deployment-builds")
+          .updateById(app.id, { productionDeploymentRef, ...(credentialId && { registryCredentialId: credentialId }) });
+        if (credentialId) await this.imageRegistryService.revokePullCredentialsOtherThan(app.id, credentialId);
         await this.#watchLater(buildId, deadline);
       });
     } catch (error) {
@@ -276,6 +294,11 @@ export class AppBuildService {
       this.#logger.error({ event: "APP_DEPLOY_FAILED", buildId, error });
       await this.#fail(buildId, ["deploying"], `The deployment could not be updated: ${messageOf(error)}`);
     }
+  }
+
+  /** Committed on its own before the App is locked: a failure after the deployment took the credential must not roll it back, and its foreign key check would wait on the App's lock. */
+  async #issuePullCredentialsBeforeLocking(appId: string): Promise<IssuedPullCredentials> {
+    return await this.txService.outsideTransaction(() => this.imageRegistryService.issuePullCredentials(appId));
   }
 
   async watch(buildId: string, deadline: string | undefined): Promise<void> {
@@ -394,7 +417,11 @@ export class AppBuildService {
     return wallet?.isTrialing !== false;
   }
 
-  async #runnerEnvFor(app: AppOutput, build: AppBuildOutput, reportToken: string): Promise<Record<string, string>> {
+  async #runnerEnvFor(
+    app: AppOutput,
+    build: AppBuildOutput,
+    { reportToken, registryCredentials }: { reportToken: string; registryCredentials: RegistryCredentials | undefined }
+  ): Promise<Record<string, string>> {
     const reference = parseRepositoryReference(app.repository);
     const callbackBaseUrl = this.config.GIT_DEPLOYMENTS_CALLBACK_BASE_URL ?? this.coreConfigService.get("SERVER_ORIGIN");
 
@@ -407,7 +434,7 @@ export class AppBuildService {
       commitSha: build.commitSha,
       rootDirectory: app.rootDirectory,
       image: this.imageRegistryService.pushReferenceOf({ appId: app.id, buildId: build.id }),
-      registryCredentials: this.imageRegistryService.credentials,
+      registryCredentials,
       insecureRegistryHost: this.imageRegistryService.insecureHost,
       runImage: this.config.GIT_DEPLOYMENTS_RUN_IMAGE,
       reportUrl: `${callbackBaseUrl}/v1/app-builds/${build.id}`,
@@ -451,6 +478,16 @@ export class AppBuildService {
 
   async #lockExisting(appId: string): Promise<void> {
     if (!(await this.appRepository.unscoped("git-deployment-builds").lockById(appId))) throw createError(404, "App not found");
+  }
+
+  async #issueRegistryCredentialsOrFail(buildId: string): Promise<BuildRegistryCredentials | undefined> {
+    try {
+      return this.imageRegistryService.issueBuildCredentials(buildId);
+    } catch (error) {
+      this.#logger.error({ event: "APP_BUILD_START_FAILED", buildId, error });
+      await this.#fail(buildId, ["queued"], `The build could not start: ${messageOf(error)}`);
+      return undefined;
+    }
   }
 
   async #findApp(appId: string): Promise<AppOutput | undefined> {

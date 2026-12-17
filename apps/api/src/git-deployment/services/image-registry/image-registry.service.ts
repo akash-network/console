@@ -4,7 +4,11 @@ import { z } from "zod";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import type { RegistryCredentials } from "@src/git-deployment/lib/build-runner/build-runner";
+import { buildRegistryUsernameOf, mintRegistrySecret, pullRegistryUsernameOf } from "@src/git-deployment/lib/registry-secret/registry-secret";
+import { appRepositoryOf } from "@src/git-deployment/lib/registry-token/registry-scope";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
+import { RegistryCredentialRepository } from "@src/git-deployment/repositories/registry-credential/registry-credential.repository";
+import { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 export const IMAGE_MEASURE_DEADLINE_MS = 60_000;
@@ -22,10 +26,18 @@ const IndexSchema = z.object({ manifests: z.array(DescriptorSchema).min(1).max(M
 
 type BuiltImage = { appId: string; buildId: string };
 type ParsedManifest = { kind: "image"; blobDigests: string[] } | { kind: "index"; manifestDigests: string[] };
-type ManifestRequest = { appId: string; reference: string; deadline: AbortSignal };
+/** Starts with the shared Basic credential and switches to a token Console signs itself once a registry in token auth mode asks for one. */
+type RegistrySession = { authorization: string | undefined };
+type ManifestRequest = { appId: string; reference: string; deadline: AbortSignal; session: RegistrySession };
 
 /** `bytes` is what the registry holds for the image as measured blob by blob, and undefined when the registry could not account for every blob. */
 export type PushedImage = { reference: string; bytes: number | undefined };
+
+/** `credentialId` names the stored credential, and is null for the shared one, which is not stored. */
+export type IssuedPullCredentials = { credentials: RegistryCredentials | undefined; credentialId: string | null };
+
+/** `secretHash` is what the build record keeps of a credential only that build can push with, and null for the shared one. */
+export type BuildRegistryCredentials = { credentials: RegistryCredentials | undefined; secretHash: string | null };
 
 /** One image repository per App, tagged by build, in the registry Console runs. */
 @singleton()
@@ -34,13 +46,15 @@ export class ImageRegistryService {
 
   constructor(
     @InjectGitDeploymentConfig() private readonly config: GitDeploymentConfig,
+    private readonly registryTokenService: RegistryTokenService,
+    private readonly registryCredentialRepository: RegistryCredentialRepository,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: ImageRegistryService.name });
   }
 
   pushReferenceOf({ appId, buildId }: BuiltImage): string {
-    return `${this.#host}/${repositoryOf(appId)}:${buildId}`;
+    return `${this.#host}/${appRepositoryOf(appId)}:${buildId}`;
   }
 
   /** One credential for pushing and pulling until each App gets its own (CON-2017). */
@@ -50,20 +64,50 @@ export class ImageRegistryService {
     return username && password ? { host: this.#host, username, password } : undefined;
   }
 
+  /** A registry in token auth mode gets a credential that pushes only to the build's own App; before that, every build pushes with the shared one. */
+  issueBuildCredentials(buildId: string): BuildRegistryCredentials {
+    if (!this.registryTokenService.isConfigured) return { credentials: this.credentials, secretHash: null };
+
+    const { secret, hash } = mintRegistrySecret();
+
+    return { credentials: { host: this.#host, username: buildRegistryUsernameOf(buildId), password: secret }, secretHash: hash };
+  }
+
+  /** A registry in token auth mode gets a pull-only credential on the App's own repository, stored as a hash, since the secret lives only in the deployment's sealed SDL. */
+  async issuePullCredentials(appId: string): Promise<IssuedPullCredentials> {
+    if (!this.registryTokenService.isConfigured) return { credentials: this.credentials, credentialId: null };
+
+    const host = this.#host;
+    const { secret, hash } = mintRegistrySecret();
+    const { id } = await this.registryCredentialRepository.create({ appId, secretHash: hash });
+
+    return { credentials: { host, username: pullRegistryUsernameOf(id), password: secret }, credentialId: id };
+  }
+
+  async revokePullCredentialsOtherThan(appId: string, keptCredentialId: string): Promise<void> {
+    await this.registryCredentialRepository.revokeAllOfAppExcept(appId, keptCredentialId);
+  }
+
+  async isPullCredentialActive(credentialId: string): Promise<boolean> {
+    const credential = await this.registryCredentialRepository.findById(credentialId);
+
+    return !!credential && !credential.revokedAt;
+  }
+
   get insecureHost(): string | undefined {
     return this.config.GIT_DEPLOYMENTS_REGISTRY_INSECURE ? this.#host : undefined;
   }
 
   /** Console does not trust what a build reports: the image a deployment runs is the digest the registry itself answers with. */
   async findPushedImage({ appId, buildId }: BuiltImage): Promise<PushedImage | undefined> {
-    const deadline = AbortSignal.timeout(IMAGE_MEASURE_DEADLINE_MS);
-    const response = await this.#requestManifest({ appId, reference: buildId, deadline });
+    const request = { appId, reference: buildId, deadline: AbortSignal.timeout(IMAGE_MEASURE_DEADLINE_MS), session: this.#newSession() };
+    const response = await this.#requestManifest(request);
     const digest = response.headers.get("docker-content-digest");
 
     if (response.status === 404) return undefined;
     if (!response.ok || !digest) throw new Error(`The image registry answered with status ${response.status} for build ${buildId}`);
 
-    return { reference: `${this.#host}/${repositoryOf(appId)}@${digest}`, bytes: await this.#measure({ appId, reference: buildId, deadline }, response) };
+    return { reference: `${this.#host}/${appRepositoryOf(appId)}@${digest}`, bytes: await this.#measure(request, response) };
   }
 
   /** The manifests come from whatever the build pushed, so every bound here holds against a hostile one and any doubt leaves the size unknown. */
@@ -115,18 +159,32 @@ export class ImageRegistryService {
     return await this.#request(`manifests/${request.reference}`, request, { headers: { Accept: MANIFEST_TYPES } });
   }
 
-  async #request(path: string, { appId, deadline }: ManifestRequest, init: { method?: string; headers?: Record<string, string> }): Promise<Response> {
+  async #request(path: string, { appId, deadline, session }: ManifestRequest, init: { method?: string; headers?: Record<string, string> }): Promise<Response> {
     const scheme = this.config.GIT_DEPLOYMENTS_REGISTRY_INSECURE ? "http" : "https";
+    const send = async () =>
+      await fetch(`${scheme}://${this.#host}/v2/${appRepositoryOf(appId)}/${path}`, {
+        ...init,
+        headers: { ...init.headers, ...(session.authorization && { Authorization: session.authorization }) },
+        signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), deadline])
+      });
+    const response = await send();
+
+    if (response.status !== 401 || session.authorization?.startsWith("Bearer ") || !isBearerChallenge(response)) return response;
+
+    const token = await this.registryTokenService.signConsolePullToken(appId);
+
+    if (!token) return response;
+
+    await response.body?.cancel();
+    session.authorization = `Bearer ${token}`;
+
+    return await send();
+  }
+
+  #newSession(): RegistrySession {
     const credentials = this.credentials;
 
-    return await fetch(`${scheme}://${this.#host}/v2/${repositoryOf(appId)}/${path}`, {
-      ...init,
-      headers: {
-        ...init.headers,
-        ...(credentials && { Authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}` })
-      },
-      signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), deadline])
-    });
+    return { authorization: credentials && `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}` };
   }
 
   get #host(): string {
@@ -138,8 +196,8 @@ export class ImageRegistryService {
   }
 }
 
-function repositoryOf(appId: string): string {
-  return `apps/${appId}`;
+function isBearerChallenge(response: Response): boolean {
+  return /^bearer\s/i.test(response.headers.get("www-authenticate") ?? "");
 }
 
 async function parseManifestResponse(response: Response): Promise<ParsedManifest> {

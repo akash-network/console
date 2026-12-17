@@ -44345,6 +44345,45 @@
                             "label"
                           ]
                         },
+                        "readiness": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "no_buildpack",
+                                  "rust_unsupported",
+                                  "python_no_dependency_file",
+                                  "python_no_procfile",
+                                  "node_no_lockfile",
+                                  "node_no_start",
+                                  "lfs_files",
+                                  "submodules"
+                                ]
+                              },
+                              "severity": {
+                                "type": "string",
+                                "enum": [
+                                  "error",
+                                  "warning",
+                                  "info"
+                                ],
+                                "description": "`error`: the build will fail. `warning`: the build may succeed but the App will likely not start or work as expected. `info`: worth knowing."
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "severity",
+                              "message"
+                            ]
+                          },
+                          "description": "What Console expects to go wrong, read from a few files of the repository without running anything. It never blocks an import."
+                        },
                         "suggestedName": {
                           "type": "string"
                         }
@@ -44355,6 +44394,7 @@
                         "defaultBranch",
                         "branches",
                         "preset",
+                        "readiness",
                         "suggestedName"
                       ]
                     }
@@ -44491,7 +44531,7 @@
         },
         "responses": {
           "201": {
-            "description": "The App, with its first build queued",
+            "description": "The App, with its first build queued and what Console expects to go wrong with it",
             "content": {
               "application/json": {
                 "schema": {
@@ -44647,6 +44687,45 @@
                         },
                         "updatedAt": {
                           "type": "string"
+                        },
+                        "readiness": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "no_buildpack",
+                                  "rust_unsupported",
+                                  "python_no_dependency_file",
+                                  "python_no_procfile",
+                                  "node_no_lockfile",
+                                  "node_no_start",
+                                  "lfs_files",
+                                  "submodules"
+                                ]
+                              },
+                              "severity": {
+                                "type": "string",
+                                "enum": [
+                                  "error",
+                                  "warning",
+                                  "info"
+                                ],
+                                "description": "`error`: the build will fail. `warning`: the build may succeed but the App will likely not start or work as expected. `info`: worth knowing."
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "severity",
+                              "message"
+                            ]
+                          },
+                          "description": "What Console expects to go wrong, read from a few files of the repository without running anything. It never blocks an import."
                         }
                       },
                       "required": [
@@ -44667,7 +44746,8 @@
                         "productionDeploymentId",
                         "latestBuild",
                         "createdAt",
-                        "updatedAt"
+                        "updatedAt",
+                        "readiness"
                       ]
                     }
                   },

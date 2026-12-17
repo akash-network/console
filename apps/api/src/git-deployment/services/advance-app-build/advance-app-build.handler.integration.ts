@@ -1,20 +1,24 @@
 import { faker } from "@faker-js/faker";
 import { addMinutes, addSeconds, subMinutes } from "date-fns";
 import { eq } from "drizzle-orm";
+import createError from "http-errors";
 import { container } from "tsyringe";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
+import { matchesRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
 import { hashReportToken } from "@src/git-deployment/lib/report-token/report-token";
 import type { AppBuildStatus } from "@src/git-deployment/model-schemas";
 import { APP_RUNTIME } from "@src/git-deployment/providers/app-runtime.provider";
 import { LEASE_CLOSED_MESSAGE, NOT_READY_MESSAGE, RUNNER_SILENT_MESSAGE, STOPPED_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
 import { GithubService } from "@src/git-deployment/services/github/github.service";
+import { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
+import { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 import { AdvanceAppBuildHandler } from "./advance-app-build.handler";
 import { AdvanceAppBuild, type AppBuildStep } from "./advance-app-build.job";
 
-import { seedApp, seedAppBuild, seedGithubInstallation } from "@test/seeders/db/git-deployment.seeder";
+import { seedApp, seedAppBuild, seedGithubInstallation, seedRegistryCredential } from "@test/seeders/db/git-deployment.seeder";
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
 import { buildRefOf, FakeAppRuntime } from "@test/services/fake-app-runtime";
 import { deleteQueuedJobs, expectJobCompleted, findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
@@ -65,6 +69,37 @@ describe(AdvanceAppBuildHandler.name, () => {
       });
     });
 
+    it("hands a started build a registry credential of its own whose secret only the build row keeps the hash of when Console signs registry tokens", async () => {
+      const { app, advance, findBuild } = await setup({ withInstallation: true });
+      vi.spyOn(container.resolve(RegistryTokenService), "isConfigured", "get").mockReturnValue(true);
+      const build = await seedAppBuild({ appId: app.id, status: "queued" });
+
+      await advance(build.id, "start");
+
+      const { username, password } = registryLoginOf(runtime.runOf(build.id)?.env.CONSOLE_REGISTRY_AUTH);
+      const { registrySecretHash } = await findBuild(build.id);
+      expect(username).toBe(`build_${build.id}`);
+      expect(registrySecretHash).toEqual(expect.stringMatching(/^[0-9a-f]{64}$/));
+      expect(matchesRegistrySecret(password, registrySecretHash)).toBe(true);
+    });
+
+    it("fails a queued build no registry credential can be issued for, without starting anything", async () => {
+      const { app, advance, findBuild } = await setup({ withInstallation: true });
+      vi.spyOn(container.resolve(ImageRegistryService), "issueBuildCredentials").mockImplementation(() => {
+        throw createError(503, "Git deployments have no image registry in this Console environment");
+      });
+      const build = await seedAppBuild({ appId: app.id, status: "queued" });
+
+      await advance(build.id, "start");
+
+      expect(runtime.runOf(build.id)).toBeUndefined();
+      expect(await findBuild(build.id)).toMatchObject({
+        status: "failed",
+        error: "The build could not start: Git deployments have no image registry in this Console environment",
+        finishedAt: expect.any(Date)
+      });
+    });
+
     it("queues the expiry of a started build for when its time limit runs out, and its first progress check", async () => {
       const { app, advance } = await setup({ withInstallation: true });
       const build = await seedAppBuild({ appId: app.id, status: "queued" });
@@ -103,6 +138,36 @@ describe(AdvanceAppBuildHandler.name, () => {
       expect(await findApp(app.id)).toMatchObject({ productionDeploymentRef: expect.stringMatching(/^\d+$/), productionBuildId: null });
       expect(await findBuild(build.id)).toMatchObject({ status: "deploying" });
       expect(await findJobRows(JOB, { data: { buildId: build.id, step: "watch" }, state: "created" })).toHaveLength(1);
+    });
+
+    it("deploys with a pull credential of the App's own once the registry uses token auth, records it and revokes the ones the App held before", async () => {
+      const { app, advance, findApp, findCredentialsOf, useTokenAuth } = await setup();
+      useTokenAuth();
+      const previous = await seedRegistryCredential({ appId: app.id });
+      const build = await seedAppBuild({ appId: app.id, status: "deploying", image: imageOf(app.id) });
+
+      await advance(build.id, "deploy");
+
+      const credentials = await findCredentialsOf(app.id);
+      const issued = credentials.find(({ id }) => id !== previous.id);
+      const [release] = runtime.releasesOf(app.id);
+      expect(release.credentials).toEqual({ host: REGISTRY_HOST, username: `pull_${issued?.id}`, password: expect.any(String) });
+      expect(matchesRegistrySecret(release.credentials?.password ?? "", issued?.secretHash ?? null)).toBe(true);
+      expect(issued?.revokedAt).toBeNull();
+      expect(credentials.find(({ id }) => id === previous.id)?.revokedAt).toEqual(expect.any(Date));
+      expect(await findApp(app.id)).toMatchObject({ registryCredentialId: issued?.id });
+    });
+
+    it("keeps the credential the App's deployment holds when the runtime refuses the next one", async () => {
+      const { app, advance, findCredentialsOf, useTokenAuth } = await setup();
+      useTokenAuth();
+      const held = await seedRegistryCredential({ appId: app.id });
+      const build = await seedAppBuild({ appId: app.id, status: "deploying", image: imageOf(app.id) });
+      runtime.makeUnavailable(app.id);
+
+      await advance(build.id, "deploy");
+
+      expect((await findCredentialsOf(app.id)).find(({ id }) => id === held.id)?.revokedAt).toBeNull();
     });
 
     it("fails a deployment the runtime refuses", async () => {
@@ -242,6 +307,15 @@ describe(AdvanceAppBuildHandler.name, () => {
     expect(runtime.hasStoppedBuild(build.buildRef!)).toBe(false);
   });
 
+  function registryLoginOf(registryAuth: string | undefined) {
+    const [authorization] = Object.values(JSON.parse(registryAuth ?? "{}") as Record<string, string>);
+    const [username, password] = Buffer.from(authorization.replace(/^Basic /, ""), "base64")
+      .toString()
+      .split(":");
+
+    return { username, password };
+  }
+
   function imageOf(appId: string) {
     return `${REGISTRY_HOST}/apps/${appId}@sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
   }
@@ -250,6 +324,7 @@ describe(AdvanceAppBuildHandler.name, () => {
     const db = container.resolve<ApiPgDatabase>(POSTGRES_DB);
     const appsTable = resolveTable("Apps");
     const appBuildsTable = resolveTable("AppBuilds");
+    const credentialsTable = resolveTable("RegistryCredentials");
     const { enqueue, startWorkers } = await jobWorkers();
     const { user, organization, project } = await seedOrganizationWithOwner();
     const installation = input.withInstallation
@@ -277,6 +352,14 @@ describe(AdvanceAppBuildHandler.name, () => {
       return row;
     }
 
-    return { app, advance, findApp, findBuild };
+    async function findCredentialsOf(appId: string) {
+      return await db.select().from(credentialsTable).where(eq(credentialsTable.appId, appId));
+    }
+
+    function useTokenAuth() {
+      vi.spyOn(container.resolve(RegistryTokenService), "isConfigured", "get").mockReturnValue(true);
+    }
+
+    return { app, advance, findApp, findBuild, findCredentialsOf, useTokenAuth };
   }
 });

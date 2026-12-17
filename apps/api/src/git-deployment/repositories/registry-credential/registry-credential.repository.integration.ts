@@ -78,6 +78,34 @@ describe(RegistryCredentialRepository.name, () => {
     });
   });
 
+  describe("revokeAllOfAppExcept", () => {
+    it("revokes every credential of the App but the one kept, and leaves other Apps' credentials alone", async () => {
+      const { repository, app, otherApp, findCredential } = await setup();
+      const older = await seedRegistryCredential({ appId: app.id, createdAt: new Date("2026-12-01T00:00:00.000Z") });
+      const kept = await seedRegistryCredential({ appId: app.id, createdAt: new Date("2026-12-02T00:00:00.000Z") });
+      const newer = await seedRegistryCredential({ appId: app.id, createdAt: new Date("2026-12-03T00:00:00.000Z") });
+      const otherAppsCredential = await seedRegistryCredential({ appId: otherApp.id });
+
+      await repository.revokeAllOfAppExcept(app.id, kept.id);
+
+      expect(await findCredential(older.id)).toMatchObject({ revokedAt: expect.any(Date) });
+      expect(await findCredential(newer.id)).toMatchObject({ revokedAt: expect.any(Date) });
+      expect(await findCredential(kept.id)).toEqual(kept);
+      expect(await findCredential(otherAppsCredential.id)).toEqual(otherAppsCredential);
+    });
+
+    it("keeps the time a credential was first revoked", async () => {
+      const { repository, app, findCredential } = await setup();
+      const revokedAt = new Date("2026-12-02T00:00:00.000Z");
+      const older = await seedRegistryCredential({ appId: app.id, revokedAt });
+      const kept = await seedRegistryCredential({ appId: app.id });
+
+      await repository.revokeAllOfAppExcept(app.id, kept.id);
+
+      expect(await findCredential(older.id)).toMatchObject({ revokedAt });
+    });
+  });
+
   it("deletes an App's credentials along with the App", async () => {
     const { app, findCredential, deleteApp } = await setup();
     const credential = await seedRegistryCredential({ appId: app.id });
@@ -93,6 +121,7 @@ describe(RegistryCredentialRepository.name, () => {
     const appsTable = resolveTable("Apps");
     const { user, organization } = await seedOrganizationWithOwner();
     const app = await seedApp({ organizationId: organization.id, userId: user.id });
+    const otherApp = await seedApp({ organizationId: organization.id, userId: user.id });
 
     async function findCredential(id: string) {
       const [credential] = await db.select().from(credentialsTable).where(eq(credentialsTable.id, id));
@@ -104,6 +133,6 @@ describe(RegistryCredentialRepository.name, () => {
       await db.delete(appsTable).where(eq(appsTable.id, id));
     }
 
-    return { repository: container.resolve(RegistryCredentialRepository), app, findCredential, deleteApp };
+    return { repository: container.resolve(RegistryCredentialRepository), app, otherApp, findCredential, deleteApp };
   }
 });

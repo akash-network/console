@@ -8,9 +8,12 @@ function optionalString() {
   return z.preprocess(blankToUndefined, z.string().optional());
 }
 
-function positiveInt(defaultValue: number) {
-  return z.preprocess(blankToUndefined, z.coerce.number().int().positive().optional().default(defaultValue));
+function positiveInt(defaultValue: number, max = Number.MAX_SAFE_INTEGER) {
+  return z.preprocess(blankToUndefined, z.coerce.number().int().positive().max(max).optional().default(defaultValue));
 }
+
+/** A revoked credential's last token keeps working until it expires, so this bounds how late every revocation can take effect. */
+const MAX_REGISTRY_TOKEN_TTL_SECONDS = 900;
 
 function booleanFlag() {
   return z
@@ -43,7 +46,7 @@ const envFields = z.object({
   GIT_DEPLOYMENTS_REGISTRY_TOKEN_CERTIFICATE: optionalString(),
   GIT_DEPLOYMENTS_REGISTRY_TOKEN_SERVICE: optionalString(),
   GIT_DEPLOYMENTS_REGISTRY_TOKEN_ISSUER: optionalString(),
-  GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS: positiveInt(300),
+  GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS: positiveInt(300, MAX_REGISTRY_TOKEN_TTL_SECONDS),
   /** A copy of the builder's run image in the registry above: a new App's first build then links its base layers instead of downloading and uploading them again. */
   GIT_DEPLOYMENTS_RUN_IMAGE: optionalString(),
   /** Where a build reports its logs and result when it cannot reach this API at `SERVER_ORIGIN`, as a build in a local container cannot. */
