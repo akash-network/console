@@ -39,6 +39,14 @@ describe(DeploymentDetailHeader.name, () => {
     expect(screen.getByText("deployed-by")).toBeInTheDocument();
   });
 
+  it("names the template it was created from", () => {
+    const DeploymentTemplateSource = vi.fn<typeof DEPENDENCIES.DeploymentTemplateSource>(() => <p>from-template</p>);
+    setup({ dependencies: { DeploymentTemplateSource } });
+
+    expect(DeploymentTemplateSource.mock.lastCall?.[0]).toEqual({ dseq: "1786440078202" });
+    expect(screen.getByText("from-template")).toBeInTheDocument();
+  });
+
   it("offers to ask the assistant about the deployment", () => {
     const AskAssistantButton = vi.fn<typeof DEPENDENCIES.AskAssistantButton>(() => null);
     setup({ dependencies: { AskAssistantButton } });
