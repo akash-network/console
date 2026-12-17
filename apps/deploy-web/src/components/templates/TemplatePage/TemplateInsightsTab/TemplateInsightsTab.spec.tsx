@@ -52,7 +52,9 @@ describe(TemplateInsightsTab.name, () => {
   });
 
   it("counts the period with its change against the one before", () => {
-    setup({ insights: buildInsights({ current: totals({ views: 1200, configureOpens: 40, deploys: 6, forks: 2 }), previous: totals({ views: 800, deploys: 6 }) }) });
+    setup({
+      insights: buildInsights({ current: totals({ views: 1200, configureOpens: 40, deploys: 6, forks: 2 }), previous: totals({ views: 800, deploys: 6 }) })
+    });
 
     expect(within(screen.getByRole("group", { name: "Views" })).getByText("1,200")).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Views" })).getByText("+50% vs the previous 30 days")).toBeInTheDocument();
@@ -73,6 +75,16 @@ describe(TemplateInsightsTab.name, () => {
     expect(funnel.getByText("20% of the step before")).toBeInTheDocument();
     expect(funnel.getByText("80% of deployments")).toBeInTheDocument();
     expect(funnel.getByText("50% of the 6 followed for a day")).toBeInTheDocument();
+    expect(funnel.getAllByRole("listitem")).toHaveLength(5);
+    expect(funnel.queryByText("Still running after 7 days")).not.toBeInTheDocument();
+  });
+
+  it("adds the step still running after 7 days once enough deployments were followed for a week", () => {
+    setup({ insights: buildInsights({ current: totals({ deploys: 10, stillRunning7d: 4, weekDecidedLeases: 5, stillRunning7dRate: 0.8 }) }) });
+
+    const step = within(screen.getByText("Still running after 7 days").closest("li")!);
+    expect(step.getByText("4")).toBeInTheDocument();
+    expect(step.getByText("80% of the 5 followed for a week")).toBeInTheDocument();
   });
 
   it("says when too few deployments are behind a rate", () => {
@@ -122,7 +134,26 @@ describe(TemplateInsightsTab.name, () => {
     });
 
     const rows = within(screen.getByRole("table")).getAllByRole("row");
-    expect(rows.slice(1).map(row => row.textContent)).toEqual(["v23——", "v11275%89%"]);
+    expect(rows.map(row => row.textContent)).toEqual(["VersionDeploysGot a providerStill running after 24 h", "v23——", "v11275%89%"]);
+  });
+
+  it("adds a column still running after 7 days once a version has enough deployments followed for a week", () => {
+    setup({
+      insights: buildInsights({
+        current: totals({ deploys: 4 }),
+        versions: [
+          version({ version: 1, deploys: 12, leases: 9, leaseRate: 0.75, stillRunningRate: 0.889, stillRunning7dRate: 0.6 }),
+          version({ version: 2, deploys: 3, leases: 3 })
+        ]
+      })
+    });
+
+    const rows = within(screen.getByRole("table")).getAllByRole("row");
+    expect(rows.map(row => row.textContent)).toEqual([
+      "VersionDeploysGot a providerStill running after 24 hStill running after 7 days",
+      "v23———",
+      "v11275%89%60%"
+    ]);
   });
 
   it("charts views by day at first, and the measure picked", async () => {
