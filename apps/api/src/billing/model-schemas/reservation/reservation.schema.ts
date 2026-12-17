@@ -18,7 +18,7 @@ export const Reservations = pgTable(
     startsAt: date("starts_at").notNull(),
     endsAt: date("ends_at").notNull(),
     monthlyFeeCents: bigint("monthly_fee_cents", { mode: "number" }).notNull(),
-    stripeCustomerId: varchar("stripe_customer_id"),
+    stripeSubscriptionId: varchar("stripe_subscription_id"),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()

@@ -105,7 +105,7 @@ describe(ReservationProviderLockService.name, () => {
       startsAt: "2030-01-01",
       endsAt: "2030-12-31",
       monthlyFeeCents: 100,
-      stripeCustomerId: null,
+      stripeSubscriptionId: null,
       version: 1,
       createdAt: new Date(),
       updatedAt: new Date()

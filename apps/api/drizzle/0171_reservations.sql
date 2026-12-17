@@ -8,7 +8,7 @@ CREATE TABLE "reservations" (
 	"starts_at" date NOT NULL,
 	"ends_at" date NOT NULL,
 	"monthly_fee_cents" bigint NOT NULL,
-	"stripe_customer_id" varchar,
+	"stripe_subscription_id" varchar,
 	"version" integer DEFAULT 1 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
