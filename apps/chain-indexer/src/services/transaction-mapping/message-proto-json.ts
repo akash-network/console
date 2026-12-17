@@ -5,6 +5,11 @@ interface ProtoJsonCodec {
   toJSON(message: unknown): unknown;
 }
 
+interface StoredDuration {
+  seconds: string;
+  nanos: number;
+}
+
 /** Generated types name an enum number they do not know with this placeholder, which would hide the value a newer chain version stored. */
 const UNKNOWN_ENUM_NAME = "UNRECOGNIZED";
 
@@ -18,11 +23,43 @@ export function toProtoJson(registry: Registry, typeUrl: string, body: unknown):
     return body ?? null;
   }
   try {
-    const protoJson = codec.toJSON(codec.fromJSON(withSnakeCaseAliases(body)));
+    const protoJson = rebuildAsProtoJson(codec, withSnakeCaseAliases(body));
     return losesAnEnumValue(protoJson, body) ? body : protoJson;
   } catch {
     return body;
   }
+}
+
+/** A duration is stored as its decoded seconds and nanos, which the chain SDK's types stopped reading in favour of proto JSON's text form; other generated types still read only the stored form, so that one is tried first. */
+function rebuildAsProtoJson(codec: ProtoJsonCodec, aliasedBody: unknown): unknown {
+  try {
+    return codec.toJSON(codec.fromJSON(aliasedBody));
+  } catch {
+    return codec.toJSON(codec.fromJSON(withDurationsAsText(aliasedBody)));
+  }
+}
+
+function withDurationsAsText(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(withDurationsAsText);
+  }
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
+  if (isStoredDuration(value)) {
+    return toDurationText(value);
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, withDurationsAsText(entry)]));
+}
+
+function isStoredDuration(value: object): value is StoredDuration {
+  return Object.keys(value).length === 2 && "seconds" in value && "nanos" in value && typeof value.seconds === "string" && typeof value.nanos === "number";
+}
+
+function toDurationText({ seconds, nanos }: StoredDuration): string {
+  const sign = seconds.startsWith("-") || nanos < 0 ? "-" : "";
+  const fraction = nanos === 0 ? "" : `.${String(Math.abs(nanos)).padStart(9, "0")}`;
+  return `${sign}${seconds.replace("-", "")}${fraction}s`;
 }
 
 function losesAnEnumValue(protoJson: unknown, body: unknown): boolean {
