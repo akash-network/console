@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
-import { hashRegistrySecret, matchesRegistrySecret, mintRegistrySecret } from "./registry-secret";
+import { buildRegistryUsernameOf, hashRegistrySecret, matchesRegistrySecret, mintRegistrySecret, pullRegistryUsernameOf } from "./registry-secret";
 
 describe("registry secret", () => {
   describe(mintRegistrySecret.name, () => {
@@ -12,6 +12,18 @@ describe("registry secret", () => {
       expect(first.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
       expect(first.hash).toBe(createHash("sha256").update(first.secret).digest("hex"));
       expect(second.secret).not.toBe(first.secret);
+    });
+  });
+
+  describe(buildRegistryUsernameOf.name, () => {
+    it("prefixes the build id with build_", () => {
+      expect(buildRegistryUsernameOf("4f1c")).toBe("build_4f1c");
+    });
+  });
+
+  describe(pullRegistryUsernameOf.name, () => {
+    it("prefixes the credential id with pull_", () => {
+      expect(pullRegistryUsernameOf("4f1c")).toBe("pull_4f1c");
     });
   });
 
