@@ -1,4 +1,3 @@
-import { faker } from "@faker-js/faker";
 import { serve, type ServerType } from "@hono/node-server";
 import { eq } from "drizzle-orm";
 import { decodeJwt, SignJWT } from "jose";
@@ -29,8 +28,6 @@ import {
 
 const SERVICE = "registry.registry-isolation.test";
 const ISSUER = "console-api-registry-isolation";
-const SHARED_USERNAME = "registry-isolation-pusher";
-const SHARED_PASSWORD = faker.string.alphanumeric(32);
 const DENIED = [401, 403];
 const signing = createSelfSignedCertificate({ commonName: ISSUER });
 const impostor = createSelfSignedCertificate({ commonName: ISSUER });
@@ -54,8 +51,6 @@ describe("Registry isolation between Apps", () => {
     Object.assign(process.env, {
       GIT_DEPLOYMENTS_REGISTRY_HOST: registry.host,
       GIT_DEPLOYMENTS_REGISTRY_INSECURE: "true",
-      GIT_DEPLOYMENTS_REGISTRY_USERNAME: SHARED_USERNAME,
-      GIT_DEPLOYMENTS_REGISTRY_PASSWORD: SHARED_PASSWORD,
       GIT_DEPLOYMENTS_RUN_IMAGE: `${registry.host}/base/heroku-24:24`,
       GIT_DEPLOYMENTS_REGISTRY_TOKEN_PRIVATE_KEY: signing.privateKeyPem,
       GIT_DEPLOYMENTS_REGISTRY_TOKEN_CERTIFICATE: signing.certificatePem,
