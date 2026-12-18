@@ -1,3 +1,4 @@
+import { PromisePool } from "@supercharge/promise-pool";
 import createError from "http-errors";
 import { inject, singleton } from "tsyringe";
 
@@ -9,6 +10,7 @@ import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-de
 const REQUEST_TIMEOUT_MS = 10_000;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
+const MAX_CONCURRENT_INSTALLATION_CHECKS = 5;
 /** Bounds what Console reads from a repository it knows nothing about. */
 export const MAX_REPOSITORY_FILE_BYTES = 256 * 1024;
 /** Cloudflare replaces the body of an origin 502 or 504 with its own page, which would hide the reason from the user. */
@@ -78,7 +80,7 @@ export class GithubService {
     return new URL(`/${owner}/${name}.git`, this.config.GITHUB_WEB_URL).toString();
   }
 
-  /** The user token proves who is connecting and is dropped once the installations are listed: Console keeps no GitHub token. */
+  /** GitHub lists an installation to anyone who can read one of its repositories, so only those whose every repository the user can read are kept; Console keeps no GitHub token. */
   async findInstallationsOfUser(code: string): Promise<GithubAccountInstallation[]> {
     const { clientId, clientSecret } = this.#requireApp();
     const response = await fetch(new URL("/login/oauth/access_token", this.config.GITHUB_WEB_URL), {
@@ -96,8 +98,15 @@ export class GithubService {
       userToken,
       page => page.installations
     );
+    const { results: readsEveryRepository } = await PromisePool.withConcurrency(MAX_CONCURRENT_INSTALLATION_CHECKS)
+      .for(installations)
+      .useCorrespondingResults()
+      .handleError(async error => {
+        throw error;
+      })
+      .process(async ({ id }) => await this.#canReadEveryRepositoryOf(String(id), userToken));
 
-    return installations.map(toAccountInstallation);
+    return installations.filter((_, index) => readsEveryRepository[index] === true).map(toAccountInstallation);
   }
 
   /** Limited to one repository and to reading its contents when a repository is named, and always expires within an hour. */
@@ -182,6 +191,18 @@ export class GithubService {
     if (!app) throw createError(503, "GitHub is not connected to this Console environment", { errorCode: "github_app_not_configured" });
 
     return app;
+  }
+
+  /** The user's list holds only the installation's repositories the user has explicit access to, so equal counts mean the same repositories. */
+  async #canReadEveryRepositoryOf(installationId: string, userToken: string): Promise<boolean> {
+    const readableByUser = await this.#countRepositories(`/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=1`, userToken);
+    const coveredByInstallation = await this.#countRepositories("/installation/repositories?per_page=1", await this.createInstallationToken(installationId));
+
+    return readableByUser === coveredByInstallation;
+  }
+
+  async #countRepositories(path: string, token: string): Promise<number> {
+    return (await this.#get<{ total_count: number }>(path, token)).total_count;
   }
 
   async #get<T>(path: string, token?: string): Promise<T> {

@@ -203,6 +203,12 @@ describe(GithubCallbackPage.name, () => {
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
 
+    it("says that accounts where the user cannot see every repository are not listed", () => {
+      setup({ ...AUTHORIZATION_PARAMS, installations: [ACME] });
+
+      expect(screen.getByText(/Accounts where you can't see every repository aren't listed\./)).toBeInTheDocument();
+    });
+
     it("connects the chosen installation and returns to the import page", async () => {
       const { user, connect, replace } = setup({ ...AUTHORIZATION_PARAMS, installations: [ACME, OCTOCAT] });
 

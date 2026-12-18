@@ -186,7 +186,7 @@ describe("Git deployments", () => {
       expect(await response.json()).toMatchObject({ code: "github_authorization_refused" });
     });
 
-    it("refuses an installation the user cannot manage on GitHub", async () => {
+    it("refuses an installation GitHub does not list for the user", async () => {
       const { owner, request, findInstallations } = await setup();
 
       const response = await request("/v1/github/installations", {
@@ -200,8 +200,40 @@ describe("Git deployments", () => {
       expect(await findInstallations(owner.organization.id)).toEqual([]);
     });
 
-    it("connects an installation the user picks after GitHub's authorization screen", async () => {
+    it("refuses an installation covering repositories the user cannot read on GitHub", async () => {
       const { owner, request, findInstallations } = await setup();
+      const readableRepository = createFakeRepository({ isPrivate: true });
+      createFakeRepository({ isPrivate: true });
+
+      const response = await request("/v1/github/installations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { installationId: String(github.installationId), code: github.addCollaborator([readableRepository]), state: installStateFor(owner) } }
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "github_installation_forbidden" });
+      expect(await findInstallations(owner.organization.id)).toEqual([]);
+    });
+
+    it("leaves out an installation covering repositories the user cannot read on GitHub", async () => {
+      const { owner, request } = await setup();
+      const readableRepository = createFakeRepository({ isPrivate: true });
+      createFakeRepository({ isPrivate: true });
+
+      const response = await request("/v1/github/authorizations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { code: github.addCollaborator([readableRepository]), state: installStateFor(owner) } }
+      });
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({ data: { installations: [] } });
+    });
+
+    it("connects an installation whose every repository the user can read, picked after GitHub's authorization screen", async () => {
+      const { owner, request, findInstallations } = await setup();
+      createFakeRepository({ isPrivate: true });
 
       const authorizeUrlResponse = await request("/v1/github/authorize-urls", { method: "POST", token: owner.token });
       const { data } = (await authorizeUrlResponse.json()) as GithubAuthorizeUrlResponse;

@@ -231,7 +231,7 @@ describe(GithubConnectionService.name, () => {
 
       await expect(service.connect({ installationId: "222", code: "oauth-code", state: signState({}) })).rejects.toMatchObject({
         status: 403,
-        message: "Your GitHub account cannot manage this installation",
+        message: "Your GitHub account cannot read every repository of this installation",
         errorCode: "github_installation_forbidden"
       });
       expect(githubInstallationRepository.connect).not.toHaveBeenCalled();
