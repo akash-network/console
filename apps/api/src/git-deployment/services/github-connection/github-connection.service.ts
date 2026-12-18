@@ -98,14 +98,14 @@ export class GithubConnectionService {
     return this.#requireStartedHere(readInstallationChoice(this.#stateSecret, choice, Date.now())).installation;
   }
 
-  /** An installation id alone proves nothing, since ids are guessable: the caller must come back from GitHub as someone who can reach that installation. */
+  /** An installation id alone proves nothing, since ids are guessable: the caller must come back from GitHub as someone who can read every repository of that installation. */
   async #findInstallationOnGithub({ installationId, code, state }: Exclude<ConnectInput, { choice: string }>): Promise<GithubAccountInstallation> {
     this.#requireStartedHere(readInstallState(this.#stateSecret, state, Date.now()));
     const installations = await this.githubService.findInstallationsOfUser(code);
     const installation = installations.find(reachable => reachable.installationId === installationId);
 
     if (!installation) {
-      throw createError(403, "Your GitHub account cannot manage this installation", { errorCode: "github_installation_forbidden" });
+      throw createError(403, "Your GitHub account cannot read every repository of this installation", { errorCode: "github_installation_forbidden" });
     }
 
     return installation;

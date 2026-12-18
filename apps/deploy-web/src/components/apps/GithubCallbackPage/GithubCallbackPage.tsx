@@ -175,7 +175,9 @@ function InstallationPicker({ installations, connectingInstallation, isOpeningGi
   return (
     <>
       <h1 className="text-base font-semibold">Choose a GitHub account</h1>
-      <p className="text-sm text-muted-foreground">Console&apos;s GitHub app is already installed on these accounts.</p>
+      <p className="text-sm text-muted-foreground">
+        Console&apos;s GitHub app is already installed on these accounts. Accounts where you can&apos;t see every repository aren&apos;t listed.
+      </p>
       <ul className="w-full divide-y rounded-lg border text-left">
         {installations.map(installation => (
           <li key={installation.choice} className="flex items-center gap-3 px-3 py-2.5">

@@ -84,19 +84,12 @@ describe(GithubService.name, () => {
   });
 
   describe("findInstallationsOfUser", () => {
-    it("returns every installation the user can reach, exchanging the code for a user token first", async () => {
-      const { service, requests } = setup({
-        settings: { ...APP_SETTINGS, GITHUB_PAT: "console-pat" },
-        responses: [
-          jsonResponse({ access_token: "user-token" }),
-          jsonResponse({
-            installations: [
-              { id: 111, account: { login: "someone-else", type: "User" } },
-              { id: 222, account: { login: "akash-network", type: "Organization" } }
-            ]
-          })
-        ]
-      });
+    it("returns the installations whose every repository the user can read, exchanging the code for a user token first", async () => {
+      const { service, fetchMock, requests } = setup({ settings: { ...APP_SETTINGS, GITHUB_PAT: "console-pat" } });
+      serveInstallations(fetchMock, [
+        { id: 111, login: "someone-else", type: "User", readableByUser: [1, 2], coveredByInstallation: [1, 2] },
+        { id: 222, login: "akash-network", readableByUser: [3, 4, 5], coveredByInstallation: [3, 4, 5] }
+      ]);
 
       const installations = await service.findInstallationsOfUser("oauth-code");
 
@@ -104,7 +97,7 @@ describe(GithubService.name, () => {
         { installationId: "111", accountLogin: "someone-else", accountType: "User" },
         { installationId: "222", accountLogin: "akash-network", accountType: "Organization" }
       ]);
-      expect(requests()).toEqual([
+      expect(requests().slice(0, 2)).toEqual([
         {
           url: `${WEB_URL}/login/oauth/access_token`,
           method: "POST",
@@ -120,18 +113,139 @@ describe(GithubService.name, () => {
       ]);
     });
 
+    it("lists the repositories of each installation first as the user, then as the installation", async () => {
+      const { service, fetchMock, requests } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [1] }]);
+
+      await service.findInstallationsOfUser("oauth-code");
+
+      expect(requests().slice(2)).toEqual([
+        {
+          url: `${API_URL}/user/installations/222/repositories?per_page=100`,
+          headers: { ...GITHUB_HEADERS, Authorization: "Bearer user-token" },
+          signal: expect.any(AbortSignal)
+        },
+        expect.objectContaining({ url: `${API_URL}/app/installations/222/access_tokens`, method: "POST", body: {} }),
+        {
+          url: `${API_URL}/installation/repositories?per_page=100`,
+          headers: { ...GITHUB_HEADERS, Authorization: "Bearer ghs_222" },
+          signal: expect.any(AbortSignal)
+        }
+      ]);
+    });
+
+    it("leaves out an installation covering repositories the user cannot read", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [
+        { id: 111, login: "victim-org", readableByUser: [1], coveredByInstallation: [1, 2] },
+        { id: 222, login: "akash-network", readableByUser: [3, 4, 5], coveredByInstallation: [3, 4, 5] }
+      ]);
+
+      const installations = await service.findInstallationsOfUser("oauth-code");
+
+      expect(installations).toEqual([{ installationId: "222", accountLogin: "akash-network", accountType: "Organization" }]);
+    });
+
+    it("leaves out an installation whose repositories changed during the check even when both lists are the same length", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 111, login: "victim-org", readableByUser: [1], coveredByInstallation: [2] }]);
+
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
+    });
+
+    it("keeps an installation that covers no repository", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [], coveredByInstallation: [] }]);
+
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([
+        { installationId: "222", accountLogin: "akash-network", accountType: "Organization" }
+      ]);
+    });
+
+    it("compares repositories listed past GitHub's first page", async () => {
+      const userNextPage = `${API_URL}/user/installations/222/repositories?per_page=100&page=2`;
+      const installationNextPage = `${API_URL}/installation/repositories?per_page=100&page=2`;
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [], coveredByInstallation: [] }], {
+        "/user/installations/222/repositories?per_page=100": () => repositoryPage([1], userNextPage),
+        "/user/installations/222/repositories?per_page=100&page=2": () => repositoryPage([2]),
+        "/installation/repositories?per_page=100": () => repositoryPage([2], installationNextPage),
+        "/installation/repositories?per_page=100&page=2": () => repositoryPage([1])
+      });
+
+      expect((await service.findInstallationsOfUser("oauth-code")).map(({ installationId }) => installationId)).toEqual(["222"]);
+    });
+
+    it("keeps an installation covering more repositories than Console reads when the user can read as many as it covers", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [] }], {
+        ...endlessInstallationPages(),
+        "/user/installations/222/repositories?per_page=1": authorization =>
+          authorization === "Bearer user-token" ? jsonResponse({ total_count: 1500, repositories: [] }) : jsonResponse({}, 401),
+        "/installation/repositories?per_page=1": authorization =>
+          authorization === "Bearer ghs_222" ? jsonResponse({ total_count: 1500, repositories: [] }) : jsonResponse({}, 401)
+      });
+
+      expect((await service.findInstallationsOfUser("oauth-code")).map(({ installationId }) => installationId)).toEqual(["222"]);
+    });
+
+    it("leaves out an installation covering more repositories than Console reads when the user can read fewer than it covers", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [] }], {
+        ...endlessInstallationPages(),
+        "/user/installations/222/repositories?per_page=1": () => jsonResponse({ total_count: 1499, repositories: [] }),
+        "/installation/repositories?per_page=1": () => jsonResponse({ total_count: 1500, repositories: [] })
+      });
+
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
+    });
+
+    it("leaves out an installation too large to list when its total changes during the check", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      const installationTotals = [1500, 1499];
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [] }], {
+        ...endlessInstallationPages(),
+        "/user/installations/222/repositories?per_page=1": () => jsonResponse({ total_count: 1500, repositories: [] }),
+        "/installation/repositories?per_page=1": () => jsonResponse({ total_count: installationTotals.shift(), repositories: [] })
+      });
+
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
+    });
+
+    it("checks at most five installations at a time", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      const installations = Array.from({ length: 12 }, (_, index) => ({
+        id: 100 + index,
+        login: `account-${index}`,
+        readableByUser: [index],
+        coveredByInstallation: [index]
+      }));
+      const checksInFlight = serveInstallations(fetchMock, installations);
+
+      const found = await service.findInstallationsOfUser("oauth-code");
+
+      expect(found).toHaveLength(12);
+      expect(checksInFlight.max()).toBe(5);
+    });
+
     it("returns installations listed past GitHub's first page", async () => {
       const nextPage = `${API_URL}/user/installations?per_page=100&page=2`;
-      const { service, requests } = setup({
-        settings: APP_SETTINGS,
-        responses: [
-          jsonResponse({ access_token: "user-token" }),
-          jsonResponse({ installations: [{ id: 111, account: { login: "someone-else", type: "User" } }] }, 200, {
-            link: `<${nextPage}>; rel="next", <${nextPage}>; rel="last"`
-          }),
-          jsonResponse({ installations: [{ id: 222, account: { login: "akash-network", type: "Organization" } }] })
-        ]
-      });
+      const { service, fetchMock, requests } = setup({ settings: APP_SETTINGS });
+      serveInstallations(
+        fetchMock,
+        [
+          { id: 111, login: "someone-else", type: "User", readableByUser: [1], coveredByInstallation: [1] },
+          { id: 222, login: "akash-network", readableByUser: [2], coveredByInstallation: [2] }
+        ],
+        {
+          "/user/installations?per_page=100": () =>
+            jsonResponse({ installations: [{ id: 111, account: { login: "someone-else", type: "User" } }] }, 200, {
+              link: `<${nextPage}>; rel="next", <${nextPage}>; rel="last"`
+            }),
+          "/user/installations?per_page=100&page=2": () =>
+            jsonResponse({ installations: [{ id: 222, account: { login: "akash-network", type: "Organization" } }] })
+        }
+      );
 
       const installations = await service.findInstallationsOfUser("oauth-code");
 
@@ -171,12 +285,121 @@ describe(GithubService.name, () => {
       await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
     });
 
+    it("throws a 503 when the repositories the user can read in an installation cannot be listed", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [1] }], {
+        "/user/installations/222/repositories?per_page=100": () => jsonResponse({}, 500)
+      });
+
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
+    });
+
+    it("throws a 429 when GitHub rate limits listing the repositories an installation covers", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [1] }], {
+        "/installation/repositories?per_page=100": () => jsonResponse({}, 403, { "x-ratelimit-remaining": "0" })
+      });
+
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 429, errorCode: "github_rate_limited" });
+    });
+
+    it.each([
+      { case: "Console is no longer installed on", path: "/app/installations/222/access_tokens", response: () => jsonResponse({ message: "Not Found" }, 404) },
+      {
+        case: "is suspended",
+        path: "/app/installations/222/access_tokens",
+        response: () => jsonResponse({ message: "This installation has been suspended" }, 403)
+      },
+      { case: "GitHub no longer lists for the user", path: "/user/installations/222/repositories?per_page=100", response: () => jsonResponse({}, 404) },
+      { case: "refuses the user's listing", path: "/user/installations/222/repositories?per_page=100", response: () => jsonResponse({}, 403) },
+      { case: "refuses the installation's listing", path: "/installation/repositories?per_page=100", response: () => jsonResponse({}, 403) }
+    ])("leaves out an installation that $case and keeps the others", async ({ path, response }) => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      const installations = [
+        { id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [1] },
+        { id: 333, login: "ovrclk", readableByUser: [2, 3], coveredByInstallation: [2, 3] }
+      ];
+      serveInstallations(fetchMock, installations, {
+        [path]: authorization => (authorization === "Bearer ghs_333" ? repositoryPage([2, 3]) : response())
+      });
+
+      expect((await service.findInstallationsOfUser("oauth-code")).map(({ installationId }) => installationId)).toEqual(["333"]);
+    });
+
+    it("throws a 503 when GitHub fails to issue an installation's token", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [1] }], {
+        "/app/installations/222/access_tokens": () => jsonResponse({}, 500)
+      });
+
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
+    });
+
     it("throws a 503 without calling GitHub when the GitHub App is not configured", async () => {
       const { service, requests } = setup({});
 
       await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject(NOT_CONFIGURED);
       expect(requests()).toEqual([]);
     });
+
+    function endlessInstallationPages() {
+      const installationNextPage = `${API_URL}/installation/repositories?per_page=100&page=2`;
+
+      return {
+        "/installation/repositories?per_page=100": () => repositoryPage([1], installationNextPage),
+        "/installation/repositories?per_page=100&page=2": () => repositoryPage([1], installationNextPage)
+      };
+    }
+
+    function repositoryPage(ids: number[], nextPage?: string) {
+      return jsonResponse(
+        { total_count: ids.length, repositories: ids.map(id => ({ id, full_name: `akash-network/repository-${id}`, default_branch: "main", private: true })) },
+        200,
+        nextPage ? { link: `<${nextPage}>; rel="next"` } : {}
+      );
+    }
+
+    function serveInstallations(
+      fetchMock: ReturnType<typeof setup>["fetchMock"],
+      installations: { id: number; login: string; type?: string; readableByUser: number[]; coveredByInstallation: number[] }[],
+      overrides: Record<string, (authorization: string | undefined) => Response> = {}
+    ) {
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const routes: Record<string, (authorization: string | undefined) => Response> = {
+        "/login/oauth/access_token": () => jsonResponse({ access_token: "user-token" }),
+        "/user/installations?per_page=100": () =>
+          jsonResponse({ installations: installations.map(({ id, login, type = "Organization" }) => ({ id, account: { login, type } })) }),
+        "/installation/repositories?per_page=100": authorization => {
+          const installation = installations.find(({ id }) => authorization === `Bearer ghs_${id}`);
+          return installation ? repositoryPage(installation.coveredByInstallation) : jsonResponse({}, 401);
+        },
+        ...Object.fromEntries(
+          installations.flatMap(({ id, readableByUser }) => [
+            [
+              `/user/installations/${id}/repositories?per_page=100`,
+              (authorization: string | undefined) => (authorization === "Bearer user-token" ? repositoryPage(readableByUser) : jsonResponse({}, 401))
+            ],
+            [`/app/installations/${id}/access_tokens`, () => jsonResponse({ token: `ghs_${id}` }, 201)]
+          ])
+        ),
+        ...overrides
+      };
+
+      fetchMock.mockImplementation(async (url, init) => {
+        const { pathname, search } = new URL(String(url));
+        const respond = routes[`${pathname}${search}`];
+        const isCheck = pathname.startsWith("/user/installations/");
+
+        if (isCheck) maxInFlight = Math.max(maxInFlight, ++inFlight);
+        await new Promise(resolve => setTimeout(resolve, 1));
+        if (isCheck) inFlight--;
+
+        return respond ? respond((init?.headers as Record<string, string> | undefined)?.Authorization) : jsonResponse({ message: "Not Found" }, 404);
+      });
+
+      return { max: () => maxInFlight };
+    }
   });
 
   describe("createInstallationToken", () => {

@@ -1,4 +1,5 @@
-import createError from "http-errors";
+import { PromisePool } from "@supercharge/promise-pool";
+import createError, { isHttpError } from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
@@ -9,6 +10,7 @@ import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-de
 const REQUEST_TIMEOUT_MS = 10_000;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
+const MAX_CONCURRENT_INSTALLATION_CHECKS = 5;
 /** Bounds what Console reads from a repository it knows nothing about. */
 export const MAX_REPOSITORY_FILE_BYTES = 256 * 1024;
 /** Cloudflare replaces the body of an origin 502 or 504 with its own page, which would hide the reason from the user. */
@@ -78,7 +80,7 @@ export class GithubService {
     return new URL(`/${owner}/${name}.git`, this.config.GITHUB_WEB_URL).toString();
   }
 
-  /** The user token proves who is connecting and is dropped once the installations are listed: Console keeps no GitHub token. */
+  /** GitHub lists an installation to anyone who can read one of its repositories, so only those whose every repository the user can read are kept; Console keeps no GitHub token. */
   async findInstallationsOfUser(code: string): Promise<GithubAccountInstallation[]> {
     const { clientId, clientSecret } = this.#requireApp();
     const response = await fetch(new URL("/login/oauth/access_token", this.config.GITHUB_WEB_URL), {
@@ -96,8 +98,15 @@ export class GithubService {
       userToken,
       page => page.installations
     );
+    const { results: readsEveryRepository } = await PromisePool.withConcurrency(MAX_CONCURRENT_INSTALLATION_CHECKS)
+      .for(installations)
+      .useCorrespondingResults()
+      .handleError(async error => {
+        throw error;
+      })
+      .process(async ({ id }) => await this.#canReadEveryRepositoryOf(String(id), userToken));
 
-    return installations.map(toAccountInstallation);
+    return installations.filter((_, index) => readsEveryRepository[index] === true).map(toAccountInstallation);
   }
 
   /** Limited to one repository and to reading its contents when a repository is named, and always expires within an hour. */
@@ -184,6 +193,38 @@ export class GithubService {
     return app;
   }
 
+  /** The user's list is read first, so a repository joining or leaving the installation mid-check can only lead to a refusal. */
+  async #canReadEveryRepositoryOf(installationId: string, userToken: string): Promise<boolean> {
+    try {
+      const readableByUser = new Set(
+        await this.#getAllPages(`/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=${PAGE_SIZE}`, userToken, repositoryIdsOf)
+      );
+      const installationToken = await this.createInstallationToken(installationId);
+      const coveredByInstallation = await this.#readPages(`/installation/repositories?per_page=${PAGE_SIZE}`, installationToken, repositoryIdsOf);
+
+      if (!coveredByInstallation.isComplete) return await this.#hasAsManyReadableAsCoveredRepositories(installationId, userToken, installationToken);
+
+      return coveredByInstallation.items.every(id => readableByUser.has(id));
+    } catch (error) {
+      if (isUnusableInstallation(error)) return false;
+
+      throw error;
+    }
+  }
+
+  /** The user's list is a subset of the installation's, so equal totals mean the same repositories; the installation is counted on both sides of the user so a change mid-check refuses. */
+  async #hasAsManyReadableAsCoveredRepositories(installationId: string, userToken: string, installationToken: string): Promise<boolean> {
+    const coveredBefore = await this.#countRepositories("/installation/repositories?per_page=1", installationToken);
+    const readableByUser = await this.#countRepositories(`/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=1`, userToken);
+    const coveredAfter = await this.#countRepositories("/installation/repositories?per_page=1", installationToken);
+
+    return coveredBefore === readableByUser && readableByUser === coveredAfter;
+  }
+
+  async #countRepositories(path: string, token: string): Promise<number> {
+    return (await this.#get<{ total_count: number }>(path, token)).total_count;
+  }
+
   async #get<T>(path: string, token?: string): Promise<T> {
     const response = await this.#request(path, token);
 
@@ -194,6 +235,10 @@ export class GithubService {
 
   /** Follows GitHub's `next` links up to a bound, so a long list is read whole rather than cut at its first page. */
   async #getAllPages<Page, Item>(path: string, token: string | undefined, itemsOf: (page: Page) => Item[]): Promise<Item[]> {
+    return (await this.#readPages(path, token, itemsOf)).items;
+  }
+
+  async #readPages<Page, Item>(path: string, token: string | undefined, itemsOf: (page: Page) => Item[]): Promise<{ items: Item[]; isComplete: boolean }> {
     const items: Item[] = [];
     let url: string | undefined = `${this.config.GITHUB_API_URL}${path}`;
 
@@ -206,7 +251,7 @@ export class GithubService {
       url = nextPageUrlOf(response);
     }
 
-    return items;
+    return { items, isComplete: !url };
   }
 
   async #find<T>(path: string, token?: string): Promise<T | undefined> {
@@ -271,6 +316,10 @@ function toAccountInstallation({ id, account }: InstallationPayload): GithubAcco
   return { installationId: String(id), accountLogin: account.login, accountType: account.type };
 }
 
+function repositoryIdsOf(page: { repositories: RepositoryPayload[] }): number[] {
+  return page.repositories.map(({ id }) => id);
+}
+
 function nextPageUrlOf(response: Response): string | undefined {
   return response.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
 }
@@ -296,6 +345,13 @@ function isRateLimited(response: Response): boolean {
   if (response.status === 429) return true;
 
   return response.status === 403 && (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after"));
+}
+
+const UNUSABLE_INSTALLATION_ERROR_CODES = new Set(["github_installation_not_found", "github_access_refused", "github_content_not_found"]);
+
+/** A suspended or removed installation can't be checked, so it is left out of the list rather than failing every other one. */
+function isUnusableInstallation(error: unknown): boolean {
+  return isHttpError(error) && UNUSABLE_INSTALLATION_ERROR_CODES.has(error.errorCode);
 }
 
 function githubError(response: Response) {
