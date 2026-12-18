@@ -66,6 +66,7 @@ const WEBHOOK_SECRET = faker.string.alphanumeric(32);
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 const CONFIG_BYTES = 4_000;
+const PAT_REQUESTS_PER_USER = 20;
 const NEXT_APP = { "package.json": JSON.stringify({ name: "web", dependencies: { next: "15.0.0" } }), "pages/index.js": "export default () => 'hi';\n" };
 const MONOREPO = {
   "package.json": JSON.stringify({ name: "monorepo", workspaces: ["apps/*"] }),
@@ -473,6 +474,27 @@ describe("Git deployments", () => {
 
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ code: "app_repository_invalid" });
+    });
+
+    it("refuses a user who spent their hourly share of Console's GitHub token, still answering repeated previews and other users", async () => {
+      const { owner, signUp, request } = await setup();
+      const preview = (member: Member, repository: string) =>
+        request("/v1/app-repositories/preview", { method: "POST", token: member.token, body: { data: { repository } } });
+      const requestsPerPreview = 4;
+      const spendingRepositories = Array.from({ length: PAT_REQUESTS_PER_USER / requestsPerPreview }, () => createFakeRepository());
+      const statuses: number[] = [];
+      for (const repository of spendingRepositories) statuses.push((await preview(owner, repository)).status);
+
+      const refused = await preview(owner, createFakeRepository());
+      const repeated = await preview(owner, spendingRepositories[0]);
+      const otherUser = await preview(await signUp(), createFakeRepository());
+
+      expect(statuses).toEqual(spendingRepositories.map(() => 200));
+      expect(refused.status).toBe(429);
+      expect(await refused.json()).toMatchObject({ code: "github_budget_exceeded" });
+      expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3500);
+      expect(repeated.status).toBe(200);
+      expect(otherUser.status).toBe(200);
     });
   });
 
@@ -1123,7 +1145,9 @@ describe("Git deployments", () => {
       GITHUB_APP_PRIVATE_KEY: privateKey,
       GITHUB_APP_CLIENT_ID: "functional-client-id",
       GITHUB_APP_CLIENT_SECRET: GITHUB_APP_CLIENT_SECRET,
-      GITHUB_APP_WEBHOOK_SECRET: WEBHOOK_SECRET
+      GITHUB_APP_WEBHOOK_SECRET: WEBHOOK_SECRET,
+      GITHUB_PAT: "functional-console-pat",
+      GIT_DEPLOYMENTS_GITHUB_PAT_USER_REQUESTS_PER_HOUR: String(PAT_REQUESTS_PER_USER)
     });
   }
 

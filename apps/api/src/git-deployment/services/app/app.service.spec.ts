@@ -1,13 +1,15 @@
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
 import createError from "http-errors";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
+import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { TxService } from "@src/core/services/tx/tx.service";
 import type { DeploymentProjectService } from "@src/deployment/services/deployment-project/deployment-project.service";
+import { envSchema } from "@src/git-deployment/config/env.config";
 import type { CreateAppRequest } from "@src/git-deployment/http-schemas/app.schema";
 import type { AppOutput, AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import type { AppBuildOutput, AppBuildRepository } from "@src/git-deployment/repositories/app-build/app-build.repository";
@@ -17,7 +19,8 @@ import type {
 } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
 import type { AppBuildService } from "@src/git-deployment/services/app-build/app-build.service";
 import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-runtime";
-import type { GithubService } from "@src/git-deployment/services/github/github.service";
+import { GithubService } from "@src/git-deployment/services/github/github.service";
+import type { GithubSharedTokenBudget } from "@src/git-deployment/services/github-shared-token-budget/github-shared-token-budget.service";
 import type { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
 import { AppService } from "./app.service";
 
@@ -32,6 +35,7 @@ const PROBE_CONTENTS: Record<string, string> = {
   ".gitattributes": "*.onnx filter=lfs diff=lfs merge=lfs -text\n"
 };
 
+const GITHUB_API_URL = "https://github-api.example.com";
 const REPOSITORY_NOT_FOUND = "Repository not found. A private repository has to be imported through a connected GitHub account.";
 
 describe(AppService.name, () => {
@@ -312,6 +316,24 @@ describe(AppService.name, () => {
       expect(inspection.preset).toEqual({ id: "buildpacks", label: "Other (detected at build time)" });
       expect(inspection.readiness.map(({ code, severity }) => [code, severity])).toEqual([["no_buildpack", "error"]]);
       expect(githubService.readFile).not.toHaveBeenCalled();
+    });
+
+    it("answers a repeated preview of a public repository without spending Console's GitHub token again", async () => {
+      const { pageRequests, githubService } = setupGithubServiceWithSharedToken({
+        "/repos/acme/web-shop": { id: 7, full_name: "acme/web-shop", default_branch: "main", private: false },
+        "/repos/acme/web-shop/branches": [{ name: "main" }],
+        "/repos/acme/web-shop/contents": [{ name: "package.json", type: "file" }],
+        "/repos/acme/web-shop/contents/package.json": { dependencies: { next: "15.0.0" }, scripts: { start: "next start" } }
+      });
+      const { service } = setup({ githubService });
+
+      const first = await service.inspectRepository({ repository: "acme/web-shop" });
+      const requestsForFirstPreview = pageRequests();
+      const second = await service.inspectRepository({ repository: "acme/web-shop" });
+
+      expect(second).toEqual(first);
+      expect(requestsForFirstPreview).toEqual(4);
+      expect(pageRequests()).toEqual(requestsForFirstPreview);
     });
   });
 
@@ -856,8 +878,30 @@ describe(AppService.name, () => {
     });
   });
 
+  function setupGithubServiceWithSharedToken(payloadsByPath: Record<string, unknown>) {
+    const config = envSchema.parse({ GITHUB_API_URL: GITHUB_API_URL, GITHUB_PAT: "console-pat" });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
+      const payload = payloadsByPath[new URL(String(url)).pathname];
+
+      return payload === undefined ? Response.json({ message: "Not Found" }, { status: 404 }) : Response.json(payload);
+    });
+    onTestFinished(() => fetchMock.mockRestore());
+    const createLogger = vi.fn<CreateLogger>(() => mock<ReturnType<CreateLogger>>());
+    const githubService = new GithubService(config, createLogger, mock<GithubSharedTokenBudget>());
+    const pageRequests = () =>
+      fetchMock.mock.calls.filter(([, init]) => (init?.headers as Record<string, string>).Authorization === "Bearer console-pat").length;
+
+    return { githubService, pageRequests };
+  }
+
   function setup(
-    input: { app?: AppOutput; builds?: AppBuildOutput[]; connectedInstallations?: GithubInstallationOutput[]; organization?: "deleted" | "unknown" } = {}
+    input: {
+      app?: AppOutput;
+      builds?: AppBuildOutput[];
+      connectedInstallations?: GithubInstallationOutput[];
+      organization?: "deleted" | "unknown";
+      githubService?: GithubService;
+    } = {}
   ) {
     const user = createUser();
     const ability = createMongoAbility([{ action: "manage", subject: "all" }]);
@@ -894,7 +938,7 @@ describe(AppService.name, () => {
       appRepository,
       appBuildRepository,
       githubInstallationRepository,
-      githubService,
+      input.githubService ?? githubService,
       appBuildService,
       deploymentProjectService,
       authService,

@@ -1,9 +1,11 @@
+import createError from "http-errors";
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { envSchema } from "@src/git-deployment/config/env.config";
+import type { GithubSharedTokenBudget } from "@src/git-deployment/services/github-shared-token-budget/github-shared-token-budget.service";
 import { GithubService, MAX_REPOSITORY_FILE_BYTES } from "./github.service";
 
 const API_URL = "https://github-api.example.com";
@@ -870,6 +872,203 @@ describe(GithubService.name, () => {
     });
   });
 
+  describe("when a read names no token", () => {
+    const REPOSITORY_PAYLOAD = { id: 42, full_name: "akash-network/console", default_branch: "main", private: false };
+
+    it("answers a repeated read from memory without asking GitHub or charging the budget again", async () => {
+      const { service, fetchMock, sharedTokenBudget } = setup({ settings: { GITHUB_PAT: "console-pat" }, responses: [jsonResponse(REPOSITORY_PAYLOAD)] });
+
+      const first = await service.findRepository(REPOSITORY);
+      const second = await service.findRepository(REPOSITORY);
+
+      expect(second).toEqual(first);
+      expect(second).toEqual({ id: "42", fullName: "akash-network/console", defaultBranch: "main", isPrivate: false });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(sharedTokenBudget.charge).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers a repeated read of a missing file from memory", async () => {
+      const { service, fetchMock } = setup({ settings: { GITHUB_PAT: "console-pat" }, responses: [jsonResponse({ message: "Not Found" }, 404)] });
+
+      expect(await service.readFile(REPOSITORY, "package.json", "main")).toBeUndefined();
+      expect(await service.readFile(REPOSITORY, "package.json", "main")).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the headers GitHub sent with a read it answers from memory", async () => {
+      const { service, fetchMock } = setup({
+        responses: [
+          jsonResponse([{ name: "main" }], 200, { link: `<${API_URL}/repos/akash-network/console/branches?page=2>; rel="next"` }),
+          jsonResponse([{ name: "dev" }])
+        ]
+      });
+
+      expect(await service.listBranches(REPOSITORY)).toEqual(["main", "dev"]);
+      expect(await service.listBranches(REPOSITORY)).toEqual(["main", "dev"]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("caches anonymous reads too when there is no shared token, without charging the budget", async () => {
+      const { service, fetchMock, sharedTokenBudget } = setup({ responses: [jsonResponse(REPOSITORY_PAYLOAD)] });
+
+      await service.findRepository(REPOSITORY);
+      await service.findRepository(REPOSITORY);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(sharedTokenBudget.charge).not.toHaveBeenCalled();
+    });
+
+    it("keeps the raw read of a path apart from its JSON read", async () => {
+      const { service, fetchMock } = setup({ responses: [new Response('{"name":"web"}'), jsonResponse({ name: "package.json", type: "file" })] });
+
+      expect(await service.readFile(REPOSITORY, "package.json", "main")).toBe('{"name":"web"}');
+      expect(await service.listFiles(REPOSITORY, "package.json", "main")).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([403, 429, 500])("asks GitHub again after it answered %d", async status => {
+      const { service, fetchMock } = setup({ responses: [jsonResponse({}, status), jsonResponse(REPOSITORY_PAYLOAD)] });
+
+      await expect(service.findRepository(REPOSITORY)).rejects.toMatchObject({ status: expect.any(Number) });
+      expect(await service.findRepository(REPOSITORY)).toMatchObject({ id: "42" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks GitHub again once the cached read is older than the configured time", async () => {
+      const { service, fetchMock } = setup({
+        settings: { GIT_DEPLOYMENTS_GITHUB_PAT_CACHE_TTL_SECONDS: "60" },
+        responses: [jsonResponse(REPOSITORY_PAYLOAD), jsonResponse(REPOSITORY_PAYLOAD), jsonResponse(REPOSITORY_PAYLOAD)]
+      });
+      const startedAt = performance.now();
+      const now = vi.spyOn(performance, "now");
+      onTestFinished(() => now.mockRestore());
+
+      now.mockReturnValue(startedAt);
+      await service.findRepository(REPOSITORY);
+      now.mockReturnValue(startedAt + 59_000);
+      await letCachedClockTick();
+      await service.findRepository(REPOSITORY);
+      now.mockReturnValue(startedAt + 61_000);
+      await letCachedClockTick();
+      await service.findRepository(REPOSITORY);
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks GitHub every time for a read made with a token, without charging the budget", async () => {
+      const { service, fetchMock, sharedTokenBudget } = setup({
+        settings: { GITHUB_PAT: "console-pat" },
+        responses: [jsonResponse(REPOSITORY_PAYLOAD), jsonResponse(REPOSITORY_PAYLOAD)]
+      });
+
+      await service.findRepository(REPOSITORY, "ghs_token");
+      await service.findRepository(REPOSITORY, "ghs_token");
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(sharedTokenBudget.charge).not.toHaveBeenCalled();
+    });
+
+    it("does not answer a tokenless read from a read made with a token", async () => {
+      const { service, fetchMock } = setup({
+        responses: [jsonResponse({ ...REPOSITORY_PAYLOAD, private: true }), jsonResponse({ message: "Not Found" }, 404)]
+      });
+
+      await service.findRepository(REPOSITORY, "ghs_token");
+
+      expect(await service.findRepository(REPOSITORY)).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("refuses without asking GitHub when the budget is spent", async () => {
+      const { service, fetchMock, sharedTokenBudget } = setup({ settings: { GITHUB_PAT: "console-pat" } });
+      const refusal = createError(429, "Too many GitHub reads", { errorCode: "github_budget_exceeded" });
+      sharedTokenBudget.charge.mockImplementation(() => {
+        throw refusal;
+      });
+
+      await expect(service.findRepository(REPOSITORY)).rejects.toBe(refusal);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("charges the budget once for a read retried anonymously", async () => {
+      const { service, sharedTokenBudget } = setup({
+        settings: { GITHUB_PAT: "expired-pat" },
+        responses: [jsonResponse({ message: "Bad credentials" }, 401), jsonResponse(REPOSITORY_PAYLOAD)]
+      });
+
+      await service.findRepository(REPOSITORY);
+
+      expect(sharedTokenBudget.charge).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks GitHub again for a read too large to keep, still returning it whole", async () => {
+      const entries = Array.from({ length: 4_000 }, (_, index) => ({ name: `${"f".repeat(300)}-${index}`, type: "file" }));
+      const { service, fetchMock } = setup({ responses: [chunkedResponse(JSON.stringify(entries)), chunkedResponse(JSON.stringify(entries))] });
+
+      const first = await service.listFiles(REPOSITORY, null, "main");
+      const second = await service.listFiles(REPOSITORY, null, "main");
+
+      expect(first).toEqual(entries.map(({ name }) => name));
+      expect(second).toEqual(first);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps a read of exactly the cached size bound", async () => {
+      const { service, fetchMock } = setup({ responses: [chunkedResponse("a".repeat(1024 * 1024))] });
+
+      expect(await service.readFile(REPOSITORY, "model.bin", "main")).toBeUndefined();
+      expect(await service.readFile(REPOSITORY, "model.bin", "main")).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the headers of a read too large to keep, so a long branch list still follows its next page", async () => {
+      const longNames = Array.from({ length: 4_000 }, (_, index) => ({ name: `${"b".repeat(300)}-${index}` }));
+      const nextPage = `<${API_URL}/repos/akash-network/console/branches?page=2>; rel="next"`;
+      const { service } = setup({ responses: [chunkedResponse(JSON.stringify(longNames), { headers: { link: nextPage } }), jsonResponse([{ name: "main" }])] });
+
+      const branches = await service.listBranches(REPOSITORY);
+
+      expect(branches).toHaveLength(4_001);
+      expect(branches.at(-1)).toBe("main");
+    });
+
+    it("stops reading a file too large to keep once the caller has read enough", async () => {
+      const cancel = vi.fn();
+      const { service } = setup({ responses: [chunkedResponse("a".repeat(4 * 1024 * 1024), { cancel })] });
+
+      expect(await service.readFile(REPOSITORY, "model.bin", "main")).toBeUndefined();
+      expect(cancel).toHaveBeenCalled();
+    });
+
+    it("returns an empty read GitHub sent without a body", async () => {
+      const { service, fetchMock } = setup({ responses: [new Response(null, { status: 200 }), new Response(null, { status: 200 })] });
+
+      expect(await service.readFile(REPOSITORY, "empty.txt", "main")).toBe("");
+      expect(await service.readFile(REPOSITORY, "empty.txt", "main")).toBe("");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  async function letCachedClockTick() {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+
+  function chunkedResponse(text: string, { cancel, headers }: { cancel?: () => void; headers?: Record<string, string> } = {}) {
+    const bytes = new TextEncoder().encode(text);
+    const chunkBytes = 64 * 1024;
+    let offset = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset >= bytes.byteLength) return controller.close();
+        controller.enqueue(bytes.subarray(offset, offset + chunkBytes));
+        offset += chunkBytes;
+      },
+      cancel
+    });
+
+    return new Response(body, { headers });
+  }
+
   function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
   }
@@ -888,8 +1087,9 @@ describe(GithubService.name, () => {
       }));
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
-    const service = new GithubService(config, createLogger);
+    const sharedTokenBudget = mock<GithubSharedTokenBudget>();
+    const service = new GithubService(config, createLogger, sharedTokenBudget);
 
-    return { service, fetchMock, requests, logger, createLogger };
+    return { service, fetchMock, requests, logger, createLogger, sharedTokenBudget };
   }
 });
