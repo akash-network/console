@@ -170,6 +170,19 @@ describe(AdvanceAppBuildHandler.name, () => {
       expect((await findCredentialsOf(app.id)).find(({ id }) => id === held.id)?.revokedAt).toBeNull();
     });
 
+    it("revokes the pull credential it issued for a deployment the runtime refuses, so no provider can pull with it", async () => {
+      const { app, advance, findCredentialsOf, useTokenAuth } = await setup();
+      useTokenAuth();
+      const held = await seedRegistryCredential({ appId: app.id });
+      const build = await seedAppBuild({ appId: app.id, status: "deploying", image: imageOf(app.id) });
+      runtime.makeUnavailable(app.id);
+
+      await advance(build.id, "deploy");
+
+      const issued = (await findCredentialsOf(app.id)).filter(({ id }) => id !== held.id);
+      expect(issued).toEqual([expect.objectContaining({ revokedAt: expect.any(Date) })]);
+    });
+
     it("fails a deployment the runtime refuses", async () => {
       const { app, advance, findApp, findBuild } = await setup();
       const build = await seedAppBuild({ appId: app.id, status: "deploying", image: imageOf(app.id) });

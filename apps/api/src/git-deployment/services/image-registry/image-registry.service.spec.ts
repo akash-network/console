@@ -118,6 +118,16 @@ describe(ImageRegistryService.name, () => {
     });
   });
 
+  describe("revokePullCredential", () => {
+    it("revokes that one pull credential", async () => {
+      const { service, registryCredentialRepository } = setup({ host: HOST });
+
+      await service.revokePullCredential("credential-1");
+
+      expect(registryCredentialRepository.revoke).toHaveBeenCalledWith("credential-1");
+    });
+  });
+
   describe("isPullCredentialActive", () => {
     it.each([
       { state: "unrevoked", stored: { revokedAt: null }, active: true },

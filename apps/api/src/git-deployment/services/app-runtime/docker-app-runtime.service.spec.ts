@@ -297,6 +297,15 @@ describe(DockerAppRuntimeService.name, () => {
     });
   });
 
+  describe("isDeploymentOpen", () => {
+    it("reports a local container as open without asking Docker, since no chain can close it", async () => {
+      const { service, docker } = setup();
+
+      expect(await service.isDeploymentOpen()).toBe(true);
+      expect(docker).not.toHaveBeenCalled();
+    });
+  });
+
   describe("getStatus", () => {
     it("reports an app whose container publishes no port as gone", async () => {
       const { service, fetch } = setup({ published: undefined });

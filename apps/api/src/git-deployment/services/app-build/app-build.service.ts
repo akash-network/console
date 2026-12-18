@@ -260,7 +260,7 @@ export class AppBuildService {
     });
   }
 
-  /** Holds the App's lock across the runtime change, so a newer build or a removal waits for it and a build superseded meanwhile changes nothing. */
+  /** Holds the App's lock across the runtime change, so a newer build or a removal waits for it and a build superseded meanwhile changes nothing; the pull credential is committed before the lock, so an overlapping run may have revoked it by then. */
   async deploy(buildId: string): Promise<void> {
     const build = await this.appBuildRepository.findById(buildId);
     const app = build?.status === "deploying" ? await this.#findApp(build.appId) : undefined;
@@ -269,17 +269,22 @@ export class AppBuildService {
 
     await this.#stopBuild(app, build);
 
+    let credentialToRevokeOnFailure: string | null = null;
+
     try {
       const { credentials, credentialId } = await this.#issuePullCredentialsBeforeLocking(app.id);
+      credentialToRevokeOnFailure = credentialId;
 
-      await this.txService.transaction(async () => {
+      const outcome = await this.txService.transaction(async () => {
         const lockedApp = await this.appRepository.unscoped("git-deployment-builds").lockById(app.id);
         const current = await this.appBuildRepository.findById(buildId);
 
-        if (!lockedApp || current?.status !== "deploying" || !current.image) return;
+        if (!lockedApp || current?.status !== "deploying" || !current.image) return "skipped";
+        if (credentialId && !(await this.imageRegistryService.isPullCredentialActive(credentialId))) return "credential_revoked";
 
         const release = { image: current.image, credentials };
         const productionDeploymentRef = await this.txService.outsideTransaction(() => this.runtime.deploy(lockedApp, release));
+        if (productionDeploymentRef === lockedApp.productionDeploymentRef) credentialToRevokeOnFailure = null;
         const deadline = new Date(Date.now() + this.config.GIT_DEPLOYMENTS_DEPLOY_TIMEOUT_MINUTES * MINUTE_MS).toISOString();
 
         await this.appRepository
@@ -287,8 +292,13 @@ export class AppBuildService {
           .updateById(app.id, { productionDeploymentRef, ...(credentialId && { registryCredentialId: credentialId }) });
         if (credentialId) await this.imageRegistryService.revokePullCredentialsOtherThan(app.id, credentialId);
         await this.#watchLater(buildId, deadline);
+
+        return "deployed";
       });
+
+      if (outcome === "credential_revoked") await this.#deployLater(buildId);
     } catch (error) {
+      if (credentialToRevokeOnFailure) await this.imageRegistryService.revokePullCredential(credentialToRevokeOnFailure);
       if (error instanceof AppRuntimeBusyError || isAppBusy(error)) return await this.#deployLater(buildId);
 
       this.#logger.error({ event: "APP_DEPLOY_FAILED", buildId, error });

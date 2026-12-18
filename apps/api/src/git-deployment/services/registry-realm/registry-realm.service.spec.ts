@@ -5,18 +5,22 @@ import { mock } from "vitest-mock-extended";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { envSchema } from "@src/git-deployment/config/env.config";
 import { mintRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
+import type { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import type { AppBuildRepository } from "@src/git-deployment/repositories/app-build/app-build.repository";
 import type { RegistryCredentialRepository } from "@src/git-deployment/repositories/registry-credential/registry-credential.repository";
+import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-runtime";
 import type { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 import { BUILD_CREDENTIAL_GRACE_MS, REGISTRY_REALM_CHALLENGE, RegistryRealmService } from "./registry-realm.service";
 
-import { createAppBuild, createRegistryCredential } from "@test/seeders/git-deployment.seeder";
+import { createApp, createAppBuild, createRegistryCredential } from "@test/seeders/git-deployment.seeder";
 
 const NOW = new Date("2026-12-15T12:00:00.000Z");
 const ISSUED_AT = new Date("2026-12-15T12:00:00.000Z");
 const HOST = "registry.example.com";
 const RUN_IMAGE = `${HOST}/base/heroku-24:24`;
 const BUILD_TIMEOUT_MINUTES = 30;
+const APP_ID = "app-1";
+const PRODUCTION_DSEQ = "1234567";
 const REFUSED = { status: 401, message: "Invalid registry credentials", headers: { "WWW-Authenticate": REGISTRY_REALM_CHALLENGE } };
 
 describe(RegistryRealmService.name, () => {
@@ -91,7 +95,9 @@ describe(RegistryRealmService.name, () => {
       ])("refuses every Basic credential when the operator credential is not set in full: %o", async operator => {
         const { service } = setup(operator);
 
-        await expect(service.exchange({ authorization: basic(operator.operatorUsername, operator.operatorPassword), scopes: [] })).rejects.toMatchObject(REFUSED);
+        await expect(service.exchange({ authorization: basic(operator.operatorUsername, operator.operatorPassword), scopes: [] })).rejects.toMatchObject(
+          REFUSED
+        );
         await expect(service.exchange({ authorization: basic("pusher", "hunter2"), scopes: [] })).rejects.toMatchObject(REFUSED);
       });
     });
@@ -257,21 +263,77 @@ describe(RegistryRealmService.name, () => {
         });
       });
 
-      it("refuses a revoked credential", async () => {
-        const { service, logger, seedCredential } = setup({});
+      it("grants pull while the App's production deployment is open, read as the App's owner", async () => {
+        const { service, registryTokenService, appRepository, runtime, registryCredentialRepository, seedCredential } = setup({});
+        const { credential, secret, app } = seedCredential({});
+
+        await service.exchange({ authorization: basic(`pull_${credential.id}`, secret), scopes: ["repository:apps/app-1:pull"] });
+
+        expect(appRepository.unscoped).toHaveBeenCalledWith("git-deployment-registry-realm");
+        expect(appRepository.findById).toHaveBeenCalledWith(APP_ID);
+        expect(runtime.isDeploymentOpen).toHaveBeenCalledWith(app, PRODUCTION_DSEQ);
+        expect(registryCredentialRepository.revoke).not.toHaveBeenCalled();
+        expect(registryTokenService.sign).toHaveBeenCalledWith(expect.objectContaining({ subject: `pull_${credential.id}` }));
+      });
+
+      it("refuses the credential and revokes it once the App's production deployment has closed", async () => {
+        const { service, logger, runtime, registryCredentialRepository, registryTokenService, seedCredential } = setup({});
+        const { credential, secret } = seedCredential({});
+        runtime.isDeploymentOpen.mockResolvedValue(false);
+
+        await expect(service.exchange({ authorization: basic(`pull_${credential.id}`, secret), scopes: [] })).rejects.toMatchObject(REFUSED);
+        expect(registryCredentialRepository.revoke).toHaveBeenCalledWith(credential.id);
+        expect(registryTokenService.sign).not.toHaveBeenCalled();
+        expect(logger.warn).toHaveBeenCalledWith({ event: "REGISTRY_TOKEN_REFUSED", reason: "deployment_closed", kind: "pull", id: credential.id });
+      });
+
+      it("refuses a credential the App has not recorded yet while its production deployment is closed, without revoking it", async () => {
+        const { service, logger, runtime, registryCredentialRepository, seedCredential } = setup({});
+        const { credential, secret } = seedCredential({}, { registryCredentialId: faker.string.uuid() });
+        runtime.isDeploymentOpen.mockResolvedValue(false);
+
+        await expect(service.exchange({ authorization: basic(`pull_${credential.id}`, secret), scopes: [] })).rejects.toMatchObject(REFUSED);
+        expect(registryCredentialRepository.revoke).not.toHaveBeenCalled();
+        expect(logger.warn).toHaveBeenCalledWith({ event: "REGISTRY_TOKEN_REFUSED", reason: "deployment_closed", kind: "pull", id: credential.id });
+      });
+
+      it("refuses the credential of an App that has no production deployment, without asking the runtime", async () => {
+        const { service, logger, runtime, registryCredentialRepository, seedCredential } = setup({});
+        const { credential, secret } = seedCredential({}, { productionDeploymentRef: null });
+
+        await expect(service.exchange({ authorization: basic(`pull_${credential.id}`, secret), scopes: [] })).rejects.toMatchObject(REFUSED);
+        expect(runtime.isDeploymentOpen).not.toHaveBeenCalled();
+        expect(registryCredentialRepository.revoke).not.toHaveBeenCalled();
+        expect(logger.warn).toHaveBeenCalledWith({ event: "REGISTRY_TOKEN_REFUSED", reason: "no_production_deployment", kind: "pull", id: credential.id });
+      });
+
+      it("refuses the credential of an App that no longer exists", async () => {
+        const { service, logger, appRepository, runtime, seedCredential } = setup({});
+        const { credential, secret } = seedCredential({});
+        appRepository.findById.mockResolvedValue(undefined);
+
+        await expect(service.exchange({ authorization: basic(`pull_${credential.id}`, secret), scopes: [] })).rejects.toMatchObject(REFUSED);
+        expect(runtime.isDeploymentOpen).not.toHaveBeenCalled();
+        expect(logger.warn).toHaveBeenCalledWith({ event: "REGISTRY_TOKEN_REFUSED", reason: "app_gone", kind: "pull", id: credential.id });
+      });
+
+      it("refuses a revoked credential without reading its App", async () => {
+        const { service, logger, appRepository, seedCredential } = setup({});
         const { credential, secret } = seedCredential({ revokedAt: new Date() });
 
         await expect(service.exchange({ authorization: basic(`pull_${credential.id}`, secret), scopes: [] })).rejects.toMatchObject(REFUSED);
+        expect(appRepository.findById).not.toHaveBeenCalled();
         expect(logger.warn).toHaveBeenCalledWith({ event: "REGISTRY_TOKEN_REFUSED", reason: "credential_revoked", kind: "pull", id: credential.id });
       });
 
-      it("refuses another credential's secret", async () => {
-        const { service, logger, seedCredential } = setup({});
+      it("refuses another credential's secret without reading its App", async () => {
+        const { service, logger, appRepository, seedCredential } = setup({});
         const { credential } = seedCredential({});
 
         await expect(service.exchange({ authorization: basic(`pull_${credential.id}`, mintRegistrySecret().secret), scopes: [] })).rejects.toMatchObject(
           REFUSED
         );
+        expect(appRepository.findById).not.toHaveBeenCalled();
         expect(logger.warn).toHaveBeenCalledWith({ event: "REGISTRY_TOKEN_REFUSED", reason: "unknown_credentials", kind: "pull", id: credential.id });
       });
 
@@ -314,9 +376,23 @@ describe(RegistryRealmService.name, () => {
     const credentials = new Map<string, ReturnType<typeof createRegistryCredential>>();
     appBuildRepository.findById.mockImplementation(async id => builds.get(id));
     registryCredentialRepository.findById.mockImplementation(async id => credentials.get(id));
+    const apps = new Map<string, ReturnType<typeof createApp>>();
+    const appRepository = mock<AppRepository>();
+    appRepository.unscoped.mockReturnValue(appRepository);
+    appRepository.findById.mockImplementation(async id => apps.get(id));
+    const runtime = mock<AppRuntime>();
+    runtime.isDeploymentOpen.mockResolvedValue(true);
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
-    const service = new RegistryRealmService(config, registryTokenService, appBuildRepository, registryCredentialRepository, createLogger);
+    const service = new RegistryRealmService(
+      config,
+      registryTokenService,
+      appBuildRepository,
+      registryCredentialRepository,
+      appRepository,
+      runtime,
+      createLogger
+    );
 
     function seedBuild(overrides: Partial<ReturnType<typeof createAppBuild>>) {
       const { secret, hash } = mintRegistrySecret();
@@ -326,14 +402,27 @@ describe(RegistryRealmService.name, () => {
       return { build, secret };
     }
 
-    function seedCredential(overrides: Partial<ReturnType<typeof createRegistryCredential>>) {
+    function seedCredential(overrides: Partial<ReturnType<typeof createRegistryCredential>>, appOverrides: Partial<ReturnType<typeof createApp>> = {}) {
       const { secret, hash } = mintRegistrySecret();
-      const credential = createRegistryCredential({ appId: "app-1", secretHash: hash, ...overrides });
+      const credential = createRegistryCredential({ appId: APP_ID, secretHash: hash, ...overrides });
+      const app = createApp({ id: APP_ID, productionDeploymentRef: PRODUCTION_DSEQ, registryCredentialId: credential.id, ...appOverrides });
       credentials.set(credential.id, credential);
+      apps.set(app.id, app);
 
-      return { credential, secret };
+      return { credential, secret, app };
     }
 
-    return { service, registryTokenService, appBuildRepository, registryCredentialRepository, logger, createLogger, seedBuild, seedCredential };
+    return {
+      service,
+      registryTokenService,
+      appBuildRepository,
+      registryCredentialRepository,
+      appRepository,
+      runtime,
+      logger,
+      createLogger,
+      seedBuild,
+      seedCredential
+    };
   }
 });

@@ -5,9 +5,15 @@ import { inject, singleton } from "tsyringe";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { buildRegistryUsernameOf, matchesRegistrySecret, pullRegistryUsernameOf } from "@src/git-deployment/lib/registry-secret/registry-secret";
 import { appRepositoryOf, grantRegistryAccess, type RegistryGrant } from "@src/git-deployment/lib/registry-token/registry-scope";
+import { InjectAppRuntime } from "@src/git-deployment/providers/app-runtime.provider";
 import { type GitDeploymentConfig, InjectGitDeploymentConfig } from "@src/git-deployment/providers/config.provider";
+import { AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import { AppBuildRepository } from "@src/git-deployment/repositories/app-build/app-build.repository";
-import { RegistryCredentialRepository } from "@src/git-deployment/repositories/registry-credential/registry-credential.repository";
+import {
+  type RegistryCredentialOutput,
+  RegistryCredentialRepository
+} from "@src/git-deployment/repositories/registry-credential/registry-credential.repository";
+import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-runtime";
 import { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 
 /** A build may still be pushing its image when its time limit runs out, and the build is failed only by the next check after it. */
@@ -38,12 +44,14 @@ export class RegistryRealmService {
     private readonly registryTokenService: RegistryTokenService,
     private readonly appBuildRepository: AppBuildRepository,
     private readonly registryCredentialRepository: RegistryCredentialRepository,
+    private readonly appRepository: AppRepository,
+    @InjectAppRuntime() private readonly runtime: AppRuntime,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#logger = createLogger({ context: RegistryRealmService.name });
   }
 
-  /** Every exchange reads the database, so a credential stops working at the next exchange after its build ends or it is revoked. */
+  /** Every exchange reads the database, so a credential stops working at the next exchange after its build ends, its App's deployment closes or it is revoked. */
   async exchange({ authorization, scopes }: { authorization: string | undefined; scopes: readonly string[] }): Promise<RegistryTokenResponse> {
     if (!this.registryTokenService.isConfigured) {
       throw createError(503, "The image registry of this Console environment does not use token auth", { errorCode: "registry_token_auth_not_configured" });
@@ -105,7 +113,23 @@ export class RegistryRealmService {
     if (!credential || !matchesRegistrySecret(secret, credential.secretHash)) return { refused: "unknown_credentials", kind: "pull", id: credentialId };
     if (credential.revokedAt) return { refused: "credential_revoked", kind: "pull", id: credentialId };
 
+    const refused = await this.#findProductionDeploymentRefusal(credential);
+
+    if (refused) return { refused, kind: "pull", id: credentialId };
+
     return { subject: pullRegistryUsernameOf(credentialId), grants: [{ repository: appRepositoryOf(credential.appId), actions: ["pull"] }] };
+  }
+
+  /** Only the credential recorded for the App's deployment is revoked, since a deploy still holding the App's lock may have handed out a newer one before recording it. */
+  async #findProductionDeploymentRefusal(credential: RegistryCredentialOutput): Promise<string | undefined> {
+    const app = await this.appRepository.unscoped("git-deployment-registry-realm").findById(credential.appId);
+
+    if (!app) return "app_gone";
+    if (!app.productionDeploymentRef) return "no_production_deployment";
+    if (await this.runtime.isDeploymentOpen(app, app.productionDeploymentRef)) return undefined;
+    if (app.registryCredentialId === credential.id) await this.registryCredentialRepository.revoke(credential.id);
+
+    return "deployment_closed";
   }
 
   #isOperatorUsername(username: string): boolean {

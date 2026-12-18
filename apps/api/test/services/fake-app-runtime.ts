@@ -24,6 +24,7 @@ export class FakeAppRuntime implements AppRuntime {
   readonly #removedAppIds = new Set<string>();
   readonly #unavailableAppIds = new Set<string>();
   readonly #unfundedUserIds = new Set<string>();
+  readonly #closedDeploymentRefs = new Set<string>();
   #nextDseq = FIRST_DSEQ;
 
   async assertCanStartBuild(owner: AppOwner): Promise<void> {
@@ -67,6 +68,14 @@ export class FakeAppRuntime implements AppRuntime {
 
   async getStatus(app: AppOutput): Promise<AppRuntimeStatus> {
     return this.#statuses.get(app.id) ?? { state: "pending" };
+  }
+
+  async isDeploymentOpen(_owner: AppOwner, deploymentRef: string): Promise<boolean> {
+    return !this.#closedDeploymentRefs.has(deploymentRef);
+  }
+
+  closeDeployment(deploymentRef: string): void {
+    this.#closedDeploymentRefs.add(deploymentRef);
   }
 
   async remove(app: AppOutput): Promise<void> {
