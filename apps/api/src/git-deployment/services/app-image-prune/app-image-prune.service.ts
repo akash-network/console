@@ -73,11 +73,10 @@ export class AppImagePruneService {
     const rollbackTargets = builds.filter(({ status, image }) => status === "ready" && image).slice(0, this.config.GIT_DEPLOYMENTS_RETAINED_IMAGES);
     const unfinished = builds.filter(({ status }) => UNFINISHED_BUILD_STATUSES.includes(status));
 
-    return new Set(
-      [...[...production, ...rollbackTargets, ...unfinished].map(({ image }) => digestOf(image)), ...unfinished.map(({ id }) => taggedDigests.get(id))].filter(
-        isDefined
-      )
-    );
+    const pinnedDigests = [...production, ...rollbackTargets, ...unfinished].map(({ image }) => digestOf(image));
+    const pushedDigests = unfinished.map(({ id }) => taggedDigests.get(id));
+
+    return new Set([...pinnedDigests, ...pushedDigests].filter(isDefined));
   }
 
   /** A registry that keeps deletion turned off refuses every manifest alike, so the first refusal ends the run. */
