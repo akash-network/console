@@ -246,13 +246,41 @@ describe(GithubService.name, () => {
       await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 429, errorCode: "github_rate_limited" });
     });
 
-    it("throws a 404 when Console is no longer installed on a listed installation", async () => {
+    it("leaves out an installation Console is no longer installed on and keeps the others", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(
+        fetchMock,
+        [
+          { id: 222, login: "akash-network", readableByUser: 1, coveredByInstallation: 1 },
+          { id: 333, login: "ovrclk", readableByUser: 2, coveredByInstallation: 2 }
+        ],
+        { "/app/installations/222/access_tokens": () => jsonResponse({ message: "Not Found" }, 404) }
+      );
+
+      expect((await service.findInstallationsOfUser("oauth-code")).map(({ installationId }) => installationId)).toEqual(["333"]);
+    });
+
+    it("leaves out a suspended installation and keeps the others", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(
+        fetchMock,
+        [
+          { id: 222, login: "akash-network", readableByUser: 1, coveredByInstallation: 1 },
+          { id: 333, login: "ovrclk", readableByUser: 2, coveredByInstallation: 2 }
+        ],
+        { "/app/installations/222/access_tokens": () => jsonResponse({ message: "This installation has been suspended" }, 403) }
+      );
+
+      expect((await service.findInstallationsOfUser("oauth-code")).map(({ installationId }) => installationId)).toEqual(["333"]);
+    });
+
+    it("throws a 503 when GitHub fails to issue an installation's token", async () => {
       const { service, fetchMock } = setup({ settings: APP_SETTINGS });
       serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: 1, coveredByInstallation: 1 }], {
-        "/app/installations/222/access_tokens": () => jsonResponse({ message: "Not Found" }, 404)
+        "/app/installations/222/access_tokens": () => jsonResponse({}, 500)
       });
 
-      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 404, errorCode: "github_installation_not_found" });
+      await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject({ status: 503, errorCode: "github_unavailable" });
     });
 
     it("throws a 503 without calling GitHub when the GitHub App is not configured", async () => {

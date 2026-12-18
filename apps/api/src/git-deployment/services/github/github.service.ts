@@ -1,5 +1,5 @@
 import { PromisePool } from "@supercharge/promise-pool";
-import createError from "http-errors";
+import createError, { isHttpError } from "http-errors";
 import { inject, singleton } from "tsyringe";
 
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
@@ -196,9 +196,15 @@ export class GithubService {
   /** The user's list holds only the installation's repositories the user has explicit access to, so equal counts mean the same repositories. */
   async #canReadEveryRepositoryOf(installationId: string, userToken: string): Promise<boolean> {
     const readableByUser = await this.#countRepositories(`/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=1`, userToken);
-    const coveredByInstallation = await this.#countRepositories("/installation/repositories?per_page=1", await this.createInstallationToken(installationId));
+    const installationToken = await this.createInstallationToken(installationId).catch(error => {
+      if (isUnusableInstallation(error)) return undefined;
 
-    return readableByUser === coveredByInstallation;
+      throw error;
+    });
+
+    if (!installationToken) return false;
+
+    return readableByUser === (await this.#countRepositories("/installation/repositories?per_page=1", installationToken));
   }
 
   async #countRepositories(path: string, token: string): Promise<number> {
@@ -317,6 +323,11 @@ function isRateLimited(response: Response): boolean {
   if (response.status === 429) return true;
 
   return response.status === 403 && (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after"));
+}
+
+/** A suspended or removed installation can't be checked, so it is left out of the list rather than failing every other one. */
+function isUnusableInstallation(error: unknown): boolean {
+  return isHttpError(error) && (error.errorCode === "github_installation_not_found" || error.errorCode === "github_access_refused");
 }
 
 function githubError(response: Response) {
