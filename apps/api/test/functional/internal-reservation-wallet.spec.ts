@@ -3,19 +3,22 @@ import { container } from "tsyringe";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { UserWalletRepository } from "@src/billing/repositories";
+import type { ApiPgDatabase } from "@src/core";
+import { POSTGRES_DB, resolveTable } from "@src/core";
 import { CORE_CONFIG } from "@src/core/providers/config.provider";
 import { app } from "@src/rest-app";
 
+import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
 import { seedReservation } from "@test/seeders/db/reservation.seeder";
 import { seedOrganizationWallet } from "@test/seeders/db/user-with-wallet.seeder";
 
+afterAll(async () => {
+  await container.dispose();
+});
+
 describe("POST /internal/v1/reservations/{reservationId}/wallet", () => {
   const internalToken = container.resolve(CORE_CONFIG).INTERNAL_API_TOKEN;
-
-  afterAll(async () => {
-    await container.dispose();
-  });
 
   it("rejects a caller with no token", async () => {
     const { reservation } = await setup();
@@ -101,10 +104,6 @@ describe("POST /internal/v1/reservations/{reservationId}/wallet", () => {
 describe("internal reservation wallet fundings", () => {
   const internalToken = container.resolve(CORE_CONFIG).INTERNAL_API_TOKEN;
 
-  afterAll(async () => {
-    await container.dispose();
-  });
-
   it("rejects a funding with no token", async () => {
     const { reservation } = await setup();
 
@@ -140,6 +139,39 @@ describe("internal reservation wallet fundings", () => {
     expect(response.status).toBe(400);
   });
 
+  it("answers an invoice already funded with its funding, and lists it", async () => {
+    const { reservation } = await setup();
+    const funding = await seedFunding(reservation.id);
+
+    const response = await fund(reservation.id, { ...validBody(), stripeInvoiceId: funding.stripeInvoiceId });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: {
+        id: funding.id,
+        reservationId: reservation.id,
+        stripeInvoiceId: funding.stripeInvoiceId,
+        address: funding.address,
+        amountCents: funding.amountCents,
+        status: "landed",
+        txHash: funding.txHash,
+        fundedBy: funding.fundedBy,
+        createdAt: funding.createdAt.toISOString()
+      }
+    });
+    expect(await (await listFundings(reservation.id)).json()).toEqual({ data: [expect.objectContaining({ id: funding.id })] });
+  });
+
+  it("refuses an invoice that already funded another reservation", async () => {
+    const { reservation } = await setup();
+    const other = await setup();
+    const funding = await seedFunding(other.reservation.id);
+
+    const response = await fund(reservation.id, { ...validBody(), stripeInvoiceId: funding.stripeInvoiceId });
+
+    expect(response.status).toBe(409);
+  });
+
   it("lists no fundings for a reservation never funded", async () => {
     const { reservation } = await setup();
 
@@ -154,6 +186,24 @@ describe("internal reservation wallet fundings", () => {
 
     expect(response.status).toBe(404);
   });
+
+  async function seedFunding(reservationId: string) {
+    const [funding] = await container
+      .resolve<ApiPgDatabase>(POSTGRES_DB)
+      .insert(resolveTable("ReservationFundings"))
+      .values({
+        reservationId,
+        stripeInvoiceId: `in_${faker.string.alphanumeric(14)}`,
+        address: createAkashAddress(),
+        amountCents: 103_000,
+        status: "landed",
+        txHash: faker.string.hexadecimal({ length: 64, prefix: "" }).toUpperCase(),
+        fundedBy: "finance@example.com"
+      })
+      .returning();
+
+    return funding;
+  }
 
   function validBody() {
     return { stripeInvoiceId: `in_${faker.string.alphanumeric(14)}`, amountCents: 103_000, fundedBy: "finance@example.com" };
