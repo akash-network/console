@@ -172,7 +172,13 @@ export const AppBuildWithLogsResponseSchema = z.object({ data: AppBuildSchema.ex
 
 export const AppBuildReportParamsSchema = z.object({ buildId: z.string().uuid() });
 export const AppBuildLogsQuerySchema = z.object({ offset: z.coerce.number().int().min(0) });
-export const AppBuildResultRequestSchema = z.object({ status: z.enum(["succeeded", "failed"]) });
+export const AppBuildResultRequestSchema = z.object({
+  status: z.enum(["succeeded", "failed"]),
+  digest: z
+    .string()
+    .regex(/^sha256:[a-f0-9]{64}$/)
+    .optional()
+});
 
 export type InspectAppRepositoryRequest = z.infer<typeof InspectAppRepositoryRequestSchema>;
 export type InspectAppRepositoryResponse = z.infer<typeof InspectAppRepositoryResponseSchema>;

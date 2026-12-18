@@ -35,7 +35,8 @@ import {
   BUILD_FAILED_MESSAGE,
   IMAGE_SIZE_UNKNOWN_MESSAGE,
   NO_IMAGE_MESSAGE,
-  SUPERSEDED_MESSAGE
+  SUPERSEDED_MESSAGE,
+  UNBOUND_IMAGE_MESSAGE
 } from "@src/git-deployment/services/app-build/app-build.service";
 import { QueuePushedAppBuildHandler } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.handler";
 import { QueuePushedAppBuild } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.job";
@@ -495,7 +496,7 @@ describe("Git deployments", () => {
       const buildEnv = runtime.runOf(buildId)?.env;
       const token = runtime.reportTokenOf(buildId) ?? "";
       const logsResponse = await reportLogs(buildId, { offset: 0, chunk: "Building with Cloud Native Buildpacks\n", token });
-      const resultResponse = await reportResult(buildId, { status: "succeeded", token });
+      const resultResponse = await reportResult(buildId, { status: "succeeded", digest, token });
       await waitForProduction(createdApp.id, buildId, owner.token);
 
       expect(created.status).toBe(201);
@@ -678,7 +679,7 @@ describe("Git deployments", () => {
       const { app: builtApp, build, token } = await seedBuildingBuild(owner);
       nock(`http://${REGISTRY_HOST}`).get(`/v2/apps/${builtApp.id}/manifests/${build.id}`).reply(404);
 
-      const response = await reportResult(build.id, { status: "succeeded", token });
+      const response = await reportResult(build.id, { status: "succeeded", digest: createDigest(), token });
 
       expect(response.status).toBe(204);
       expect(await findBuild(build.id)).toMatchObject({ status: "failed", error: NO_IMAGE_MESSAGE, image: null });
@@ -688,9 +689,9 @@ describe("Git deployments", () => {
       const { owner, reportResult, seedBuildingBuild, servePushedImage, findBuild } = await setup();
       await seedOrganizationWallet({ organizationId: owner.organization.id, isTrialing: true });
       const { app: builtApp, build, token } = await seedBuildingBuild(owner);
-      servePushedImage(builtApp.id, build.id, { layerBytes: 2.5 * GB - CONFIG_BYTES });
+      const digest = servePushedImage(builtApp.id, build.id, { layerBytes: 2.5 * GB - CONFIG_BYTES });
 
-      const response = await reportResult(build.id, { status: "succeeded", token });
+      const response = await reportResult(build.id, { status: "succeeded", digest, token });
 
       expect(response.status).toBe(204);
       expect(await findBuild(build.id)).toMatchObject({
@@ -706,19 +707,19 @@ describe("Git deployments", () => {
     it("fails a build whose image the registry cannot account for blob by blob, without deploying it", async () => {
       const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
       const { app: builtApp, build, token } = await seedBuildingBuild(owner);
-      const [configDigest, layerDigest] = [createDigest(), createDigest()];
+      const [digest, configDigest, layerDigest] = [createDigest(), createDigest(), createDigest()];
       const registry = nock(`http://${REGISTRY_HOST}`);
       registry
         .get(`/v2/apps/${builtApp.id}/manifests/${build.id}`)
         .reply(
           200,
           { config: { digest: configDigest, size: 1 }, layers: [{ digest: layerDigest, size: 1 }] },
-          { "Docker-Content-Digest": createDigest(), "Content-Type": "application/vnd.oci.image.manifest.v1+json" }
+          { "Docker-Content-Digest": digest, "Content-Type": "application/vnd.oci.image.manifest.v1+json" }
         );
       registry.head(`/v2/apps/${builtApp.id}/blobs/${configDigest}`).reply(200, undefined, { "Content-Length": "1000" });
       registry.head(`/v2/apps/${builtApp.id}/blobs/${layerDigest}`).reply(503);
 
-      const response = await reportResult(build.id, { status: "succeeded", token });
+      const response = await reportResult(build.id, { status: "succeeded", digest, token });
 
       expect(response.status).toBe(204);
       expect(await findBuild(build.id)).toMatchObject({ status: "failed", image: null, error: IMAGE_SIZE_UNKNOWN_MESSAGE });
@@ -731,10 +732,44 @@ describe("Git deployments", () => {
       const { app: builtApp, build, token } = await seedBuildingBuild(owner);
       const digest = servePushedImage(builtApp.id, build.id, { layerBytes: 2.5 * GB });
 
-      const response = await reportResult(build.id, { status: "succeeded", token });
+      const response = await reportResult(build.id, { status: "succeeded", digest, token });
 
       expect(response.status).toBe(204);
       expect(await findBuild(build.id)).toMatchObject({ status: "deploying", image: `${REGISTRY_HOST}/apps/${builtApp.id}@${digest}`, error: null });
+    });
+
+    it("fails a build whose tag resolves to another image than the one it reports pushing, without deploying it, and stops its lease", async () => {
+      const { owner, reportResult, seedBuildingBuild, servePushedImage, findBuild } = await setup();
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
+      servePushedImage(builtApp.id, build.id);
+
+      const response = await reportResult(build.id, { status: "succeeded", digest: createDigest(), token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", image: null, error: UNBOUND_IMAGE_MESSAGE });
+      expect(runtime.releasesOf(builtApp.id)).toEqual([]);
+      expect(runtime.hasStoppedBuild(buildRefOf(build.id))).toBe(true);
+    });
+
+    it("fails a build that reports success without the digest it pushed", async () => {
+      const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
+
+      const response = await reportResult(build.id, { status: "succeeded", token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", image: null, error: UNBOUND_IMAGE_MESSAGE });
+      expect(runtime.releasesOf(builtApp.id)).toEqual([]);
+    });
+
+    it("refuses a result whose digest is not a sha256 digest, leaving the build as it was", async () => {
+      const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
+      const { build, token } = await seedBuildingBuild(owner);
+
+      const response = await reportResult(build.id, { status: "succeeded", digest: "sha256:not-a-digest", token });
+
+      expect(response.status).toBe(400);
+      expect(await findBuild(build.id)).toEqual(build);
     });
 
     it("ignores the result of a build that already ended", async () => {
@@ -1211,11 +1246,11 @@ describe("Git deployments", () => {
       });
     }
 
-    async function reportResult(buildId: string, { status, token }: { status: "succeeded" | "failed"; token?: string }) {
+    async function reportResult(buildId: string, { status, digest, token }: { status: "succeeded" | "failed"; digest?: string; token?: string }) {
       return await fetch(`${apiUrl}/v1/app-builds/${buildId}/result`, {
         method: "POST",
         headers: { "content-type": "application/json", ...(token && { "x-console-build-token": token }) },
-        body: JSON.stringify({ status })
+        body: JSON.stringify({ status, digest })
       });
     }
 

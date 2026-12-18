@@ -47,6 +47,28 @@ describe(RegistryTokenService.name, () => {
       expect(await service.sign({ subject: "build_1", access: ACCESS, ttlSeconds: 30 })).toMatchObject({ expiresIn: 30 });
     });
 
+    it("ends the token at the moment it may live no later than, when that comes before its ttl runs out", async () => {
+      const { service, signing } = setup({ ttlSeconds: "300" });
+
+      const signed = await service.sign({ subject: "build_1", access: ACCESS, notAfter: new Date(NOW.getTime() + 90_999) });
+      const { payload } = await jwtVerify(signed.token, signing.publicKey, { currentDate: NOW });
+
+      expect(signed).toMatchObject({ expiresIn: 90, issuedAt: NOW });
+      expect(payload.exp).toBe(NOW.getTime() / 1000 + 90);
+    });
+
+    it("keeps the ttl when the moment the token may live no later than comes after it", async () => {
+      const { service } = setup({ ttlSeconds: "300" });
+
+      expect(await service.sign({ subject: "build_1", access: ACCESS, notAfter: new Date(NOW.getTime() + 301_000) })).toMatchObject({ expiresIn: 300 });
+    });
+
+    it("signs an already expired token when the moment it may live no later than has passed", async () => {
+      const { service } = setup({ ttlSeconds: "300" });
+
+      expect(await service.sign({ subject: "build_1", access: ACCESS, notAfter: new Date(NOW.getTime() - 5_000) })).toMatchObject({ expiresIn: 0 });
+    });
+
     it("throws a 503 when token auth is not configured", async () => {
       const { service } = setup({ privateKey: "" });
 

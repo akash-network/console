@@ -31,7 +31,7 @@ type RegistrySession = { authorization: string | undefined };
 type ManifestRequest = { appId: string; reference: string; deadline: AbortSignal; session: RegistrySession };
 
 /** `bytes` is what the registry holds for the image as measured blob by blob, and undefined when the registry could not account for every blob. */
-export type PushedImage = { reference: string; bytes: number | undefined };
+export type PushedImage = { reference: string; digest: string; bytes: number | undefined };
 
 /** `credentialId` names the stored credential, and both are absent without token auth. */
 export type IssuedPullCredentials = { credentials: RegistryCredentials | undefined; credentialId: string | null };
@@ -104,7 +104,7 @@ export class ImageRegistryService {
     if (response.status === 404) return undefined;
     if (!response.ok || !digest) throw new Error(`The image registry answered with status ${response.status} for build ${buildId}`);
 
-    return { reference: `${this.#host}/${appRepositoryOf(appId)}@${digest}`, bytes: await this.#measure(request, response) };
+    return { reference: `${this.#host}/${appRepositoryOf(appId)}@${digest}`, digest, bytes: await this.#measure(request, response) };
   }
 
   /** The manifests come from whatever the build pushed, so every bound here holds against a hostile one and any doubt leaves the size unknown. */

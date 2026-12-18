@@ -49,7 +49,8 @@ describe(RegistryRealmService.name, () => {
         expect(response).toEqual({ token: "signed-token", access_token: "signed-token", expires_in: 300, issued_at: "2026-12-15T12:00:00.000Z" });
         expect(registryTokenService.sign).toHaveBeenCalledWith({
           subject: "pusher",
-          access: [{ type: "repository", name: "base/heroku-24", actions: ["pull", "push"] }]
+          access: [{ type: "repository", name: "base/heroku-24", actions: ["pull", "push"] }],
+          notAfter: undefined
         });
       });
 
@@ -69,7 +70,7 @@ describe(RegistryRealmService.name, () => {
         const { service, registryTokenService } = setup({ operatorUsername });
 
         await expect(service.exchange({ authorization: basic(operatorUsername, "hunter2"), scopes: [] })).resolves.toMatchObject({ token: "signed-token" });
-        expect(registryTokenService.sign).toHaveBeenCalledWith({ subject: operatorUsername, access: [] });
+        expect(registryTokenService.sign).toHaveBeenCalledWith({ subject: operatorUsername, access: [], notAfter: undefined });
       });
 
       it("refuses another password for the operator username", async () => {
@@ -119,9 +120,10 @@ describe(RegistryRealmService.name, () => {
     });
 
     describe("with a build credential", () => {
-      it("grants push and pull on the build's App and pull on the run image, and nothing on another App", async () => {
+      it("grants push and pull on the build's App and pull on the run image, and nothing on another App, until the build's credential ends", async () => {
         const { service, registryTokenService, appBuildRepository, seedBuild } = setup({});
-        const { build, secret } = seedBuild({});
+        const startedAt = new Date(NOW.getTime() - 60_000);
+        const { build, secret } = seedBuild({ startedAt });
 
         await service.exchange({
           authorization: basic(`build_${build.id}`, secret),
@@ -134,7 +136,8 @@ describe(RegistryRealmService.name, () => {
           access: [
             { type: "repository", name: "apps/app-1", actions: ["pull", "push"] },
             { type: "repository", name: "base/heroku-24", actions: ["pull"] }
-          ]
+          ],
+          notAfter: new Date(startedAt.getTime() + BUILD_TIMEOUT_MINUTES * 60_000 + BUILD_CREDENTIAL_GRACE_MS)
         });
       });
 
@@ -259,7 +262,8 @@ describe(RegistryRealmService.name, () => {
         expect(registryCredentialRepository.findById).toHaveBeenCalledWith(credential.id);
         expect(registryTokenService.sign).toHaveBeenCalledWith({
           subject: `pull_${credential.id}`,
-          access: [{ type: "repository", name: "apps/app-1", actions: ["pull"] }]
+          access: [{ type: "repository", name: "apps/app-1", actions: ["pull"] }],
+          notAfter: undefined
         });
       });
 

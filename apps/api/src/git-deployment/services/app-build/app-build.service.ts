@@ -42,6 +42,8 @@ export const BUILD_FAILED_MESSAGE = "The build failed. The build log shows what 
 export const NO_IMAGE_MESSAGE = "The build finished without pushing an image.";
 export const IMAGE_SIZE_UNKNOWN_MESSAGE =
   "Console could not measure the image this build pushed, so it was not deployed. Deploy again, and contact support if this keeps happening.";
+export const UNBOUND_IMAGE_MESSAGE =
+  "Console could not confirm that the image tagged for this build is the one the build pushed, so it was not deployed. Deploy again to retry.";
 export const SUPERSEDED_MESSAGE = "Replaced by a newer deployment.";
 export const NOT_READY_MESSAGE = "The deployment did not become ready in time.";
 export const MAX_COMMIT_AUTHOR_LENGTH = 255;
@@ -54,6 +56,8 @@ export const LEASE_CLOSED_MESSAGE =
   "The build was interrupted because the provider running it ended its lease. Your code did not cause this; deploy again to retry.";
 
 type BuildInterruption = "runner_silent" | "runner_never_started" | "lease_closed" | "time_limit";
+
+type BuildResult = { status: "succeeded" | "failed"; digest?: string };
 
 type QueuedBuild = { trigger: AppBuildTrigger; branch: string; commit: GithubCommit; requestedAt?: Date };
 
@@ -228,16 +232,26 @@ export class AppBuildService {
     if (!appended) throw createError(409, "Another part of the build log was stored at the same time. Send this part again.");
   }
 
-  /** The build's word is only a signal: success counts once the registry itself answers for the image. */
-  async reportResult(buildId: string, token: string, status: "succeeded" | "failed"): Promise<void> {
+  /** Success counts only once the registry's tag for the build resolves to the digest the build itself pushed, since every push token of the App can write that tag. */
+  async reportResult(buildId: string, token: string, { status, digest }: BuildResult): Promise<void> {
     const build = await this.#authenticateReport(buildId, token);
 
     if (build.status !== "building") return;
+
+    if (status === "succeeded" && !digest) {
+      await this.#refuseUnboundImage(build, { reportedDigest: undefined, taggedDigest: undefined });
+      return;
+    }
 
     const image = status === "succeeded" ? await this.imageRegistryService.findPushedImage({ appId: build.appId, buildId }) : undefined;
 
     if (!image) {
       await this.#failAndStop(build, status === "succeeded" ? NO_IMAGE_MESSAGE : BUILD_FAILED_MESSAGE);
+      return;
+    }
+
+    if (image.digest !== digest) {
+      await this.#refuseUnboundImage(build, { reportedDigest: digest, taggedDigest: image.digest });
       return;
     }
 
@@ -258,6 +272,12 @@ export class AppBuildService {
 
       if (deploying) await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId, step: "deploy" }));
     });
+  }
+
+  async #refuseUnboundImage(build: AppBuildOutput, digests: { reportedDigest: string | undefined; taggedDigest: string | undefined }): Promise<void> {
+    const failed = await this.#failAndStop(build, UNBOUND_IMAGE_MESSAGE);
+
+    if (failed) this.#logger.warn({ event: "APP_BUILD_IMAGE_NOT_BOUND_TO_BUILD", appId: build.appId, buildId: build.id, ...digests });
   }
 
   /** Holds the App's lock across the runtime change, so a newer build or a removal waits for it and a build superseded meanwhile changes nothing; the pull credential is committed before the lock, so an overlapping run may have revoked it by then. */
