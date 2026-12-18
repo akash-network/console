@@ -30,9 +30,11 @@ The long-running roles run from plain manifests in the cluster's GitOps reposito
 | `<namespace>-<chain>`     | sync, jobs | `GCP_SERVICE_ACCOUNT_KEY` for the writer service account, plus any private RPC nodes |
 | `<namespace>-<chain>_api` | api        | `GCP_SERVICE_ACCOUNT_KEY` for the read-only service account                          |
 
-The database is a Cloud SQL instance that only accepts IAM logins, and the cluster runs outside GCP. So each pod runs a `cloud-sql-proxy` sidecar that logs in with the service account key (JSON) stored under `GCP_SERVICE_ACCOUNT_KEY`, and the app connects to `127.0.0.1:5432` with a `POSTGRES_DB_URI` that carries no password. The sync and jobs pods also point `GOOGLE_APPLICATION_CREDENTIALS` at the same key for the archive bucket. Settings that are not secret (`POSTGRES_DB_URI`, `ARCHIVE_BUCKET`, `GENESIS_IMPORT`) are set in the manifests. The api role's `SERVER_ORIGIN` belongs there too once the api has a public origin; it is optional, and the beta manifests leave it unset.
+The database is a Cloud SQL instance that only accepts IAM logins, and the cluster runs outside GCP. So each pod runs a `cloud-sql-proxy` sidecar that logs in with the service account key (JSON) stored under `GCP_SERVICE_ACCOUNT_KEY`, and the app connects to `127.0.0.1:5432` with a `POSTGRES_DB_URI` that carries no password. The sync and jobs pods also point `GOOGLE_APPLICATION_CREDENTIALS` at the same key for the archive bucket. The key is only ever a mounted file: no pod loads a whole secret into its environment, and a private RPC node list reaches the app as `RPC_NODE_ENDPOINTS` through a `secretKeyRef` for that one key. Settings that are not secret (`POSTGRES_DB_URI`, `ARCHIVE_BUCKET`, `GENESIS_IMPORT`) are set in the manifests. The api role's `SERVER_ORIGIN` belongs there too once the api has a public origin; it is optional, and the beta manifests leave it unset.
 
-Every push to the `feat/indexer-scaffold-chain-indexer-app` branch that touches the app builds `ghcr.io/akash-network/console-chain-indexer:0.0.0-<commit sha>` (the "Build chain-indexer beta image" workflow). To deploy a build, open a pull request in `ovrclk/k8s-console` that sets that tag on the chain's three Deployments. Flux rolls it out once the pull request merges.
+Every push to the `feat/indexer-scaffold-chain-indexer-app` branch that touches the app builds `ghcr.io/akash-network/console-chain-indexer:0.0.0-<commit sha>` (the "Build chain-indexer beta image" workflow). To deploy a build, open a pull request in `ovrclk/k8s-console` that sets that tag and its digest (`<tag>@sha256:...`) on the chain's three Deployments. `docker buildx imagetools inspect ghcr.io/akash-network/console-chain-indexer:<tag>` prints the digest. Flux rolls it out once the pull request merges.
+
+The pods follow the workload security baseline in that repository's `AGENTS.md`. They run as uid 1001 with a read-only root filesystem, so the only writable path is the `/tmp` volume, and a role that writes a file (such as `PARITY_OUTPUT`) must write it there. Every capability is dropped except `NET_BIND_SERVICE`, which the image sets on `node` and without which the container cannot start.
 
 The backfill Jobs of phases 1, 2 and 5 are not in the GitOps repository, because each one is a one-off with its own range. Run them from the same image, reusing the chain's ConfigMap and writer secret, one Job name per range:
 
@@ -49,13 +51,16 @@ spec:
       restartPolicy: Never
       containers:
         - name: backfill
-          image: ghcr.io/akash-network/console-chain-indexer:<version the sync role runs>
+          image: ghcr.io/akash-network/console-chain-indexer:<tag and digest the sync role runs>
           envFrom:
-            - secretRef:
-                name: chain-indexer-mainnet-secret
             - configMapRef:
                 name: chain-indexer-mainnet-config
           env:
+            - name: RPC_NODE_ENDPOINTS
+              valueFrom:
+                secretKeyRef:
+                  name: chain-indexer-mainnet-secret
+                  key: RPC_NODE_ENDPOINTS
             - name: INDEXER_ROLE
               value: backfill
             - name: BACKFILL_ARCHIVE_ONLY
@@ -66,7 +71,7 @@ spec:
               value: "4999999"
 ```
 
-Give the Job the same `cloud-sql-proxy` sidecar, key mount and `POSTGRES_DB_URI` as the sync pod. A Job only completes when every container has exited, and the proxy never exits on its own. Declare it as an init container with `restartPolicy: Always` (Kubernetes 1.29 or later), which stops it once the backfill container is done.
+Give the Job the same `cloud-sql-proxy` sidecar, key mount, security context, `/tmp` volume and `POSTGRES_DB_URI` as the sync pod. A Job only completes when every container has exited, and the proxy never exits on its own. Declare it as an init container with `restartPolicy: Always` (Kubernetes 1.29 or later), which stops it once the backfill container is done.
 
 ## Phase 1: build the archive in parallel
 
