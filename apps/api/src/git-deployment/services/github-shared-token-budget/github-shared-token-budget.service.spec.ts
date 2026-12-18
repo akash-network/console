@@ -101,8 +101,30 @@ describe(GithubSharedTokenBudget.name, () => {
     expect(() => budget.charge()).toThrow(expect.objectContaining(BUDGET_EXCEEDED));
   });
 
+  it("keeps each organization's spend apart", () => {
+    const { budget, actAs } = setup({ userLimit: 100, organizationLimit: 1 });
+    const user = createUser();
+    actAs({ user, organization: createOrganizationContext() });
+    budget.charge();
+
+    actAs({ user, organization: createOrganizationContext() });
+
+    expect(() => budget.charge()).not.toThrow();
+  });
+
+  it("counts only the user for a request made outside any organization", () => {
+    const { budget, actAs } = setup({ userLimit: 1, organizationLimit: 1 });
+    actAs({ user: createUser() });
+    budget.charge();
+
+    actAs({ user: createUser() });
+
+    expect(() => budget.charge()).not.toThrow();
+  });
+
   it("never refuses a request made outside any request context", () => {
-    const { budget } = setup({ userLimit: 1, organizationLimit: 1, hasContext: false });
+    const { budget, actAs } = setup({ userLimit: 1, organizationLimit: 1, hasContext: false });
+    actAs({ user: createUser(), organization: createOrganizationContext() });
 
     expect(() => chargeTimes(budget, 3)).not.toThrow();
   });

@@ -1013,6 +1013,25 @@ describe(GithubService.name, () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
+    it("keeps a read of exactly the cached size bound", async () => {
+      const { service, fetchMock } = setup({ responses: [chunkedResponse("a".repeat(1024 * 1024))] });
+
+      expect(await service.readFile(REPOSITORY, "model.bin", "main")).toBeUndefined();
+      expect(await service.readFile(REPOSITORY, "model.bin", "main")).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the headers of a read too large to keep, so a long branch list still follows its next page", async () => {
+      const longNames = Array.from({ length: 4_000 }, (_, index) => ({ name: `${"b".repeat(300)}-${index}` }));
+      const nextPage = `<${API_URL}/repos/akash-network/console/branches?page=2>; rel="next"`;
+      const { service } = setup({ responses: [chunkedResponse(JSON.stringify(longNames), { headers: { link: nextPage } }), jsonResponse([{ name: "main" }])] });
+
+      const branches = await service.listBranches(REPOSITORY);
+
+      expect(branches).toHaveLength(4_001);
+      expect(branches.at(-1)).toBe("main");
+    });
+
     it("stops reading a file too large to keep once the caller has read enough", async () => {
       const cancel = vi.fn();
       const { service } = setup({ responses: [chunkedResponse("a".repeat(4 * 1024 * 1024), { cancel })] });
@@ -1034,7 +1053,7 @@ describe(GithubService.name, () => {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
 
-  function chunkedResponse(text: string, { cancel }: { cancel?: () => void } = {}) {
+  function chunkedResponse(text: string, { cancel, headers }: { cancel?: () => void; headers?: Record<string, string> } = {}) {
     const bytes = new TextEncoder().encode(text);
     const chunkBytes = 64 * 1024;
     let offset = 0;
@@ -1047,7 +1066,7 @@ describe(GithubService.name, () => {
       cancel
     });
 
-    return new Response(body);
+    return new Response(body, { headers });
   }
 
   function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
