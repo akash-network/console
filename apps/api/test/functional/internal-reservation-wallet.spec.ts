@@ -97,3 +97,86 @@ describe("POST /internal/v1/reservations/{reservationId}/wallet", () => {
     });
   }
 });
+
+describe("internal reservation wallet fundings", () => {
+  const internalToken = container.resolve(CORE_CONFIG).INTERNAL_API_TOKEN;
+
+  afterAll(async () => {
+    await container.dispose();
+  });
+
+  it("rejects a funding with no token", async () => {
+    const { reservation } = await setup();
+
+    const response = await fund(reservation.id, validBody(), { token: undefined });
+
+    expect(response.status).toBe(401);
+  });
+
+  it("rejects a listing with the wrong token", async () => {
+    const { reservation } = await setup();
+
+    const response = await listFundings(reservation.id, { token: faker.string.alphanumeric(32) });
+
+    expect(response.status).toBe(401);
+  });
+
+  it("answers 404 for funding a reservation that does not exist", async () => {
+    const response = await fund(faker.string.uuid(), validBody());
+
+    expect(response.status).toBe(404);
+  });
+
+  it.each([
+    ["a zero amount", { amountCents: 0 }],
+    ["a fractional amount", { amountCents: 10.5 }],
+    ["no invoice", { stripeInvoiceId: "" }],
+    ["no actor", { fundedBy: "" }]
+  ])("answers 400 for %s", async (_case, override) => {
+    const { reservation } = await setup();
+
+    const response = await fund(reservation.id, { ...validBody(), ...override });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("lists no fundings for a reservation never funded", async () => {
+    const { reservation } = await setup();
+
+    const response = await listFundings(reservation.id);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [] });
+  });
+
+  it("answers 404 for listing a reservation that does not exist", async () => {
+    const response = await listFundings(faker.string.uuid());
+
+    expect(response.status).toBe(404);
+  });
+
+  function validBody() {
+    return { stripeInvoiceId: `in_${faker.string.alphanumeric(14)}`, amountCents: 103_000, fundedBy: "finance@example.com" };
+  }
+
+  async function setup() {
+    const { organization } = await seedOrganizationWithOwner();
+    const reservation = await seedReservation({ organizationId: organization.id });
+
+    return { organization, reservation };
+  }
+
+  async function fund(reservationId: string, data: Record<string, unknown>, options: { token?: string } = { token: internalToken }) {
+    return await app.request(`/internal/v1/reservations/${reservationId}/wallet/fundings`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(options.token ? { "x-console-internal-token": options.token } : {}) },
+      body: JSON.stringify({ data })
+    });
+  }
+
+  async function listFundings(reservationId: string, options: { token?: string } = { token: internalToken }) {
+    return await app.request(`/internal/v1/reservations/${reservationId}/wallet/fundings`, {
+      headers: options.token ? { "x-console-internal-token": options.token } : {}
+    });
+  }
+});

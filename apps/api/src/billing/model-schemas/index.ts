@@ -8,3 +8,4 @@ export * from "./payment-credit/payment-credit.schema";
 export * from "./refund-debit/refund-debit.schema";
 export * from "./reservation/reservation.schema";
 export * from "./reservation-version/reservation-version.schema";
+export * from "./reservation-funding/reservation-funding.schema";
