@@ -8,7 +8,8 @@ export const FeatureFlags = {
   TEMPLATE_MARKETPLACE: "template_marketplace",
   GPU_AVAILABILITY_ALERTS: "gpu_availability_alerts",
   GIT_DEPLOYMENTS: "git_deployments",
-  TRIAL_GPU_DISABLED: "trial_gpu_disabled"
+  TRIAL_GPU_DISABLED: "trial_gpu_disabled",
+  RESERVATIONS: "reservations"
 } as const;
 
 export type FeatureFlagValue = (typeof FeatureFlags)[keyof typeof FeatureFlags];
