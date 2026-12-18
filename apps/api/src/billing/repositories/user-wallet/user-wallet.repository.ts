@@ -109,7 +109,10 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
     return { wallet: this.requireWrittenRow(wallet), isNew: false };
   }
 
-  /** A team organization's wallet belongs to no user and never trials; the organization's partial unique index decides who creates it. */
+  /**
+   * A team organization's wallet belongs to no user and never trials; the organization's partial unique index decides who creates it.
+   * The conflict names no index so the insert keeps working when that index's predicate changes, as it does once a team can hold reservation wallets.
+   */
   async getOrCreateForOrganization(input: { organizationId: string; createdByUserId: string | null }): Promise<{ wallet: UserWalletOutput; isNew: boolean }> {
     const repository = this.unscoped("wallet-provisioning");
     const foundWallet = await repository.findOneByOrganizationId(input.organizationId);
@@ -118,10 +121,7 @@ export class UserWalletRepository extends OrgScopedRepository<ApiPgTables["UserW
     const [newWallet] = await this.cursor
       .insert(this.table)
       .values({ userId: null, organizationId: input.organizationId, createdByUserId: input.createdByUserId, isTrialing: false })
-      .onConflictDoNothing({
-        target: [this.table.organizationId],
-        where: isNotNull(this.table.organizationId)
-      })
+      .onConflictDoNothing()
       .returning();
 
     if (newWallet) {
