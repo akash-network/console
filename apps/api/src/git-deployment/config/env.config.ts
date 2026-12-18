@@ -60,6 +60,11 @@ const envFields = z.object({
   GITHUB_APP_WEBHOOK_SECRET: optionalString(),
   /** Shared with the template gallery. Here it only lifts GitHub's anonymous rate limit when reading public repositories. */
   GITHUB_PAT: optionalString(),
+  /** Counted per API pod, so the whole fleet can spend this times its replica count of GITHUB_PAT's hourly GitHub limit for one user. */
+  GIT_DEPLOYMENTS_GITHUB_PAT_USER_REQUESTS_PER_HOUR: positiveInt(300),
+  GIT_DEPLOYMENTS_GITHUB_PAT_ORGANIZATION_REQUESTS_PER_HOUR: positiveInt(1000),
+  /** How long a repository read made without an installation is answered from memory, which is also how late a public repository's new commit can show up in a preview. */
+  GIT_DEPLOYMENTS_GITHUB_PAT_CACHE_TTL_SECONDS: positiveInt(60),
   GITHUB_API_URL: z.string().url().optional().default("https://api.github.com"),
   GITHUB_WEB_URL: z.string().url().optional().default("https://github.com")
 });
