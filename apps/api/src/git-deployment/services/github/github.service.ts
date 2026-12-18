@@ -212,12 +212,13 @@ export class GithubService {
     }
   }
 
-  /** Past the pages Console reads, the user's list is still a subset of the installation's, so equal totals mean the same repositories. */
+  /** The user's list is a subset of the installation's, so equal totals mean the same repositories; the installation is counted on both sides of the user so a change mid-check refuses. */
   async #hasAsManyReadableAsCoveredRepositories(installationId: string, userToken: string, installationToken: string): Promise<boolean> {
+    const coveredBefore = await this.#countRepositories("/installation/repositories?per_page=1", installationToken);
     const readableByUser = await this.#countRepositories(`/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=1`, userToken);
-    const coveredByInstallation = await this.#countRepositories("/installation/repositories?per_page=1", installationToken);
+    const coveredAfter = await this.#countRepositories("/installation/repositories?per_page=1", installationToken);
 
-    return readableByUser === coveredByInstallation;
+    return coveredBefore === readableByUser && readableByUser === coveredAfter;
   }
 
   async #countRepositories(path: string, token: string): Promise<number> {

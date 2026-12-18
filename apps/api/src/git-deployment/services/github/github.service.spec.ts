@@ -200,6 +200,18 @@ describe(GithubService.name, () => {
       expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
     });
 
+    it("leaves out an installation too large to list when its total changes during the check", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      const installationTotals = [1500, 1499];
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [] }], {
+        ...endlessInstallationPages(),
+        "/user/installations/222/repositories?per_page=1": () => jsonResponse({ total_count: 1500, repositories: [] }),
+        "/installation/repositories?per_page=1": () => jsonResponse({ total_count: installationTotals.shift(), repositories: [] })
+      });
+
+      expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
+    });
+
     it("checks at most five installations at a time", async () => {
       const { service, fetchMock } = setup({ settings: APP_SETTINGS });
       const installations = Array.from({ length: 12 }, (_, index) => ({
