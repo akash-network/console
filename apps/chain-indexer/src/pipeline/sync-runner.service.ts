@@ -40,6 +40,7 @@ export class SyncRunnerService {
   #stopped = false;
   #lastHash: Buffer | null = null;
   #lastSnapshotHeight: number | null = null;
+  #stakingSnapshotInFlight: Promise<void> | null = null;
 
   constructor(
     @inject(CHAIN_DB) db: ChainDatabase,
@@ -77,6 +78,8 @@ export class SyncRunnerService {
         return;
       }
       throw error;
+    } finally {
+      await this.#stopStakingSnapshot();
     }
   }
 
@@ -109,11 +112,11 @@ export class SyncRunnerService {
         if (this.#stopped) {
           return;
         }
-        await this.#maybeSnapshotStaking(nextHeight - 1);
+        this.#maybeSnapshotStaking(nextHeight - 1);
         continue;
       }
 
-      await this.#maybeSnapshotStaking(nextHeight - 1);
+      this.#maybeSnapshotStaking(nextHeight - 1);
       if (this.#stopped) {
         return;
       }
@@ -144,23 +147,36 @@ export class SyncRunnerService {
   /**
    * Reconciles the validator set after the observed tip is committed, even if a newer block appears before
    * the next poll — waiting until nextHeight > tip would skip the snapshot whenever live follow stays one
-   * block behind. Throttled to one run per configured block interval. A failed snapshot is logged and
-   * retried on the next interval rather than halting the sync it rides alongside.
+   * block behind. Throttled to one run per configured block interval and runs beside block sync, since it
+   * can take minutes against a slow node and block sync never writes the staking tables it replaces.
    */
-  async #maybeSnapshotStaking(head: number): Promise<void> {
-    if (!this.#config.STAKING_SNAPSHOT_ENABLED || head < 1) {
+  #maybeSnapshotStaking(head: number): void {
+    if (!this.#config.STAKING_SNAPSHOT_ENABLED || head < 1 || this.#stakingSnapshotInFlight) {
       return;
     }
     if (this.#lastSnapshotHeight !== null && head - this.#lastSnapshotHeight < this.#config.STAKING_SNAPSHOT_INTERVAL_BLOCKS) {
       return;
     }
 
+    this.#stakingSnapshotInFlight = this.#snapshotStaking(head).finally(() => {
+      this.#stakingSnapshotInFlight = null;
+    });
+  }
+
+  /** A failed snapshot is logged and retried at the next head rather than halting the sync it rides alongside. */
+  async #snapshotStaking(head: number): Promise<void> {
     try {
       await this.#stakingSnapshot.snapshot(head, () => this.#stopped);
       this.#lastSnapshotHeight = head;
     } catch (error) {
       this.#logger.error({ event: "STAKING_SNAPSHOT_FAILED", height: head, error });
     }
+  }
+
+  /** The snapshot checks the stop flag between pages, so the runner returns only once it has let go of the database. */
+  async #stopStakingSnapshot(): Promise<void> {
+    this.#stopped = true;
+    await this.#stakingSnapshotInFlight;
   }
 
   /** The raw payloads are archived before decode and commit, so no block is ever committed without being archived and raw blocks survive even decoder bugs. */

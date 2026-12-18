@@ -232,6 +232,116 @@ describe(SyncRunnerService.name, () => {
       expect(committer.commit).toHaveBeenCalledTimes(2);
       expect(stakingSnapshot.snapshot).toHaveBeenCalled();
     });
+
+    it("keeps committing new blocks while a staking snapshot is still running", async () => {
+      const { runner, stakingSnapshot, committer, pool } = setup({ tipHeight: 1, pollIntervalMs: 1 });
+      let finishSnapshot = () => {};
+      stakingSnapshot.snapshot.mockImplementation(() => new Promise<void>(resolve => (finishSnapshot = resolve)));
+      pool.getTipHeight.mockResolvedValueOnce(1).mockResolvedValue(3);
+      committer.commit.mockImplementation(async decoded => {
+        if (decoded.height >= 3) {
+          await runner.dispose();
+          finishSnapshot();
+        }
+      });
+
+      await runner.start();
+
+      expect(committer.commit.mock.calls.map(([decoded]) => decoded.height)).toEqual([1, 2, 3]);
+    });
+
+    it("retries a failed snapshot at the same head on a later poll", async () => {
+      const { runner, stakingSnapshot } = setup({ tipHeight: 1, pollIntervalMs: 1, stopOn: "snapshot" });
+      stakingSnapshot.snapshot.mockRejectedValueOnce(new Error("abci down"));
+
+      await runner.start();
+
+      expect(stakingSnapshot.snapshot.mock.calls.map(([height]) => height)).toEqual([1, 1]);
+    });
+
+    it("never snapshots when staking snapshots are disabled", async () => {
+      const { runner, stakingSnapshot, pool, committer } = setup({ tipHeight: 1, pollIntervalMs: 1, stakingSnapshotEnabled: false });
+      pool.getTipHeight.mockResolvedValueOnce(1).mockResolvedValueOnce(1).mockResolvedValue(2);
+      committer.commit.mockImplementation(async decoded => {
+        if (decoded.height >= 2) {
+          await runner.dispose();
+        }
+      });
+
+      await runner.start();
+
+      expect(stakingSnapshot.snapshot).not.toHaveBeenCalled();
+    });
+
+    it("does not snapshot before the first block is synced", async () => {
+      const { runner, stakingSnapshot, pool } = setup({ tipHeight: 0, pollIntervalMs: 1 });
+      let tipCalls = 0;
+      pool.getTipHeight.mockImplementation(async () => {
+        tipCalls += 1;
+        if (tipCalls >= 3) {
+          await runner.dispose();
+        }
+        return 0;
+      });
+
+      await runner.start();
+
+      expect(stakingSnapshot.snapshot).not.toHaveBeenCalled();
+    });
+
+    it("starts no second snapshot while one is still running", async () => {
+      const { runner, stakingSnapshot, committer, pool } = setup({ tipHeight: 1, pollIntervalMs: 1 });
+      let finishSnapshot = () => {};
+      stakingSnapshot.snapshot.mockImplementation(() => new Promise<void>(resolve => (finishSnapshot = resolve)));
+      pool.getTipHeight.mockResolvedValueOnce(1).mockResolvedValueOnce(1).mockResolvedValueOnce(1).mockResolvedValue(2);
+      committer.commit.mockImplementation(async decoded => {
+        if (decoded.height >= 2) {
+          await runner.dispose();
+          finishSnapshot();
+        }
+      });
+
+      await runner.start();
+
+      expect(stakingSnapshot.snapshot).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for a running snapshot to stop before returning on shutdown", async () => {
+      const { runner, stakingSnapshot, pool, committer } = setup({ tipHeight: 1, pollIntervalMs: 1 });
+      committer.commit.mockImplementation(async decoded => {
+        if (decoded.height >= 2) {
+          await runner.dispose();
+        }
+      });
+      const snapshotRun = { stopped: false };
+      stakingSnapshot.snapshot.mockImplementation(async (_height, isStopped) => {
+        while (!isStopped()) {
+          await new Promise(resolve => setTimeout(resolve, 1));
+        }
+        snapshotRun.stopped = true;
+      });
+      pool.getTipHeight.mockResolvedValueOnce(1).mockResolvedValue(2);
+
+      await runner.start();
+
+      expect(snapshotRun.stopped).toBe(true);
+    });
+
+    it("stops a running snapshot when block sync halts on an error", async () => {
+      const { runner, stakingSnapshot, pool, committer } = setup({ tipHeight: 1, pollIntervalMs: 1, brokenParentAtHeight: 2 });
+      committer.commit.mockResolvedValue(undefined);
+      const snapshotRun = { stopped: false };
+      stakingSnapshot.snapshot.mockImplementation(async (_height, isStopped) => {
+        while (!isStopped()) {
+          await new Promise(resolve => setTimeout(resolve, 1));
+        }
+        snapshotRun.stopped = true;
+      });
+      pool.getTipHeight.mockResolvedValueOnce(1).mockResolvedValue(2);
+
+      await expect(runner.start()).rejects.toThrow("Parent hash mismatch at height 2; halting sync");
+      expect(snapshotRun.stopped).toBe(true);
+    });
   });
 
   function setup(input: {
@@ -246,6 +356,7 @@ describe(SyncRunnerService.name, () => {
     brokenParentAtHeight?: number;
     stopOn?: "commit" | "snapshot";
     pollIntervalMs?: number;
+    stakingSnapshotEnabled?: boolean;
   }) {
     const archiveEnabled = input.archiveEnabled ?? true;
     const stopOn = input.stopOn ?? "commit";
@@ -255,7 +366,8 @@ describe(SyncRunnerService.name, () => {
       ...(input.omitStartHeight ? {} : { SYNC_START_HEIGHT: String(startHeight) }),
       ARCHIVE_BUCKET: archiveEnabled ? "raw-blocks" : "",
       ...(input.genesisImportEnabled ? { GENESIS_IMPORT: "true" } : {}),
-      ...(input.pollIntervalMs !== undefined ? { SYNC_POLL_INTERVAL_MS: String(input.pollIntervalMs) } : {})
+      ...(input.pollIntervalMs !== undefined ? { SYNC_POLL_INTERVAL_MS: String(input.pollIntervalMs) } : {}),
+      ...(input.stakingSnapshotEnabled === false ? { STAKING_SNAPSHOT_ENABLED: "false" } : {})
     });
 
     const dbFake = {
