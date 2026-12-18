@@ -183,7 +183,7 @@ export class FeedbackThemeRepository extends BaseRepository<Table, FeedbackTheme
       ) AS item
       LEFT JOIN ${users} ON ${users.id} = item.user_id
       LEFT JOIN ${wallets} AS personal_wallet ON personal_wallet.user_id = item.user_id
-      LEFT JOIN ${wallets} AS organization_wallet ON organization_wallet.organization_id = item.organization_id
+      LEFT JOIN ${wallets} AS organization_wallet ON organization_wallet.organization_id = item.organization_id AND organization_wallet.reservation_id IS NULL
     `);
 
     return rows.map(row => ({

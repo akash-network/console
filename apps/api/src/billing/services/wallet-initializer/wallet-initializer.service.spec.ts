@@ -9,6 +9,7 @@ import { ReferralService } from "@src/affiliate/services/referral/referral.servi
 import { AuthService } from "@src/auth/services/auth.service";
 import { TrialStarted } from "@src/billing/events/trial-started";
 import { TYPE_REGISTRY } from "@src/billing/providers/type-registry.provider";
+import type { UserWalletOutput } from "@src/billing/repositories";
 import { TRIAL_BLOCKED_DOMAIN_MESSAGE, TRIAL_UNAVAILABLE_MESSAGE } from "@src/billing/services/trial-eligibility/trial-eligibility.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
@@ -791,6 +792,47 @@ describe(WalletInitializerService.name, () => {
     });
   });
 
+  describe("ensureReservationWallet", () => {
+    it("creates the reservation's wallet under its organization and saves a derived address without granting anything", async () => {
+      const reservation = { id: faker.string.uuid(), organizationId: faker.string.uuid() };
+      const bareWallet: UserWalletOutput = {
+        ...createOrganizationWallet({ organizationId: reservation.organizationId, reservationId: reservation.id, activatedAt: null }),
+        address: null
+      };
+      const getOrCreateReservationWallet = vi.fn().mockResolvedValue({ wallet: bareWallet, isNew: true });
+      const updateWalletById = vi.fn().mockImplementation(async (id, patch) => ({ ...bareWallet, ...patch }));
+
+      const di = setup({ getOrCreateReservationWallet, updateWalletById });
+      const managedUserWalletService = di.resolve(ManagedUserWalletService) as MockProxy<ManagedUserWalletService>;
+      managedUserWalletService.createWallet.mockResolvedValue({ address: "akash1reservation" });
+
+      const result = await di.resolve(WalletInitializerService).ensureReservationWallet(reservation);
+
+      expect(getOrCreateReservationWallet).toHaveBeenCalledWith({ reservationId: reservation.id, organizationId: reservation.organizationId });
+      expect(managedUserWalletService.createWallet).toHaveBeenCalledWith({ addressIndex: bareWallet.id });
+      expect(updateWalletById).toHaveBeenCalledWith(bareWallet.id, { address: "akash1reservation" });
+      expect(managedUserWalletService.createAndAuthorizeTrialSpending).not.toHaveBeenCalled();
+      expect(managedUserWalletService.authorizeSpending).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ id: bareWallet.id, address: "akash1reservation", reservationId: reservation.id, userId: null });
+    });
+
+    it("returns the reservation's existing wallet without deriving an address again", async () => {
+      const existingWallet = createOrganizationWallet({ reservationId: faker.string.uuid() });
+      const getOrCreateReservationWallet = vi.fn().mockResolvedValue({ wallet: existingWallet, isNew: false });
+      const updateWalletById = vi.fn();
+
+      const di = setup({ getOrCreateReservationWallet, updateWalletById });
+
+      const result = await di
+        .resolve(WalletInitializerService)
+        .ensureReservationWallet({ id: existingWallet.reservationId!, organizationId: existingWallet.organizationId! });
+
+      expect(di.resolve(ManagedUserWalletService).createWallet).not.toHaveBeenCalled();
+      expect(updateWalletById).not.toHaveBeenCalled();
+      expect(result).toEqual(existingWallet);
+    });
+  });
+
   function lockEnsuredWallet(getOrCreateWallet: UserWalletRepository["getOrCreate"] | undefined): UserWalletRepository["findOneByAndLock"] {
     return vi.fn(async () => (await vi.mocked(getOrCreateWallet)?.mock.results.at(-1)?.value)?.wallet);
   }
@@ -798,6 +840,7 @@ describe(WalletInitializerService.name, () => {
   function setup(input?: {
     getOrCreateWallet?: UserWalletRepository["getOrCreate"];
     getOrCreateOrganizationWallet?: UserWalletRepository["getOrCreateForOrganization"];
+    getOrCreateReservationWallet?: UserWalletRepository["getOrCreateForReservation"];
     updateWalletById?: UserWalletRepository["updateById"];
     findWalletAndLock?: UserWalletRepository["findOneByAndLock"];
     deleteWalletById?: UserWalletRepository["deleteById"];
@@ -822,6 +865,7 @@ describe(WalletInitializerService.name, () => {
       mock<UserWalletRepository>({
         getOrCreate: input?.getOrCreateWallet,
         getOrCreateForOrganization: input?.getOrCreateOrganizationWallet,
+        getOrCreateForReservation: input?.getOrCreateReservationWallet,
         updateById: input?.updateWalletById,
         findOneByAndLock: input?.findWalletAndLock ?? lockEnsuredWallet(input?.getOrCreateWallet),
         deleteById: input?.deleteWalletById ?? vi.fn(),
@@ -831,6 +875,7 @@ describe(WalletInitializerService.name, () => {
           return this as unknown as UserWalletRepository;
         },
         unscoped: vi.fn().mockReturnThis(),
+        withReservationWallets: vi.fn().mockReturnThis(),
         toPublic: (value, trialWindow) => ({
           ...value,
           isTrialing: !!value.isTrialing,

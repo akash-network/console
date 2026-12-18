@@ -145,7 +145,7 @@ describe(OrgScopedRepository.name, () => {
         "template_terms_acceptances",
         "template_rate_limit_events"
       ];
-      const tablesOfStaffRecordsAboutAnOrganization = ["template_moderation_events"];
+      const tablesOfStaffRecordsAboutAnOrganization = ["template_moderation_events", "reservations"];
       const exemptTables = [
         ...tablesOwnedByAnOrganizationRatherThanFiledInOne,
         ...tablesOfOneUserGroupedByOrganization,

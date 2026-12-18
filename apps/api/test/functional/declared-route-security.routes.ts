@@ -123,6 +123,7 @@ export const ROUTES_REQUIRING_INTERNAL_TOKEN = [
   "POST /internal/hardware-requests/:id/offers",
   "POST /internal/hardware-requests/:id/offers/:offerId/publish",
   "POST /internal/hardware-requests/:id/offers/:offerId/withdraw",
+  "POST /internal/v1/reservations/:reservationId/wallet",
   "PUT /internal/hardware-requests/:id/lane",
   "PUT /internal/hardware-requests/:id/offers/:offerId",
   "PUT /internal/hardware-requests/:id/owner",
