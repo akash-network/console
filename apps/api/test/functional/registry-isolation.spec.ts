@@ -19,9 +19,9 @@ import { AppBuildRepository } from "@src/git-deployment/repositories/app-build/a
 import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
 import { AppBuildService, UNBOUND_IMAGE_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
-import { BUILD_CREDENTIAL_GRACE_MS } from "@src/git-deployment/services/registry-realm/registry-realm.service";
 import { PruneAppImagesHandler } from "@src/git-deployment/services/prune-app-images/prune-app-images.handler";
 import { PruneAppImages, pruneAppImagesKeyFor } from "@src/git-deployment/services/prune-app-images/prune-app-images.job";
+import { BUILD_CREDENTIAL_GRACE_MS } from "@src/git-deployment/services/registry-realm/registry-realm.service";
 import { app } from "@src/rest-app";
 
 import { seedApp, seedAppBuild, seedRegistryCredential } from "@test/seeders/db/git-deployment.seeder";

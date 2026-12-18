@@ -985,7 +985,8 @@ describe(AppBuildService.name, () => {
         finishedAt: NOW
       });
       expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-40");
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
       expect(logger.warn).toHaveBeenCalledWith({
         event: "APP_BUILD_IMAGE_NOT_BOUND_TO_BUILD",
         appId: app.id,
@@ -1011,7 +1012,8 @@ describe(AppBuildService.name, () => {
         finishedAt: NOW
       });
       expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-41");
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
       expect(logger.warn).toHaveBeenCalledWith({
         event: "APP_BUILD_IMAGE_NOT_BOUND_TO_BUILD",
         appId: app.id,
