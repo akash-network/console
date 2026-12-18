@@ -1244,6 +1244,40 @@ describe(AppBuildService.name, () => {
       expect(imageRegistryService.revokePullCredential).not.toHaveBeenCalled();
     });
 
+    it("keeps the pull credential it patched into the App's deployment when recording the deploy fails afterwards", async () => {
+      freezeTime(NOW);
+      const app = createApp({ productionDeploymentRef: "1234567" });
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, imageRegistryService, unscopedAppRepository, appBuildRepository } = setup({ build, app });
+      const credentialId = faker.string.uuid();
+      imageRegistryService.issuePullCredentials.mockResolvedValue({ credentials: undefined, credentialId });
+      runtime.deploy.mockResolvedValue("1234567");
+      unscopedAppRepository.updateById.mockRejectedValue(new Error("connection reset"));
+
+      await service.deploy(build.id);
+
+      expect(imageRegistryService.revokePullCredential).not.toHaveBeenCalled();
+      expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["deploying"], {
+        status: "failed",
+        error: "The deployment could not be updated: connection reset",
+        finishedAt: NOW
+      });
+    });
+
+    it("revokes the pull credential a new deployment took when recording the deploy fails afterwards, since the App never tracks that deployment", async () => {
+      const app = createApp({ productionDeploymentRef: "1234567" });
+      const build = createAppBuild({ appId: app.id, status: "deploying", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:abc` });
+      const { service, runtime, imageRegistryService, unscopedAppRepository } = setup({ build, app });
+      const credentialId = faker.string.uuid();
+      imageRegistryService.issuePullCredentials.mockResolvedValue({ credentials: undefined, credentialId });
+      runtime.deploy.mockResolvedValue("7654321");
+      unscopedAppRepository.updateById.mockRejectedValue(new Error("connection reset"));
+
+      await service.deploy(build.id);
+
+      expect(imageRegistryService.revokePullCredential).toHaveBeenCalledWith(credentialId);
+    });
+
     it("deploys a little later, with a credential of its own, when an overlapping run revoked the one it issued before it took the lock", async () => {
       freezeTime(NOW);
       const app = createApp();

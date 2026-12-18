@@ -269,11 +269,11 @@ export class AppBuildService {
 
     await this.#stopBuild(app, build);
 
-    let issuedCredentialId: string | null = null;
+    let credentialToRevokeOnFailure: string | null = null;
 
     try {
       const { credentials, credentialId } = await this.#issuePullCredentialsBeforeLocking(app.id);
-      issuedCredentialId = credentialId;
+      credentialToRevokeOnFailure = credentialId;
 
       const outcome = await this.txService.transaction(async () => {
         const lockedApp = await this.appRepository.unscoped("git-deployment-builds").lockById(app.id);
@@ -284,6 +284,7 @@ export class AppBuildService {
 
         const release = { image: current.image, credentials };
         const productionDeploymentRef = await this.txService.outsideTransaction(() => this.runtime.deploy(lockedApp, release));
+        if (productionDeploymentRef === lockedApp.productionDeploymentRef) credentialToRevokeOnFailure = null;
         const deadline = new Date(Date.now() + this.config.GIT_DEPLOYMENTS_DEPLOY_TIMEOUT_MINUTES * MINUTE_MS).toISOString();
 
         await this.appRepository
@@ -297,7 +298,7 @@ export class AppBuildService {
 
       if (outcome === "credential_revoked") await this.#deployLater(buildId);
     } catch (error) {
-      if (issuedCredentialId) await this.imageRegistryService.revokePullCredential(issuedCredentialId);
+      if (credentialToRevokeOnFailure) await this.imageRegistryService.revokePullCredential(credentialToRevokeOnFailure);
       if (error instanceof AppRuntimeBusyError || isAppBusy(error)) return await this.#deployLater(buildId);
 
       this.#logger.error({ event: "APP_DEPLOY_FAILED", buildId, error });
