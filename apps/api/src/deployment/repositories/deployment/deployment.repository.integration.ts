@@ -1,14 +1,20 @@
 import { faker } from "@faker-js/faker";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CHAIN_DB } from "@src/chain";
+import { ChainIndexerDelegationService } from "@src/chain-indexer/services/delegation/chain-indexer-delegation.service";
+import {
+  ChainIndexerGpuDeploymentBidsService,
+  type IndexedGpuDeployment
+} from "@src/chain-indexer/services/gpu-deployment-bids/chain-indexer-gpu-deployment-bids.service";
 import { DeploymentRepository, type GpuDeploymentOwner } from "./deployment.repository";
 
 import {
   createAkashAddress,
   createAkashBlock,
   createAkashMessage,
+  createDay,
   createDeployment,
   createDeploymentGroup,
   createDeploymentGroupResource,
@@ -23,6 +29,101 @@ const BID_TYPE = "/akash.market.v1beta5.MsgCreateBid";
 const BLOCK_HEIGHT_BAND = 9_000_000;
 
 describe(DeploymentRepository.name, () => {
+  describe("findAllWithGpuResources when gpu deployment bids are delegated", () => {
+    it("yields chain-indexer's deployments under the chain database's deployment and day ids", async () => {
+      const { repository, owner } = setup();
+      const deployment = await createDeployment({ owner, dseq: faker.string.numeric(12) });
+      const bidless = await createDeployment({ owner, dseq: faker.string.numeric(12) });
+      const day = await createDay({ date: new Date("2031-03-04T00:00:00.000Z") });
+      const data = new Uint8Array([1, 2, 3]);
+      delegateTo([
+        [
+          { owner, dseq: deployment.dseq, bids: [{ height: 77, placedAt: new Date("2031-03-04T15:30:00.000Z"), txHash: "AB12", type: BID_TYPE, data }] },
+          { owner, dseq: bidless.dseq, bids: [] }
+        ]
+      ]);
+
+      const yielded = await collect(repository.findAllWithGpuResources({ minHeight: 42 }));
+
+      expect(yielded).toEqual([
+        {
+          id: deployment.id,
+          owner,
+          relatedMessages: [
+            { height: 77, type: BID_TYPE, data, block: { dayId: day.id, datetime: new Date("2031-03-04T15:30:00.000Z") }, transaction: { hash: "AB12" } }
+          ]
+        },
+        { id: bidless.id, owner, relatedMessages: [] }
+      ]);
+    });
+
+    it("asks chain-indexer from the given height and yields every page", async () => {
+      const { repository, owner } = setup();
+      const first = await createDeployment({ owner, dseq: faker.string.numeric(12) });
+      const second = await createDeployment({ owner, dseq: faker.string.numeric(12) });
+      const { listPages } = delegateTo([[{ owner, dseq: first.dseq, bids: [] }], [], [{ owner, dseq: second.dseq, bids: [] }]]);
+
+      const yielded = await collect(repository.findAllWithGpuResources({ minHeight: 42 }));
+
+      expect(yielded.map(d => d.id)).toEqual([first.id, second.id]);
+      expect(listPages).toHaveBeenCalledWith(42);
+    });
+
+    it("leaves out a deployment the chain database does not hold, and gives a bid on a day it does not hold no day", async () => {
+      const { repository, owner } = setup();
+      const deployment = await createDeployment({ owner, dseq: faker.string.numeric(12) });
+      const bid = { height: 77, placedAt: new Date("2032-07-08T15:30:00.000Z"), txHash: "AB12", type: BID_TYPE, data: new Uint8Array([1]) };
+      delegateTo([
+        [
+          { owner, dseq: faker.string.numeric(12), bids: [bid] },
+          { owner: createAkashAddress(), dseq: deployment.dseq, bids: [bid] },
+          { owner, dseq: deployment.dseq, bids: [bid] }
+        ]
+      ]);
+
+      const yielded = await collect(repository.findAllWithGpuResources({ minHeight: 42 }));
+
+      expect(yielded.map(d => d.id)).toEqual([deployment.id]);
+      expect(yielded[0].relatedMessages[0].block.dayId).toBe("");
+    });
+
+    it("falls back to the chain database when chain-indexer fails before its first page", async () => {
+      const { repository, base } = setup();
+      await createAkashBlock({ height: base });
+      const deployment = await seedGpuDeployment({ createdHeight: base, bidHeight: base });
+      delegateTo([], { failure: new Error("chain-indexer is down") });
+
+      const yielded = await collect(repository.findAllWithGpuResources({ minHeight: base }));
+
+      expect(yielded.filter(d => d.id === deployment.id)).toHaveLength(1);
+    });
+
+    it("fails rather than yield a deployment twice when chain-indexer fails after a page", async () => {
+      const { repository, owner } = setup();
+      const deployment = await createDeployment({ owner, dseq: faker.string.numeric(12) });
+      const failure = new Error("chain-indexer is down");
+      delegateTo([[{ owner, dseq: deployment.dseq, bids: [] }]], { failure });
+
+      await expect(collect(repository.findAllWithGpuResources({ minHeight: 42 }))).rejects.toBe(failure);
+    });
+
+    function delegateTo(pages: IndexedGpuDeployment[][], options: { failure?: Error } = {}) {
+      const isEnabled = vi
+        .spyOn(container.resolve(ChainIndexerDelegationService), "isEnabled")
+        .mockImplementation(endpoint => endpoint === "gpuDeploymentBids");
+      const listPages = vi.spyOn(container.resolve(ChainIndexerGpuDeploymentBidsService), "listPages").mockImplementation(async function* () {
+        yield* pages;
+        if (options.failure) throw options.failure;
+      });
+      onTestFinished(() => {
+        isEnabled.mockRestore();
+        listPages.mockRestore();
+      });
+
+      return { listPages };
+    }
+  });
+
   describe("findAllWithGpuResources", () => {
     it("yields a single-GPU deployment with its bid message", async () => {
       const { repository, base } = setup();

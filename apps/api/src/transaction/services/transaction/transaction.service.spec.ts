@@ -4,10 +4,76 @@ import { mock } from "vitest-mock-extended";
 
 import type { GetAddressTransactionsResponse } from "@src/address/http-schemas/address.schema";
 import MemoryCacheEngine from "@src/caching/memoryCacheEngine";
+import type { ChainIndexerAddressTransactionsService } from "@src/chain-indexer/services/address-transactions/chain-indexer-address-transactions.service";
+import type { ChainIndexerDelegationService, DelegatedEndpoint } from "@src/chain-indexer/services/delegation/chain-indexer-delegation.service";
+import type { ChainIndexerTransactionsService } from "@src/chain-indexer/services/transactions/chain-indexer-transactions.service";
+import type { GetTransactionByHashResponse, ListTransactionsResponse } from "@src/transaction/http-schemas/transaction.schema";
 import type { TransactionRepository } from "@src/transaction/repositories/transaction/transaction.repository";
 import { TransactionService } from "./transaction.service";
 
 describe(TransactionService.name, () => {
+  describe("getTransactions", () => {
+    it("reads the legacy database while transactions are not delegated", async () => {
+      const { service, transactionRepository, chainIndexerTransactions } = setup();
+      const legacy = mock<ListTransactionsResponse>();
+      transactionRepository.getTransactions.mockResolvedValue(legacy);
+
+      expect(await service.getTransactions(5)).toBe(legacy);
+      expect(transactionRepository.getTransactions).toHaveBeenCalledWith(5);
+      expect(chainIndexerTransactions.getTransactions).not.toHaveBeenCalled();
+    });
+
+    it("serves from chain-indexer once transactions are delegated", async () => {
+      const { service, transactionRepository, chainIndexerTransactions } = setup({ delegated: ["transactions"] });
+      const delegated = mock<ListTransactionsResponse>();
+      chainIndexerTransactions.getTransactions.mockResolvedValue(delegated);
+
+      expect(await service.getTransactions(5)).toBe(delegated);
+      expect(chainIndexerTransactions.getTransactions).toHaveBeenCalledWith(5);
+      expect(transactionRepository.getTransactions).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the legacy database when chain-indexer fails", async () => {
+      const { service, transactionRepository, chainIndexerTransactions } = setup({ delegated: ["transactions"] });
+      const legacy = mock<ListTransactionsResponse>();
+      transactionRepository.getTransactions.mockResolvedValue(legacy);
+      chainIndexerTransactions.getTransactions.mockRejectedValue(new Error("chain-indexer is down"));
+
+      expect(await service.getTransactions(5)).toBe(legacy);
+    });
+  });
+
+  describe("getTransactionByHash", () => {
+    it("reads the legacy database while transactions are not delegated", async () => {
+      const { service, transactionRepository, chainIndexerTransactions } = setup({ delegated: ["addressTransactions"] });
+      const legacy = mock<GetTransactionByHashResponse>();
+      transactionRepository.getTransactionByHash.mockResolvedValue(legacy);
+
+      expect(await service.getTransactionByHash("AB12")).toBe(legacy);
+      expect(transactionRepository.getTransactionByHash).toHaveBeenCalledWith("AB12");
+      expect(chainIndexerTransactions.getTransactionByHash).not.toHaveBeenCalled();
+    });
+
+    it("serves from chain-indexer once transactions are delegated, including a hash it does not have", async () => {
+      const { service, transactionRepository, chainIndexerTransactions } = setup({ delegated: ["transactions"] });
+      const delegated = mock<GetTransactionByHashResponse>();
+      chainIndexerTransactions.getTransactionByHash.mockImplementation(async hash => (hash === "AB12" ? delegated : null));
+
+      expect(await service.getTransactionByHash("AB12")).toBe(delegated);
+      expect(await service.getTransactionByHash("CD34")).toBeNull();
+      expect(transactionRepository.getTransactionByHash).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the legacy database when chain-indexer fails", async () => {
+      const { service, transactionRepository, chainIndexerTransactions } = setup({ delegated: ["transactions"] });
+      const legacy = mock<GetTransactionByHashResponse>();
+      transactionRepository.getTransactionByHash.mockResolvedValue(legacy);
+      chainIndexerTransactions.getTransactionByHash.mockRejectedValue(new Error("chain-indexer is down"));
+
+      expect(await service.getTransactionByHash("AB12")).toBe(legacy);
+    });
+  });
+
   describe("getTransactionsByAddress", () => {
     it("reports a further page when the address has more transactions than the page holds", async () => {
       const { service, transactionRepository } = setup();
@@ -32,8 +98,8 @@ describe(TransactionService.name, () => {
   });
 
   describe("getLatestTransactionsByAddress", () => {
-    it("lists the newest transactions of the address", async () => {
-      const { service, transactionRepository } = setup();
+    it("lists the newest transactions of the address from the legacy database while address history is not delegated", async () => {
+      const { service, transactionRepository, chainIndexerAddressTransactions } = setup({ delegated: ["transactions"] });
       const transactions = [createAddressTransaction()];
       transactionRepository.findTransactionsByAddress.mockResolvedValue(transactions);
 
@@ -41,6 +107,28 @@ describe(TransactionService.name, () => {
 
       expect(latestTransactions).toEqual(transactions);
       expect(transactionRepository.findTransactionsByAddress).toHaveBeenCalledWith("akash1test123", 0, 5);
+      expect(chainIndexerAddressTransactions.getTransactionsByAddress).not.toHaveBeenCalled();
+    });
+
+    it("lists them from chain-indexer once address history is delegated", async () => {
+      const { service, transactionRepository, chainIndexerAddressTransactions } = setup({ delegated: ["addressTransactions"] });
+      const transactions = [createAddressTransaction()];
+      chainIndexerAddressTransactions.getTransactionsByAddress.mockResolvedValue({ results: transactions, hasMore: true });
+
+      const latestTransactions = await service.getLatestTransactionsByAddress("akash1test123", 5);
+
+      expect(latestTransactions).toEqual(transactions);
+      expect(chainIndexerAddressTransactions.getTransactionsByAddress).toHaveBeenCalledWith("akash1test123", 0, 5);
+      expect(transactionRepository.findTransactionsByAddress).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the legacy database when chain-indexer fails", async () => {
+      const { service, transactionRepository, chainIndexerAddressTransactions } = setup({ delegated: ["addressTransactions"] });
+      const transactions = [createAddressTransaction()];
+      transactionRepository.findTransactionsByAddress.mockResolvedValue(transactions);
+      chainIndexerAddressTransactions.getTransactionsByAddress.mockRejectedValue(new Error("chain-indexer is down"));
+
+      expect(await service.getLatestTransactionsByAddress("akash1test123", 5)).toEqual(transactions);
     });
   });
 
@@ -60,12 +148,16 @@ describe(TransactionService.name, () => {
     };
   }
 
-  function setup() {
+  function setup(input: { delegated?: DelegatedEndpoint[] } = {}) {
     MemoryCacheEngine.clearAllCaches();
 
     const transactionRepository = mock<TransactionRepository>();
-    const service = new TransactionService(transactionRepository);
+    const chainIndexerDelegation = mock<ChainIndexerDelegationService>();
+    chainIndexerDelegation.isEnabled.mockImplementation(endpoint => (input.delegated ?? []).includes(endpoint));
+    const chainIndexerTransactions = mock<ChainIndexerTransactionsService>();
+    const chainIndexerAddressTransactions = mock<ChainIndexerAddressTransactionsService>();
+    const service = new TransactionService(transactionRepository, chainIndexerDelegation, chainIndexerTransactions, chainIndexerAddressTransactions);
 
-    return { service, transactionRepository };
+    return { service, transactionRepository, chainIndexerTransactions, chainIndexerAddressTransactions };
   }
 });

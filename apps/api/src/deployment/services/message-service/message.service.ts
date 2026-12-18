@@ -1,16 +1,32 @@
+import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { singleton } from "tsyringe";
 
+import { ChainIndexerDelegationService } from "@src/chain-indexer/services/delegation/chain-indexer-delegation.service";
+import { ChainIndexerDeploymentMessagesService } from "@src/chain-indexer/services/deployment-messages/chain-indexer-deployment-messages.service";
 import { DeploymentRepository } from "@src/deployment/repositories/deployment/deployment.repository";
 import { MessageRepository } from "@src/deployment/repositories/message/message.repository";
 
+const logger = createOtelLogger({ context: "MessageService" });
+
+/** The legacy repository stays the fallback while delegated, so a chain-indexer outage degrades to the old data source instead of a 500. */
 @singleton()
 export class MessageService {
   constructor(
     private readonly deploymentRepository: DeploymentRepository,
-    private readonly messageRepository: MessageRepository
+    private readonly messageRepository: MessageRepository,
+    private readonly chainIndexerDelegation: ChainIndexerDelegationService,
+    private readonly chainIndexerDeploymentMessages: ChainIndexerDeploymentMessagesService
   ) {}
 
   async getDeploymentRelatedMessages(owner: string, dseq: string) {
+    if (this.chainIndexerDelegation.isEnabled("deploymentMessages")) {
+      try {
+        return await this.chainIndexerDeploymentMessages.getDeploymentRelatedMessages(owner, dseq);
+      } catch (error) {
+        logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "deploymentMessages", owner, dseq, error });
+      }
+    }
+
     const deployment = await this.deploymentRepository.findByOwnerAndDseq(owner, dseq);
     if (!deployment) {
       return null;

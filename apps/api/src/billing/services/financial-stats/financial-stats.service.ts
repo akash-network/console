@@ -1,24 +1,44 @@
 import { Provider } from "@akashnetwork/database/dbSchemas/akash";
 import { CosmosHttpService } from "@akashnetwork/http-sdk";
+import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { Op, QueryTypes, Sequelize } from "sequelize";
 import { inject, singleton } from "tsyringe";
 
 import { USDC_IBC_DENOMS } from "@src/billing/config/network.config";
 import { UserWalletRepository } from "@src/billing/repositories";
 import { CHAIN_DB } from "@src/chain";
+import { ChainIndexerDelegationService } from "@src/chain-indexer/services/delegation/chain-indexer-delegation.service";
+import { ChainIndexerProviderLeaseRevenuesService } from "@src/chain-indexer/services/provider-lease-revenues/chain-indexer-provider-lease-revenues.service";
 import { TxManagerService } from "../tx-manager/tx-manager.service";
+
+export interface ProviderRevenue {
+  provider: string;
+  usdEarned: number;
+}
+
+const MANAGED_WALLET_TX_MEMO = "managed wallet tx";
+/** The block the trial launched in (2024-10-17), which the legacy query below repeats. */
+const TRIAL_LAUNCH_HEIGHT = 18515430;
+
+const logger = createOtelLogger({ context: "FinancialStatsService" });
 
 @singleton()
 export class FinancialStatsService {
   readonly #chainDb: Sequelize;
+  readonly #chainIndexerDelegation: ChainIndexerDelegationService;
+  readonly #chainIndexerProviderLeaseRevenues: ChainIndexerProviderLeaseRevenuesService;
 
   constructor(
     @inject(CHAIN_DB) chainDb: Sequelize,
     private readonly userWalletRepository: UserWalletRepository,
     private readonly cosmosHttpService: CosmosHttpService,
-    private readonly txManagerService: TxManagerService
+    private readonly txManagerService: TxManagerService,
+    @inject(ChainIndexerDelegationService) chainIndexerDelegation: ChainIndexerDelegationService,
+    @inject(ChainIndexerProviderLeaseRevenuesService) chainIndexerProviderLeaseRevenues: ChainIndexerProviderLeaseRevenuesService
   ) {
     this.#chainDb = chainDb;
+    this.#chainIndexerDelegation = chainIndexerDelegation;
+    this.#chainIndexerProviderLeaseRevenues = chainIndexerProviderLeaseRevenues;
   }
 
   async getPayingUserCount() {
@@ -60,7 +80,20 @@ export class FinancialStatsService {
     return parseFloat(pool.find(x => x.denom === USDC_IBC_DENOMS.mainnetId)?.amount || "0");
   }
 
-  async getProviderRevenues() {
+  /** The legacy database stays the fallback while delegated, so a chain-indexer outage degrades to the old data source instead of failing the stats. */
+  async getProviderRevenues(): Promise<ProviderRevenue[]> {
+    if (this.#chainIndexerDelegation.isEnabled("providerLeaseRevenues")) {
+      try {
+        return await this.#chainIndexerProviderLeaseRevenues.findRevenues({ memo: MANAGED_WALLET_TX_MEMO, afterHeight: TRIAL_LAUNCH_HEIGHT });
+      } catch (error) {
+        logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "providerLeaseRevenues", error });
+      }
+    }
+
+    return await this.#findLegacyProviderRevenues();
+  }
+
+  async #findLegacyProviderRevenues(): Promise<ProviderRevenue[]> {
     const results = await this.#chainDb.query<{ hostUri: string; usdEarned: string }>(
       `/* financial-stats:provider-revenues */
   WITH trial_deployments_ids AS (

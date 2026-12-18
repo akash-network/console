@@ -1,11 +1,31 @@
 import { Block } from "@akashnetwork/database/dbSchemas";
 import { AkashMessage, Deployment, DeploymentGroup, DeploymentGroupResource, Lease } from "@akashnetwork/database/dbSchemas/akash";
-import { Transaction } from "@akashnetwork/database/dbSchemas/base";
+import { Day, Transaction } from "@akashnetwork/database/dbSchemas/base";
+import { createOtelLogger } from "@akashnetwork/logging/otel";
 import { FindAndCountOptions, FindOptions, literal, Op, QueryTypes, type Sequelize, WhereOptions } from "sequelize";
 import { inject, singleton } from "tsyringe";
 
 import { CHAIN_DB } from "@src/chain";
+import { ChainIndexerDelegationService } from "@src/chain-indexer/services/delegation/chain-indexer-delegation.service";
+import {
+  ChainIndexerGpuDeploymentBidsService,
+  type IndexedGpuDeployment
+} from "@src/chain-indexer/services/gpu-deployment-bids/chain-indexer-gpu-deployment-bids.service";
 import { containsPattern } from "@src/core/lib/like-pattern/like-pattern";
+
+export interface GpuDeploymentBid {
+  height: number;
+  type: string;
+  data: Uint8Array;
+  block: { dayId: string; datetime: Date };
+  transaction: { hash: string };
+}
+
+export interface GpuDeploymentWithBids {
+  id: string;
+  owner: string;
+  relatedMessages: GpuDeploymentBid[];
+}
 
 export interface StaleDeploymentsOptions {
   staleBeforeHeight: number;
@@ -111,12 +131,26 @@ const CLOSED_DEPLOYMENTS_OF_OWNER = `
     AND d."closedHeight" IS NOT NULL
     AND ($2::text IS NULL OR d."dseq" LIKE $2 OR d."dseq" = ANY($3::text[]))`;
 
+const logger = createOtelLogger({ context: "DeploymentRepository" });
+
+function utcDayOf(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
 @singleton()
 export class DeploymentRepository {
   readonly #chainDb: Sequelize;
+  readonly #chainIndexerDelegation: ChainIndexerDelegationService;
+  readonly #chainIndexerGpuDeploymentBids: ChainIndexerGpuDeploymentBidsService;
 
-  constructor(@inject(CHAIN_DB) chainDb: Sequelize) {
+  constructor(
+    @inject(CHAIN_DB) chainDb: Sequelize,
+    @inject(ChainIndexerDelegationService) chainIndexerDelegation: ChainIndexerDelegationService,
+    @inject(ChainIndexerGpuDeploymentBidsService) chainIndexerGpuDeploymentBids: ChainIndexerGpuDeploymentBidsService
+  ) {
     this.#chainDb = chainDb;
+    this.#chainIndexerDelegation = chainIndexerDelegation;
+    this.#chainIndexerGpuDeploymentBids = chainIndexerGpuDeploymentBids;
   }
 
   /** A deployment the indexer holds no row for is left out rather than reported open, so a caller can tell "still running" from "not indexed". */
@@ -293,7 +327,65 @@ export class DeploymentRepository {
     return deployments ? (deployments as unknown as StaleDeploymentsOutput[]) : [];
   }
 
-  async *findAllWithGpuResources(options: { minHeight: number; chunkSize?: number }) {
+  /** Once a page from chain-indexer has been yielded a failure is passed on, since falling back then would yield its deployments twice. */
+  async *findAllWithGpuResources(options: { minHeight: number; chunkSize?: number }): AsyncGenerator<GpuDeploymentWithBids> {
+    if (!this.#chainIndexerDelegation.isEnabled("gpuDeploymentBids")) {
+      yield* this.#findAllLegacyWithGpuResources(options);
+      return;
+    }
+
+    const pages = this.#chainIndexerGpuDeploymentBids.listPages(options.minHeight);
+    let firstPage: IteratorResult<IndexedGpuDeployment[]>;
+    try {
+      firstPage = await pages.next();
+    } catch (error) {
+      logger.error({ event: "CHAIN_INDEXER_DELEGATION_FAILED", endpoint: "gpuDeploymentBids", error });
+      yield* this.#findAllLegacyWithGpuResources(options);
+      return;
+    }
+
+    for (let page = firstPage; !page.done; page = await pages.next()) {
+      yield* await this.#withChainDbIds(page.value);
+    }
+  }
+
+  /** Callers join these deployments and their bids to leases and days by the chain database's own ids, which chain-indexer does not know. */
+  async #withChainDbIds(deployments: IndexedGpuDeployment[]): Promise<GpuDeploymentWithBids[]> {
+    if (deployments.length === 0) return [];
+
+    const rows = await Deployment.findAll({
+      attributes: ["id", "owner", "dseq"],
+      where: { [Op.or]: deployments.map(({ owner, dseq }) => ({ owner, dseq })) },
+      raw: true
+    });
+    const idByKey = new Map(rows.map(row => [`${row.owner}/${row.dseq}`, row.id]));
+    const bidDays = [...new Set(deployments.flatMap(({ bids }) => bids.map(bid => utcDayOf(bid.placedAt))))];
+    const days = bidDays.length
+      ? await Day.findAll({ attributes: ["id", "date"], where: { date: { [Op.in]: bidDays.map(day => new Date(day)) } }, raw: true })
+      : [];
+    const dayIdByDay = new Map(days.map(day => [utcDayOf(new Date(day.date)), day.id]));
+
+    return deployments.flatMap(({ owner, dseq, bids }) => {
+      const id = idByKey.get(`${owner}/${dseq}`);
+      if (!id) return [];
+
+      return [
+        {
+          id,
+          owner,
+          relatedMessages: bids.map(bid => ({
+            height: bid.height,
+            type: bid.type,
+            data: bid.data,
+            block: { dayId: dayIdByDay.get(utcDayOf(bid.placedAt)) ?? "", datetime: bid.placedAt },
+            transaction: { hash: bid.txHash }
+          }))
+        }
+      ];
+    });
+  }
+
+  async *#findAllLegacyWithGpuResources(options: { minHeight: number; chunkSize?: number }): AsyncGenerator<GpuDeploymentWithBids> {
     const BID_TYPES = ["/akash.market.v1beta4.MsgCreateBid", "/akash.market.v1beta5.MsgCreateBid"];
     const chunkSize = options.chunkSize ?? 1000;
     // A non-positive chunkSize would make `batch.length < chunkSize` never break on an empty

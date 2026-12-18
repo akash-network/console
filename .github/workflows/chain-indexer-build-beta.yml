@@ -1,0 +1,26 @@
+name: Build chain-indexer beta image
+
+on:
+  push:
+    branches:
+      - feat/indexer-scaffold-chain-indexer-app
+    paths:
+      - "apps/chain-indexer/**"
+      - "packages/**"
+      - "package-lock.json"
+      - ".github/workflows/chain-indexer-build-beta.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Docker image
+    uses: ./.github/workflows/reusable-build-image.yml
+    secrets: inherit
+    permissions:
+      contents: write
+      packages: write
+    with:
+      tag: chain-indexer/0.0.0-${{ github.sha }}
+      tag-latest: false

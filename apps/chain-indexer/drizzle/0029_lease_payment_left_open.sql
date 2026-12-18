@@ -1,0 +1,1 @@
+ALTER TABLE "akash"."leases" ADD COLUMN "payment_left_open" boolean DEFAULT false NOT NULL;

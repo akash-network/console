@@ -1,0 +1,2256 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Akash Chain Indexer API",
+    "description": "Read-only access to the chain data the Akash chain indexer derives from akashnet-2 and its test networks.",
+    "version": "v1"
+  },
+  "servers": [],
+  "paths": {
+    "/v1/healthz": {
+      "get": {
+        "summary": "Health check",
+        "tags": [
+          "Healthz"
+        ],
+        "responses": {
+          "200": {
+            "description": "Returns ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "Indexer status with per-stream checkpoints",
+        "tags": [
+          "Status"
+        ],
+        "responses": {
+          "200": {
+            "description": "Returns the indexer role, network, and checkpoints",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "network": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string"
+                        },
+                        "checkpoints": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "stream": {
+                                "type": "string"
+                              },
+                              "lastHeight": {
+                                "type": "number"
+                              },
+                              "updatedAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "stream",
+                              "lastHeight",
+                              "updatedAt"
+                            ]
+                          }
+                        },
+                        "deadLetters": {
+                          "type": "object",
+                          "properties": {
+                            "total": {
+                              "type": "number"
+                            },
+                            "byType": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "count"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "total",
+                            "byType"
+                          ]
+                        },
+                        "deferredIndexes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "jobs": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "lastStartedAt": {
+                                "type": "string"
+                              },
+                              "lastFinishedAt": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "lastStatus": {
+                                "type": "string",
+                                "enum": [
+                                  "running",
+                                  "success",
+                                  "failure"
+                                ]
+                              },
+                              "lastError": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "successCount": {
+                                "type": "number"
+                              },
+                              "failureCount": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "lastStartedAt",
+                              "lastFinishedAt",
+                              "lastStatus",
+                              "lastError",
+                              "successCount",
+                              "failureCount"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "network",
+                        "role",
+                        "checkpoints",
+                        "deadLetters",
+                        "deferredIndexes",
+                        "jobs"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/blocks": {
+      "get": {
+        "operationId": "listBlocks",
+        "summary": "List the most recent blocks",
+        "tags": [
+          "Blocks"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Number of most recent blocks to return",
+              "example": 20
+            },
+            "required": false,
+            "description": "Number of most recent blocks to return",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The most recent blocks, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "height": {
+                            "type": "number"
+                          },
+                          "datetime": {
+                            "type": "string"
+                          },
+                          "hash": {
+                            "type": "string"
+                          },
+                          "proposer": {
+                            "type": "object",
+                            "properties": {
+                              "address": {
+                                "type": "string",
+                                "description": "Consensus (hex) address of the proposer"
+                              },
+                              "operatorAddress": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "accountAddress": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Account address of the validator's operator"
+                              },
+                              "moniker": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "avatarUrl": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Keybase picture of the validator's identity"
+                              }
+                            },
+                            "required": [
+                              "address",
+                              "operatorAddress",
+                              "accountAddress",
+                              "moniker",
+                              "avatarUrl"
+                            ]
+                          },
+                          "transactionCount": {
+                            "type": "number"
+                          },
+                          "totalTransactionCount": {
+                            "type": "number",
+                            "description": "Transactions on the chain up to and including this block"
+                          }
+                        },
+                        "required": [
+                          "height",
+                          "datetime",
+                          "hash",
+                          "proposer",
+                          "transactionCount",
+                          "totalTransactionCount"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/blocks/{height}": {
+      "get": {
+        "operationId": "getBlock",
+        "summary": "Get a block with its transactions",
+        "tags": [
+          "Blocks"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "description": "Block height",
+              "example": 12121212
+            },
+            "required": true,
+            "description": "Block height",
+            "name": "height",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The block at that height with its transactions and their message types",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number"
+                        },
+                        "datetime": {
+                          "type": "string"
+                        },
+                        "hash": {
+                          "type": "string"
+                        },
+                        "proposer": {
+                          "type": "object",
+                          "properties": {
+                            "address": {
+                              "type": "string",
+                              "description": "Consensus (hex) address of the proposer"
+                            },
+                            "operatorAddress": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "accountAddress": {
+                              "type": "string",
+                              "nullable": true,
+                              "description": "Account address of the validator's operator"
+                            },
+                            "moniker": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "avatarUrl": {
+                              "type": "string",
+                              "nullable": true,
+                              "description": "Keybase picture of the validator's identity"
+                            }
+                          },
+                          "required": [
+                            "address",
+                            "operatorAddress",
+                            "accountAddress",
+                            "moniker",
+                            "avatarUrl"
+                          ]
+                        },
+                        "transactionCount": {
+                          "type": "number"
+                        },
+                        "parentHash": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "transactions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "index": {
+                                "type": "number"
+                              },
+                              "hash": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "number",
+                                "description": "0 when the transaction succeeded"
+                              },
+                              "error": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The chain's log for a failed transaction"
+                              },
+                              "gasUsed": {
+                                "type": "number"
+                              },
+                              "gasWanted": {
+                                "type": "number"
+                              },
+                              "fee": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "denom": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "denom",
+                                    "amount"
+                                  ]
+                                }
+                              },
+                              "memo": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "messages": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "index": {
+                                      "type": "number"
+                                    },
+                                    "type": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "object",
+                                      "nullable": true,
+                                      "properties": {
+                                        "denom": {
+                                          "type": "string"
+                                        },
+                                        "amount": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "denom",
+                                        "amount"
+                                      ],
+                                      "description": "The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message"
+                                    }
+                                  },
+                                  "required": [
+                                    "index",
+                                    "type",
+                                    "amount"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "index",
+                              "hash",
+                              "code",
+                              "error",
+                              "gasUsed",
+                              "gasWanted",
+                              "fee",
+                              "memo",
+                              "messages"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "height",
+                        "datetime",
+                        "hash",
+                        "proposer",
+                        "transactionCount",
+                        "parentHash",
+                        "transactions"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The height is not indexed"
+          }
+        }
+      }
+    },
+    "/v1/transactions": {
+      "get": {
+        "operationId": "listTransactions",
+        "summary": "List the most recent transactions",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Number of most recent transactions to return",
+              "example": 20
+            },
+            "required": false,
+            "description": "Number of most recent transactions to return",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The most recent transactions, newest block first and in block order within a block",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "index": {
+                            "type": "number"
+                          },
+                          "hash": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "number",
+                            "description": "0 when the transaction succeeded"
+                          },
+                          "error": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "The chain's log for a failed transaction"
+                          },
+                          "gasUsed": {
+                            "type": "number"
+                          },
+                          "gasWanted": {
+                            "type": "number"
+                          },
+                          "fee": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "denom": {
+                                  "type": "string"
+                                },
+                                "amount": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "denom",
+                                "amount"
+                              ]
+                            }
+                          },
+                          "memo": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "messages": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "index": {
+                                  "type": "number"
+                                },
+                                "type": {
+                                  "type": "string"
+                                },
+                                "amount": {
+                                  "type": "object",
+                                  "nullable": true,
+                                  "properties": {
+                                    "denom": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "denom",
+                                    "amount"
+                                  ],
+                                  "description": "The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message"
+                                }
+                              },
+                              "required": [
+                                "index",
+                                "type",
+                                "amount"
+                              ]
+                            }
+                          },
+                          "height": {
+                            "type": "number"
+                          },
+                          "datetime": {
+                            "type": "string"
+                          },
+                          "codespace": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "index",
+                          "hash",
+                          "code",
+                          "error",
+                          "gasUsed",
+                          "gasWanted",
+                          "fee",
+                          "memo",
+                          "messages",
+                          "height",
+                          "datetime",
+                          "codespace"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transactions/{hash}": {
+      "get": {
+        "operationId": "getTransaction",
+        "summary": "Get a transaction with its signers and messages",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$",
+              "description": "Transaction hash in hex",
+              "example": "A91A0B6726FAF992ADA1C1C78CC49E0DB1449CB71CEFE467592B846D5692A8AC"
+            },
+            "required": true,
+            "description": "Transaction hash in hex",
+            "name": "hash",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The transaction with that hash, its signers and its decoded messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "index": {
+                          "type": "number"
+                        },
+                        "hash": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "number",
+                          "description": "0 when the transaction succeeded"
+                        },
+                        "error": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The chain's log for a failed transaction"
+                        },
+                        "gasUsed": {
+                          "type": "number"
+                        },
+                        "gasWanted": {
+                          "type": "number"
+                        },
+                        "fee": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "denom": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "denom",
+                              "amount"
+                            ]
+                          }
+                        },
+                        "memo": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "messages": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "index": {
+                                "type": "number"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "denom": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "denom",
+                                  "amount"
+                                ],
+                                "description": "The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message"
+                              },
+                              "data": {
+                                "nullable": true,
+                                "description": "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null when the indexer cannot decode the message, or does not store its body and no node serves its block"
+                              },
+                              "relatedDeployment": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "owner": {
+                                    "type": "string"
+                                  },
+                                  "dseq": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "dseq"
+                                ],
+                                "description": "The deployment an Akash message is about"
+                              }
+                            },
+                            "required": [
+                              "index",
+                              "type",
+                              "amount",
+                              "relatedDeployment"
+                            ]
+                          }
+                        },
+                        "height": {
+                          "type": "number"
+                        },
+                        "datetime": {
+                          "type": "string"
+                        },
+                        "codespace": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "feePayer": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "feeGranter": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "signers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "address": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "sequence": {
+                                "type": "string"
+                              },
+                              "multisig": {
+                                "type": "object",
+                                "properties": {
+                                  "threshold": {
+                                    "type": "number"
+                                  },
+                                  "members": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "threshold",
+                                  "members"
+                                ],
+                                "description": "Set for a multisig signer: how many of its member accounts must sign"
+                              }
+                            },
+                            "required": [
+                              "address",
+                              "sequence"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "index",
+                        "hash",
+                        "code",
+                        "error",
+                        "gasUsed",
+                        "gasWanted",
+                        "fee",
+                        "memo",
+                        "messages",
+                        "height",
+                        "datetime",
+                        "codespace",
+                        "feePayer",
+                        "feeGranter",
+                        "signers"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed transaction has that hash"
+          }
+        }
+      }
+    },
+    "/v1/messages": {
+      "get": {
+        "operationId": "listMessages",
+        "summary": "List the messages of one type that succeeded in a range of blocks",
+        "tags": [
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\/[A-Za-z0-9_.]{1,200}$",
+              "description": "The message type to list",
+              "example": "/cosmos.authz.v1beta1.MsgGrant"
+            },
+            "required": true,
+            "description": "The message type to list",
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "First block to list from, inclusive",
+              "example": 1234000
+            },
+            "required": true,
+            "description": "First block to list from, inclusive",
+            "name": "fromHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Last block to list from, inclusive",
+              "example": 1634000
+            },
+            "required": true,
+            "description": "Last block to list from, inclusive",
+            "name": "toHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500,
+              "description": "Messages to return",
+              "example": 500
+            },
+            "required": false,
+            "description": "Messages to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,19}-\\d{1,9}-\\d{1,9}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-0-1"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "after",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the messages, in chain order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "messages": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "txIndex": {
+                                "type": "number"
+                              },
+                              "index": {
+                                "type": "number"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "data": {
+                                "nullable": true,
+                                "description": "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold"
+                              }
+                            },
+                            "required": [
+                              "height",
+                              "datetime",
+                              "txIndex",
+                              "index",
+                              "type"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `after` to read the messages that follow; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "messages",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/addresses/{address}/transactions": {
+      "get": {
+        "operationId": "listAddressTransactions",
+        "summary": "List the transactions an address signed or moved coins in",
+        "tags": [
+          "Addresses",
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "default": 0,
+              "description": "Transactions to skip, newest first",
+              "example": 0
+            },
+            "required": false,
+            "description": "Transactions to skip, newest first",
+            "name": "skip",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Transactions to return",
+              "example": 20
+            },
+            "required": false,
+            "description": "Transactions to return",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the address's transactions, newest first, and whether more follow",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "hasMore": {
+                          "type": "boolean",
+                          "description": "Whether older transactions follow this page"
+                        },
+                        "transactions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "hash": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "number",
+                                "description": "0 when the transaction succeeded"
+                              },
+                              "error": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "The chain's log for a failed transaction"
+                              },
+                              "gasUsed": {
+                                "type": "number"
+                              },
+                              "gasWanted": {
+                                "type": "number"
+                              },
+                              "fee": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "denom": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "denom",
+                                    "amount"
+                                  ]
+                                }
+                              },
+                              "memo": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "messages": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "index": {
+                                      "type": "number"
+                                    },
+                                    "type": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "object",
+                                      "nullable": true,
+                                      "properties": {
+                                        "denom": {
+                                          "type": "string"
+                                        },
+                                        "amount": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "denom",
+                                        "amount"
+                                      ],
+                                      "description": "The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message"
+                                    }
+                                  },
+                                  "required": [
+                                    "index",
+                                    "type",
+                                    "amount"
+                                  ]
+                                }
+                              },
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "roles": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "signer",
+                                    "sender",
+                                    "receiver"
+                                  ]
+                                },
+                                "description": "How the address took part: it signed the transaction, or sent or received coins in it"
+                              }
+                            },
+                            "required": [
+                              "hash",
+                              "code",
+                              "error",
+                              "gasUsed",
+                              "gasWanted",
+                              "fee",
+                              "memo",
+                              "messages",
+                              "height",
+                              "datetime",
+                              "roles"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "hasMore",
+                        "transactions"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/addresses/{address}/first-transaction": {
+      "get": {
+        "operationId": "getAddressFirstTransaction",
+        "summary": "Get where an address first appears on chain",
+        "tags": [
+          "Addresses",
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The block of the address's first transaction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number",
+                          "description": "The block of the first transaction the address signed or moved coins in"
+                        }
+                      },
+                      "required": [
+                        "height"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The address has no indexed transaction"
+          }
+        }
+      }
+    },
+    "/v1/deployments/{owner}/{dseq}/messages": {
+      "get": {
+        "operationId": "listDeploymentMessages",
+        "summary": "List the messages that created, funded, leased, settled or closed a deployment",
+        "tags": [
+          "Deployments"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Deployment owner",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Deployment owner",
+            "name": "owner",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,20}$",
+              "description": "Deployment sequence",
+              "example": "1234567"
+            },
+            "required": true,
+            "description": "Deployment sequence",
+            "name": "dseq",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The deployment's messages, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "height": {
+                            "type": "number"
+                          },
+                          "datetime": {
+                            "type": "string"
+                          },
+                          "txHash": {
+                            "type": "string"
+                          },
+                          "txIndex": {
+                            "type": "number"
+                          },
+                          "index": {
+                            "type": "number",
+                            "description": "Position of the message in its transaction"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "height",
+                          "datetime",
+                          "txHash",
+                          "txIndex",
+                          "index",
+                          "type"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed deployment has that owner and dseq"
+          }
+        }
+      }
+    },
+    "/v1/deployment-deposits": {
+      "get": {
+        "operationId": "listDeploymentDeposits",
+        "summary": "List what owners deposited into their deployments in a window of block time",
+        "tags": [
+          "Deployments"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Deployment owners, comma separated",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Deployment owners, comma separated",
+            "name": "owners",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,20}$",
+              "description": "Only this deployment sequence",
+              "example": "1234567"
+            },
+            "required": false,
+            "description": "Only this deployment sequence",
+            "name": "dseq",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window starts at, inclusive",
+              "example": "2026-12-01T00:00:00.000Z"
+            },
+            "required": true,
+            "description": "Block time the window starts at, inclusive",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Block time the window ends at, exclusive",
+              "example": "2026-12-02T00:00:00.000Z"
+            },
+            "required": true,
+            "description": "Block time the window ends at, exclusive",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500,
+              "description": "Deposits to return",
+              "example": 500
+            },
+            "required": false,
+            "description": "Deposits to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,19}-\\d{1,9}-\\d{1,19}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-0-42"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "after",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of top-ups and creates' own deposits, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "deposits": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "owner": {
+                                "type": "string"
+                              },
+                              "dseq": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "deployment_create",
+                                  "top_up"
+                                ]
+                              },
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "txHash": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "denom": {
+                                "type": "string",
+                                "description": "The denom the deposit was made in, which for a deployment migrated to ACT is not its current denom"
+                              },
+                              "amount": {
+                                "type": "string",
+                                "description": "For a top-up the coins its message deposited; for a create its creation deposit plus later deposits no deposit message sent, such as through authz exec"
+                              },
+                              "microUsd": {
+                                "type": "number",
+                                "description": "The amount in millionths of a dollar: uakt at that day's AKT price, uact and uusdc at par, anything else at zero"
+                              }
+                            },
+                            "required": [
+                              "owner",
+                              "dseq",
+                              "kind",
+                              "height",
+                              "datetime",
+                              "txHash",
+                              "denom",
+                              "amount",
+                              "microUsd"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `after` to read the deposits that follow; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "deposits",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/deployment-deposits/tip": {
+      "get": {
+        "operationId": "getDeploymentDepositsTip",
+        "summary": "Get the newest block whose deposits are indexed",
+        "tags": [
+          "Deployments"
+        ],
+        "responses": {
+          "200": {
+            "description": "The block a deposit missing from the list has to be older than to count as absent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number"
+                        },
+                        "datetime": {
+                          "type": "string"
+                        },
+                        "rebuilding": {
+                          "type": "boolean",
+                          "description": "True while the deposits are being rebuilt, so the tip is behind the newest block and will catch up"
+                        }
+                      },
+                      "required": [
+                        "height",
+                        "datetime",
+                        "rebuilding"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No block is indexed yet"
+          }
+        }
+      }
+    },
+    "/v1/gpu-deployment-bids": {
+      "get": {
+        "operationId": "listGpuDeploymentBids",
+        "summary": "List the single-gpu deployments created from a block on, with the bids placed on them",
+        "tags": [
+          "Deployments"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Deployments created before this block, and bids placed before it, are left out",
+              "example": 1234000
+            },
+            "required": true,
+            "description": "Deployments created before this block, and bids placed before it, are left out",
+            "name": "minHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200,
+              "description": "Deployments to return",
+              "example": 200
+            },
+            "required": false,
+            "description": "Deployments to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,19}-\\d{1,19}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-42"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "after",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of deployments, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "deployments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "owner": {
+                                "type": "string"
+                              },
+                              "dseq": {
+                                "type": "string"
+                              },
+                              "createdHeight": {
+                                "type": "number"
+                              },
+                              "bids": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "height": {
+                                      "type": "number"
+                                    },
+                                    "datetime": {
+                                      "type": "string"
+                                    },
+                                    "txHash": {
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "type": "string"
+                                    },
+                                    "data": {
+                                      "nullable": true,
+                                      "description": "The bid message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it"
+                                    }
+                                  },
+                                  "required": [
+                                    "height",
+                                    "datetime",
+                                    "txHash",
+                                    "type"
+                                  ]
+                                },
+                                "description": "The bids providers placed on the deployment's orders, oldest first"
+                              }
+                            },
+                            "required": [
+                              "owner",
+                              "dseq",
+                              "createdHeight",
+                              "bids"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `after` to read the deployments that follow; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "deployments",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/grants/{granter}/{grantee}/changes": {
+      "get": {
+        "operationId": "listGrantChanges",
+        "summary": "List the messages that changed a grant between a block and a transaction",
+        "tags": [
+          "Grants"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "name": "granter",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "example": "akash1hst55aav7mfquv82npu8s7hyfye7sjtjec4qu4"
+            },
+            "required": true,
+            "name": "grantee",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\/[A-Za-z0-9_.]{1,200}$",
+              "description": "The message type the grant authorizes",
+              "example": "/akash.escrow.v1.MsgAccountDeposit"
+            },
+            "required": true,
+            "description": "The message type the grant authorizes",
+            "name": "msgTypeUrl",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "description": "Changes in this block and before it are left out",
+              "example": 1234000
+            },
+            "required": false,
+            "description": "Changes in this block and before it are left out",
+            "name": "afterHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The block of the transaction the changes stop before",
+              "example": 1234100
+            },
+            "required": true,
+            "description": "The block of the transaction the changes stop before",
+            "name": "beforeHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "description": "That transaction's position in its block",
+              "example": 0
+            },
+            "required": false,
+            "description": "That transaction's position in its block",
+            "name": "beforeTxIndex",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The grant's changes, oldest first: its grants and revokes, and the messages that drew on it or returned coins to it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "height": {
+                            "type": "number"
+                          },
+                          "txIndex": {
+                            "type": "number"
+                          },
+                          "msgIndex": {
+                            "type": "number"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "data": {
+                            "nullable": true,
+                            "description": "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold"
+                          },
+                          "spentByGranter": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The coins each of the message's bank events took from the granter"
+                          },
+                          "receivedByGranter": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The coins each of the message's bank events gave the granter"
+                          }
+                        },
+                        "required": [
+                          "height",
+                          "txIndex",
+                          "msgIndex",
+                          "type",
+                          "spentByGranter",
+                          "receivedByGranter"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The event log does not reach the block of that transaction yet"
+          }
+        }
+      }
+    },
+    "/v1/provider-lease-revenues": {
+      "get": {
+        "operationId": "listProviderLeaseRevenues",
+        "summary": "List what each provider earned from the leases of deployments leased through transactions with a memo",
+        "tags": [
+          "Providers"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "description": "The memo of the transactions that created the leases",
+              "example": "managed wallet tx"
+            },
+            "required": true,
+            "description": "The memo of the transactions that created the leases",
+            "name": "memo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "description": "Leases created in this block and before it are left out",
+              "example": 18515430
+            },
+            "required": false,
+            "description": "Leases created in this block and before it are left out",
+            "name": "afterHeight",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each provider's earnings in dollars, highest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "hostUri": {
+                            "type": "string"
+                          },
+                          "usdEarned": {
+                            "type": "string",
+                            "description": "What the provider's uusdc and uact leases cost up to now or their close, in dollars"
+                          }
+                        },
+                        "required": [
+                          "hostUri",
+                          "usdEarned"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/wallet-freezes/owner-count": {
+      "get": {
+        "operationId": "getOwnerWalletFreezeCount",
+        "summary": "Count the wallets frozen by a transaction between two blocks",
+        "tags": [
+          "Wallet freezes"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The first block counted",
+              "example": 29880227
+            },
+            "required": true,
+            "description": "The first block counted",
+            "name": "firstHeight",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The last block counted",
+              "example": 29970000
+            },
+            "required": true,
+            "description": "The last block counted",
+            "name": "lastHeight",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many wallets a successful transaction froze in those blocks, at most 500,000 of them a request; wallets an upgrade froze are not counted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "number",
+                          "description": "Wallets a transaction froze, which is every freeze an owner or a grantee asked for"
+                        }
+                      },
+                      "required": [
+                        "count"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The event log does not reach the last block yet"
+          }
+        }
+      }
+    },
+    "/v1/network-stats": {
+      "get": {
+        "operationId": "getNetworkStats",
+        "summary": "Get the current network activity and the most recent closed days",
+        "tags": [
+          "Network"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "maximum": 365,
+              "default": 30,
+              "description": "Number of most recent closed UTC days to include",
+              "example": 30
+            },
+            "required": false,
+            "description": "Number of most recent closed UTC days to include",
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active leases, resources and spend as of the last aggregated block, plus per-day rollups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number"
+                        },
+                        "datetime": {
+                          "type": "string"
+                        },
+                        "activeLeaseCount": {
+                          "type": "number"
+                        },
+                        "totalLeaseCount": {
+                          "type": "number"
+                        },
+                        "transactionCount": {
+                          "type": "number",
+                          "description": "Transactions in every block through the aggregation height"
+                        },
+                        "activeProviderCount": {
+                          "type": "number"
+                        },
+                        "active": {
+                          "type": "object",
+                          "properties": {
+                            "cpuUnits": {
+                              "type": "number"
+                            },
+                            "gpuUnits": {
+                              "type": "number"
+                            },
+                            "memoryBytes": {
+                              "type": "number"
+                            },
+                            "ephemeralStorageBytes": {
+                              "type": "number"
+                            },
+                            "persistentStorageBytes": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "cpuUnits",
+                            "gpuUnits",
+                            "memoryBytes",
+                            "ephemeralStorageBytes",
+                            "persistentStorageBytes"
+                          ]
+                        },
+                        "totalSpent": {
+                          "type": "object",
+                          "properties": {
+                            "uakt": {
+                              "type": "string"
+                            },
+                            "uusdc": {
+                              "type": "string"
+                            },
+                            "uact": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "uakt",
+                            "uusdc",
+                            "uact"
+                          ]
+                        },
+                        "totalUsdSpent": {
+                          "type": "string",
+                          "description": "Cumulative USD spend as of the aggregation height: the closed days plus the open day priced at its own AKT close"
+                        },
+                        "daily": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string"
+                              },
+                              "closeHeight": {
+                                "type": "number"
+                              },
+                              "activeLeaseCount": {
+                                "type": "number"
+                              },
+                              "totalLeaseCount": {
+                                "type": "number"
+                              },
+                              "totalTransactionCount": {
+                                "type": "number",
+                                "description": "Transactions in every block through this day's close"
+                              },
+                              "dailyLeaseCount": {
+                                "type": "number"
+                              },
+                              "activeProviderCount": {
+                                "type": "number"
+                              },
+                              "active": {
+                                "type": "object",
+                                "properties": {
+                                  "cpuUnits": {
+                                    "type": "number"
+                                  },
+                                  "gpuUnits": {
+                                    "type": "number"
+                                  },
+                                  "memoryBytes": {
+                                    "type": "number"
+                                  },
+                                  "ephemeralStorageBytes": {
+                                    "type": "number"
+                                  },
+                                  "persistentStorageBytes": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "cpuUnits",
+                                  "gpuUnits",
+                                  "memoryBytes",
+                                  "ephemeralStorageBytes",
+                                  "persistentStorageBytes"
+                                ]
+                              },
+                              "totalSpent": {
+                                "type": "object",
+                                "properties": {
+                                  "uakt": {
+                                    "type": "string"
+                                  },
+                                  "uusdc": {
+                                    "type": "string"
+                                  },
+                                  "uact": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "uakt",
+                                  "uusdc",
+                                  "uact"
+                                ]
+                              },
+                              "dailySpent": {
+                                "type": "object",
+                                "properties": {
+                                  "uakt": {
+                                    "type": "string"
+                                  },
+                                  "uusdc": {
+                                    "type": "string"
+                                  },
+                                  "uact": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "uakt",
+                                  "uusdc",
+                                  "uact"
+                                ]
+                              },
+                              "dailyUsdSpent": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "totalUsdSpent": {
+                                "type": "string",
+                                "description": "Cumulative USD spend through this day's close; a day without an AKT price counts its stablecoin spend only"
+                              }
+                            },
+                            "required": [
+                              "date",
+                              "closeHeight",
+                              "activeLeaseCount",
+                              "totalLeaseCount",
+                              "totalTransactionCount",
+                              "dailyLeaseCount",
+                              "activeProviderCount",
+                              "active",
+                              "totalSpent",
+                              "dailySpent",
+                              "dailyUsdSpent",
+                              "totalUsdSpent"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "height",
+                        "datetime",
+                        "activeLeaseCount",
+                        "totalLeaseCount",
+                        "transactionCount",
+                        "activeProviderCount",
+                        "active",
+                        "totalSpent",
+                        "totalUsdSpent",
+                        "daily"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No block has been aggregated yet"
+          }
+        }
+      }
+    }
+  }
+}
