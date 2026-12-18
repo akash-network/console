@@ -1,8 +1,10 @@
 import { inject, singleton } from "tsyringe";
 
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY, TxService } from "@src/core";
+import type { AccountStatusEventOptions } from "@src/user/model-schemas/account-status-event/account-status-event.schema";
 import { type AccountStatusEventOutput, AccountStatusEventRepository } from "@src/user/repositories/account-status-event/account-status-event.repository";
 import { type UserOutput, UserRepository } from "@src/user/repositories/user/user.repository";
+import { AccountStatusChanged, accountStatusChangedKeyFor } from "@src/user/services/account-status-changed/account-status-changed.job";
 import {
   APPLY_ACCOUNT_TERMINATION_RETRY_OPTIONS,
   ApplyAccountTermination,
@@ -71,6 +73,46 @@ export class AccountStatusService {
       to: "terminated",
       eventId: event.id,
       actorEmail: SYSTEM_ACCOUNT_STATUS_ACTOR.email
+    });
+  }
+
+  /** Returns the recorded event, or nothing when the account is gone or no longer active once its row is locked. */
+  async suspendAsSystem(input: {
+    userId: string;
+    userReason: string;
+    internalNote: string;
+    options: AccountStatusEventOptions;
+  }): Promise<AccountStatusEventOutput | undefined> {
+    return await this.txService.transaction(async () => {
+      const user = await this.userRepository.findOneByAndLock({ id: input.userId });
+
+      if (user?.accountStatus !== "active") return undefined;
+
+      await this.userRepository.updateById(user.id, { accountStatus: "suspended" });
+      const event = await this.accountStatusEventRepository.create({
+        userId: user.id,
+        userEmail: user.email,
+        action: "suspend",
+        actorStaffId: null,
+        actorEmail: SYSTEM_ACCOUNT_STATUS_ACTOR.email,
+        actorName: SYSTEM_ACCOUNT_STATUS_ACTOR.name,
+        userReason: input.userReason,
+        internalNote: input.internalNote,
+        options: input.options
+      });
+      await this.jobQueueService.enqueue(new AccountStatusChanged({ eventId: event.id }), { singletonKey: accountStatusChangedKeyFor(event.id) });
+
+      this.logger.info({
+        event: "ACCOUNT_STATUS_CHANGED",
+        userId: user.id,
+        action: "suspend",
+        from: "active",
+        to: "suspended",
+        eventId: event.id,
+        actorEmail: SYSTEM_ACCOUNT_STATUS_ACTOR.email
+      });
+
+      return event;
     });
   }
 

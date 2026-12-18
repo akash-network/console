@@ -12,6 +12,8 @@ import { sentryTraceToW3C } from "@src/services/error-handler/error-handler.serv
 const ASSISTANT_TURN_PATH = /^\/v1\/assistant\/conversations\/[^/]+\/(messages|client-tool-results)(\?|$)/;
 const ASSISTANT_TURN_TIMEOUT_MS = 150_000;
 
+const CLIENT_LOCATION_HEADERS = ["cf-ipcountry", "cf-region-code"] as const;
+
 export default defineApiHandler({
   route: "/api/proxy/[...path]",
   async handler({ req, res, services, session }) {
@@ -21,6 +23,10 @@ export default defineApiHandler({
     const headers: Record<string, string> = {
       "cf-connecting-ip": String(req.headers["cf-connecting-ip"] || req.socket.remoteAddress || "")
     };
+    for (const name of CLIENT_LOCATION_HEADERS) {
+      const value = req.headers[name];
+      if (typeof value === "string" && value) headers[name] = value;
+    }
     if (req.headers["sentry-trace"]) {
       const traceparent = sentryTraceToW3C(req.headers["sentry-trace"] as string);
       if (traceparent) headers["traceparent"] = traceparent;
