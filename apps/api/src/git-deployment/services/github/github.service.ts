@@ -202,10 +202,7 @@ export class GithubService {
       const installationToken = await this.createInstallationToken(installationId);
       const coveredByInstallation = await this.#readPages(`/installation/repositories?per_page=${PAGE_SIZE}`, installationToken, repositoryIdsOf);
 
-      if (!coveredByInstallation.isComplete) {
-        this.#logger.warn({ event: "GITHUB_INSTALLATION_TOO_LARGE_TO_CHECK", installationId });
-        return false;
-      }
+      if (!coveredByInstallation.isComplete) return await this.#hasAsManyReadableAsCoveredRepositories(installationId, userToken, installationToken);
 
       return coveredByInstallation.items.every(id => readableByUser.has(id));
     } catch (error) {
@@ -213,6 +210,18 @@ export class GithubService {
 
       throw error;
     }
+  }
+
+  /** Past the pages Console reads, the user's list is still a subset of the installation's, so equal totals mean the same repositories. */
+  async #hasAsManyReadableAsCoveredRepositories(installationId: string, userToken: string, installationToken: string): Promise<boolean> {
+    const readableByUser = await this.#countRepositories(`/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=1`, userToken);
+    const coveredByInstallation = await this.#countRepositories("/installation/repositories?per_page=1", installationToken);
+
+    return readableByUser === coveredByInstallation;
+  }
+
+  async #countRepositories(path: string, token: string): Promise<number> {
+    return (await this.#get<{ total_count: number }>(path, token)).total_count;
   }
 
   async #get<T>(path: string, token?: string): Promise<T> {

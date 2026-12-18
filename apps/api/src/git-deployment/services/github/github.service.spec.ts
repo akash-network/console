@@ -176,16 +176,28 @@ describe(GithubService.name, () => {
       expect((await service.findInstallationsOfUser("oauth-code")).map(({ installationId }) => installationId)).toEqual(["222"]);
     });
 
-    it("leaves out an installation covering more repositories than Console reads, and says so", async () => {
-      const installationNextPage = `${API_URL}/installation/repositories?per_page=100&page=2`;
-      const { service, fetchMock, logger } = setup({ settings: APP_SETTINGS });
+    it("keeps an installation covering more repositories than Console reads when the user can read as many as it covers", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
       serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [] }], {
-        "/installation/repositories?per_page=100": () => repositoryPage([1], installationNextPage),
-        "/installation/repositories?per_page=100&page=2": () => repositoryPage([1], installationNextPage)
+        ...endlessInstallationPages(),
+        "/user/installations/222/repositories?per_page=1": authorization =>
+          authorization === "Bearer user-token" ? jsonResponse({ total_count: 1500, repositories: [] }) : jsonResponse({}, 401),
+        "/installation/repositories?per_page=1": authorization =>
+          authorization === "Bearer ghs_222" ? jsonResponse({ total_count: 1500, repositories: [] }) : jsonResponse({}, 401)
+      });
+
+      expect((await service.findInstallationsOfUser("oauth-code")).map(({ installationId }) => installationId)).toEqual(["222"]);
+    });
+
+    it("leaves out an installation covering more repositories than Console reads when the user can read fewer than it covers", async () => {
+      const { service, fetchMock } = setup({ settings: APP_SETTINGS });
+      serveInstallations(fetchMock, [{ id: 222, login: "akash-network", readableByUser: [1], coveredByInstallation: [] }], {
+        ...endlessInstallationPages(),
+        "/user/installations/222/repositories?per_page=1": () => jsonResponse({ total_count: 1499, repositories: [] }),
+        "/installation/repositories?per_page=1": () => jsonResponse({ total_count: 1500, repositories: [] })
       });
 
       expect(await service.findInstallationsOfUser("oauth-code")).toEqual([]);
-      expect(logger.warn).toHaveBeenCalledWith({ event: "GITHUB_INSTALLATION_TOO_LARGE_TO_CHECK", installationId: "222" });
     });
 
     it("checks at most five installations at a time", async () => {
@@ -317,6 +329,15 @@ describe(GithubService.name, () => {
       await expect(service.findInstallationsOfUser("oauth-code")).rejects.toMatchObject(NOT_CONFIGURED);
       expect(requests()).toEqual([]);
     });
+
+    function endlessInstallationPages() {
+      const installationNextPage = `${API_URL}/installation/repositories?per_page=100&page=2`;
+
+      return {
+        "/installation/repositories?per_page=100": () => repositoryPage([1], installationNextPage),
+        "/installation/repositories?per_page=100&page=2": () => repositoryPage([1], installationNextPage)
+      };
+    }
 
     function repositoryPage(ids: number[], nextPage?: string) {
       return jsonResponse(
