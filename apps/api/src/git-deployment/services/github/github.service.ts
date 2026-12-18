@@ -193,22 +193,26 @@ export class GithubService {
     return app;
   }
 
-  /** The user's list holds only the installation's repositories the user has explicit access to, so equal counts mean the same repositories. */
+  /** The user's list is read first, so a repository joining or leaving the installation mid-check can only lead to a refusal. */
   async #canReadEveryRepositoryOf(installationId: string, userToken: string): Promise<boolean> {
-    const readableByUser = await this.#countRepositories(`/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=1`, userToken);
-    const installationToken = await this.createInstallationToken(installationId).catch(error => {
-      if (isUnusableInstallation(error)) return undefined;
+    try {
+      const readableByUser = new Set(
+        await this.#getAllPages(`/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=${PAGE_SIZE}`, userToken, repositoryIdsOf)
+      );
+      const installationToken = await this.createInstallationToken(installationId);
+      const coveredByInstallation = await this.#readPages(`/installation/repositories?per_page=${PAGE_SIZE}`, installationToken, repositoryIdsOf);
+
+      if (!coveredByInstallation.isComplete) {
+        this.#logger.warn({ event: "GITHUB_INSTALLATION_TOO_LARGE_TO_CHECK", installationId });
+        return false;
+      }
+
+      return coveredByInstallation.items.every(id => readableByUser.has(id));
+    } catch (error) {
+      if (isUnusableInstallation(error)) return false;
 
       throw error;
-    });
-
-    if (!installationToken) return false;
-
-    return readableByUser === (await this.#countRepositories("/installation/repositories?per_page=1", installationToken));
-  }
-
-  async #countRepositories(path: string, token: string): Promise<number> {
-    return (await this.#get<{ total_count: number }>(path, token)).total_count;
+    }
   }
 
   async #get<T>(path: string, token?: string): Promise<T> {
@@ -221,6 +225,10 @@ export class GithubService {
 
   /** Follows GitHub's `next` links up to a bound, so a long list is read whole rather than cut at its first page. */
   async #getAllPages<Page, Item>(path: string, token: string | undefined, itemsOf: (page: Page) => Item[]): Promise<Item[]> {
+    return (await this.#readPages(path, token, itemsOf)).items;
+  }
+
+  async #readPages<Page, Item>(path: string, token: string | undefined, itemsOf: (page: Page) => Item[]): Promise<{ items: Item[]; isComplete: boolean }> {
     const items: Item[] = [];
     let url: string | undefined = `${this.config.GITHUB_API_URL}${path}`;
 
@@ -233,7 +241,7 @@ export class GithubService {
       url = nextPageUrlOf(response);
     }
 
-    return items;
+    return { items, isComplete: !url };
   }
 
   async #find<T>(path: string, token?: string): Promise<T | undefined> {
@@ -298,6 +306,10 @@ function toAccountInstallation({ id, account }: InstallationPayload): GithubAcco
   return { installationId: String(id), accountLogin: account.login, accountType: account.type };
 }
 
+function repositoryIdsOf(page: { repositories: RepositoryPayload[] }): number[] {
+  return page.repositories.map(({ id }) => id);
+}
+
 function nextPageUrlOf(response: Response): string | undefined {
   return response.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
 }
@@ -325,9 +337,11 @@ function isRateLimited(response: Response): boolean {
   return response.status === 403 && (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after"));
 }
 
+const UNUSABLE_INSTALLATION_ERROR_CODES = new Set(["github_installation_not_found", "github_access_refused", "github_content_not_found"]);
+
 /** A suspended or removed installation can't be checked, so it is left out of the list rather than failing every other one. */
 function isUnusableInstallation(error: unknown): boolean {
-  return isHttpError(error) && (error.errorCode === "github_installation_not_found" || error.errorCode === "github_access_refused");
+  return isHttpError(error) && UNUSABLE_INSTALLATION_ERROR_CODES.has(error.errorCode);
 }
 
 function githubError(response: Response) {
