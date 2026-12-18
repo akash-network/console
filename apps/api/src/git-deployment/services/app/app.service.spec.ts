@@ -650,6 +650,16 @@ describe(AppService.name, () => {
       expect(runtime.remove.mock.invocationCallOrder[0]).toBeLessThan(appRepository.deleteById.mock.invocationCallOrder[0]);
     });
 
+    it("queues a prune of the app's images once it is deleted", async () => {
+      const app = createApp();
+      const { service, appRepository, appBuildService } = setup({ app });
+
+      await service.remove(app.id);
+
+      expect(appBuildService.queueImagePrune.mock.calls).toEqual([[app.id]]);
+      expect(appRepository.deleteById.mock.invocationCallOrder[0]).toBeLessThan(appBuildService.queueImagePrune.mock.invocationCallOrder[0]);
+    });
+
     it("closes what the app runs as read under the lock, outside the transaction", async () => {
       const app = createApp({ productionDeploymentRef: null });
       const locked = { ...app, productionDeploymentRef: "1234567" };
@@ -664,11 +674,12 @@ describe(AppService.name, () => {
 
     it("keeps the app when what it runs cannot be closed", async () => {
       const app = createApp();
-      const { service, appRepository, runtime } = setup({ app });
+      const { service, appRepository, appBuildService, runtime } = setup({ app });
       runtime.remove.mockRejectedValue(new Error("chain unavailable"));
 
       await expect(service.remove(app.id)).rejects.toThrow("chain unavailable");
       expect(appRepository.deleteById).not.toHaveBeenCalled();
+      expect(appBuildService.queueImagePrune).not.toHaveBeenCalled();
     });
 
     it("answers an app the caller cannot delete as not found and touches nothing", async () => {

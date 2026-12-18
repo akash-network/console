@@ -2,12 +2,16 @@ import { faker } from "@faker-js/faker";
 import { serve, type ServerType } from "@hono/node-server";
 import { eq } from "drizzle-orm";
 import { decodeJwt, SignJWT } from "jose";
+import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { mintRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
 import { RegistryTokenSigner } from "@src/git-deployment/lib/registry-token/registry-token";
 import { mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
@@ -15,6 +19,8 @@ import { AppBuildRepository } from "@src/git-deployment/repositories/app-build/a
 import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
 import { AppBuildService, UNBOUND_IMAGE_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
+import { PruneAppImagesHandler } from "@src/git-deployment/services/prune-app-images/prune-app-images.handler";
+import { PruneAppImages, pruneAppImagesKeyFor } from "@src/git-deployment/services/prune-app-images/prune-app-images.job";
 import { BUILD_CREDENTIAL_GRACE_MS } from "@src/git-deployment/services/registry-realm/registry-realm.service";
 import { app } from "@src/rest-app";
 
@@ -22,7 +28,7 @@ import { seedApp, seedAppBuild, seedRegistryCredential } from "@test/seeders/db/
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
 import { seedOrganizationWallet } from "@test/seeders/db/user-with-wallet.seeder";
 import { createGithubCommit } from "@test/seeders/git-deployment.seeder";
-import { findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
+import { deleteQueuedJobs, expectJobCompleted, findJobRows, makeJobDue, useJobWorkers } from "@test/services/job-queue-harness";
 import { createSelfSignedCertificate } from "@test/services/self-signed-certificate";
 import {
   basicAuthorizationOf,
@@ -42,7 +48,7 @@ const BUILD_TIMEOUT_MS = 30 * 60 * 1000;
 const LOAD_SCALE = Number(process.env.REGISTRY_LOAD_SCALE ?? 1);
 const LOAD_CONCURRENCY = Number(process.env.REGISTRY_LOAD_CONCURRENCY ?? 50);
 const MAX_P99_EXCHANGE_MS = 5_000;
-const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceAppBuildHandler)]);
+const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceAppBuildHandler), container.resolve(PruneAppImagesHandler)]);
 
 describe("Registry isolation between Apps", () => {
   let server: ServerType;
@@ -442,6 +448,36 @@ describe("Registry isolation between Apps", () => {
         image: `${registry.host}/${victim.repository}@${newerImage.manifestDigest}`
       });
     });
+
+    it("deletes the image a failed build pushed and the extra tag it parked beside it", async () => {
+      const { victim, attacker, reportBuildFailure, pushOwnImage, pruneImagesOf, headManifest } = await setup();
+      const image = await pushOwnImage(victim);
+      const { image: parked, statuses } = await victim.buildClient.pushImage(victim.repository, "side");
+      const neighbour = await pushOwnImage(attacker);
+      expect(statuses).toEqual([201, 201, 201]);
+
+      const response = await reportBuildFailure(victim.build.id, victim.reportToken);
+      await pruneImagesOf(victim.app.id);
+
+      expect(response.status).toBe(204);
+      expect(await headManifest(victim.repository, image.manifestDigest)).toBe(404);
+      expect(await headManifest(victim.repository, parked.manifestDigest)).toBe(404);
+      expect(await headManifest(victim.repository, "side")).toBe(404);
+      expect(await headManifest(attacker.repository, neighbour.manifestDigest)).toBe(200);
+    });
+
+    it("deletes everything left in an App's repository once the App is deleted", async () => {
+      const { victim, pushOwnImage, pruneImagesOf, headManifest, deleteAppAsOwner } = await setup();
+      const image = await pushOwnImage(victim);
+      const { image: parked } = await victim.buildClient.pushImage(victim.repository, "side");
+
+      const response = await deleteAppAsOwner(victim);
+      await pruneImagesOf(victim.app.id);
+
+      expect(response.status).toBe(204);
+      expect(await headManifest(victim.repository, image.manifestDigest)).toBe(404);
+      expect(await headManifest(victim.repository, parked.manifestDigest)).toBe(404);
+    });
   });
 
   async function startApiServer() {
@@ -457,7 +493,7 @@ describe("Registry isolation between Apps", () => {
     const credentialsTable = resolveTable("RegistryCredentials");
 
     async function seedTenant(input: { buildStartedAt?: Date } = {}) {
-      const { user, organization } = await seedOrganizationWithOwner();
+      const { user, organization } = await seedOrganizationWithOwner({ user: { userId: `auth0|${randomBytes(12).toString("hex")}` } });
       await seedOrganizationWallet({ organizationId: organization.id });
       const tenantApp = await seedApp({ organizationId: organization.id, userId: user.id, productionDeploymentRef: faker.string.numeric(10) });
       const buildSecret = mintRegistrySecret();
@@ -476,6 +512,8 @@ describe("Registry isolation between Apps", () => {
       const pullCredentials: BasicCredentials = { username: `pull_${pullCredential.id}`, password: pullSecret.secret };
 
       return {
+        owner: user,
+        organizationId: organization.id,
         app: tenantApp,
         build,
         repository: `apps/${tenantApp.id}`,
@@ -520,6 +558,16 @@ describe("Registry isolation between Apps", () => {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-console-build-token": reportToken },
         body: JSON.stringify({ status: "succeeded", digest })
+      });
+    }
+
+    async function reportBuildFailure(buildId: string, reportToken: string) {
+      const apiUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+      return await fetch(`${apiUrl}/v1/app-builds/${buildId}/result`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-console-build-token": reportToken },
+        body: JSON.stringify({ status: "failed" })
       });
     }
 
@@ -572,6 +620,44 @@ describe("Registry isolation between Apps", () => {
       return image;
     }
 
+    async function pruneImagesOf(appId: string) {
+      const { startWorkers } = await jobWorkers();
+      const singletonKey = pruneAppImagesKeyFor(appId);
+      await deleteQueuedJobs(AdvanceAppBuild[JOB_NAME]);
+      await startWorkers();
+      await makeJobDue(PruneAppImages[JOB_NAME], { singletonKey });
+
+      return await expectJobCompleted(PruneAppImages[JOB_NAME], { singletonKey });
+    }
+
+    async function headManifest(repository: string, reference: string): Promise<number> {
+      const signer = new RegistryTokenSigner({ privateKey: signing.privateKeyPem, certificate: signing.certificatePem, issuer: ISSUER, service: SERVICE });
+      const { token } = await signer.sign({ subject: "observer", access: pullAccessTo(repository), ttlSeconds: 60, now: Date.now() });
+      const response = await fetch(`${registry.url}/v2/${repository}/manifests/${reference}`, {
+        method: "HEAD",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.oci.image.manifest.v1+json" }
+      });
+
+      return response.status;
+    }
+
+    async function deleteAppAsOwner(tenant: Awaited<ReturnType<typeof seedTenant>>) {
+      const sessionToken = randomBytes(20).toString("hex");
+      vi.spyOn(container.resolve(UserAuthTokenService), "getValidUserId").mockImplementation(async header =>
+        header.replace(/^Bearer +/i, "") === sessionToken ? tenant.owner.userId ?? null : null
+      );
+      vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flag === FeatureFlags.GIT_DEPLOYMENTS);
+      onTestFinished(() => {
+        vi.restoreAllMocks();
+      });
+      const apiUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+      return await fetch(`${apiUrl}/v1/apps/${tenant.app.id}`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${sessionToken}`, "x-organization-id": tenant.organizationId }
+      });
+    }
+
     const [victim, attacker] = await Promise.all([seedTenant(), seedTenant()]);
 
     return {
@@ -583,8 +669,12 @@ describe("Registry isolation between Apps", () => {
       exchangeRaw,
       pullWithToken,
       reportBuildResult,
+      reportBuildFailure,
       supersedeBuild,
       pushManifestWithToken,
+      pruneImagesOf,
+      headManifest,
+      deleteAppAsOwner,
       findBuild,
       endBuild,
       deleteApp,

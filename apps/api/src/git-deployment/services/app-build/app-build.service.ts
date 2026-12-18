@@ -22,6 +22,7 @@ import {
   ImageRegistryService,
   type IssuedPullCredentials
 } from "@src/git-deployment/services/image-registry/image-registry.service";
+import { PruneAppImages, pruneAppImagesOptionsFor } from "@src/git-deployment/services/prune-app-images/prune-app-images.job";
 
 const WATCH_INTERVAL_MS = 5_000;
 const MINUTE_MS = 60_000;
@@ -45,6 +46,7 @@ export const IMAGE_SIZE_UNKNOWN_MESSAGE =
 export const UNBOUND_IMAGE_MESSAGE =
   "Console could not confirm that the image tagged for this build is the one the build pushed, so it was not deployed. Deploy again to retry.";
 export const SUPERSEDED_MESSAGE = "Replaced by a newer deployment.";
+export const NOT_DEPLOYABLE_MESSAGE = "Only a deployment that became ready can be rolled back to";
 export const NOT_READY_MESSAGE = "The deployment did not become ready in time.";
 export const MAX_COMMIT_AUTHOR_LENGTH = 255;
 export const STOPPED_MESSAGE = "The app stopped before it became ready. Check that it listens on the port set for this App.";
@@ -134,6 +136,7 @@ export class AppBuildService {
   async queueRollback(app: AppOutput, target: AppBuildOutput): Promise<AppBuildOutput> {
     return await this.txService.transaction(async () => {
       await this.#lockExisting(app.id);
+      const image = await this.#findRetainedImageOf(target.id);
       await this.cancelUnfinished(app);
       const build = await this.appBuildRepository.create({
         appId: app.id,
@@ -143,7 +146,7 @@ export class AppBuildService {
         commitSha: target.commitSha,
         commitMessage: target.commitMessage,
         commitAuthor: target.commitAuthor,
-        image: target.image,
+        image,
         startedAt: new Date()
       });
       await this.jobQueueService.enqueue(new AdvanceAppBuild({ buildId: build.id, step: "deploy" }));
@@ -152,9 +155,25 @@ export class AppBuildService {
     });
   }
 
+  /** Read under the App's lock, which pruning takes too, so a rollback never points at an image pruned since it was asked for. */
+  async #findRetainedImageOf(buildId: string): Promise<string> {
+    const image = (await this.appBuildRepository.findById(buildId))?.image;
+
+    if (!image) throw createError(409, NOT_DEPLOYABLE_MESSAGE, { errorCode: "app_build_not_deployable" });
+
+    return image;
+  }
+
+  /** Call it in the transaction that ends a build or removes its App, so the prune is queued exactly when that change commits. */
+  async queueImagePrune(appId: string): Promise<void> {
+    await this.jobQueueService.enqueue(new PruneAppImages({ appId }), pruneAppImagesOptionsFor(appId));
+  }
+
   /** Call it holding the App's lock. Build leases are stopped only once the cancellation has committed, so a failed transaction never stops a build that is still recorded as running. */
   async cancelUnfinished(app: AppOutput): Promise<void> {
     const unfinished = await this.appBuildRepository.findUnfinishedByAppId(app.id);
+
+    if (unfinished.length) await this.queueImagePrune(app.id);
 
     for (const build of unfinished) {
       const cancelled = await this.appBuildRepository.transition(build.id, UNFINISHED_BUILD_STATUSES, {
@@ -365,7 +384,10 @@ export class AppBuildService {
 
       const ready = await this.appBuildRepository.transition(buildId, ["deploying"], { status: "ready", finishedAt: new Date() });
 
-      if (ready) await apps.updateById(appId, { productionBuildId: buildId, productionUrl });
+      if (!ready) return;
+
+      await apps.updateById(appId, { productionBuildId: buildId, productionUrl });
+      await this.queueImagePrune(appId);
     });
   }
 
@@ -550,7 +572,13 @@ export class AppBuildService {
   }
 
   async #transitionToFailed(buildId: string, from: readonly AppBuildStatus[], error: string): Promise<AppBuildOutput | undefined> {
-    return await this.appBuildRepository.transition(buildId, from, { status: "failed", error, finishedAt: new Date() });
+    return await this.txService.transaction(async () => {
+      const failed = await this.appBuildRepository.transition(buildId, from, { status: "failed", error, finishedAt: new Date() });
+
+      if (failed) await this.queueImagePrune(failed.appId);
+
+      return failed;
+    });
   }
 
   /** A build lease that cannot be stopped now is stopped by a later step the queue retries, so stopping never fails the step that asked for it. */

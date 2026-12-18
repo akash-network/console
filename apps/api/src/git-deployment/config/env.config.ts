@@ -36,6 +36,8 @@ const envFields = z.object({
   GIT_DEPLOYMENTS_MAX_SOURCE_KB: positiveInt(1024 * 1024),
   GIT_DEPLOYMENTS_MAX_IMAGE_MB: positiveInt(10 * 1024),
   GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB: positiveInt(2 * 1024),
+  /** How many of an App's newest ready builds keep their image to roll back to, on top of the one production runs. */
+  GIT_DEPLOYMENTS_RETAINED_IMAGES: positiveInt(5),
   /** Where builds push images, deployments pull them from, and the API reads an image's digest. */
   GIT_DEPLOYMENTS_REGISTRY_HOST: optionalString(),
   /** Pushes base images only and is never handed to a build or deployment; it must be a value the retired shared credential never used, since that one sits in old SDLs. */
