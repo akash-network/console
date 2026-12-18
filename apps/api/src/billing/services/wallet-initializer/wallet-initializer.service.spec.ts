@@ -9,6 +9,7 @@ import { ReferralService } from "@src/affiliate/services/referral/referral.servi
 import { AuthService } from "@src/auth/services/auth.service";
 import { TrialStarted } from "@src/billing/events/trial-started";
 import { TYPE_REGISTRY } from "@src/billing/providers/type-registry.provider";
+import type { UserWalletOutput } from "@src/billing/repositories";
 import { TRIAL_BLOCKED_DOMAIN_MESSAGE, TRIAL_UNAVAILABLE_MESSAGE } from "@src/billing/services/trial-eligibility/trial-eligibility.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
 import { DomainEventsService } from "@src/core/services/domain-events/domain-events.service";
@@ -794,12 +795,10 @@ describe(WalletInitializerService.name, () => {
   describe("ensureReservationWallet", () => {
     it("creates the reservation's wallet under its organization and saves a derived address without granting anything", async () => {
       const reservation = { id: faker.string.uuid(), organizationId: faker.string.uuid() };
-      const bareWallet = createOrganizationWallet({
-        organizationId: reservation.organizationId,
-        reservationId: reservation.id,
-        address: null as unknown as string,
-        activatedAt: null
-      });
+      const bareWallet: UserWalletOutput = {
+        ...createOrganizationWallet({ organizationId: reservation.organizationId, reservationId: reservation.id, activatedAt: null }),
+        address: null
+      };
       const getOrCreateReservationWallet = vi.fn().mockResolvedValue({ wallet: bareWallet, isNew: true });
       const updateWalletById = vi.fn().mockImplementation(async (id, patch) => ({ ...bareWallet, ...patch }));
 
