@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { OrganizationOutput } from "@src/types/organization";
 import type { DEPENDENCIES } from "./OrganizationSwitcher";
 import { OrganizationSwitcher } from "./OrganizationSwitcher";
@@ -9,6 +10,30 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 describe(OrganizationSwitcher.name, () => {
+  it("nests the active team's reservation under it, with its end date, and opens the reservation page from it", async () => {
+    const { user, push, onNavigate, switchOrganization } = setup({ activeId: "org-2", reservations: [RESERVATION] });
+
+    await user.click(screen.getByRole("button", { name: "Acme Corp, switch organization" }));
+    const menu = await screen.findByRole("menu");
+    const row = within(menu).getByRole("menuitem", { name: /8× H100.*Reserved.*until Dec 31, 2027/ });
+    const team = within(menu).getByRole("menuitemradio", { name: /Acme Corp/ });
+
+    expect(team.nextElementSibling).toBe(row);
+    await user.click(row);
+
+    expect(push).toHaveBeenCalledWith("/reservation");
+    expect(onNavigate).toHaveBeenCalled();
+    expect(switchOrganization).not.toHaveBeenCalled();
+  });
+
+  it("shows no reservation row when the active team has none", async () => {
+    const { user } = setup({ activeId: "org-2" });
+
+    await user.click(screen.getByRole("button", { name: "Acme Corp, switch organization" }));
+
+    expect(within(await screen.findByRole("menu")).queryByText("Reserved")).not.toBeInTheDocument();
+  });
+
   it("shows a person without a team their personal account, a prompt to deploy as a team and the create row", async () => {
     const { user } = setup({ activeId: "org-1", teams: [] });
 
@@ -202,6 +227,7 @@ describe(OrganizationSwitcher.name, () => {
     canCreate?: boolean;
     isTrialing?: boolean;
     layout?: "header" | "sheet";
+    reservations?: Pick<TeamReservation, "id" | "gpuCount" | "gpuModel" | "endsAt">[];
   }) {
     const personal: OrganizationOutput = {
       id: "org-1",
@@ -223,6 +249,7 @@ describe(OrganizationSwitcher.name, () => {
     const switchOrganization = vi.fn();
     const onCreateOrganization = vi.fn();
     const onNavigate = vi.fn();
+    const push = vi.fn();
 
     const dependencies: typeof DEPENDENCIES = {
       useActiveOrganization: () =>
@@ -231,7 +258,12 @@ describe(OrganizationSwitcher.name, () => {
           activeOrganization: organizations.find(organization => organization.isActive),
           switchOrganization
         }),
-      useWallet: () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? false })
+      useWallet: () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? false }),
+      useTeamReservationsQuery: () =>
+        Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>(), {
+          data: (input.reservations ?? []).map(reservation => mock<TeamReservation>(reservation))
+        }),
+      useRouter: () => mock<ReturnType<typeof DEPENDENCIES.useRouter>>({ push })
     };
 
     const { container, unmount } = render(
@@ -243,6 +275,8 @@ describe(OrganizationSwitcher.name, () => {
       />
     );
 
-    return { user: userEvent.setup(), container, unmount, switchOrganization, onCreateOrganization, onNavigate };
+    return { user: userEvent.setup(), container, unmount, switchOrganization, onCreateOrganization, onNavigate, push };
   }
 });
+
+const RESERVATION = { id: "reservation-1", gpuCount: 8, gpuModel: "H100", endsAt: "2027-12-31T00:00:00.000Z" };

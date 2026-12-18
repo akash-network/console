@@ -1,4 +1,5 @@
 "use client";
+import { Fragment } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,15 +10,20 @@ import {
 } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
 import { Check, ChevronsUpDown, Plus, Users } from "lucide-react";
+import { useRouter } from "next/navigation";
 
+import { describeHardware, formatDay } from "@src/components/reservations/reservationFormat";
 import { TOUR_TARGET } from "@src/components/whats-new/tourTargets";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useWallet } from "@src/context/WalletProvider";
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
+import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import type { OrganizationOutput } from "@src/types/organization";
+import { UrlService } from "@src/utils/urlUtils";
 import { ORGANIZATION_ROLE_LABELS } from "../organizationAccess";
 import { OrganizationAvatar } from "../OrganizationAvatar/OrganizationAvatar";
 
-export const DEPENDENCIES = { useActiveOrganization, useWallet };
+export const DEPENDENCIES = { useActiveOrganization, useWallet, useTeamReservationsQuery, useRouter };
 
 type Props = {
   dependencies?: typeof DEPENDENCIES;
@@ -45,6 +51,8 @@ const PERSONAL_BADGE_CLASSES = "border-border bg-muted text-muted-foreground";
 export function OrganizationSwitcher({ dependencies: d = DEPENDENCIES, layout = "header", onCreateOrganization, onNavigate }: Props) {
   const { organizations, activeOrganization, switchOrganization } = d.useActiveOrganization();
   const { isTrialing } = d.useWallet();
+  const { data: reservations } = d.useTeamReservationsQuery();
+  const router = d.useRouter();
   const personalOrganization = organizations.find(organization => organization.type === "personal");
   const teamOrganizations = organizations.filter(organization => organization.type === "team");
   const hasTeams = teamOrganizations.length > 0;
@@ -58,6 +66,24 @@ export function OrganizationSwitcher({ dependencies: d = DEPENDENCIES, layout = 
     if (organization.id !== activeOrganization.id) switchOrganization(organization.id);
     onNavigate?.();
   };
+
+  const openReservation = () => {
+    router.push(UrlService.reservation());
+    onNavigate?.();
+  };
+
+  /** A reservation sits under the team that pays for it, the active one: the list comes from that team's billing. */
+  const renderReservationRow = (reservation: TeamReservation) => (
+    <DropdownMenuItem key={reservation.id} className={cn(ROW_CLASSES, "ml-[19px] rounded-l-none border-l border-border")} onSelect={openReservation}>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-center gap-2 truncate">
+          {describeHardware(reservation)}
+          <span className={cn(BADGE_CLASSES, PERSONAL_BADGE_CLASSES)}>Reserved</span>
+        </span>
+        <span className="truncate text-xs font-normal text-muted-foreground">until {formatDay(reservation.endsAt)}</span>
+      </span>
+    </DropdownMenuItem>
+  );
 
   const renderRow = (organization: OrganizationOutput) => {
     const isCurrent = organization.id === activeOrganization.id;
@@ -102,7 +128,12 @@ export function OrganizationSwitcher({ dependencies: d = DEPENDENCIES, layout = 
         {hasTeams ? (
           <>
             <DropdownMenuLabel className={SECTION_LABEL_CLASSES}>Organizations</DropdownMenuLabel>
-            {teamOrganizations.map(renderRow)}
+            {teamOrganizations.map(organization => (
+              <Fragment key={organization.id}>
+                {renderRow(organization)}
+                {organization.id === activeOrganization.id && reservations?.map(renderReservationRow)}
+              </Fragment>
+            ))}
           </>
         ) : (
           <NoTeamsPrompt />
