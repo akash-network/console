@@ -8,6 +8,7 @@ import { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
 describe(RpcClientPool.name, () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it("returns the result payload from the first healthy node", async () => {
@@ -41,6 +42,77 @@ describe(RpcClientPool.name, () => {
     await pool.getStatus();
 
     expect(fetchMock.mock.calls.map(call => call[0])).toEqual(["http://node-a/status", "http://node-b/status", "http://node-b/status"]);
+  });
+
+  it("benches a node twice as long each time it fails again in a row", async () => {
+    const { pool, fetchMock } = setup({ cooldownMs: 30_000 });
+    const start = Date.parse("2026-12-18T00:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    fetchMock.mockImplementation(async (url: string) => (url.startsWith("http://node-a") ? jsonResponse({}, 502) : statusResponse("47")));
+
+    await pool.getStatus();
+    vi.setSystemTime(start + 30_000);
+    await pool.getStatus();
+    vi.setSystemTime(start + 60_000);
+    await pool.getStatus();
+    vi.setSystemTime(start + 90_000);
+    await pool.getStatus();
+
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual([
+      "http://node-a/status",
+      "http://node-b/status",
+      "http://node-a/status",
+      "http://node-b/status",
+      "http://node-b/status",
+      "http://node-a/status",
+      "http://node-b/status"
+    ]);
+  });
+
+  it("caps the growing cooldown at 15 minutes", async () => {
+    const { pool, fetchMock, logger } = setup({ cooldownMs: 300_000 });
+    const start = Date.parse("2026-12-18T00:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    fetchMock.mockImplementation(async (url: string) => (url.startsWith("http://node-a") ? jsonResponse({}, 502) : statusResponse("48")));
+
+    for (const elapsedMs of [0, 300_000, 900_000, 1_800_000]) {
+      vi.setSystemTime(start + elapsedMs);
+      await pool.getStatus();
+    }
+
+    expect(loggedCooldowns(logger)).toEqual([300_000, 600_000, 900_000, 900_000]);
+  });
+
+  it("keeps a configured cooldown that is longer than the cap", async () => {
+    const { pool, fetchMock, logger } = setup({ cooldownMs: 1_200_000 });
+    const start = Date.parse("2026-12-18T00:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    fetchMock.mockImplementation(async (url: string) => (url.startsWith("http://node-a") ? jsonResponse({}, 502) : statusResponse("49")));
+
+    await pool.getStatus();
+    vi.setSystemTime(start + 1_200_000);
+    await pool.getStatus();
+
+    expect(loggedCooldowns(logger)).toEqual([1_200_000, 1_200_000]);
+  });
+
+  it("starts the cooldown over once a benched node answers again", async () => {
+    const { pool, fetchMock, logger } = setup({ cooldownMs: 30_000 });
+    const start = Date.parse("2026-12-18T00:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({}, 502))
+      .mockResolvedValueOnce(statusResponse("50"))
+      .mockResolvedValueOnce(statusResponse("51"))
+      .mockResolvedValueOnce(jsonResponse({}, 502))
+      .mockResolvedValue(statusResponse("52"));
+
+    await pool.getStatus();
+    vi.setSystemTime(start + 30_000);
+    await pool.getStatus();
+    await pool.getStatus();
+
+    expect(loggedCooldowns(logger)).toEqual([30_000, 30_000]);
   });
 
   it("treats non-200 responses as node failures", async () => {
@@ -143,17 +215,27 @@ describe(RpcClientPool.name, () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  function setup() {
+  function setup(input: { cooldownMs?: number } = {}) {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
       RPC_NODE_ENDPOINTS: "http://node-a,http://node-b",
-      RPC_TIMEOUT_MS: 500
+      RPC_TIMEOUT_MS: 500,
+      ...(input.cooldownMs !== undefined ? { RPC_NODE_COOLDOWN_MS: input.cooldownMs } : {})
     });
-    const pool = new RpcClientPool(config, mock<LoggerService>());
-    return { pool, fetchMock };
+    const logger = mock<LoggerService>();
+    const pool = new RpcClientPool(config, logger);
+    return { pool, fetchMock, logger };
+  }
+
+  function statusResponse(height: string) {
+    return jsonResponse({ result: { sync_info: { latest_block_height: height } } });
+  }
+
+  function loggedCooldowns(logger: LoggerService) {
+    return vi.mocked(logger.warn).mock.calls.map(([entry]) => (entry as { cooldownMs: number }).cooldownMs);
   }
 
   function jsonResponse(payload: unknown, status = 200) {

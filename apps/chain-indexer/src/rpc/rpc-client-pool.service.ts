@@ -11,7 +11,11 @@ interface RpcNodeState {
   endpoint: string;
   inFlight: number;
   unhealthyUntil: number;
+  consecutiveFailures: number;
 }
+
+/** A node that keeps failing is benched for twice as long each time, but never longer than this unless the configured cooldown is longer. */
+const MAX_NODE_COOLDOWN_MS = 15 * 60_000;
 
 interface RpcEnvelope<T> {
   result?: T;
@@ -41,7 +45,7 @@ export class RpcClientPool {
       throw new Error(`No RPC endpoints available for network ${config.NETWORK}`);
     }
 
-    this.#nodes = endpoints.map(endpoint => ({ endpoint: endpoint.replace(/\/$/, ""), inFlight: 0, unhealthyUntil: 0 }));
+    this.#nodes = endpoints.map(endpoint => ({ endpoint: endpoint.replace(/\/$/, ""), inFlight: 0, unhealthyUntil: 0, consecutiveFailures: 0 }));
     this.#timeoutMs = config.RPC_TIMEOUT_MS;
     this.#cooldownMs = config.RPC_NODE_COOLDOWN_MS;
     this.#dispatcher = new Agent({ connectTimeout: this.#timeoutMs, headersTimeout: this.#timeoutMs, bodyTimeout: this.#timeoutMs });
@@ -100,11 +104,14 @@ export class RpcClientPool {
         const result = await this.#fetchFromNode<T>(node.endpoint, path);
         validate?.(result);
         node.unhealthyUntil = 0;
+        node.consecutiveFailures = 0;
         return result;
       } catch (error) {
         errors.push(error);
-        node.unhealthyUntil = Date.now() + this.#cooldownMs;
-        this.#logger.warn({ event: "RPC_NODE_FAILED", endpoint: node.endpoint, path, error });
+        node.consecutiveFailures++;
+        const cooldownMs = this.#cooldownAfter(node.consecutiveFailures);
+        node.unhealthyUntil = Date.now() + cooldownMs;
+        this.#logger.warn({ event: "RPC_NODE_FAILED", endpoint: node.endpoint, path, consecutiveFailures: node.consecutiveFailures, cooldownMs, error });
       } finally {
         node.inFlight--;
       }
@@ -127,6 +134,10 @@ export class RpcClientPool {
     }
 
     return envelope.result;
+  }
+
+  #cooldownAfter(consecutiveFailures: number): number {
+    return Math.min(this.#cooldownMs * 2 ** (consecutiveFailures - 1), Math.max(this.#cooldownMs, MAX_NODE_COOLDOWN_MS));
   }
 
   #candidates(): RpcNodeState[] {
