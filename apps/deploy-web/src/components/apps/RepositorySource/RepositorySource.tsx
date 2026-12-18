@@ -1,5 +1,6 @@
 "use client";
 import { type FormEvent, useState } from "react";
+import { extractApiErrorCode } from "@akashnetwork/openapi-sdk";
 import { Button, GithubLogo, Input, LoadingButton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Spinner } from "@akashnetwork/ui/components";
 import { Globe, Lock, Search } from "lucide-react";
 
@@ -7,6 +8,10 @@ import { rememberImportProject } from "@src/components/apps/importProject/import
 import { useCreateGithubAuthorizeUrlMutation, useGithubInstallationsQuery, useGithubRepositoriesQuery } from "@src/queries/useAppsQuery";
 
 export const DEPENDENCIES = { useGithubInstallationsQuery, useGithubRepositoriesQuery, useCreateGithubAuthorizeUrlMutation };
+
+const APP_IMPORT_FORBIDDEN = "app_import_forbidden";
+const IMPORT_FORBIDDEN_EXPLANATION = "Importing a repository needs write access to a project in this organization. Ask an owner or admin for access.";
+const CONNECTION_FAILURE = "Couldn't load your GitHub accounts. Try again in a moment.";
 
 export type ChosenRepository = { repository: string; githubInstallationId?: string };
 
@@ -71,6 +76,12 @@ export function RepositorySource({
           <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner size="small" />
             Loading your GitHub accounts…
+          </p>
+        )}
+
+        {connection.isError && (
+          <p role="alert" className="mt-4 text-sm text-muted-foreground">
+            {extractApiErrorCode(connection.error) === APP_IMPORT_FORBIDDEN ? IMPORT_FORBIDDEN_EXPLANATION : CONNECTION_FAILURE}
           </p>
         )}
 
