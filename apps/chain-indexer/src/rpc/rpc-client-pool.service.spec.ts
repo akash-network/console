@@ -115,6 +115,15 @@ describe(RpcClientPool.name, () => {
     expect(loggedCooldowns(logger)).toEqual([30_000, 30_000]);
   });
 
+  it("drops a trailing slash from a configured endpoint", async () => {
+    const { pool, fetchMock } = setup({ endpoints: "http://node-a/" });
+    fetchMock.mockResolvedValue(statusResponse("53"));
+
+    await pool.getStatus();
+
+    expect(fetchMock.mock.calls[0][0]).toBe("http://node-a/status");
+  });
+
   it("treats non-200 responses as node failures", async () => {
     const { pool, fetchMock } = setup();
     fetchMock.mockResolvedValueOnce(jsonResponse({}, 502));
@@ -215,13 +224,13 @@ describe(RpcClientPool.name, () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  function setup(input: { cooldownMs?: number } = {}) {
+  function setup(input: { cooldownMs?: number; endpoints?: string } = {}) {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
-      RPC_NODE_ENDPOINTS: "http://node-a,http://node-b",
+      RPC_NODE_ENDPOINTS: input.endpoints ?? "http://node-a,http://node-b",
       RPC_TIMEOUT_MS: 500,
       ...(input.cooldownMs !== undefined ? { RPC_NODE_COOLDOWN_MS: input.cooldownMs } : {})
     });
