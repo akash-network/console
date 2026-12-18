@@ -9,6 +9,7 @@ import { type CreateLogger, JobQueueService, LOGGER_FACTORY } from "@src/core";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import { GENERATED_SERVICE_NAME } from "@src/deployment/config/sdl.config";
 import type { DeploymentResponse, GetDeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
+import { DeploymentRepository } from "@src/deployment/repositories/deployment/deployment.repository";
 import { CreateDeployment, createDeploymentKeyFor } from "@src/deployment/services/create-deployment/create-deployment.job";
 import { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
@@ -37,6 +38,7 @@ export class AkashAppRuntimeService implements AppRuntime {
   constructor(
     private readonly deploymentWriterService: DeploymentWriterService,
     private readonly deploymentReaderService: DeploymentReaderService,
+    private readonly deploymentRepository: DeploymentRepository,
     private readonly auditorService: AuditorService,
     private readonly userRepository: UserRepository,
     private readonly organizationContextResolver: OrganizationContextResolver,
@@ -191,6 +193,15 @@ export class AkashAppRuntimeService implements AppRuntime {
       const isRolledOut = !!service && service.total > 0 && service.ready_replicas >= service.total && service.updated_replicas >= service.total;
 
       return uri && isRolledOut ? { state: "ready", url: `http://${uri}` } : { state: "pending" };
+    });
+  }
+
+  async isDeploymentOpen(owner: AppOwner, deploymentRef: string): Promise<boolean> {
+    return await this.#asOwnerOf(owner, async ({ userId }) => {
+      const wallet = await this.walletReaderService.getWalletByUserId(userId);
+      const deployment = await this.deploymentRepository.findByOwnerAndDseq(wallet.address, deploymentRef);
+
+      return !deployment?.closedHeight;
     });
   }
 

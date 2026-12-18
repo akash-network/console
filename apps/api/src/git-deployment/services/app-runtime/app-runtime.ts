@@ -31,5 +31,7 @@ export interface AppRuntime {
   /** Writes a new pull credential into the App's running deployment without changing its image; false when nothing is running to write it into. */
   updatePullCredentials(app: AppOutput, credentials: RegistryCredentials): Promise<boolean>;
   getStatus(app: AppOutput): Promise<AppRuntimeStatus>;
+  /** Read from what Console has indexed of the chain alone, so it never waits on a provider or a node; a deployment not indexed yet counts as open. */
+  isDeploymentOpen(owner: AppOwner, deploymentRef: string): Promise<boolean>;
   remove(app: AppOutput): Promise<void>;
 }

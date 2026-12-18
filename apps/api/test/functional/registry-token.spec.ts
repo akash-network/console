@@ -1,13 +1,19 @@
 import { faker } from "@faker-js/faker";
 import { serve, type ServerType } from "@hono/node-server";
+import { eq } from "drizzle-orm";
 import { decodeProtectedHeader, jwtVerify } from "jose";
+import { container } from "tsyringe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { ApiPgDatabase } from "@src/core";
+import { POSTGRES_DB, resolveTable } from "@src/core";
 import { mintRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
-import { app } from "@src/rest-app";
+import { app, initDb } from "@src/rest-app";
 
 import { seedApp, seedAppBuild, seedRegistryCredential } from "@test/seeders/db/git-deployment.seeder";
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
+import { seedOrganizationWallet } from "@test/seeders/db/user-with-wallet.seeder";
+import { createDeployment } from "@test/seeders/deployment.seeder";
 import { createSelfSignedCertificate } from "@test/services/self-signed-certificate";
 
 const REGISTRY_HOST = "registry.registry-token.test";
@@ -17,6 +23,7 @@ const OPERATOR_USERNAME = "functional-pusher";
 const OPERATOR_PASSWORD = faker.string.alphanumeric(32);
 const RETIRED_SHARED_USERNAME = "console-builder";
 const RETIRED_SHARED_PASSWORD = faker.string.alphanumeric(32);
+const CLOSED_AT_HEIGHT = 5_000_000;
 const signing = createSelfSignedCertificate({ commonName: ISSUER });
 
 describe("Registry token", () => {
@@ -36,6 +43,7 @@ describe("Registry token", () => {
       GIT_DEPLOYMENTS_REGISTRY_TOKEN_SERVICE: SERVICE,
       GIT_DEPLOYMENTS_REGISTRY_TOKEN_ISSUER: ISSUER
     });
+    await initDb();
     ({ server, url: apiUrl } = await startApiServer());
   });
 
@@ -88,6 +96,45 @@ describe("Registry token", () => {
       expect(payload).toMatchObject({ sub: `pull_${credential.id}`, access: [{ type: "repository", name: `apps/${credential.appId}`, actions: ["pull"] }] });
     });
 
+    it("exchanges the pull credential of an App whose production deployment is not indexed yet", async () => {
+      const { seedPullCredential, requestToken } = await setup();
+      const { credential, secret } = await seedPullCredential();
+
+      const response = await requestToken({ username: `pull_${credential.id}`, password: secret, scopes: [`repository:apps/${credential.appId}:pull`] });
+
+      expect(response.status).toBe(200);
+    });
+
+    it("exchanges the pull credential of an App whose production deployment is open on chain", async () => {
+      const { seedPullCredential, requestToken, indexProductionDeployment } = await setup();
+      const { credential, secret } = await seedPullCredential();
+      await indexProductionDeployment({ closedHeight: undefined });
+
+      const response = await requestToken({ username: `pull_${credential.id}`, password: secret, scopes: [`repository:apps/${credential.appId}:pull`] });
+
+      expect(response.status).toBe(200);
+    });
+
+    it("refuses the pull credential of an App whose production deployment closed on chain, and revokes it so the chain is not read again", async () => {
+      const { seedPullCredential, requestToken, indexProductionDeployment, findCredential } = await setup();
+      const { credential, secret } = await seedPullCredential();
+      const deployment = await indexProductionDeployment({ closedHeight: CLOSED_AT_HEIGHT });
+
+      await expectRefused(await requestToken({ username: `pull_${credential.id}`, password: secret, scopes: [`repository:apps/${credential.appId}:pull`] }));
+      await deployment.destroy();
+
+      expect((await findCredential(credential.id)).revokedAt).toEqual(expect.any(Date));
+      await expectRefused(await requestToken({ username: `pull_${credential.id}`, password: secret, scopes: [`repository:apps/${credential.appId}:pull`] }));
+    });
+
+    it("refuses the pull credential of an App that has no production deployment", async () => {
+      const { seedPullCredential, requestToken, findCredential } = await setup({ productionDeploymentRef: null });
+      const { credential, secret } = await seedPullCredential();
+
+      await expectRefused(await requestToken({ username: `pull_${credential.id}`, password: secret, scopes: [`repository:apps/${credential.appId}:pull`] }));
+      expect((await findCredential(credential.id)).revokedAt).toBeNull();
+    });
+
     it("refuses a revoked pull credential", async () => {
       const { seedPullCredential, requestToken } = await setup();
       const { credential, secret } = await seedPullCredential({ revokedAt: new Date() });
@@ -123,7 +170,9 @@ describe("Registry token", () => {
     it("refuses the retired shared credential, which old SDLs still hold", async () => {
       const { requestToken } = await setup();
 
-      await expectRefused(await requestToken({ username: RETIRED_SHARED_USERNAME, password: RETIRED_SHARED_PASSWORD, scopes: ["repository:base/heroku-24:push,pull"] }));
+      await expectRefused(
+        await requestToken({ username: RETIRED_SHARED_USERNAME, password: RETIRED_SHARED_PASSWORD, scopes: ["repository:base/heroku-24:push,pull"] })
+      );
     });
 
     it("refuses a request without credentials", async () => {
@@ -154,9 +203,14 @@ describe("Registry token", () => {
     });
   }
 
-  async function setup() {
+  async function setup(input: { productionDeploymentRef?: string | null } = {}) {
+    const db = container.resolve<ApiPgDatabase>(POSTGRES_DB);
+    const appsTable = resolveTable("Apps");
+    const credentialsTable = resolveTable("RegistryCredentials");
     const { user, organization } = await seedOrganizationWithOwner();
-    const ownApp = await seedApp({ organizationId: organization.id, userId: user.id });
+    const wallet = await seedOrganizationWallet({ organizationId: organization.id });
+    const productionDeploymentRef = input.productionDeploymentRef === undefined ? faker.string.numeric(10) : input.productionDeploymentRef;
+    const ownApp = await seedApp({ organizationId: organization.id, userId: user.id, productionDeploymentRef });
 
     async function seedBuildingBuild(overrides: Partial<Parameters<typeof seedAppBuild>[0]> = {}) {
       const { secret, hash } = mintRegistrySecret();
@@ -168,8 +222,19 @@ describe("Registry token", () => {
     async function seedPullCredential(overrides: Partial<Parameters<typeof seedRegistryCredential>[0]> = {}) {
       const { secret, hash } = mintRegistrySecret();
       const credential = await seedRegistryCredential({ appId: ownApp.id, secretHash: hash, ...overrides });
+      await db.update(appsTable).set({ registryCredentialId: credential.id }).where(eq(appsTable.id, ownApp.id));
 
       return { credential, secret };
+    }
+
+    async function indexProductionDeployment({ closedHeight }: { closedHeight: number | undefined }) {
+      return await createDeployment({ owner: wallet.address, dseq: productionDeploymentRef ?? undefined, closedHeight });
+    }
+
+    async function findCredential(id: string) {
+      const [row] = await db.select().from(credentialsTable).where(eq(credentialsTable.id, id));
+
+      return row;
     }
 
     async function requestToken({ username, password, scopes }: { username: string; password: string; scopes: string[] }) {
@@ -181,6 +246,6 @@ describe("Registry token", () => {
       });
     }
 
-    return { seedBuildingBuild, seedPullCredential, requestToken };
+    return { seedBuildingBuild, seedPullCredential, requestToken, indexProductionDeployment, findCredential };
   }
 });

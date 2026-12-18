@@ -1,3 +1,4 @@
+import { faker } from "@faker-js/faker";
 import { serve, type ServerType } from "@hono/node-server";
 import { eq } from "drizzle-orm";
 import { decodeJwt, SignJWT } from "jose";
@@ -16,6 +17,7 @@ import { app } from "@src/rest-app";
 
 import { seedApp, seedAppBuild, seedRegistryCredential } from "@test/seeders/db/git-deployment.seeder";
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
+import { seedOrganizationWallet } from "@test/seeders/db/user-with-wallet.seeder";
 import { findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
 import { createSelfSignedCertificate } from "@test/services/self-signed-certificate";
 import {
@@ -408,7 +410,8 @@ describe("Registry isolation between Apps", () => {
 
     async function seedTenant(input: { buildStartedAt?: Date } = {}) {
       const { user, organization } = await seedOrganizationWithOwner();
-      const tenantApp = await seedApp({ organizationId: organization.id, userId: user.id });
+      await seedOrganizationWallet({ organizationId: organization.id });
+      const tenantApp = await seedApp({ organizationId: organization.id, userId: user.id, productionDeploymentRef: faker.string.numeric(10) });
       const buildSecret = mintRegistrySecret();
       const pullSecret = mintRegistrySecret();
       const report = mintReportToken();
@@ -420,6 +423,7 @@ describe("Registry isolation between Apps", () => {
         reportTokenHash: report.hash
       });
       const pullCredential = await seedRegistryCredential({ appId: tenantApp.id, secretHash: pullSecret.hash });
+      await db.update(appsTable).set({ registryCredentialId: pullCredential.id }).where(eq(appsTable.id, tenantApp.id));
       const buildCredentials: BasicCredentials = { username: `build_${build.id}`, password: buildSecret.secret };
       const pullCredentials: BasicCredentials = { username: `pull_${pullCredential.id}`, password: pullSecret.secret };
 

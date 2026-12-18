@@ -125,6 +125,11 @@ export class DockerAppRuntimeService implements AppRuntime {
     return false;
   }
 
+  /** A local container has no chain deployment that could close under it. */
+  async isDeploymentOpen(): Promise<boolean> {
+    return true;
+  }
+
   async getStatus(app: AppOutput): Promise<AppRuntimeStatus> {
     const hostPort = await this.#findHostPort(app);
 

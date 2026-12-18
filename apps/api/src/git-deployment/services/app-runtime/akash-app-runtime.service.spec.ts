@@ -1,3 +1,4 @@
+import type { Deployment } from "@akashnetwork/database/dbSchemas/akash";
 import { createMongoAbility } from "@casl/ability";
 import { faker } from "@faker-js/faker";
 import createError from "http-errors";
@@ -12,6 +13,7 @@ import type { CreateLogger } from "@src/core/providers/logging.provider";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
 import type { JobPayload, JobQueueService } from "@src/core/services/job-queue/job-queue.service";
 import type { GetDeploymentResponse } from "@src/deployment/http-schemas/deployment.schema";
+import type { DeploymentRepository } from "@src/deployment/repositories/deployment/deployment.repository";
 import { CreateDeployment } from "@src/deployment/services/create-deployment/create-deployment.job";
 import type { DeploymentReaderService } from "@src/deployment/services/deployment-reader/deployment-reader.service";
 import type { DeploymentWriterService } from "@src/deployment/services/deployment-writer/deployment-writer.service";
@@ -710,6 +712,35 @@ describe(AkashAppRuntimeService.name, () => {
     });
   });
 
+  describe("isDeploymentOpen", () => {
+    it("reads the deployment from the chain index under the address of the App owner's wallet", async () => {
+      const { service, deploymentRepository, walletReaderService, executionContextService, user, wallet } = setup();
+      deploymentRepository.findByOwnerAndDseq.mockResolvedValue(mock<Deployment>({ closedHeight: undefined }));
+      const app = createApp({ userId: user.id });
+
+      const isOpen = await service.isDeploymentOpen(app, "2222222");
+
+      expect(isOpen).toBe(true);
+      expect(walletReaderService.getWalletByUserId).toHaveBeenCalledWith(user.id);
+      expect(deploymentRepository.findByOwnerAndDseq).toHaveBeenCalledWith(wallet.address, "2222222");
+      expect(executionContextService.set).toHaveBeenCalledWith("CURRENT_USER", user);
+    });
+
+    it("reports a deployment closed on chain as closed", async () => {
+      const { service, deploymentRepository } = setup();
+      deploymentRepository.findByOwnerAndDseq.mockResolvedValue(mock<Deployment>({ closedHeight: 5_000_000 }));
+
+      await expect(service.isDeploymentOpen(createApp(), "2222222")).resolves.toBe(false);
+    });
+
+    it("reports a deployment not indexed yet as open", async () => {
+      const { service, deploymentRepository } = setup();
+      deploymentRepository.findByOwnerAndDseq.mockResolvedValue(null);
+
+      await expect(service.isDeploymentOpen(createApp(), "2222222")).resolves.toBe(true);
+    });
+  });
+
   describe("remove", () => {
     it("closes the production deployment as the owner of the app", async () => {
       const { service, deploymentWriterService, user } = setup();
@@ -742,6 +773,7 @@ describe(AkashAppRuntimeService.name, () => {
     const ability = createMongoAbility([{ action: "manage", subject: "all" }]);
     const deploymentWriterService = mock<DeploymentWriterService>();
     const deploymentReaderService = mock<DeploymentReaderService>();
+    const deploymentRepository = mock<DeploymentRepository>();
     const auditorService = mock<AuditorService>();
     auditorService.getAuditors.mockResolvedValue(
       (input.auditors ?? ["akash1365yvmc4s7awdyj3n2sav7xfx76adc6dnmlx63"]).map(address => ({
@@ -758,7 +790,7 @@ describe(AkashAppRuntimeService.name, () => {
     const abilityService = mock<AbilityService>();
     abilityService.getAbilityFor.mockReturnValue(ability);
     const executionContextService = mock<ExecutionContextService>({ runWithContext: vi.fn(callback => callback()) });
-    const wallet = mock<WalletInitialized>({ id: faker.number.int({ min: 1, max: 100_000 }) });
+    const wallet = mock<WalletInitialized>({ id: faker.number.int({ min: 1, max: 100_000 }), address: `akash1${faker.string.alphanumeric(38)}` });
     const walletReaderService = mock<WalletReaderService>();
     walletReaderService.getWalletByUserId.mockResolvedValue(wallet);
     const jobQueueService = mock<JobQueueService>();
@@ -770,6 +802,7 @@ describe(AkashAppRuntimeService.name, () => {
     const service = new AkashAppRuntimeService(
       deploymentWriterService,
       deploymentReaderService,
+      deploymentRepository,
       auditorService,
       userRepository,
       organizationContextResolver,
@@ -788,6 +821,7 @@ describe(AkashAppRuntimeService.name, () => {
       ability,
       deploymentWriterService,
       deploymentReaderService,
+      deploymentRepository,
       userRepository,
       organizationContextResolver,
       abilityService,

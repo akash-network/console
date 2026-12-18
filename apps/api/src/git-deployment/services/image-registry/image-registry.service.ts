@@ -81,6 +81,10 @@ export class ImageRegistryService {
     await this.registryCredentialRepository.revokeAllOfAppExcept(appId, keptCredentialId);
   }
 
+  async revokePullCredential(credentialId: string): Promise<void> {
+    await this.registryCredentialRepository.revoke(credentialId);
+  }
+
   async isPullCredentialActive(credentialId: string): Promise<boolean> {
     const credential = await this.registryCredentialRepository.findById(credentialId);
 
