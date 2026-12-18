@@ -19,7 +19,7 @@ import { InjectAppRuntime } from "@src/git-deployment/providers/app-runtime.prov
 import { type AppOutput, AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import { type AppBuildOutput, AppBuildRepository, type AppBuildSummary } from "@src/git-deployment/repositories/app-build/app-build.repository";
 import { GithubInstallationRepository } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
-import { AppBuildService } from "@src/git-deployment/services/app-build/app-build.service";
+import { AppBuildService, NOT_DEPLOYABLE_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
 import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-runtime";
 import { type GithubCommit, type GithubRepository, GithubService } from "@src/git-deployment/services/github/github.service";
 import { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
@@ -163,6 +163,7 @@ export class AppService {
       await this.appBuildService.cancelUnfinished(app);
       await this.txService.outsideTransaction(() => this.runtime.remove(app));
       await repository.deleteById(app.id);
+      await this.appBuildService.queueImagePrune(app.id);
     });
   }
 
@@ -193,7 +194,7 @@ export class AppService {
     const target = await this.#findBuild(app, buildId);
 
     if (!target.image || target.status !== "ready") {
-      throw createError(409, "Only a deployment that became ready can be rolled back to", { errorCode: "app_build_not_deployable" });
+      throw createError(409, NOT_DEPLOYABLE_MESSAGE, { errorCode: "app_build_not_deployable" });
     }
 
     if (app.productionBuildId === target.id) {

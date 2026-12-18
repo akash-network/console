@@ -38,6 +38,7 @@ import {
   SUPERSEDED_MESSAGE,
   UNBOUND_IMAGE_MESSAGE
 } from "@src/git-deployment/services/app-build/app-build.service";
+import { PruneAppImagesHandler } from "@src/git-deployment/services/prune-app-images/prune-app-images.handler";
 import { QueuePushedAppBuildHandler } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.handler";
 import { QueuePushedAppBuild } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.job";
 import { ProjectRepository } from "@src/organization/repositories/project/project.repository";
@@ -95,7 +96,11 @@ const FLAG_GATED_ROUTES = [
 const runtime = new FakeAppRuntime();
 container.register(APP_RUNTIME, { useValue: runtime });
 
-const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceAppBuildHandler), container.resolve(QueuePushedAppBuildHandler)]);
+const jobWorkers = useJobWorkers(() => [
+  container.resolve(AdvanceAppBuildHandler),
+  container.resolve(QueuePushedAppBuildHandler),
+  container.resolve(PruneAppImagesHandler)
+]);
 
 describe("Git deployments", () => {
   let server: ServerType;

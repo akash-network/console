@@ -14,6 +14,8 @@ import { APP_RUNTIME } from "@src/git-deployment/providers/app-runtime.provider"
 import { LEASE_CLOSED_MESSAGE, NOT_READY_MESSAGE, RUNNER_SILENT_MESSAGE, STOPPED_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
 import { GithubService } from "@src/git-deployment/services/github/github.service";
 import { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
+import { PruneAppImagesHandler } from "@src/git-deployment/services/prune-app-images/prune-app-images.handler";
+import { PruneAppImages, pruneAppImagesKeyFor } from "@src/git-deployment/services/prune-app-images/prune-app-images.job";
 import { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
 import { AdvanceAppBuildHandler } from "./advance-app-build.handler";
 import { AdvanceAppBuild, type AppBuildStep } from "./advance-app-build.job";
@@ -38,12 +40,13 @@ const INSTALLATION_TOKEN = "ghs_installation_token";
 const runtime = new FakeAppRuntime();
 container.register(APP_RUNTIME, { useValue: runtime });
 
-const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceAppBuildHandler)]);
+const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceAppBuildHandler), container.resolve(PruneAppImagesHandler)]);
 
 describe(AdvanceAppBuildHandler.name, () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     await deleteQueuedJobs(JOB);
+    await deleteQueuedJobs(PruneAppImages[JOB_NAME]);
   });
 
   describe("start", () => {
@@ -206,6 +209,7 @@ describe(AdvanceAppBuildHandler.name, () => {
 
       expect(await findBuild(build.id)).toMatchObject({ status: "ready", finishedAt: expect.any(Date) });
       expect(await findApp(app.id)).toMatchObject({ productionBuildId: build.id, productionUrl: url });
+      expect(await findJobRows(PruneAppImages[JOB_NAME], { singletonKey: pruneAppImagesKeyFor(app.id), state: "created" })).toHaveLength(1);
     });
 
     it("fails a deployment whose app stopped before it became ready", async () => {
@@ -248,6 +252,7 @@ describe(AdvanceAppBuildHandler.name, () => {
 
       expect(await findBuild(build.id)).toMatchObject({ status: "failed", error: "The build reached its time limit of 30 minutes." });
       expect(runtime.hasStoppedBuild(build.buildRef!)).toBe(true);
+      expect(await findJobRows(PruneAppImages[JOB_NAME], { singletonKey: pruneAppImagesKeyFor(app.id), state: "created" })).toHaveLength(1);
     });
   });
 

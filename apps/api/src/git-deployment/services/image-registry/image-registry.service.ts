@@ -18,17 +18,27 @@ export const MAX_IMAGE_LAYERS = 256;
 const IMAGE_MANIFEST_TYPES = ["application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json"];
 const INDEX_TYPES = ["application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json"];
 const MANIFEST_TYPES = [...INDEX_TYPES, ...IMAGE_MANIFEST_TYPES].join(", ");
+export const REGISTRY_CALL_DEADLINE_MS = 60_000;
+export const TAGS_PAGE_SIZE = 100;
+export const MAX_TAG_PAGES = 100;
+const MAX_TAG_LIST_BYTES = 1024 * 1024;
+const TAG = /^\w[\w.-]{0,127}$/;
 
 const DigestSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const DescriptorSchema = z.object({ digest: DigestSchema });
 const ImageManifestSchema = z.object({ config: DescriptorSchema, layers: z.array(DescriptorSchema).min(1).max(MAX_IMAGE_LAYERS) });
 const IndexSchema = z.object({ manifests: z.array(DescriptorSchema).min(1).max(MAX_INDEX_ENTRIES) });
+const TagListSchema = z.object({ tags: z.array(z.string()).nullish() });
 
 type BuiltImage = { appId: string; buildId: string };
 type ParsedManifest = { kind: "image"; blobDigests: string[] } | { kind: "index"; manifestDigests: string[] };
 /** Starts without credentials and switches to a token Console signs itself once a registry in token auth mode asks for one. */
-type RegistrySession = { authorization: string | undefined };
-type ManifestRequest = { appId: string; reference: string; deadline: AbortSignal; session: RegistrySession };
+type RegistrySession = { authorization: string | undefined; signToken: () => Promise<string | undefined> };
+type RegistryRequest = { appId: string; deadline: AbortSignal; session: RegistrySession };
+type ManifestRequest = RegistryRequest & { reference: string };
+
+/** `unsupported` is a registry that keeps deletion turned off. */
+export type ManifestDeletion = "deleted" | "gone" | "unsupported";
 
 /** `bytes` is what the registry holds for the image as measured blob by blob, and undefined when the registry could not account for every blob. */
 export type PushedImage = { reference: string; digest: string; bytes: number | undefined };
@@ -97,7 +107,8 @@ export class ImageRegistryService {
 
   /** Console does not trust what a build reports: the image a deployment runs is the digest the registry itself answers with. */
   async findPushedImage({ appId, buildId }: BuiltImage): Promise<PushedImage | undefined> {
-    const request = { appId, reference: buildId, deadline: AbortSignal.timeout(IMAGE_MEASURE_DEADLINE_MS), session: this.#newSession() };
+    const session = this.#newSession(() => this.registryTokenService.signConsolePullToken(appId));
+    const request = { appId, reference: buildId, deadline: AbortSignal.timeout(IMAGE_MEASURE_DEADLINE_MS), session };
     const response = await this.#requestManifest(request);
     const digest = response.headers.get("docker-content-digest");
 
@@ -105,6 +116,59 @@ export class ImageRegistryService {
     if (!response.ok || !digest) throw new Error(`The image registry answered with status ${response.status} for build ${buildId}`);
 
     return { reference: `${this.#host}/${appRepositoryOf(appId)}@${digest}`, digest, bytes: await this.#measure(request, response) };
+  }
+
+  /** Holds only tags a registry may name an image by, so any other text the registry answers with never reaches a request path. */
+  async listTags(appId: string): Promise<string[]> {
+    const request = this.#pruneRequestOf(appId);
+    const tags: string[] = [];
+    let path: string | undefined = `tags/list?n=${TAGS_PAGE_SIZE}`;
+
+    for (let pagesRead = 0; path; pagesRead++) {
+      if (pagesRead === MAX_TAG_PAGES) throw new Error(`The tags of App ${appId} run past ${MAX_TAG_PAGES} pages`);
+
+      const response = await this.#request(path, request, {});
+
+      if (response.status === 404) return tags;
+      if (!response.ok) throw new Error(`The image registry answered with status ${response.status} for the tags of App ${appId}`);
+
+      const listed = TagListSchema.parse(JSON.parse(await readBoundedText(response, MAX_TAG_LIST_BYTES)));
+      tags.push(...(listed.tags ?? []).filter(tag => TAG.test(tag)));
+      path = nextTagsPathOf(appRepositoryOf(appId), response.headers.get("link"));
+    }
+
+    return tags;
+  }
+
+  async findManifestDigest(appId: string, tag: string): Promise<string | undefined> {
+    const response = await this.#request(`manifests/${tag}`, this.#pruneRequestOf(appId), { method: "HEAD", headers: { Accept: MANIFEST_TYPES } });
+    const digest = DigestSchema.safeParse(response.headers.get("docker-content-digest"));
+
+    if (response.status === 404) return undefined;
+    if (!response.ok || !digest.success)
+      throw new Error(`The image registry answered with status ${response.status} and no digest for tag ${tag} of App ${appId}`);
+
+    return digest.data;
+  }
+
+  /** Deleting by digest drops every tag that points at it. */
+  async deleteManifest(appId: string, digest: string): Promise<ManifestDeletion> {
+    const response = await this.#request(`manifests/${DigestSchema.parse(digest)}`, this.#pruneRequestOf(appId), { method: "DELETE" });
+    await response.body?.cancel();
+
+    if (response.status === 404) return "gone";
+    if (response.status === 405) return "unsupported";
+    if (!response.ok) throw new Error(`The image registry answered with status ${response.status} deleting ${digest} of App ${appId}`);
+
+    return "deleted";
+  }
+
+  #pruneRequestOf(appId: string): RegistryRequest {
+    return {
+      appId,
+      deadline: AbortSignal.timeout(REGISTRY_CALL_DEADLINE_MS),
+      session: this.#newSession(() => this.registryTokenService.signConsolePruneToken(appId))
+    };
   }
 
   /** The manifests come from whatever the build pushed, so every bound here holds against a hostile one and any doubt leaves the size unknown. */
@@ -156,7 +220,7 @@ export class ImageRegistryService {
     return await this.#request(`manifests/${request.reference}`, request, { headers: { Accept: MANIFEST_TYPES } });
   }
 
-  async #request(path: string, { appId, deadline, session }: ManifestRequest, init: { method?: string; headers?: Record<string, string> }): Promise<Response> {
+  async #request(path: string, { appId, deadline, session }: RegistryRequest, init: { method?: string; headers?: Record<string, string> }): Promise<Response> {
     const scheme = this.config.GIT_DEPLOYMENTS_REGISTRY_INSECURE ? "http" : "https";
     const send = async () =>
       await fetch(`${scheme}://${this.#host}/v2/${appRepositoryOf(appId)}/${path}`, {
@@ -168,7 +232,7 @@ export class ImageRegistryService {
 
     if (response.status !== 401 || session.authorization?.startsWith("Bearer ") || !isBearerChallenge(response)) return response;
 
-    const token = await this.registryTokenService.signConsolePullToken(appId);
+    const token = await session.signToken();
 
     if (!token) return response;
 
@@ -178,8 +242,8 @@ export class ImageRegistryService {
     return await send();
   }
 
-  #newSession(): RegistrySession {
-    return { authorization: undefined };
+  #newSession(signToken: RegistrySession["signToken"]): RegistrySession {
+    return { authorization: undefined, signToken };
   }
 
   get #host(): string {
@@ -189,6 +253,19 @@ export class ImageRegistryService {
 
     return host;
   }
+}
+
+/** Only the query of the next page is taken from the registry's link, so the registry can never point Console at another host or repository. */
+function nextTagsPathOf(repository: string, link: string | null): string | undefined {
+  const target = link?.match(/<([^>]+)>\s*;\s*rel="?next"?/)?.[1];
+
+  if (!target) return undefined;
+
+  const next = new URL(target, "http://registry.invalid");
+
+  if (next.pathname !== `/v2/${repository}/tags/list`) throw new Error(`The image registry linked the next page of tags to ${next.pathname}`);
+
+  return `tags/list${next.search}`;
 }
 
 function isBearerChallenge(response: Response): boolean {

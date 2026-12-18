@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
 import createError from "http-errors";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock, type MockProxy } from "vitest-mock-extended";
 
 import type { UserWalletOutput, UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
@@ -18,6 +18,7 @@ import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/
 import { type AppRuntime, AppRuntimeBusyError } from "@src/git-deployment/services/app-runtime/app-runtime";
 import type { GithubService } from "@src/git-deployment/services/github/github.service";
 import type { ImageRegistryService } from "@src/git-deployment/services/image-registry/image-registry.service";
+import { PruneAppImages } from "@src/git-deployment/services/prune-app-images/prune-app-images.job";
 import { AppBuildService, BUILD_FAILED_MESSAGE, IMAGE_SIZE_UNKNOWN_MESSAGE, UNBOUND_IMAGE_MESSAGE } from "./app-build.service";
 
 import { mockConfigService } from "@test/mocks/config-service.mock";
@@ -237,7 +238,7 @@ describe(AppBuildService.name, () => {
         image: `${REGISTRY_HOST}/apps/${app.id}@sha256:${faker.string.hexadecimal({ length: 64 })}`
       });
       const created = createAppBuild({ appId: app.id, trigger: "rollback", status: "deploying" });
-      const { service, appBuildRepository, jobQueueService, txService } = setup();
+      const { service, appBuildRepository, jobQueueService, txService } = setup({ build: target });
       appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
       appBuildRepository.create.mockResolvedValue(created);
 
@@ -263,12 +264,13 @@ describe(AppBuildService.name, () => {
     it("cancels the unfinished builds of the app before recording the rollback", async () => {
       const app = createApp();
       const superseded = createAppBuild({ appId: app.id, status: "queued" });
-      const { service, appBuildRepository } = setup();
+      const target = createAppBuild({ appId: app.id, status: "ready", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:${"a".repeat(64)}` });
+      const { service, appBuildRepository } = setup({ build: target });
       appBuildRepository.findUnfinishedByAppId.mockResolvedValue([superseded]);
       appBuildRepository.transition.mockResolvedValue(undefined);
       appBuildRepository.create.mockResolvedValue(createAppBuild({ appId: app.id }));
 
-      await service.queueRollback(app, createAppBuild({ appId: app.id, status: "ready" }));
+      await service.queueRollback(app, target);
 
       expect(appBuildRepository.transition).toHaveBeenCalledWith(
         superseded.id,
@@ -277,9 +279,60 @@ describe(AppBuildService.name, () => {
       );
       expect(appBuildRepository.transition.mock.invocationCallOrder[0]).toBeLessThan(appBuildRepository.create.mock.invocationCallOrder[0]);
     });
+
+    it("refuses with 409 and records nothing when the target's image was pruned since the rollback was asked for", async () => {
+      const app = createApp();
+      const target = createAppBuild({ appId: app.id, status: "ready", image: `${REGISTRY_HOST}/apps/${app.id}@sha256:${"b".repeat(64)}` });
+      const { service, appBuildRepository, unscopedAppRepository } = setup({ build: { ...target, image: null } });
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
+
+      await expect(service.queueRollback(app, target)).rejects.toMatchObject({
+        status: 409,
+        message: "Only a deployment that became ready can be rolled back to",
+        errorCode: "app_build_not_deployable"
+      });
+      expect(unscopedAppRepository.lockById.mock.invocationCallOrder[0]).toBeLessThan(appBuildRepository.findById.mock.invocationCallOrder[0]);
+      expect(appBuildRepository.findById).toHaveBeenCalledWith(target.id);
+      expect(appBuildRepository.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("queueImagePrune", () => {
+    it("queues one prune of the App's images a minute from now, keyed by App", async () => {
+      freezeTime(NOW);
+      const { service, jobQueueService } = setup();
+
+      await service.queueImagePrune("app-7");
+
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new PruneAppImages({ appId: "app-7" }), {
+        singletonKey: "pruneAppImages.app-7",
+        startAfter: new Date(NOW.getTime() + 60_000)
+      });
+    });
   });
 
   describe("cancelUnfinished", () => {
+    it("queues a prune of the App's images when it cancels a build", async () => {
+      const app = createApp();
+      const { service, appBuildRepository, jobQueueService } = setup();
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([createAppBuild({ appId: app.id, status: "queued" })]);
+      appBuildRepository.transition.mockResolvedValue(undefined);
+
+      await service.cancelUnfinished(app);
+
+      expectImagePruneQueued(jobQueueService, app.id);
+    });
+
+    it("queues nothing when no build is unfinished", async () => {
+      const app = createApp();
+      const { service, appBuildRepository, jobQueueService } = setup();
+      appBuildRepository.findUnfinishedByAppId.mockResolvedValue([]);
+
+      await service.cancelUnfinished(app);
+
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
     it("cancels every unfinished build from any unfinished status", async () => {
       freezeTime(NOW);
       const app = createApp();
@@ -367,7 +420,7 @@ describe(AppBuildService.name, () => {
       appBuildRepository.findUnfinishedByAppId.mockResolvedValue([building]);
       appBuildRepository.transition.mockResolvedValue({ ...building, status: "cancelled" });
       runtime.stopBuild.mockRejectedValue(new Error("provider unreachable"));
-      jobQueueService.enqueue.mockRejectedValue(error);
+      jobQueueService.enqueue.mockResolvedValueOnce(null).mockRejectedValue(error);
 
       await service.cancelUnfinished(app);
       txService.afterCommit.mock.calls[0][0]();
@@ -613,7 +666,8 @@ describe(AppBuildService.name, () => {
         error: "The build could not start: Git deployments have no image registry in this Console environment",
         finishedAt: NOW
       });
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
       expect(runtime.startBuild).not.toHaveBeenCalled();
     });
 
@@ -1008,7 +1062,8 @@ describe(AppBuildService.name, () => {
         finishedAt: NOW
       });
       expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-7");
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
     });
 
     it("fails a succeeded build whose image is over the image limit, without deploying it, and stops its lease", async () => {
@@ -1037,7 +1092,8 @@ describe(AppBuildService.name, () => {
         finishedAt: NOW
       });
       expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-12");
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
     });
 
     it("fails a free trial's build whose image is over the trial's image limit and names the limit credits would raise it to", async () => {
@@ -1166,7 +1222,8 @@ describe(AppBuildService.name, () => {
         finishedAt: NOW
       });
       expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-13");
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
       expect(userWalletRepository.unscoped).not.toHaveBeenCalled();
     });
 
@@ -1200,7 +1257,8 @@ describe(AppBuildService.name, () => {
         finishedAt: NOW
       });
       expect(runtime.stopBuild).toHaveBeenCalledWith(app, "build-lease-8");
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
     });
 
     it("stops no lease for a failed build whose lease was never recorded", async () => {
@@ -1465,7 +1523,8 @@ describe(AppBuildService.name, () => {
         finishedAt: NOW
       });
       expect(unscopedAppRepository.updateById).not.toHaveBeenCalled();
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
     });
 
     it("holds the app's lock while the runtime changes production, outside the transaction", async () => {
@@ -1618,7 +1677,8 @@ describe(AppBuildService.name, () => {
       expect(txService.transaction).toHaveBeenCalledTimes(1);
       expect(appBuildRepository.transition).toHaveBeenCalledWith(build.id, ["deploying"], { status: "ready", finishedAt: NOW });
       expect(unscopedAppRepository.updateById).toHaveBeenCalledWith(app.id, { productionBuildId: build.id, productionUrl: "http://abc.ingress.example.com" });
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
     });
 
     it("takes the App's lock before marking the build ready", async () => {
@@ -1700,7 +1760,8 @@ describe(AppBuildService.name, () => {
         error: "The app stopped before it became ready. Check that it listens on the port set for this App.",
         finishedAt: NOW
       });
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
     });
 
     it("watches again a little later while the deployment is pending before the deadline", async () => {
@@ -1733,7 +1794,8 @@ describe(AppBuildService.name, () => {
         error: "The deployment did not become ready in time.",
         finishedAt: deadline
       });
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
     });
 
     it("does nothing for a watch scheduled without a deadline", async () => {
@@ -1863,7 +1925,8 @@ describe(AppBuildService.name, () => {
         buildRef: "build-lease-30",
         reason: "lease_closed"
       });
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
     });
 
     it("fails a build whose runner has not reported for five minutes as interrupted and stops its lease", async () => {
@@ -1893,7 +1956,8 @@ describe(AppBuildService.name, () => {
         buildRef: "build-lease-31",
         reason: "runner_silent"
       });
-      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(advanceStepsQueuedBy(jobQueueService)).toEqual([]);
+      expectImagePruneQueued(jobQueueService, app.id);
     });
 
     it("checks a build whose runner reported less than five minutes ago again a minute later", async () => {
@@ -2181,6 +2245,17 @@ describe(AppBuildService.name, () => {
     };
   }
 });
+
+function advanceStepsQueuedBy(jobQueueService: MockProxy<JobQueueService>) {
+  return jobQueueService.enqueue.mock.calls.filter(([job]) => job instanceof AdvanceAppBuild);
+}
+
+function expectImagePruneQueued(jobQueueService: MockProxy<JobQueueService>, appId: string) {
+  expect(jobQueueService.enqueue).toHaveBeenCalledWith(new PruneAppImages({ appId }), {
+    singletonKey: `pruneAppImages.${appId}`,
+    startAfter: expect.any(Date)
+  });
+}
 
 function appBusy() {
   return createError(409, "Another change to this Git deployment is still in progress. Try again in a moment.", { errorCode: "app_busy" });

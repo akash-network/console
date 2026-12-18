@@ -105,6 +105,27 @@ describe(RegistryTokenService.name, () => {
     });
   });
 
+  describe("signConsolePruneToken", () => {
+    it("signs Console's pruner a one-minute token that pulls and deletes on the App's repository only", async () => {
+      const { service, signing } = setup({});
+
+      const token = (await service.signConsolePruneToken("app-1")) as string;
+      const { payload } = await jwtVerify(token, signing.publicKey, { currentDate: NOW });
+
+      expect(payload).toMatchObject({
+        sub: "console-pruner",
+        exp: NOW.getTime() / 1000 + 60,
+        access: [{ type: "repository", name: "apps/app-1", actions: ["pull", "delete"] }]
+      });
+    });
+
+    it("returns undefined when token auth is not configured", async () => {
+      const { service } = setup({ issuer: "" });
+
+      expect(await service.signConsolePruneToken("app-1")).toBeUndefined();
+    });
+  });
+
   function setup(input: { privateKey?: string; certificate?: string; service?: string; issuer?: string; ttlSeconds?: string }) {
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     onTestFinished(() => {

@@ -8,6 +8,7 @@ import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { APP_RUNTIME } from "@src/git-deployment/providers/app-runtime.provider";
 import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
+import { PruneAppImagesHandler } from "@src/git-deployment/services/prune-app-images/prune-app-images.handler";
 import { QueuePushedAppBuildHandler } from "./queue-pushed-app-build.handler";
 import { QueuePushedAppBuild } from "./queue-pushed-app-build.job";
 
@@ -29,7 +30,11 @@ const NOT_REPLACED = ["queued", "building"];
 
 container.register(APP_RUNTIME, { useValue: new FakeAppRuntime() });
 
-const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceAppBuildHandler), container.resolve(QueuePushedAppBuildHandler)]);
+const jobWorkers = useJobWorkers(() => [
+  container.resolve(AdvanceAppBuildHandler),
+  container.resolve(QueuePushedAppBuildHandler),
+  container.resolve(PruneAppImagesHandler)
+]);
 
 describe(QueuePushedAppBuildHandler.name, () => {
   afterEach(async () => {
