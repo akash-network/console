@@ -172,7 +172,7 @@ describe(ImageRegistryService.name, () => {
 
       const image = await service.findPushedImage(IMAGE);
 
-      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 34_507_000 });
+      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, digest: DIGEST, bytes: 34_507_000 });
       expect(fetchMock).toHaveBeenCalledTimes(4);
       expect(fetchMock).toHaveBeenCalledWith(ROOT_URL, { headers: { Accept: MANIFEST_TYPES }, signal: expect.any(AbortSignal) });
       expect(fetchMock).toHaveBeenCalledWith(`${BASE_URL}/blobs/${BASE_LAYER_DIGEST}`, { method: "HEAD", headers: {}, signal: expect.any(AbortSignal) });
@@ -189,7 +189,7 @@ describe(ImageRegistryService.name, () => {
         }
       });
 
-      expect(await service.findPushedImage(IMAGE)).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 3_000 });
+      expect(await service.findPushedImage(IMAGE)).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, digest: DIGEST, bytes: 3_000 });
       expect(fetchMock).toHaveBeenCalledWith("http://registry.example.com/v2/apps/app-1/manifests/build-1", {
         headers: { Accept: MANIFEST_TYPES },
         signal: expect.any(AbortSignal)
@@ -214,7 +214,7 @@ describe(ImageRegistryService.name, () => {
 
       const image = await service.findPushedImage(IMAGE);
 
-      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 63_000 });
+      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, digest: DIGEST, bytes: 63_000 });
       expect(urlsAskedOf(fetchMock).filter(url => url === `${BASE_URL}/blobs/${BASE_LAYER_DIGEST}`)).toHaveLength(1);
     });
 
@@ -253,7 +253,7 @@ describe(ImageRegistryService.name, () => {
         }
       });
 
-      expect(await service.findPushedImage(IMAGE)).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: undefined });
+      expect(await service.findPushedImage(IMAGE)).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, digest: DIGEST, bytes: undefined });
       expect(logger.warn).toHaveBeenCalledWith({
         event: "IMAGE_SIZE_UNKNOWN",
         appId: "app-1",
@@ -481,7 +481,7 @@ describe(ImageRegistryService.name, () => {
 
       const image = await service.findPushedImage(IMAGE);
 
-      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 3_000 });
+      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, digest: DIGEST, bytes: 3_000 });
       expect(registryTokenService.signConsolePullToken).toHaveBeenCalledTimes(1);
       expect(registryTokenService.signConsolePullToken).toHaveBeenCalledWith("app-1");
       expect(authorizationsSentBy(fetchMock)).toEqual([undefined, "Bearer signed-pull-token", "Bearer signed-pull-token", "Bearer signed-pull-token"]);

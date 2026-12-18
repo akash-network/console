@@ -11,18 +11,23 @@ import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { mintRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
 import { RegistryTokenSigner } from "@src/git-deployment/lib/registry-token/registry-token";
 import { mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
+import { AppBuildRepository } from "@src/git-deployment/repositories/app-build/app-build.repository";
 import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
+import { AppBuildService, UNBOUND_IMAGE_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
+import { BUILD_CREDENTIAL_GRACE_MS } from "@src/git-deployment/services/registry-realm/registry-realm.service";
 import { app } from "@src/rest-app";
 
 import { seedApp, seedAppBuild, seedRegistryCredential } from "@test/seeders/db/git-deployment.seeder";
 import { seedOrganizationWithOwner } from "@test/seeders/db/organization.seeder";
 import { seedOrganizationWallet } from "@test/seeders/db/user-with-wallet.seeder";
+import { createGithubCommit } from "@test/seeders/git-deployment.seeder";
 import { findJobRows, useJobWorkers } from "@test/services/job-queue-harness";
 import { createSelfSignedCertificate } from "@test/services/self-signed-certificate";
 import {
   basicAuthorizationOf,
   type BasicCredentials,
+  randomImage,
   registryClient,
   startTokenAuthRegistry,
   type TokenAuthRegistry
@@ -33,6 +38,7 @@ const ISSUER = "console-api-registry-isolation";
 const DENIED = [401, 403];
 const signing = createSelfSignedCertificate({ commonName: ISSUER });
 const impostor = createSelfSignedCertificate({ commonName: ISSUER });
+const BUILD_TIMEOUT_MS = 30 * 60 * 1000;
 const LOAD_SCALE = Number(process.env.REGISTRY_LOAD_SCALE ?? 1);
 const LOAD_CONCURRENCY = Number(process.env.REGISTRY_LOAD_CONCURRENCY ?? 50);
 const MAX_P99_EXCHANGE_MS = 5_000;
@@ -149,6 +155,17 @@ describe("Registry isolation between Apps", () => {
       const { statuses } = await victim.buildClient.pushImage(victim.repository, victim.build.id);
 
       statuses.forEach(status => expect(DENIED).toContain(status));
+    });
+
+    it("gets tokens that expire no later than its build's time limit plus the grace period", async () => {
+      const { seedTenant, exchange } = await setup();
+      const startedAt = new Date(Date.now() - BUILD_TIMEOUT_MS - BUILD_CREDENTIAL_GRACE_MS + 60_000);
+      const late = await seedTenant({ buildStartedAt: startedAt });
+
+      const { exp } = decodeJwt(await exchange(late.buildCredentials, [`repository:${late.repository}:pull,push`]));
+
+      expect(exp).toBeLessThanOrEqual(Math.floor((startedAt.getTime() + BUILD_TIMEOUT_MS + BUILD_CREDENTIAL_GRACE_MS) / 1000));
+      expect(exp).toBeGreaterThan(Math.floor(Date.now() / 1000));
     });
 
     it("stops getting tokens once its build is past its time limit", async () => {
@@ -388,11 +405,42 @@ describe("Registry isolation between Apps", () => {
       await jobWorkers();
       const image = await pushOwnImage(victim);
 
-      const response = await reportBuildResult(victim.build.id, victim.reportToken);
+      const response = await reportBuildResult(victim.build.id, victim.reportToken, image.manifestDigest);
 
       expect(response.status).toBe(204);
       expect(await findBuild(victim.build.id)).toMatchObject({ status: "deploying", image: `${registry.host}/${victim.repository}@${image.manifestDigest}` });
       expect(await findJobRows(AdvanceAppBuild[JOB_NAME], { data: { buildId: victim.build.id, step: "deploy" }, state: "created" })).toHaveLength(1);
+    });
+
+    it("never deploys a superseded build's image pushed over the newer build's tag with a token issued before it was cancelled", async () => {
+      const { victim, exchange, pushOwnImage, supersedeBuild, pushManifestWithToken, reportBuildResult, findBuild } = await setup();
+      const supersededImage = await pushOwnImage(victim);
+      const supersededToken = await exchange(victim.buildCredentials, [`repository:${victim.repository}:pull,push`]);
+      const newer = await supersedeBuild(victim);
+      const { image: newerImage, statuses } = await newer.buildClient.pushImage(victim.repository, newer.build.id, randomImage());
+
+      const overwrite = await pushManifestWithToken(victim.repository, newer.build.id, supersededImage.manifest, supersededToken);
+      const response = await reportBuildResult(newer.build.id, newer.reportToken, newerImage.manifestDigest);
+
+      expect(statuses).toEqual([201, 201, 201]);
+      expect(await findBuild(victim.build.id)).toMatchObject({ status: "cancelled" });
+      expect(overwrite).toBe(201);
+      expect(response.status).toBe(204);
+      expect(await findBuild(newer.build.id)).toMatchObject({ status: "failed", image: null, error: UNBOUND_IMAGE_MESSAGE });
+    });
+
+    it("deploys the newer build's own image when no older token touched its tag", async () => {
+      const { victim, pushOwnImage, supersedeBuild, reportBuildResult, findBuild } = await setup();
+      await pushOwnImage(victim);
+      const newer = await supersedeBuild(victim);
+      const { image: newerImage } = await newer.buildClient.pushImage(victim.repository, newer.build.id, randomImage());
+
+      await reportBuildResult(newer.build.id, newer.reportToken, newerImage.manifestDigest);
+
+      expect(await findBuild(newer.build.id)).toMatchObject({
+        status: "deploying",
+        image: `${registry.host}/${victim.repository}@${newerImage.manifestDigest}`
+      });
     });
   });
 
@@ -465,14 +513,37 @@ describe("Registry isolation between Apps", () => {
       return response.status;
     }
 
-    async function reportBuildResult(buildId: string, reportToken: string) {
+    async function reportBuildResult(buildId: string, reportToken: string, digest: string) {
       const apiUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
       return await fetch(`${apiUrl}/v1/app-builds/${buildId}/result`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-console-build-token": reportToken },
-        body: JSON.stringify({ status: "succeeded" })
+        body: JSON.stringify({ status: "succeeded", digest })
       });
+    }
+
+    async function supersedeBuild(tenant: Awaited<ReturnType<typeof seedTenant>>) {
+      await jobWorkers();
+      const queued = await container.resolve(AppBuildService).queue(tenant.app, { trigger: "push", branch: "main", commit: createGithubCommit() });
+      const buildSecret = mintRegistrySecret();
+      const report = mintReportToken();
+      await container
+        .resolve(AppBuildRepository)
+        .transition(queued.id, ["queued"], { status: "building", startedAt: new Date(), registrySecretHash: buildSecret.hash, reportTokenHash: report.hash });
+      const buildCredentials: BasicCredentials = { username: `build_${queued.id}`, password: buildSecret.secret };
+
+      return { build: queued, reportToken: report.token, buildClient: registryClient(registry, buildCredentials) };
+    }
+
+    async function pushManifestWithToken(repository: string, tag: string, manifest: Buffer, token: string): Promise<number> {
+      const response = await fetch(`${registry.url}/v2/${repository}/manifests/${tag}`, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/vnd.oci.image.manifest.v1+json" },
+        body: new Uint8Array(manifest)
+      });
+
+      return response.status;
     }
 
     async function findBuild(id: string) {
@@ -512,6 +583,8 @@ describe("Registry isolation between Apps", () => {
       exchangeRaw,
       pullWithToken,
       reportBuildResult,
+      supersedeBuild,
+      pushManifestWithToken,
       findBuild,
       endBuild,
       deleteApp,

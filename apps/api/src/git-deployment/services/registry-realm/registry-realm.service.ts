@@ -31,7 +31,7 @@ const OPERATOR_CREDENTIAL_GRANTS: readonly RegistryGrant[] = [{ repository: "bas
 export type RegistryTokenResponse = { token: string; access_token: string; expires_in: number; issued_at: string };
 
 type BasicCredentials = { username: string; password: string };
-type Account = { subject: string; grants: readonly RegistryGrant[] };
+type Account = { subject: string; grants: readonly RegistryGrant[]; notAfter?: Date };
 type Refusal = { refused: string; kind: "build" | "pull" | "operator" | "unknown"; id?: string };
 
 /** The realm of the registry Console runs: it swaps the Basic credentials in SDLs and build leases for a short-lived token scoped to one App. */
@@ -66,7 +66,8 @@ export class RegistryRealmService {
 
     const { token, expiresIn, issuedAt } = await this.registryTokenService.sign({
       subject: account.subject,
-      access: grantRegistryAccess(scopes, account.grants)
+      access: grantRegistryAccess(scopes, account.grants),
+      notAfter: account.notAfter
     });
 
     return { token, access_token: token, expires_in: expiresIn, issued_at: issuedAt.toISOString() };
@@ -92,14 +93,16 @@ export class RegistryRealmService {
 
     if (!build || !matchesRegistrySecret(secret, build.registrySecretHash)) return { refused: "unknown_credentials", kind: "build", id: buildId };
     if (build.status !== "building" || !build.startedAt) return { refused: "build_not_building", kind: "build", id: buildId };
-    if (Date.now() > build.startedAt.getTime() + this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES * MINUTE_MS + BUILD_CREDENTIAL_GRACE_MS) {
-      return { refused: "build_time_limit_passed", kind: "build", id: buildId };
-    }
+
+    const credentialEndsAt = new Date(build.startedAt.getTime() + this.config.GIT_DEPLOYMENTS_BUILD_TIMEOUT_MINUTES * MINUTE_MS + BUILD_CREDENTIAL_GRACE_MS);
+
+    if (Date.now() > credentialEndsAt.getTime()) return { refused: "build_time_limit_passed", kind: "build", id: buildId };
 
     const runImageRepository = this.#runImageRepository;
 
     return {
       subject: buildRegistryUsernameOf(buildId),
+      notAfter: credentialEndsAt,
       grants: [
         { repository: appRepositoryOf(build.appId), actions: ["pull", "push"] },
         ...(runImageRepository ? [{ repository: runImageRepository, actions: ["pull"] as const }] : [])

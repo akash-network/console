@@ -19,12 +19,25 @@ export class RegistryTokenService {
     return !!this.#settings;
   }
 
-  async sign({ subject, access, ttlSeconds }: { subject: string; access: RegistryAccess[]; ttlSeconds?: number }): Promise<SignedRegistryToken> {
+  async sign({
+    subject,
+    access,
+    ttlSeconds,
+    notAfter
+  }: {
+    subject: string;
+    access: RegistryAccess[];
+    ttlSeconds?: number;
+    notAfter?: Date;
+  }): Promise<SignedRegistryToken> {
+    const now = Date.now();
+    const configuredTtlSeconds = ttlSeconds ?? this.config.GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS;
+
     return await this.#signerOrThrow().sign({
       subject,
       access,
-      ttlSeconds: ttlSeconds ?? this.config.GIT_DEPLOYMENTS_REGISTRY_TOKEN_TTL_SECONDS,
-      now: Date.now()
+      ttlSeconds: notAfter ? Math.max(0, Math.min(configuredTtlSeconds, secondsOf(notAfter.getTime()) - secondsOf(now))) : configuredTtlSeconds,
+      now
     });
   }
 
@@ -63,4 +76,8 @@ export class RegistryTokenService {
 
     return privateKey && certificate && service && issuer ? { privateKey, certificate, service, issuer } : undefined;
   }
+}
+
+function secondsOf(epochMs: number): number {
+  return Math.floor(epochMs / 1000);
 }
