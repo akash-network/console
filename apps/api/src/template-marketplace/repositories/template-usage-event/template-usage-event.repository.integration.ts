@@ -9,6 +9,7 @@ import { TemplateVersionRepository } from "@src/template-marketplace/repositorie
 import { type TemplateUsageEventInput, TemplateUsageEventRepository } from "./template-usage-event.repository";
 
 import { seedOrganization, seedProject } from "@test/seeders/db/organization.seeder";
+import { seedReservation } from "@test/seeders/db/reservation.seeder";
 import { seedTemplate as seedPublishedTemplate, seedTemplateDeployers, seedTemplatePublisher, seedTemplateVersion } from "@test/seeders/db/template.seeder";
 import { seedOrganizationWallet, seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 
@@ -407,6 +408,19 @@ describe(TemplateUsageEventRepository.name, () => {
 
       expect(await repository.findLeasesDueWeekCheck(network)).toEqual([
         { deploymentSettingId: due.deploymentSettingId, walletId: wallet.id, dseq: due.dseq, isTrial: true, leaseCreatedAt: due.leaseCreatedAt }
+      ]);
+    });
+
+    it("finds a team's deployment once, with its on-demand wallet, when the team also holds a reservation's wallet", async () => {
+      const { repository } = setup();
+      const network = `n-${faker.string.alphanumeric(6)}`;
+      const { wallet, organizationId } = await seedWalletOfOrganization();
+      const reservation = await seedReservation({ organizationId });
+      await seedOrganizationWallet({ organizationId, reservationId: reservation.id, isTrialing: false });
+      const due = await seedPassedDay({ network, organizationId, leaseCreatedAt: subDays(new Date(), 6) });
+
+      expect(await repository.findLeasesDueWeekCheck(network)).toEqual([
+        { deploymentSettingId: due.deploymentSettingId, walletId: wallet.id, dseq: due.dseq, isTrial: false, leaseCreatedAt: due.leaseCreatedAt }
       ]);
     });
   });

@@ -2,7 +2,7 @@ import { and, desc, eq, exists, gte, inArray, isNotNull, lt, ne, notExists, or, 
 import { alias, type PgColumn } from "drizzle-orm/pg-core";
 import { singleton } from "tsyringe";
 
-import { UserWallets } from "@src/billing/model-schemas";
+import { isOnDemandWallet, UserWallets } from "@src/billing/model-schemas";
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
 import { TxService } from "@src/core/services";
 import type { TemplateUsageAction } from "@src/template-marketplace/model-schemas/template-usage-event/template-usage-event.schema";
@@ -357,7 +357,7 @@ export class TemplateUsageEventRepository {
       })
       .from(this.table)
       .innerJoin(lease, and(eq(lease.deploymentSettingId, this.table.deploymentSettingId), eq(lease.action, "lease_created")))
-      .innerJoin(UserWallets, eq(UserWallets.organizationId, this.table.organizationId))
+      .innerJoin(UserWallets, and(eq(UserWallets.organizationId, this.table.organizationId), isOnDemandWallet(UserWallets)))
       .where(
         and(
           eq(this.table.network, network),

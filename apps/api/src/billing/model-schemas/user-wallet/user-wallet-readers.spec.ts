@@ -14,6 +14,7 @@ const READERS_CHECKED_FOR_RESERVATION_WALLETS = [
   "deployment/repositories/deployment-setting/deployment-setting.repository.ts",
   "feedback/repositories/feedback-theme/feedback-theme.repository.ts",
   "organization/repositories/organization-adoption/organization-adoption.repository.ts",
+  "template-marketplace/repositories/template-usage-event/template-usage-event.repository.ts",
   "user/model-schemas/user/user.schema.ts",
   "user/repositories/user/user.repository.ts",
   "workload-abuse/repositories/workload-abuse-detection/workload-abuse-detection.repository.ts"
