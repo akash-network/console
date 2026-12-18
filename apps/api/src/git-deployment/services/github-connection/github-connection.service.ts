@@ -3,6 +3,7 @@ import { singleton } from "tsyringe";
 
 import { AuthService } from "@src/auth/services/auth.service";
 import { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import { DeploymentProjectService } from "@src/deployment/services/deployment-project/deployment-project.service";
 import type { ConnectGithubInstallationRequest, CreateGithubAuthorizationRequest } from "@src/git-deployment/http-schemas/github.schema";
 import {
   type InstallState,
@@ -32,23 +33,31 @@ export class GithubConnectionService {
     private readonly githubInstallationRepository: GithubInstallationRepository,
     private readonly githubService: GithubService,
     private readonly authService: AuthService,
-    private readonly executionContextService: ExecutionContextService
+    private readonly executionContextService: ExecutionContextService,
+    private readonly deploymentProjectService: DeploymentProjectService
   ) {}
 
   async get(): Promise<GithubConnection> {
+    await this.deploymentProjectService.assertCanImportApp();
+
     return { isConfigured: !!this.githubService.app, installations: await this.githubInstallationRepository.findConnected() };
   }
 
-  createInstallUrl(): string {
+  async createInstallUrl(): Promise<string> {
+    await this.deploymentProjectService.assertCanImportApp();
+
     return this.githubService.installUrl(this.#signState());
   }
 
-  createAuthorizeUrl(): string {
+  async createAuthorizeUrl(): Promise<string> {
+    await this.deploymentProjectService.assertCanImportApp();
+
     return this.githubService.authorizeUrl(this.#signState());
   }
 
   /** Each installation comes with its own signed choice, so the one the user picks can be connected without asking GitHub again. */
   async listReachableInstallations({ code, state }: CreateGithubAuthorizationRequest["data"]): Promise<ReachableGithubInstallation[]> {
+    await this.deploymentProjectService.assertCanImportApp();
     const started = this.#requireStartedHere(readInstallState(this.#stateSecret, state, Date.now()));
     const installations = await this.githubService.findInstallationsOfUser(code);
     const connected = await this.githubInstallationRepository.findConnected();
@@ -62,12 +71,14 @@ export class GithubConnectionService {
   }
 
   async connect(input: ConnectInput): Promise<GithubInstallationOutput> {
+    await this.deploymentProjectService.assertCanImportApp();
     const installation = "choice" in input ? this.#readChoice(input.choice) : await this.#findInstallationOnGithub(input);
 
     return await this.githubInstallationRepository.connect({ ...installation, userId: this.authService.currentUser.id });
   }
 
   async listRepositories(id: string): Promise<GithubRepository[]> {
+    await this.deploymentProjectService.assertCanImportApp();
     const installation = await this.githubInstallationRepository.findConnectedById(id);
 
     if (!installation) throw createError(404, "This GitHub account is not connected to the organization", { errorCode: "github_installation_not_found" });

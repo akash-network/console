@@ -76,6 +76,7 @@ export class AppService {
 
   /** Reads only a fixed, short list of small files, and everything it reads is treated as text of unknown origin. */
   async inspectRepository(source: InspectAppRepositoryRequest["data"]): Promise<RepositoryInspection> {
+    await this.deploymentProjectService.assertCanImportApp();
     const { reference, repository, token } = await this.#readable(source);
     const [branches, { preset, readiness }] = await Promise.all([
       this.githubService.listBranches(reference, token),
@@ -94,15 +95,16 @@ export class AppService {
   }
 
   async create(input: CreateAppRequest["data"]): Promise<CreatedAppView> {
+    const organizationId = this.executionContextService.get("ORGANIZATION_CONTEXT")?.organizationId;
+
+    if (!organizationId) throw createError(404, "Organization not found");
+
+    const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId, "App");
     const { reference, repository, token } = await this.#readable(input);
     const branch = input.branch ?? repository.defaultBranch;
     const commit = await this.#latestCommit(reference, branch, token);
     const rootDirectory = input.rootDirectory ?? null;
     const { preset, readiness } = await this.#inspectSource(reference, { branch, ref: commit.sha, rootDirectory }, token);
-    const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId);
-    const organizationId = this.executionContextService.get("ORGANIZATION_CONTEXT")?.organizationId;
-
-    if (!organizationId) throw createError(404, "Organization not found");
 
     await this.runtime.assertCanStartBuild({ userId: this.authService.currentUser.id, organizationId, projectId: projectId ?? null });
 
