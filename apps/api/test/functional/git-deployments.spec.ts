@@ -6,6 +6,8 @@ import { generateKeyPairSync } from "node:crypto";
 import { container } from "tsyringe";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
+import { ApiKeyGeneratorService } from "@src/auth/services/api-key/api-key-generator.service";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
@@ -42,7 +44,13 @@ import { app } from "@src/rest-app";
 import type { UserOutput } from "@src/user/repositories";
 
 import { createGithubInstallationId, seedApp, seedAppBuild, seedGithubInstallation } from "@test/seeders/db/git-deployment.seeder";
-import { fileIntoPersonalOrganization } from "@test/seeders/db/organization.seeder";
+import {
+  fileIntoPersonalOrganization,
+  seedOrganizationMember,
+  seedOrganizationWithOwner,
+  seedProject,
+  seedProjectMember
+} from "@test/seeders/db/organization.seeder";
 import { seedOrganizationWallet, seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 import { buildRefOf, FakeAppRuntime, UNFUNDED_MESSAGE } from "@test/services/fake-app-runtime";
 import { FAKE_GITHUB_OAUTH_CODE, FakeGithub } from "@test/services/fake-github";
@@ -985,6 +993,49 @@ describe("Git deployments", () => {
     });
   });
 
+  describe("GitHub reads in a team organization", () => {
+    const READS: Array<{ name: string; readOf: (target: { installationId: string; repository: string }) => ReadRequest }> = [
+      { name: "GET /v1/github/installations", readOf: () => ({ path: "/v1/github/installations" }) },
+      {
+        name: "GET /v1/github/installations/{id}/repositories",
+        readOf: ({ installationId }) => ({ path: `/v1/github/installations/${installationId}/repositories` })
+      },
+      {
+        name: "POST /v1/app-repositories/preview",
+        readOf: ({ installationId, repository }) => ({
+          path: "/v1/app-repositories/preview",
+          method: "POST",
+          body: { data: { repository, githubInstallationId: installationId } }
+        })
+      }
+    ];
+    const REFUSED_CALLERS = ["viewer", "memberWithoutGrants", "narrowedProjectKey"] as const;
+    const IMPORTING_CALLERS = ["owner", "memberOfWritableProject"] as const;
+
+    describe.each(READS)("$name", ({ readOf }) => {
+      it.each(REFUSED_CALLERS)("refuses a %s, who cannot import into any project", async caller => {
+        const { request, seedTeamWithPrivateRepository } = await setup();
+        const { credentials, ...target } = await seedTeamWithPrivateRepository();
+        const { path, ...init } = readOf(target);
+
+        const response = await request(path, { ...init, headers: credentials[caller] });
+
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({ code: "app_import_forbidden" });
+      });
+
+      it.each(IMPORTING_CALLERS)("answers a %s, who can import into a project", async caller => {
+        const { request, seedTeamWithPrivateRepository } = await setup();
+        const { credentials, ...target } = await seedTeamWithPrivateRepository();
+        const { path, ...init } = readOf(target);
+
+        const response = await request(path, { ...init, headers: credentials[caller] });
+
+        expect(response.status).toBe(200);
+      });
+    });
+  });
+
   type Setup = Awaited<ReturnType<typeof setup>>;
 
   function configureGitDeployments(githubUrl: string, callbackBaseUrl: string) {
@@ -1068,6 +1119,25 @@ describe("Git deployments", () => {
     return ((await response.json()) as AppBuildWithLogsResponse).data;
   }
 
+  function createExternalUser() {
+    return { userId: `auth0|${faker.string.alphanumeric(24)}`, username: `user-${faker.string.alphanumeric(12)}`, emailVerified: true };
+  }
+
+  async function seedApiKey(input: { userId: string; organizationId: string; projectId: string }) {
+    const generator = container.resolve(ApiKeyGeneratorService);
+    const secret = generator.generateApiKey();
+    await container.resolve(ApiKeyRepository).create({
+      ...input,
+      name: faker.word.noun(),
+      hashedKey: generator.hashApiKeySha256(secret),
+      keyFormat: generator.obfuscateApiKey(secret)
+    });
+
+    return secret;
+  }
+
+  type ReadRequest = { path: string; method?: string; body?: unknown };
+
   type Member = { user: UserOutput; organization: { id: string }; projectId: string | null; token: string };
 
   async function setup(input: { gitDeploymentsOn?: boolean } = {}) {
@@ -1084,7 +1154,7 @@ describe("Git deployments", () => {
     );
 
     async function signUp(): Promise<Member> {
-      const user = await seedUser({ userId: `auth0|${faker.string.alphanumeric(24)}`, username: `user-${faker.string.alphanumeric(12)}`, emailVerified: true });
+      const user = await seedUser(createExternalUser());
       const organization = await fileIntoPersonalOrganization(user);
       const project = await container.resolve(ProjectRepository).findDefaultByOrganizationId(organization.id);
       const token = faker.string.alphanumeric(40);
@@ -1093,10 +1163,10 @@ describe("Git deployments", () => {
       return { user, organization, projectId: project?.id ?? null, token };
     }
 
-    async function request(path: string, init: { method?: string; token?: string; body?: unknown } = {}) {
+    async function request(path: string, init: { method?: string; token?: string; body?: unknown; headers?: Record<string, string> } = {}) {
       return await fetch(`${apiUrl}${path}`, {
         method: init.method ?? "GET",
-        headers: { "content-type": "application/json", ...(init.token && { authorization: `Bearer ${init.token}` }) },
+        headers: { "content-type": "application/json", ...(init.token && { authorization: `Bearer ${init.token}` }), ...init.headers },
         body: init.body === undefined ? undefined : JSON.stringify(init.body)
       });
     }
@@ -1119,6 +1189,43 @@ describe("Git deployments", () => {
 
     async function connectFakeInstallation(member: Member) {
       return await connectFakeInstallationOf(member.organization.id);
+    }
+
+    async function seedTeamWithPrivateRepository() {
+      const { user: teamOwner, organization } = await seedOrganizationWithOwner({ user: createExternalUser() });
+      const [writableProject, viewedProject, unreachableProject] = await Promise.all(
+        Array.from({ length: 3 }, () => seedProject({ organizationId: organization.id, createdByUserId: teamOwner.id }))
+      );
+      const [viewer, memberWithoutGrants, memberOfWritableProject] = await Promise.all(Array.from({ length: 3 }, () => seedUser(createExternalUser())));
+      await Promise.all([
+        seedOrganizationMember({ organizationId: organization.id, userId: viewer.id, role: "viewer" }),
+        seedOrganizationMember({ organizationId: organization.id, userId: memberWithoutGrants.id, role: "member" }),
+        seedOrganizationMember({ organizationId: organization.id, userId: memberOfWritableProject.id, role: "member" })
+      ]);
+      await Promise.all([
+        seedProjectMember({ organizationId: organization.id, projectId: viewedProject.id, userId: viewer.id, role: "viewer" }),
+        seedProjectMember({ organizationId: organization.id, projectId: writableProject.id, userId: memberOfWritableProject.id, role: "member" })
+      ]);
+      const narrowedProjectKey = await seedApiKey({ userId: memberWithoutGrants.id, organizationId: organization.id, projectId: unreachableProject.id });
+      const installation = await connectFakeInstallationOf(organization.id);
+      const sessionOf = (user: UserOutput) => {
+        const token = faker.string.alphanumeric(40);
+        tokens.set(token, user.userId ?? "");
+
+        return { authorization: `Bearer ${token}`, "x-organization-id": organization.id };
+      };
+
+      return {
+        installationId: installation.id,
+        repository: createFakeRepository({ isPrivate: true }),
+        credentials: {
+          owner: sessionOf(teamOwner),
+          viewer: sessionOf(viewer),
+          memberWithoutGrants: sessionOf(memberWithoutGrants),
+          memberOfWritableProject: sessionOf(memberOfWritableProject),
+          narrowedProjectKey: { "x-api-key": narrowedProjectKey }
+        }
+      };
     }
 
     async function seedBuildingBuild(member: Member, overrides: Partial<Parameters<typeof seedAppBuild>[0]> = {}) {
@@ -1215,6 +1322,7 @@ describe("Git deployments", () => {
       reportLogs,
       reportResult,
       connectFakeInstallation,
+      seedTeamWithPrivateRepository,
       seedBuildingBuild,
       seedFollowingApp,
       seedDeployedApp,

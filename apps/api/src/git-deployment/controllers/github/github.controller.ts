@@ -31,12 +31,12 @@ export class GithubController {
 
   @Protected([{ action: "create", subject: "App" }])
   async createInstallUrl(): Promise<GithubInstallUrlResponse> {
-    return { data: { url: this.githubConnectionService.createInstallUrl() } };
+    return { data: { url: await this.githubConnectionService.createInstallUrl() } };
   }
 
   @Protected([{ action: "create", subject: "App" }])
   async createAuthorizeUrl(): Promise<GithubAuthorizeUrlResponse> {
-    return { data: { url: this.githubConnectionService.createAuthorizeUrl() } };
+    return { data: { url: await this.githubConnectionService.createAuthorizeUrl() } };
   }
 
   @Protected([{ action: "create", subject: "App" }])

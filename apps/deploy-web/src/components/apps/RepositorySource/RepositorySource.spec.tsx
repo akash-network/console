@@ -1,3 +1,4 @@
+import { ApiError } from "@akashnetwork/openapi-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -25,6 +26,23 @@ describe(RepositorySource.name, () => {
     expect(screen.queryByText(NOT_CONFIGURED)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Connect GitHub" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "GitHub account" })).not.toBeInTheDocument();
+  });
+
+  it("explains that importing needs write access to a project when the API refuses the GitHub accounts for that reason", () => {
+    setup({
+      connectionError: new ApiError(403, { code: "app_import_forbidden", message: "Importing a repository needs write access" }, "GET /v1/github/installations → 403")
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Importing a repository needs write access to a project in this organization. Ask an owner or admin for access."
+    );
+    expect(screen.queryByRole("button", { name: /Connect GitHub/ })).not.toBeInTheDocument();
+  });
+
+  it("says when the GitHub accounts could not be loaded", () => {
+    setup({ connectionError: new ApiError(500, { message: "Internal Server Error" }, "GET /v1/github/installations → 500") });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load your GitHub accounts. Try again in a moment.");
   });
 
   it("explains that only public repositories can be imported where GitHub is not set up", () => {
@@ -226,6 +244,7 @@ describe(RepositorySource.name, () => {
 
   function setup(input: {
     connection?: Connection;
+    connectionError?: ApiError;
     isLoadingConnection?: boolean;
     repositories?: Record<string, Repository[]>;
     repositoriesStatus?: keyof typeof REPOSITORIES_STATUSES;
@@ -248,7 +267,9 @@ describe(RepositorySource.name, () => {
     const dependencies: typeof DEPENDENCIES = {
       useGithubInstallationsQuery: () =>
         Object.assign(mock<ReturnType<typeof DEPENDENCIES.useGithubInstallationsQuery>>({ isLoading: input.isLoadingConnection ?? false }), {
-          data: input.connection
+          data: input.connection,
+          isError: !!input.connectionError,
+          error: input.connectionError ?? null
         }),
       useGithubRepositoriesQuery,
       useCreateGithubAuthorizeUrlMutation: () =>

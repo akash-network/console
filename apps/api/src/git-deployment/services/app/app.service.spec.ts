@@ -36,6 +36,19 @@ const REPOSITORY_NOT_FOUND = "Repository not found. A private repository has to 
 
 describe(AppService.name, () => {
   describe("inspectRepository", () => {
+    it("reads nothing from GitHub for a caller who cannot import an App into any project", async () => {
+      const installation = createGithubInstallation();
+      const { service, githubService, githubInstallationRepository, deploymentProjectService } = setup({ connectedInstallations: [installation] });
+      const refusal = createError(403, "Importing a repository needs write access to a project in this organization", { errorCode: "app_import_forbidden" });
+      deploymentProjectService.assertCanImportApp.mockRejectedValue(refusal);
+
+      await expect(service.inspectRepository({ repository: "acme/private-api", githubInstallationId: installation.id })).rejects.toBe(refusal);
+
+      expect(githubInstallationRepository.findConnectedById).not.toHaveBeenCalled();
+      expect(githubService.createInstallationToken).not.toHaveBeenCalled();
+      expect(githubService.findRepository).not.toHaveBeenCalled();
+    });
+
     it("reads a public repository with what GitHub serves to everyone and suggests its name", async () => {
       const { service, githubService, githubInstallationRepository } = setup();
       githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop", defaultBranch: "trunk", isPrivate: false }));
@@ -362,6 +375,33 @@ describe(AppService.name, () => {
       expect(organizationRepository.findOneByAndLock.mock.invocationCallOrder[0]).toBeLessThan(appRepository.create.mock.invocationCallOrder[0]);
     });
 
+    it("reads nothing from GitHub when the caller cannot file an App into the project", async () => {
+      const installation = createGithubInstallation();
+      const projectId = faker.string.uuid();
+      const { service, githubService, githubInstallationRepository, deploymentProjectService, appRepository } = setup({
+        connectedInstallations: [installation]
+      });
+      const refusal = createError(404, "Project not found");
+      deploymentProjectService.resolveFilingProject.mockRejectedValue(refusal);
+
+      await expect(service.create(createInput({ repository: "acme/private-api", githubInstallationId: installation.id, projectId }))).rejects.toBe(refusal);
+
+      expect(deploymentProjectService.resolveFilingProject).toHaveBeenCalledWith(projectId, "App");
+      expect(githubInstallationRepository.findConnectedById).not.toHaveBeenCalled();
+      expect(githubService.createInstallationToken).not.toHaveBeenCalled();
+      expect(githubService.findRepository).not.toHaveBeenCalled();
+      expect(appRepository.create).not.toHaveBeenCalled();
+    });
+
+    it("reads nothing from GitHub when no organization is active", async () => {
+      const { service, githubService, deploymentProjectService } = setup({ organization: "unknown" });
+
+      await expect(service.create(createInput({ repository: "acme/web-shop" }))).rejects.toMatchObject({ status: 404, message: "Organization not found" });
+
+      expect(deploymentProjectService.resolveFilingProject).not.toHaveBeenCalled();
+      expect(githubService.findRepository).not.toHaveBeenCalled();
+    });
+
     it.each(["deleted", "unknown"] as const)("files nothing when the organization is %s", async organization => {
       const { service, githubService, appRepository, appBuildService } = setup({ organization });
       githubService.findRepository.mockResolvedValue(createGithubRepository({ fullName: "acme/web-shop" }));
@@ -412,7 +452,7 @@ describe(AppService.name, () => {
       expect(githubService.findCommit).toHaveBeenCalledWith(reference, "trunk", "ghs_installation_token");
       expect(githubService.listFiles).toHaveBeenCalledWith(reference, null, commit.sha, "ghs_installation_token");
       expect(githubService.readFile).toHaveBeenCalledWith(reference, "package.json", commit.sha, "ghs_installation_token");
-      expect(deploymentProjectService.resolveFilingProject).toHaveBeenCalledWith(projectId);
+      expect(deploymentProjectService.resolveFilingProject).toHaveBeenCalledWith(projectId, "App");
       expect(txService.transaction).toHaveBeenCalledTimes(1);
       expect(appRepository.accessibleBy).toHaveBeenCalledWith(ability, "create");
       expect(appRepository.create).toHaveBeenCalledWith({

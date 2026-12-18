@@ -1,8 +1,10 @@
+import createError from "http-errors";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import type { AuthService } from "@src/auth/services/auth.service";
 import type { ExecutionContextService } from "@src/core/services/execution-context/execution-context.service";
+import type { DeploymentProjectService } from "@src/deployment/services/deployment-project/deployment-project.service";
 import { readInstallationChoice, readInstallState, signInstallationChoice, signInstallState } from "@src/git-deployment/lib/install-state/install-state";
 import type { GithubInstallationRepository } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
 import type { GithubService } from "@src/git-deployment/services/github/github.service";
@@ -19,6 +21,9 @@ const TEN_MINUTES_MS = 10 * 60 * 1000;
 const ACCOUNT = { installationId: "222", accountLogin: "akash-network", accountType: "Organization" };
 const OTHER_ACCOUNT = { installationId: "333", accountLogin: "octocat", accountType: "User" };
 const NOT_CONFIGURED = { status: 503, message: "GitHub is not connected to this Console environment", errorCode: "github_app_not_configured" };
+const IMPORT_FORBIDDEN = createError(403, "Importing a repository needs write access to a project in this organization", {
+  errorCode: "app_import_forbidden"
+});
 const STATE_INVALID = {
   status: 400,
   message: "This GitHub connection was started from another session or has expired. Start connecting again.",
@@ -44,11 +49,11 @@ describe(GithubConnectionService.name, () => {
   });
 
   describe("createInstallUrl", () => {
-    it("returns GitHub's install URL with a state naming the user and organization, valid for thirty minutes", () => {
+    it("returns GitHub's install URL with a state naming the user and organization, valid for thirty minutes", async () => {
       const { service, githubService, user, organizationId } = setup({});
       githubService.installUrl.mockReturnValue("https://github.com/apps/akash-console/installations/new?state=signed");
 
-      const url = service.createInstallUrl();
+      const url = await service.createInstallUrl();
 
       expect(url).toBe("https://github.com/apps/akash-console/installations/new?state=signed");
       expect(githubService.installUrl).toHaveBeenCalledTimes(1);
@@ -59,25 +64,25 @@ describe(GithubConnectionService.name, () => {
       });
     });
 
-    it("throws a 503 when the GitHub App is not configured", () => {
+    it("throws a 503 when the GitHub App is not configured", async () => {
       const { service } = setup({ isAppConfigured: false });
 
-      expect(() => service.createInstallUrl()).toThrow(expect.objectContaining(NOT_CONFIGURED));
+      await expect(service.createInstallUrl()).rejects.toMatchObject(NOT_CONFIGURED);
     });
 
-    it("throws a 400 when no organization is active", () => {
+    it("throws a 400 when no organization is active", async () => {
       const { service } = setup({ hasOrganization: false });
 
-      expect(() => service.createInstallUrl()).toThrow(expect.objectContaining({ status: 400, message: "Choose an organization before connecting GitHub" }));
+      await expect(service.createInstallUrl()).rejects.toMatchObject({ status: 400, message: "Choose an organization before connecting GitHub" });
     });
   });
 
   describe("createAuthorizeUrl", () => {
-    it("returns GitHub's authorize URL with a state naming the user and organization, valid for thirty minutes", () => {
+    it("returns GitHub's authorize URL with a state naming the user and organization, valid for thirty minutes", async () => {
       const { service, githubService, user, organizationId } = setup({});
       githubService.authorizeUrl.mockReturnValue("https://github.com/login/oauth/authorize?client_id=client-id&state=signed");
 
-      const url = service.createAuthorizeUrl();
+      const url = await service.createAuthorizeUrl();
 
       expect(url).toBe("https://github.com/login/oauth/authorize?client_id=client-id&state=signed");
       expect(githubService.authorizeUrl).toHaveBeenCalledTimes(1);
@@ -88,10 +93,10 @@ describe(GithubConnectionService.name, () => {
       });
     });
 
-    it("throws a 503 when the GitHub App is not configured", () => {
+    it("throws a 503 when the GitHub App is not configured", async () => {
       const { service } = setup({ isAppConfigured: false });
 
-      expect(() => service.createAuthorizeUrl()).toThrow(expect.objectContaining(NOT_CONFIGURED));
+      await expect(service.createAuthorizeUrl()).rejects.toMatchObject(NOT_CONFIGURED);
     });
   });
 
@@ -279,7 +284,52 @@ describe(GithubConnectionService.name, () => {
     });
   });
 
-  function setup(input: { isAppConfigured?: boolean; hasOrganization?: boolean }) {
+  describe("when the caller cannot import an App into any project", () => {
+    it("refuses to list the connected installations", async () => {
+      const { service, githubInstallationRepository } = setup({ canImportApp: false });
+
+      await expect(service.get()).rejects.toBe(IMPORT_FORBIDDEN);
+      expect(githubInstallationRepository.findConnected).not.toHaveBeenCalled();
+    });
+
+    it("refuses to create an install URL", async () => {
+      const { service, githubService } = setup({ canImportApp: false });
+
+      await expect(service.createInstallUrl()).rejects.toBe(IMPORT_FORBIDDEN);
+      expect(githubService.installUrl).not.toHaveBeenCalled();
+    });
+
+    it("refuses to create an authorize URL", async () => {
+      const { service, githubService } = setup({ canImportApp: false });
+
+      await expect(service.createAuthorizeUrl()).rejects.toBe(IMPORT_FORBIDDEN);
+      expect(githubService.authorizeUrl).not.toHaveBeenCalled();
+    });
+
+    it("refuses to list reachable installations without calling GitHub", async () => {
+      const { service, githubService, signState } = setup({ canImportApp: false });
+
+      await expect(service.listReachableInstallations({ code: "oauth-code", state: signState({}) })).rejects.toBe(IMPORT_FORBIDDEN);
+      expect(githubService.findInstallationsOfUser).not.toHaveBeenCalled();
+    });
+
+    it("refuses to connect an installation", async () => {
+      const { service, githubInstallationRepository, signChoice } = setup({ canImportApp: false });
+
+      await expect(service.connect({ choice: signChoice({}) })).rejects.toBe(IMPORT_FORBIDDEN);
+      expect(githubInstallationRepository.connect).not.toHaveBeenCalled();
+    });
+
+    it("refuses to list repositories without minting an installation token", async () => {
+      const { service, githubService, githubInstallationRepository } = setup({ canImportApp: false });
+
+      await expect(service.listRepositories(createGithubInstallation().id)).rejects.toBe(IMPORT_FORBIDDEN);
+      expect(githubInstallationRepository.findConnectedById).not.toHaveBeenCalled();
+      expect(githubService.listInstallationRepositories).not.toHaveBeenCalled();
+    });
+  });
+
+  function setup(input: { isAppConfigured?: boolean; hasOrganization?: boolean; canImportApp?: boolean }) {
     const user = createUser();
     const organizationContext = createOrganizationContext();
     const githubInstallationRepository = mock<GithubInstallationRepository>();
@@ -311,7 +361,11 @@ describe(GithubConnectionService.name, () => {
         expiresAt: NOW + 1,
         ...overrides
       });
-    const service = new GithubConnectionService(githubInstallationRepository, githubService, authService, executionContextService);
+    const deploymentProjectService = mock<DeploymentProjectService>();
+    deploymentProjectService.assertCanImportApp.mockImplementation(async () => {
+      if (input.canImportApp === false) throw IMPORT_FORBIDDEN;
+    });
+    const service = new GithubConnectionService(githubInstallationRepository, githubService, authService, executionContextService, deploymentProjectService);
 
     return {
       service,
