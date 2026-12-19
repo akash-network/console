@@ -15,7 +15,7 @@ describe(ReservationInvoicesView.name, () => {
     expect(openRow).toHaveTextContent("RES-0002Dec 1, 2026Dec 31, 2026Due$11,866.56Pay");
     expect(within(openRow).getByRole("link", { name: "Pay" })).toHaveAttribute("href", "https://invoice.stripe.com/i/open");
     expect(within(openRow).getByRole("link", { name: "Pay" })).toHaveAttribute("target", "_blank");
-    expect(paidRow).toHaveTextContent("RES-0001Nov 1, 2026Dec 1, 2026Paid$24,300View");
+    expect(paidRow).toHaveTextContent("RES-0001Nov 1, 2026Dec 1, 2026Paid$0View");
   });
 
   it("charges what's left on a partly paid invoice", () => {

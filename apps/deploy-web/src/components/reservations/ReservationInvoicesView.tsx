@@ -60,9 +60,7 @@ export const ReservationInvoicesView: FC<Props> = ({ dependencies: d = DEPENDENC
                           {badge.label}
                         </Badge>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap text-right font-medium">
-                        {formatCents(isUnpaid ? invoice.amountRemainingCents : invoice.amountDueCents)}
-                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right font-medium">{formatCents(invoice.amountRemainingCents)}</TableCell>
                       <TableCell className="whitespace-nowrap text-right">
                         {invoice.payUrl && (
                           <a href={invoice.payUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline-offset-4 hover:underline">

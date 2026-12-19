@@ -28,6 +28,21 @@ describe(ReservationPage.name, () => {
     expect(screen.getByText("Active")).toBeInTheDocument();
   });
 
+  it("says a reservation is ended from the midnight after its last day, however the stats read", () => {
+    setup({
+      reservations: [{ ...RESERVATION, startsAt: "2025-12-01T00:00:00.000Z", endsAt: "2026-12-01T00:00:00.000Z" }]
+    });
+
+    expect(screen.getByText("Ended", { selector: "[class*=shrink-0]" })).toBeInTheDocument();
+    expect(screen.queryByText("Active")).not.toBeInTheDocument();
+  });
+
+  it("keeps a reservation active through its last day", () => {
+    setup({ reservations: [{ ...RESERVATION, startsAt: "2025-12-01T00:00:00.000Z", endsAt: "2026-12-18T00:00:00.000Z" }] });
+
+    expect(screen.getByText("Active")).toBeInTheDocument();
+  });
+
   it("shows the reservation the link names, and links to the team's other reservations", () => {
     setup({ reservations: [RESERVATION, { ...RESERVATION, id: "reservation-2", gpuCount: 8, gpuModel: "A100" }], selectedId: "reservation-2" });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { daysOverdue, describeHardware, formatCents, formatDay, invoiceBadge, timeLeft } from "./reservationFormat";
+import { daysOverdue, describeHardware, formatCents, formatDay, hasEnded, invoiceBadge, termEnd, timeLeft } from "./reservationFormat";
 
 describe("reservationFormat", () => {
   describe(formatCents.name, () => {
@@ -60,10 +60,31 @@ describe("reservationFormat", () => {
     });
 
     it("counts days in the last month, and says when the term is over", () => {
-      expect(timeLeft("2027-01-10T12:00:00.000Z", NOW)).toBe("23 days");
-      expect(timeLeft("2026-12-19T00:00:00.000Z", NOW)).toBe("1 day");
-      expect(timeLeft("2026-12-18T12:00:00.000Z", NOW)).toBe("Ended");
+      expect(timeLeft("2027-01-10T00:00:00.000Z", NOW)).toBe("24 days");
+      expect(timeLeft("2026-12-19T00:00:00.000Z", NOW)).toBe("2 days");
+      expect(timeLeft("2026-12-17T00:00:00.000Z", NOW)).toBe("Ended");
       expect(timeLeft("2026-01-01T00:00:00.000Z", NOW)).toBe("Ended");
+    });
+
+    it("keeps the last day of the term inside it, and ends at the midnight UTC after", () => {
+      expect(timeLeft("2026-12-18T00:00:00.000Z", NOW)).toBe("1 day");
+      expect(timeLeft("2026-12-18T00:00:00.000Z", new Date("2026-12-18T23:59:59.999Z"))).toBe("1 day");
+      expect(timeLeft("2026-12-18T00:00:00.000Z", new Date("2026-12-19T00:00:00.000Z"))).toBe("Ended");
+    });
+  });
+
+  describe(termEnd.name, () => {
+    it("is the midnight UTC after the last day, whatever time the day is given at", () => {
+      expect(termEnd("2027-12-31T00:00:00.000Z").toISOString()).toBe("2028-01-01T00:00:00.000Z");
+      expect(termEnd("2027-12-31T18:30:00.000Z").toISOString()).toBe("2028-01-01T00:00:00.000Z");
+    });
+  });
+
+  describe(hasEnded.name, () => {
+    it("is false through the last day and true from the next midnight UTC", () => {
+      expect(hasEnded("2026-12-18T00:00:00.000Z", NOW)).toBe(false);
+      expect(hasEnded("2026-12-17T00:00:00.000Z", NOW)).toBe(true);
+      expect(hasEnded("2026-12-17T00:00:00.000Z", new Date("2026-12-17T23:59:59.999Z"))).toBe(false);
     });
   });
 

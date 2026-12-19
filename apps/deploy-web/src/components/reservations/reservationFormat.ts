@@ -27,13 +27,23 @@ export function invoiceBadge(invoice: Pick<TeamReservationInvoice, "status" | "d
   return { label: "Due", variant: "outline" };
 }
 
+/** endsAt names the term's last day, so the term runs until the midnight UTC after it. */
+export function termEnd(endsAt: string): Date {
+  const lastDay = new Date(endsAt);
+  return new Date(Date.UTC(lastDay.getUTCFullYear(), lastDay.getUTCMonth(), lastDay.getUTCDate() + 1));
+}
+
+export function hasEnded(endsAt: string, now: Date): boolean {
+  return termEnd(endsAt).getTime() <= now.getTime();
+}
+
 /** Whole months left, or days in the last month; zero once the term is over. */
 export function timeLeft(endsAt: string, now: Date): string {
+  if (hasEnded(endsAt, now)) return "Ended";
   const end = new Date(endsAt);
-  if (end.getTime() <= now.getTime()) return "Ended";
   const months = (end.getUTCFullYear() - now.getUTCFullYear()) * 12 + (end.getUTCMonth() - now.getUTCMonth()) - (end.getUTCDate() < now.getUTCDate() ? 1 : 0);
   if (months >= 1) return `${months} ${months === 1 ? "month" : "months"}`;
-  const days = Math.ceil((end.getTime() - now.getTime()) / DAY_MS);
+  const days = Math.ceil((termEnd(endsAt).getTime() - now.getTime()) / DAY_MS);
   return `${days} ${days === 1 ? "day" : "days"}`;
 }
 

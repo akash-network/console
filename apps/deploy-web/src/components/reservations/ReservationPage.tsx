@@ -13,7 +13,7 @@ import { useFlag } from "@src/hooks/useFlag";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import { UrlService } from "@src/utils/urlUtils";
-import { describeHardware, formatCents, formatDay, timeLeft, useNow } from "./reservationFormat";
+import { describeHardware, formatCents, formatDay, hasEnded, timeLeft, useNow } from "./reservationFormat";
 
 export const DEPENDENCIES = { Layout, SettingsLayout, useFlag, useTeamReservationsQuery, useNow, useSelectedReservationId, useActiveOrganization };
 
@@ -85,7 +85,6 @@ function ReservationPicker({ reservations, selectedId }: { reservations: TeamRes
 }
 
 function ReservationDetail({ reservation, now }: { reservation: TeamReservation; now: Date }) {
-  const hasStarted = new Date(reservation.startsAt).getTime() <= now.getTime();
   const stats = [
     { label: "Reserved", value: `${reservation.gpuCount} GPUs` },
     { label: "Monthly fee", value: formatCents(reservation.monthlyFeeCents) },
@@ -115,12 +114,26 @@ function ReservationDetail({ reservation, now }: { reservation: TeamReservation;
               {reservation.providerAddress}
             </Link>
           </div>
-          <Badge variant={hasStarted ? "success" : "outline"} className="shrink-0">
-            {hasStarted ? "Active" : `Starts ${formatDay(reservation.startsAt)}`}
-          </Badge>
+          <ReservationStatus reservation={reservation} now={now} />
         </Card>
       </section>
     </>
+  );
+}
+
+function ReservationStatus({ reservation, now }: { reservation: TeamReservation; now: Date }) {
+  if (hasEnded(reservation.endsAt, now)) {
+    return (
+      <Badge variant="secondary" className="shrink-0">
+        Ended
+      </Badge>
+    );
+  }
+  const hasStarted = new Date(reservation.startsAt).getTime() <= now.getTime();
+  return (
+    <Badge variant={hasStarted ? "success" : "outline"} className="shrink-0">
+      {hasStarted ? "Active" : `Starts ${formatDay(reservation.startsAt)}`}
+    </Badge>
   );
 }
 
