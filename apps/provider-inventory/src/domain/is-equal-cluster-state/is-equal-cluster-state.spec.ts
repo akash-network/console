@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ClusterState, GpuInfo, NodeState } from "@src/types/inventory";
+import type { ClusterState, GpuInfo, NodeState, ReservedResources } from "@src/types/inventory";
 import { isEqualClusterState } from "./is-equal-cluster-state";
 
 describe(isEqualClusterState.name, () => {
@@ -21,13 +21,19 @@ describe(isEqualClusterState.name, () => {
         nodes: [buildNode({ name: "node-1" }), buildNode({ name: "node-2" })],
         storage: storageMap([{ class: "beta2", allocatable: 100n }]),
         leasedIp: { allocatable: 10n, allocated: 2n },
-        reclamationWindow: 60
+        reclamationWindow: 60,
+        leaseCount: 3,
+        deploymentCount: 2,
+        reservations: { active: buildReserved({ cpuMillicores: 500n }), pending: buildReserved({ gpu: 1n }) }
       });
       const b = buildCluster({
         nodes: [buildNode({ name: "node-1" }), buildNode({ name: "node-2" })],
         storage: storageMap([{ class: "beta2", allocatable: 100n }]),
         leasedIp: { allocatable: 10n, allocated: 2n },
-        reclamationWindow: 60
+        reclamationWindow: 60,
+        leaseCount: 3,
+        deploymentCount: 2,
+        reservations: { active: buildReserved({ cpuMillicores: 500n }), pending: buildReserved({ gpu: 1n }) }
       });
 
       expect(isEqualClusterState(a, b)).toBe(true);
@@ -130,6 +136,59 @@ describe(isEqualClusterState.name, () => {
       const b = buildCluster();
       expect(isEqualClusterState(a, b)).toBe(false);
     });
+
+    it("returns false when a node's reported vcore count changes", () => {
+      const a = buildCluster({ nodes: [buildNode({ cpus: [{ vendor: "amd", model: "epyc", arch: "amd64", vcores: 32 }] })] });
+      const b = buildCluster({ nodes: [buildNode({ cpus: [{ vendor: "amd", model: "epyc", arch: "amd64", vcores: 64 }] })] });
+      expect(isEqualClusterState(a, b)).toBe(false);
+    });
+
+    it.each([
+      ["vendor", { vendor: "intel", model: "epyc", arch: "amd64", vcores: 32 }],
+      ["model", { vendor: "amd", model: "ryzen", arch: "amd64", vcores: 32 }]
+    ])("returns false when a node's reported CPU %s changes", (_field, changedCpu) => {
+      const a = buildCluster({ nodes: [buildNode({ cpus: [{ vendor: "amd", model: "epyc", arch: "amd64", vcores: 32 }] })] });
+      const b = buildCluster({ nodes: [buildNode({ cpus: [changedCpu] })] });
+      expect(isEqualClusterState(a, b)).toBe(false);
+    });
+
+    it("considers nodes reporting the same CPUs in another order equal", () => {
+      const epyc = { vendor: "amd", model: "epyc", arch: "amd64", vcores: 32 };
+      const xeon = { vendor: "intel", model: "xeon", arch: "amd64", vcores: 16 };
+      const a = buildCluster({ nodes: [buildNode({ cpus: [epyc, xeon] })] });
+      const b = buildCluster({ nodes: [buildNode({ cpus: [xeon, epyc] })] });
+      expect(isEqualClusterState(a, b)).toBe(true);
+    });
+
+    it("returns false when the lease count differs", () => {
+      const a = buildCluster({ leaseCount: 3 });
+      const b = buildCluster({ leaseCount: 4 });
+      expect(isEqualClusterState(a, b)).toBe(false);
+    });
+
+    it("returns false when the deployment count differs", () => {
+      const a = buildCluster({ deploymentCount: 3 });
+      const b = buildCluster({ deploymentCount: 4 });
+      expect(isEqualClusterState(a, b)).toBe(false);
+    });
+
+    it.each(["cpuMillicores", "memory", "gpu", "ephemeralStorage", "persistentStorage"] as const)("returns false when active reserved %s differs", resource => {
+      const a = buildCluster({ reservations: { active: buildReserved({ [resource]: 1n }), pending: buildReserved() } });
+      const b = buildCluster({ reservations: { active: buildReserved({ [resource]: 2n }), pending: buildReserved() } });
+      expect(isEqualClusterState(a, b)).toBe(false);
+    });
+
+    it("returns false when pending reserved resources differ", () => {
+      const a = buildCluster({ reservations: { active: buildReserved(), pending: buildReserved({ gpu: 1n }) } });
+      const b = buildCluster({ reservations: { active: buildReserved(), pending: buildReserved({ gpu: 2n }) } });
+      expect(isEqualClusterState(a, b)).toBe(false);
+    });
+
+    it("returns false when reservations are set on only one side", () => {
+      const reservations = { active: buildReserved(), pending: buildReserved() };
+      expect(isEqualClusterState(buildCluster({ reservations }), buildCluster())).toBe(false);
+      expect(isEqualClusterState(buildCluster(), buildCluster({ reservations }))).toBe(false);
+    });
   });
 
   describe("order-insensitive comparison", () => {
@@ -168,9 +227,16 @@ function buildCluster(overrides: Partial<ClusterState> = {}) {
     nodes: overrides.nodes ?? [],
     storage: overrides.storage ?? Object.create(null),
     leasedIp: overrides.leasedIp,
-    reclamationWindow: overrides.reclamationWindow
+    reclamationWindow: overrides.reclamationWindow,
+    leaseCount: overrides.leaseCount,
+    deploymentCount: overrides.deploymentCount,
+    reservations: overrides.reservations
   };
   return cluster;
+}
+
+function buildReserved(overrides: Partial<ReservedResources> = {}): ReservedResources {
+  return { cpuMillicores: 0n, memory: 0n, gpu: 0n, ephemeralStorage: 0n, persistentStorage: 0n, ...overrides };
 }
 
 function buildNode(overrides?: Partial<NodeState>): NodeState {
