@@ -50,9 +50,11 @@ export class JobRunRecorder implements JobRunObserver {
       .where(eq(JobRuns.name, name));
   }
 
+  /** Labels the job `job_name`, since the collector's Prometheus exporter owns `job` and drops any series that also sets it. */
   #record(name: string, status: "success" | "failure", durationMs: number): void {
-    this.#runs.add(1, { job: name, status });
-    this.#duration.record(durationMs, { job: name, status });
+    const attributes = { job_name: name, status };
+    this.#runs.add(1, attributes);
+    this.#duration.record(durationMs, attributes);
   }
 }
 
