@@ -10,7 +10,7 @@ import type {
   Status as ProviderStatus,
   Storage as SdkStorage,
   StorageInfo
-} from "@akashnetwork/chain-sdk/private-types/provider.akash.v1";
+} from "@akashnetwork/provider-stream-sdk/private-types/provider.akash.v1";
 import { describe, expect, it } from "vitest";
 
 import { mapProviderStatusToClusterState, parseQuantity } from "./stream-status-mapper";

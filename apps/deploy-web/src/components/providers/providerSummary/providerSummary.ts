@@ -5,6 +5,7 @@ export type ProviderCoordinates = { lat: number; lng: number };
 
 export type ProviderSummary = {
   owner: string;
+  verification?: ApiProviderList["verification"];
   name: string;
   hostUri: string;
   location: string | null;
@@ -37,6 +38,7 @@ export function summarizeLocatedProvider(location: ApiProviderLocation): Provide
 export function summarizeListedProvider(provider: ApiProviderList): ProviderSummary {
   return {
     ...summarizeIdentity(provider),
+    verification: provider.verification,
     gpuModels: [...new Set(provider.gpuModels.map(gpu => gpu.model))],
     cpus: uniqueCpus((provider.cpuModels ?? []).map(({ vendor, model, generation }) => ({ vendor, model, generation }))),
     coordinates: parseCoordinates(provider.ipLat, provider.ipLon)
