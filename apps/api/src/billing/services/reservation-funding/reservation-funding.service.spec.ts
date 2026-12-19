@@ -59,11 +59,89 @@ describe(ReservationFundingService.name, () => {
 
       await service.fund(request);
 
-      expect(managedUserWalletService.authorizeSpending).toHaveBeenCalledWith(managedSignerService, {
+      expect(managedUserWalletService.authorizeFeeSpendingOnly).toHaveBeenCalledWith(managedSignerService, {
         address: wallet.address,
         derivationIndex: wallet.id,
-        limits: { fees: 5_000 }
+        limit: 5_000
       });
+    });
+
+    it("keeps the month recorded and answers 502 when the chain refuses the fee allowance", async () => {
+      const { service, request, managedUserWalletService, repository, logger } = setup();
+      managedUserWalletService.authorizeFeeSpendingOnly.mockResolvedValue({ code: 13, hash: "FEE_REFUSED", rawLog: "" });
+
+      await expect(service.fund(request)).rejects.toMatchObject({ status: 502, txHash: "FEE_REFUSED" });
+
+      expect(repository.markLanded).toHaveBeenCalledWith("FUNDING_ID", "GRANT_HASH");
+      expect(repository.deletePending).not.toHaveBeenCalled();
+      expect(logger.info).not.toHaveBeenCalledWith(expect.objectContaining({ event: "RESERVATION_FUNDED" }));
+    });
+
+    it("finishes the fee allowance of a month already granted when the wallet has none", async () => {
+      const { service, request, wallet, repository, managedUserWalletService, managedSignerService } = setup();
+      const earlier = fundingOf(request, { status: "landed", txHash: "EARLIER" });
+      repository.findByInvoiceId.mockResolvedValue(earlier);
+      managedUserWalletService.hasFeeAllowanceFromFundingWallet.mockResolvedValue(false);
+
+      await expect(service.fund(request)).resolves.toBe(earlier);
+
+      expect(managedUserWalletService.hasFeeAllowanceFromFundingWallet).toHaveBeenCalledWith(wallet.address);
+      expect(managedUserWalletService.authorizeFeeSpendingOnly).toHaveBeenCalledWith(managedSignerService, {
+        address: wallet.address,
+        derivationIndex: wallet.id,
+        limit: 5_000
+      });
+      expect(managedUserWalletService.authorizeDeploymentSpendingOnly).not.toHaveBeenCalled();
+    });
+
+    it("answers 502 when the fee allowance a month already granted was missing is refused again", async () => {
+      const { service, request, repository, managedUserWalletService } = setup();
+      repository.findByInvoiceId.mockResolvedValue(fundingOf(request, { status: "landed", txHash: "EARLIER" }));
+      managedUserWalletService.hasFeeAllowanceFromFundingWallet.mockResolvedValue(false);
+      managedUserWalletService.authorizeFeeSpendingOnly.mockResolvedValue({ code: 13, hash: "FEE_REFUSED", rawLog: "" });
+
+      await expect(service.fund(request)).rejects.toMatchObject({ status: 502 });
+    });
+
+    it("finishes the fee allowance when a pending month is confirmed on chain", async () => {
+      const { service, request, repository, txPresenceService, managedUserWalletService } = setup();
+      repository.findByInvoiceId.mockResolvedValue(fundingOf(request, { status: "pending", txHash: "EARLIER" }));
+      txPresenceService.findTx.mockResolvedValue({ code: 0, height: 10 } as never);
+      managedUserWalletService.hasFeeAllowanceFromFundingWallet.mockResolvedValue(false);
+
+      await service.fund(request);
+
+      expect(managedUserWalletService.authorizeFeeSpendingOnly).toHaveBeenCalled();
+    });
+
+    it("matches a repeated request to its reservation however the id is cased", async () => {
+      const { service, request, repository } = setup();
+      const earlier = fundingOf(request, { status: "landed", txHash: "EARLIER" });
+      repository.findByInvoiceId.mockResolvedValue(earlier);
+
+      await expect(service.fund({ ...request, reservationId: request.reservationId.toUpperCase() })).resolves.toBe(earlier);
+    });
+
+    it("releases the invoice and answers 422 when the new limit cannot be represented exactly", async () => {
+      const { service, request, balancesService, repository, managedUserWalletService } = setup();
+      balancesService.retrieveDeploymentLimitAtLatestHeight.mockResolvedValue({ limit: Number.MAX_SAFE_INTEGER - request.amountCents * 10_000 + 1, height: 1 });
+
+      await expect(service.fund(request)).rejects.toMatchObject({ status: 422 });
+
+      expect(repository.deletePending).toHaveBeenCalledWith("FUNDING_ID");
+      expect(managedUserWalletService.authorizeDeploymentSpendingOnly).not.toHaveBeenCalled();
+    });
+
+    it("grants a new limit that is exactly the largest one the wallet can hold", async () => {
+      const { service, request, balancesService, managedUserWalletService } = setup();
+      balancesService.retrieveDeploymentLimitAtLatestHeight.mockResolvedValue({ limit: Number.MAX_SAFE_INTEGER - request.amountCents * 10_000, height: 1 });
+
+      await service.fund(request);
+
+      expect(managedUserWalletService.authorizeDeploymentSpendingOnly).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ limit: Number.MAX_SAFE_INTEGER })
+      );
     });
 
     it("grants the reservation's own wallet, created for it, never the team's", async () => {
@@ -114,6 +192,7 @@ describe(ReservationFundingService.name, () => {
 
       expect(repository.createPending).not.toHaveBeenCalled();
       expect(managedUserWalletService.authorizeDeploymentSpendingOnly).not.toHaveBeenCalled();
+      expect(managedUserWalletService.authorizeFeeSpendingOnly).not.toHaveBeenCalled();
     });
 
     it("refuses an invoice that already funded another reservation", async () => {
@@ -315,6 +394,8 @@ describe(ReservationFundingService.name, () => {
     walletInitializerService.ensureReservationWallet.mockResolvedValue(wallet);
     balancesService.retrieveDeploymentLimitAtLatestHeight.mockResolvedValue({ limit: 0, height: 1 });
     managedUserWalletService.authorizeDeploymentSpendingOnly.mockResolvedValue({ code: 0, hash: "GRANT_HASH", rawLog: "" });
+    managedUserWalletService.authorizeFeeSpendingOnly.mockResolvedValue({ code: 0, hash: "FEE_HASH", rawLog: "" });
+    managedUserWalletService.hasFeeAllowanceFromFundingWallet.mockResolvedValue(true);
 
     const service = new ReservationFundingService(
       reservationRepository,

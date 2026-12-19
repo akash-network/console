@@ -56,10 +56,14 @@ export class ReservationFundingService {
 
   async fund(request: ReservationFundingRequest): Promise<ReservationFundingOutput> {
     const reservation = await this.#reservationOf(request.reservationId);
-    const earlier = await this.#earlierFundingOf(request);
-    if (earlier) return earlier;
-
+    const earlier = await this.#earlierFundingOf({ ...request, reservationId: reservation.id });
     const wallet = await this.walletInitializerService.ensureReservationWallet(reservation);
+
+    if (earlier) {
+      await this.#resumeFeeAllowance(wallet);
+      return earlier;
+    }
+
     const funding = await this.reservationFundingRepository.createPending({
       reservationId: reservation.id,
       stripeInvoiceId: request.stripeInvoiceId,
@@ -81,13 +85,7 @@ export class ReservationFundingService {
     }
 
     const landed = await this.reservationFundingRepository.markLanded(funding.id, tx?.hash);
-
-    // The wallet signs its own leases, so it needs a fee allowance next to the deployment grant.
-    await this.managedUserWalletService.authorizeSpending(this.managedSignerService, {
-      address: wallet.address,
-      derivationIndex: wallet.id,
-      limits: { fees: this.billingConfigService.get("FEE_ALLOWANCE_REFILL_AMOUNT") }
-    });
+    await this.#grantFeeAllowance(wallet);
 
     this.logger.info({
       event: "RESERVATION_FUNDED",
@@ -101,6 +99,26 @@ export class ReservationFundingService {
     });
 
     return landed;
+  }
+
+  /** The wallet signs its own leases, so it needs a fee allowance next to the deployment grant. */
+  async #grantFeeAllowance(wallet: { id: number; address: string }) {
+    const tx = await this.managedUserWalletService.authorizeFeeSpendingOnly(this.managedSignerService, {
+      address: wallet.address,
+      derivationIndex: wallet.id,
+      limit: this.billingConfigService.get("FEE_ALLOWANCE_REFILL_AMOUNT")
+    });
+
+    if (tx.code !== COSMOS_TX_CODE_OK) {
+      throw createError(502, "The chain refused the reservation wallet's fee allowance; funding the invoice again resumes it", { txHash: tx.hash });
+    }
+  }
+
+  /** A month already granted may have stopped before its fee allowance, so a repeated request finishes that step. */
+  async #resumeFeeAllowance(wallet: { id: number; address: string }) {
+    if (await this.managedUserWalletService.hasFeeAllowanceFromFundingWallet(wallet.address)) return;
+
+    await this.#grantFeeAllowance(wallet);
   }
 
   async #reservationOf(reservationId: string) {
@@ -149,10 +167,13 @@ export class ReservationFundingService {
     const watch = (txHash: string) => this.deploymentAllowanceService.watch(wallet, { txHash, readHeight: read.height, readLimit: read.limit, sentAt });
 
     try {
+      const limit = read.limit + funding.amountCents * GRANT_UNITS_PER_CENT;
+      if (!Number.isSafeInteger(limit)) throw createError(422, "The month's grant would exceed the largest limit the wallet can hold exactly");
+
       const tx = await this.managedUserWalletService.authorizeDeploymentSpendingOnly(this.managedSignerService, {
         address: wallet.address,
         derivationIndex: wallet.id,
-        limit: read.limit + funding.amountCents * GRANT_UNITS_PER_CENT
+        limit
       });
 
       if (tx?.code === COSMOS_TX_CODE_OK) await watch(tx.hash);

@@ -1,6 +1,7 @@
+import { AuthzHttpService } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
 import { container } from "tsyringe";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { UserWalletRepository } from "@src/billing/repositories";
 import type { ApiPgDatabase } from "@src/core";
@@ -142,6 +143,7 @@ describe("internal reservation wallet fundings", () => {
   it("answers an invoice already funded with its funding, and lists it", async () => {
     const { reservation } = await setup();
     const funding = await seedFunding(reservation.id);
+    vi.spyOn(container.resolve(AuthzHttpService), "hasFeeAllowance").mockResolvedValue(true);
 
     const response = await fund(reservation.id, { ...validBody(), stripeInvoiceId: funding.stripeInvoiceId });
 
