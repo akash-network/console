@@ -33,7 +33,7 @@ export class SanctionedRegionScreeningService {
     this.logger = createLogger({ context: SanctionedRegionScreeningService.name });
   }
 
-  /** Returns the user as suspended when this request suspended it, so a caller's own status check refuses the request it is serving. */
+  /** Returns the user with the status read under lock when it screened as sanctioned, so a caller's own status check refuses the request it is serving. */
   async screen<T extends ScreenedUser>(user: T, checkpoint: SanctionedRegionAccess["checkpoint"]): Promise<T> {
     const mode = this.config.get("SANCTIONED_REGION_SCREENING_MODE");
 
@@ -52,20 +52,20 @@ export class SanctionedRegionScreeningService {
       return user;
     }
 
-    const suspended = await this.txService.transaction(async () => {
-      const event = await this.accountStatusService.suspendAsSystem({
+    const suspension = await this.txService.transaction(async () => {
+      const result = await this.accountStatusService.suspendAsSystem({
         userId: user.id,
         userReason: SANCTIONED_REGION_REVIEW_USER_REASON,
         internalNote: internalNoteFor(access),
         options: { closeDeployments: true, sanctionedRegionAccess: access }
       });
 
-      if (event) await this.#alert(user.id, access, "suspended");
+      if (result?.event) await this.#alert(user.id, access, "suspended");
 
-      return !!event;
+      return result;
     });
 
-    return suspended ? { ...user, accountStatus: "suspended" } : user;
+    return suspension ? { ...user, accountStatus: suspension.accountStatus } : user;
   }
 
   #findSanctionedAccess(checkpoint: SanctionedRegionAccess["checkpoint"]): SanctionedRegionAccess | undefined {

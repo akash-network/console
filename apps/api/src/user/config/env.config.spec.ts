@@ -40,6 +40,21 @@ describe("user env config", () => {
     expect(config.SANCTIONED_REGION_SLACK_WEBHOOK_URL).toBe("https://hooks.slack.test/services/T/B/x");
   });
 
+  it.each([
+    ["a country list with another separator", { SANCTIONED_COUNTRY_CODES: "IR;KP" }],
+    ["a three-letter country code", { SANCTIONED_COUNTRY_CODES: "IR,IRN" }],
+    ["a subdivision code without its country", { SANCTIONED_SUBDIVISION_CODES: "UA-43,43" }],
+    ["a subdivision list with another separator", { SANCTIONED_SUBDIVISION_CODES: "UA-43 UA-40" }]
+  ])("refuses %s", (_, env) => {
+    expect(envSchema.safeParse(env).success).toBe(false);
+  });
+
+  it("accepts subdivision codes with letters or up to three characters after the country", () => {
+    const config = envSchema.parse({ SANCTIONED_SUBDIVISION_CODES: "ua-43,ru-mow,us-ca,fr-75c" });
+
+    expect(config.SANCTIONED_SUBDIVISION_CODES).toEqual(["UA-43", "RU-MOW", "US-CA", "FR-75C"]);
+  });
+
   it("refuses an unknown mode and a webhook that is not a url", () => {
     expect(envSchema.safeParse({ SANCTIONED_REGION_SCREENING_MODE: "block" }).success).toBe(false);
     expect(envSchema.safeParse({ SANCTIONED_REGION_SLACK_WEBHOOK_URL: "not-a-url" }).success).toBe(false);

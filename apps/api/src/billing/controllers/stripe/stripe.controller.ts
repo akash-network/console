@@ -37,6 +37,7 @@ import { TransactionReportingService } from "@src/billing/services/transaction-r
 import { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
 import { WalletSettingService } from "@src/billing/services/wallet-settings/wallet-settings.service";
 import { type CreateLogger, LOGGER_FACTORY } from "@src/core/providers/logging.provider";
+import { AccountStatusGuard } from "@src/user/services/account-status-guard/account-status-guard.service";
 import { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
 
 @singleton()
@@ -60,6 +61,7 @@ export class StripeController {
     private readonly payerService: PayerService,
     private readonly paymentRefusalService: PaymentRefusalService,
     private readonly sanctionedRegionScreeningService: SanctionedRegionScreeningService,
+    private readonly accountStatusGuard: AccountStatusGuard,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: StripeController.name });
@@ -73,7 +75,9 @@ export class StripeController {
   @Protected([{ action: "create", subject: "StripePayment" }])
   async createSetupIntent({ cardOnly }: SetupIntentQuery): Promise<SetupIntentResponse> {
     const payer = await this.payerService.getCurrentPayer();
-    await this.sanctionedRegionScreeningService.screen(payer.user, "checkout");
+    const screenedUser = await this.sanctionedRegionScreeningService.screen(payer.user, "checkout");
+
+    if (payer.user.accountStatus === "active") await this.accountStatusGuard.assertMaySpend(screenedUser);
 
     const stripeCustomerId = await this.customerService.getStripeCustomerId(payer);
     const isFreeTrial = !payer.team && ((await this.userWalletRepository.findOneUsedBy(payer.user.id))?.isTrialing ?? true);

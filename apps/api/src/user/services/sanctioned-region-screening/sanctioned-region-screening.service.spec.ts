@@ -71,7 +71,18 @@ describe(SanctionedRegionScreeningService.name, () => {
     );
   });
 
-  it("neither alerts nor reports a suspension when the account stopped being active while it was locked", async () => {
+  it.each(["suspended", "terminated"] as const)(
+    "returns the %s status found under lock without alerting when another request changed it first",
+    async accountStatus => {
+      const { service, user, accountStatusService, jobQueueService } = setup({ countryCode: "IR" });
+      accountStatusService.suspendAsSystem.mockResolvedValue({ accountStatus });
+
+      expect(await service.screen(user, "checkout")).toEqual({ ...user, accountStatus });
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    }
+  );
+
+  it("returns the user unchanged without alerting when the account was deleted before it was locked", async () => {
     const { service, user, accountStatusService, jobQueueService } = setup({ countryCode: "IR" });
     accountStatusService.suspendAsSystem.mockResolvedValue(undefined);
 
@@ -160,7 +171,7 @@ describe(SanctionedRegionScreeningService.name, () => {
     const accountStatusService = mock<AccountStatusService>();
     accountStatusService.suspendAsSystem.mockImplementation(async () => {
       calls.push("suspend");
-      return mock<AccountStatusEventOutput>({ id: faker.string.uuid() });
+      return { accountStatus: "suspended", event: mock<AccountStatusEventOutput>({ id: faker.string.uuid() }) };
     });
     const jobQueueService = mock<JobQueueService>();
     jobQueueService.enqueue.mockImplementation(async () => {

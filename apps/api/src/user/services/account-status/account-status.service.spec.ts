@@ -106,8 +106,10 @@ describe(AccountStatusService.name, () => {
       const { service, user, userRepository, accountStatusEventRepository, jobQueueService, logger, calls } = setup({ accountStatus: "active" });
       const options = { closeDeployments: true };
 
-      const event = await service.suspendAsSystem({ userId: user.id, userReason: "Under review", internalNote: "Automatic", options });
+      const result = await service.suspendAsSystem({ userId: user.id, userReason: "Under review", internalNote: "Automatic", options });
+      const event = result!.event!;
 
+      expect(result).toEqual({ accountStatus: "suspended", event });
       expect(calls).toEqual(["tx:begin", "lock", "update", "event", "enqueue", "tx:commit"]);
       expect(userRepository.findOneByAndLock).toHaveBeenCalledWith({ id: user.id });
       expect(userRepository.updateById).toHaveBeenCalledWith(user.id, { accountStatus: "suspended" });
@@ -122,8 +124,8 @@ describe(AccountStatusService.name, () => {
         internalNote: "Automatic",
         options
       });
-      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AccountStatusChanged({ eventId: event!.id }), {
-        singletonKey: `accountStatusChanged.${event!.id}`
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AccountStatusChanged({ eventId: event.id }), {
+        singletonKey: `accountStatusChanged.${event.id}`
       });
       expect(logger.info).toHaveBeenCalledWith({
         event: "ACCOUNT_STATUS_CHANGED",
@@ -131,15 +133,15 @@ describe(AccountStatusService.name, () => {
         action: "suspend",
         from: "active",
         to: "suspended",
-        eventId: event!.id,
+        eventId: event.id,
         actorEmail: "system"
       });
     });
 
-    it.each(["suspended", "terminated"] as const)("records nothing for an account found %s once locked", async accountStatus => {
+    it.each(["suspended", "terminated"] as const)("records nothing and returns the status of an account found %s once locked", async accountStatus => {
       const { service, user, userRepository, accountStatusEventRepository, jobQueueService } = setup({ accountStatus });
 
-      expect(await service.suspendAsSystem({ userId: user.id, userReason: "Under review", internalNote: "Automatic", options: {} })).toBeUndefined();
+      expect(await service.suspendAsSystem({ userId: user.id, userReason: "Under review", internalNote: "Automatic", options: {} })).toEqual({ accountStatus });
       expect(userRepository.updateById).not.toHaveBeenCalled();
       expect(accountStatusEventRepository.create).not.toHaveBeenCalled();
       expect(jobQueueService.enqueue).not.toHaveBeenCalled();

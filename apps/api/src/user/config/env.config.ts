@@ -10,6 +10,9 @@ function blankToUndefined(value: unknown): unknown {
   return typeof value === "string" && value.trim() === "" ? undefined : value;
 }
 
+const ISO_COUNTRY_CODE = /^[A-Z]{2}$/;
+const ISO_SUBDIVISION_CODE = /^[A-Z]{2}-[A-Z0-9]{1,3}$/;
+
 function toUpperCaseCodes(raw: string): string[] {
   return raw
     .split(",")
@@ -17,12 +20,23 @@ function toUpperCaseCodes(raw: string): string[] {
     .filter(Boolean);
 }
 
+function codeListOf(defaultCodes: string, format: RegExp, formatName: string) {
+  return z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .default(defaultCodes)
+      .transform(toUpperCaseCodes)
+      .pipe(z.array(z.string().regex(format, `must be a comma-separated list of ${formatName} codes`)))
+  );
+}
+
 export const envSchema = z.object({
   EMAIL_UNSUBSCRIBE_SECRET: z.string().optional(),
   /** `report` only logs and alerts, so a rollout can confirm the geo headers reach the API before any account is suspended. */
   SANCTIONED_REGION_SCREENING_MODE: z.preprocess(blankToUndefined, z.enum(["off", "report", "enforce"]).default("report")),
-  SANCTIONED_COUNTRY_CODES: z.preprocess(blankToUndefined, z.string().default(DEFAULT_SANCTIONED_COUNTRY_CODES).transform(toUpperCaseCodes)),
-  SANCTIONED_SUBDIVISION_CODES: z.preprocess(blankToUndefined, z.string().default(DEFAULT_SANCTIONED_SUBDIVISION_CODES).transform(toUpperCaseCodes)),
+  SANCTIONED_COUNTRY_CODES: codeListOf(DEFAULT_SANCTIONED_COUNTRY_CODES, ISO_COUNTRY_CODE, "ISO 3166-1 alpha-2"),
+  SANCTIONED_SUBDIVISION_CODES: codeListOf(DEFAULT_SANCTIONED_SUBDIVISION_CODES, ISO_SUBDIVISION_CODE, "ISO 3166-2"),
   SANCTIONED_REGION_SLACK_WEBHOOK_URL: z.preprocess(blankToUndefined, z.string().url().optional())
 });
 

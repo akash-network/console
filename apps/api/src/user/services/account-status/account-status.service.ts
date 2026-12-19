@@ -1,6 +1,7 @@
 import { inject, singleton } from "tsyringe";
 
 import { type CreateLogger, JobQueueService, LOGGER_FACTORY, TxService } from "@src/core";
+import type { AccountStatus } from "@src/user/lib/account-status/account-status";
 import type { AccountStatusEventOptions } from "@src/user/model-schemas/account-status-event/account-status-event.schema";
 import { type AccountStatusEventOutput, AccountStatusEventRepository } from "@src/user/repositories/account-status-event/account-status-event.repository";
 import { type UserOutput, UserRepository } from "@src/user/repositories/user/user.repository";
@@ -12,6 +13,8 @@ import {
 } from "@src/user/services/apply-account-termination/apply-account-termination.job";
 
 type MatchedTermination = Pick<AccountStatusEventOutput, "userId" | "userReason">;
+
+export type SystemSuspension = { accountStatus: AccountStatus; event?: AccountStatusEventOutput };
 
 /** Marks the events Console records on its own, such as an account terminated for signing up with a terminated account's email. */
 const SYSTEM_ACCOUNT_STATUS_ACTOR = { email: "system", name: "Console" } as const;
@@ -76,17 +79,19 @@ export class AccountStatusService {
     });
   }
 
-  /** Returns the recorded event, or nothing when the account is gone or no longer active once its row is locked. */
+  /** Returns the status read under the row lock, with the event only when this call suspended the account, or nothing when the account is gone. */
   async suspendAsSystem(input: {
     userId: string;
     userReason: string;
     internalNote: string;
     options: AccountStatusEventOptions;
-  }): Promise<AccountStatusEventOutput | undefined> {
+  }): Promise<SystemSuspension | undefined> {
     return await this.txService.transaction(async () => {
       const user = await this.userRepository.findOneByAndLock({ id: input.userId });
 
-      if (user?.accountStatus !== "active") return undefined;
+      if (!user) return undefined;
+
+      if (user.accountStatus !== "active") return { accountStatus: user.accountStatus };
 
       await this.userRepository.updateById(user.id, { accountStatus: "suspended" });
       const event = await this.accountStatusEventRepository.create({
@@ -112,7 +117,7 @@ export class AccountStatusService {
         actorEmail: SYSTEM_ACCOUNT_STATUS_ACTOR.email
       });
 
-      return event;
+      return { accountStatus: "suspended", event };
     });
   }
 
