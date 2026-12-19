@@ -43,10 +43,17 @@ describe("user env config", () => {
   it.each([
     ["a country list with another separator", { SANCTIONED_COUNTRY_CODES: "IR;KP" }],
     ["a three-letter country code", { SANCTIONED_COUNTRY_CODES: "IR,IRN" }],
+    ["a country code starting with a digit", { SANCTIONED_COUNTRY_CODES: "1T" }],
     ["a subdivision code without its country", { SANCTIONED_SUBDIVISION_CODES: "UA-43,43" }],
     ["a subdivision list with another separator", { SANCTIONED_SUBDIVISION_CODES: "UA-43 UA-40" }]
   ])("refuses %s", (_, env) => {
     expect(envSchema.safeParse(env).success).toBe(false);
+  });
+
+  it("accepts Cloudflare's codes for Tor and unknown locations as countries", () => {
+    const config = envSchema.parse({ SANCTIONED_COUNTRY_CODES: "ir,t1,xx" });
+
+    expect(config.SANCTIONED_COUNTRY_CODES).toEqual(["IR", "T1", "XX"]);
   });
 
   it("accepts subdivision codes with letters or up to three characters after the country", () => {
