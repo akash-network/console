@@ -1,5 +1,5 @@
-import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
+import { eq, sql } from "drizzle-orm";
 import { container } from "tsyringe";
 
 import { type ApiPgDatabase, POSTGRES_DB, resolveTable } from "@src/core";

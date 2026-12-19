@@ -1,5 +1,6 @@
 import "@src/app/providers/jobs.provider";
 
+import { mock } from "@akashnetwork/dev-config/test/mock";
 import { BidHttpService, type DeploymentInfo, LeaseHttpService } from "@akashnetwork/http-sdk";
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -7,7 +8,6 @@ import createError from "http-errors";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { container } from "tsyringe";
-import { mock } from "@akashnetwork/dev-config/test/mock";
 
 import { ActivityRepository } from "@src/activity/repositories/activity/activity.repository";
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
@@ -25,6 +25,7 @@ import {
   reconcileLeaseCreateOptionsFor
 } from "@src/deployment/services/reconcile-lease-create/reconcile-lease-create.job";
 import { pendingLeaseActivityOf } from "@src/deployment/utils/lease-activity/lease-activity";
+import {
   PROVIDER_MANIFEST_VERSION_STALE_ERROR_CODE,
   PROVIDER_MANIFEST_VERSION_STALE_MESSAGE,
   ProviderService

@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import { DockerAppRuntimeService, type DockerCli, dockerCliOver } from "./docker-app-runtime.service";
 

@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
-import { asc, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
+import { asc, eq } from "drizzle-orm";
 import { container } from "tsyringe";
 
 import { startJobQueues } from "@src/app/providers/jobs.provider";

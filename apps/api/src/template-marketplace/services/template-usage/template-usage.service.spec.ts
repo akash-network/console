@@ -772,7 +772,7 @@ describe(TemplateUsageService.name, () => {
     );
     templateUsageEventRepository.record.mockResolvedValue(input.isNewEvent ?? true);
     templateUsageEventRepository.recordForkOncePerDay.mockResolvedValue(input.isNewEvent ?? true);
-    templateUsageEventRepository.findLeaseCreatedAt.mockResolvedValue(input.leaseCreatedAt === null ? undefined : input.leaseCreatedAt ?? new Date());
+    templateUsageEventRepository.findLeaseCreatedAt.mockResolvedValue(input.leaseCreatedAt === null ? undefined : (input.leaseCreatedAt ?? new Date()));
     const userWalletRepository = mock<UserWalletRepository>();
     userWalletRepository.findOneBy.mockResolvedValue(input.wallet);
     const deploymentSettingRepository = mock<DeploymentSettingRepository>();

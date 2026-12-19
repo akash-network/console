@@ -1,9 +1,9 @@
 import "@src/app/providers/jobs.provider";
 
 import { faker } from "@faker-js/faker";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ManagedSignerService } from "@src/billing/services/managed-signer/managed-signer.service";
 import { DenomExchangeService } from "@src/chain/services/denom-exchange/denom-exchange.service";

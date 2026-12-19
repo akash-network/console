@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
-import { subDays } from "date-fns";
 import { afterEach, describe, expect, it, vi } from "bun:test";
+import { subDays } from "date-fns";
 import nock from "nock";
 import { container } from "tsyringe";
 

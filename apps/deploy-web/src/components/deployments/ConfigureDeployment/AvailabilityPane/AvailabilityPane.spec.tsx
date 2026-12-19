@@ -605,22 +605,20 @@ describe(AvailabilityPane.name, () => {
       isInvalid: input.isInvalid ?? false,
       isRefreshing: input.isRefreshing ?? false
     }));
-    const useGpuAvailability = vi.fn(
-      (): GpuAvailability => ({
-        requestedLabel: "No GPU",
-        requestsGpu: false,
-        notifiableGpu: null,
-        alternatives: [
-          { key: "nvidia/rtx4090", vendor: "nvidia", name: "rtx4090", label: "RTX 4090", providerCount: 9, gpuCount: 36 },
-          { key: "nvidia/h100", vendor: "nvidia", name: "h100", label: "H100", providerCount: 4, gpuCount: 12 }
-        ],
-        biddingAlternatives: [],
-        noGpuCount: null,
-        isChecking: false,
-        noOtherModelFits: false,
-        ...input.gpuAvailability
-      })
-    );
+    const useGpuAvailability = vi.fn((): GpuAvailability => ({
+      requestedLabel: "No GPU",
+      requestsGpu: false,
+      notifiableGpu: null,
+      alternatives: [
+        { key: "nvidia/rtx4090", vendor: "nvidia", name: "rtx4090", label: "RTX 4090", providerCount: 9, gpuCount: 36 },
+        { key: "nvidia/h100", vendor: "nvidia", name: "h100", label: "H100", providerCount: 4, gpuCount: 12 }
+      ],
+      biddingAlternatives: [],
+      noGpuCount: null,
+      isChecking: false,
+      noOtherModelFits: false,
+      ...input.gpuAvailability
+    }));
     const notify = vi.fn();
     const useNotifyMe: typeof DEPENDENCIES.useNotifyMe = () =>
       mock<ReturnType<typeof DEPENDENCIES.useNotifyMe>>({

@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
-import { addDays, subDays, subHours } from "date-fns";
 import { describe, expect, it } from "bun:test";
+import { addDays, subDays, subHours } from "date-fns";
 import { eq } from "drizzle-orm";
 import { container } from "tsyringe";
 

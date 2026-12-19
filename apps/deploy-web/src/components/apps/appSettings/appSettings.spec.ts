@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { COMPUTE_SIZES, DEFAULT_PORT, isValidPort, parseVariables } from "./appSettings";
 

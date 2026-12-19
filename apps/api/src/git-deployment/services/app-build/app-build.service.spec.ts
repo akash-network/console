@@ -1,7 +1,7 @@
+import { mock, type MockProxy } from "@akashnetwork/dev-config/test/mock";
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import createError from "http-errors";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock, type MockProxy } from "vitest-mock-extended";
 
 import type { UserWalletOutput, UserWalletRepository } from "@src/billing/repositories/user-wallet/user-wallet.repository";
 import type { CreateLogger } from "@src/core/providers/logging.provider";

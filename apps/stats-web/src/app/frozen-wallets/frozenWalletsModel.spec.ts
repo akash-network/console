@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { FROZEN_WALLETS_HERO_METRICS, toFrozenWalletsBreakdownCards, toFrozenWalletsSummaryCards } from "./frozenWalletsModel";
 

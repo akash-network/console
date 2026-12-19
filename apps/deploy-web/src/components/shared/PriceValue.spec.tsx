@@ -1,6 +1,6 @@
 import { IntlProvider } from "react-intl";
-import { describe, expect, it } from "bun:test";
 import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it } from "bun:test";
 
 import type { PricingContext } from "@src/hooks/usePricing/usePricing";
 import { DEPENDENCIES, PriceValue } from "./PriceValue";
@@ -53,7 +53,7 @@ describe(PriceValue.name, () => {
     const usePricing: typeof DEPENDENCIES.usePricing = () =>
       mock<PricingContext>({
         isLoaded: input.isMarketPriceLoaded ?? true,
-        getPriceForDenom: requestedDenom => (requestedDenom === denom ? usdPerUnit : 0)
+        getPriceForDenom: (requestedDenom: string) => (requestedDenom === denom ? usdPerUnit : 0)
       });
 
     render(

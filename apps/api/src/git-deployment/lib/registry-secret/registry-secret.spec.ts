@@ -1,5 +1,5 @@
+import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
 
 import { buildRegistryUsernameOf, hashRegistrySecret, matchesRegistrySecret, mintRegistrySecret, pullRegistryUsernameOf } from "./registry-secret";
 

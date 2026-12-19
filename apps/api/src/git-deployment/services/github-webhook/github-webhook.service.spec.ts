@@ -1,5 +1,5 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 
 import type { JobQueueService } from "@src/core";
 import type { TxService } from "@src/core/services/tx/tx.service";

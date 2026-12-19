@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { CreateAppRequestSchema, MAX_APP_ENV_NAME_LENGTH } from "./app.schema";
 

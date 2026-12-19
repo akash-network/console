@@ -1,7 +1,7 @@
 import { faker } from "@faker-js/faker";
+import { describe, expect, it, vi } from "bun:test";
 import { addDays, subDays } from "date-fns";
 import { container } from "tsyringe";
-import { describe, expect, it, vi } from "vitest";
 
 import { type ApiPgDatabase, JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";

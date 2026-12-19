@@ -1,11 +1,11 @@
 import { faker } from "@faker-js/faker";
 import { serve, type ServerType } from "@hono/node-server";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "bun:test";
 import { eq } from "drizzle-orm";
 import { decodeJwt, SignJWT } from "jose";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import type { ApiPgDatabase } from "@src/core";
@@ -644,7 +644,7 @@ describe("Registry isolation between Apps", () => {
     async function deleteAppAsOwner(tenant: Awaited<ReturnType<typeof seedTenant>>) {
       const sessionToken = randomBytes(20).toString("hex");
       vi.spyOn(container.resolve(UserAuthTokenService), "getValidUserId").mockImplementation(async header =>
-        header.replace(/^Bearer +/i, "") === sessionToken ? tenant.owner.userId ?? null : null
+        header.replace(/^Bearer +/i, "") === sessionToken ? (tenant.owner.userId ?? null) : null
       );
       vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flag === FeatureFlags.GIT_DEPLOYMENTS);
       onTestFinished(() => {

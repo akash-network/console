@@ -512,7 +512,7 @@ describe(TrialCreditSpendBackfillService.name, () => {
     grantMessageRepository.findFirstHeightOf.mockImplementation(async granter => {
       const firstHeight = input.firstGranterHeights ? input.firstGranterHeights[granter] : input.firstGranterHeight;
 
-      return firstHeight === null ? undefined : firstHeight ?? 1000;
+      return firstHeight === null ? undefined : (firstHeight ?? 1000);
     });
     grantMessageRepository.findBetweenHeights.mockImplementation(async ({ firstHeight, lastHeight }) =>
       (input.grantMessages ?? []).filter(message => message.height >= firstHeight && message.height <= lastHeight)

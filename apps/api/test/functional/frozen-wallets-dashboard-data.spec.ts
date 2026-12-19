@@ -1,5 +1,5 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CoreConfigService } from "@src/core/services/core-config/core-config.service";
 import { FrozenWalletDayRepository } from "@src/dashboard/repositories/frozen-wallet-day/frozen-wallet-day.repository";

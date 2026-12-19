@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "bun:test";
 import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { CloseDeploymentTarget } from "./CloseDeploymentDialog";
 import { CloseDeploymentDialog, DEPENDENCIES } from "./CloseDeploymentDialog";
@@ -92,7 +92,7 @@ describe(CloseDeploymentDialog.name, () => {
     const user = userEvent.setup();
     const useDeploymentNames = vi.fn((() =>
       mock<ReturnType<typeof DEPENDENCIES.useDeploymentNames>>({
-        getDeploymentName: dseq => input.apiNames?.[String(dseq)] ?? null
+        getDeploymentName: (dseq: string | number) => input.apiNames?.[String(dseq)] ?? null
       })) as typeof DEPENDENCIES.useDeploymentNames);
 
     render(

@@ -1,7 +1,7 @@
+import { mock } from "@akashnetwork/dev-config/test/mock";
+import { describe, expect, it, onTestFinished, vi } from "bun:test";
 import createError from "http-errors";
 import { createVerify, generateKeyPairSync } from "node:crypto";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
 
 import type { CreateLogger } from "@src/core/providers/logging.provider";
 import { envSchema } from "@src/git-deployment/config/env.config";

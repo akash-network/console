@@ -1,7 +1,7 @@
 import { AuthzHttpService } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
+import { afterAll, describe, expect, it, vi } from "bun:test";
 import { container } from "tsyringe";
-import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { UserWalletRepository } from "@src/billing/repositories";
 import type { ApiPgDatabase } from "@src/core";

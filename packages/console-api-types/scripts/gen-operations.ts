@@ -53,7 +53,7 @@ function main() {
       // operations as `client.v1.getThing(...)`. Matches both /v1/foo and
       // /internal/v1/foo so internal and public clients namespace identically.
       const versionMatch = path.match(/\/v(\d+)\//);
-      const group = versionMatch ? `v${versionMatch[1]}` : op.tags?.[0] ?? "default";
+      const group = versionMatch ? `v${versionMatch[1]}` : (op.tags?.[0] ?? "default");
       grouped[group] ??= {};
       const existing = grouped[group][op.operationId];
       if (existing) {

@@ -1,8 +1,7 @@
 import { Provider, ProviderAttributeSignature } from "@akashnetwork/database/dbSchemas/akash";
 import { faker } from "@faker-js/faker";
-import { container } from "tsyringe";
 import { describe, expect, it, vi } from "bun:test";
-import { describe, expect, it } from "bun:test";
+import { container } from "tsyringe";
 
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";

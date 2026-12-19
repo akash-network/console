@@ -1,6 +1,6 @@
 import ReactMarkdown from "react-markdown";
+import { describe, expect, it } from "bun:test";
 import remarkGfm from "remark-gfm";
-import { describe, expect, it } from "vitest";
 
 import { render } from "@testing-library/react";
 import { findActiveContent, findUnsafeUserLinks, MARKDOWN_ATTACKS, MARKUP_ATTACKS } from "@tests/unit/userContentAttacks";

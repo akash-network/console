@@ -3,9 +3,9 @@ import { mock } from "@akashnetwork/dev-config/test/mock";
 import type { BalanceHttpService } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { AxiosError, AxiosHeaders } from "axios";
-import { BadRequest, PaymentRequired, ServiceUnavailable } from "http-errors";
 import type { Mock } from "bun:test";
 import { describe, expect, it } from "bun:test";
+import { BadRequest, PaymentRequired, ServiceUnavailable } from "http-errors";
 
 import type { BillingConfigService } from "@src/billing/services/billing-config/billing-config.service";
 import { TxNotIncludedError, TxOutcomeUnknownError } from "@src/billing/services/external-signer-http-sdk/tx-outcome.error";

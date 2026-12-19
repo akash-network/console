@@ -1,7 +1,7 @@
 import { MsgCreateDeployment } from "@akashnetwork/chain-sdk/private-types/akash.v1beta4";
 import { MsgCreateLease } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
-import type { BidHttpService, DeploymentHttpService, DeploymentInfo } from "@akashnetwork/http-sdk";
 import { mock } from "@akashnetwork/dev-config/test/mock";
+import type { BidHttpService, DeploymentHttpService, DeploymentInfo } from "@akashnetwork/http-sdk";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { describe, expect, it, vi } from "bun:test";
 

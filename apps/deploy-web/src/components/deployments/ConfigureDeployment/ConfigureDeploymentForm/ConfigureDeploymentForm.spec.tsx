@@ -2,6 +2,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
 import { mock } from "@akashnetwork/dev-config/test/mock";
 import { TooltipProvider } from "@akashnetwork/ui/components";
+import type { Mock } from "bun:test";
 import { describe, expect, it, vi } from "bun:test";
 
 import type { WalletBalance } from "@src/hooks/useWalletBalance";
@@ -1566,7 +1567,7 @@ describe(ConfigureDeploymentForm.name, () => {
       await userEvent.click(screen.getByRole("button", { name: "confirm and deploy" }));
 
       expect(lastWorkspaceProps(ConfigureWorkspace).sdl).toContain("ENABLE_SIGNUP=false");
-      expect((flow.actions.deploy as Mock).mock.calls[0][0]).toContain("ENABLE_SIGNUP=false");
+      expect((flow.actions.deploy as Mock<(sdl: string) => unknown>).mock.calls[0][0]).toContain("ENABLE_SIGNUP=false");
     });
 
     it("starts over with an untouched yes/no as No when the configuration is reset", async () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { parseAbsoluteUrl, toLoadableUserContentImageUrl, USER_CONTENT_IMAGE_SOURCES } from "./userContentImageSources";
 
@@ -44,7 +44,7 @@ describe(toLoadableUserContentImageUrl.name, () => {
     expect(toLoadableUserContentImageUrl(src)).toBeUndefined();
   });
 
-  it.each([undefined, null, 42, ["https://img.shields.io/badge/a-b-red"]])("refuses %j, which is not text", src => {
+  it.each([[undefined], [null], [42], [["https://img.shields.io/badge/a-b-red"]]])("refuses %j, which is not text", src => {
     expect(toLoadableUserContentImageUrl(src)).toBeUndefined();
   });
 

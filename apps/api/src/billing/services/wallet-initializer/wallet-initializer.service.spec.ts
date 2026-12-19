@@ -878,13 +878,13 @@ describe(WalletInitializerService.name, () => {
         },
         unscoped: vi.fn().mockReturnThis(),
         withReservationWallets: vi.fn().mockReturnThis(),
-        toPublic: (value, trialWindow) => ({
+        toPublic: ((value: Parameters<UserWalletRepository["toPublic"]>[0], trialWindow?: Parameters<UserWalletRepository["toPublic"]>[1]) => ({
           ...value,
           isTrialing: !!value.isTrialing,
           isTrialRefused: false,
           trialEndsAt: trialWindow?.trialEndsAt ?? null,
           trialDurationDays: trialWindow?.trialDurationDays ?? null
-        })
+        })) as UserWalletRepository["toPublic"]
       }) as unknown as UserWalletRepository
     );
     di.registerInstance(
