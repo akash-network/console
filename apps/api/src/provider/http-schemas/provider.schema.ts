@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { ProviderVerificationListViewSchema, ProviderVerificationViewSchema } from "@src/provider/provider-verification/provider-verification.schema";
 import { openApiExampleProviderAddress } from "@src/utils/constants";
 import { AkashAddressSchema } from "@src/utils/schema";
 
@@ -68,6 +69,7 @@ const ProviderStatsSchema = z.object({
 });
 
 const ProviderListItemSchema = z.object({
+  verification: ProviderVerificationListViewSchema.nullable().optional(),
   owner: z.string(),
   name: z.string().nullable(),
   hostUri: z.string(),
@@ -379,6 +381,7 @@ export const ProviderResponseSchema = z.object({
       "Seconds of notice the provider gives before it reclaims leased capacity. Null when it advertises none; absent when the provider inventory could not be read.",
     example: 86400
   }),
+  verification: ProviderVerificationViewSchema.nullable(),
   uptime: z.array(
     z.object({
       id: z.string(),

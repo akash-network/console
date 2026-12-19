@@ -29,6 +29,7 @@ const swaggerInstance = swaggerUI({ url: `/internal/doc` });
 internalRouter.get(`/swagger`, swaggerInstance);
 
 internalRouter.use("/financial", requirePrivateToken);
+internalRouter.use("/v1/provider-verification/tier-demotions", requirePrivateToken);
 
 routes.forEach(route => internalRouter.route(`/`, route));
 internalOpenApiHonoHandlers.forEach(handler => internalRouter.route(`/`, handler));
