@@ -10,15 +10,15 @@
   "license": "Apache-2.0",
   "author": "Akash Network",
   "scripts": {
-    "format": "../../script/bun-canary fmt --no-script .",
-    "lint": "../../script/bun-canary lint --no-script .",
-    "test": "../../script/bun-canary test ./toolchain.spec.ts ./tsup-plugins.spec.ts"
+    "format": "bun fmt --no-script .",
+    "lint": "bun lint --no-script .",
+    "test": "bun test ./toolchain.spec.ts ./tsup-plugins.spec.ts"
   },
   "dependencies": {
     "@eslint/js": "^9.39.5",
     "@next/eslint-plugin-next": "^15.5.20",
     "@stylistic/eslint-plugin": "^5.10.0",
-    "bun-types": "1.4.5",
+    "bun-types": "1.5.0",
     "eslint": "^9.39.5",
     "eslint-import-resolver-typescript": "^4.4.5",
     "eslint-plugin-akash": "workspace:*",

@@ -11,8 +11,7 @@
   "ignoreBinaries": [
     "dc",
     "drizzle-kit",
-    "tsc",
-    "script/bun-canary"
+    "tsc"
   ],
   "ignoreDependencies": [
     "@akashnetwork/releaser",

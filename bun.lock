@@ -18,7 +18,6 @@
         "@stryker-mutator/core": "^10.0.0",
         "@stryker-mutator/vitest-runner": "^10.0.0",
         "@tailwindcss/typography": "^0.5.13",
-        "bun": "1.4.5-canary.20261203.1",
         "cross-env": "^7.0.3",
         "eslint-plugin-import-x": "^4.18.1",
         "husky": "^9.1.6",
@@ -609,7 +608,7 @@
         "@eslint/js": "^9.39.5",
         "@next/eslint-plugin-next": "^15.5.20",
         "@stylistic/eslint-plugin": "^5.10.0",
-        "bun-types": "1.4.5",
+        "bun-types": "1.5.0",
         "eslint": "^9.39.5",
         "eslint-import-resolver-typescript": "^4.4.5",
         "eslint-plugin-akash": "workspace:*",
@@ -850,12 +849,11 @@
     },
   },
   "trustedDependencies": [
+    "@sentry/cli",
     "sharp",
     "esbuild",
     "@swc/core",
     "unrs-resolver",
-    "bun",
-    "@sentry/cli",
   ],
   "overrides": {
     "@sentry/bundler-plugins": {
@@ -866,7 +864,7 @@
     },
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
-    "bun-types": "1.4.5-canary.20261203T141404",
+    "bun-types": "1.5.0",
     "cacache": {
       "glob": "^14.0.6",
     },
@@ -1647,30 +1645,6 @@
     "@opentelemetry/semantic-conventions": ["@opentelemetry/semantic-conventions@1.45.0", "", {}, "sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw=="],
 
     "@opentelemetry/sql-common": ["@opentelemetry/sql-common@0.42.0", "", { "dependencies": { "@opentelemetry/core": "^2.0.0" }, "peerDependencies": { "@opentelemetry/api": "^1.1.0" } }, "sha512-nwUwUU+8O8a4bnLqk6CodWeegGMEANgC94KTAhXcpGWLrW/2/hek/0ajNbjXnSOoNuCX+nteUPs46HFHhou9Xw=="],
-
-    "@oven/bun-darwin-aarch64": ["@oven/bun-darwin-aarch64@1.4.5-canary.20261203.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-KQn3uv+1uHu6BU5TrF8oerjzwgQt8p9AveKcIntNHwff3mN/NF4kJaqvhQfzCDX3tiS82TnczCvUpzKcP7N1Kw=="],
-
-    "@oven/bun-darwin-x64": ["@oven/bun-darwin-x64@1.4.5-canary.20261203.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-JgvUuHTcvAN5xU1Djm4gsNfx7Ql1SopTTNvoJ2jfTW09Aig6FPkZvO/+Kv8u43djBxjurqqM1EWWD24K/f98Lg=="],
-
-    "@oven/bun-freebsd-aarch64": ["@oven/bun-freebsd-aarch64@1.4.5-canary.20261203.1", "", { "os": "freebsd", "cpu": "arm64" }, "sha512-DL+8b4tuJi+qOUoD8Oh2jUnMnZIWBuKEgl+kkjWJ2RGnyb63p0G2ZlFQQWQjaXu+PpHxyWbOaB+9l2sF6JmS6w=="],
-
-    "@oven/bun-freebsd-x64": ["@oven/bun-freebsd-x64@1.4.5-canary.20261203.1", "", { "os": "freebsd", "cpu": "x64" }, "sha512-O6PPiWgwpe8uwa4yJVVx8ln0P3V294jRwhZpfNnZm1CPdrLoRbBIwqA4CJmxfJXOBVuKwejU3HwylOefElIzrQ=="],
-
-    "@oven/bun-linux-aarch64": ["@oven/bun-linux-aarch64@1.4.5-canary.20261203.1", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-ziVaintC09haRmNviXU2K3eecoZHqyfZjEJdNTebeJwbF8kx5X7Ar+J9I5PucXE9m5yXJnNdiqDbT5BSakifCg=="],
-
-    "@oven/bun-linux-aarch64-android": ["@oven/bun-linux-aarch64-android@1.4.5-canary.20261203.1", "", { "os": "android", "cpu": "arm64" }, "sha512-ONj4cBgdHauJEYilIismVzLNdzFgfsVTlM5TtWanBezcaf4r8HFYFGGH2TatdfZs6Mhcrf24zP2YiDU9plxJ9A=="],
-
-    "@oven/bun-linux-aarch64-musl": ["@oven/bun-linux-aarch64-musl@1.4.5-canary.20261203.1", "", { "os": "linux", "cpu": "arm64", "libc": "musl" }, "sha512-88pLC2jjVGKW7rGrQ8QTS71+204nyBOoo6NsTJ2Rl8LZeQBD2WEHO+2sPWfH6aCCzauewYQMPJde/8XHz1x9KA=="],
-
-    "@oven/bun-linux-x64": ["@oven/bun-linux-x64@1.4.5-canary.20261203.1", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-NDyh1NZhasHJ+B2gsay+fGr4qy+a9EcO6zSzbjYZhtQTu7uHXD69PNyqLSruOqAd9c8q+G7apTqsNp7Jvm1t6Q=="],
-
-    "@oven/bun-linux-x64-android": ["@oven/bun-linux-x64-android@1.4.5-canary.20261203.1", "", { "os": "android", "cpu": "x64" }, "sha512-tqS67Zx2Od7cpTxTpbsTsbvH0G31UWgjS/0eJh2K7x9dHl0mdx4V9s5yy+C/HhRugw0zA5mhjcOnYHlPTwbt9A=="],
-
-    "@oven/bun-linux-x64-musl": ["@oven/bun-linux-x64-musl@1.4.5-canary.20261203.1", "", { "os": "linux", "cpu": "x64", "libc": "musl" }, "sha512-hWpDVoi8V9D4DWP/xyg+fIBDmhjJH0tfBJuzSTRTx3sc3wcWwTkG6VNE8iDJaZbVsfbNFAPzl/utHJZEm9erfg=="],
-
-    "@oven/bun-windows-aarch64": ["@oven/bun-windows-aarch64@1.4.5-canary.20261203.1", "", { "os": "win32", "cpu": "arm64" }, "sha512-/5187XR1v8HA+3knLWprnGhVetPwYm8Y0p+uGEuxMXRkdshEA7KsvmafAELzEPIBjaZfBxMPD1McX72r2Mbjnw=="],
-
-    "@oven/bun-windows-x64": ["@oven/bun-windows-x64@1.4.5-canary.20261203.1", "", { "os": "win32", "cpu": "x64" }, "sha512-orwBHDC/ZpFuNPZcBavJ1fTRiAY79NrnNoWmnYKOedW+9ru30v33CbBgNGLF2Cu4RTzaft3o9W8Lt8qnupojWA=="],
 
     "@oxc-parser/binding-android-arm-eabi": ["@oxc-parser/binding-android-arm-eabi@0.121.0", "", { "os": "android", "cpu": "arm" }, "sha512-n07FQcySwOlzap424/PLMtOkbS7xOu8nsJduKL8P3COGHKgKoDYXwoAHCbChfgFpHnviehrLWIPX0lKGtbEk/A=="],
 
@@ -2646,9 +2620,7 @@
 
     "buffer-from": ["buffer-from@1.1.2", "", {}, "sha512-E+XQCRwSbaaiChtv6k6Dwgc+bx+Bs6vuKJHHl5kox/BaKbhiXzqQOwK4cO22yElGp2OCmjwVhT3HmxgyPGnJfQ=="],
 
-    "bun": ["bun@1.4.5-canary.20261203.1", "", { "optionalDependencies": { "@oven/bun-darwin-aarch64": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-darwin-x64": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-freebsd-aarch64": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-freebsd-x64": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-linux-aarch64": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-linux-aarch64-android": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-linux-aarch64-musl": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-linux-x64": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-linux-x64-android": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-linux-x64-musl": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-windows-aarch64": "1.4.5-canary.20261203.1+eb788fc", "@oven/bun-windows-x64": "1.4.5-canary.20261203.1+eb788fc" }, "os": [ "!aix", "!sunos", "!openbsd", ], "cpu": [ "x64", "arm64", ], "hasInstallScript": true, "bin": { "bun": "bin/bun.exe", "bunx": "bin/bunx.exe" } }, "sha512-WDadwCSpGBp0hZRt3ZIIQVmUduKwIh1pfhsiLXrTsyz7daIwpM0IwbxA/tvGeYKfh1rGpZtXft9YNN91PzNCgw=="],
-
-    "bun-types": ["bun-types@1.4.5-canary.20261203T141404", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-YtUf/bOzx4XUFI5Fb/r6myKq30duVHRoH5PtDaI9f9Q8uLQJrEaPdxKEY6M5XaPluiYOQaMhkY55T8S0PSQ7uA=="],
+    "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "bundle-require": ["bundle-require@5.1.0", "", { "dependencies": { "load-tsconfig": "^0.2.3" }, "peerDependencies": { "esbuild": ">=0.18" } }, ""],
 

@@ -11,10 +11,10 @@
   },
   "main": "src/index.ts",
   "scripts": {
-    "format": "../../script/bun-canary fmt --no-script .",
-    "lint": "../../script/bun-canary lint --no-script .",
-    "test": "../../script/bun-canary test --parallel src",
-    "test:watch": "../../script/bun-canary test src --watch",
+    "format": "bun fmt --no-script .",
+    "lint": "bun lint --no-script .",
+    "test": "bun test --parallel src",
+    "test:watch": "bun test src --watch",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {

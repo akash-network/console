@@ -13,8 +13,8 @@
   },
   "main": "src/index.ts",
   "scripts": {
-    "format": "../../script/bun-canary fmt --no-script .",
-    "lint": "../../script/bun-canary lint --no-script .",
+    "format": "bun fmt --no-script .",
+    "lint": "bun lint --no-script .",
     "validate:types": "tsc --noEmit && echo"
   },
   "dependencies": {

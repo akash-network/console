@@ -17,8 +17,8 @@
     "dc:down": "dc down",
     "dc:up:db": "dc up -d db",
     "dc:up:dev": "dc up",
-    "format": "script/bun-canary fmt --no-script --changed",
-    "format:check": "script/bun-canary fmt --no-script --check --changed",
+    "format": "bun fmt --no-script --changed",
+    "format:check": "bun fmt --no-script --check --changed",
     "indexer:dev": "turbo dev --filter=\"./apps/indexer\"",
     "preinstall": "node -e \"if(!(process.env.npm_config_user_agent||'').startsWith('bun/')){console.error('This repo uses bun: run bun install. npm and yarn are not used.');process.exit(1)}\"",
     "knip": "knip",
@@ -46,7 +46,6 @@
     "@stryker-mutator/core": "^10.0.0",
     "@stryker-mutator/vitest-runner": "^10.0.0",
     "@tailwindcss/typography": "^0.5.13",
-    "bun": "1.4.5-canary.20261203.1",
     "cross-env": "^7.0.3",
     "eslint-plugin-import-x": "^4.18.1",
     "husky": "^9.1.6",
@@ -60,7 +59,7 @@
     "turbo": "^2.9.18",
     "vitest": "^4.1.12"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "engines": {
     "node": "^24.24.0"
   },
@@ -87,14 +86,13 @@
     "@sentry/bundler-plugins": {
       "glob": "^14.0.6"
     },
-    "bun-types": "1.4.5-canary.20261203T141404"
+    "bun-types": "1.5.0"
   },
   "trustedDependencies": [
     "esbuild",
     "@swc/core",
     "@sentry/cli",
     "unrs-resolver",
-    "sharp",
-    "bun"
+    "sharp"
   ]
 }

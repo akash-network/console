@@ -25,7 +25,7 @@ WORKDIR /app
 # bun installs and builds; the production image runs node server.js and does not carry bun
 FROM base AS tooling
 
-COPY --from=oven/bun:1.4.4-alpine /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.5.0-alpine /usr/local/bin/bun /usr/local/bin/bun
 
 FROM tooling AS prepare
 

@@ -67,10 +67,14 @@ describe("toolchain", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("runs lint, fmt and test through the pinned canary", () => {
+  it("runs lint, fmt and test on the bun that packageManager pins, the same in every image", () => {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    const pinned = pkg.packageManager.replace(/^bun@/, "");
+    const images = ["Dockerfile.nextjs", "Dockerfile.node"].map(file => readFileSync(join(root, "packages/docker", file), "utf8"));
 
-    expect(pkg.devDependencies.bun).toMatch(/-canary\./);
-    expect(pkg.trustedDependencies).toContain("bun");
+    expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pkg.devDependencies.bun).toBeUndefined();
+    expect(pkg.overrides["bun-types"]).toBe(pinned);
+    images.forEach(image => expect(image).toContain(`oven/bun:${pinned}-alpine`));
   });
 });

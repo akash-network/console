@@ -16,12 +16,12 @@
   },
   "main": "src/index.ts",
   "scripts": {
-    "format": "../../script/bun-canary fmt --no-script .",
+    "format": "bun fmt --no-script .",
     "generate": "node --experimental-strip-types scripts/generate.ts && bun run format",
-    "lint": "../../script/bun-canary lint --no-script .",
-    "test": "bun run generate && ../../script/bun-canary test --parallel src",
-    "test:cov": "bun run generate && ../../script/bun-canary test --parallel src --coverage",
-    "test:watch": "../../script/bun-canary test src --watch",
+    "lint": "bun lint --no-script .",
+    "test": "bun run generate && bun test --parallel src",
+    "test:cov": "bun run generate && bun test --parallel src --coverage",
+    "test:watch": "bun test src --watch",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "devDependencies": {

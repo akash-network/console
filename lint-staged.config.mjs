@@ -20,8 +20,6 @@ function findOwningEslintConfig(absoluteFile) {
 
 const toArg = file => JSON.stringify(path.relative(gitRoot, file));
 
-const bunCanary = path.join(gitRoot, "script", "bun-canary");
-
 /**
  * Runs bun lint from the owning config's directory because the shared import resolver reads `./tsconfig.json` relative to
  * cwd, so linting from the git root stops resolving `@src` aliases and silently drops every rule that follows them.
@@ -35,13 +33,13 @@ function eslintCommandsByOwningConfig(files) {
   return [...filesByConfig].map(([config, group]) => {
     const configDir = path.dirname(config);
     const args = group.map(file => JSON.stringify(path.relative(configDir, file))).join(" ");
-    return `sh -c 'bin="$1"; cd "$2" || exit 1; shift 2; exec "$bin" lint --no-script --fix --quiet "$@"' sh ${JSON.stringify(bunCanary)} ${JSON.stringify(configDir)} ${args}`;
+    return `sh -c 'bin="$1"; cd "$2" || exit 1; shift 2; exec "$bin" lint --no-script --fix --quiet "$@"' sh bun ${JSON.stringify(configDir)} ${args}`;
   });
 }
 
 export default {
   "*": "secretlint --no-glob",
-  "*.{mjs,js,jsx,ts,tsx}": files => [...eslintCommandsByOwningConfig(files), `script/bun-canary fmt --no-script ${files.map(toArg).join(" ")}`],
+  "*.{mjs,js,jsx,ts,tsx}": files => [...eslintCommandsByOwningConfig(files), `bun fmt --no-script ${files.map(toArg).join(" ")}`],
   "package.json": "bunx sort-package-json",
   "bun.lock,**/*/package.json": "bun install --frozen-lockfile --ignore-scripts > /dev/null",
   "./packages/ui/**/*.ts": "bun run --cwd packages/ui validate:types",

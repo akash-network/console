@@ -19,8 +19,8 @@
     "./utils": "./utils/index.ts"
   },
   "scripts": {
-    "test": "../../script/bun-canary test --environment=jsdom --preload ./test-setup.ts --parallel",
-    "test:watch": "../../script/bun-canary test --environment=jsdom --preload ./test-setup.ts --watch",
+    "test": "bun test --environment=jsdom --preload ./test-setup.ts --parallel",
+    "test:watch": "bun test --environment=jsdom --preload ./test-setup.ts --watch",
     "validate:types": "tsc -p tsconfig.build.json --noEmit && echo"
   },
   "dependencies": {
