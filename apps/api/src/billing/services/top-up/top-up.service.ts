@@ -10,6 +10,7 @@ import { StripeTransactionService } from "@src/billing/services/stripe-transacti
 import { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
 import { TrialValidationService } from "@src/billing/services/trial-validation/trial-validation.service";
 import { AccountStatusGuard } from "@src/user/services/account-status-guard/account-status-guard.service";
+import { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
 
 /**
  * Namespace prefix added to a client attempt key so a top-up idempotency key can never collide with
@@ -29,7 +30,8 @@ export class TopUpService {
     private readonly paymentMethodService: PaymentMethodService,
     private readonly stripeTransactionService: StripeTransactionService,
     private readonly paymentRefusalService: PaymentRefusalService,
-    private readonly accountStatusGuard: AccountStatusGuard
+    private readonly accountStatusGuard: AccountStatusGuard,
+    private readonly sanctionedRegionScreeningService: SanctionedRegionScreeningService
   ) {}
 
   /**
@@ -46,7 +48,7 @@ export class TopUpService {
     payer: PayingPayer,
     params: { amount: number; paymentMethodId: string; idempotencyKey?: string; awaitResolved?: boolean }
   ): Promise<ConfirmPaymentResponse["data"]> {
-    await this.accountStatusGuard.assertMaySpend(payer.user);
+    await this.accountStatusGuard.assertMaySpend(await this.sanctionedRegionScreeningService.screen(payer.user, "checkout"));
 
     const userWallet = await this.userWalletRepository.findOneUsedBy(payer.user.id);
 

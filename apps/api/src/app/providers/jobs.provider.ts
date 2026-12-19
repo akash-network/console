@@ -80,6 +80,7 @@ import { ApplyAccountTerminationHandler } from "@src/user/services/apply-account
 import { CloseAccountDeploymentsHandler } from "@src/user/services/close-account-deployments/close-account-deployments.handler";
 import { NotifyAccountStatusChangeHandler } from "@src/user/services/notify-account-status-change/notify-account-status-change.handler";
 import { PurgeDeletedAccountHandler } from "@src/user/services/purge-deleted-account/purge-deleted-account.handler";
+import { AlertSanctionedRegionAccessHandler } from "@src/user/services/sanctioned-region-alert/sanctioned-region-alert.handler";
 import { BlockEmailDomainOfHeldSignupHandler } from "@src/workload-abuse/services/block-email-domain-of-held-signup/block-email-domain-of-held-signup.handler";
 import { BlockEmailDomainOfTerminatedAccountHandler } from "@src/workload-abuse/services/block-email-domain-of-terminated-account/block-email-domain-of-terminated-account.handler";
 import { BlockEmailDomainOfWalletHandler } from "@src/workload-abuse/services/block-email-domain-of-wallet/block-email-domain-of-wallet.handler";
@@ -191,6 +192,7 @@ export async function startJobQueues(): Promise<void> {
     container.resolve(CloseAccountDeploymentsHandler),
     container.resolve(ApplyAccountTerminationHandler),
     container.resolve(NotifyAccountStatusChangeHandler),
+    container.resolve(AlertSanctionedRegionAccessHandler),
     container.resolve(ExpireConfigureDraftHandler),
     container.resolve(OrganizationInvitationEmailHandler),
     container.resolve(AdminAccessRequestEmailHandler),

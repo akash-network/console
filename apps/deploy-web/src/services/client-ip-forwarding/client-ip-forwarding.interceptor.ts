@@ -2,7 +2,7 @@ import type { InternalAxiosRequestConfig } from "axios";
 
 import { requestExecutionContext } from "@src/lib/nextjs/requestExecutionContext";
 
-const headerNames = ["cf-connecting-ip", "x-forwarded-for", "user-agent"];
+const headerNames = ["cf-connecting-ip", "cf-ipcountry", "cf-region-code", "x-forwarded-for", "user-agent"];
 export function clientIpForwardingInterceptor(config: InternalAxiosRequestConfig) {
   const context = requestExecutionContext.getStore();
 

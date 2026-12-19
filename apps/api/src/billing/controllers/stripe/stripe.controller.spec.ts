@@ -23,6 +23,7 @@ import type { TransactionReportingService } from "@src/billing/services/transact
 import type { TrialActivationJobService } from "@src/billing/services/trial-activation-job/trial-activation-job.service";
 import type { WalletSettingService } from "@src/billing/services/wallet-settings/wallet-settings.service";
 import type { CreateLogger } from "@src/core/providers/logging.provider";
+import type { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
 import { StripeController } from "./stripe.controller";
 
 import { generateDatabaseStripeTransaction } from "@test/seeders/database-stripe-transaction.seeder";
@@ -89,6 +90,16 @@ describe(StripeController.name, () => {
 
       expect(stripe.createSetupIntent).toHaveBeenCalledWith(user.stripeCustomerId, { isFreeTrial: true, isCardOnly: false });
       expect(result).toEqual({ data: { clientSecret } });
+    });
+
+    it("screens the payer for access from a sanctioned region at checkout", async () => {
+      const { controller, stripe, customerService, sanctionedRegionScreeningService, user } = setup();
+      customerService.getStripeCustomerId.mockResolvedValue(user.stripeCustomerId!);
+      stripe.createSetupIntent.mockResolvedValue(mock<Stripe.Response<Stripe.SetupIntent>>({ client_secret: faker.string.alphanumeric(32) }));
+
+      await controller.createSetupIntent({ cardOnly: true });
+
+      expect(sanctionedRegionScreeningService.screen).toHaveBeenCalledWith(user, "checkout");
     });
 
     it("passes isFreeTrial false when user wallet is not trialing", async () => {
@@ -487,6 +498,7 @@ describe(StripeController.name, () => {
     const paymentRefusalService = mock<PaymentRefusalService>();
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
+    const sanctionedRegionScreeningService = mock<SanctionedRegionScreeningService>({ screen: vi.fn(async user => user) });
     const controller = new StripeController(
       stripe,
       stripeTransaction,
@@ -503,6 +515,7 @@ describe(StripeController.name, () => {
       autoReloadPauseService,
       payerService,
       paymentRefusalService,
+      sanctionedRegionScreeningService,
       createLogger
     );
     container.register(AuthService, { useValue: authService });
@@ -526,7 +539,8 @@ describe(StripeController.name, () => {
       payerService,
       paymentRefusalService,
       payer,
-      user
+      user,
+      sanctionedRegionScreeningService
     };
   }
 });
