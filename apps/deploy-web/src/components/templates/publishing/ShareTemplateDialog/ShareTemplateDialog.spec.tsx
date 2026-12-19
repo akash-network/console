@@ -32,7 +32,7 @@ const TEMPLATE: SharedTemplate = {
 };
 const IN_GALLERY: SharedTemplate = { ...TEMPLATE, visibility: "public", isListed: true };
 const READY: TemplatePublishReadiness = {
-  termsVersion: "2026-11",
+  termsVersion: "2026-12",
   requirements: [
     { key: "email_verified", met: true },
     { key: "organization_payment", met: true },
@@ -254,7 +254,7 @@ describe(ShareTemplateDialog.name, () => {
     });
 
     it("asks for a reload when the API asks for terms this page does not show", async () => {
-      const { readPanelProps } = setup({ readiness: { ...READY, termsVersion: "2026-12" } });
+      const { readPanelProps } = setup({ readiness: { ...READY, termsVersion: "2027-01" } });
 
       await acceptTerms();
 
@@ -278,7 +278,7 @@ describe(ShareTemplateDialog.name, () => {
 
       await acceptAndPublish();
 
-      expect(publish).toHaveBeenCalledWith({ id: "tpl-webui", data: { acceptedTermsVersion: "2026-11" } });
+      expect(publish).toHaveBeenCalledWith({ id: "tpl-webui", data: { acceptedTermsVersion: "2026-12" } });
       expect(enqueueSnackbar).toHaveBeenCalledWith(
         expect.objectContaining({
           props: expect.objectContaining({ title: "The template is public", subTitle: "It's in the gallery now.", iconVariant: "success" })
@@ -531,7 +531,7 @@ describe(ShareTemplateDialog.name, () => {
       act(() => readPanelProps().onAcceptedTermsChange(true));
       await userEvent.click(screen.getByRole("button", { name: "Add to gallery" }));
 
-      expect(publish).toHaveBeenCalledWith({ id: "tpl-webui", data: { acceptedTermsVersion: "2026-11" } });
+      expect(publish).toHaveBeenCalledWith({ id: "tpl-webui", data: { acceptedTermsVersion: "2026-12" } });
       expect(screen.getByText("In the gallery.")).toBeInTheDocument();
     });
 

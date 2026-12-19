@@ -108,7 +108,7 @@ describe("Marketplace template removal", () => {
         read(`/v1/user-templates/${template.id}/versions`),
         read(`/v1/user-templates/${template.id}/versions/1`),
         asOwner(`/v1/user-templates/${template.id}/publish-readiness`),
-        asOwner(`/v1/user-templates/${template.id}/publish`, { method: "POST", body: { data: { acceptedTermsVersion: "2026-11" } } }),
+        asOwner(`/v1/user-templates/${template.id}/publish`, { method: "POST", body: { data: { acceptedTermsVersion: "2026-12" } } }),
         asOwner(`/v1/user-templates/${template.id}`, { method: "PATCH", body: { data: { title: "Back again" } } }),
         asOwner(`/v1/user-templates/${template.id}/versions`, { method: "POST", body: { data: { sdl: "version: '2.0'", askedValues: [], baseVersion: 1 } } }),
         asOwner(`/v1/user-templates/${template.id}`, { method: "DELETE" }),
