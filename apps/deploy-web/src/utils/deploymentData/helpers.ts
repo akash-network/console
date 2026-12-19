@@ -1,5 +1,7 @@
 import type { Manifest as AkashManifest, SDLInput } from "@akashnetwork/chain-sdk/web";
-import { generateManifest, generateManifestVersion, manifestToSortedJSON, yaml } from "@akashnetwork/chain-sdk/web";
+import { generateManifestVersion, manifestToSortedJSON, yaml } from "@akashnetwork/chain-sdk/web";
+
+import { generateManifest } from "@src/utils/sdl/manifest";
 
 export class CustomValidationError extends Error {
   constructor(message: string) {
