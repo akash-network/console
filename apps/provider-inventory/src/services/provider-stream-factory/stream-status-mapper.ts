@@ -5,7 +5,7 @@ import type {
   ResourcePair as SdkResourcePair,
   Status as ProviderStatus,
   Storage as SdkStorage
-} from "@akashnetwork/chain-sdk/private-types/provider.akash.v1";
+} from "@akashnetwork/provider-stream-sdk/private-types/provider.akash.v1";
 
 import type { ClusterState, CpuInfo, GpuInfo, NodeState, RawPair } from "@src/types/inventory";
 
