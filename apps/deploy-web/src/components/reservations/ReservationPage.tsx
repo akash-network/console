@@ -1,29 +1,47 @@
 "use client";
 import type { FC } from "react";
-import { Card, Skeleton } from "@akashnetwork/ui/components";
+import { Badge, Button, Card, Skeleton } from "@akashnetwork/ui/components";
+import { cn } from "@akashnetwork/ui/utils";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { NextSeo } from "next-seo";
 
 import Layout from "@src/components/layout/Layout";
 import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
-import { SettingsSection } from "@src/components/layout/SettingsSection/SettingsSection";
+import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useFlag } from "@src/hooks/useFlag";
 import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
+import { UrlService } from "@src/utils/urlUtils";
 import { describeHardware, formatCents, formatDay, timeLeft, useNow } from "./reservationFormat";
 
-export const DEPENDENCIES = { Layout, SettingsLayout, useFlag, useTeamReservationsQuery, useNow };
+export const DEPENDENCIES = { Layout, SettingsLayout, useFlag, useTeamReservationsQuery, useNow, useSelectedReservationId, useActiveOrganization };
 
 type Props = { dependencies?: typeof DEPENDENCIES };
 
 export const ReservationPage: FC<Props> = ({ dependencies: d = DEPENDENCIES }) => {
   const isEnabled = d.useFlag("reservations");
   const { data: reservations, isLoading, isError } = d.useTeamReservationsQuery();
+  const selectedId = d.useSelectedReservationId();
+  const { activeOrganization } = d.useActiveOrganization();
   const now = d.useNow();
+  const reservation = reservations?.find(({ id }) => id === selectedId) ?? reservations?.[0];
+  const hasReservation = isEnabled && !!reservation;
 
   return (
     <d.Layout disableContainer containerClassName="flex h-full flex-col justify-between">
       <NextSeo title="Reservation" />
-      <d.SettingsLayout title="Reservation" description="GPUs held for your team on a provider, paid by the month.">
+      <d.SettingsLayout
+        title="Reservation"
+        description={hasReservation ? describeHold(reservation, activeOrganization?.name) : "GPUs held for your team on a provider, paid by the month."}
+        headerActions={
+          hasReservation && (
+            <Button asChild size="sm">
+              <Link href={UrlService.newDeployment()}>New deployment</Link>
+            </Button>
+          )
+        }
+      >
         {!isEnabled || (!isLoading && !isError && !reservations?.length) ? (
           <p className="text-sm text-muted-foreground">This team has no reservation.</p>
         ) : isLoading ? (
@@ -31,14 +49,43 @@ export const ReservationPage: FC<Props> = ({ dependencies: d = DEPENDENCIES }) =
         ) : isError ? (
           <p className="text-sm text-muted-foreground">{"Couldn't load your reservation. Refresh the page to try again."}</p>
         ) : (
-          reservations!.map(reservation => <ReservationCard key={reservation.id} reservation={reservation} now={now} />)
+          <>
+            {reservations!.length > 1 && <ReservationPicker reservations={reservations!} selectedId={reservation!.id} />}
+            <ReservationDetail reservation={reservation!} now={now} />
+          </>
         )}
       </d.SettingsLayout>
     </d.Layout>
   );
 };
 
-function ReservationCard({ reservation, now }: { reservation: TeamReservation; now: Date }) {
+function describeHold(reservation: TeamReservation, teamName: string | undefined): string {
+  const holder = teamName ?? "your team";
+  return `${reservation.gpuCount} ${reservation.gpuModel} GPUs held for ${holder} until ${formatDay(reservation.endsAt)}. Each month is invoiced to the team.`;
+}
+
+function ReservationPicker({ reservations, selectedId }: { reservations: TeamReservation[]; selectedId: string }) {
+  return (
+    <nav aria-label="Reservations" className="flex flex-wrap gap-2">
+      {reservations.map(reservation => (
+        <Link
+          key={reservation.id}
+          href={UrlService.reservation(reservation.id)}
+          aria-current={reservation.id === selectedId ? "page" : undefined}
+          className={cn(
+            "rounded-md border border-border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted",
+            reservation.id === selectedId && "border-foreground text-foreground"
+          )}
+        >
+          {describeHardware(reservation)} · until {formatDay(reservation.endsAt)}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function ReservationDetail({ reservation, now }: { reservation: TeamReservation; now: Date }) {
+  const hasStarted = new Date(reservation.startsAt).getTime() <= now.getTime();
   const stats = [
     { label: "Reserved", value: `${reservation.gpuCount} GPUs` },
     { label: "Monthly fee", value: formatCents(reservation.monthlyFeeCents) },
@@ -47,7 +94,7 @@ function ReservationCard({ reservation, now }: { reservation: TeamReservation; n
   ];
 
   return (
-    <SettingsSection title={describeHardware(reservation)}>
+    <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map(stat => (
           <Card key={stat.label} className="flex flex-col gap-1 rounded-xl p-5 shadow-none">
@@ -56,13 +103,27 @@ function ReservationCard({ reservation, now }: { reservation: TeamReservation; n
           </Card>
         ))}
       </div>
-      <Card className="mt-4 flex flex-col gap-1 rounded-xl p-5 shadow-none">
-        <span className="text-sm font-semibold">{describeHardware(reservation)}</span>
-        <span className="break-all font-mono text-[13px] text-muted-foreground">{reservation.providerAddress}</span>
-        <span className="mt-2 text-sm text-muted-foreground">
-          Held for your team until {formatDay(reservation.endsAt)}. Each month is invoiced to the team, due 30 days later.
-        </span>
-      </Card>
-    </SettingsSection>
+      <section className="flex flex-col gap-3">
+        <h2 className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">Your hardware</h2>
+        <Card className="flex items-start justify-between gap-4 rounded-xl p-5 shadow-none">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h3 className="text-[15px] font-semibold">{describeHardware(reservation)}</h3>
+            <Link
+              href={UrlService.providerDetail(reservation.providerAddress)}
+              className="break-all font-mono text-[13px] text-muted-foreground hover:underline"
+            >
+              {reservation.providerAddress}
+            </Link>
+          </div>
+          <Badge variant={hasStarted ? "success" : "outline"} className="shrink-0">
+            {hasStarted ? "Active" : `Starts ${formatDay(reservation.startsAt)}`}
+          </Badge>
+        </Card>
+      </section>
+    </>
   );
+}
+
+function useSelectedReservationId(): string | undefined {
+  return useSearchParams()?.get("id") ?? undefined;
 }

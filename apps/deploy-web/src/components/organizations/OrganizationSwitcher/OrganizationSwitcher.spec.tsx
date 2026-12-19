@@ -10,18 +10,19 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 describe(OrganizationSwitcher.name, () => {
-  it("nests the active team's reservation under it, with its end date, and opens the reservation page from it", async () => {
+  it("lists the active team's reservations in their own section, named with the team and end date, and opens the reservation page from one", async () => {
     const { user, push, onNavigate, switchOrganization } = setup({ activeId: "org-2", reservations: [RESERVATION] });
 
     await user.click(screen.getByRole("button", { name: "Acme Corp, switch organization" }));
     const menu = await screen.findByRole("menu");
-    const row = within(menu).getByRole("menuitem", { name: /8× H100.*Reserved.*until Dec 31, 2027/ });
-    const team = within(menu).getByRole("menuitemradio", { name: /Acme Corp/ });
+    const row = within(menu).getByRole("menuitem", { name: /8× H100.*Acme Corp · until Dec 31, 2027/ });
+    const label = within(menu).getByText("Reservations");
 
-    expect(team.nextElementSibling).toBe(row);
+    expect(label.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(menu).getByText("Organizations").compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(row);
 
-    expect(push).toHaveBeenCalledWith("/reservation");
+    expect(push).toHaveBeenCalledWith("/reservation?id=reservation-1");
     expect(onNavigate).toHaveBeenCalled();
     expect(switchOrganization).not.toHaveBeenCalled();
   });
@@ -31,7 +32,8 @@ describe(OrganizationSwitcher.name, () => {
 
     await user.click(screen.getByRole("button", { name: "Acme Corp, switch organization" }));
 
-    expect(within(await screen.findByRole("menu")).queryByText("Reserved")).not.toBeInTheDocument();
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByText("Reservations")).not.toBeInTheDocument();
   });
 
   it("shows a person without a team their personal account, a prompt to deploy as a team and the create row", async () => {

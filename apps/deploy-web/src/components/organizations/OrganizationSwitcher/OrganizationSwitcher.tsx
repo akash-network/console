@@ -1,5 +1,4 @@
 "use client";
-import { Fragment } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,7 +8,7 @@ import {
   DropdownMenuTrigger
 } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
-import { Check, ChevronsUpDown, Plus, Users } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, Server, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { describeHardware, formatDay } from "@src/components/reservations/reservationFormat";
@@ -67,20 +66,22 @@ export function OrganizationSwitcher({ dependencies: d = DEPENDENCIES, layout = 
     onNavigate?.();
   };
 
-  const openReservation = () => {
-    router.push(UrlService.reservation());
+  const openReservation = (reservation: TeamReservation) => {
+    router.push(UrlService.reservation(reservation.id));
     onNavigate?.();
   };
 
-  /** A reservation sits under the team that pays for it, the active one: the list comes from that team's billing. */
+  /** A reservation is paid by the active team, so its list comes from that team's billing and names it. */
   const renderReservationRow = (reservation: TeamReservation) => (
-    <DropdownMenuItem key={reservation.id} className={cn(ROW_CLASSES, "ml-[19px] rounded-l-none border-l border-border")} onSelect={openReservation}>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-center gap-2 truncate">
-          {describeHardware(reservation)}
-          <span className={cn(BADGE_CLASSES, PERSONAL_BADGE_CLASSES)}>Reserved</span>
+    <DropdownMenuItem key={reservation.id} className={ROW_CLASSES} onSelect={() => openReservation(reservation)}>
+      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-foreground text-background">
+        <Server className="h-3 w-3" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col py-1.5">
+        <span className="truncate">{describeHardware(reservation)}</span>
+        <span className="truncate text-xs font-normal text-muted-foreground">
+          {activeOrganization.name} · until {formatDay(reservation.endsAt)}
         </span>
-        <span className="truncate text-xs font-normal text-muted-foreground">until {formatDay(reservation.endsAt)}</span>
       </span>
     </DropdownMenuItem>
   );
@@ -122,21 +123,23 @@ export function OrganizationSwitcher({ dependencies: d = DEPENDENCIES, layout = 
         align={layout === "sheet" ? "start" : "end"}
         sideOffset={6}
         collisionPadding={8}
-        className="organization-switcher-menu w-[292px] max-w-[calc(100vw-1rem)] rounded-[11px] p-[5px] shadow-[0_16px_38px_-12px_rgba(0,0,0,0.28)]"
+        className="organization-switcher-menu w-[340px] max-w-[calc(100vw-1rem)] rounded-[11px] p-[5px] shadow-[0_16px_38px_-12px_rgba(0,0,0,0.28)]"
       >
         {personalOrganization && renderRow(personalOrganization)}
         {hasTeams ? (
           <>
             <DropdownMenuLabel className={SECTION_LABEL_CLASSES}>Organizations</DropdownMenuLabel>
-            {teamOrganizations.map(organization => (
-              <Fragment key={organization.id}>
-                {renderRow(organization)}
-                {organization.id === activeOrganization.id && reservations?.map(renderReservationRow)}
-              </Fragment>
-            ))}
+            {teamOrganizations.map(renderRow)}
           </>
         ) : (
           <NoTeamsPrompt />
+        )}
+        {reservations && reservations.length > 0 && (
+          <>
+            <DropdownMenuSeparator className="my-[5px] bg-border" />
+            <DropdownMenuLabel className={SECTION_LABEL_CLASSES}>Reservations</DropdownMenuLabel>
+            {reservations.map(renderReservationRow)}
+          </>
         )}
         {onCreateOrganization && (
           <>

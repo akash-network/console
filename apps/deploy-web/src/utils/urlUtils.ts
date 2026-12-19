@@ -68,7 +68,7 @@ export const UrlService = {
   userFavorites: () => `/user/settings/favorites`,
   userProfile: (username: string) => `/profile/${username}`,
   usage: () => "/usage",
-  reservation: () => "/reservation",
+  reservation: (id?: string) => `/reservation${appendSearchParams({ id })}`,
   billing: ({ openPayment, setupAutoTopUp }: { openPayment?: boolean; setupAutoTopUp?: boolean } = {}) =>
     `/billing${appendSearchParams({ openPayment, setupAutoTopUp })}`,
   referrals: () => "/referrals",
