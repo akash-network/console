@@ -1,4 +1,5 @@
 import { faker } from "@faker-js/faker";
+import nock from "nock";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
@@ -7,7 +8,15 @@ import { envSchema } from "@src/git-deployment/config/env.config";
 import { matchesRegistrySecret } from "@src/git-deployment/lib/registry-secret/registry-secret";
 import type { RegistryCredentialRepository } from "@src/git-deployment/repositories/registry-credential/registry-credential.repository";
 import type { RegistryTokenService } from "@src/git-deployment/services/registry-token/registry-token.service";
-import { IMAGE_MEASURE_DEADLINE_MS, ImageRegistryService, MAX_IMAGE_LAYERS, MAX_INDEX_ENTRIES, MAX_MANIFEST_BYTES } from "./image-registry.service";
+import {
+  IMAGE_MEASURE_DEADLINE_MS,
+  ImageRegistryService,
+  MAX_IMAGE_LAYERS,
+  MAX_INDEX_ENTRIES,
+  MAX_MANIFEST_BYTES,
+  MAX_TAG_PAGES,
+  REGISTRY_CALL_DEADLINE_MS
+} from "./image-registry.service";
 
 const HOST = "registry.example.com";
 const IMAGE = { appId: "app-1", buildId: "build-1" };
@@ -25,6 +34,9 @@ const DOCKER_IMAGE = "application/vnd.docker.distribution.manifest.v2+json";
 const OCI_INDEX = "application/vnd.oci.image.index.v1+json";
 const DOCKER_LIST = "application/vnd.docker.distribution.manifest.list.v2+json";
 const MANIFEST_TYPES = `${OCI_INDEX}, ${DOCKER_LIST}, ${OCI_IMAGE}, ${DOCKER_IMAGE}`;
+const REGISTRY_ORIGIN = "https://registry.example.com";
+const REPOSITORY_PATH = "/v2/apps/app-1";
+const TAGS_PATH = `${REPOSITORY_PATH}/tags/list`;
 const NOT_CONFIGURED = {
   status: 503,
   message: "Git deployments have no image registry in this Console environment",
@@ -172,7 +184,7 @@ describe(ImageRegistryService.name, () => {
 
       const image = await service.findPushedImage(IMAGE);
 
-      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 34_507_000 });
+      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, digest: DIGEST, bytes: 34_507_000 });
       expect(fetchMock).toHaveBeenCalledTimes(4);
       expect(fetchMock).toHaveBeenCalledWith(ROOT_URL, { headers: { Accept: MANIFEST_TYPES }, signal: expect.any(AbortSignal) });
       expect(fetchMock).toHaveBeenCalledWith(`${BASE_URL}/blobs/${BASE_LAYER_DIGEST}`, { method: "HEAD", headers: {}, signal: expect.any(AbortSignal) });
@@ -189,7 +201,7 @@ describe(ImageRegistryService.name, () => {
         }
       });
 
-      expect(await service.findPushedImage(IMAGE)).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 3_000 });
+      expect(await service.findPushedImage(IMAGE)).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, digest: DIGEST, bytes: 3_000 });
       expect(fetchMock).toHaveBeenCalledWith("http://registry.example.com/v2/apps/app-1/manifests/build-1", {
         headers: { Accept: MANIFEST_TYPES },
         signal: expect.any(AbortSignal)
@@ -214,7 +226,7 @@ describe(ImageRegistryService.name, () => {
 
       const image = await service.findPushedImage(IMAGE);
 
-      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 63_000 });
+      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, digest: DIGEST, bytes: 63_000 });
       expect(urlsAskedOf(fetchMock).filter(url => url === `${BASE_URL}/blobs/${BASE_LAYER_DIGEST}`)).toHaveLength(1);
     });
 
@@ -253,7 +265,7 @@ describe(ImageRegistryService.name, () => {
         }
       });
 
-      expect(await service.findPushedImage(IMAGE)).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: undefined });
+      expect(await service.findPushedImage(IMAGE)).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, digest: DIGEST, bytes: undefined });
       expect(logger.warn).toHaveBeenCalledWith({
         event: "IMAGE_SIZE_UNKNOWN",
         appId: "app-1",
@@ -481,7 +493,7 @@ describe(ImageRegistryService.name, () => {
 
       const image = await service.findPushedImage(IMAGE);
 
-      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, bytes: 3_000 });
+      expect(image).toEqual({ reference: `registry.example.com/apps/app-1@${DIGEST}`, digest: DIGEST, bytes: 3_000 });
       expect(registryTokenService.signConsolePullToken).toHaveBeenCalledTimes(1);
       expect(registryTokenService.signConsolePullToken).toHaveBeenCalledWith("app-1");
       expect(authorizationsSentBy(fetchMock)).toEqual([undefined, "Bearer signed-pull-token", "Bearer signed-pull-token", "Bearer signed-pull-token"]);
@@ -565,6 +577,259 @@ describe(ImageRegistryService.name, () => {
     });
   });
 
+  describe("listTags", () => {
+    it("lists the App's tags without credentials while the registry asks for none", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      const registry = nock(REGISTRY_ORIGIN, { badheaders: ["authorization"] })
+        .get(TAGS_PATH)
+        .query({ n: "100" })
+        .reply(200, { name: "apps/app-1", tags: ["build-1", "side"] });
+
+      expect(await service.listTags("app-1")).toEqual(["build-1", "side"]);
+      expect(registry.isDone()).toBe(true);
+    });
+
+    it("follows the registry's link to every next page", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN)
+        .get(TAGS_PATH)
+        .query({ n: "100" })
+        .reply(200, { tags: ["a"] }, { Link: `<${TAGS_PATH}?last=a&n=100>; rel="next"` })
+        .get(TAGS_PATH)
+        .query({ last: "a", n: "100" })
+        .reply(200, { tags: ["b"] }, { Link: `<${TAGS_PATH}?last=b&n=100>; rel=next` })
+        .get(TAGS_PATH)
+        .query({ last: "b", n: "100" })
+        .reply(200, { tags: ["c"] });
+
+      expect(await service.listTags("app-1")).toEqual(["a", "b", "c"]);
+    });
+
+    it("asks the next page of the configured registry even when the link names another host", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      const registry = nock(REGISTRY_ORIGIN)
+        .get(TAGS_PATH)
+        .query({ n: "100" })
+        .reply(200, { tags: ["a"] }, { Link: `<https://elsewhere.example.com${TAGS_PATH}?last=a&n=100>; rel="next"` })
+        .get(TAGS_PATH)
+        .query({ last: "a", n: "100" })
+        .reply(200, { tags: ["b"] });
+
+      expect(await service.listTags("app-1")).toEqual(["a", "b"]);
+      expect(registry.isDone()).toBe(true);
+    });
+
+    it("throws when the link points at another repository's tags", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN)
+        .get(TAGS_PATH)
+        .query(true)
+        .reply(200, { tags: ["a"] }, { Link: `</v2/apps/app-2/tags/list?last=a>; rel="next"` });
+
+      await expect(service.listTags("app-1")).rejects.toThrow("The image registry linked the next page of tags to /v2/apps/app-2/tags/list");
+    });
+
+    it("stops at a link that is not to the next page", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN)
+        .get(TAGS_PATH)
+        .query(true)
+        .reply(200, { tags: ["a"] }, { Link: `<${TAGS_PATH}?last=a>; rel="prev"` });
+
+      expect(await service.listTags("app-1")).toEqual(["a"]);
+    });
+
+    it("throws once the tags run past the page bound", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN)
+        .get(TAGS_PATH)
+        .query(true)
+        .times(MAX_TAG_PAGES)
+        .reply(200, { tags: ["a"] }, { Link: `<${TAGS_PATH}?last=a&n=100>; rel="next"` });
+
+      await expect(service.listTags("app-1")).rejects.toThrow(`The tags of App app-1 run past ${MAX_TAG_PAGES} pages`);
+    });
+
+    it("leaves out names that are no tag a registry accepts", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN)
+        .get(TAGS_PATH)
+        .query(true)
+        .reply(200, { tags: ["v1.2_3-rc", "../../_catalog", "-dash", ".dot", "x".repeat(129), "y".repeat(128)] });
+
+      expect(await service.listTags("app-1")).toEqual(["v1.2_3-rc", "y".repeat(128)]);
+    });
+
+    it.each([
+      { case: "a repository the registry does not know", status: 404, body: { errors: [{ code: "NAME_UNKNOWN" }] } },
+      { case: "a repository whose tags were all deleted", status: 200, body: { name: "apps/app-1", tags: null } },
+      { case: "an answer without tags", status: 200, body: { name: "apps/app-1" } }
+    ])("returns no tags for $case", async ({ status, body }) => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN).get(TAGS_PATH).query(true).reply(status, body);
+
+      expect(await service.listTags("app-1")).toEqual([]);
+    });
+
+    it("throws when the registry fails", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN).get(TAGS_PATH).query(true).reply(500);
+
+      await expect(service.listTags("app-1")).rejects.toThrow("The image registry answered with status 500 for the tags of App app-1");
+    });
+
+    it("throws on a tag list larger than the bound", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN)
+        .get(TAGS_PATH)
+        .query(true)
+        .reply(200, JSON.stringify({ tags: Array.from({ length: 9_000 }, (_, index) => `${"t".repeat(120)}${index}`) }));
+
+      await expect(service.listTags("app-1")).rejects.toThrow("The manifest is larger than 1048576 bytes");
+    });
+
+    it("lists over plain HTTP from a registry that is not served over HTTPS", async () => {
+      const { service } = setup({ host: HOST, insecure: "true", network: "nock" });
+      nock(`http://${HOST}`)
+        .get(TAGS_PATH)
+        .query(true)
+        .reply(200, { tags: ["a"] });
+
+      expect(await service.listTags("app-1")).toEqual(["a"]);
+    });
+
+    it("switches to a token Console signs its pruner once the registry challenges, and keeps it for every page", async () => {
+      const { service, registryTokenService } = setup({ host: HOST, network: "nock", pruneToken: "signed-prune-token" });
+      nock(REGISTRY_ORIGIN, { badheaders: ["authorization"] })
+        .get(TAGS_PATH)
+        .query(true)
+        .reply(401, "", { "WWW-Authenticate": BEARER_CHALLENGE });
+      nock(REGISTRY_ORIGIN, { reqheaders: { authorization: "Bearer signed-prune-token" } })
+        .get(TAGS_PATH)
+        .query({ n: "100" })
+        .reply(200, { tags: ["a"] }, { Link: `<${TAGS_PATH}?last=a&n=100>; rel="next"` })
+        .get(TAGS_PATH)
+        .query({ last: "a", n: "100" })
+        .reply(200, { tags: ["b"] });
+
+      expect(await service.listTags("app-1")).toEqual(["a", "b"]);
+      expect(registryTokenService.signConsolePruneToken.mock.calls).toEqual([["app-1"]]);
+      expect(registryTokenService.signConsolePullToken).not.toHaveBeenCalled();
+    });
+
+    it("gives up after the deadline of one registry call", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort());
+      nock(REGISTRY_ORIGIN).get(TAGS_PATH).query(true).reply(200, { tags: [] });
+
+      await expect(service.listTags("app-1")).rejects.toThrow();
+      expect(AbortSignal.timeout).toHaveBeenCalledWith(REGISTRY_CALL_DEADLINE_MS);
+    });
+
+    it("throws a 503 without asking anyone when there is no registry", async () => {
+      const { service } = setup({ network: "nock" });
+
+      await expect(service.listTags("app-1")).rejects.toMatchObject(NOT_CONFIGURED);
+    });
+  });
+
+  describe("findManifestDigest", () => {
+    it("returns the digest the registry answers a tag with, asking for every manifest type Console reads", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN, { badheaders: ["authorization"] })
+        .matchHeader("accept", MANIFEST_TYPES)
+        .head(`${REPOSITORY_PATH}/manifests/side`)
+        .reply(200, undefined, { "Docker-Content-Digest": DIGEST });
+
+      expect(await service.findManifestDigest("app-1", "side")).toBe(DIGEST);
+    });
+
+    it("returns undefined for a tag the registry does not have", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN).head(`${REPOSITORY_PATH}/manifests/side`).reply(404);
+
+      expect(await service.findManifestDigest("app-1", "side")).toBeUndefined();
+    });
+
+    it.each([
+      { case: "the registry fails", status: 500, headers: { "Docker-Content-Digest": DIGEST } },
+      { case: "the registry answers without a digest", status: 200, headers: {} as Record<string, string> },
+      { case: "the registry answers with something other than a digest", status: 200, headers: { "Docker-Content-Digest": "sha256:../../x" } }
+    ])("throws when $case", async ({ status, headers }) => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN).head(`${REPOSITORY_PATH}/manifests/side`).reply(status, undefined, headers);
+
+      await expect(service.findManifestDigest("app-1", "side")).rejects.toThrow(
+        `The image registry answered with status ${status} and no digest for tag side of App app-1`
+      );
+    });
+
+    it("switches to a token Console signs its pruner once the registry challenges", async () => {
+      const { service, registryTokenService } = setup({ host: HOST, network: "nock", pruneToken: "signed-prune-token" });
+      nock(REGISTRY_ORIGIN, { badheaders: ["authorization"] })
+        .head(`${REPOSITORY_PATH}/manifests/side`)
+        .reply(401, undefined, { "WWW-Authenticate": BEARER_CHALLENGE });
+      nock(REGISTRY_ORIGIN, { reqheaders: { authorization: "Bearer signed-prune-token" } })
+        .head(`${REPOSITORY_PATH}/manifests/side`)
+        .reply(200, undefined, { "Docker-Content-Digest": DIGEST });
+
+      expect(await service.findManifestDigest("app-1", "side")).toBe(DIGEST);
+      expect(registryTokenService.signConsolePruneToken).toHaveBeenCalledWith("app-1");
+    });
+  });
+
+  describe("deleteManifest", () => {
+    it("deletes the manifest by digest", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      const registry = nock(REGISTRY_ORIGIN, { badheaders: ["authorization"] })
+        .delete(`${REPOSITORY_PATH}/manifests/${DIGEST}`)
+        .reply(202);
+
+      expect(await service.deleteManifest("app-1", DIGEST)).toBe("deleted");
+      expect(registry.isDone()).toBe(true);
+    });
+
+    it.each([
+      { case: "already gone for a manifest the registry no longer has", status: 404, deletion: "gone" },
+      { case: "unsupported while the registry keeps deletion turned off", status: 405, deletion: "unsupported" }
+    ])("reports it $case", async ({ status, deletion }) => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN)
+        .delete(`${REPOSITORY_PATH}/manifests/${DIGEST}`)
+        .reply(status, { errors: [{ code: "UNSUPPORTED" }] });
+
+      expect(await service.deleteManifest("app-1", DIGEST)).toBe(deletion);
+    });
+
+    it("throws when the registry fails", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      nock(REGISTRY_ORIGIN).delete(`${REPOSITORY_PATH}/manifests/${DIGEST}`).reply(500);
+
+      await expect(service.deleteManifest("app-1", DIGEST)).rejects.toThrow(`The image registry answered with status 500 deleting ${DIGEST} of App app-1`);
+    });
+
+    it("refuses anything but a digest without asking the registry", async () => {
+      const { service } = setup({ host: HOST, network: "nock" });
+      const registry = nock(REGISTRY_ORIGIN).delete(/.*/).reply(202);
+
+      await expect(service.deleteManifest("app-1", "build-1")).rejects.toThrow();
+      expect(registry.isDone()).toBe(false);
+    });
+
+    it("switches to a token Console signs its pruner once the registry challenges", async () => {
+      const { service, registryTokenService } = setup({ host: HOST, network: "nock", pruneToken: "signed-prune-token" });
+      nock(REGISTRY_ORIGIN, { badheaders: ["authorization"] })
+        .delete(`${REPOSITORY_PATH}/manifests/${DIGEST}`)
+        .reply(401, undefined, { "WWW-Authenticate": BEARER_CHALLENGE });
+      nock(REGISTRY_ORIGIN, { reqheaders: { authorization: "Bearer signed-prune-token" } })
+        .delete(`${REPOSITORY_PATH}/manifests/${DIGEST}`)
+        .reply(202);
+
+      expect(await service.deleteManifest("app-1", DIGEST)).toBe("deleted");
+      expect(registryTokenService.signConsolePruneToken).toHaveBeenCalledWith("app-1");
+    });
+  });
+
   function imageManifest(config: string, layers: string[]) {
     return { config: { digest: config, size: 1 }, layers: layers.map(digest => ({ digest, size: 1 })) };
   }
@@ -614,6 +879,8 @@ describe(ImageRegistryService.name, () => {
     password?: string;
     insecure?: "true" | "false";
     pullToken?: string;
+    pruneToken?: string;
+    network?: "nock";
     tokenAuth?: boolean;
     routes?: Record<string, (init?: RequestInit) => Response>;
   }) {
@@ -623,24 +890,31 @@ describe(ImageRegistryService.name, () => {
       GIT_DEPLOYMENTS_REGISTRY_OPERATOR_PASSWORD: input.password,
       GIT_DEPLOYMENTS_REGISTRY_INSECURE: input.insecure
     });
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-      init?.signal?.throwIfAborted();
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    if (input.network !== "nock") {
+      fetchMock.mockImplementation(async (url, init) => {
+        init?.signal?.throwIfAborted();
 
-      return input.routes?.[String(url)]?.(init) ?? new Response(null, { status: 404 });
-    });
+        return input.routes?.[String(url)]?.(init) ?? new Response(null, { status: 404 });
+      });
+    }
     onTestFinished(() => {
       vi.restoreAllMocks();
+      nock.cleanAll();
     });
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
     const registryTokenService = mock<RegistryTokenService>({ isConfigured: input.tokenAuth ?? false });
     registryTokenService.signConsolePullToken.mockResolvedValue(input.pullToken);
+    registryTokenService.signConsolePruneToken.mockResolvedValue(input.pruneToken);
     const registryCredentialRepository = mock<RegistryCredentialRepository>();
     const service = new ImageRegistryService(config, registryTokenService, registryCredentialRepository, createLogger);
 
     return { service, fetchMock, logger, createLogger, registryTokenService, registryCredentialRepository };
   }
 });
+
+const BEARER_CHALLENGE = 'Bearer realm="https://console.test/v1/registry/token",service="registry.example.com",scope="repository:apps/app-1:pull,delete"';
 
 function digestOf(hexCharacter: string) {
   return `sha256:${hexCharacter.repeat(64)}`;

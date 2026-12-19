@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { singleton } from "tsyringe";
 
 import { type ApiPgDatabase, type ApiPgTables, InjectPg, InjectPgTable } from "@src/core/providers";
@@ -10,6 +10,7 @@ type Table = ApiPgTables["AppBuilds"];
 export type AppBuildInput = Partial<Table["$inferInsert"]>;
 export type AppBuildOutput = Table["$inferSelect"];
 export type AppBuildSummary = Omit<AppBuildOutput, "logs" | "reportTokenHash" | "registrySecretHash">;
+export type ImageHoldingBuild = Pick<AppBuildOutput, "id" | "status" | "image" | "createdAt">;
 
 export const UNFINISHED_BUILD_STATUSES: readonly AppBuildStatus[] = ["queued", "building", "deploying"];
 
@@ -42,6 +43,26 @@ export class AppBuildRepository extends BaseRepository<Table, AppBuildInput, App
       .select()
       .from(this.table)
       .where(and(eq(this.table.appId, appId), inArray(this.table.status, [...UNFINISHED_BUILD_STATUSES])));
+  }
+
+  /** Every build that holds an image or, not finished yet, may still push one, newest first. */
+  async findImageHoldersNewestFirstByAppId(appId: string): Promise<ImageHoldingBuild[]> {
+    const { id, status, image, createdAt } = this.table;
+
+    return await this.cursor
+      .select({ id, status, image, createdAt })
+      .from(this.table)
+      .where(and(eq(this.table.appId, appId), or(isNotNull(image), inArray(status, [...UNFINISHED_BUILD_STATUSES]))))
+      .orderBy(desc(createdAt), desc(id));
+  }
+
+  async clearImages(ids: string[]): Promise<void> {
+    if (!ids.length) return;
+
+    await this.cursor
+      .update(this.table)
+      .set({ image: null, updatedAt: sql`now()` })
+      .where(inArray(this.table.id, ids));
   }
 
   /** Moves a build on only from the statuses named, so two writers racing on one build cannot both win. */

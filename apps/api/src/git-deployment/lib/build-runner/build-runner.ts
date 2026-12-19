@@ -103,7 +103,21 @@ build() {
   select_app_directory || return 1
   echo "Building with Cloud Native Buildpacks"
   CNB_PLATFORM_API=0.13 CNB_REGISTRY_AUTH="$CONSOLE_REGISTRY_AUTH" timeout "$CONSOLE_BUILD_TIMEOUT_SECONDS" \\
-    /cnb/lifecycle/creator -app="$app_dir" -platform="$STATE/platform" -layers="$STATE/layers" -cache-dir="$STATE/cache" -log-level=info -no-color $CONSOLE_CREATOR_FLAGS "$CONSOLE_IMAGE"
+    /cnb/lifecycle/creator -app="$app_dir" -platform="$STATE/platform" -layers="$STATE/layers" -cache-dir="$STATE/cache" -report="$STATE/report.toml" -log-level=info -no-color $CONSOLE_CREATOR_FLAGS "$CONSOLE_IMAGE"
+}
+
+pushed_digest() {
+  sed -n 's/^[[:space:]]*digest[[:space:]]*=[[:space:]]*"\\(sha256:[0-9a-f]\\{64\\}\\)"[[:space:]]*$/\\1/p' "$STATE/report.toml" 2>/dev/null | head -n 1
+}
+
+result_body() {
+  digest=""
+  [ "$status" = "succeeded" ] && digest=$(pushed_digest)
+  if [ -n "$digest" ]; then
+    printf '{"status":"%s","digest":"%s"}' "$status" "$digest"
+  else
+    printf '{"status":"%s"}' "$status"
+  fi
 }
 
 heartbeat() {
@@ -143,8 +157,9 @@ while [ "$(cat "$STATE/sent")" -lt "$(wc -c < "$LOG" | tr -d ' ')" ] && [ "$fail
   flush_logs || { failures=$((failures + 1)); sleep 2; }
 done
 
+result=$(result_body)
 attempt=0
-until report "result" "application/json" "{\\"status\\":\\"$status\\"}" || [ "$attempt" -ge 5 ]; do
+until report "result" "application/json" "$result" || [ "$attempt" -ge 5 ]; do
   attempt=$((attempt + 1))
   sleep 5
 done

@@ -68,9 +68,7 @@ const reportAppBuildResultRoute = createRoute({
 });
 
 gitDeploymentMachineCallbacksRouter.openapi(reportAppBuildResultRoute, async function routeReportAppBuildResult(c) {
-  await container
-    .resolve(AppBuildService)
-    .reportResult(c.req.valid("param").buildId, buildTokenOf(c.req.header(BUILD_TOKEN_HEADER)), c.req.valid("json").status);
+  await container.resolve(AppBuildService).reportResult(c.req.valid("param").buildId, buildTokenOf(c.req.header(BUILD_TOKEN_HEADER)), c.req.valid("json"));
   return c.body(null, 204);
 });
 
