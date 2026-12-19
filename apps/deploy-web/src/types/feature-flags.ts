@@ -7,4 +7,5 @@ export type FeatureFlag =
   | "template_marketplace"
   | "gpu_availability_alerts"
   | "git_deployments"
-  | "trial_gpu_disabled";
+  | "trial_gpu_disabled"
+  | "reservations";

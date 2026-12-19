@@ -8,16 +8,21 @@ import {
   DropdownMenuTrigger
 } from "@akashnetwork/ui/components";
 import { cn } from "@akashnetwork/ui/utils";
-import { Check, ChevronsUpDown, Plus, Users } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, Server, Users } from "lucide-react";
+import { useRouter } from "next/navigation";
 
+import { describeHardware, formatDay } from "@src/components/reservations/reservationFormat";
 import { TOUR_TARGET } from "@src/components/whats-new/tourTargets";
 import { useActiveOrganization } from "@src/context/OrganizationProvider/OrganizationProvider";
 import { useWallet } from "@src/context/WalletProvider";
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
+import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import type { OrganizationOutput } from "@src/types/organization";
+import { UrlService } from "@src/utils/urlUtils";
 import { ORGANIZATION_ROLE_LABELS } from "../organizationAccess";
 import { OrganizationAvatar } from "../OrganizationAvatar/OrganizationAvatar";
 
-export const DEPENDENCIES = { useActiveOrganization, useWallet };
+export const DEPENDENCIES = { useActiveOrganization, useWallet, useTeamReservationsQuery, useRouter };
 
 type Props = {
   dependencies?: typeof DEPENDENCIES;
@@ -45,6 +50,8 @@ const PERSONAL_BADGE_CLASSES = "border-border bg-muted text-muted-foreground";
 export function OrganizationSwitcher({ dependencies: d = DEPENDENCIES, layout = "header", onCreateOrganization, onNavigate }: Props) {
   const { organizations, activeOrganization, switchOrganization } = d.useActiveOrganization();
   const { isTrialing } = d.useWallet();
+  const { data: reservations } = d.useTeamReservationsQuery();
+  const router = d.useRouter();
   const personalOrganization = organizations.find(organization => organization.type === "personal");
   const teamOrganizations = organizations.filter(organization => organization.type === "team");
   const hasTeams = teamOrganizations.length > 0;
@@ -58,6 +65,26 @@ export function OrganizationSwitcher({ dependencies: d = DEPENDENCIES, layout = 
     if (organization.id !== activeOrganization.id) switchOrganization(organization.id);
     onNavigate?.();
   };
+
+  const openReservation = (reservation: TeamReservation) => {
+    router.push(UrlService.reservation(reservation.id));
+    onNavigate?.();
+  };
+
+  /** A reservation is paid by the active team, so its list comes from that team's billing and names it. */
+  const renderReservationRow = (reservation: TeamReservation) => (
+    <DropdownMenuItem key={reservation.id} className={ROW_CLASSES} onSelect={() => openReservation(reservation)}>
+      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-foreground text-background">
+        <Server className="h-3 w-3" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col py-1.5">
+        <span className="truncate">{describeHardware(reservation)}</span>
+        <span className="truncate text-xs font-normal text-muted-foreground">
+          {activeOrganization.name} · until {formatDay(reservation.endsAt)}
+        </span>
+      </span>
+    </DropdownMenuItem>
+  );
 
   const renderRow = (organization: OrganizationOutput) => {
     const isCurrent = organization.id === activeOrganization.id;
@@ -96,7 +123,7 @@ export function OrganizationSwitcher({ dependencies: d = DEPENDENCIES, layout = 
         align={layout === "sheet" ? "start" : "end"}
         sideOffset={6}
         collisionPadding={8}
-        className="organization-switcher-menu w-[292px] max-w-[calc(100vw-1rem)] rounded-[11px] p-[5px] shadow-[0_16px_38px_-12px_rgba(0,0,0,0.28)]"
+        className="organization-switcher-menu w-[340px] max-w-[calc(100vw-1rem)] rounded-[11px] p-[5px] shadow-[0_16px_38px_-12px_rgba(0,0,0,0.28)]"
       >
         {personalOrganization && renderRow(personalOrganization)}
         {hasTeams ? (
@@ -106,6 +133,13 @@ export function OrganizationSwitcher({ dependencies: d = DEPENDENCIES, layout = 
           </>
         ) : (
           <NoTeamsPrompt />
+        )}
+        {reservations && reservations.length > 0 && (
+          <>
+            <DropdownMenuSeparator className="my-[5px] bg-border" />
+            <DropdownMenuLabel className={SECTION_LABEL_CLASSES}>Reservations</DropdownMenuLabel>
+            {reservations.map(renderReservationRow)}
+          </>
         )}
         {onCreateOrganization && (
           <>

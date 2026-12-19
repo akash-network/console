@@ -1087,6 +1087,15 @@ export const operations = {
       pathParams: ["id"],
       queryParams: [],
       hasBody: false
+    },
+    listReservations: { path: "/v1/reservations", method: "get", operationId: "listReservations", pathParams: [], queryParams: [], hasBody: false },
+    listReservationInvoices: {
+      path: "/v1/reservations/invoices",
+      method: "get",
+      operationId: "listReservationInvoices",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
     }
   },
   v2: {

@@ -15,6 +15,8 @@ const NOTIFICATIONS_SWAGGER_PATH = fileURLToPath(new URL("../../../notifications
 const WITHHELD_ROUTES = [
   "GET /v1/billing-details",
   "PUT /v1/billing-details",
+  "GET /v1/reservations",
+  "GET /v1/reservations/invoices",
   "POST /v1/stripe-webhook",
   "GET /v1/stripe/first-purchase-bonus",
   "POST /v1/stripe/coupons/apply",

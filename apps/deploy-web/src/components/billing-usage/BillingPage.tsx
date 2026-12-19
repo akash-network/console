@@ -14,6 +14,7 @@ import { TrialStatusPanel } from "@src/components/billing-usage/TrialStatusPanel
 import { useBillingBackgroundLoading } from "@src/components/billing-usage/useBillingBackgroundLoading";
 import Layout from "@src/components/layout/Layout";
 import { SettingsLayout } from "@src/components/layout/SettingsLayout/SettingsLayout";
+import { ReservationInvoicesView } from "@src/components/reservations/ReservationInvoicesView";
 import { useSkipOnboardingOnVisit } from "@src/hooks/useSkipOnboardingOnVisit";
 
 export const BillingPage: FC = () => {
@@ -25,6 +26,7 @@ export const BillingPage: FC = () => {
       <NextSeo title="Billing" />
       <SettingsLayout title="Billing" description="Manage your balance, payment methods, and payment history." headerActions={<AddToBalanceButton />}>
         <TrialStatusPanel />
+        <ReservationInvoicesView />
         <BillingActionsProvider>
           <AccountBalanceOverview footerAction={<AutoRechargeRow />} />
           <PaymentMethodsContainer>{props => <PaymentMethodsView {...props} />}</PaymentMethodsContainer>
