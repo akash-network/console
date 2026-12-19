@@ -19,6 +19,7 @@ import type { PersonalOrganizationService } from "@src/organization/services/per
 import type { DataKeyService } from "@src/secret/services/data-key/data-key.service";
 import type { UserRepository } from "@src/user/repositories/user/user.repository";
 import type { AccountStatusService } from "@src/user/services/account-status/account-status.service";
+import type { SanctionedRegionScreeningService } from "@src/user/services/sanctioned-region-screening/sanctioned-region-screening.service";
 import type { BlockedEmailDomainService } from "@src/workload-abuse/services/blocked-email-domain/blocked-email-domain.service";
 import type { RefusedSignupService } from "@src/workload-abuse/services/refused-signup/refused-signup.service";
 import type { RegisterUserInput } from "./user.service";
@@ -404,6 +405,27 @@ describe(UserService.name, () => {
       await service.registerUser(createRegisterInput());
 
       expect(accountStatusService.terminateIfVerifiedEmailWasTerminated).toHaveBeenCalledWith(user);
+    });
+
+    it("screens a signing-in account for a sanctioned region before ensuring its wallet, and carries on with the screened status", async () => {
+      const user = createUser({ accountStatus: "active" });
+      const suspended = { ...user, accountStatus: "suspended" as const };
+      const { service, userRepository, sanctionedRegionScreeningService, walletInitializerService } = setup();
+      const order: string[] = [];
+      userRepository.upsertOnExternalIdConflict.mockResolvedValue({ user, wasInserted: false, emailChanged: false });
+      sanctionedRegionScreeningService.screen.mockImplementation(async () => {
+        order.push("screen");
+        return suspended;
+      });
+      walletInitializerService.ensureWallet.mockImplementation(async () => {
+        order.push("ensureWallet");
+        return mock<Awaited<ReturnType<typeof walletInitializerService.ensureWallet>>>();
+      });
+
+      await service.registerUser(createRegisterInput());
+
+      expect(sanctionedRegionScreeningService.screen).toHaveBeenCalledWith(user, "sign_in");
+      expect(order).toEqual(["screen", "ensureWallet"]);
     });
 
     it("fails the registration when the personal organization cannot be created", async () => {
@@ -808,6 +830,7 @@ describe(UserService.name, () => {
     const accountStatusService = mock<AccountStatusService>({ terminateIfVerifiedEmailWasTerminated: vi.fn(async user => user) });
     const refusedSignupService = mock<RefusedSignupService>();
     const customerEmailSyncService = mock<CustomerEmailSyncService>({ scheduleForUser: vi.fn().mockResolvedValue(undefined) });
+    const sanctionedRegionScreeningService = mock<SanctionedRegionScreeningService>({ screen: vi.fn(async user => user) });
     const service = new UserService(
       userRepository,
       analyticsService,
@@ -825,13 +848,15 @@ describe(UserService.name, () => {
       accountStatusService,
       referralService,
       refusedSignupService,
-      customerEmailSyncService
+      customerEmailSyncService,
+      sanctionedRegionScreeningService
     );
 
     return {
       refusedSignupService,
       customerEmailSyncService,
       accountStatusService,
+      sanctionedRegionScreeningService,
       hardwareRequestClaimService,
       blockedEmailDomainService,
       service,
