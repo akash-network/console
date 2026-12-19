@@ -103,6 +103,7 @@ describe(buildRunnerEnv.name, () => {
 const GIT_TOKEN = "ghs_installation-token";
 const REPORT_TOKEN = "report-token_0123-abcd";
 const REGISTRY_CREDENTIALS = { host: "registry.example.com", username: "builder", password: "s3cret" };
+const PUSHED_DIGEST = `sha256:${"c0ffee".repeat(10)}abcd`;
 
 describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
   it("sends the report token and the content type to Console in curl's config on stdin, off curl's command line", async () => {
@@ -128,6 +129,37 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
 
     expect(requests.map(({ headers }) => headers["x-console-build-token"])).toEqual(requests.map(() => received));
     expect(requests.map(({ headers }) => headers["x-injected"])).toEqual(requests.map(() => undefined));
+  });
+
+  it("reports the digest the lifecycle pushed, read from the report it writes into the runner's state", async () => {
+    const { requests, commands, state } = await setup({ creatorEnding: writeLifecycleReport(`  digest = "${PUSHED_DIGEST}"`) });
+
+    expect(creatorArgumentsOf(commands)).toContain(`-report=${state}/report.toml`);
+    expect(requests.at(-1)?.body).toBe(`{"status":"succeeded","digest":"${PUSHED_DIGEST}"}`);
+  });
+
+  it.each([
+    { reason: "names no digest", report: "  manifest-size = 1234" },
+    { reason: "holds a digest that is not a sha256 one", report: `  digest = "sha512:${"a".repeat(128)}"` },
+    { reason: "holds a digest followed by more than the closing quote", report: `  digest = "${PUSHED_DIGEST}","sha256:${"b".repeat(64)}"` },
+    { reason: "holds a digest in upper case", report: `  digest = "${PUSHED_DIGEST.toUpperCase().replace("SHA256", "sha256")}"` }
+  ])("reports success without a digest when the lifecycle's report $reason", async ({ report }) => {
+    const { requests } = await setup({ creatorEnding: writeLifecycleReport(report) });
+
+    expect(requests.at(-1)?.body).toBe('{"status":"succeeded"}');
+  });
+
+  it("reports the first digest of a lifecycle report naming more than one", async () => {
+    const { requests } = await setup({ creatorEnding: writeLifecycleReport(`  digest = "${PUSHED_DIGEST}"\n  digest = "sha256:${"b".repeat(64)}"`) });
+
+    expect(requests.at(-1)?.body).toBe(`{"status":"succeeded","digest":"${PUSHED_DIGEST}"}`);
+  });
+
+  it("reports no digest for a failed build, even when the lifecycle wrote one", async () => {
+    const { requests, exitCode } = await setup({ creatorEnding: writeLifecycleReport(`  digest = "${PUSHED_DIGEST}"`, 1) });
+
+    expect(exitCode).toBe(1);
+    expect(requests.at(-1)?.body).toBe('{"status":"failed"}');
   });
 
   it("hands the Git auth header to git fetch alone, through its environment rather than its arguments or the repository config", async () => {
@@ -383,8 +415,10 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     expect(logs).not.toContain(secret);
   });
 
-  async function setup(input: Partial<BuildRunnerInput> & { rawAppEnv?: string; checkout?: (paths: CheckoutPaths) => void; gitEnding?: string }) {
-    const { checkout, rawAppEnv, gitEnding = "exit 0", ...runnerInput } = input;
+  async function setup(
+    input: Partial<BuildRunnerInput> & { rawAppEnv?: string; checkout?: (paths: CheckoutPaths) => void; gitEnding?: string; creatorEnding?: string }
+  ) {
+    const { checkout, rawAppEnv, gitEnding = "exit 0", creatorEnding = "exit 0", ...runnerInput } = input;
     const workDir = mkdtempSync(join(tmpdir(), "build-runner-"));
     onTestFinished(() => rmSync(workDir, { recursive: true, force: true }));
     const stateDir = join(workDir, "state");
@@ -397,7 +431,7 @@ describe("BUILD_RUNNER_SCRIPT", { timeout: 20_000 }, () => {
     mkdirSync(binDir);
     writeFileSync(commandsFile, "");
     writeRecordingStub({ binDir, name: "git", commandsFile, ending: gitEnding });
-    writeRecordingStub({ binDir, name: "timeout", commandsFile, ending: "exit 0" });
+    writeRecordingStub({ binDir, name: "timeout", commandsFile, ending: creatorEnding });
     writeRecordingStub({ binDir, name: "curl", commandsFile, ending: `exec "${pathOf("curl")}" "$@"` });
 
     const runnerEnv = buildRunnerEnv(createScriptInput({ reportUrl: `${url}/v1/app-builds/build-1`, ...runnerInput }));
@@ -441,6 +475,17 @@ async function startConsoleStub() {
   });
 
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests };
+}
+
+function writeLifecycleReport(imageSection: string, exitCode = 0): string {
+  return [
+    'for argument in "$@"; do',
+    '  case "$argument" in',
+    `    -report=*) printf '[image]\\n  tags = ["registry.example.com/apps/app-1:build-1"]\\n%s\\n' '${imageSection}' > "\${argument#-report=}" ;;`,
+    "  esac",
+    "done",
+    `exit ${exitCode}`
+  ].join("\n");
 }
 
 function writeRecordingStub({ binDir, name, commandsFile, ending }: { binDir: string; name: string; commandsFile: string; ending: string }) {

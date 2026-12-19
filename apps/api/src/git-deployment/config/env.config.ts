@@ -36,6 +36,8 @@ const envFields = z.object({
   GIT_DEPLOYMENTS_MAX_SOURCE_KB: positiveInt(1024 * 1024),
   GIT_DEPLOYMENTS_MAX_IMAGE_MB: positiveInt(10 * 1024),
   GIT_DEPLOYMENTS_MAX_TRIAL_IMAGE_MB: positiveInt(2 * 1024),
+  /** How many of an App's newest ready builds keep their image to roll back to, on top of the one production runs. */
+  GIT_DEPLOYMENTS_RETAINED_IMAGES: positiveInt(5),
   /** Where builds push images, deployments pull them from, and the API reads an image's digest. */
   GIT_DEPLOYMENTS_REGISTRY_HOST: optionalString(),
   /** Pushes base images only and is never handed to a build or deployment; it must be a value the retired shared credential never used, since that one sits in old SDLs. */
@@ -60,6 +62,11 @@ const envFields = z.object({
   GITHUB_APP_WEBHOOK_SECRET: optionalString(),
   /** Shared with the template gallery. Here it only lifts GitHub's anonymous rate limit when reading public repositories. */
   GITHUB_PAT: optionalString(),
+  /** Counted per API pod, so the whole fleet can spend this times its replica count of GITHUB_PAT's hourly GitHub limit for one user. */
+  GIT_DEPLOYMENTS_GITHUB_PAT_USER_REQUESTS_PER_HOUR: positiveInt(300),
+  GIT_DEPLOYMENTS_GITHUB_PAT_ORGANIZATION_REQUESTS_PER_HOUR: positiveInt(1000),
+  /** How long a repository read made without an installation is answered from memory, which is also how late a public repository's new commit can show up in a preview. */
+  GIT_DEPLOYMENTS_GITHUB_PAT_CACHE_TTL_SECONDS: positiveInt(60),
   GITHUB_API_URL: z.string().url().optional().default("https://api.github.com"),
   GITHUB_WEB_URL: z.string().url().optional().default("https://github.com")
 });
