@@ -2251,6 +2251,213 @@
           }
         }
       }
+    },
+    "/v1/network-info": {
+      "get": {
+        "operationId": "getNetworkInfo",
+        "summary": "Get the network's supply, staking pool, inflation, community pool and module params",
+        "tags": [
+          "Network"
+        ],
+        "responses": {
+          "200": {
+            "description": "The latest snapshot the jobs role took of the chain's network-wide figures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "height": {
+                          "type": "number",
+                          "description": "Height every figure was queried at"
+                        },
+                        "time": {
+                          "type": "string",
+                          "description": "Time of the block at that height"
+                        },
+                        "supply": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "denom": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "denom",
+                              "amount"
+                            ]
+                          },
+                          "description": "Total supply of every denom, in its base unit"
+                        },
+                        "bondDenom": {
+                          "type": "string"
+                        },
+                        "bonded": {
+                          "type": "string",
+                          "description": "Tokens bonded to validators, in the bond denom"
+                        },
+                        "notBonded": {
+                          "type": "string",
+                          "description": "Tokens delegated to unbonded or unbonding validators, in the bond denom"
+                        },
+                        "bondedRatio": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Bonded tokens over the bond denom's total supply; null while that supply is zero"
+                        },
+                        "inflation": {
+                          "type": "string",
+                          "description": "Current annual inflation rate of the mint module"
+                        },
+                        "annualProvisions": {
+                          "type": "string",
+                          "description": "Tokens the mint module expects to mint over a year at the current rate"
+                        },
+                        "communityPool": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "denom": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "denom",
+                              "amount"
+                            ]
+                          },
+                          "description": "Community pool balance per denom, with 18 decimal places"
+                        },
+                        "params": {
+                          "type": "object",
+                          "properties": {
+                            "staking": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "slashing": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "distribution": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "mint": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "gov": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "bank": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "consensus": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "deployment": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "market": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "bme": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "oracle": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "hold": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "sink": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            },
+                            "wasm": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "description": "Each module's params in the chain's own JSON form (snake_case fields, durations like `1814400s`, decimals with 18 places); fields at their zero value are left out"
+                        }
+                      },
+                      "required": [
+                        "height",
+                        "time",
+                        "supply",
+                        "bondDenom",
+                        "bonded",
+                        "notBonded",
+                        "bondedRatio",
+                        "inflation",
+                        "annualProvisions",
+                        "communityPool",
+                        "params"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The jobs role has not taken a snapshot yet"
+          }
+        }
+      }
     }
   }
 }

@@ -11,6 +11,10 @@ describe("envSchema", () => {
     expect(config.SYNC_START_HEIGHT).toBeUndefined();
   });
 
+  it("snapshots the network info every ten minutes by default", () => {
+    expect(setup().NETWORK_INFO_INTERVAL_MS).toBe(600_000);
+  });
+
   it("treats an empty SYNC_START_HEIGHT as absent", () => {
     const config = setup({ SYNC_START_HEIGHT: "" });
 

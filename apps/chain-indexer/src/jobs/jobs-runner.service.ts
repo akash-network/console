@@ -7,6 +7,7 @@ import { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
 import { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobScheduler } from "@src/jobs/job-scheduler";
 import { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
+import { NetworkInfoJob } from "@src/jobs/network-info/network-info.job";
 import { PriceHistoryJob } from "@src/jobs/price-history/price-history.job";
 import { APP_CONFIG } from "@src/providers/app-config.provider";
 import { LoggerService } from "@src/providers/logging.provider";
@@ -19,6 +20,7 @@ export class JobsRunnerService {
   readonly #keybaseIdentities: KeybaseIdentitiesJob;
   readonly #escrowCheck: EscrowCheckJob;
   readonly #archiveCompaction: ArchiveCompactionJob;
+  readonly #networkInfo: NetworkInfoJob;
   readonly #archive: BlockArchiveService;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -34,6 +36,7 @@ export class JobsRunnerService {
     @inject(KeybaseIdentitiesJob) keybaseIdentities: KeybaseIdentitiesJob,
     @inject(EscrowCheckJob) escrowCheck: EscrowCheckJob,
     @inject(ArchiveCompactionJob) archiveCompaction: ArchiveCompactionJob,
+    @inject(NetworkInfoJob) networkInfo: NetworkInfoJob,
     @inject(BlockArchiveService) archive: BlockArchiveService,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -43,6 +46,7 @@ export class JobsRunnerService {
     this.#keybaseIdentities = keybaseIdentities;
     this.#escrowCheck = escrowCheck;
     this.#archiveCompaction = archiveCompaction;
+    this.#networkInfo = networkInfo;
     this.#archive = archive;
     this.#config = config;
     this.#logger = logger;
@@ -79,6 +83,14 @@ export class JobsRunnerService {
       run: signal => this.#escrowCheck.run(signal)
     });
     jobs.push("escrow-check");
+    scheduler.register({
+      name: "network-info",
+      intervalMs: this.#config.NETWORK_INFO_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: signal => this.#networkInfo.run(signal)
+    });
+    jobs.push("network-info");
     if (this.#archive.isEnabled()) {
       scheduler.register({
         name: "archive-compaction",
