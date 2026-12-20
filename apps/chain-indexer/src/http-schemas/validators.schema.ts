@@ -1,5 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
+import { RecentBlockSignatureSchema, UptimeSchema } from "@src/http-schemas/validator-uptime.schema";
+
 const VALIDATOR_STATUSES = ["bonded", "unbonding", "unbonded"] as const;
 
 export const ListValidatorsQuerySchema = z.object({
@@ -31,9 +33,13 @@ export const ValidatorSchema = z.object({
   status: z.enum(VALIDATOR_STATUSES).nullable().openapi({ description: "Bond status as of the latest staking snapshot; null before the first one" }),
   jailed: z.boolean(),
   tokens: z.string().nullable().openapi({ description: "Bonded uakt, the validator's voting power" }),
-  votingPowerShare: z.number().nullable().openapi({ description: "Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded" }),
+  votingPowerShare: z
+    .number()
+    .nullable()
+    .openapi({ description: "Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded" }),
   delegatorShares: z.string().nullable(),
-  commission: ValidatorCommissionSchema
+  commission: ValidatorCommissionSchema,
+  uptime: UptimeSchema
 });
 
 export const ListValidatorsResponseSchema = z.object({
@@ -50,7 +56,10 @@ export const GetValidatorResponseSchema = z.object({
     delegatorCount: z.number().openapi({ description: "Accounts delegating to the validator as of the latest staking snapshot" }),
     recentBlocks: z.object({
       window: z.number().openapi({ description: "How many of the latest indexed blocks were counted" }),
-      proposed: z.number().openapi({ description: "How many of them the validator proposed" })
+      proposed: z.number().openapi({ description: "How many of them the validator proposed" }),
+      signatures: z
+        .array(RecentBlockSignatureSchema)
+        .openapi({ description: "The latest 100 committed heights, newest first, with the validator's precommit and whether it proposed the block" })
     })
   })
 });

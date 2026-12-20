@@ -1,6 +1,6 @@
 import { fromBech32, toHex } from "@cosmjs/encoding";
 
-import type { BlockSignatureStatus, RecentBlockSignature, UptimeCounts } from "@src/http-schemas/validator-uptime.schema";
+import type { BlockSignatureStatus, RecentBlockSignature, Uptime, UptimeCounts, UptimeWindow } from "@src/http-schemas/validator-uptime.schema";
 
 export type ValidatorAddressLookup = { operatorAddress: string } | { hexAddress: string };
 
@@ -16,7 +16,7 @@ export interface RecentBlocksInput {
   toHeight: number;
   size: number;
   validatorId: number | null;
-  hexAddress: string;
+  hexAddress: string | null;
   signatures: StoredBlockSignatures[];
   proposers: ReadonlyMap<number, string>;
 }
@@ -37,6 +37,12 @@ export function toValidatorAddressLookup(address: string): ValidatorAddressLooku
 export function toUptimeCounts(signed: number, missed: number): UptimeCounts {
   const counted = signed + missed;
   return { signed, missed, ratio: counted === 0 ? null : signed / counted };
+}
+
+/** A validator the window's aggregate never saw was in none of the counted sets, so it gets zero counts rather than no uptime. */
+export function uptimeOf(window: UptimeWindow, countsByHexAddress: ReadonlyMap<string, UptimeCounts>, hexAddress: string | null): Uptime {
+  const counts = hexAddress === null ? undefined : countsByHexAddress.get(hexAddress);
+  return { ...window, ...(counts ?? toUptimeCounts(0, 0)) };
 }
 
 export function signatureStatusOf(signatures: StoredBlockSignatures | undefined, validatorId: number | null): BlockSignatureStatus {

@@ -32,6 +32,10 @@ const ValidatorIdentitySchema = z.object({
 
 export const ValidatorUptimeSchema = ValidatorIdentitySchema.merge(UptimeCountsSchema);
 
+export const UptimeSchema = UptimeWindowSchema.merge(UptimeCountsSchema).openapi({
+  description: "Signed and missed heights over the latest committed heights the indexer keeps signatures for"
+});
+
 export const ListValidatorUptimeResponseSchema = z.object({
   data: UptimeWindowSchema.extend({
     validators: z.array(ValidatorUptimeSchema).openapi({ description: "Every validator in a counted set, most missed first" })
@@ -48,7 +52,7 @@ export const RecentBlockSignatureSchema = z.object({
 
 export const GetValidatorUptimeResponseSchema = z.object({
   data: ValidatorIdentitySchema.extend({
-    uptime: UptimeWindowSchema.merge(UptimeCountsSchema),
+    uptime: UptimeSchema,
     recentBlocks: z.array(RecentBlockSignatureSchema).openapi({ description: "The latest committed heights, newest first" })
   })
 });
@@ -57,6 +61,7 @@ export type BlockSignatureStatus = (typeof BLOCK_SIGNATURE_STATUSES)[number];
 export type ValidatorIdentity = z.infer<typeof ValidatorIdentitySchema>;
 export type UptimeWindow = z.infer<typeof UptimeWindowSchema>;
 export type UptimeCounts = z.infer<typeof UptimeCountsSchema>;
+export type Uptime = z.infer<typeof UptimeSchema>;
 export type ValidatorUptimeList = z.infer<typeof ListValidatorUptimeResponseSchema>["data"];
 export type ValidatorUptimeDetail = z.infer<typeof GetValidatorUptimeResponseSchema>["data"];
 export type RecentBlockSignature = z.infer<typeof RecentBlockSignatureSchema>;

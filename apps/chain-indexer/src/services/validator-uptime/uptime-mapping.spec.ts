@@ -2,7 +2,7 @@ import { toBech32 } from "@cosmjs/encoding";
 import { describe, expect, it } from "vitest";
 
 import type { StoredBlockSignatures } from "@src/services/validator-uptime/uptime-mapping";
-import { buildRecentBlocks, signatureStatusOf, toUptimeCounts, toValidatorAddressLookup } from "@src/services/validator-uptime/uptime-mapping";
+import { buildRecentBlocks, signatureStatusOf, toUptimeCounts, toValidatorAddressLookup, uptimeOf } from "@src/services/validator-uptime/uptime-mapping";
 
 const HEX_ADDRESS = "B1852D17FA66B5382A8F770725CC5B228B357750";
 const OTHER_HEX_ADDRESS = "356663F1CF647352E5CDA7318C682C4513931E7C";
@@ -34,6 +34,22 @@ describe("uptime mapping", () => {
 
     it("reports a zero ratio for a validator that missed every height", () => {
       expect(toUptimeCounts(0, 4)).toEqual({ signed: 0, missed: 4, ratio: 0 });
+    });
+  });
+
+  describe(uptimeOf.name, () => {
+    const window = { window: 10, fromHeight: 1, toHeight: 10 };
+    const countsByHexAddress = new Map([[HEX_ADDRESS, toUptimeCounts(9, 1)]]);
+
+    it("serves the window with the validator's counts", () => {
+      expect(uptimeOf(window, countsByHexAddress, HEX_ADDRESS)).toEqual({ ...window, signed: 9, missed: 1, ratio: 0.9 });
+    });
+
+    it.each([
+      ["a validator the window never counted", OTHER_HEX_ADDRESS],
+      ["a validator without a consensus address", null]
+    ])("serves zero counts for %s", (_, hexAddress) => {
+      expect(uptimeOf(window, countsByHexAddress, hexAddress)).toEqual({ ...window, signed: 0, missed: 0, ratio: null });
     });
   });
 

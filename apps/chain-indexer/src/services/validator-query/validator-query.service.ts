@@ -6,32 +6,37 @@ import type { Validator, ValidatorDetail, ValidatorStatus } from "@src/http-sche
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { toValidator } from "@src/services/validator-query/validator-mapping";
+import { uptimeOf } from "@src/services/validator-uptime/uptime-mapping";
+import { ValidatorUptimeService } from "@src/services/validator-uptime/validator-uptime.service";
 
-/** The proposer count reads this many of the latest blocks by key range; commit signatures are not stored, so it is the only liveness figure served. */
+/** The proposer count reads this many of the latest blocks by key range. */
 export const RECENT_BLOCKS_WINDOW = 10_000;
 
 /**
  * Read side of the validators the staking snapshot reconciles: the table holds a few hundred rows, so the list is read whole. A validator's
- * delegators are counted from the snapshot's delegations and its proposed blocks from a key range of the latest blocks.
+ * delegators are counted from the snapshot's delegations, its proposed blocks from a key range of the latest blocks and its uptime from the stored commit signatures.
  */
 @singleton()
 export class ValidatorQueryService {
   readonly #db: ChainDatabase;
+  readonly #uptime: ValidatorUptimeService;
 
-  constructor(@inject(CHAIN_DB) db: ChainDatabase) {
+  constructor(@inject(CHAIN_DB) db: ChainDatabase, @inject(ValidatorUptimeService) uptime: ValidatorUptimeService) {
     this.#db = db;
+    this.#uptime = uptime;
   }
 
   async list(status?: ValidatorStatus): Promise<Validator[]> {
-    const [rows, bondedTokens] = await Promise.all([
+    const [rows, bondedTokens, uptimes] = await Promise.all([
       this.#db
         .select()
         .from(Validators)
         .where(status === undefined ? undefined : eq(Validators.status, status))
         .orderBy(sql`${Validators.tokens} DESC NULLS LAST`, asc(Validators.operatorAddress)),
-      this.#sumBondedTokens()
+      this.#sumBondedTokens(),
+      this.#uptime.listByHexAddress()
     ]);
-    return rows.map(row => toValidator(row, bondedTokens));
+    return rows.map(row => ({ ...toValidator(row, bondedTokens), uptime: uptimeOf(uptimes.window, uptimes.countsByHexAddress, row.hexAddress) }));
   }
 
   async getByOperatorAddress(operatorAddress: string): Promise<ValidatorDetail | null> {
@@ -40,20 +45,22 @@ export class ValidatorQueryService {
       return null;
     }
 
-    const [bondedTokens, delegatorCount, proposed] = await Promise.all([
+    const [bondedTokens, delegatorCount, proposed, { uptime, recentBlocks }] = await Promise.all([
       this.#sumBondedTokens(),
       this.#countDelegators(operatorAddress),
-      row.hexAddress === null ? 0 : this.#countRecentlyProposed(row.hexAddress)
+      row.hexAddress === null ? 0 : this.#countRecentlyProposed(row.hexAddress),
+      this.#uptime.getByHexAddress(row.hexAddress)
     ]);
     return {
       ...toValidator(row, bondedTokens),
+      uptime,
       details: row.details,
       securityContact: row.securityContact,
       minSelfDelegation: row.minSelfDelegation,
       unbondingHeight: row.unbondingHeight,
       unbondingTime: row.unbondingTime?.toISOString() ?? null,
       delegatorCount,
-      recentBlocks: { window: RECENT_BLOCKS_WINDOW, proposed }
+      recentBlocks: { window: RECENT_BLOCKS_WINDOW, proposed, signatures: recentBlocks }
     };
   }
 

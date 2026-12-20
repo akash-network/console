@@ -17,8 +17,8 @@ import {
   searchRouter,
   statusRouter,
   transactionsRouter,
-  validatorUptimeRouter,
   validatorsRouter,
+  validatorUptimeRouter,
   walletFreezesRouter
 } from "@src/routes";
 import { handlersForRole } from "@src/routes/handlers-for-role";

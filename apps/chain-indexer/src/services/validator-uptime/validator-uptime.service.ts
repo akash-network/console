@@ -3,7 +3,15 @@ import { inject, singleton } from "tsyringe";
 
 import type { EnvConfig } from "@src/config/env.config";
 import { Blocks, BlockSignatures, ConsensusAddresses, Validators } from "@src/db/schema";
-import type { UptimeCounts, ValidatorIdentity, ValidatorUptimeDetail, ValidatorUptimeList } from "@src/http-schemas/validator-uptime.schema";
+import type {
+  RecentBlockSignature,
+  Uptime,
+  UptimeCounts,
+  UptimeWindow,
+  ValidatorIdentity,
+  ValidatorUptimeDetail,
+  ValidatorUptimeList
+} from "@src/http-schemas/validator-uptime.schema";
 import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
@@ -15,6 +23,16 @@ export const RECENT_BLOCKS_GRID_SIZE = 100;
 interface HeightRange {
   fromHeight: number;
   toHeight: number;
+}
+
+export interface ConsensusAddressUptime {
+  uptime: Uptime;
+  recentBlocks: RecentBlockSignature[];
+}
+
+export interface UptimeByHexAddress {
+  window: UptimeWindow;
+  countsByHexAddress: ReadonlyMap<string, UptimeCounts>;
 }
 
 type UptimeRow = {
@@ -41,14 +59,9 @@ export class ValidatorUptimeService {
 
   async list(): Promise<ValidatorUptimeList> {
     const range = await this.#findWindowRange();
-    if (!range) {
-      return { window: this.#windowBlocks, fromHeight: null, toHeight: null, validators: [] };
-    }
-
-    const rows = await this.#countAllValidators(range);
+    const rows = range ? await this.#countAllValidators(range) : [];
     return {
-      window: this.#windowBlocks,
-      ...range,
+      ...this.#windowOf(range),
       validators: rows.map(row => ({
         operatorAddress: row.operatorAddress,
         hexAddress: row.hexAddress,
@@ -58,28 +71,52 @@ export class ValidatorUptimeService {
     };
   }
 
+  /** Every validator's counts from one aggregate over the window, for a list that embeds each row's uptime. */
+  async listByHexAddress(): Promise<UptimeByHexAddress> {
+    const range = await this.#findWindowRange();
+    const rows = range ? await this.#countAllValidators(range) : [];
+    return { window: this.#windowOf(range), countsByHexAddress: new Map(rows.map(row => [row.hexAddress, toUptimeCounts(row.signed, row.missed)])) };
+  }
+
   async get(address: string): Promise<ValidatorUptimeDetail | null> {
     const identity = await this.#findIdentity(toValidatorAddressLookup(address));
     if (!identity) {
       return null;
     }
 
-    const [consensusAddress] = await this.#db.select().from(ConsensusAddresses).where(eq(ConsensusAddresses.hexAddress, identity.hexAddress));
-    if (!consensusAddress && identity.operatorAddress === null) {
+    const validatorId = await this.#findConsensusAddressId(identity.hexAddress);
+    if (validatorId === null && identity.operatorAddress === null) {
       return null;
     }
 
-    const validatorId = consensusAddress?.id ?? null;
+    return { ...identity, ...(await this.#uptimeOf(validatorId, identity.hexAddress)) };
+  }
+
+  async getByHexAddress(hexAddress: string | null): Promise<ConsensusAddressUptime> {
+    const validatorId = hexAddress === null ? null : await this.#findConsensusAddressId(hexAddress);
+    return await this.#uptimeOf(validatorId, hexAddress);
+  }
+
+  async #uptimeOf(validatorId: number | null, hexAddress: string | null): Promise<ConsensusAddressUptime> {
     const range = await this.#findWindowRange();
     if (!range) {
-      return { ...identity, uptime: { window: this.#windowBlocks, fromHeight: null, toHeight: null, ...toUptimeCounts(0, 0) }, recentBlocks: [] };
+      return { uptime: { ...this.#windowOf(null), ...toUptimeCounts(0, 0) }, recentBlocks: [] };
     }
 
     const [counts, recentBlocks] = await Promise.all([
       validatorId === null ? toUptimeCounts(0, 0) : this.#countValidator(validatorId, range),
-      this.#loadRecentBlocks(range, validatorId, identity.hexAddress)
+      this.#loadRecentBlocks(range, validatorId, hexAddress)
     ]);
-    return { ...identity, uptime: { window: this.#windowBlocks, ...range, ...counts }, recentBlocks };
+    return { uptime: { ...this.#windowOf(range), ...counts }, recentBlocks };
+  }
+
+  #windowOf(range: HeightRange | null): UptimeWindow {
+    return { window: this.#windowBlocks, fromHeight: range?.fromHeight ?? null, toHeight: range?.toHeight ?? null };
+  }
+
+  async #findConsensusAddressId(hexAddress: string): Promise<number | null> {
+    const [row] = await this.#db.select({ id: ConsensusAddresses.id }).from(ConsensusAddresses).where(eq(ConsensusAddresses.hexAddress, hexAddress));
+    return row?.id ?? null;
   }
 
   async #findWindowRange(): Promise<HeightRange | null> {
@@ -140,7 +177,7 @@ export class ValidatorUptimeService {
     return [...rows];
   }
 
-  async #loadRecentBlocks(range: HeightRange, validatorId: number | null, hexAddress: string): Promise<ValidatorUptimeDetail["recentBlocks"]> {
+  async #loadRecentBlocks(range: HeightRange, validatorId: number | null, hexAddress: string | null): Promise<RecentBlockSignature[]> {
     const oldestHeight = Math.max(range.fromHeight, range.toHeight - RECENT_BLOCKS_GRID_SIZE + 1);
     const [signatures, blocks] = await Promise.all([
       this.#db

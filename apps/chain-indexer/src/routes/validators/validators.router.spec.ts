@@ -40,7 +40,7 @@ describe("validatorsRouter", () => {
       unbondingHeight: null,
       unbondingTime: null,
       delegatorCount: 3,
-      recentBlocks: { window: 10000, proposed: 12 }
+      recentBlocks: { window: 10000, proposed: 12, signatures: [{ height: 99, signature: "missed", proposed: false }] }
     };
     validatorQuery.getByOperatorAddress.mockImplementation(async requested => (requested === OPERATOR ? validator : null));
 
@@ -81,7 +81,8 @@ describe("validatorsRouter", () => {
       tokens: "1000",
       votingPowerShare: 0.5,
       delegatorShares: "1000.000000000000000000",
-      commission: { rate: "0.05", maxRate: "0.2", maxChangeRate: "0.01" }
+      commission: { rate: "0.05", maxRate: "0.2", maxChangeRate: "0.01" },
+      uptime: { window: 10000, fromHeight: 90, toHeight: 99, signed: 9, missed: 1, ratio: 0.9 }
     };
   }
 });
