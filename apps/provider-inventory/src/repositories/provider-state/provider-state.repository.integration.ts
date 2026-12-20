@@ -132,14 +132,14 @@ describe(ProviderStateRepository.name, () => {
     });
   });
 
-  describe("findStreamingClustersByHost", () => {
+  describe("findCurrentClustersByHost", () => {
     it("returns only online providers whose stream delivered since the last restart", async () => {
       const { repository, db } = setup();
       await seed(db, { owner: "akash1fresh", inventory: STREAMED });
       await seed(db, { owner: "akash1stale", isOnline: true, isOnlineSince: null });
       await seed(db, { owner: "akash1offline", isOnline: false, isOnlineSince: null });
 
-      const rows = await repository.findStreamingClustersByHost();
+      const rows = await repository.findCurrentClustersByHost();
 
       expect(rows).toEqual([{ owner: "akash1fresh", hostUri: "https://akash1fresh:8443", cluster: STREAMED }]);
     });
@@ -150,7 +150,7 @@ describe(ProviderStateRepository.name, () => {
       await seed(db, { owner: "akash1new", hostUri: "https://shared:8443", columns: { createdAt: new Date("2026-06-01T00:00:00.000Z") } });
       await seed(db, { owner: "akash1alone", hostUri: "https://alone:8443" });
 
-      const rows = await repository.findStreamingClustersByHost();
+      const rows = await repository.findCurrentClustersByHost();
 
       expect(rows.map(row => row.owner)).toEqual(["akash1alone", "akash1new"]);
     });
@@ -161,7 +161,7 @@ describe(ProviderStateRepository.name, () => {
       await seed(db, { owner: "akash1z", hostUri: "https://shared:8443", columns: { createdAt } });
       await seed(db, { owner: "akash1y", hostUri: "https://shared:8443", columns: { createdAt } });
 
-      const rows = await repository.findStreamingClustersByHost();
+      const rows = await repository.findCurrentClustersByHost();
 
       expect(rows.map(row => row.owner)).toEqual(["akash1y"]);
     });
@@ -172,9 +172,119 @@ describe(ProviderStateRepository.name, () => {
       await seed(db, { owner: "akash1second", auditedBy: ["akash1other", "akash1auditor2"] });
       await seed(db, { owner: "akash1unaudited" });
 
-      const rows = await repository.findStreamingClustersByHost({ auditedByAnyOf: ["akash1auditor1", "akash1auditor2"] });
+      const rows = await repository.findCurrentClustersByHost({ auditedByAnyOf: ["akash1auditor1", "akash1auditor2"] });
 
       expect(rows.map(row => row.owner)).toEqual(["akash1first", "akash1second"]);
+    });
+  });
+
+  describe("findCurrentClustersByHost with a grace period", () => {
+    it("includes a provider with a fresh stream", async () => {
+      const { repository, db } = setup();
+      await seed(db, { owner: "akash1fresh", inventory: STREAMED });
+
+      const rows = await repository.findCurrentClustersByHost({ graceMinutes: 180 });
+
+      expect(rows.map(row => row.owner)).toEqual(["akash1fresh"]);
+    });
+
+    it("includes an offline provider whose open outage started within the grace period, with its stored cluster", async () => {
+      const { repository, db } = setup();
+      await seedOffline(db, { owner: "akash1recent", outageStartedMinutesAgo: 60, inventory: STREAMED });
+
+      const rows = await repository.findCurrentClustersByHost({ graceMinutes: 180 });
+
+      expect(rows).toEqual([{ owner: "akash1recent", hostUri: "https://akash1recent:8443", cluster: STREAMED }]);
+    });
+
+    it("excludes an offline provider whose open outage started before the grace period", async () => {
+      const { repository, db } = setup();
+      await seedOffline(db, { owner: "akash1old", outageStartedMinutesAgo: 240, updatedMinutesAgo: 1 });
+
+      const rows = await repository.findCurrentClustersByHost({ graceMinutes: 180 });
+
+      expect(rows).toEqual([]);
+    });
+
+    it("excludes an offline provider within the grace period when no grace is asked for", async () => {
+      const { repository, db } = setup();
+      await seedOffline(db, { owner: "akash1recent", outageStartedMinutesAgo: 60 });
+
+      const rows = await repository.findCurrentClustersByHost();
+
+      expect(rows).toEqual([]);
+    });
+
+    it("includes an offline provider marked offline within the grace period before its outage opened", async () => {
+      const { repository, db } = setup();
+      await seedOffline(db, { owner: "akash1retrying", updatedMinutesAgo: 5 });
+
+      const rows = await repository.findCurrentClustersByHost({ graceMinutes: 180 });
+
+      expect(rows.map(row => row.owner)).toEqual(["akash1retrying"]);
+    });
+
+    it("excludes an offline provider marked offline before the grace period with no open outage", async () => {
+      const { repository, db } = setup();
+      await seedOffline(db, { owner: "akash1long", updatedMinutesAgo: 240 });
+
+      const rows = await repository.findCurrentClustersByHost({ graceMinutes: 180 });
+
+      expect(rows).toEqual([]);
+    });
+
+    it("excludes an offline provider that never streamed", async () => {
+      const { repository, db } = setup();
+      await seedOffline(db, { owner: "akash1never", outageStartedMinutesAgo: 1, inventory: {} });
+
+      const rows = await repository.findCurrentClustersByHost({ graceMinutes: 180 });
+
+      expect(rows).toEqual([]);
+    });
+
+    it("includes an online provider waiting for its stream to come back when its last stream write is within the grace period", async () => {
+      const { repository, db } = setup();
+      await seed(db, { owner: "akash1waiting", isOnlineSince: null, inventory: STREAMED, columns: { updatedAt: minutesAgo(30) } });
+
+      const withGrace = await repository.findCurrentClustersByHost({ graceMinutes: 180 });
+      const withoutGrace = await repository.findCurrentClustersByHost();
+
+      expect(withGrace.map(row => row.owner)).toEqual(["akash1waiting"]);
+      expect(withoutGrace).toEqual([]);
+    });
+
+    it("excludes an online provider waiting for its stream to come back when its last stream write is older than the grace period", async () => {
+      const { repository, db } = setup();
+      await seed(db, { owner: "akash1waiting", isOnlineSince: null, inventory: STREAMED, columns: { updatedAt: minutesAgo(240) } });
+
+      const rows = await repository.findCurrentClustersByHost({ graceMinutes: 180 });
+
+      expect(rows).toEqual([]);
+    });
+
+    it("prefers a provider with a fresh stream over one within the grace period on the same host", async () => {
+      const { repository, db } = setup();
+      await seed(db, { owner: "akash1fresh", hostUri: "https://shared:8443", columns: { createdAt: new Date("2026-01-01T00:00:00.000Z") } });
+      await seedOffline(db, {
+        owner: "akash1recent",
+        hostUri: "https://shared:8443",
+        outageStartedMinutesAgo: 10,
+        columns: { createdAt: new Date("2026-06-01T00:00:00.000Z") }
+      });
+
+      const rows = await repository.findCurrentClustersByHost({ graceMinutes: 180 });
+
+      expect(rows.map(row => row.owner)).toEqual(["akash1fresh"]);
+    });
+
+    it("applies the auditor filter to providers within the grace period", async () => {
+      const { repository, db } = setup();
+      await seedOffline(db, { owner: "akash1audited", outageStartedMinutesAgo: 10, columns: { auditedBy: ["akash1auditor"] } });
+      await seedOffline(db, { owner: "akash1unaudited", outageStartedMinutesAgo: 10 });
+
+      const rows = await repository.findCurrentClustersByHost({ graceMinutes: 180, auditedByAnyOf: ["akash1auditor"] });
+
+      expect(rows.map(row => row.owner)).toEqual(["akash1audited"]);
     });
   });
 
@@ -205,6 +315,35 @@ async function seed(db: PostgresJsDatabase, input: SeedInput): Promise<void> {
     inventory: input.inventory ?? {},
     ...input.columns
   });
+}
+
+async function seedOffline(
+  db: PostgresJsDatabase,
+  input: {
+    owner: string;
+    hostUri?: string;
+    outageStartedMinutesAgo?: number;
+    updatedMinutesAgo?: number;
+    inventory?: ClusterState;
+    columns?: SeedInput["columns"];
+  }
+): Promise<void> {
+  await seed(db, {
+    owner: input.owner,
+    hostUri: input.hostUri,
+    isOnline: false,
+    isOnlineSince: null,
+    inventory: input.inventory ?? STREAMED,
+    columns: { updatedAt: minutesAgo(input.updatedMinutesAgo ?? 300), ...input.columns }
+  });
+
+  if (input.outageStartedMinutesAgo !== undefined) {
+    await db.insert(providerIncidents).values({ provider: input.owner, startedAt: minutesAgo(input.outageStartedMinutesAgo) });
+  }
+}
+
+function minutesAgo(minutes: number): Date {
+  return new Date(Date.now() - minutes * 60_000);
 }
 
 async function dbNow(db: PostgresJsDatabase): Promise<Date> {

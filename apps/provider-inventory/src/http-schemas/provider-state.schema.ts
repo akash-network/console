@@ -60,7 +60,7 @@ export const ProviderStateSchema = z.object({
   hostUri: z.string().openapi({ example: "https://provider.europlots.com:8443" }),
   isOnline: z.boolean().openapi({ description: "Whether the provider's inventory stream is currently connected" }),
   isOnlineSince: z.string().datetime().nullable().openapi({
-    description: "When the current stream delivered its first message; null while offline and right after a restart until the stream reconnects"
+    description: "When the current stream delivered its first message; null while offline"
   }),
   lastSeenAt: z.string().datetime().nullable().openapi({
     description: "The response time while the stream is connected and fresh, the start of the open outage once offline, and null when unknown or never seen"

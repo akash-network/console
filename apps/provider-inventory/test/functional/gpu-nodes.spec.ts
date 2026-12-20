@@ -60,6 +60,17 @@ describe("GET /v1/gpu-nodes", () => {
     expect(response.status).toBe(400);
   });
 
+  it("also lists the nodes of a provider waiting for its stream to come back within the requested grace period", async () => {
+    const { request, db } = await setup();
+    await seedProvider(db, { owner: "akash1waiting", gpu: [4n, 0n], isOnlineSince: null });
+
+    const withGrace = (await (await request("/v1/gpu-nodes?graceMinutes=180")).json()) as GpuNodesResponse;
+    const withoutGrace = (await (await request("/v1/gpu-nodes")).json()) as GpuNodesResponse;
+
+    expect(withGrace.data.map(node => node.owner)).toEqual(["akash1waiting"]);
+    expect(withoutGrace.data).toEqual([]);
+  });
+
   async function setup() {
     const app = new Hono<AppEnv>();
     app.route("/", gpuNodesRouter);
@@ -77,7 +88,10 @@ describe("GET /v1/gpu-nodes", () => {
   }
 });
 
-async function seedProvider(db: PostgresJsDatabase, input: { owner: string; gpu: [bigint, bigint]; isOnline?: boolean; auditedBy?: string[] }) {
+async function seedProvider(
+  db: PostgresJsDatabase,
+  input: { owner: string; gpu: [bigint, bigint]; isOnline?: boolean; isOnlineSince?: Date | null; auditedBy?: string[] }
+) {
   const empty = { allocatable: 0n, allocated: 0n };
   const inventory: ClusterState = {
     nodes: [
@@ -98,7 +112,7 @@ async function seedProvider(db: PostgresJsDatabase, input: { owner: string; gpu:
     owner: input.owner,
     hostUri: `https://${input.owner}:8443`,
     isOnline,
-    isOnlineSince: isOnline ? new Date() : null,
+    isOnlineSince: input.isOnlineSince === undefined && isOnline ? new Date() : input.isOnlineSince ?? null,
     auditedBy: input.auditedBy ?? [],
     inventory
   });

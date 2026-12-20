@@ -12,8 +12,8 @@ export class GpuNodesController {
     this.#providerStateRepository = providerStateRepository;
   }
 
-  async getGpuNodes({ signedBy }: GpuNodesRequest): Promise<GpuNodesResponse> {
-    const providers = await this.#providerStateRepository.findStreamingClustersByHost({ auditedByAnyOf: signedBy });
+  async getGpuNodes({ signedBy, graceMinutes }: GpuNodesRequest): Promise<GpuNodesResponse> {
+    const providers = await this.#providerStateRepository.findCurrentClustersByHost({ auditedByAnyOf: signedBy, graceMinutes });
 
     return {
       data: providers.flatMap(({ owner, hostUri, cluster }) =>

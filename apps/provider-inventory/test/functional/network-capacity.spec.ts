@@ -6,6 +6,7 @@ import { container } from "tsyringe";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { NetworkCapacityResponse } from "@src/http-schemas/network-capacity.schema";
+import { providerIncidents } from "@src/model-schemas/provider-incident/provider-incident.schema";
 import { providerInventory } from "@src/model-schemas/provider-inventory/provider-inventory.schema";
 import { DRIZZLE_DB } from "@src/providers/drizzle.provider";
 import { networkCapacityRouter } from "@src/routes";
@@ -59,6 +60,34 @@ describe("GET /v1/network-capacity", () => {
         }
       }
     } satisfies NetworkCapacityResponse);
+  });
+
+  it("also counts an offline provider whose outage started within the requested grace period", async () => {
+    const { request, db } = await setup();
+    await db.insert(providerInventory).values([
+      { owner: "akash1a", hostUri: "https://a:8443", isOnline: true, isOnlineSince: new Date(), inventory: cluster({ cpu: 4000n, activeCpu: 1000n }) },
+      { owner: "akash1recent", hostUri: "https://recent:8443", isOnline: false, inventory: cluster({ cpu: 2000n, activeCpu: 500n }) },
+      { owner: "akash1old", hostUri: "https://old:8443", isOnline: false, inventory: cluster({ cpu: 9000n, activeCpu: 0n }) }
+    ]);
+    await db.insert(providerIncidents).values([
+      { provider: "akash1recent", startedAt: new Date(Date.now() - 60 * 60_000) },
+      { provider: "akash1old", startedAt: new Date(Date.now() - 5 * 60 * 60_000) }
+    ]);
+
+    const withGrace = (await (await request("/v1/network-capacity?graceMinutes=180")).json()) as NetworkCapacityResponse;
+    const withoutGrace = (await (await request("/v1/network-capacity")).json()) as NetworkCapacityResponse;
+
+    expect(withGrace.activeProviderCount).toBe(2);
+    expect(withGrace.resources.cpu).toEqual({ active: 1500, pending: 0, available: 6000, total: 7500 });
+    expect(withoutGrace.activeProviderCount).toBe(1);
+  });
+
+  it("rejects a grace period longer than a day", async () => {
+    const { request } = await setup();
+
+    const response = await request("/v1/network-capacity?graceMinutes=1441");
+
+    expect(response.status).toBe(400);
   });
 
   async function setup() {

@@ -1,5 +1,12 @@
 import { z } from "@hono/zod-openapi";
 
+import { GraceMinutesSchema } from "./grace-minutes.schema";
+
+export const NetworkCapacityRequestSchema = z.object({
+  graceMinutes: GraceMinutesSchema
+});
+export type NetworkCapacityRequest = z.infer<typeof NetworkCapacityRequestSchema>;
+
 const ResourceTotalsSchema = z.object({
   active: z.number().int().nonnegative(),
   pending: z.number().int().nonnegative(),
@@ -8,7 +15,11 @@ const ResourceTotalsSchema = z.object({
 });
 
 export const NetworkCapacityResponseSchema = z.object({
-  activeProviderCount: z.number().int().nonnegative().openapi({ description: "Online providers with a fresh stream, one per host URI", example: 80 }),
+  activeProviderCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .openapi({ description: "Providers counted: those with a fresh stream plus those within graceMinutes, one per host URI", example: 80 }),
   nodeCount: z.number().int().nonnegative().openapi({ description: "Nodes across those providers", example: 450 }),
   resources: z
     .object({

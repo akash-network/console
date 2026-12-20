@@ -18,7 +18,7 @@ describe(GpuNodesController.name, () => {
       ]
     });
 
-    const response = await controller.getGpuNodes({});
+    const response = await controller.getGpuNodes({ graceMinutes: 0 });
 
     expect(response).toEqual({
       data: [{ owner: "akash1gpu", hostUri: "https://gpu:8443", name: "gpu-node", gpuAllocatable: 8, gpuAllocated: 3, gpus: [h100] }]
@@ -30,22 +30,22 @@ describe(GpuNodesController.name, () => {
       providers: [{ owner: "akash1a", hostUri: "https://a:8443", cluster: { nodes: [createNode({ name: "n", gpu: [-1, 0] })] } }]
     });
 
-    const response = await controller.getGpuNodes({});
+    const response = await controller.getGpuNodes({ graceMinutes: 0 });
 
     expect(response.data).toEqual([]);
   });
 
-  it("asks only for providers audited by one of the requested auditors", async () => {
+  it("asks only for providers audited by one of the requested auditors within the requested grace", async () => {
     const { controller, repository } = setup({ providers: [] });
 
-    await controller.getGpuNodes({ signedBy: ["akash1auditor"] });
+    await controller.getGpuNodes({ signedBy: ["akash1auditor"], graceMinutes: 180 });
 
-    expect(repository.findStreamingClustersByHost).toHaveBeenCalledWith({ auditedByAnyOf: ["akash1auditor"] });
+    expect(repository.findCurrentClustersByHost).toHaveBeenCalledWith({ auditedByAnyOf: ["akash1auditor"], graceMinutes: 180 });
   });
 
   function setup(input: { providers: OnlineClusterRow[] }) {
     const repository = mock<ProviderStateRepository>();
-    repository.findStreamingClustersByHost.mockResolvedValue(input.providers);
+    repository.findCurrentClustersByHost.mockResolvedValue(input.providers);
     const controller = new GpuNodesController(repository);
     return { controller, repository };
   }

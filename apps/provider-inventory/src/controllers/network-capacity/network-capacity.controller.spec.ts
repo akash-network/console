@@ -5,7 +5,7 @@ import type { OnlineClusterRow, ProviderStateRepository } from "@src/repositorie
 import { NetworkCapacityController } from "./network-capacity.controller";
 
 describe(NetworkCapacityController.name, () => {
-  it("sums the clusters of every streaming provider", async () => {
+  it("sums the clusters of every provider found within the requested grace", async () => {
     const { controller, repository } = setup({
       providers: [
         { owner: "akash1a", hostUri: "https://a:8443", cluster: { reservations: { active: reserved(1000n), pending: reserved(0n) } } },
@@ -13,16 +13,16 @@ describe(NetworkCapacityController.name, () => {
       ]
     });
 
-    const capacity = await controller.getNetworkCapacity();
+    const capacity = await controller.getNetworkCapacity({ graceMinutes: 30 });
 
     expect(capacity.activeProviderCount).toBe(2);
     expect(capacity.resources.cpu).toEqual({ active: 1500, pending: 250, available: 0, total: 1750 });
-    expect(repository.findStreamingClustersByHost).toHaveBeenCalledWith();
+    expect(repository.findCurrentClustersByHost).toHaveBeenCalledWith({ graceMinutes: 30 });
   });
 
   function setup(input: { providers: OnlineClusterRow[] }) {
     const repository = mock<ProviderStateRepository>();
-    repository.findStreamingClustersByHost.mockResolvedValue(input.providers);
+    repository.findCurrentClustersByHost.mockResolvedValue(input.providers);
     const controller = new NetworkCapacityController(repository);
     return { controller, repository };
   }
