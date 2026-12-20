@@ -4,1776 +4,1964 @@
  */
 
 export interface paths {
-    "/v1/healthz": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Health check */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
+  "/v1/healthz": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Health check */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Returns ok */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              data: {
+                /** @enum {string} */
+                status: "ok";
+              };
             };
-            requestBody?: never;
-            responses: {
-                /** @description Returns ok */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            data: {
-                                /** @enum {string} */
-                                status: "ok";
-                            };
-                        };
-                    };
-                };
-            };
+          };
         };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+      };
     };
-    "/v1/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Indexer status with per-stream checkpoints */
-        get: operations["getStatus"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/blocks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the most recent blocks */
-        get: operations["listBlocks"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Indexer status with per-stream checkpoints */
+    get: operations["getStatus"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/blocks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/blocks/{height}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get a block with its transactions */
-        get: operations["getBlock"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the most recent blocks */
+    get: operations["listBlocks"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/blocks/{height}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/transactions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the most recent transactions */
-        get: operations["listTransactions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Get a block with its transactions */
+    get: operations["getBlock"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/transactions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/transactions/{hash}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get a transaction with its signers and messages */
-        get: operations["getTransaction"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the most recent transactions */
+    get: operations["listTransactions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/transactions/{hash}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the messages of one type that succeeded in a range of blocks */
-        get: operations["listMessages"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Get a transaction with its signers and messages */
+    get: operations["getTransaction"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/addresses/{address}/transactions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the transactions an address signed or moved coins in */
-        get: operations["listAddressTransactions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the messages of one type that succeeded in a range of blocks */
+    get: operations["listMessages"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/addresses/{address}/transactions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/addresses/{address}/first-transaction": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get where an address first appears on chain */
-        get: operations["getAddressFirstTransaction"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the transactions an address signed or moved coins in */
+    get: operations["listAddressTransactions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/addresses/{address}/first-transaction": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/deployments/{owner}/{dseq}/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the messages that created, funded, leased, settled or closed a deployment */
-        get: operations["listDeploymentMessages"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Get where an address first appears on chain */
+    get: operations["getAddressFirstTransaction"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/deployments/{owner}/{dseq}/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/deployment-deposits": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List what owners deposited into their deployments in a window of block time */
-        get: operations["listDeploymentDeposits"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the messages that created, funded, leased, settled or closed a deployment */
+    get: operations["listDeploymentMessages"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/deployment-deposits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/deployment-deposits/tip": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get the newest block whose deposits are indexed */
-        get: operations["getDeploymentDepositsTip"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List what owners deposited into their deployments in a window of block time */
+    get: operations["listDeploymentDeposits"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/deployment-deposits/tip": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/gpu-deployment-bids": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the single-gpu deployments created from a block on, with the bids placed on them */
-        get: operations["listGpuDeploymentBids"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Get the newest block whose deposits are indexed */
+    get: operations["getDeploymentDepositsTip"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/gpu-deployment-bids": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/grants/{granter}/{grantee}/changes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the messages that changed a grant between a block and a transaction */
-        get: operations["listGrantChanges"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the single-gpu deployments created from a block on, with the bids placed on them */
+    get: operations["listGpuDeploymentBids"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/grants/{granter}/{grantee}/changes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/provider-lease-revenues": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List what each provider earned from the leases of deployments leased through transactions with a memo */
-        get: operations["listProviderLeaseRevenues"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the messages that changed a grant between a block and a transaction */
+    get: operations["listGrantChanges"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/provider-lease-revenues": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/wallet-freezes/owner-count": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Count the wallets frozen by a transaction between two blocks */
-        get: operations["getOwnerWalletFreezeCount"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List what each provider earned from the leases of deployments leased through transactions with a memo */
+    get: operations["listProviderLeaseRevenues"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/wallet-freezes/owner-count": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/network-stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get the current network activity and the most recent closed days */
-        get: operations["getNetworkStats"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Count the wallets frozen by a transaction between two blocks */
+    get: operations["getOwnerWalletFreezeCount"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/network-stats": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/network-info": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get the network's supply, staking pool, inflation, community pool and module params */
-        get: operations["getNetworkInfo"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Get the current network activity and the most recent closed days */
+    get: operations["getNetworkStats"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/network-info": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/addresses/{address}/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the messages of the transactions an address signed or moved coins in */
-        get: operations["listAddressMessages"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Get the network's supply, staking pool, inflation, community pool and module params */
+    get: operations["getNetworkInfo"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/addresses/{address}/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Find the blocks, transactions, accounts, validators and proposals a query names */
-        get: operations["listSearchResults"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the messages of the transactions an address signed or moved coins in */
+    get: operations["listAddressMessages"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/validators": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the validators as of the latest staking snapshot */
-        get: operations["listValidators"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Find the blocks, transactions, accounts, validators and proposals a query names */
+    get: operations["listSearchResults"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/validators": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/validators/{operatorAddress}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get a validator with its delegator count and recently proposed blocks */
-        get: operations["getValidator"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the validators as of the latest staking snapshot */
+    get: operations["listValidators"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/validators/{operatorAddress}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/proposals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List governance proposals */
-        get: operations["listProposals"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Get a validator with its delegator count and recently proposed blocks */
+    get: operations["getValidator"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/proposals/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get a governance proposal with its tally and vote counts */
-        get: operations["getProposal"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List governance proposals */
+    get: operations["listProposals"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/proposals/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/v1/proposals/{id}/votes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the votes on a governance proposal */
-        get: operations["listProposalVotes"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** Get a governance proposal with its tally and vote counts */
+    get: operations["getProposal"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/proposals/{id}/votes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
+    /** List the votes on a governance proposal */
+    get: operations["listProposalVotes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/validator-uptime": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List every validator's signed and missed blocks over the uptime window */
+    get: operations["listValidatorUptime"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/validators/{address}/uptime": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a validator's uptime over the window and its signatures of the latest blocks */
+    get: operations["getValidatorUptime"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-    schemas: never;
-    responses: never;
-    parameters: never;
-    requestBodies: never;
-    headers: never;
-    pathItems: never;
+  schemas: never;
+  responses: never;
+  parameters: never;
+  requestBodies: never;
+  headers: never;
+  pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    getStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Returns the indexer role, network, and checkpoints */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            network: string;
-                            role: string;
-                            checkpoints: {
-                                stream: string;
-                                lastHeight: number;
-                                updatedAt: string;
-                            }[];
-                            deadLetters: {
-                                total: number;
-                                byType: {
-                                    type: string;
-                                    count: number;
-                                }[];
-                            };
-                            deferredIndexes: string[];
-                            jobs: {
-                                name: string;
-                                lastStartedAt: string;
-                                lastFinishedAt: string | null;
-                                /** @enum {string} */
-                                lastStatus: "running" | "success" | "failure";
-                                lastError: string | null;
-                                successCount: number;
-                                failureCount: number;
-                            }[];
-                        };
-                    };
-                };
-            };
-        };
+  getStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    listBlocks: {
-        parameters: {
-            query?: {
-                /** @description Number of most recent blocks to return */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description Returns the indexer role, network, and checkpoints */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody?: never;
-        responses: {
-            /** @description The most recent blocks, newest first */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            height: number;
-                            datetime: string;
-                            hash: string;
-                            proposer: {
-                                /** @description Consensus (hex) address of the proposer */
-                                address: string;
-                                operatorAddress: string | null;
-                                /** @description Account address of the validator's operator */
-                                accountAddress: string | null;
-                                moniker: string | null;
-                                /** @description Keybase picture of the validator's identity */
-                                avatarUrl: string | null;
-                            };
-                            transactionCount: number;
-                            /** @description Transactions on the chain up to and including this block */
-                            totalTransactionCount: number;
-                        }[];
-                    };
-                };
-            };
-        };
-    };
-    getBlock: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Block height */
-                height: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The block at that height with its transactions and their message types */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            height: number;
-                            datetime: string;
-                            hash: string;
-                            proposer: {
-                                /** @description Consensus (hex) address of the proposer */
-                                address: string;
-                                operatorAddress: string | null;
-                                /** @description Account address of the validator's operator */
-                                accountAddress: string | null;
-                                moniker: string | null;
-                                /** @description Keybase picture of the validator's identity */
-                                avatarUrl: string | null;
-                            };
-                            transactionCount: number;
-                            parentHash: string | null;
-                            transactions: {
-                                index: number;
-                                hash: string;
-                                /** @description 0 when the transaction succeeded */
-                                code: number;
-                                /** @description The chain's log for a failed transaction */
-                                error: string | null;
-                                gasUsed: number;
-                                gasWanted: number;
-                                fee: {
-                                    denom: string;
-                                    amount: string;
-                                }[];
-                                memo: string | null;
-                                messages: {
-                                    index: number;
-                                    type: string;
-                                    /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
-                                    amount: {
-                                        denom: string;
-                                        amount: string;
-                                    } | null;
-                                }[];
-                            }[];
-                        };
-                    };
-                };
-            };
-            /** @description The height is not indexed */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listTransactions: {
-        parameters: {
-            query?: {
-                /** @description Number of most recent transactions to return */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The most recent transactions, newest block first and in block order within a block */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            index: number;
-                            hash: string;
-                            /** @description 0 when the transaction succeeded */
-                            code: number;
-                            /** @description The chain's log for a failed transaction */
-                            error: string | null;
-                            gasUsed: number;
-                            gasWanted: number;
-                            fee: {
-                                denom: string;
-                                amount: string;
-                            }[];
-                            memo: string | null;
-                            messages: {
-                                index: number;
-                                type: string;
-                                /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
-                                amount: {
-                                    denom: string;
-                                    amount: string;
-                                } | null;
-                            }[];
-                            height: number;
-                            datetime: string;
-                            codespace: string | null;
-                        }[];
-                    };
-                };
-            };
-        };
-    };
-    getTransaction: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Transaction hash in hex */
-                hash: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The transaction with that hash, its signers and its decoded messages */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            index: number;
-                            hash: string;
-                            /** @description 0 when the transaction succeeded */
-                            code: number;
-                            /** @description The chain's log for a failed transaction */
-                            error: string | null;
-                            gasUsed: number;
-                            gasWanted: number;
-                            fee: {
-                                denom: string;
-                                amount: string;
-                            }[];
-                            memo: string | null;
-                            messages: {
-                                index: number;
-                                type: string;
-                                /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
-                                amount: {
-                                    denom: string;
-                                    amount: string;
-                                } | null;
-                                /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null when the indexer cannot decode the message, or does not store its body and no node serves its block */
-                                data?: unknown;
-                                /** @description The deployment an Akash message is about */
-                                relatedDeployment: {
-                                    owner: string;
-                                    dseq: string;
-                                } | null;
-                            }[];
-                            height: number;
-                            datetime: string;
-                            codespace: string | null;
-                            feePayer: string | null;
-                            feeGranter: string | null;
-                            /** @description The block after which the transaction could no longer be included; null when unset */
-                            timeoutHeight: string | null;
-                            signers: {
-                                address: string | null;
-                                sequence: string;
-                                /** @description Set for a multisig signer: how many of its member accounts must sign */
-                                multisig?: {
-                                    threshold: number;
-                                    members: string[];
-                                };
-                            }[];
-                            /** @description The transaction's ABCI events; empty until the events module has indexed its block */
-                            events: {
-                                /** @description The event's position in the transaction's raw event list */
-                                index: number;
-                                type: string;
-                                /** @description The message the event belongs to, when the node tags it */
-                                msgIndex: number | null;
-                                /** @description Key and value pairs in the chain's order, repeated keys kept; an elided IBC client header is an empty value */
-                                attributes: string[][];
-                            }[];
-                        };
-                    };
-                };
-            };
-            /** @description No indexed transaction has that hash */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listMessages: {
-        parameters: {
-            query: {
-                /** @description The message type to list */
-                type: string;
-                /** @description First block to list from, inclusive */
-                fromHeight: number;
-                /** @description Last block to list from, inclusive */
-                toHeight: number;
-                /** @description Messages to return */
-                limit?: number;
-                /** @description The `nextCursor` of the previous page */
-                after?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of the messages, in chain order */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            messages: {
-                                height: number;
-                                datetime: string;
-                                txIndex: number;
-                                index: number;
-                                type: string;
-                                /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold */
-                                data?: unknown;
-                            }[];
-                            /** @description Pass as `after` to read the messages that follow; null on the last page */
-                            nextCursor: string | null;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    listAddressTransactions: {
-        parameters: {
-            query?: {
-                /** @description Transactions to skip, newest first */
-                skip?: number | null;
-                /** @description Transactions to return */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                /** @description Account address */
-                address: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of the address's transactions, newest first, and whether more follow */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @description Whether older transactions follow this page */
-                            hasMore: boolean;
-                            transactions: {
-                                hash: string;
-                                /** @description 0 when the transaction succeeded */
-                                code: number;
-                                /** @description The chain's log for a failed transaction */
-                                error: string | null;
-                                gasUsed: number;
-                                gasWanted: number;
-                                fee: {
-                                    denom: string;
-                                    amount: string;
-                                }[];
-                                memo: string | null;
-                                messages: {
-                                    index: number;
-                                    type: string;
-                                    /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
-                                    amount: {
-                                        denom: string;
-                                        amount: string;
-                                    } | null;
-                                }[];
-                                height: number;
-                                datetime: string;
-                                /** @description How the address took part: it signed the transaction, or sent or received coins in it */
-                                roles: ("signer" | "sender" | "receiver")[];
-                            }[];
-                        };
-                    };
-                };
-            };
-        };
-    };
-    getAddressFirstTransaction: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Account address */
-                address: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The block of the address's first transaction */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @description The block of the first transaction the address signed or moved coins in */
-                            height: number;
-                        };
-                    };
-                };
-            };
-            /** @description The address has no indexed transaction */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listDeploymentMessages: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Deployment owner */
-                owner: string;
-                /** @description Deployment sequence */
-                dseq: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The deployment's messages, newest first */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            height: number;
-                            datetime: string;
-                            txHash: string;
-                            txIndex: number;
-                            /** @description Position of the message in its transaction */
-                            index: number;
-                            type: string;
-                        }[];
-                    };
-                };
-            };
-            /** @description No indexed deployment has that owner and dseq */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listDeploymentDeposits: {
-        parameters: {
-            query: {
-                /** @description Deployment owners, comma separated */
-                owners: string;
-                /** @description Only this deployment sequence */
-                dseq?: string;
-                /** @description Block time the window starts at, inclusive */
-                from: string;
-                /** @description Block time the window ends at, exclusive */
-                to: string;
-                /** @description Deposits to return */
-                limit?: number;
-                /** @description The `nextCursor` of the previous page */
-                after?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of top-ups and creates' own deposits, oldest first */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            deposits: {
-                                owner: string;
-                                dseq: string;
-                                /** @enum {string} */
-                                kind: "deployment_create" | "top_up";
-                                height: number;
-                                datetime: string;
-                                txHash: string | null;
-                                /** @description The denom the deposit was made in, which for a deployment migrated to ACT is not its current denom */
-                                denom: string;
-                                /** @description For a top-up the coins its message deposited; for a create its creation deposit plus later deposits no deposit message sent, such as through authz exec */
-                                amount: string;
-                                /** @description The amount in millionths of a dollar: uakt at that day's AKT price, uact and uusdc at par, anything else at zero */
-                                microUsd: number;
-                            }[];
-                            /** @description Pass as `after` to read the deposits that follow; null on the last page */
-                            nextCursor: string | null;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    getDeploymentDepositsTip: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The block a deposit missing from the list has to be older than to count as absent */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            height: number;
-                            datetime: string;
-                            /** @description True while the deposits are being rebuilt, so the tip is behind the newest block and will catch up */
-                            rebuilding: boolean;
-                        };
-                    };
-                };
-            };
-            /** @description No block is indexed yet */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listGpuDeploymentBids: {
-        parameters: {
-            query: {
-                /** @description Deployments created before this block, and bids placed before it, are left out */
-                minHeight: number;
-                /** @description Deployments to return */
-                limit?: number;
-                /** @description The `nextCursor` of the previous page */
-                after?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of deployments, oldest first */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            deployments: {
-                                owner: string;
-                                dseq: string;
-                                createdHeight: number;
-                                /** @description The bids providers placed on the deployment's orders, oldest first */
-                                bids: {
-                                    height: number;
-                                    datetime: string;
-                                    txHash: string;
-                                    type: string;
-                                    /** @description The bid message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it */
-                                    data?: unknown;
-                                }[];
-                            }[];
-                            /** @description Pass as `after` to read the deployments that follow; null on the last page */
-                            nextCursor: string | null;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    listGrantChanges: {
-        parameters: {
-            query: {
-                /** @description The message type the grant authorizes */
-                msgTypeUrl: string;
-                /** @description Changes in this block and before it are left out */
-                afterHeight?: number | null;
-                /** @description The block of the transaction the changes stop before */
-                beforeHeight: number;
-                /** @description That transaction's position in its block */
-                beforeTxIndex?: number | null;
-            };
-            header?: never;
-            path: {
-                granter: string;
-                grantee: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The grant's changes, oldest first: its grants and revokes, and the messages that drew on it or returned coins to it */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            height: number;
-                            txIndex: number;
-                            msgIndex: number;
-                            type: string;
-                            /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold */
-                            data?: unknown;
-                            /** @description The coins each of the message's bank events took from the granter */
-                            spentByGranter: string[];
-                            /** @description The coins each of the message's bank events gave the granter */
-                            receivedByGranter: string[];
-                        }[];
-                    };
-                };
-            };
-            /** @description The event log does not reach the block of that transaction yet */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listProviderLeaseRevenues: {
-        parameters: {
-            query: {
-                /** @description The memo of the transactions that created the leases */
-                memo: string;
-                /** @description Leases created in this block and before it are left out */
-                afterHeight?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Each provider's earnings in dollars, highest first */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            hostUri: string;
-                            /** @description What the provider's uusdc and uact leases cost up to now or their close, in dollars */
-                            usdEarned: string;
-                        }[];
-                    };
-                };
-            };
-        };
-    };
-    getOwnerWalletFreezeCount: {
-        parameters: {
-            query: {
-                /** @description The first block counted */
-                firstHeight: number;
-                /** @description The last block counted */
+        content: {
+          "application/json": {
+            data: {
+              network: string;
+              role: string;
+              checkpoints: {
+                stream: string;
                 lastHeight: number;
+                updatedAt: string;
+              }[];
+              deadLetters: {
+                total: number;
+                byType: {
+                  type: string;
+                  count: number;
+                }[];
+              };
+              deferredIndexes: string[];
+              jobs: {
+                name: string;
+                lastStartedAt: string;
+                lastFinishedAt: string | null;
+                /** @enum {string} */
+                lastStatus: "running" | "success" | "failure";
+                lastError: string | null;
+                successCount: number;
+                failureCount: number;
+              }[];
             };
-            header?: never;
-            path?: never;
-            cookie?: never;
+          };
         };
-        requestBody?: never;
-        responses: {
-            /** @description How many wallets a successful transaction froze in those blocks, at most 500,000 of them a request; wallets an upgrade froze are not counted */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @description Wallets a transaction froze, which is every freeze an owner or a grantee asked for */
-                            count: number;
-                        };
-                    };
-                };
-            };
-            /** @description The event log does not reach the last block yet */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
+      };
     };
-    getNetworkStats: {
-        parameters: {
-            query?: {
-                /** @description Number of most recent closed UTC days to include */
-                days?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Active leases, resources and spend as of the last aggregated block, plus per-day rollups */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            height: number;
-                            datetime: string;
-                            activeLeaseCount: number;
-                            totalLeaseCount: number;
-                            /** @description Transactions in every block through the aggregation height */
-                            transactionCount: number;
-                            activeProviderCount: number;
-                            active: {
-                                cpuUnits: number;
-                                gpuUnits: number;
-                                memoryBytes: number;
-                                ephemeralStorageBytes: number;
-                                persistentStorageBytes: number;
-                            };
-                            totalSpent: {
-                                uakt: string;
-                                uusdc: string;
-                                uact: string;
-                            };
-                            /** @description Cumulative USD spend as of the aggregation height: the closed days plus the open day priced at its own AKT close */
-                            totalUsdSpent: string;
-                            daily: {
-                                date: string;
-                                closeHeight: number;
-                                activeLeaseCount: number;
-                                totalLeaseCount: number;
-                                /** @description Transactions in every block through this day's close */
-                                totalTransactionCount: number;
-                                dailyLeaseCount: number;
-                                activeProviderCount: number;
-                                active: {
-                                    cpuUnits: number;
-                                    gpuUnits: number;
-                                    memoryBytes: number;
-                                    ephemeralStorageBytes: number;
-                                    persistentStorageBytes: number;
-                                };
-                                totalSpent: {
-                                    uakt: string;
-                                    uusdc: string;
-                                    uact: string;
-                                };
-                                dailySpent: {
-                                    uakt: string;
-                                    uusdc: string;
-                                    uact: string;
-                                };
-                                dailyUsdSpent: string | null;
-                                /** @description Cumulative USD spend through this day's close; a day without an AKT price counts its stablecoin spend only */
-                                totalUsdSpent: string;
-                            }[];
-                        };
-                    };
-                };
-            };
-            /** @description No block has been aggregated yet */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
+  };
+  listBlocks: {
+    parameters: {
+      query?: {
+        /** @description Number of most recent blocks to return */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    getNetworkInfo: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description The most recent blocks, newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody?: never;
-        responses: {
-            /** @description The latest snapshot the jobs role took of the chain's network-wide figures */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @description Height every figure was queried at */
-                            height: number;
-                            /** @description Time of the block at that height */
-                            time: string;
-                            /** @description Total supply of every denom, in its base unit */
-                            supply: {
-                                denom: string;
-                                amount: string;
-                            }[];
-                            bondDenom: string;
-                            /** @description Tokens bonded to validators, in the bond denom */
-                            bonded: string;
-                            /** @description Tokens delegated to unbonded or unbonding validators, in the bond denom */
-                            notBonded: string;
-                            /** @description Bonded tokens over the bond denom's total supply; null while that supply is zero */
-                            bondedRatio: string | null;
-                            /** @description Current annual inflation rate of the mint module */
-                            inflation: string;
-                            /** @description Tokens the mint module expects to mint over a year at the current rate */
-                            annualProvisions: string;
-                            /** @description Community pool balance per denom, with 18 decimal places */
-                            communityPool: {
-                                denom: string;
-                                amount: string;
-                            }[];
-                            /** @description Each module's params in the chain's own JSON form (snake_case fields, durations like `1814400s`, decimals with 18 places); fields at their zero value are left out */
-                            params: {
-                                staking?: {
-                                    [key: string]: unknown;
-                                };
-                                slashing?: {
-                                    [key: string]: unknown;
-                                };
-                                distribution?: {
-                                    [key: string]: unknown;
-                                };
-                                mint?: {
-                                    [key: string]: unknown;
-                                };
-                                gov?: {
-                                    [key: string]: unknown;
-                                };
-                                bank?: {
-                                    [key: string]: unknown;
-                                };
-                                consensus?: {
-                                    [key: string]: unknown;
-                                };
-                                deployment?: {
-                                    [key: string]: unknown;
-                                };
-                                market?: {
-                                    [key: string]: unknown;
-                                };
-                                bme?: {
-                                    [key: string]: unknown;
-                                };
-                                oracle?: {
-                                    [key: string]: unknown;
-                                };
-                                hold?: {
-                                    [key: string]: unknown;
-                                };
-                                sink?: {
-                                    [key: string]: unknown;
-                                };
-                                wasm?: {
-                                    [key: string]: unknown;
-                                };
-                            };
-                        };
-                    };
-                };
-            };
-            /** @description The jobs role has not taken a snapshot yet */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listAddressMessages: {
-        parameters: {
-            query?: {
-                /** @description Only list messages of this type */
-                type?: string;
-                /** @description Messages to return */
-                limit?: number;
-                /** @description The `nextCursor` of the previous page */
-                before?: string;
-            };
-            header?: never;
-            path: {
-                /** @description Account address */
+        content: {
+          "application/json": {
+            data: {
+              height: number;
+              datetime: string;
+              hash: string;
+              proposer: {
+                /** @description Consensus (hex) address of the proposer */
                 address: string;
-            };
-            cookie?: never;
+                operatorAddress: string | null;
+                /** @description Account address of the validator's operator */
+                accountAddress: string | null;
+                moniker: string | null;
+                /** @description Keybase picture of the validator's identity */
+                avatarUrl: string | null;
+              };
+              transactionCount: number;
+              /** @description Transactions on the chain up to and including this block */
+              totalTransactionCount: number;
+            }[];
+          };
         };
-        requestBody?: never;
-        responses: {
-            /** @description A page of the messages, newest first, and the cursor of the next page */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            messages: {
-                                height: number;
-                                datetime: string;
-                                txIndex: number;
-                                index: number;
-                                type: string;
-                                /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold */
-                                data?: unknown;
-                                txHash: string;
-                                /** @description 0 when the message's transaction succeeded */
-                                code: number;
-                            }[];
-                            /** @description Pass as `before` to read older messages; null once the address's history is exhausted. A page reads a bounded slice of the history, so it can hold fewer messages than asked for, or none, while a cursor still follows */
-                            nextCursor: string | null;
-                        };
-                    };
-                };
-            };
-        };
+      };
     };
-    listSearchResults: {
-        parameters: {
-            query: {
-                /** @description A block height or hash, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id */
-                q: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The entities the query names */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @description Everything the query names, at most 10 entries; empty when nothing matches */
-                        data: ({
-                            /** @enum {string} */
-                            type: "block";
-                            height: number;
-                        } | {
-                            /** @enum {string} */
-                            type: "transaction";
-                            hash: string;
-                            height: number;
-                        } | {
-                            /** @enum {string} */
-                            type: "account";
-                            address: string;
-                        } | {
-                            /** @enum {string} */
-                            type: "validator";
-                            operatorAddress: string;
-                            moniker: string | null;
-                        } | {
-                            /** @enum {string} */
-                            type: "proposal";
-                            id: number;
-                            title: string | null;
-                        })[];
-                    };
-                };
-            };
-        };
+  };
+  getBlock: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Block height */
+        height: number;
+      };
+      cookie?: never;
     };
-    listValidators: {
-        parameters: {
-            query?: {
-                /** @description Only list validators with this bond status */
-                status?: "bonded" | "unbonding" | "unbonded";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description The block at that height with its transactions and their message types */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody?: never;
-        responses: {
-            /** @description Every validator, or those with the requested bond status, most tokens first */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @description Validators, most tokens first */
-                        data: {
-                            operatorAddress: string;
-                            /** @description Account address of the validator's operator */
-                            accountAddress: string | null;
-                            /** @description Bech32 consensus address, the form block signatures name the validator by */
-                            consensusAddress: string | null;
-                            /** @description Consensus address in hex, the form a block names its proposer by */
-                            hexAddress: string | null;
-                            moniker: string | null;
-                            identity: string | null;
-                            website: string | null;
-                            /** @description Keybase picture of the validator's identity */
-                            avatarUrl: string | null;
-                            /**
-                             * @description Bond status as of the latest staking snapshot; null before the first one
-                             * @enum {string|null}
-                             */
-                            status: "bonded" | "unbonding" | "unbonded" | null;
-                            jailed: boolean;
-                            /** @description Bonded uakt, the validator's voting power */
-                            tokens: string | null;
-                            /** @description Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded */
-                            votingPowerShare: number | null;
-                            delegatorShares: string | null;
-                            commission: {
-                                rate: string | null;
-                                maxRate: string | null;
-                                maxChangeRate: string | null;
-                            };
-                        }[];
-                    };
-                };
+        content: {
+          "application/json": {
+            data: {
+              height: number;
+              datetime: string;
+              hash: string;
+              proposer: {
+                /** @description Consensus (hex) address of the proposer */
+                address: string;
+                operatorAddress: string | null;
+                /** @description Account address of the validator's operator */
+                accountAddress: string | null;
+                moniker: string | null;
+                /** @description Keybase picture of the validator's identity */
+                avatarUrl: string | null;
+              };
+              transactionCount: number;
+              parentHash: string | null;
+              transactions: {
+                index: number;
+                hash: string;
+                /** @description 0 when the transaction succeeded */
+                code: number;
+                /** @description The chain's log for a failed transaction */
+                error: string | null;
+                gasUsed: number;
+                gasWanted: number;
+                fee: {
+                  denom: string;
+                  amount: string;
+                }[];
+                memo: string | null;
+                messages: {
+                  index: number;
+                  type: string;
+                  /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
+                  amount: {
+                    denom: string;
+                    amount: string;
+                  } | null;
+                }[];
+              }[];
             };
+          };
         };
+      };
+      /** @description The height is not indexed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
-    getValidator: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Validator operator address */
-                operatorAddress: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The validator with that operator address */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            operatorAddress: string;
-                            /** @description Account address of the validator's operator */
-                            accountAddress: string | null;
-                            /** @description Bech32 consensus address, the form block signatures name the validator by */
-                            consensusAddress: string | null;
-                            /** @description Consensus address in hex, the form a block names its proposer by */
-                            hexAddress: string | null;
-                            moniker: string | null;
-                            identity: string | null;
-                            website: string | null;
-                            /** @description Keybase picture of the validator's identity */
-                            avatarUrl: string | null;
-                            /**
-                             * @description Bond status as of the latest staking snapshot; null before the first one
-                             * @enum {string|null}
-                             */
-                            status: "bonded" | "unbonding" | "unbonded" | null;
-                            jailed: boolean;
-                            /** @description Bonded uakt, the validator's voting power */
-                            tokens: string | null;
-                            /** @description Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded */
-                            votingPowerShare: number | null;
-                            delegatorShares: string | null;
-                            commission: {
-                                rate: string | null;
-                                maxRate: string | null;
-                                maxChangeRate: string | null;
-                            };
-                            details: string | null;
-                            securityContact: string | null;
-                            minSelfDelegation: string | null;
-                            unbondingHeight: number | null;
-                            unbondingTime: string | null;
-                            /** @description Accounts delegating to the validator as of the latest staking snapshot */
-                            delegatorCount: number;
-                            recentBlocks: {
-                                /** @description How many of the latest indexed blocks were counted */
-                                window: number;
-                                /** @description How many of them the validator proposed */
-                                proposed: number;
-                            };
-                        };
-                    };
-                };
-            };
-            /** @description No indexed validator has that operator address */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
+  };
+  listTransactions: {
+    parameters: {
+      query?: {
+        /** @description Number of most recent transactions to return */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    listProposals: {
-        parameters: {
-            query?: {
-                /** @description Only list proposals with this status */
-                status?: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
-                /** @description Proposals to return */
-                limit?: number;
-                /** @description The `nextCursor` of the previous page */
-                before?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description The most recent transactions, newest block first and in block order within a block */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody?: never;
-        responses: {
-            /** @description A page of proposals, newest first, and the cursor of the next page */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            proposals: {
-                                id: number;
-                                /** @description Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail */
-                                title: string | null;
-                                /** @enum {string} */
-                                status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
-                                proposer: string | null;
-                                submitHeight: number;
-                                submitTime: string | null;
-                                depositEndTime: string | null;
-                                votingStartTime: string | null;
-                                votingEndTime: string | null;
-                                totalDeposit: {
-                                    denom: string;
-                                    amount: string;
-                                }[];
-                            }[];
-                            /** @description Pass as `before` to read older proposals; null on the last page */
-                            nextCursor: number | null;
-                        };
-                    };
-                };
-            };
+        content: {
+          "application/json": {
+            data: {
+              index: number;
+              hash: string;
+              /** @description 0 when the transaction succeeded */
+              code: number;
+              /** @description The chain's log for a failed transaction */
+              error: string | null;
+              gasUsed: number;
+              gasWanted: number;
+              fee: {
+                denom: string;
+                amount: string;
+              }[];
+              memo: string | null;
+              messages: {
+                index: number;
+                type: string;
+                /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
+                amount: {
+                  denom: string;
+                  amount: string;
+                } | null;
+              }[];
+              height: number;
+              datetime: string;
+              codespace: string | null;
+            }[];
+          };
         };
+      };
     };
-    getProposal: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Proposal id */
+  };
+  getTransaction: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Transaction hash in hex */
+        hash: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The transaction with that hash, its signers and its decoded messages */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              index: number;
+              hash: string;
+              /** @description 0 when the transaction succeeded */
+              code: number;
+              /** @description The chain's log for a failed transaction */
+              error: string | null;
+              gasUsed: number;
+              gasWanted: number;
+              fee: {
+                denom: string;
+                amount: string;
+              }[];
+              memo: string | null;
+              messages: {
+                index: number;
+                type: string;
+                /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
+                amount: {
+                  denom: string;
+                  amount: string;
+                } | null;
+                /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null when the indexer cannot decode the message, or does not store its body and no node serves its block */
+                data?: unknown;
+                /** @description The deployment an Akash message is about */
+                relatedDeployment: {
+                  owner: string;
+                  dseq: string;
+                } | null;
+              }[];
+              height: number;
+              datetime: string;
+              codespace: string | null;
+              feePayer: string | null;
+              feeGranter: string | null;
+              /** @description The block after which the transaction could no longer be included; null when unset */
+              timeoutHeight: string | null;
+              signers: {
+                address: string | null;
+                sequence: string;
+                /** @description Set for a multisig signer: how many of its member accounts must sign */
+                multisig?: {
+                  threshold: number;
+                  members: string[];
+                };
+              }[];
+              /** @description The transaction's ABCI events; empty until the events module has indexed its block */
+              events: {
+                /** @description The event's position in the transaction's raw event list */
+                index: number;
+                type: string;
+                /** @description The message the event belongs to, when the node tags it */
+                msgIndex: number | null;
+                /** @description Key and value pairs in the chain's order, repeated keys kept; an elided IBC client header is an empty value */
+                attributes: string[][];
+              }[];
+            };
+          };
+        };
+      };
+      /** @description No indexed transaction has that hash */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listMessages: {
+    parameters: {
+      query: {
+        /** @description The message type to list */
+        type: string;
+        /** @description First block to list from, inclusive */
+        fromHeight: number;
+        /** @description Last block to list from, inclusive */
+        toHeight: number;
+        /** @description Messages to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of the messages, in chain order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              messages: {
+                height: number;
+                datetime: string;
+                txIndex: number;
+                index: number;
+                type: string;
+                /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold */
+                data?: unknown;
+              }[];
+              /** @description Pass as `after` to read the messages that follow; null on the last page */
+              nextCursor: string | null;
+            };
+          };
+        };
+      };
+    };
+  };
+  listAddressTransactions: {
+    parameters: {
+      query?: {
+        /** @description Transactions to skip, newest first */
+        skip?: number | null;
+        /** @description Transactions to return */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of the address's transactions, newest first, and whether more follow */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Whether older transactions follow this page */
+              hasMore: boolean;
+              transactions: {
+                hash: string;
+                /** @description 0 when the transaction succeeded */
+                code: number;
+                /** @description The chain's log for a failed transaction */
+                error: string | null;
+                gasUsed: number;
+                gasWanted: number;
+                fee: {
+                  denom: string;
+                  amount: string;
+                }[];
+                memo: string | null;
+                messages: {
+                  index: number;
+                  type: string;
+                  /** @description The uakt a transfer, delegation or governance deposit moves, or the coin a successful deployment deposit adds; null for any other message */
+                  amount: {
+                    denom: string;
+                    amount: string;
+                  } | null;
+                }[];
+                height: number;
+                datetime: string;
+                /** @description How the address took part: it signed the transaction, or sent or received coins in it */
+                roles: ("signer" | "sender" | "receiver")[];
+              }[];
+            };
+          };
+        };
+      };
+    };
+  };
+  getAddressFirstTransaction: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The block of the address's first transaction */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description The block of the first transaction the address signed or moved coins in */
+              height: number;
+            };
+          };
+        };
+      };
+      /** @description The address has no indexed transaction */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listDeploymentMessages: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Deployment owner */
+        owner: string;
+        /** @description Deployment sequence */
+        dseq: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The deployment's messages, newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              height: number;
+              datetime: string;
+              txHash: string;
+              txIndex: number;
+              /** @description Position of the message in its transaction */
+              index: number;
+              type: string;
+            }[];
+          };
+        };
+      };
+      /** @description No indexed deployment has that owner and dseq */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listDeploymentDeposits: {
+    parameters: {
+      query: {
+        /** @description Deployment owners, comma separated */
+        owners: string;
+        /** @description Only this deployment sequence */
+        dseq?: string;
+        /** @description Block time the window starts at, inclusive */
+        from: string;
+        /** @description Block time the window ends at, exclusive */
+        to: string;
+        /** @description Deposits to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of top-ups and creates' own deposits, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              deposits: {
+                owner: string;
+                dseq: string;
+                /** @enum {string} */
+                kind: "deployment_create" | "top_up";
+                height: number;
+                datetime: string;
+                txHash: string | null;
+                /** @description The denom the deposit was made in, which for a deployment migrated to ACT is not its current denom */
+                denom: string;
+                /** @description For a top-up the coins its message deposited; for a create its creation deposit plus later deposits no deposit message sent, such as through authz exec */
+                amount: string;
+                /** @description The amount in millionths of a dollar: uakt at that day's AKT price, uact and uusdc at par, anything else at zero */
+                microUsd: number;
+              }[];
+              /** @description Pass as `after` to read the deposits that follow; null on the last page */
+              nextCursor: string | null;
+            };
+          };
+        };
+      };
+    };
+  };
+  getDeploymentDepositsTip: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The block a deposit missing from the list has to be older than to count as absent */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              height: number;
+              datetime: string;
+              /** @description True while the deposits are being rebuilt, so the tip is behind the newest block and will catch up */
+              rebuilding: boolean;
+            };
+          };
+        };
+      };
+      /** @description No block is indexed yet */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listGpuDeploymentBids: {
+    parameters: {
+      query: {
+        /** @description Deployments created before this block, and bids placed before it, are left out */
+        minHeight: number;
+        /** @description Deployments to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of deployments, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              deployments: {
+                owner: string;
+                dseq: string;
+                createdHeight: number;
+                /** @description The bids providers placed on the deployment's orders, oldest first */
+                bids: {
+                  height: number;
+                  datetime: string;
+                  txHash: string;
+                  type: string;
+                  /** @description The bid message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it */
+                  data?: unknown;
+                }[];
+              }[];
+              /** @description Pass as `after` to read the deployments that follow; null on the last page */
+              nextCursor: string | null;
+            };
+          };
+        };
+      };
+    };
+  };
+  listGrantChanges: {
+    parameters: {
+      query: {
+        /** @description The message type the grant authorizes */
+        msgTypeUrl: string;
+        /** @description Changes in this block and before it are left out */
+        afterHeight?: number | null;
+        /** @description The block of the transaction the changes stop before */
+        beforeHeight: number;
+        /** @description That transaction's position in its block */
+        beforeTxIndex?: number | null;
+      };
+      header?: never;
+      path: {
+        granter: string;
+        grantee: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The grant's changes, oldest first: its grants and revokes, and the messages that drew on it or returned coins to it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              height: number;
+              txIndex: number;
+              msgIndex: number;
+              type: string;
+              /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold */
+              data?: unknown;
+              /** @description The coins each of the message's bank events took from the granter */
+              spentByGranter: string[];
+              /** @description The coins each of the message's bank events gave the granter */
+              receivedByGranter: string[];
+            }[];
+          };
+        };
+      };
+      /** @description The event log does not reach the block of that transaction yet */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listProviderLeaseRevenues: {
+    parameters: {
+      query: {
+        /** @description The memo of the transactions that created the leases */
+        memo: string;
+        /** @description Leases created in this block and before it are left out */
+        afterHeight?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Each provider's earnings in dollars, highest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              hostUri: string;
+              /** @description What the provider's uusdc and uact leases cost up to now or their close, in dollars */
+              usdEarned: string;
+            }[];
+          };
+        };
+      };
+    };
+  };
+  getOwnerWalletFreezeCount: {
+    parameters: {
+      query: {
+        /** @description The first block counted */
+        firstHeight: number;
+        /** @description The last block counted */
+        lastHeight: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description How many wallets a successful transaction froze in those blocks, at most 500,000 of them a request; wallets an upgrade froze are not counted */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Wallets a transaction froze, which is every freeze an owner or a grantee asked for */
+              count: number;
+            };
+          };
+        };
+      };
+      /** @description The event log does not reach the last block yet */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getNetworkStats: {
+    parameters: {
+      query?: {
+        /** @description Number of most recent closed UTC days to include */
+        days?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Active leases, resources and spend as of the last aggregated block, plus per-day rollups */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              height: number;
+              datetime: string;
+              activeLeaseCount: number;
+              totalLeaseCount: number;
+              /** @description Transactions in every block through the aggregation height */
+              transactionCount: number;
+              activeProviderCount: number;
+              active: {
+                cpuUnits: number;
+                gpuUnits: number;
+                memoryBytes: number;
+                ephemeralStorageBytes: number;
+                persistentStorageBytes: number;
+              };
+              totalSpent: {
+                uakt: string;
+                uusdc: string;
+                uact: string;
+              };
+              /** @description Cumulative USD spend as of the aggregation height: the closed days plus the open day priced at its own AKT close */
+              totalUsdSpent: string;
+              daily: {
+                date: string;
+                closeHeight: number;
+                activeLeaseCount: number;
+                totalLeaseCount: number;
+                /** @description Transactions in every block through this day's close */
+                totalTransactionCount: number;
+                dailyLeaseCount: number;
+                activeProviderCount: number;
+                active: {
+                  cpuUnits: number;
+                  gpuUnits: number;
+                  memoryBytes: number;
+                  ephemeralStorageBytes: number;
+                  persistentStorageBytes: number;
+                };
+                totalSpent: {
+                  uakt: string;
+                  uusdc: string;
+                  uact: string;
+                };
+                dailySpent: {
+                  uakt: string;
+                  uusdc: string;
+                  uact: string;
+                };
+                dailyUsdSpent: string | null;
+                /** @description Cumulative USD spend through this day's close; a day without an AKT price counts its stablecoin spend only */
+                totalUsdSpent: string;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description No block has been aggregated yet */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getNetworkInfo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The latest snapshot the jobs role took of the chain's network-wide figures */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Height every figure was queried at */
+              height: number;
+              /** @description Time of the block at that height */
+              time: string;
+              /** @description Total supply of every denom, in its base unit */
+              supply: {
+                denom: string;
+                amount: string;
+              }[];
+              bondDenom: string;
+              /** @description Tokens bonded to validators, in the bond denom */
+              bonded: string;
+              /** @description Tokens delegated to unbonded or unbonding validators, in the bond denom */
+              notBonded: string;
+              /** @description Bonded tokens over the bond denom's total supply; null while that supply is zero */
+              bondedRatio: string | null;
+              /** @description Current annual inflation rate of the mint module */
+              inflation: string;
+              /** @description Tokens the mint module expects to mint over a year at the current rate */
+              annualProvisions: string;
+              /** @description Community pool balance per denom, with 18 decimal places */
+              communityPool: {
+                denom: string;
+                amount: string;
+              }[];
+              /** @description Each module's params in the chain's own JSON form (snake_case fields, durations like `1814400s`, decimals with 18 places); fields at their zero value are left out */
+              params: {
+                staking?: {
+                  [key: string]: unknown;
+                };
+                slashing?: {
+                  [key: string]: unknown;
+                };
+                distribution?: {
+                  [key: string]: unknown;
+                };
+                mint?: {
+                  [key: string]: unknown;
+                };
+                gov?: {
+                  [key: string]: unknown;
+                };
+                bank?: {
+                  [key: string]: unknown;
+                };
+                consensus?: {
+                  [key: string]: unknown;
+                };
+                deployment?: {
+                  [key: string]: unknown;
+                };
+                market?: {
+                  [key: string]: unknown;
+                };
+                bme?: {
+                  [key: string]: unknown;
+                };
+                oracle?: {
+                  [key: string]: unknown;
+                };
+                hold?: {
+                  [key: string]: unknown;
+                };
+                sink?: {
+                  [key: string]: unknown;
+                };
+                wasm?: {
+                  [key: string]: unknown;
+                };
+              };
+            };
+          };
+        };
+      };
+      /** @description The jobs role has not taken a snapshot yet */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listAddressMessages: {
+    parameters: {
+      query?: {
+        /** @description Only list messages of this type */
+        type?: string;
+        /** @description Messages to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        before?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Account address */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of the messages, newest first, and the cursor of the next page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              messages: {
+                height: number;
+                datetime: string;
+                txIndex: number;
+                index: number;
+                type: string;
+                /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold */
+                data?: unknown;
+                txHash: string;
+                /** @description 0 when the message's transaction succeeded */
+                code: number;
+              }[];
+              /** @description Pass as `before` to read older messages; null once the address's history is exhausted. A page reads a bounded slice of the history, so it can hold fewer messages than asked for, or none, while a cursor still follows */
+              nextCursor: string | null;
+            };
+          };
+        };
+      };
+    };
+  };
+  listSearchResults: {
+    parameters: {
+      query: {
+        /** @description A block height or hash, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id */
+        q: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The entities the query names */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Everything the query names, at most 10 entries; empty when nothing matches */
+            data: (
+              | {
+                  /** @enum {string} */
+                  type: "block";
+                  height: number;
+                }
+              | {
+                  /** @enum {string} */
+                  type: "transaction";
+                  hash: string;
+                  height: number;
+                }
+              | {
+                  /** @enum {string} */
+                  type: "account";
+                  address: string;
+                }
+              | {
+                  /** @enum {string} */
+                  type: "validator";
+                  operatorAddress: string;
+                  moniker: string | null;
+                }
+              | {
+                  /** @enum {string} */
+                  type: "proposal";
+                  id: number;
+                  title: string | null;
+                }
+            )[];
+          };
+        };
+      };
+    };
+  };
+  listValidators: {
+    parameters: {
+      query?: {
+        /** @description Only list validators with this bond status */
+        status?: "bonded" | "unbonding" | "unbonded";
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every validator, or those with the requested bond status, most tokens first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Validators, most tokens first */
+            data: {
+              operatorAddress: string;
+              /** @description Account address of the validator's operator */
+              accountAddress: string | null;
+              /** @description Bech32 consensus address, the form block signatures name the validator by */
+              consensusAddress: string | null;
+              /** @description Consensus address in hex, the form a block names its proposer by */
+              hexAddress: string | null;
+              moniker: string | null;
+              identity: string | null;
+              website: string | null;
+              /** @description Keybase picture of the validator's identity */
+              avatarUrl: string | null;
+              /**
+               * @description Bond status as of the latest staking snapshot; null before the first one
+               * @enum {string|null}
+               */
+              status: "bonded" | "unbonding" | "unbonded" | null;
+              jailed: boolean;
+              /** @description Bonded uakt, the validator's voting power */
+              tokens: string | null;
+              /** @description Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded */
+              votingPowerShare: number | null;
+              delegatorShares: string | null;
+              commission: {
+                rate: string | null;
+                maxRate: string | null;
+                maxChangeRate: string | null;
+              };
+              /** @description Signed and missed heights over the latest committed heights the indexer keeps signatures for */
+              uptime: {
+                /** @description How many of the latest committed heights uptime covers */
+                window: number;
+                /** @description Oldest height counted; null until a commit is stored */
+                fromHeight: number | null;
+                /** @description Newest height counted, the block before the latest indexed one */
+                toHeight: number | null;
+                /** @description Heights the validator precommitted, for the block or for nil, as the chain's liveness tracking counts them */
+                signed: number;
+                /** @description Heights the validator was in the set and did not precommit */
+                missed: number;
+                /** @description Signed over signed plus missed, from 0 to 1; null when the validator was in none of the counted sets */
+                ratio: number | null;
+              };
+            }[];
+          };
+        };
+      };
+    };
+  };
+  getValidator: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Validator operator address */
+        operatorAddress: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The validator with that operator address */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              operatorAddress: string;
+              /** @description Account address of the validator's operator */
+              accountAddress: string | null;
+              /** @description Bech32 consensus address, the form block signatures name the validator by */
+              consensusAddress: string | null;
+              /** @description Consensus address in hex, the form a block names its proposer by */
+              hexAddress: string | null;
+              moniker: string | null;
+              identity: string | null;
+              website: string | null;
+              /** @description Keybase picture of the validator's identity */
+              avatarUrl: string | null;
+              /**
+               * @description Bond status as of the latest staking snapshot; null before the first one
+               * @enum {string|null}
+               */
+              status: "bonded" | "unbonding" | "unbonded" | null;
+              jailed: boolean;
+              /** @description Bonded uakt, the validator's voting power */
+              tokens: string | null;
+              /** @description Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded */
+              votingPowerShare: number | null;
+              delegatorShares: string | null;
+              commission: {
+                rate: string | null;
+                maxRate: string | null;
+                maxChangeRate: string | null;
+              };
+              /** @description Signed and missed heights over the latest committed heights the indexer keeps signatures for */
+              uptime: {
+                /** @description How many of the latest committed heights uptime covers */
+                window: number;
+                /** @description Oldest height counted; null until a commit is stored */
+                fromHeight: number | null;
+                /** @description Newest height counted, the block before the latest indexed one */
+                toHeight: number | null;
+                /** @description Heights the validator precommitted, for the block or for nil, as the chain's liveness tracking counts them */
+                signed: number;
+                /** @description Heights the validator was in the set and did not precommit */
+                missed: number;
+                /** @description Signed over signed plus missed, from 0 to 1; null when the validator was in none of the counted sets */
+                ratio: number | null;
+              };
+              details: string | null;
+              securityContact: string | null;
+              minSelfDelegation: string | null;
+              unbondingHeight: number | null;
+              unbondingTime: string | null;
+              /** @description Accounts delegating to the validator as of the latest staking snapshot */
+              delegatorCount: number;
+              recentBlocks: {
+                /** @description How many of the latest indexed blocks were counted */
+                window: number;
+                /** @description How many of them the validator proposed */
+                proposed: number;
+                /** @description The latest 100 committed heights, newest first, with the validator's precommit and whether it proposed the block */
+                signatures: {
+                  height: number;
+                  /**
+                   * @description `commit` and `nil` are precommits for the block and for nil, `missed` an absent one, `none` a height whose set did not include the validator
+                   * @enum {string}
+                   */
+                  signature: "commit" | "nil" | "missed" | "none";
+                  /** @description Whether the validator proposed the block at this height */
+                  proposed: boolean;
+                }[];
+              };
+            };
+          };
+        };
+      };
+      /** @description No indexed validator has that operator address */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listProposals: {
+    parameters: {
+      query?: {
+        /** @description Only list proposals with this status */
+        status?: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
+        /** @description Proposals to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        before?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of proposals, newest first, and the cursor of the next page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              proposals: {
                 id: number;
+                /** @description Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail */
+                title: string | null;
+                /** @enum {string} */
+                status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
+                proposer: string | null;
+                submitHeight: number;
+                submitTime: string | null;
+                depositEndTime: string | null;
+                votingStartTime: string | null;
+                votingEndTime: string | null;
+                totalDeposit: {
+                  denom: string;
+                  amount: string;
+                }[];
+              }[];
+              /** @description Pass as `before` to read older proposals; null on the last page */
+              nextCursor: number | null;
             };
-            cookie?: never;
+          };
         };
-        requestBody?: never;
-        responses: {
-            /** @description The proposal with that id */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @description `votes` counts voters, not voting power: a weighted vote counts once for each option it gives weight to */
-                        data: {
-                            id: number;
-                            /** @description Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail */
-                            title: string | null;
-                            /** @enum {string} */
-                            status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
-                            proposer: string | null;
-                            submitHeight: number;
-                            submitTime: string | null;
-                            depositEndTime: string | null;
-                            votingStartTime: string | null;
-                            votingEndTime: string | null;
-                            totalDeposit: {
-                                denom: string;
-                                amount: string;
-                            }[];
-                            summary: string | null;
-                            metadata: string | null;
-                            /** @description The proposal's messages as stored, or a v1beta1 proposal's legacy content */
-                            messages?: unknown;
-                            /** @description The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain */
-                            finalTally: {
-                                yes: string;
-                                abstain: string;
-                                no: string;
-                                noWithVeto: string;
-                            } | null;
-                            votes: {
-                                total: number;
-                                yes: number;
-                                abstain: number;
-                                no: number;
-                                noWithVeto: number;
-                            };
-                        };
-                    };
-                };
-            };
-            /** @description No indexed proposal has that id */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
+      };
     };
-    listProposalVotes: {
-        parameters: {
-            query?: {
-                /** @description Votes to return */
-                limit?: number;
-                /** @description The `nextCursor` of the previous page */
-                before?: string;
-            };
-            header?: never;
-            path: {
-                /** @description Proposal id */
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of each voter's latest vote, most recent first, and the cursor of the next page */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            votes: {
-                                voter: string;
-                                options: {
-                                    /** @enum {string} */
-                                    option: "yes" | "abstain" | "no" | "no_with_veto";
-                                    weight: string;
-                                }[];
-                                /** @description The block of the voter's latest vote */
-                                height: number;
-                            }[];
-                            /** @description Pass as `before` to read older votes; null on the last page */
-                            nextCursor: string | null;
-                        };
-                    };
-                };
-            };
-            /** @description No indexed proposal has that id */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
+  };
+  getProposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Proposal id */
+        id: number;
+      };
+      cookie?: never;
     };
+    requestBody?: never;
+    responses: {
+      /** @description The proposal with that id */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description `votes` counts voters, not voting power: a weighted vote counts once for each option it gives weight to */
+            data: {
+              id: number;
+              /** @description Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail */
+              title: string | null;
+              /** @enum {string} */
+              status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
+              proposer: string | null;
+              submitHeight: number;
+              submitTime: string | null;
+              depositEndTime: string | null;
+              votingStartTime: string | null;
+              votingEndTime: string | null;
+              totalDeposit: {
+                denom: string;
+                amount: string;
+              }[];
+              summary: string | null;
+              metadata: string | null;
+              /** @description The proposal's messages as stored, or a v1beta1 proposal's legacy content */
+              messages?: unknown;
+              /** @description The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain */
+              finalTally: {
+                yes: string;
+                abstain: string;
+                no: string;
+                noWithVeto: string;
+              } | null;
+              votes: {
+                total: number;
+                yes: number;
+                abstain: number;
+                no: number;
+                noWithVeto: number;
+              };
+            };
+          };
+        };
+      };
+      /** @description No indexed proposal has that id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listProposalVotes: {
+    parameters: {
+      query?: {
+        /** @description Votes to return */
+        limit?: number;
+        /** @description The `nextCursor` of the previous page */
+        before?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Proposal id */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of each voter's latest vote, most recent first, and the cursor of the next page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              votes: {
+                voter: string;
+                options: {
+                  /** @enum {string} */
+                  option: "yes" | "abstain" | "no" | "no_with_veto";
+                  weight: string;
+                }[];
+                /** @description The block of the voter's latest vote */
+                height: number;
+              }[];
+              /** @description Pass as `before` to read older votes; null on the last page */
+              nextCursor: string | null;
+            };
+          };
+        };
+      };
+      /** @description No indexed proposal has that id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listValidatorUptime: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The uptime window and each validator that was in a counted set */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description How many of the latest committed heights uptime covers */
+              window: number;
+              /** @description Oldest height counted; null until a commit is stored */
+              fromHeight: number | null;
+              /** @description Newest height counted, the block before the latest indexed one */
+              toHeight: number | null;
+              /** @description Every validator in a counted set, most missed first */
+              validators: {
+                /** @description Null when no indexed validator has this consensus address */
+                operatorAddress: string | null;
+                /** @description Consensus address in hex, the form commit signatures name the validator by */
+                hexAddress: string;
+                moniker: string | null;
+                /** @description Heights the validator precommitted, for the block or for nil, as the chain's liveness tracking counts them */
+                signed: number;
+                /** @description Heights the validator was in the set and did not precommit */
+                missed: number;
+                /** @description Signed over signed plus missed, from 0 to 1; null when the validator was in none of the counted sets */
+                ratio: number | null;
+              }[];
+            };
+          };
+        };
+      };
+    };
+  };
+  getValidatorUptime: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The validator's operator address, its bech32 consensus address or its consensus address in hex */
+        address: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The validator's signed and missed blocks over the window, and what it did at each of the latest heights */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /** @description Null when no indexed validator has this consensus address */
+              operatorAddress: string | null;
+              /** @description Consensus address in hex, the form commit signatures name the validator by */
+              hexAddress: string;
+              moniker: string | null;
+              /** @description Signed and missed heights over the latest committed heights the indexer keeps signatures for */
+              uptime: {
+                /** @description How many of the latest committed heights uptime covers */
+                window: number;
+                /** @description Oldest height counted; null until a commit is stored */
+                fromHeight: number | null;
+                /** @description Newest height counted, the block before the latest indexed one */
+                toHeight: number | null;
+                /** @description Heights the validator precommitted, for the block or for nil, as the chain's liveness tracking counts them */
+                signed: number;
+                /** @description Heights the validator was in the set and did not precommit */
+                missed: number;
+                /** @description Signed over signed plus missed, from 0 to 1; null when the validator was in none of the counted sets */
+                ratio: number | null;
+              };
+              /** @description The latest committed heights, newest first */
+              recentBlocks: {
+                height: number;
+                /**
+                 * @description `commit` and `nil` are precommits for the block and for nil, `missed` an absent one, `none` a height whose set did not include the validator
+                 * @enum {string}
+                 */
+                signature: "commit" | "nil" | "missed" | "none";
+                /** @description Whether the validator proposed the block at this height */
+                proposed: boolean;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description No indexed validator or commit signature has that address */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
 }

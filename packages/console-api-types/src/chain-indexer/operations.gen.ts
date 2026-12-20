@@ -2,32 +2,139 @@
 // Run `npm run generate -w @akashnetwork/console-api-types` to regenerate.
 
 export const operations = {
-  "v1": {
-    "getStatus": { path: "/v1/status", method: "get", operationId: "getStatus", pathParams: [], queryParams: [], hasBody: false },
-    "listBlocks": { path: "/v1/blocks", method: "get", operationId: "listBlocks", pathParams: [], queryParams: ["limit"], hasBody: false },
-    "getBlock": { path: "/v1/blocks/{height}", method: "get", operationId: "getBlock", pathParams: ["height"], queryParams: [], hasBody: false },
-    "listTransactions": { path: "/v1/transactions", method: "get", operationId: "listTransactions", pathParams: [], queryParams: ["limit"], hasBody: false },
-    "getTransaction": { path: "/v1/transactions/{hash}", method: "get", operationId: "getTransaction", pathParams: ["hash"], queryParams: [], hasBody: false },
-    "listMessages": { path: "/v1/messages", method: "get", operationId: "listMessages", pathParams: [], queryParams: ["type","fromHeight","toHeight","limit","after"], hasBody: false },
-    "listAddressTransactions": { path: "/v1/addresses/{address}/transactions", method: "get", operationId: "listAddressTransactions", pathParams: ["address"], queryParams: ["skip","limit"], hasBody: false },
-    "getAddressFirstTransaction": { path: "/v1/addresses/{address}/first-transaction", method: "get", operationId: "getAddressFirstTransaction", pathParams: ["address"], queryParams: [], hasBody: false },
-    "listDeploymentMessages": { path: "/v1/deployments/{owner}/{dseq}/messages", method: "get", operationId: "listDeploymentMessages", pathParams: ["owner","dseq"], queryParams: [], hasBody: false },
-    "listDeploymentDeposits": { path: "/v1/deployment-deposits", method: "get", operationId: "listDeploymentDeposits", pathParams: [], queryParams: ["owners","dseq","from","to","limit","after"], hasBody: false },
-    "getDeploymentDepositsTip": { path: "/v1/deployment-deposits/tip", method: "get", operationId: "getDeploymentDepositsTip", pathParams: [], queryParams: [], hasBody: false },
-    "listGpuDeploymentBids": { path: "/v1/gpu-deployment-bids", method: "get", operationId: "listGpuDeploymentBids", pathParams: [], queryParams: ["minHeight","limit","after"], hasBody: false },
-    "listGrantChanges": { path: "/v1/grants/{granter}/{grantee}/changes", method: "get", operationId: "listGrantChanges", pathParams: ["granter","grantee"], queryParams: ["msgTypeUrl","afterHeight","beforeHeight","beforeTxIndex"], hasBody: false },
-    "listProviderLeaseRevenues": { path: "/v1/provider-lease-revenues", method: "get", operationId: "listProviderLeaseRevenues", pathParams: [], queryParams: ["memo","afterHeight"], hasBody: false },
-    "getOwnerWalletFreezeCount": { path: "/v1/wallet-freezes/owner-count", method: "get", operationId: "getOwnerWalletFreezeCount", pathParams: [], queryParams: ["firstHeight","lastHeight"], hasBody: false },
-    "getNetworkStats": { path: "/v1/network-stats", method: "get", operationId: "getNetworkStats", pathParams: [], queryParams: ["days"], hasBody: false },
-    "getNetworkInfo": { path: "/v1/network-info", method: "get", operationId: "getNetworkInfo", pathParams: [], queryParams: [], hasBody: false },
-    "listAddressMessages": { path: "/v1/addresses/{address}/messages", method: "get", operationId: "listAddressMessages", pathParams: ["address"], queryParams: ["type","limit","before"], hasBody: false },
-    "listSearchResults": { path: "/v1/search", method: "get", operationId: "listSearchResults", pathParams: [], queryParams: ["q"], hasBody: false },
-    "listValidators": { path: "/v1/validators", method: "get", operationId: "listValidators", pathParams: [], queryParams: ["status"], hasBody: false },
-    "getValidator": { path: "/v1/validators/{operatorAddress}", method: "get", operationId: "getValidator", pathParams: ["operatorAddress"], queryParams: [], hasBody: false },
-    "listProposals": { path: "/v1/proposals", method: "get", operationId: "listProposals", pathParams: [], queryParams: ["status","limit","before"], hasBody: false },
-    "getProposal": { path: "/v1/proposals/{id}", method: "get", operationId: "getProposal", pathParams: ["id"], queryParams: [], hasBody: false },
-    "listProposalVotes": { path: "/v1/proposals/{id}/votes", method: "get", operationId: "listProposalVotes", pathParams: ["id"], queryParams: ["limit","before"], hasBody: false },
-  },
+  v1: {
+    getStatus: { path: "/v1/status", method: "get", operationId: "getStatus", pathParams: [], queryParams: [], hasBody: false },
+    listBlocks: { path: "/v1/blocks", method: "get", operationId: "listBlocks", pathParams: [], queryParams: ["limit"], hasBody: false },
+    getBlock: { path: "/v1/blocks/{height}", method: "get", operationId: "getBlock", pathParams: ["height"], queryParams: [], hasBody: false },
+    listTransactions: { path: "/v1/transactions", method: "get", operationId: "listTransactions", pathParams: [], queryParams: ["limit"], hasBody: false },
+    getTransaction: { path: "/v1/transactions/{hash}", method: "get", operationId: "getTransaction", pathParams: ["hash"], queryParams: [], hasBody: false },
+    listMessages: {
+      path: "/v1/messages",
+      method: "get",
+      operationId: "listMessages",
+      pathParams: [],
+      queryParams: ["type", "fromHeight", "toHeight", "limit", "after"],
+      hasBody: false
+    },
+    listAddressTransactions: {
+      path: "/v1/addresses/{address}/transactions",
+      method: "get",
+      operationId: "listAddressTransactions",
+      pathParams: ["address"],
+      queryParams: ["skip", "limit"],
+      hasBody: false
+    },
+    getAddressFirstTransaction: {
+      path: "/v1/addresses/{address}/first-transaction",
+      method: "get",
+      operationId: "getAddressFirstTransaction",
+      pathParams: ["address"],
+      queryParams: [],
+      hasBody: false
+    },
+    listDeploymentMessages: {
+      path: "/v1/deployments/{owner}/{dseq}/messages",
+      method: "get",
+      operationId: "listDeploymentMessages",
+      pathParams: ["owner", "dseq"],
+      queryParams: [],
+      hasBody: false
+    },
+    listDeploymentDeposits: {
+      path: "/v1/deployment-deposits",
+      method: "get",
+      operationId: "listDeploymentDeposits",
+      pathParams: [],
+      queryParams: ["owners", "dseq", "from", "to", "limit", "after"],
+      hasBody: false
+    },
+    getDeploymentDepositsTip: {
+      path: "/v1/deployment-deposits/tip",
+      method: "get",
+      operationId: "getDeploymentDepositsTip",
+      pathParams: [],
+      queryParams: [],
+      hasBody: false
+    },
+    listGpuDeploymentBids: {
+      path: "/v1/gpu-deployment-bids",
+      method: "get",
+      operationId: "listGpuDeploymentBids",
+      pathParams: [],
+      queryParams: ["minHeight", "limit", "after"],
+      hasBody: false
+    },
+    listGrantChanges: {
+      path: "/v1/grants/{granter}/{grantee}/changes",
+      method: "get",
+      operationId: "listGrantChanges",
+      pathParams: ["granter", "grantee"],
+      queryParams: ["msgTypeUrl", "afterHeight", "beforeHeight", "beforeTxIndex"],
+      hasBody: false
+    },
+    listProviderLeaseRevenues: {
+      path: "/v1/provider-lease-revenues",
+      method: "get",
+      operationId: "listProviderLeaseRevenues",
+      pathParams: [],
+      queryParams: ["memo", "afterHeight"],
+      hasBody: false
+    },
+    getOwnerWalletFreezeCount: {
+      path: "/v1/wallet-freezes/owner-count",
+      method: "get",
+      operationId: "getOwnerWalletFreezeCount",
+      pathParams: [],
+      queryParams: ["firstHeight", "lastHeight"],
+      hasBody: false
+    },
+    getNetworkStats: { path: "/v1/network-stats", method: "get", operationId: "getNetworkStats", pathParams: [], queryParams: ["days"], hasBody: false },
+    getNetworkInfo: { path: "/v1/network-info", method: "get", operationId: "getNetworkInfo", pathParams: [], queryParams: [], hasBody: false },
+    listAddressMessages: {
+      path: "/v1/addresses/{address}/messages",
+      method: "get",
+      operationId: "listAddressMessages",
+      pathParams: ["address"],
+      queryParams: ["type", "limit", "before"],
+      hasBody: false
+    },
+    listSearchResults: { path: "/v1/search", method: "get", operationId: "listSearchResults", pathParams: [], queryParams: ["q"], hasBody: false },
+    listValidators: { path: "/v1/validators", method: "get", operationId: "listValidators", pathParams: [], queryParams: ["status"], hasBody: false },
+    getValidator: {
+      path: "/v1/validators/{operatorAddress}",
+      method: "get",
+      operationId: "getValidator",
+      pathParams: ["operatorAddress"],
+      queryParams: [],
+      hasBody: false
+    },
+    listProposals: {
+      path: "/v1/proposals",
+      method: "get",
+      operationId: "listProposals",
+      pathParams: [],
+      queryParams: ["status", "limit", "before"],
+      hasBody: false
+    },
+    getProposal: { path: "/v1/proposals/{id}", method: "get", operationId: "getProposal", pathParams: ["id"], queryParams: [], hasBody: false },
+    listProposalVotes: {
+      path: "/v1/proposals/{id}/votes",
+      method: "get",
+      operationId: "listProposalVotes",
+      pathParams: ["id"],
+      queryParams: ["limit", "before"],
+      hasBody: false
+    },
+    listValidatorUptime: { path: "/v1/validator-uptime", method: "get", operationId: "listValidatorUptime", pathParams: [], queryParams: [], hasBody: false },
+    getValidatorUptime: {
+      path: "/v1/validators/{address}/uptime",
+      method: "get",
+      operationId: "getValidatorUptime",
+      pathParams: ["address"],
+      queryParams: [],
+      hasBody: false
+    }
+  }
 } as const;
 
 export type Operations = typeof operations;
