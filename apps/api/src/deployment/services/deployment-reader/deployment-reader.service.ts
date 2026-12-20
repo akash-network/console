@@ -593,7 +593,7 @@ export class DeploymentReaderService {
       return new Map();
     }
 
-    const providers = await this.providerService.getProviderListByAddresses(providerAddresses);
+    const providers = await this.providerService.getProviderListByAddresses(providerAddresses, false, "/v1/addresses/{address}/deployments/{skip}/{limit}");
 
     return new Map(providers.map(provider => [provider.owner, provider]));
   }

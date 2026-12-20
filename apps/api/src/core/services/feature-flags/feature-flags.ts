@@ -13,7 +13,8 @@ export const FeatureFlags = {
   PROVIDER_INVENTORY_GRAPH_DATA: "provider_inventory_graph_data",
   PROVIDER_INVENTORY_GPU_BREAKDOWN: "provider_inventory_gpu_breakdown",
   PROVIDER_INVENTORY_NETWORK_CAPACITY: "provider_inventory_network_capacity",
-  PROVIDER_INVENTORY_GPUS: "provider_inventory_gpus"
+  PROVIDER_INVENTORY_GPUS: "provider_inventory_gpus",
+  PROVIDER_INVENTORY_PROVIDERS: "provider_inventory_providers"
 } as const;
 
 export type FeatureFlagValue = (typeof FeatureFlags)[keyof typeof FeatureFlags];

@@ -3,10 +3,12 @@ import { AddressReference, Day, Transaction, Validator } from "@akashnetwork/dat
 import { faker } from "@faker-js/faker";
 import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GetAddressTransactionsResponse } from "@src/address/http-schemas/address.schema";
 import { CORE_CONFIG } from "@src/core";
+import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { ListWithResourcesResponse } from "@src/deployment/http-schemas/deployment.schema";
 import { app, initDb } from "@src/rest-app";
 import { deploymentVersion, marketVersion } from "@src/utils/constants";
@@ -21,12 +23,19 @@ import { createDeploymentGroup } from "@test/seeders/deployment-group.seeder";
 import { createLease } from "@test/seeders/lease.seeder";
 import { createLeaseApiResponse } from "@test/seeders/lease-api-response.seeder";
 import { createProvider } from "@test/seeders/provider.seeder";
+import { createProviderState, createProviderUptimeDetail } from "@test/seeders/provider-state.seeder";
 import { createTransaction } from "@test/seeders/transaction.seeder";
 import { createValidator } from "@test/seeders/validator.seeder";
+import { interceptProviderInventoryProviders } from "@test/services/provider-inventory-providers-intercept";
 import { formatUTCDate } from "@test/utils";
 
 describe("Addresses API", () => {
+  beforeEach(() => {
+    enableFlags([]);
+  });
+
   afterEach(async () => {
+    vi.restoreAllMocks();
     await AddressReference.destroy({ where: {} });
     await AkashMessage.destroy({ where: {} });
     await Transaction.destroy({ where: {} });
@@ -213,6 +222,25 @@ describe("Addresses API", () => {
         expect.objectContaining({ address: provider.owner, hostUri: provider.hostUri }),
         expect.objectContaining({ address: provider.owner, hostUri: provider.hostUri })
       ]);
+    });
+
+    it("attaches each lease's provider with its status from provider inventory while the flag is on", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_PROVIDERS]);
+      const { address, provider } = await setup();
+      await provider.update({ isOnline: false });
+      const { requests } = interceptProviderInventoryProviders({
+        states: [createProviderState({ owner: provider.owner, hostUri: provider.hostUri, isOnline: true, leaseCount: 31 })],
+        uptimes: [createProviderUptimeDetail({ owner: provider.owner, uptime7d: 0.93 })]
+      });
+
+      const response = await app.request(`/v1/addresses/${address}/deployments/0/10?status=active`);
+
+      const result = (await response.json()) as ListWithResourcesResponse;
+      expect(result.results.flatMap(({ leases }) => leases.map(lease => lease.provider))).toEqual([
+        expect.objectContaining({ address: provider.owner, isOnline: true, leaseCount: 31, uptime7d: 0.93 }),
+        expect.objectContaining({ address: provider.owner, isOnline: true, leaseCount: 31, uptime7d: 0.93 })
+      ]);
+      expect(requests).toContain("/v1/providers");
     });
 
     it("returns 400 when address is not a valid akash address", async () => {
@@ -620,4 +648,8 @@ describe("Addresses API", () => {
       transactions
     };
   };
+
+  function enableFlags(flags: FeatureFlagValue[]) {
+    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flags.includes(flag));
+  }
 });

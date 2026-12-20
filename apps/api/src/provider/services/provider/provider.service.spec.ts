@@ -1,24 +1,31 @@
 import type { JwtTokenPayload } from "@akashnetwork/chain-sdk";
-import type { Provider } from "@akashnetwork/database/dbSchemas/akash";
+import { type Provider, ProviderSnapshot } from "@akashnetwork/database/dbSchemas/akash";
 import type { ProviderAttributesSchema } from "@akashnetwork/http-sdk";
 import { faker } from "@faker-js/faker";
 import { AxiosError } from "axios";
 import createError, { type HttpError } from "http-errors";
 import { Ok } from "ts-results";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mock } from "vitest-mock-extended";
+import { mock, type MockProxy } from "vitest-mock-extended";
 
 import { cacheEngine } from "@src/caching/helpers";
+import MemoryCacheEngine from "@src/caching/memoryCacheEngine";
 import type { CreateLogger } from "@src/core";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { AUDITOR } from "@src/deployment/config/provider.config";
+import { fromProviderInventory, type ProviderStatus } from "@src/utils/map/provider-status";
 import { createLeaseStatus } from "../../../../test/seeders/lease-status.seeder";
 import { createProviderSeed, createProviderWithAttributeSignatures } from "../../../../test/seeders/provider.seeder";
+import { createProviderStatus } from "../../../../test/seeders/provider-state.seeder";
 import { createUserWallet } from "../../../../test/seeders/user-wallet.seeder";
 import type { ProviderRepository } from "../../repositories/provider/provider.repository";
 import type { AuditorService } from "../auditors/auditors.service";
 import type { ProviderAttributesSchemaService } from "../provider-attributes-schema/provider-attributes-schema.service";
 import type { ProviderGpuDriverService } from "../provider-gpu-driver/provider-gpu-driver.service";
+import { ProviderInventoryDelegationService } from "../provider-inventory-delegation/provider-inventory-delegation.service";
 import type { ProviderInventoryHttpService } from "../provider-inventory-http/provider-inventory-http.service";
+import type { ProviderInventoryStatusService } from "../provider-inventory-status/provider-inventory-status.service";
 import type { ProviderJwtTokenService } from "../provider-jwt-token/provider-jwt-token.service";
 import { isManifestInvalid, ProviderService } from "./provider.service";
 import type { ProviderProxyService } from "./provider-proxy.service";
@@ -942,7 +949,195 @@ describe(ProviderService.name, () => {
     return axiosError;
   }
 
-  function setup() {
+  describe("when the provider inventory flag is on", () => {
+    beforeEach(() => {
+      MemoryCacheEngine.clearAllCaches();
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("lists every provider with its off-chain fields from provider inventory", async () => {
+      const { service, providerRepository, providerInventoryStatusService, featureFlagsService } = setup({ isProviderInventoryEnabled: true });
+      const provider = aProvider({ isOnline: false });
+      providerRepository.getWithAttributesAndAuditors.mockResolvedValue([provider]);
+      givenStatuses(providerInventoryStatusService, { [provider.owner]: createProviderStatus({ isOnline: true, leaseCount: 42, uptime7d: 0.97 }) });
+
+      const [listed] = await service.getProviderList();
+
+      expect(listed).toMatchObject({ owner: provider.owner, isOnline: true, leaseCount: 42, uptime7d: 0.97 });
+      expect(providerInventoryStatusService.findStatuses).toHaveBeenCalledExactlyOnceWith();
+      expect(providerRepository.getWithAttributesAndAuditors).toHaveBeenCalledWith({ trial: false, limit: 200, offset: 0 });
+      expect(providerRepository.getProviderWithNodes).not.toHaveBeenCalled();
+      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.PROVIDER_INVENTORY_PROVIDERS);
+    });
+
+    it("keeps the provider provider inventory reports online when several share a host", async () => {
+      const { service, providerRepository, providerInventoryStatusService } = setup({ isProviderInventoryEnabled: true });
+      const hostUri = "https://provider.example.com:8443";
+      const reachable = aProvider({ hostUri, isOnline: false, createdHeight: 100 });
+      const unreachable = aProvider({ hostUri, isOnline: true, createdHeight: 200 });
+      providerRepository.getWithAttributesAndAuditors.mockResolvedValue([reachable, unreachable]);
+      givenStatuses(providerInventoryStatusService, {
+        [reachable.owner]: createProviderStatus({ isOnline: true }),
+        [unreachable.owner]: createProviderStatus({ isOnline: false })
+      });
+
+      const providers = await service.getProviderList();
+
+      expect(providers.map(provider => provider.owner)).toEqual([reachable.owner]);
+    });
+
+    it("keeps the newest of the providers sharing a host that provider inventory reports alike", async () => {
+      const { service, providerRepository, providerInventoryStatusService } = setup({ isProviderInventoryEnabled: true });
+      const hostUri = "https://provider.example.com:8443";
+      const older = aProvider({ hostUri, createdHeight: 100 });
+      const newer = aProvider({ hostUri, createdHeight: 200 });
+      providerRepository.getWithAttributesAndAuditors.mockResolvedValue([older, newer]);
+      givenStatuses(providerInventoryStatusService, {});
+
+      const providers = await service.getProviderList();
+
+      expect(providers.map(provider => provider.owner)).toEqual([newer.owner]);
+    });
+
+    it("reads every page of providers from the chain database", async () => {
+      const { service, providerRepository, providerInventoryStatusService } = setup({ isProviderInventoryEnabled: true });
+      const firstPage = Array.from({ length: 200 }, () => aProvider());
+      const lastProvider = aProvider();
+      providerRepository.getWithAttributesAndAuditors.mockResolvedValueOnce(firstPage).mockResolvedValueOnce([lastProvider]);
+      givenStatuses(providerInventoryStatusService, {});
+
+      const providers = await service.getProviderList(true);
+
+      expect(providers).toHaveLength(201);
+      expect(providerRepository.getWithAttributesAndAuditors).toHaveBeenNthCalledWith(2, { trial: true, limit: 200, offset: 200 });
+    });
+
+    it("falls back to the chain database's snapshots and logs the route when provider inventory fails", async () => {
+      const { service, providerRepository, providerInventoryStatusService, logger } = setup({ isProviderInventoryEnabled: true });
+      const provider = aProvider({ isOnline: true });
+      const error = new Error("Provider inventory returned 500");
+      providerRepository.getWithAttributesAndAuditors.mockResolvedValue([provider]);
+      providerRepository.getProviderWithNodes.mockResolvedValue([]);
+      providerInventoryStatusService.findStatuses.mockRejectedValue(error);
+
+      const [listed] = await service.getProviderList(false, "/v1/provider-search");
+
+      expect(listed).toMatchObject({ owner: provider.owner, isOnline: true });
+      expect(logger.warn).toHaveBeenCalledWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/provider-search", error });
+    });
+
+    it("asks provider inventory again after serving a fallback instead of keeping the fallback", async () => {
+      const { service, providerRepository, providerInventoryStatusService } = setup({ isProviderInventoryEnabled: true });
+      const provider = aProvider({ isOnline: false });
+      providerRepository.getWithAttributesAndAuditors.mockResolvedValue([provider]);
+      providerRepository.getProviderWithNodes.mockResolvedValue([]);
+      providerInventoryStatusService.findStatuses
+        .mockRejectedValueOnce(new Error("Provider inventory timed out"))
+        .mockResolvedValue(() => createProviderStatus({ isOnline: true }));
+
+      const [fallback] = await service.getProviderList();
+      const [served] = await service.getProviderList();
+
+      expect(fallback.isOnline).toBe(false);
+      expect(served.isOnline).toBe(true);
+    });
+
+    it("lists the given providers with their off-chain fields from provider inventory", async () => {
+      const { service, providerRepository, providerInventoryStatusService } = setup({ isProviderInventoryEnabled: true });
+      const provider = aProvider({ isOnline: false });
+      const duplicate = aProvider({ owner: provider.owner });
+      providerRepository.getWithAttributesAndAuditors.mockResolvedValue([provider, duplicate]);
+      givenStatuses(providerInventoryStatusService, { [provider.owner]: createProviderStatus({ isOnline: true, deploymentCount: 7 }) });
+
+      const providers = await service.getProviderListByAddresses([provider.owner], true);
+
+      expect(providers).toHaveLength(1);
+      expect(providers[0]).toMatchObject({ owner: provider.owner, isOnline: true, deploymentCount: 7 });
+      expect(providerRepository.getWithAttributesAndAuditors).toHaveBeenCalledWith({ trial: true, addresses: [provider.owner] });
+      expect(providerInventoryStatusService.findStatuses).toHaveBeenCalledWith([provider.owner]);
+      expect(providerRepository.getProviderWithNodes).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the chain database for the given providers and logs the route when provider inventory fails", async () => {
+      const { service, providerRepository, providerInventoryStatusService, logger } = setup({ isProviderInventoryEnabled: true });
+      const provider = aProvider({ isOnline: true });
+      const error = new Error("Provider inventory returned 500");
+      providerRepository.getWithAttributesAndAuditors.mockResolvedValue([provider]);
+      providerRepository.getProviderWithNodes.mockResolvedValue([]);
+      providerInventoryStatusService.findStatuses.mockRejectedValue(error);
+
+      const providers = await service.getProviderListByAddresses([provider.owner]);
+
+      expect(providers[0]).toMatchObject({ owner: provider.owner, isOnline: true });
+      expect(logger.warn).toHaveBeenCalledWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/providers", error });
+    });
+
+    it("answers a provider's detail with its status, timeline and node architectures from provider inventory", async () => {
+      const { service, providerRepository, providerInventoryStatusService } = setup({ isProviderInventoryEnabled: true });
+      const provider = aProvider({ isOnline: false });
+      providerRepository.getProviderByAddressWithAttributes.mockResolvedValue(provider);
+      const uptime = [{ id: "2026-12-20T10:00:00.000Z", isOnline: true, checkDate: new Date("2026-12-20T10:00:00.000Z") }];
+      providerInventoryStatusService.findStatusDetail.mockResolvedValue({
+        status: createProviderStatus({ isOnline: true, nodes: [{ gpus: [], cpus: [{ vendor: "ARM", model: "Neoverse-N1", vcores: 64, arch: "aarch64" }] }] }),
+        uptime
+      });
+
+      const detail = await service.getProvider(provider.owner);
+
+      expect(detail).toMatchObject({ owner: provider.owner, isOnline: true, uptime, reportedCpuArchs: ["arm64"], cpuArchAgreement: "unknown" });
+      expect(providerInventoryStatusService.findStatusDetail).toHaveBeenCalledWith(provider.owner);
+    });
+
+    it("answers no detail for a provider the chain does not know without asking provider inventory", async () => {
+      const { service, providerRepository, providerInventoryStatusService } = setup({ isProviderInventoryEnabled: true });
+      providerRepository.getProviderByAddressWithAttributes.mockResolvedValue(null);
+
+      expect(await service.getProvider("akash1unknown")).toBeNull();
+      expect(providerInventoryStatusService.findStatusDetail).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the chain database's snapshots for a provider's detail and logs the route when provider inventory fails", async () => {
+      const { service, providerRepository, providerInventoryStatusService, logger } = setup({ isProviderInventoryEnabled: true });
+      const provider = aProvider({ isOnline: true });
+      const error = new Error("Provider inventory returned 500");
+      const checkDate = new Date("2026-12-20T10:00:00.000Z");
+      providerRepository.getProviderByAddressWithAttributes.mockResolvedValue(provider);
+      providerInventoryStatusService.findStatusDetail.mockRejectedValue(error);
+      const snapshot = mock<ProviderSnapshot>({ id: "snapshot-1", isOnline: false });
+      snapshot.checkDate = checkDate;
+      vi.spyOn(ProviderSnapshot, "findAll").mockResolvedValue([snapshot]);
+      vi.spyOn(ProviderSnapshot, "findOne").mockResolvedValue(null);
+
+      const detail = await service.getProvider(provider.owner);
+
+      expect(detail).toMatchObject({ owner: provider.owner, isOnline: true, uptime: [{ id: "snapshot-1", isOnline: false, checkDate }], reportedCpuArchs: [] });
+      expect(logger.warn).toHaveBeenCalledWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/providers/{address}", error });
+    });
+
+    it("never asks provider inventory while the flag is off", async () => {
+      const { service, providerRepository, providerInventoryStatusService } = setup();
+      providerRepository.getWithAttributesAndAuditors.mockResolvedValue([aProvider()]);
+      providerRepository.getProviderWithNodes.mockResolvedValue([]);
+
+      await service.getProviderList();
+      await service.getProviderListByAddresses(["akash1provider"]);
+
+      expect(providerInventoryStatusService.findStatuses).not.toHaveBeenCalled();
+    });
+
+    function aProvider(overrides: Partial<Provider> = {}): Provider {
+      return Object.assign(createProviderWithAttributeSignatures(AUDITOR), overrides);
+    }
+
+    function givenStatuses(statusService: MockProxy<ProviderInventoryStatusService>, statusByOwner: Record<string, ProviderStatus>) {
+      statusService.findStatuses.mockResolvedValue(owner => statusByOwner[owner] ?? fromProviderInventory(undefined, undefined));
+    }
+  });
+
+  function setup(input: { isProviderInventoryEnabled?: boolean } = {}) {
     const providerProxyService = mock<ProviderProxyService>();
     const providerRepository = mock<ProviderRepository>();
     const providerAttributesSchemaService = mock<ProviderAttributesSchemaService>();
@@ -952,6 +1147,11 @@ describe(ProviderService.name, () => {
     });
     const providerGpuDriverService = mock<ProviderGpuDriverService>();
     const providerInventoryHttpService = mock<ProviderInventoryHttpService>();
+    const providerInventoryStatusService = mock<ProviderInventoryStatusService>();
+    const featureFlagsService = mock<FeatureFlagsService>();
+    featureFlagsService.isEnabled.mockReturnValue(input.isProviderInventoryEnabled ?? false);
+    providerAttributesSchemaService.getProviderAttributesSchema.mockResolvedValue(providerAttributeSchemaStub);
+    auditorsService.getAuditors.mockResolvedValue([]);
 
     const logger = mock<ReturnType<CreateLogger>>();
     const createLogger = vi.fn<CreateLogger>(() => logger);
@@ -964,6 +1164,8 @@ describe(ProviderService.name, () => {
       jwtTokenService,
       providerGpuDriverService,
       providerInventoryHttpService,
+      providerInventoryStatusService,
+      new ProviderInventoryDelegationService(featureFlagsService, () => logger),
       createLogger
     );
 
@@ -975,7 +1177,9 @@ describe(ProviderService.name, () => {
       providerAttributesSchemaService,
       auditorsService,
       jwtTokenService,
-      providerProxyService
+      providerProxyService,
+      providerInventoryStatusService,
+      featureFlagsService
     };
   }
 });

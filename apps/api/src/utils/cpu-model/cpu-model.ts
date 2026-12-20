@@ -1,5 +1,3 @@
-import type { ProviderSnapshotNode } from "@akashnetwork/database/dbSchemas/akash";
-
 export type CpuVendor = "AMD" | "Intel";
 
 export type CpuProfile = "uniform" | "mixed" | "virtual" | "unknown";
@@ -10,6 +8,10 @@ export interface CpuDescription {
   generation: string | null;
   baseFrequencyMhz: number | null;
   isVirtual: boolean;
+}
+
+export interface NodeWithCpus {
+  cpus?: { vendor: string; model: string; vcores: number | null; arch?: string | null }[];
 }
 
 export interface ProviderCpuModel extends CpuDescription {
@@ -139,7 +141,7 @@ export function describeCpu(vendor: string | null | undefined, model: string | n
   };
 }
 
-export function getProviderCpuModels(nodes: ProviderSnapshotNode[]): ProviderCpuModel[] {
+export function getProviderCpuModels(nodes: NodeWithCpus[]): ProviderCpuModel[] {
   const modelsByKey = new Map<string, ProviderCpuModel>();
 
   for (const node of nodes) {
@@ -169,14 +171,14 @@ export interface ProviderCpus {
   cpuUnreportedNodeCount: number;
 }
 
-export function describeProviderCpus(nodes: ProviderSnapshotNode[]): ProviderCpus {
+export function describeProviderCpus(nodes: NodeWithCpus[]): ProviderCpus {
   const cpuModels = getProviderCpuModels(nodes);
   const cpuUnreportedNodeCount = cpuModels.length > 0 ? countNodesWithoutCpuModel(nodes) : 0;
 
   return { cpuModels, cpuProfile: getCpuProfile(cpuModels, cpuUnreportedNodeCount), cpuUnreportedNodeCount };
 }
 
-export function countNodesWithoutCpuModel(nodes: ProviderSnapshotNode[]): number {
+export function countNodesWithoutCpuModel(nodes: NodeWithCpus[]): number {
   return nodes.filter(node => !(node.cpus ?? []).some(cpu => describeCpu(cpu.vendor, cpu.model))).length;
 }
 
