@@ -50,6 +50,14 @@ _Avoid_: retry interval
 What `GET /v1/provider-outages` reports — an open **incident** older than the age the caller asks for, paired with the provider's address and `host_uri`. Consumers (today: `apps/api`) use it to decide whether a deployment's provider has been dark long enough to act on.
 _Avoid_: incident feed
 
+**provider versions**:
+The Akash and Cosmos SDK versions a provider reports at `GET {hostUri}/version`, stored as `akash_version` and `cosmos_sdk_version` after semver normalisation (`v0.6.4` becomes `0.6.4`; a value that is not semver becomes null). A failed check keeps the last values; `versions_checked_at` is the last successful check.
+_Avoid_: provider version (singular — there are two)
+
+**provider location**:
+Where a provider's host appears to be according to ip-api: the lowest IPv4 address `host_uri` resolves to (`ip`), with its region, country and coordinates (`ip_region`, `ip_region_code`, `ip_country`, `ip_country_code`, `ip_lat`, `ip_lon`). Looked up again only when the resolved IP changes; `location_checked_at` is the last time the IP was resolved. Unrelated to the `region` **self-attribute** a provider declares.
+_Avoid_: provider region
+
 ### Requests
 
 **GroupSpec**:
@@ -104,6 +112,10 @@ _Avoid_: bid-screening service (which lives in `apps/provider-inventory`), bid-s
 **discovery loop**:
 The streamer's polling loop that calls the akash chain SDK's `Provider/Providers` and `Audit/AllProvidersAttributes` queries to learn about new, removed, and renamed (hostUri-changed) providers and to refresh self- and signed-attributes. Runs immediately on service boot, then re-arms itself via recursive `setTimeout` every 10 min (self-pacing — never overlapping). Dedupes by `hostUri`, keeping the most recently created provider when two owners collide on the same hostUri. Independent of the legacy indexer's provider/attribute pipeline — does not read the legacy DB tables.
 
+**enrichment loop**:
+The providers-sync worker's loop that refreshes **provider versions** and **provider location** for every online provider. Self-pacing like the **discovery loop** (runs on boot, then `PROVIDER_ENRICHMENT_INTERVAL_MS` after each run, 30 min by default) and independent of the **streamer**: it never blocks a stream or bid screening, and writes only its own columns, never `updated_at`. Runs at most `PROVIDER_ENRICHMENT_CONCURRENCY` checks at once (10), each request bounded by `PROVIDER_ENRICHMENT_REQUEST_TIMEOUT_MS` (10 s). Refuses hosts that resolve to private addresses. Geolocation goes to `IP_GEOLOCATION_API_URL` (default `http://ip-api.com/json`, whose free tier is http only), one lookup at a time, 2 s apart.
+_Avoid_: enricher, version poll
+
 **3-strike rule**:
 The streamer's reconnect policy — three exponential-backoff retries (~1 s, 2 s, 4 s, full jitter), then flip `is_online = false`. Reconnect attempts continue indefinitely afterward with a longer backoff (capped near 5 min).
 
@@ -140,6 +152,7 @@ _Avoid_: matcher, scheduler
 - Architecture is checked by the **bin-packer** alone, never the **prefilter**: it needs per-node data, and an architecture-free request must screen exactly as it did before.
 - `apps/api` calls the **bid-screening proxy** for every `/v1/bid-screening` request; the proxy makes a single internal HTTP call to `apps/provider-inventory` and returns the response unchanged.
 - The legacy **provider snapshot** tables coexist; readers other than bid screening still use them.
+- **Provider versions** and **provider location** are written only by the **enrichment loop**; the **streamer** and the **discovery loop** leave those columns alone.
 
 ## Example dialogue
 
