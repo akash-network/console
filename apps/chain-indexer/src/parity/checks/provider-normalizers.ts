@@ -104,12 +104,12 @@ export function normalizeLegacyProviders(body: unknown): LegacyProvider[] {
     .parse(body)
     .map(provider => ({
       owner: provider.owner,
-      hostUri: provider.hostUri,
+      hostUri: provider.hostUri.trim(),
       isOnline: provider.isOnline,
       akashVersion: normalizeVersion(provider.akashVersion),
       cosmosSdkVersion: normalizeVersion(provider.cosmosSdkVersion),
-      ipCountryCode: provider.ipCountryCode || null,
-      ipRegionCode: provider.ipRegionCode || null,
+      ipCountryCode: blankAsNull(provider.ipCountryCode),
+      ipRegionCode: blankAsNull(provider.ipRegionCode),
       ipLat: toCoordinate(provider.ipLat),
       ipLon: toCoordinate(provider.ipLon),
       gpuModels: distinctSorted(provider.gpuModels.map(gpu => gpuModelKey(gpu.vendor, gpu.model, gpu.ram, gpu.interface))),
@@ -132,12 +132,12 @@ export function normalizeInventoryProviders(body: unknown): NormalizedProvider[]
     .parse(body)
     .data.map(provider => ({
       owner: provider.owner,
-      hostUri: provider.hostUri,
+      hostUri: provider.hostUri.trim(),
       isOnline: provider.isOnline,
       akashVersion: normalizeVersion(provider.akashVersion),
       cosmosSdkVersion: normalizeVersion(provider.cosmosSdkVersion),
-      ipCountryCode: provider.ipCountryCode || null,
-      ipRegionCode: provider.ipRegionCode || null,
+      ipCountryCode: blankAsNull(provider.ipCountryCode),
+      ipRegionCode: blankAsNull(provider.ipRegionCode),
       ipLat: provider.ipLat,
       ipLon: provider.ipLon,
       gpuModels: distinctSorted(provider.nodes.flatMap(node => node.gpus.map(gpu => gpuModelKey(gpu.vendor, gpu.name, gpu.memorySize, gpu.interface)))),
@@ -201,8 +201,12 @@ function total(usage: Usage): number {
   return usage.active + usage.pending + usage.available;
 }
 
-function gpuModelKey(vendor: string, model: string, memory: string, gpuInterface: string): string {
-  return `${vendor}/${model}/${memory}/${gpuInterface}`;
+function gpuModelKey(...parts: [vendor: string, model: string, memory: string, gpuInterface: string]): string {
+  return parts.map(part => part.trim()).join("/");
+}
+
+function blankAsNull(value: string | null | undefined): string | null {
+  return value?.trim() || null;
 }
 
 function distinctSorted(values: string[]): string[] {

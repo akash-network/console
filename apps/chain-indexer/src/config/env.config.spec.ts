@@ -212,6 +212,20 @@ describe("envSchema", () => {
     expect(() => setup({ RECONCILE_SAMPLE_SIZE: "10.5" })).toThrow();
   });
 
+  describe("PRICE_COINGECKO_ID", () => {
+    it("prices AKT when unset", () => {
+      expect(setup().PRICE_COINGECKO_ID).toBe("akash-network");
+    });
+
+    it.each(["", " ", "\t"])("disables the price job when set to %j", value => {
+      expect(setup({ PRICE_COINGECKO_ID: value }).PRICE_COINGECKO_ID).toBeNull();
+    });
+
+    it("keeps a configured coin id", () => {
+      expect(setup({ PRICE_COINGECKO_ID: "bitcoin" }).PRICE_COINGECKO_ID).toBe("bitcoin");
+    });
+  });
+
   describe("parity", () => {
     it("runs every check but providers when PARITY_CHECKS is empty", () => {
       expect(setup({ PARITY_CHECKS: "" }).PARITY_CHECKS).toEqual(["daily-counts", "active-sets", "balances", "http"]);

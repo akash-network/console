@@ -102,6 +102,34 @@ describe("provider normalizers", () => {
     expect(legacy).toMatchObject({ ipLat: null, ipLon: null, ipCountryCode: null, ipRegionCode: null });
   });
 
+  it("treats whitespace-only location codes on either side as unknown", () => {
+    const [legacy] = normalizeLegacyProviders([legacyProvider({ ipCountryCode: " ", ipRegionCode: "\t" })]);
+    const [inventory] = normalizeInventoryProviders({ data: [inventoryProvider({ ipCountryCode: " ", ipRegionCode: "\t" })] });
+
+    expect(legacy).toMatchObject({ ipCountryCode: null, ipRegionCode: null });
+    expect(inventory).toMatchObject({ ipCountryCode: null, ipRegionCode: null });
+  });
+
+  it("trims location codes, host URIs and GPU model parts on either side before they are compared", () => {
+    const [legacy] = normalizeLegacyProviders([
+      legacyProvider({
+        hostUri: " https://a.test:8443 ",
+        ipCountryCode: " CA ",
+        ipRegionCode: "ON ",
+        gpuModels: [{ vendor: " nvidia", model: "h100 ", ram: " 80Gi ", interface: "sxm5\n" }]
+      })
+    ]);
+    const [inventory] = normalizeInventoryProviders({
+      data: [
+        inventoryProvider({ hostUri: "https://a.test:8443\t", ipCountryCode: " CA", ipRegionCode: " ON", nodes: [{ gpus: [gpu(" h100", "80Gi ", " sxm5")] }] })
+      ]
+    });
+
+    const trimmed = { hostUri: "https://a.test:8443", ipCountryCode: "CA", ipRegionCode: "ON", gpuModels: ["nvidia/h100/80Gi/sxm5"] };
+    expect(legacy).toMatchObject(trimmed);
+    expect(inventory).toMatchObject(trimmed);
+  });
+
   it("rejects a legacy list that is not in the documented shape", () => {
     expect(() => normalizeLegacyProviders({ data: [] })).toThrow();
   });
@@ -194,6 +222,23 @@ describe("provider normalizers", () => {
       isValidVersion: true,
       stats: { cpu: USAGE, gpu: USAGE, memory: USAGE, storage: { ephemeral: USAGE, persistent: USAGE } },
       gpuModels: [],
+      ...overrides
+    };
+  }
+
+  function inventoryProvider(overrides: Record<string, unknown>) {
+    return {
+      owner: "akash1a",
+      hostUri: "https://a.test:8443",
+      isOnline: true,
+      akashVersion: null,
+      cosmosSdkVersion: null,
+      ipRegionCode: null,
+      ipCountryCode: null,
+      ipLat: null,
+      ipLon: null,
+      stats: { cpu: USAGE, gpu: USAGE, memory: USAGE, ephemeralStorage: USAGE, persistentStorage: USAGE },
+      nodes: [],
       ...overrides
     };
   }

@@ -3,8 +3,10 @@ import { z } from "zod";
 import { DEFAULT_PARITY_CHECKS, PARITY_CHECK_NAMES } from "@src/parity/check-names";
 import { REPLAYABLE_MODULES } from "@src/pipeline/modules";
 
+const isBlankString = (value: unknown) => typeof value === "string" && value.trim() === "";
+
 /** Treats a blank string as absent so `VAR=` and `VAR=" "` lines fall back to the default instead of coercing to 0. */
-const emptyStringAsUndefined = (value: unknown) => (typeof value === "string" && value.trim() === "" ? undefined : value);
+const emptyStringAsUndefined = (value: unknown) => (isBlankString(value) ? undefined : value);
 
 const commaSeparatedList = z.preprocess(emptyStringAsUndefined, z.string().optional()).transform(value =>
   (value ?? "")
@@ -93,7 +95,7 @@ const rawEnvSchema = z.object({
   /** How many of the highest-balance accounts `npm run reconcile` checks against the chain. Unset defers to the service default. */
   RECONCILE_SAMPLE_SIZE: z.preprocess(emptyStringAsUndefined, z.coerce.number().int().positive().optional()),
   /** CoinGecko coin id whose daily USD close feeds `daily_prices` (every Akash network prices in AKT); set it empty to disable the price job. */
-  PRICE_COINGECKO_ID: z.preprocess(value => (value === "" ? null : value), z.string().nullable().optional().default("akash-network")),
+  PRICE_COINGECKO_ID: z.preprocess(value => (isBlankString(value) ? null : value), z.string().nullable().optional().default("akash-network")),
   COINGECKO_API_URL: z.string().url().default("https://api.coingecko.com/api/v3"),
   PRICE_SYNC_INTERVAL_MS: z.coerce
     .number()
