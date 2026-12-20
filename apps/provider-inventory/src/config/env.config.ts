@@ -66,7 +66,12 @@ export const envSchema = z.object({
     .number()
     .int()
     .positive()
-    .default(5 * ONE_MINUTE)
+    .default(5 * ONE_MINUTE),
+  PROVIDER_DAILY_STATS_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(15 * ONE_MINUTE)
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
