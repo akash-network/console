@@ -10,6 +10,7 @@
     "build:container": "dc build provider-inventory",
     "dev": "npm run start",
     "format": "prettier --write ./*.{ts,js,json} **/*.{ts,js,json}",
+    "import-legacy-history": "node --enable-source-maps dist/import-legacy-history.js",
     "lint": "eslint .",
     "migration:exec": "node dist/db-migrate.js",
     "migration:gen": "drizzle-kit generate",

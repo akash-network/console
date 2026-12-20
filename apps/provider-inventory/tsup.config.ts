@@ -17,6 +17,7 @@ export default defineConfig(async overrideOptions =>
       "rest-app": "./src/rest-app.ts",
       "providers-sync-app": "./src/providers-sync-app.ts",
       "db-migrate": "./script/db-migrate.ts",
+      "import-legacy-history": "./src/import-legacy-history.ts",
       instrumentation: fileURLToPath(import.meta.resolve("@akashnetwork/instrumentation/register"))
     },
     target: tsconfig.compilerOptions.target,

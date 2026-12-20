@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray, isNotNull, sql as drizzleSql } from "drizzle-orm";
+import { and, count, eq, getTableColumns, inArray, isNotNull, sql as drizzleSql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
 import type { ProviderDaySummary } from "@src/domain/provider-day-summary/provider-day-summary";
@@ -17,6 +17,10 @@ export interface ProviderToRecord {
 export interface ProviderDayRecord extends ProviderDaySummary {
   owner: string;
   hostUri: string;
+}
+
+export interface SeenProviderDayRecord extends ProviderDayRecord {
+  lastSeenAt: Date;
 }
 
 export interface DailyStatsFilter {
@@ -112,6 +116,40 @@ export class ProviderDailyStatsRepository {
       const gpuRows = input.providers.flatMap(provider => provider.gpus.map(gpu => ({ date: input.date, owner: provider.owner, ...gpu })));
       if (gpuRows.length > 0) await db.insert(providerGpuDailyStats).values(gpuRows);
     });
+  }
+
+  /** Keeps every row already stored for a provider's day, whoever wrote it, and returns how many provider days it added. */
+  async insertMissingDays(input: { date: string; providers: SeenProviderDayRecord[] }): Promise<number> {
+    if (input.providers.length === 0) return 0;
+
+    return await this.#driver.transaction(async () => {
+      const db = this.#driver.getDb();
+      const inserted = await db
+        .insert(providerDailyStats)
+        .values(input.providers.map(provider => toProviderDailyStatsRow(input.date, provider.lastSeenAt, provider)))
+        .onConflictDoNothing({ target: [providerDailyStats.date, providerDailyStats.owner] })
+        .returning({ owner: providerDailyStats.owner });
+
+      const insertedOwners = new Set(inserted.map(row => row.owner));
+      const gpuRows = input.providers
+        .filter(provider => insertedOwners.has(provider.owner))
+        .flatMap(provider => provider.gpus.map(gpu => ({ date: input.date, owner: provider.owner, ...gpu })));
+      if (gpuRows.length > 0) await db.insert(providerGpuDailyStats).values(gpuRows).onConflictDoNothing();
+
+      return inserted.length;
+    });
+  }
+
+  async countRecordedProviders(input: { date: string; owners: string[] }): Promise<number> {
+    if (input.owners.length === 0) return 0;
+
+    const [{ recordedCount }] = await this.#driver
+      .getDb()
+      .select({ recordedCount: count() })
+      .from(providerDailyStats)
+      .where(and(eq(providerDailyStats.date, input.date), inArray(providerDailyStats.owner, input.owners)));
+
+    return recordedCount;
   }
 
   async findProviderDailyTotals(filter: DailyStatsFilter & { gpuProvidersOnly?: boolean }): Promise<ProviderDailyTotals[]> {

@@ -156,6 +156,102 @@ describe(ProviderDailyStatsRepository.name, () => {
     });
   });
 
+  describe("insertMissingDays", () => {
+    it("stores each provider's day with its own last seen time and gpu models", async () => {
+      const { repository, db } = setup();
+      const lastSeenAt = new Date("2026-03-01T21:15:00.000Z");
+
+      const insertedCount = await repository.insertMissingDays({
+        date: "2026-03-01",
+        providers: [
+          {
+            ...createRecord({
+              owner: "akash1a",
+              available: { ...ZERO_TOTALS, cpu: 9000n },
+              gpus: [{ vendor: "nvidia", model: "t4", nodeCount: 1, totalGpus: 2, leasedGpus: 0.5 }]
+            }),
+            lastSeenAt
+          }
+        ]
+      });
+
+      expect(insertedCount).toBe(1);
+      expect(
+        await db
+          .select({ owner: providerDailyStats.owner, lastSeenAt: providerDailyStats.lastSeenAt, availableCpu: providerDailyStats.availableCpu })
+          .from(providerDailyStats)
+      ).toEqual([{ owner: "akash1a", lastSeenAt, availableCpu: 9000n }]);
+      expect(await db.select().from(providerGpuDailyStats)).toEqual([
+        { date: "2026-03-01", owner: "akash1a", vendor: "nvidia", model: "t4", nodeCount: 1, totalGpus: 2, leasedGpus: 0.5 }
+      ]);
+    });
+
+    it("keeps a provider's stored day and its gpu models, and counts only the days it added", async () => {
+      const { repository, db } = setup();
+      await seedDay(db, { date: "2026-03-01", owner: "akash1stored", availableCpu: 1n }, [
+        { vendor: "amd", model: "mi300x", nodeCount: 1, totalGpus: 8, leasedGpus: 8 }
+      ]);
+      await seedDay(db, { date: "2026-02-28", owner: "akash1new", availableCpu: 2n });
+
+      const insertedCount = await repository.insertMissingDays({
+        date: "2026-03-01",
+        providers: ["akash1stored", "akash1new"].map(owner => ({
+          ...createRecord({
+            owner,
+            available: { ...ZERO_TOTALS, cpu: 3n },
+            gpus: [{ vendor: "nvidia", model: "t4", nodeCount: 1, totalGpus: 1, leasedGpus: 1 }]
+          }),
+          lastSeenAt: new Date("2026-03-01T12:00:00.000Z")
+        }))
+      });
+
+      expect(insertedCount).toBe(1);
+      expect(
+        await db
+          .select({ date: providerDailyStats.date, owner: providerDailyStats.owner, availableCpu: providerDailyStats.availableCpu })
+          .from(providerDailyStats)
+          .orderBy(providerDailyStats.date, providerDailyStats.owner)
+      ).toEqual([
+        { date: "2026-02-28", owner: "akash1new", availableCpu: 2n },
+        { date: "2026-03-01", owner: "akash1new", availableCpu: 3n },
+        { date: "2026-03-01", owner: "akash1stored", availableCpu: 1n }
+      ]);
+      expect(
+        await db
+          .select({ owner: providerGpuDailyStats.owner, model: providerGpuDailyStats.model })
+          .from(providerGpuDailyStats)
+          .orderBy(providerGpuDailyStats.owner)
+      ).toEqual([
+        { owner: "akash1new", model: "t4" },
+        { owner: "akash1stored", model: "mi300x" }
+      ]);
+    });
+
+    it("adds nothing when given no provider", async () => {
+      const { repository, db } = setup();
+
+      expect(await repository.insertMissingDays({ date: "2026-03-01", providers: [] })).toBe(0);
+      expect(await db.select().from(providerDailyStats)).toEqual([]);
+    });
+  });
+
+  describe("countRecordedProviders", () => {
+    it("counts the given providers already stored for the day", async () => {
+      const { repository, db } = setup();
+      await seedDay(db, { date: "2026-03-01", owner: "akash1a" });
+      await seedDay(db, { date: "2026-03-01", owner: "akash1b" });
+      await seedDay(db, { date: "2026-02-28", owner: "akash1c" });
+
+      expect(await repository.countRecordedProviders({ date: "2026-03-01", owners: ["akash1a", "akash1c", "akash1d"] })).toBe(1);
+    });
+
+    it("counts nothing when given no provider", async () => {
+      const { repository } = setup();
+
+      expect(await repository.countRecordedProviders({ date: "2026-03-01", owners: [] })).toBe(0);
+    });
+  });
+
   describe("findProviderDailyTotals", () => {
     it("sums every provider's resources per day within the window", async () => {
       const { repository, db } = setup();
