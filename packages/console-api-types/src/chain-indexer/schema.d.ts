@@ -1435,7 +1435,7 @@ export interface operations {
     listSearchResults: {
         parameters: {
             query: {
-                /** @description A block height, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id */
+                /** @description A block height or hash, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id */
                 q: string;
             };
             header?: never;
@@ -1699,7 +1699,7 @@ export interface operations {
                             metadata: string | null;
                             /** @description The proposal's messages as stored, or a v1beta1 proposal's legacy content */
                             messages?: unknown;
-                            /** @description The chain's power-weighted final tally; null until it is recorded */
+                            /** @description The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain */
                             finalTally: {
                                 yes: string;
                                 abstain: string;
