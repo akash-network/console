@@ -89,7 +89,8 @@ describe("deriveAccountTxs", () => {
       proposerAddress: "PROPOSER",
       transactions,
       blockEvents: [],
-      explorerBlockEvents: []
+      explorerBlockEvents: [],
+      lastCommit: null
     };
   }
 

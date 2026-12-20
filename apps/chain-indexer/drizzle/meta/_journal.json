@@ -260,6 +260,13 @@
       "when": 1797800642002,
       "tag": "0036_blocks_hash_index",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797801440553,
+      "tag": "0037_validator_block_signatures",
+      "breakpoints": true
     }
   ]
 }

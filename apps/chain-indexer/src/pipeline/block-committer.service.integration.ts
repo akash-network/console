@@ -69,7 +69,8 @@ describe(BlockCommitterService.name, () => {
       proposerAddress: "PROPOSER",
       transactions: [],
       blockEvents: [],
-      explorerBlockEvents: []
+      explorerBlockEvents: [],
+      lastCommit: null
     };
   }
 

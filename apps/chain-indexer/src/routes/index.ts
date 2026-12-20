@@ -14,6 +14,7 @@ import { providerLeaseRevenuesRouter } from "@src/routes/provider-lease-revenues
 import { searchRouter } from "@src/routes/search/search.router";
 import { statusRouter } from "@src/routes/status/status.router";
 import { transactionsRouter } from "@src/routes/transactions/transactions.router";
+import { validatorUptimeRouter } from "@src/routes/validator-uptime/validator-uptime.router";
 import { validatorsRouter } from "@src/routes/validators/validators.router";
 import { walletFreezesRouter } from "@src/routes/wallet-freezes/wallet-freezes.router";
 
@@ -34,6 +35,7 @@ export {
   searchRouter,
   statusRouter,
   transactionsRouter,
+  validatorUptimeRouter,
   validatorsRouter,
   walletFreezesRouter
 };
@@ -57,5 +59,6 @@ export const apiHandlers = [
   addressMessagesRouter,
   searchRouter,
   validatorsRouter,
-  proposalsRouter
+  proposalsRouter,
+  validatorUptimeRouter
 ];

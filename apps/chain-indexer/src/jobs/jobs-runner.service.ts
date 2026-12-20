@@ -10,6 +10,7 @@ import { JobScheduler } from "@src/jobs/job-scheduler";
 import { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
 import { NetworkInfoJob } from "@src/jobs/network-info/network-info.job";
 import { PriceHistoryJob } from "@src/jobs/price-history/price-history.job";
+import { SignaturePruningJob } from "@src/jobs/signature-pruning/signature-pruning.job";
 import { APP_CONFIG } from "@src/providers/app-config.provider";
 import { LoggerService } from "@src/providers/logging.provider";
 
@@ -23,6 +24,7 @@ export class JobsRunnerService {
   readonly #archiveCompaction: ArchiveCompactionJob;
   readonly #networkInfo: NetworkInfoJob;
   readonly #govProposals: GovProposalsJob;
+  readonly #signaturePruning: SignaturePruningJob;
   readonly #archive: BlockArchiveService;
   readonly #config: EnvConfig;
   readonly #logger: LoggerService;
@@ -40,6 +42,7 @@ export class JobsRunnerService {
     @inject(ArchiveCompactionJob) archiveCompaction: ArchiveCompactionJob,
     @inject(NetworkInfoJob) networkInfo: NetworkInfoJob,
     @inject(GovProposalsJob) govProposals: GovProposalsJob,
+    @inject(SignaturePruningJob) signaturePruning: SignaturePruningJob,
     @inject(BlockArchiveService) archive: BlockArchiveService,
     @inject(APP_CONFIG) config: EnvConfig,
     @inject(LoggerService) logger: LoggerService
@@ -51,6 +54,7 @@ export class JobsRunnerService {
     this.#archiveCompaction = archiveCompaction;
     this.#networkInfo = networkInfo;
     this.#govProposals = govProposals;
+    this.#signaturePruning = signaturePruning;
     this.#archive = archive;
     this.#config = config;
     this.#logger = logger;
@@ -103,6 +107,14 @@ export class JobsRunnerService {
       run: signal => this.#govProposals.run(signal)
     });
     jobs.push("gov-proposals");
+    scheduler.register({
+      name: "signature-pruning",
+      intervalMs: this.#config.VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS,
+      timeoutMs: this.#config.JOB_TIMEOUT_MS,
+      runAtStart: true,
+      run: () => this.#signaturePruning.run()
+    });
+    jobs.push("signature-pruning");
     if (this.#archive.isEnabled()) {
       scheduler.register({
         name: "archive-compaction",

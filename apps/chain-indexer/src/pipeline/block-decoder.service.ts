@@ -17,6 +17,7 @@ import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { Registry } from "@src/providers/type-registry.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
 import type { RpcBlockResult, RpcBlockResultsResult, RpcEvent, RpcTxResult } from "@src/rpc/rpc-types";
+import { parseLastCommit } from "@src/signatures/last-commit";
 import { SINK_EVENT_TYPES } from "@src/sink/sink-deriver";
 import { STAKING_UNBONDING_EVENT_TYPES } from "@src/staking/staking-unbonding-deriver";
 
@@ -75,6 +76,8 @@ export class BlockDecoderService {
       throw new Error(`Block ${block.block.header.height} has ${rawTxs.length} txs but ${txResults.length} tx results`);
     }
 
+    const blockEvents = rawBlockEvents(blockResults);
+
     return {
       height: parseInt(block.block.header.height),
       datetime: new Date(block.block.header.time),
@@ -82,8 +85,9 @@ export class BlockDecoderService {
       parentHash: block.block.header.last_block_id?.hash ? Buffer.from(block.block.header.last_block_id.hash, "hex") : null,
       proposerAddress: block.block.header.proposer_address,
       transactions: rawTxs.map((rawTx, index) => this.#decodeTransaction(rawTx, txResults[index], index)),
-      blockEvents: this.#decodeEvents(rawBlockEvents(blockResults)),
-      explorerBlockEvents: toExplorerBlockEvents(rawBlockEvents(blockResults))
+      blockEvents: this.#decodeEvents(blockEvents),
+      explorerBlockEvents: toExplorerBlockEvents(blockEvents),
+      lastCommit: parseLastCommit(block, blockEvents)
     };
   }
 

@@ -19,6 +19,17 @@ describe("envSchema", () => {
     expect(setup().GOV_PROPOSALS_INTERVAL_MS).toBe(600_000);
   });
 
+  it("keeps the signatures of the latest ten thousand heights and prunes older ones every ten minutes by default", () => {
+    const config = setup();
+
+    expect(config.VALIDATOR_SIGNATURE_WINDOW_BLOCKS).toBe(10_000);
+    expect(config.VALIDATOR_SIGNATURE_PRUNE_INTERVAL_MS).toBe(600_000);
+  });
+
+  it("rejects a non-positive VALIDATOR_SIGNATURE_WINDOW_BLOCKS", () => {
+    expect(() => setup({ VALIDATOR_SIGNATURE_WINDOW_BLOCKS: "0" })).toThrow();
+  });
+
   it("treats an empty SYNC_START_HEIGHT as absent", () => {
     const config = setup({ SYNC_START_HEIGHT: "" });
 
@@ -104,7 +115,7 @@ describe("envSchema", () => {
       expect(() => setup({ INDEXER_ROLE: "backfill", BACKFILL_FROM_HEIGHT: "1", BACKFILL_MODULE: "distribution" })).toThrow();
     });
 
-    it.each(["sink", "staking"])("accepts the %s module", module => {
+    it.each(["sink", "staking", "signatures"])("accepts the %s module", module => {
       expect(setup({ INDEXER_ROLE: "backfill", BACKFILL_FROM_HEIGHT: "1", BACKFILL_MODULE: module }).BACKFILL_MODULE).toBe(module);
     });
 

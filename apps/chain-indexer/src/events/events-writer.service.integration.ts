@@ -96,7 +96,8 @@ describe(EventsWriter.name, () => {
       proposerAddress: "PROPOSER",
       transactions: input.txEvents.map((explorerEvents, index) => buildTransaction(index, explorerEvents)),
       blockEvents: [],
-      explorerBlockEvents: input.blockEvents ?? []
+      explorerBlockEvents: input.blockEvents ?? [],
+      lastCommit: null
     };
   }
 

@@ -1,6 +1,7 @@
 import type { FeeCoin } from "@src/db/schema";
 import type { ExplorerEvent } from "@src/events/explorer-events";
 import type { TxSigner } from "@src/pipeline/tx-signers";
+import type { DecodedLastCommit } from "@src/signatures/last-commit";
 
 export interface DecodedMessage {
   index: number;
@@ -54,4 +55,6 @@ export interface DecodedBlock {
   transactions: DecodedTransaction[];
   blockEvents: DecodedEvent[];
   explorerBlockEvents: ExplorerEvent[];
+  /** Null for the chain's first block, which commits no earlier one. */
+  lastCommit: DecodedLastCommit | null;
 }

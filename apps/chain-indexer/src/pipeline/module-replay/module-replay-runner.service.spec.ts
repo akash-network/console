@@ -493,7 +493,8 @@ describe(ModuleReplayRunnerService.name, () => {
       proposerAddress: "PROPOSER",
       transactions: [],
       blockEvents: [],
-      explorerBlockEvents: []
+      explorerBlockEvents: [],
+      lastCommit: null
     };
   }
 });

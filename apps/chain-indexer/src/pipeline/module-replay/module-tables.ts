@@ -8,6 +8,7 @@ import {
   BalanceChanges,
   Bids,
   BlockEvents,
+  BlockSignatures,
   BmeCanceledRecords,
   BmeLedgerRecords,
   BmeStatusChanges,
@@ -42,7 +43,7 @@ export interface ModuleOwnership {
 /**
  * The akash module carries the network aggregates and the ACT migration with it because they are folded
  * from the same reducer pass. The balance module owns the genesis seed rows, so its reset drops the genesis
- * marker and the replay re-seeds before block 1. `accounts` is shared by every module and never reset.
+ * marker and the replay re-seeds before block 1. `accounts` and `consensus_addresses` are shared and never reset.
  */
 export const MODULE_OWNERSHIP: Record<ReplayableModule, ModuleOwnership> = {
   balance: { tables: [BalanceChanges, AccountBalances, AccountTxs], statePatterns: [GENESIS_STREAM] },
@@ -68,5 +69,6 @@ export const MODULE_OWNERSHIP: Record<ReplayableModule, ModuleOwnership> = {
   bme: { tables: [BmeLedgerRecords, BmeStatusChanges, BmeCanceledRecords, BmeSupplyTotals], statePatterns: [] },
   sink: { tables: [SinkTransfers, SinkTotalsSnapshots], statePatterns: [] },
   staking: { tables: [StakingUnbondings], statePatterns: [] },
-  events: { tables: [BlockEvents], statePatterns: [] }
+  events: { tables: [BlockEvents], statePatterns: [] },
+  signatures: { tables: [BlockSignatures], statePatterns: [] }
 };
