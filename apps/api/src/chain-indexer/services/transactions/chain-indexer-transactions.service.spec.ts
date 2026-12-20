@@ -173,7 +173,16 @@ describe(ChainIndexerTransactionsService.name, () => {
   }
 
   function buildTransaction(overrides: Partial<Transaction>): Transaction {
-    return { ...buildListedTransaction({}), feePayer: null, feeGranter: null, signers: [], messages: [], ...overrides };
+    return {
+      ...buildListedTransaction({}),
+      feePayer: null,
+      feeGranter: null,
+      signers: [],
+      messages: [],
+      timeoutHeight: null,
+      events: [],
+      ...overrides
+    };
   }
 
   function setup(input: { transactions?: ListedTransaction[]; transaction?: Transaction; failure?: Error; timeoutMs?: number }) {
