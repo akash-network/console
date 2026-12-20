@@ -33,6 +33,21 @@ describe("searchRouter", () => {
     expect((await app.request(`/v1/search?q=${"a".repeat(128)}`)).status).toBe(200);
   });
 
+  it("rejects a query with a NUL byte or another control character", async () => {
+    const { app, searchService } = setup();
+    searchService.search.mockResolvedValue([]);
+
+    const nul = await app.request("/v1/search?q=al%00pha");
+
+    expect(nul.status).toBe(400);
+    expect(await nul.json()).toEqual(expect.objectContaining({ code: "validation_error" }));
+    expect((await app.request("/v1/search?q=al%1Bpha")).status).toBe(400);
+    expect((await app.request("/v1/search?q=al%C2%85pha")).status).toBe(400);
+    expect((await app.request("/v1/search?q=al%E2%80%AEpha")).status).toBe(400);
+    expect(searchService.search).not.toHaveBeenCalled();
+    expect((await app.request("/v1/search?q=%C3%A9cole%20validator")).status).toBe(200);
+  });
+
   function setup() {
     const searchService = mock<SearchService>();
     container.registerInstance(SearchService, searchService);

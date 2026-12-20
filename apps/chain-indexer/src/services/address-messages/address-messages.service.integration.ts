@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { container } from "tsyringe";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Accounts, AccountTxs, Blocks, Messages, MessageTypes, Transactions } from "@src/db/schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
@@ -83,6 +83,16 @@ describe(AddressMessagesService.name, () => {
     expect(first).toEqual({ messages: [], nextCursor: `${firstEmptyHeight}-0-0` });
     expect(second.messages.map(keyOf)).toEqual(["1-0-0"]);
     expect(second.nextCursor).toBeNull();
+  });
+
+  it("reads a page and the boundary its cursor resumes from in one read-only repeatable-read snapshot", async () => {
+    const { service, db } = await setup();
+    const transaction = vi.spyOn(db, "transaction");
+
+    await service.list(ALICE, { limit: 20 });
+
+    expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "repeatable read", accessMode: "read only" });
+    transaction.mockRestore();
   });
 
   async function setup() {

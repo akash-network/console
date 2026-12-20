@@ -3,7 +3,7 @@ import { inject, singleton } from "tsyringe";
 
 import { Accounts, AccountTxs, Blocks, Messages, MessageTypes, Transactions } from "@src/db/schema";
 import type { AddressMessage, ListAddressMessagesResponse } from "@src/http-schemas/address-messages.schema";
-import type { ChainDatabase } from "@src/providers/db.provider";
+import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import type { Registry } from "@src/providers/type-registry.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
@@ -52,8 +52,23 @@ export class AddressMessagesService {
     }
 
     const cursor = before === undefined ? undefined : parseCursor(before);
-    const scanned = this.#scanHistory(account.id, cursor);
-    const keys = await this.#db
+    const { page, nextCursor } = await this.#db.transaction(tx => this.#scanPage(tx, account.id, typeId, cursor, limit), {
+      isolationLevel: "repeatable read",
+      accessMode: "read only"
+    });
+    return { messages: await this.#readMessages(page), nextCursor };
+  }
+
+  /** Both statements share one snapshot, so a row committed between them cannot move the scan boundary the cursor resumes from. */
+  async #scanPage(
+    tx: ChainTransaction,
+    accountId: number,
+    typeId: number | undefined,
+    cursor: MessageKey | undefined,
+    limit: number
+  ): Promise<{ page: MessageKey[]; nextCursor: string | null }> {
+    const scanned = scanHistory(tx, accountId, cursor);
+    const keys = await tx
       .with(scanned)
       .select({ height: Messages.height, txIndex: Messages.txIndex, index: Messages.index })
       .from(scanned)
@@ -68,42 +83,13 @@ export class AddressMessagesService {
       .limit(limit + 1);
 
     const page = keys.slice(0, limit);
-    const nextCursor = keys.length > limit ? toCursor(page[page.length - 1]) : await this.#findScanBoundary(account.id, cursor);
-    return { messages: await this.#readMessages(page), nextCursor };
+    const nextCursor = keys.length > limit ? toCursor(page[page.length - 1]) : await findScanBoundary(tx, accountId, cursor);
+    return { page, nextCursor };
   }
 
   async #findTypeId(type: string): Promise<number | null> {
     const [messageType] = await this.#db.select({ id: MessageTypes.id }).from(MessageTypes).where(eq(MessageTypes.type, type));
     return messageType?.id ?? null;
-  }
-
-  #scanHistory(accountId: number, cursor: MessageKey | undefined) {
-    return this.#db.$with("scanned").as(
-      this.#db
-        .select({ height: AccountTxs.height, txIndex: AccountTxs.txIndex })
-        .from(AccountTxs)
-        .where(
-          and(
-            eq(AccountTxs.accountId, accountId),
-            cursor === undefined ? undefined : sql`(${AccountTxs.height}, ${AccountTxs.txIndex}) <= (${cursor.height}, ${cursor.txIndex})`
-          )
-        )
-        .orderBy(desc(AccountTxs.height), desc(AccountTxs.txIndex))
-        .limit(ADDRESS_MESSAGES_SCAN_BUDGET)
-    );
-  }
-
-  /** A page that came up short either reached the end of the history or used up its scan budget; the latter resumes below the last transaction it read. */
-  async #findScanBoundary(accountId: number, cursor: MessageKey | undefined): Promise<string | null> {
-    const scanned = this.#scanHistory(accountId, cursor);
-    const [boundary] = await this.#db
-      .with(scanned)
-      .select({ height: scanned.height, txIndex: scanned.txIndex })
-      .from(scanned)
-      .orderBy(desc(scanned.height), desc(scanned.txIndex))
-      .offset(ADDRESS_MESSAGES_SCAN_BUDGET - 1)
-      .limit(1);
-    return boundary ? toCursor({ height: boundary.height, txIndex: boundary.txIndex, index: 0 }) : null;
   }
 
   async #readMessages(keys: MessageKey[]): Promise<AddressMessage[]> {
@@ -144,6 +130,35 @@ export class AddressMessagesService {
       data: toProtoJson(this.#registry, row.type, row.body)
     }));
   }
+}
+
+function scanHistory(tx: ChainTransaction, accountId: number, cursor: MessageKey | undefined) {
+  return tx.$with("scanned").as(
+    tx
+      .select({ height: AccountTxs.height, txIndex: AccountTxs.txIndex })
+      .from(AccountTxs)
+      .where(
+        and(
+          eq(AccountTxs.accountId, accountId),
+          cursor === undefined ? undefined : sql`(${AccountTxs.height}, ${AccountTxs.txIndex}) <= (${cursor.height}, ${cursor.txIndex})`
+        )
+      )
+      .orderBy(desc(AccountTxs.height), desc(AccountTxs.txIndex))
+      .limit(ADDRESS_MESSAGES_SCAN_BUDGET)
+  );
+}
+
+/** A page that came up short either reached the end of the history or used up its scan budget; the latter resumes below the last transaction it read. */
+async function findScanBoundary(tx: ChainTransaction, accountId: number, cursor: MessageKey | undefined): Promise<string | null> {
+  const scanned = scanHistory(tx, accountId, cursor);
+  const [boundary] = await tx
+    .with(scanned)
+    .select({ height: scanned.height, txIndex: scanned.txIndex })
+    .from(scanned)
+    .orderBy(desc(scanned.height), desc(scanned.txIndex))
+    .offset(ADDRESS_MESSAGES_SCAN_BUDGET - 1)
+    .limit(1);
+  return boundary ? toCursor({ height: boundary.height, txIndex: boundary.txIndex, index: 0 }) : null;
 }
 
 function parseCursor(cursor: string): MessageKey {
