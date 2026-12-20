@@ -58,9 +58,10 @@ export class BlockArchiveService {
   }
 
   /** Objects list in key order and the heights in the keys are zero-padded, so the first staged object is the lowest height. */
-  async oldestStagedHeight(): Promise<number | null> {
+  async oldestStagedHeight(within?: ChunkRange): Promise<number | null> {
     const chainId = await this.#resolveChainId();
-    const [files] = await this.#bucket().getFiles({ prefix: stagedBlockPrefix(chainId), maxResults: 1, autoPaginate: false });
+    const bounds = within ? { startOffset: stagedBlockKey(chainId, within.start), endOffset: stagedBlockKey(chainId, within.end + 1) } : {};
+    const [files] = await this.#bucket().getFiles({ prefix: stagedBlockPrefix(chainId), maxResults: 1, autoPaginate: false, ...bounds });
     return files.length === 0 ? null : heightOfStagedBlockKey(chainId, files[0].name);
   }
 
@@ -85,7 +86,7 @@ export class BlockArchiveService {
     await this.#saveIfAbsent(stagedBlockKey(await this.#resolveChainId(), record.height), encodeRecords([record]));
   }
 
-  async deleteStagedBlocks(heights: number[]): Promise<void> {
+  async deleteStagedBlocks(heights: number[], signal?: AbortSignal): Promise<void> {
     if (!this.isEnabled() || heights.length === 0) {
       return;
     }
@@ -102,7 +103,7 @@ export class BlockArchiveService {
       return;
     }
 
-    for (let offset = 0; offset < heights.length; offset += DELETE_BATCH_SIZE) {
+    for (let offset = 0; offset < heights.length && !signal?.aborted; offset += DELETE_BATCH_SIZE) {
       const batch = heights.slice(offset, offset + DELETE_BATCH_SIZE);
       const outcomes = await Promise.allSettled(batch.map(height => this.#file(stagedBlockKey(chainId, height)).delete({ ignoreNotFound: true })));
       outcomes.forEach((outcome, index) => {

@@ -16,7 +16,13 @@ export interface ArchiveObjectStore {
       delete(options?: { ignoreNotFound?: boolean }): Promise<unknown>;
       exists(): Promise<[boolean]>;
     };
-    getFiles(query: { prefix: string; maxResults: number; autoPaginate: false }): Promise<[Array<{ name: string }>, ...unknown[]]>;
+    getFiles(query: {
+      prefix: string;
+      maxResults: number;
+      autoPaginate: false;
+      startOffset?: string;
+      endOffset?: string;
+    }): Promise<[Array<{ name: string }>, ...unknown[]]>;
   };
 }
 

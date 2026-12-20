@@ -51,6 +51,20 @@ describe(BlockArchiveService.name, () => {
     await expect(service.oldestStagedHeight()).resolves.toBe(9_999);
   });
 
+  it("finds the lowest staged height within a range, ignoring blocks staged below and above it", async () => {
+    const { service } = setup();
+    await Promise.all([1_999, 2_999, 3_000].map(height => service.putStagedBlockIfAbsent(buildRawBlockRecord(height))));
+
+    await expect(service.oldestStagedHeight({ start: 2_000, end: 2_999 })).resolves.toBe(2_999);
+  });
+
+  it("finds no staged height within a range that has none staged", async () => {
+    const { service } = setup();
+    await Promise.all([1_999, 3_000].map(height => service.putStagedBlockIfAbsent(buildRawBlockRecord(height))));
+
+    await expect(service.oldestStagedHeight({ start: 2_000, end: 2_999 })).resolves.toBeNull();
+  });
+
   it("finds no staged height when only chunks are archived", async () => {
     const { service } = setup();
     await service.putChunkIfAbsent({ start: 1, end: 999 }, buildChunkRecords(1, 999));
@@ -140,6 +154,29 @@ describe(BlockArchiveService.name, () => {
 
     expect(store.objects.size).toBe(1);
     expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ event: "ARCHIVE_STAGED_DELETE_FAILED" }));
+  });
+
+  it("deletes no staged block once the signal is aborted", async () => {
+    const { service, store } = setup();
+    await service.putStagedBlockIfAbsent(buildRawBlockRecord(1));
+    const controller = new AbortController();
+    controller.abort();
+
+    await service.deleteStagedBlocks([1], controller.signal);
+
+    expect(store.objects.size).toBe(1);
+  });
+
+  it("stops deleting staged blocks at the batch after the signal is aborted", async () => {
+    const { service, store } = setup();
+    const heights = Array.from({ length: 30 }, (_, index) => index + 1);
+    await Promise.all(heights.map(height => service.putStagedBlockIfAbsent(buildRawBlockRecord(height))));
+    const controller = new AbortController();
+    store.onDelete = () => controller.abort();
+
+    await service.deleteStagedBlocks(heights, controller.signal);
+
+    expect(store.objects.size).toBe(5);
   });
 
   it("skips staged deletes when the chain id cannot be resolved", async () => {
