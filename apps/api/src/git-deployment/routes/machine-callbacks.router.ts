@@ -6,11 +6,13 @@ import { createRoute } from "@src/core/lib/create-route/create-route";
 import { OpenApiHonoHandler } from "@src/core/services/open-api-hono-handler/open-api-hono-handler";
 import { SECURITY_NONE } from "@src/core/services/openapi-docs/openapi-security";
 import { AppBuildLogsQuerySchema, AppBuildReportParamsSchema, AppBuildResultRequestSchema } from "../http-schemas/app.schema";
+import { RegistryTokenQuerySchema, RegistryTokenResponseSchema } from "../http-schemas/registry.schema";
 import { AppBuildService } from "../services/app-build/app-build.service";
 import { GithubWebhookService } from "../services/github-webhook/github-webhook.service";
+import { RegistryRealmService } from "../services/registry-realm/registry-realm.service";
 
 /**
- * Called by build leases and by GitHub, which sign in with a per-build token and a signature instead of a user.
+ * Called by build leases, registry clients and GitHub, which sign in with a per-build token, a registry credential and a signature instead of a user.
  * None is behind the feature flag, which is evaluated per user and would otherwise turn every machine away.
  */
 export const gitDeploymentMachineCallbacksRouter = new OpenApiHonoHandler();
@@ -66,9 +68,7 @@ const reportAppBuildResultRoute = createRoute({
 });
 
 gitDeploymentMachineCallbacksRouter.openapi(reportAppBuildResultRoute, async function routeReportAppBuildResult(c) {
-  await container
-    .resolve(AppBuildService)
-    .reportResult(c.req.valid("param").buildId, buildTokenOf(c.req.header(BUILD_TOKEN_HEADER)), c.req.valid("json").status);
+  await container.resolve(AppBuildService).reportResult(c.req.valid("param").buildId, buildTokenOf(c.req.header(BUILD_TOKEN_HEADER)), c.req.valid("json"));
   return c.body(null, 204);
 });
 
@@ -97,4 +97,27 @@ gitDeploymentMachineCallbacksRouter.openapi(githubWebhookRoute, async function r
 
   await container.resolve(GithubWebhookService).receive({ id, event, signature: c.req.header("x-hub-signature-256"), payload: await c.req.text() });
   return c.body(null, 204);
+});
+
+const getRegistryTokenRoute = createRoute({
+  method: "get",
+  path: "/v1/registry/token",
+  summary: "Exchange a registry credential for a token scoped to what it may pull or push",
+  tags: ["Apps"],
+  security: SECURITY_NONE,
+  hiddenInOpenApiDocs: true,
+  request: { query: RegistryTokenQuerySchema },
+  responses: {
+    200: {
+      description: "A token carrying the requested access the credential allows",
+      content: { "application/json": { schema: RegistryTokenResponseSchema } }
+    },
+    401: { description: "Invalid registry credentials" },
+    503: { description: "The image registry does not use token auth" }
+  }
+});
+
+gitDeploymentMachineCallbacksRouter.openapi(getRegistryTokenRoute, async function routeGetRegistryToken(c) {
+  const scopes = [c.req.valid("query").scope ?? []].flat();
+  return c.json(await container.resolve(RegistryRealmService).exchange({ authorization: c.req.header("authorization"), scopes }), 200);
 });

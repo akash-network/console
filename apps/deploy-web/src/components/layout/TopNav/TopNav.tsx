@@ -34,6 +34,7 @@ import useCookieTheme from "@src/hooks/useTheme";
 import { useUser } from "@src/hooks/useUser";
 import { useAffiliateEligibilityQuery } from "@src/queries/useAffiliateEligibilityQuery";
 import { useAffiliateProfileQuery } from "@src/queries/useAffiliateProfileQuery";
+import { useTeamReservationsQuery } from "@src/queries/useTeamReservationsQuery";
 import { isRouteActive } from "@src/utils/isRouteActive";
 import { UrlService } from "@src/utils/urlUtils";
 import { AkashLogo } from "../AkashLogo";
@@ -52,6 +53,7 @@ export const DEPENDENCIES = {
   useAssistantPanel,
   useAffiliateProfileQuery,
   useAffiliateEligibilityQuery,
+  useTeamReservationsQuery,
   TopBanner,
   HackathonCouponNavEntry,
   CommandMenu,
@@ -109,7 +111,8 @@ export function TopNav({ dependencies: d = DEPENDENCIES, minimal = false }: Prop
       useFlag: d.useFlag,
       useActiveOrganization: d.useActiveOrganization,
       useAffiliateProfileQuery: d.useAffiliateProfileQuery,
-      useAffiliateEligibilityQuery: d.useAffiliateEligibilityQuery
+      useAffiliateEligibilityQuery: d.useAffiliateEligibilityQuery,
+      useTeamReservationsQuery: d.useTeamReservationsQuery
     }
   });
   const isSettingsActive = settingsLinks.some(link => link.isActive);

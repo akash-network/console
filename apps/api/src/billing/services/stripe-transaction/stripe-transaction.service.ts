@@ -25,6 +25,10 @@ import {
   StripeTransactionRepository,
   TRIAL_PRESERVING_TRANSACTION_TYPES
 } from "@src/billing/repositories";
+import {
+  CancelAbandonedAuthentication,
+  cancelAbandonedAuthenticationOptionsFor
+} from "@src/billing/services/abandoned-authentication/cancel-abandoned-authentication.job";
 import { FirstPurchaseBonusService } from "@src/billing/services/first-purchase-bonus/first-purchase-bonus.service";
 import { PayerService, type StripeCustomerOwner } from "@src/billing/services/payer/payer.service";
 import { PaymentCreditService } from "@src/billing/services/payment-credit/payment-credit.service";
@@ -78,6 +82,9 @@ const OFF_SESSION_CHARGE_OPTIONS = { off_session: true, error_on_requires_action
   Stripe.PaymentIntentCreateParams,
   "off_session" | "error_on_requires_action"
 >;
+
+/** A failed challenge leaves the intent in requires_payment_method, where the customer could still retry it. */
+const UNFINISHED_AUTHENTICATION_STATUSES = new Set<Stripe.PaymentIntent.Status>(["requires_action", "requires_confirmation", "requires_payment_method"]);
 
 /** A replay that finds no decline on the intent hands this reason to the customer, so only a message written for them is kept. */
 function customerFacingFailureReason(error: unknown): string {
@@ -274,6 +281,7 @@ export class StripeTransactionService {
 
       case "requires_action":
       case "requires_confirmation":
+        await this.#scheduleAbandonedAuthenticationCancel(transaction.id);
         return {
           success: false,
           paymentIntentId: paymentIntent.id,
@@ -404,6 +412,7 @@ export class StripeTransactionService {
           return { success: true, paymentIntentId: paymentIntent.id, transactionId: transaction.id, transactionStatus };
 
         case "requires_action":
+          await this.#scheduleAbandonedAuthenticationCancel(transaction.id);
           return {
             success: false,
             paymentIntentId: paymentIntent.id,
@@ -457,10 +466,46 @@ export class StripeTransactionService {
   /** Best-effort: a refused cancel is logged so the authentication decline the caller is recording still lands. */
   async cancelUnauthenticatedPaymentIntent(paymentIntentId: string): Promise<void> {
     try {
-      await this.stripe.paymentIntents.cancel(paymentIntentId, { cancellation_reason: "abandoned" });
-      await this.stripeTransactionRepository.updateByPaymentIntentIdUnlessSettled(paymentIntentId, { status: "canceled" });
+      await this.#cancelAbandonedPaymentIntent(paymentIntentId);
     } catch (error) {
       this.loggerService.error({ event: "PAYMENT_INTENT_CANCEL_FAILED", paymentIntentId, error });
+    }
+  }
+
+  /** Closes out a top-up whose customer never finished 3DS, so it stops reading as awaiting authentication in their history. */
+  async cancelAbandonedAuthentication(transactionId: string): Promise<void> {
+    const transaction = await this.stripeTransactionRepository.findById(transactionId);
+
+    if (!transaction?.stripePaymentIntentId || StripeTransactionService.TERMINAL_TRANSACTION_STATUSES.has(transaction.status)) {
+      return;
+    }
+
+    const paymentIntent = await this.stripe.paymentIntents.retrieve(transaction.stripePaymentIntentId);
+
+    if (paymentIntent.status === "canceled") {
+      await this.stripeTransactionRepository.updateByPaymentIntentIdUnlessSettled(paymentIntent.id, { status: "canceled" });
+      return;
+    }
+
+    if (!UNFINISHED_AUTHENTICATION_STATUSES.has(paymentIntent.status)) {
+      return;
+    }
+
+    await this.#cancelAbandonedPaymentIntent(paymentIntent.id);
+    this.loggerService.info({ event: "ABANDONED_AUTHENTICATION_CANCELED", transactionId, paymentIntentId: paymentIntent.id });
+  }
+
+  async #cancelAbandonedPaymentIntent(paymentIntentId: string): Promise<void> {
+    await this.stripe.paymentIntents.cancel(paymentIntentId, { cancellation_reason: "abandoned" });
+    await this.stripeTransactionRepository.updateByPaymentIntentIdUnlessSettled(paymentIntentId, { status: "canceled" });
+  }
+
+  /** Best-effort: losing the cleanup only leaves the row awaiting authentication, which must never fail the charge the customer is about to authenticate. */
+  async #scheduleAbandonedAuthenticationCancel(transactionId: string): Promise<void> {
+    try {
+      await this.jobQueueService.enqueue(new CancelAbandonedAuthentication({ transactionId }), cancelAbandonedAuthenticationOptionsFor(transactionId));
+    } catch (error) {
+      this.loggerService.error({ event: "ABANDONED_AUTHENTICATION_CANCEL_NOT_SCHEDULED", transactionId, error });
     }
   }
 

@@ -1673,6 +1673,94 @@ describe(DeploymentWriterService.name, () => {
     });
   });
 
+  describe("assertCanFundCreate", () => {
+    it("checks a create of the document with the default deposit against the signer and the filing project's budget", async () => {
+      const { service, sdlService, rpcMessageService, signerService, depositLedger, deploymentProjectService } = setup({ filingProjectId: PROJECT_ID });
+      vi.spyOn(Date, "now").mockReturnValue(Number(ACCEPTED_DSEQ));
+
+      await service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS, projectId: PROJECT_ID });
+
+      const createMsg = rpcMessageService.getCreateDeploymentMsg.mock.results[0].value;
+      expect(deploymentProjectService.resolveFilingProject).toHaveBeenCalledWith(PROJECT_ID);
+      expect(sdlService.generateResolvedManifest).toHaveBeenCalledWith({ sdl: SDL_WITH_SECRETS, secrets: {}, isTrialing: false });
+      expect(rpcMessageService.getCreateDeploymentMsg).toHaveBeenCalledWith({
+        owner: wallet.address,
+        dseq: ACCEPTED_DSEQ,
+        groups: resolvedManifestValue.groupSpecs,
+        denom: "uakt",
+        amount: 500000,
+        hash: new Uint8Array([4, 5, 6]),
+        reclamation: undefined
+      });
+      expect(signerService.assertCanBroadcast).toHaveBeenCalledWith("user-1", [createMsg]);
+      expect(depositLedger.assertWithinBudgets).toHaveBeenCalledWith(wallet.id, [createMsg], { filingProjectId: PROJECT_ID });
+    });
+
+    it("records, seals, queues and signs nothing", async () => {
+      const { service, deploymentSettingRepository, sdlSecretsService, jobQueueService, signerService, userRepository } = setup();
+
+      await service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS });
+
+      expect(deploymentSettingRepository.upsertDefinition).not.toHaveBeenCalled();
+      expect(sdlSecretsService.sealForStorage).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+      expect(signerService.executeDecodedTxByUserWallet).not.toHaveBeenCalled();
+      expect(userRepository.markOnboarded).not.toHaveBeenCalled();
+    });
+
+    it("checks a trial without orphans, resolving the document as a trial's and closing nothing", async () => {
+      const { service, sdlService, staleDeploymentsCleaner, signerService } = setup({ isTrialing: true });
+      staleDeploymentsCleaner.hasAbandonedForWallet.mockResolvedValue(false);
+
+      await service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS });
+
+      expect(sdlService.generateResolvedManifest).toHaveBeenCalledWith(expect.objectContaining({ isTrialing: true }));
+      expect(staleDeploymentsCleaner.hasAbandonedForWallet).toHaveBeenCalledWith(expect.objectContaining({ id: wallet.id, address: wallet.address }), 0);
+      expect(staleDeploymentsCleaner.cleanUpForWallet).not.toHaveBeenCalled();
+      expect(signerService.assertCanBroadcast).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a trial holding orphans to the create, which reclaims them before its own check", async () => {
+      const { service, staleDeploymentsCleaner, signerService, depositLedger } = setup({ isTrialing: true });
+      staleDeploymentsCleaner.hasAbandonedForWallet.mockResolvedValue(true);
+
+      await service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS });
+
+      expect(staleDeploymentsCleaner.cleanUpForWallet).not.toHaveBeenCalled();
+      expect(signerService.assertCanBroadcast).not.toHaveBeenCalled();
+      expect(depositLedger.assertWithinBudgets).not.toHaveBeenCalled();
+    });
+
+    it("leaves a trial to the create when its orphans cannot be looked up", async () => {
+      const { service, staleDeploymentsCleaner, signerService, logger } = setup({ isTrialing: true });
+      const lookupFailure = new Error("chain db unavailable");
+      staleDeploymentsCleaner.hasAbandonedForWallet.mockRejectedValue(lookupFailure);
+
+      await service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS });
+
+      expect(signerService.assertCanBroadcast).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith({ event: "TRIAL_ORPHAN_LOOKUP_FAILED", address: wallet.address, error: lookupFailure });
+    });
+
+    it("does not look for orphans of a paying wallet", async () => {
+      const { service, staleDeploymentsCleaner } = setup();
+
+      await service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS });
+
+      expect(staleDeploymentsCleaner.hasAbandonedForWallet).not.toHaveBeenCalled();
+    });
+
+    it("passes on the signer's refusal without checking the budget", async () => {
+      const { service, signerService, depositLedger } = setup();
+      const refusal = createError(402, "Not enough balance to cover the deployment deposit.", { errorCode: "insufficient_balance" });
+      signerService.assertCanBroadcast.mockRejectedValue(refusal);
+
+      await expect(service.assertCanFundCreate({ userId: "user-1", sdl: SDL_WITH_SECRETS })).rejects.toBe(refusal);
+
+      expect(depositLedger.assertWithinBudgets).not.toHaveBeenCalled();
+    });
+  });
+
   describe("createOnChain", () => {
     it("broadcasts the accepted message and retires the compensation", async () => {
       const { service, signerService, jobQueueService, accepted } = setup();

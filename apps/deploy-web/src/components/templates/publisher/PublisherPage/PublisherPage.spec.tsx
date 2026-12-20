@@ -35,14 +35,18 @@ const PUBLISHER: TemplatePublisherPage = {
     buildCommunityTemplateCard({
       title: "Llama.cpp CPU server",
       publishedAt: "2026-03-01T00:00:00.000Z",
-      usage: { deploys: 20, stillUpAfter24h: null, forks: 0 }
+      usage: { deploys: 20, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 }
     }),
     buildCommunityTemplateCard({
       title: "Open WebUI + vLLM",
       publishedAt: "2026-01-01T00:00:00.000Z",
-      usage: { deploys: 900, stillUpAfter24h: null, forks: 0 }
+      usage: { deploys: 900, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 }
     }),
-    buildCommunityTemplateCard({ title: "Embeddings API", publishedAt: "2026-06-01T00:00:00.000Z", usage: { deploys: 5, stillUpAfter24h: null, forks: 0 } })
+    buildCommunityTemplateCard({
+      title: "Embeddings API",
+      publishedAt: "2026-06-01T00:00:00.000Z",
+      usage: { deploys: 5, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 }
+    })
   ]
 };
 

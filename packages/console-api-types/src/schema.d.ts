@@ -1201,7 +1201,7 @@ export interface paths {
           };
           content?: never;
         };
-        /** @description Not allowed to change templates in this project */
+        /** @description Not allowed to change templates in this project, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`) */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1222,7 +1222,7 @@ export interface paths {
           };
           content?: never;
         };
-        /** @description With the template marketplace on, the caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`) */
+        /** @description The caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`) */
         429: {
           headers: {
             [name: string]: unknown;
@@ -8924,7 +8924,7 @@ export interface paths {
     put?: never;
     /**
      * Finish connecting a GitHub account
-     * @description Takes what GitHub sent the user back with, and connects the installation once GitHub lists it among the installations the user can reach.
+     * @description Takes what GitHub sent the user back with, or a choice from the authorizations endpoint, and connects the installation once GitHub lists it among the installations the user can reach.
      */
     post: operations["createGithubInstallation"];
     delete?: never;
@@ -8947,6 +8947,46 @@ export interface paths {
      * @description Answers with the address of GitHub's own screen, where the user installs the app and picks the repositories Console may read.
      */
     post: operations["createGithubInstallUrl"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/authorize-urls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start connecting a GitHub account the app may already be installed on
+     * @description Answers with the address of GitHub's authorization screen, which sends the user back to Console with the installations they can reach.
+     */
+    post: operations["createGithubAuthorizeUrl"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/github/authorizations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * List the GitHub installations a user can connect
+     * @description Takes what GitHub's authorization screen sent the user back with, and lists the installations of the app the user can reach, each with a choice that connects it.
+     */
+    post: operations["createGithubAuthorization"];
     delete?: never;
     options?: never;
     head?: never;
@@ -9122,6 +9162,46 @@ export interface paths {
         };
       };
     };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/reservations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the team's reservations
+     * @description The GPU reservations of the active team, earliest first: provider, GPUs, term and monthly fee. A personal account has none.
+     */
+    get: operations["listReservations"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/reservations/invoices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the invoices of the team's reservations
+     * @description Invoices already sent to the team for its reservations, newest first, with Stripe's page to pay them. Months not yet billed don't show.
+     */
+    get: operations["listReservationInvoices"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -10204,6 +10284,8 @@ export interface components {
         lastDeployedAt: string | null;
         /** @description The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases */
         stillUpAfter24h: number | null;
+        /** @description The share of mainnet leases older than 7 days, counted since 7-day checks began, whose deployment was still running 7 days later, null below five such leases */
+        stillUpAfter7d: number | null;
         /** @description Copies made on mainnet from outside the publishing organization, one per person a day */
         forks: number;
         /** @description The people who keep the template among their favorites */
@@ -10511,11 +10593,17 @@ export interface components {
       stillRunning: number;
       /** @description Deployments that got a provider at least a day ago, so whether they kept running is known */
       decidedLeases: number;
+      /** @description Deployments that got a provider at least 7 days ago, since 7-day checks began, so whether they ran a week is known */
+      weekDecidedLeases: number;
+      /** @description Of those deployments, the ones still running 7 days after they got a provider */
+      stillRunning7d: number;
       forks: number;
       /** @description Share of deployments that got a provider, null while too few are behind it */
       leaseRate: number | null;
       /** @description Share of the decided deployments still running a day later, null while too few are behind it */
       stillRunningRate: number | null;
+      /** @description Share of the deployments decided at a week still running 7 days after they got a provider, null while too few are behind it */
+      stillRunning7dRate: number | null;
       /** @description Deployments per view, null while too few are behind it */
       viewToDeployRate: number | null;
     };
@@ -10556,10 +10644,16 @@ export interface components {
           leases: number;
           decidedLeases: number;
           stillRunning: number;
+          /** @description Deployments that got a provider at least 7 days ago, since 7-day checks began, so whether they ran a week is known */
+          weekDecidedLeases: number;
+          /** @description Of those deployments, the ones still running 7 days after they got a provider */
+          stillRunning7d: number;
           /** @description Share of the version's deployments that got a provider, null while too few are behind it */
           leaseRate: number | null;
           /** @description Share of the version's decided deployments still running a day later, null while too few are behind it */
           stillRunningRate: number | null;
+          /** @description Share of the version's deployments decided at a week still running 7 days later, null while too few are behind it */
+          stillRunning7dRate: number | null;
         }[];
         /** @description What the numbers suggest, warnings first */
         hints: {
@@ -10588,6 +10682,8 @@ export interface components {
       deploys: number;
       /** @description The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases */
       stillUpAfter24h: number | null;
+      /** @description The share of mainnet leases older than 7 days, counted since 7-day checks began, whose deployment was still running 7 days later, null below five such leases */
+      stillUpAfter7d: number | null;
       /** @description Copies made on mainnet from outside the publishing organization, one per person a day */
       forks: number;
     };
@@ -12560,6 +12656,18 @@ export interface operations {
                 } | null;
                 /** @description ID of the gallery template the deployment was created from, or null when it was not created from one. */
                 templateId: string | null;
+                /** @description The console template version the deployment was created from, or null when it was not created from one, or from one the caller cannot read or that was since deleted or removed. */
+                templateVersion: {
+                  /**
+                   * Format: uuid
+                   * @description ID of the console template, as GET /v1/user-templates/{id} takes it.
+                   */
+                  templateId: string;
+                  /** @description The template's title as it reads now. */
+                  title: string;
+                  /** @description Number of the version the deployment was created from, which may be older than the template's current one. */
+                  version: number;
+                } | null;
               } | null;
             };
           };
@@ -21747,7 +21855,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The caller may not create templates */
+      /** @description The caller may not create templates, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`) */
       403: {
         headers: {
           [name: string]: unknown;
@@ -22516,7 +22624,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description The caller may read the template but not change it */
+      /** @description The caller may read the template but not change it, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`) */
       403: {
         headers: {
           [name: string]: unknown;
@@ -25347,6 +25455,11 @@ export interface operations {
              * @description The connected GitHub installation that can read the repository. Leave out for a public repository, which then gets no automatic deploys.
              */
             githubInstallationId?: string;
+            /**
+             * @description The folder of the repository to build, such as `apps/web` in a monorepo. Leave out, or send an empty string, to build the repository root.
+             * @example apps/web
+             */
+            rootDirectory?: string;
           };
         };
       };
@@ -25368,6 +25481,25 @@ export interface operations {
                 id: string;
                 label: string;
               };
+              /** @description What Console expects to go wrong, read from a few files of the repository without running anything. It never blocks an import. */
+              readiness: {
+                /** @enum {string} */
+                code:
+                  | "no_buildpack"
+                  | "rust_unsupported"
+                  | "python_no_dependency_file"
+                  | "python_no_procfile"
+                  | "node_no_lockfile"
+                  | "node_no_start"
+                  | "lfs_files"
+                  | "submodules";
+                /**
+                 * @description `error`: the build will fail. `warning`: the build may succeed but the App will likely not start or work as expected. `info`: worth knowing.
+                 * @enum {string}
+                 */
+                severity: "error" | "warning" | "info";
+                message: string;
+              }[];
               suggestedName: string;
             };
           };
@@ -25430,6 +25562,8 @@ export interface operations {
                */
               repositoryAccess: "installation" | "public" | "disconnected";
               productionBranch: string;
+              /** @description The folder of the repository the App is built from. Null for the repository root. */
+              rootDirectory: string | null;
               preset: string | null;
               port: number;
               cpu: number;
@@ -25503,6 +25637,11 @@ export interface operations {
             githubInstallationId?: string;
             /** @description The production branch. Defaults to the repository's default branch. */
             branch?: string;
+            /**
+             * @description The folder of the repository to build, such as `apps/web` in a monorepo. Leave out, or send an empty string, to build the repository root.
+             * @example apps/web
+             */
+            rootDirectory?: string;
             /** Format: uuid */
             projectId?: string;
             /**
@@ -25525,7 +25664,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The App, with its first build queued */
+      /** @description The App, with its first build queued and what Console expects to go wrong with it */
       201: {
         headers: {
           [name: string]: unknown;
@@ -25545,6 +25684,8 @@ export interface operations {
                */
               repositoryAccess: "installation" | "public" | "disconnected";
               productionBranch: string;
+              /** @description The folder of the repository the App is built from. Null for the repository root. */
+              rootDirectory: string | null;
               preset: string | null;
               port: number;
               cpu: number;
@@ -25576,6 +25717,25 @@ export interface operations {
               } | null;
               createdAt: string;
               updatedAt: string;
+              /** @description What Console expects to go wrong, read from a few files of the repository without running anything. It never blocks an import. */
+              readiness: {
+                /** @enum {string} */
+                code:
+                  | "no_buildpack"
+                  | "rust_unsupported"
+                  | "python_no_dependency_file"
+                  | "python_no_procfile"
+                  | "node_no_lockfile"
+                  | "node_no_start"
+                  | "lfs_files"
+                  | "submodules";
+                /**
+                 * @description `error`: the build will fail. `warning`: the build may succeed but the App will likely not start or work as expected. `info`: worth knowing.
+                 * @enum {string}
+                 */
+                severity: "error" | "warning" | "info";
+                message: string;
+              }[];
             };
           };
         };
@@ -25639,6 +25799,8 @@ export interface operations {
                */
               repositoryAccess: "installation" | "public" | "disconnected";
               productionBranch: string;
+              /** @description The folder of the repository the App is built from. Null for the repository root. */
+              rootDirectory: string | null;
               preset: string | null;
               port: number;
               cpu: number;
@@ -26059,11 +26221,15 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
-          data: {
-            installationId: string;
-            code: string;
-            state: string;
-          };
+          data:
+            | {
+                installationId: string;
+                code: string;
+                state: string;
+              }
+            | {
+                choice: string;
+              };
         };
       };
     };
@@ -26154,6 +26320,122 @@ export interface operations {
       };
     };
   };
+  createGithubAuthorizeUrl: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Where to send the user */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              /**
+               * Format: uri
+               * @description GitHub's own screen for authorizing the app, which always sends the user back.
+               */
+              url: string;
+            };
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description This Console environment has no GitHub App */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createGithubAuthorization: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          data: {
+            code: string;
+            state: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description The installations the user can connect */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              installations: {
+                accountLogin: string;
+                accountType: string;
+                /**
+                 * Format: uuid
+                 * @description The connected GitHub account, when the organization already has this installation.
+                 */
+                connectedId: string | null;
+                /** @description Connects this installation when sent to the installations endpoint, for a few minutes. */
+                choice: string;
+              }[];
+            };
+          };
+        };
+      };
+      /** @description The connection was started elsewhere, has expired, or GitHub refused the authorization */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description This Console environment has no GitHub App */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listGithubInstallationRepositories: {
     parameters: {
       query?: never;
@@ -26194,6 +26476,112 @@ export interface operations {
       };
       /** @description The GitHub account is not connected to the organization */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listReservations: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The team's reservations */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              id: string;
+              providerAddress: string;
+              gpuModel: string;
+              gpuCount: number;
+              /** @description First day of the term, YYYY-MM-DD */
+              startsAt: string;
+              /** @description Last day of the term, YYYY-MM-DD */
+              endsAt: string;
+              monthlyFeeCents: number;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot read the billing of this organization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  listReservationInvoices: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Id or slug of the organization the request runs in. Defaults to the organization used last, or the caller's personal one. Answers 403 `organization_forbidden` when the caller is not a member, and 400 `organization_mismatch` when it names another organization than the API key's. */
+        "x-organization-id"?: components["parameters"]["OrganizationIdHeader"];
+        /** @description Id of a project of the active organization to limit the request to. Answers 403 `project_forbidden` when the caller cannot reach the project, or the API key is limited to another one. */
+        "x-project-id"?: components["parameters"]["ProjectIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The invoices */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            data: {
+              id: string;
+              reservationId: string;
+              number: string | null;
+              /** @enum {string} */
+              status: "open" | "paid" | "uncollectible";
+              /** @description A month the prepayment covers: paid from the deposit, nothing to pay */
+              prepaid: boolean;
+              amountDueCents: number;
+              amountRemainingCents: number;
+              createdAt: string;
+              dueDate: string | null;
+              /** @description Stripe's page to pay or download the invoice */
+              payUrl: string | null;
+            }[];
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The caller cannot read the billing of this organization */
+      403: {
         headers: {
           [name: string]: unknown;
         };

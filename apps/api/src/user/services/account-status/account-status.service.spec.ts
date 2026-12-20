@@ -6,6 +6,7 @@ import type { CreateLogger, JobQueueService, TxService } from "@src/core";
 import type { AccountStatus } from "@src/user/lib/account-status/account-status";
 import type { AccountStatusEventOutput, AccountStatusEventRepository } from "@src/user/repositories/account-status-event/account-status-event.repository";
 import type { UserOutput, UserRepository } from "@src/user/repositories/user/user.repository";
+import { AccountStatusChanged } from "@src/user/services/account-status-changed/account-status-changed.job";
 import { ApplyAccountTermination } from "@src/user/services/apply-account-termination/apply-account-termination.job";
 import { AccountStatusService } from "./account-status.service";
 
@@ -97,6 +98,61 @@ describe(AccountStatusService.name, () => {
 
       expect(await service.terminateIfVerifiedEmailWasTerminated(user)).toBe(user);
       expect(accountStatusEventRepository.findLatestVerifiedTerminationOf).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("suspendAsSystem", () => {
+    it("suspends an active account as the system, records the event and queues its fan-out in one transaction", async () => {
+      const { service, user, userRepository, accountStatusEventRepository, jobQueueService, logger, calls } = setup({ accountStatus: "active" });
+      const options = { closeDeployments: true };
+
+      const result = await service.suspendAsSystem({ userId: user.id, userReason: "Under review", internalNote: "Automatic", options });
+      const event = result!.event!;
+
+      expect(result).toEqual({ accountStatus: "suspended", event });
+      expect(calls).toEqual(["tx:begin", "lock", "update", "event", "enqueue", "tx:commit"]);
+      expect(userRepository.findOneByAndLock).toHaveBeenCalledWith({ id: user.id });
+      expect(userRepository.updateById).toHaveBeenCalledWith(user.id, { accountStatus: "suspended" });
+      expect(accountStatusEventRepository.create).toHaveBeenCalledWith({
+        userId: user.id,
+        userEmail: user.email,
+        action: "suspend",
+        actorStaffId: null,
+        actorEmail: "system",
+        actorName: "Console",
+        userReason: "Under review",
+        internalNote: "Automatic",
+        options
+      });
+      expect(jobQueueService.enqueue).toHaveBeenCalledWith(new AccountStatusChanged({ eventId: event.id }), {
+        singletonKey: `accountStatusChanged.${event.id}`
+      });
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "ACCOUNT_STATUS_CHANGED",
+        userId: user.id,
+        action: "suspend",
+        from: "active",
+        to: "suspended",
+        eventId: event.id,
+        actorEmail: "system"
+      });
+    });
+
+    it.each(["suspended", "terminated"] as const)("records nothing and returns the status of an account found %s once locked", async accountStatus => {
+      const { service, user, userRepository, accountStatusEventRepository, jobQueueService } = setup({ accountStatus });
+
+      expect(await service.suspendAsSystem({ userId: user.id, userReason: "Under review", internalNote: "Automatic", options: {} })).toEqual({ accountStatus });
+      expect(userRepository.updateById).not.toHaveBeenCalled();
+      expect(accountStatusEventRepository.create).not.toHaveBeenCalled();
+      expect(jobQueueService.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("records nothing for an account deleted before it was locked", async () => {
+      const { service, user, userRepository, accountStatusEventRepository } = setup({ accountStatus: "active" });
+      userRepository.findOneByAndLock.mockResolvedValue(undefined);
+
+      expect(await service.suspendAsSystem({ userId: user.id, userReason: "Under review", internalNote: "Automatic", options: {} })).toBeUndefined();
+      expect(accountStatusEventRepository.create).not.toHaveBeenCalled();
     });
   });
 

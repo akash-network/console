@@ -31,6 +31,7 @@ import type {
 import type { PublishChecksService } from "@src/template-marketplace/services/publish-checks/publish-checks.service";
 import type { TemplateImageDigestJobService } from "@src/template-marketplace/services/template-image-digest-job/template-image-digest-job.service";
 import type { TemplatePublisherNotifierService } from "@src/template-marketplace/services/template-publisher-notifier/template-publisher-notifier.service";
+import type { TemplateQuotaService } from "@src/template-marketplace/services/template-quota/template-quota.service";
 import type { TemplateRateLimiterService } from "@src/template-marketplace/services/template-rate-limiter/template-rate-limiter.service";
 import { TemplateSdlValidatorService } from "@src/template-marketplace/services/template-sdl-validator/template-sdl-validator.service";
 import type { TemplateUsageService } from "@src/template-marketplace/services/template-usage/template-usage.service";
@@ -86,7 +87,7 @@ describe(TemplateWriterService.name, () => {
       const result = await service.create({ title: "Web", summary: "Serves the web", sdl, readme: "# Web", askedValues, projectId: requestedProjectId });
 
       expect(result).toBe(output);
-      expect(transactionSteps).toEqual(["begin", "assertWithinLimits", "createTemplate", "appendVersion", "end"]);
+      expect(transactionSteps).toEqual(["begin", "assertRoomFor", "recordWithinLimits", "createTemplate", "appendVersion", "end"]);
       expect(repository.accessibleBy).toHaveBeenCalledWith(expect.anything(), "create");
       expect(deploymentProjectService.resolveFilingProject).toHaveBeenCalledWith(requestedProjectId, "Template");
       expect(writableRepository.createTemplate).toHaveBeenCalledWith({
@@ -213,13 +214,13 @@ describe(TemplateWriterService.name, () => {
       await forkingService.create({ title: "Copy", sdl: buildSdl(), askedValues: [], copiedFromId: faker.string.uuid() });
 
       expect(templateUsageService.recordFork).not.toHaveBeenCalled();
-      expect(transactionSteps).toEqual(["begin", "assertWithinLimits", "end"]);
+      expect(transactionSteps).toEqual(["begin", "assertRoomFor", "recordWithinLimits", "end"]);
       expect(user.id).not.toBe(forker.id);
       expect(forkUsage.recordFork).toHaveBeenCalledWith(expect.objectContaining({ id: expect.any(String) }), {
         userId: forker.id,
         organizationId: activeOrganizationId
       });
-      expect(forkSteps).toEqual(["begin", "assertWithinLimits", "recordFork", "end"]);
+      expect(forkSteps).toEqual(["begin", "assertRoomFor", "recordWithinLimits", "recordFork", "end"]);
     });
 
     it("copies what the source's readers deploy when the copy is sent without an SDL", async () => {
@@ -386,7 +387,7 @@ describe(TemplateWriterService.name, () => {
 
       await service.create({ title: "Web", sdl: buildSdl(), askedValues: [] });
 
-      expect(templateRateLimiterService.assertWithinLimits).toHaveBeenCalledWith("create", { userId: user.id, organizationId: template.organizationId });
+      expect(templateRateLimiterService.recordWithinLimits).toHaveBeenCalledWith("create", { userId: user.id, organizationId: template.organizationId });
     });
 
     it("creates nothing once a limit is reached", async () => {
@@ -396,6 +397,24 @@ describe(TemplateWriterService.name, () => {
       await expect(service.create({ title: "Web", sdl: buildSdl(), askedValues: [] })).rejects.toBe(rateLimitError);
       expect(writableRepository.createTemplate).not.toHaveBeenCalled();
       expect(templateVersionRepository.appendVersion).not.toHaveBeenCalled();
+    });
+
+    it("holds the creation to the room left in the active organization", async () => {
+      const template = createTemplateRow();
+      const { service, templateQuotaService } = setup({ template });
+
+      await service.create({ title: "Web", sdl: buildSdl(), askedValues: [] });
+
+      expect(templateQuotaService.assertRoomFor).toHaveBeenCalledWith("template", template.organizationId);
+    });
+
+    it("creates nothing and records no use of a limit once the organization keeps all the templates it may", async () => {
+      const quotaError = createError(403, "Full", { errorCode: "template_quota_reached" });
+      const { service, writableRepository, templateRateLimiterService } = setup({ quotaError });
+
+      await expect(service.create({ title: "Web", sdl: buildSdl(), askedValues: [] })).rejects.toBe(quotaError);
+      expect(writableRepository.createTemplate).not.toHaveBeenCalled();
+      expect(templateRateLimiterService.recordWithinLimits).not.toHaveBeenCalled();
     });
 
     it("refuses creation without an active organization to file the template in", async () => {
@@ -428,7 +447,7 @@ describe(TemplateWriterService.name, () => {
       const result = await service.appendVersion(template.id, { sdl, readme: "# After", askedValues, baseVersion: 3 });
 
       expect(result).toEqual(appended);
-      expect(transactionSteps).toEqual(["begin", "findAndLockForWrite", "assertWithinLimits", "appendVersion", "mirrorVersion", "end"]);
+      expect(transactionSteps).toEqual(["begin", "findAndLockForWrite", "assertRoomFor", "recordWithinLimits", "appendVersion", "mirrorVersion", "end"]);
       expect(repository.findAndLockForWrite).toHaveBeenCalledWith(template.id);
       expect(templateVersionRepository.findByTemplateAndVersion).toHaveBeenCalledWith(template.id, 3);
       expect(templateVersionRepository.appendVersion).toHaveBeenCalledWith({
@@ -608,7 +627,7 @@ describe(TemplateWriterService.name, () => {
 
       await service.appendVersion(template.id, { sdl: buildSdl(), askedValues: [], baseVersion: 1 });
 
-      expect(templateRateLimiterService.assertWithinLimits).toHaveBeenCalledWith("version", { userId: user.id, organizationId: template.organizationId });
+      expect(templateRateLimiterService.recordWithinLimits).toHaveBeenCalledWith("version", { userId: user.id, organizationId: template.organizationId });
     });
 
     it("saves nothing once a limit is reached", async () => {
@@ -618,6 +637,25 @@ describe(TemplateWriterService.name, () => {
 
       await expect(service.appendVersion(template.id, { sdl: buildSdl(), askedValues: [], baseVersion: 1 })).rejects.toBe(rateLimitError);
       expect(templateVersionRepository.appendVersion).not.toHaveBeenCalled();
+    });
+
+    it("holds the save to the room left in the template's organization", async () => {
+      const template = createTemplateRow();
+      const { service, templateQuotaService } = setup({ template });
+
+      await service.appendVersion(template.id, { sdl: buildSdl(), askedValues: [], baseVersion: 1 });
+
+      expect(templateQuotaService.assertRoomFor).toHaveBeenCalledWith("version", template.organizationId);
+    });
+
+    it("saves nothing and records no use of a limit once the organization keeps all the versions it may", async () => {
+      const template = createTemplateRow();
+      const quotaError = createError(403, "Full", { errorCode: "template_quota_reached" });
+      const { service, templateVersionRepository, templateRateLimiterService } = setup({ template, quotaError });
+
+      await expect(service.appendVersion(template.id, { sdl: buildSdl(), askedValues: [], baseVersion: 1 })).rejects.toBe(quotaError);
+      expect(templateVersionRepository.appendVersion).not.toHaveBeenCalled();
+      expect(templateRateLimiterService.recordWithinLimits).not.toHaveBeenCalled();
     });
 
     it.each(["private", "organization"] as const)("runs no publish check on a version of a %s template", async visibility => {
@@ -678,7 +716,7 @@ describe(TemplateWriterService.name, () => {
       await service.appendVersion(template.id, { sdl: buildSdl(), askedValues: [], baseVersion: 1 });
 
       expect(templatePublisherNotifierService.notifyVersionFailedChecks).toHaveBeenCalledWith({ versionId: failed.id, savedByUserId: user.id });
-      expect(transactionSteps).toEqual(["begin", "findAndLockForWrite", "assertWithinLimits", "notifyVersionFailedChecks", "end"]);
+      expect(transactionSteps).toEqual(["begin", "findAndLockForWrite", "assertRoomFor", "recordWithinLimits", "notifyVersionFailedChecks", "end"]);
     });
 
     it("answers a version that failed its checks without mirroring it into the legacy columns", async () => {
@@ -750,7 +788,7 @@ describe(TemplateWriterService.name, () => {
       await service.create({ title: "Web", sdl: buildSdl(), askedValues: [] });
 
       expect(templateImageDigestJobService.schedule).toHaveBeenCalledWith(first.id);
-      expect(transactionSteps).toEqual(["begin", "assertWithinLimits", "scheduleImageDigests", "end"]);
+      expect(transactionSteps).toEqual(["begin", "assertRoomFor", "recordWithinLimits", "scheduleImageDigests", "end"]);
     });
 
     it.each([
@@ -769,7 +807,7 @@ describe(TemplateWriterService.name, () => {
       await service.appendVersion(template.id, { sdl: buildSdl(), askedValues: [], baseVersion: 1 });
 
       expect(templateImageDigestJobService.schedule).toHaveBeenCalledWith(appended.id);
-      expect(transactionSteps.slice(0, 4)).toEqual(["begin", "findAndLockForWrite", "assertWithinLimits", "scheduleImageDigests"]);
+      expect(transactionSteps.slice(0, 5)).toEqual(["begin", "findAndLockForWrite", "assertRoomFor", "recordWithinLimits", "scheduleImageDigests"]);
       expect(transactionSteps.at(-1)).toBe("end");
     });
   });
@@ -820,7 +858,7 @@ describe(TemplateWriterService.name, () => {
       expect(templatePublisherNotifierService.notifyVersionHeld).toHaveBeenCalledWith(held.id);
       expect(templatePublisherNotifierService.notifyVersionFailedChecks).not.toHaveBeenCalled();
       expect(repository.mirrorVersion).not.toHaveBeenCalled();
-      expect(transactionSteps).toEqual(["begin", "findAndLockForWrite", "assertWithinLimits", "notifyVersionHeld", "end"]);
+      expect(transactionSteps).toEqual(["begin", "findAndLockForWrite", "assertRoomFor", "recordWithinLimits", "notifyVersionHeld", "end"]);
     });
 
     it("tells nobody that a version is held when it went live", async () => {
@@ -1368,6 +1406,7 @@ describe(TemplateWriterService.name, () => {
       checkResults?: PublishCheckResults;
       holdReasons?: TemplateVersionHoldReason[];
       rateLimitError?: Error;
+      quotaError?: Error;
     } = {}
   ) {
     const ability = createMongoAbility<MongoAbility>(input.rules ?? [CREATE_RULE, UPDATE_RULE, DELETE_RULE]);
@@ -1413,9 +1452,14 @@ describe(TemplateWriterService.name, () => {
     const publishChecksService = mock<PublishChecksService>();
     publishChecksService.run.mockResolvedValue(input.checkResults ?? PASSED_CHECKS);
     const templateRateLimiterService = mock<TemplateRateLimiterService>();
-    templateRateLimiterService.assertWithinLimits.mockImplementation(async () => {
-      transactionSteps.push("assertWithinLimits");
+    templateRateLimiterService.recordWithinLimits.mockImplementation(async () => {
+      transactionSteps.push("recordWithinLimits");
       if (input.rateLimitError) throw input.rateLimitError;
+    });
+    const templateQuotaService = mock<TemplateQuotaService>();
+    templateQuotaService.assertRoomFor.mockImplementation(async () => {
+      transactionSteps.push("assertRoomFor");
+      if (input.quotaError) throw input.quotaError;
     });
     const templatePublisherNotifierService = mock<TemplatePublisherNotifierService>();
     templatePublisherNotifierService.notifyVersionFailedChecks.mockImplementation(async () => {
@@ -1441,6 +1485,7 @@ describe(TemplateWriterService.name, () => {
       new TemplateWriteAccessService(repository, marketplaceTemplateService, authService, executionContextService),
       publishChecksService,
       templateRateLimiterService,
+      templateQuotaService,
       templatePublisherNotifierService,
       templateVersionHoldService,
       templateImageDigestJobService,
@@ -1462,6 +1507,7 @@ describe(TemplateWriterService.name, () => {
       txService,
       publishChecksService,
       templateRateLimiterService,
+      templateQuotaService,
       templatePublisherNotifierService,
       templateVersionHoldService,
       templateImageDigestJobService,

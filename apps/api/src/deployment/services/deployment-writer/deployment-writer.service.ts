@@ -170,6 +170,10 @@ type CreateDeploymentTx = Awaited<ReturnType<ManagedSignerService["executeDecode
 /** `assertMayStillSign` runs right before the create is sent, after a retry's chain read found nothing an earlier attempt landed, so a landed create still settles as created. */
 type CreateOnChainOptions = { retry?: boolean; assertMayStillSign?: () => Promise<void> };
 
+type CreateDeploymentMsg = ReturnType<RpcMessageService["getCreateDeploymentMsg"]>;
+
+const TRIAL_ORPHAN_MAX_LIVE_BLOCKS = 0;
+
 /** The project is read off the record the request filed, which only a project the caller could write to in the wallet's organization reaches. */
 function filingOf(accepted: AcceptedDeploymentCreate, definition: DeploymentSettingsOutput): { actingUserId: string; filingProjectId?: string } {
   return { actingUserId: accepted.userId, filingProjectId: definition.projectId ?? undefined };
@@ -378,33 +382,24 @@ export class DeploymentWriterService {
     const templateVersionId = await this.#deployableTemplateVersionIdOf(input);
     const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId);
     const wallet = await this.walletReaderService.getWalletByUserId(input.userId);
-    const depositInDollars = this.deploymentConfig.get("DEPLOYMENT_DEFAULT_DEPOSIT");
     const inherited = await this.#inheritedSecretsOf(input, wallet);
     const supplied = await this.#receiveSecrets(input, inherited);
     const stored = this.#storedSecretsOf({ inherited, supplied, derived }, storedDocument);
 
     const dseq = Date.now().toString();
-    const { manifestVersion, manifest } = await this.#resolveDeployableSdl(input.sdl, {
+    const resolved = await this.#resolveDeployableSdl(input.sdl, {
       secrets: { ...inherited, ...supplied },
       isTrialing: !!wallet.isTrialing
     });
+    const { manifestVersion, manifest } = resolved;
     const unresolvedManifest = await this.#unresolvedManifestOf(input.sdl);
-    const message = this.rpcMessageService.getCreateDeploymentMsg({
-      owner: wallet.address,
-      dseq,
-      groups: manifest.groupSpecs,
-      denom: this.billingConfig.get("DEPLOYMENT_GRANT_DENOM"),
-      amount: denomToUdenom(depositInDollars),
-      hash: manifestVersion,
-      reclamation: manifest.reclamation
-    });
+    const message = this.#createDeploymentMessageOf(wallet, dseq, resolved);
 
     if (wallet.isTrialing) {
       await this.reclaimTrialOrphanedDeployments(wallet);
     }
 
-    await this.signerService.assertCanBroadcast(input.userId, [message]);
-    await this.depositLedger.assertWithinBudgets(wallet.id, [message], { filingProjectId: projectId });
+    await this.#assertCreateFundable(input.userId, wallet, message, projectId);
 
     const sealedSecrets = await this.sdlSecretsService.sealForStorage({ userId: input.userId, teamId: teamIdOf(wallet), dseq, secrets: stored });
 
@@ -428,6 +423,44 @@ export class DeploymentWriterService {
       manifest: unresolvedManifest,
       organizationId: wallet.organizationId
     };
+  }
+
+  /** Raises the balance and budget refusals a create of this secret-free document would meet, without recording or closing anything, for a caller that queues the create for later; a trial holding orphans the create would reclaim first is left to the create. */
+  public async assertCanFundCreate(input: { userId: string; sdl: string; projectId?: string }): Promise<void> {
+    const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId);
+    const wallet = await this.walletReaderService.getWalletByUserId(input.userId);
+    const resolved = await this.#resolveDeployableSdl(input.sdl, { isTrialing: !!wallet.isTrialing });
+
+    if (wallet.isTrialing && (await this.#mayHoldTrialOrphans(wallet))) return;
+
+    await this.#assertCreateFundable(input.userId, wallet, this.#createDeploymentMessageOf(wallet, Date.now().toString(), resolved), projectId);
+  }
+
+  #createDeploymentMessageOf(wallet: WalletInitialized, dseq: string, { manifest, manifestVersion }: ResolvedSdl) {
+    return this.rpcMessageService.getCreateDeploymentMsg({
+      owner: wallet.address,
+      dseq,
+      groups: manifest.groupSpecs,
+      denom: this.billingConfig.get("DEPLOYMENT_GRANT_DENOM"),
+      amount: denomToUdenom(this.deploymentConfig.get("DEPLOYMENT_DEFAULT_DEPOSIT")),
+      hash: manifestVersion,
+      reclamation: manifest.reclamation
+    });
+  }
+
+  /** A failed lookup counts as orphans found, because the create's own reclaim is best-effort and goes ahead regardless. */
+  async #mayHoldTrialOrphans(wallet: WalletInitialized): Promise<boolean> {
+    try {
+      return await this.staleDeploymentsCleaner.hasAbandonedForWallet(wallet, TRIAL_ORPHAN_MAX_LIVE_BLOCKS);
+    } catch (error) {
+      this.logger.warn({ event: "TRIAL_ORPHAN_LOOKUP_FAILED", address: wallet.address, error });
+      return true;
+    }
+  }
+
+  async #assertCreateFundable(userId: string, wallet: WalletInitialized, message: CreateDeploymentMsg, projectId: string | undefined): Promise<void> {
+    await this.signerService.assertCanBroadcast(userId, [message]);
+    await this.depositLedger.assertWithinBudgets(wallet.id, [message], { filingProjectId: projectId });
   }
 
   async #deployableTemplateVersionIdOf(input: Pick<CreateDeploymentInput, "templateId" | "templateVersionId"> & { userId: string }) {
@@ -771,7 +804,7 @@ export class DeploymentWriterService {
    */
   private async reclaimTrialOrphanedDeployments(wallet: WalletInitialized): Promise<void> {
     try {
-      await this.staleDeploymentsCleaner.cleanUpForWallet(wallet, 0);
+      await this.staleDeploymentsCleaner.cleanUpForWallet(wallet, TRIAL_ORPHAN_MAX_LIVE_BLOCKS);
     } catch (error) {
       this.logger.warn({ event: "TRIAL_ORPHAN_CLEANUP_FAILED", address: wallet.address, error });
     }

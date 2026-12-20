@@ -376,6 +376,7 @@ describe(TopNav.name, () => {
         Object.assign(mock<ReturnType<typeof DEPENDENCIES.useAffiliateEligibilityQuery>>(), {
           data: input.isEligibleToJoin === undefined ? undefined : { eligible: input.isEligibleToJoin }
         }),
+      useTeamReservationsQuery: () => Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>(), { data: [] }),
       TopNavAccountMenu: accountMenu,
       ActivityBell: () => <button type="button">Activity</button>,
       OrganizationSwitcher: organizationSwitcher,

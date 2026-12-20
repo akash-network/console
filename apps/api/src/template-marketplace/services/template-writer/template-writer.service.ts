@@ -36,6 +36,7 @@ import {
 import { PublishChecksService } from "@src/template-marketplace/services/publish-checks/publish-checks.service";
 import { TemplateImageDigestJobService } from "@src/template-marketplace/services/template-image-digest-job/template-image-digest-job.service";
 import { TemplatePublisherNotifierService } from "@src/template-marketplace/services/template-publisher-notifier/template-publisher-notifier.service";
+import { TemplateQuotaService } from "@src/template-marketplace/services/template-quota/template-quota.service";
 import { TemplateRateLimiterService } from "@src/template-marketplace/services/template-rate-limiter/template-rate-limiter.service";
 import { TemplateSdlValidatorService } from "@src/template-marketplace/services/template-sdl-validator/template-sdl-validator.service";
 import { TemplateUsageService } from "@src/template-marketplace/services/template-usage/template-usage.service";
@@ -116,6 +117,7 @@ export class TemplateWriterService {
     private readonly templateWriteAccessService: TemplateWriteAccessService,
     private readonly publishChecksService: PublishChecksService,
     private readonly templateRateLimiterService: TemplateRateLimiterService,
+    private readonly templateQuotaService: TemplateQuotaService,
     private readonly templatePublisherNotifierService: TemplatePublisherNotifierService,
     private readonly templateVersionHoldService: TemplateVersionHoldService,
     private readonly templateImageDigestJobService: TemplateImageDigestJobService,
@@ -139,7 +141,8 @@ export class TemplateWriterService {
     const repository = this.marketplaceTemplateRepository.accessibleBy(ability, "create");
 
     const templateId = await this.txService.transaction(async () => {
-      await this.templateRateLimiterService.assertWithinLimits("create", { userId: authorId, organizationId });
+      await this.templateQuotaService.assertRoomFor("template", organizationId);
+      await this.templateRateLimiterService.recordWithinLimits("create", { userId: authorId, organizationId });
       const id = await repository.createTemplate({
         title: input.title,
         summary: input.summary || null,
@@ -182,7 +185,8 @@ export class TemplateWriterService {
 
     return await this.txService.transaction(async () => {
       const template = await this.templateWriteAccessService.lockWritable(id, "update");
-      await this.templateRateLimiterService.assertWithinLimits("version", { userId: createdById, organizationId: template.organizationId });
+      await this.templateQuotaService.assertRoomFor("version", template.organizationId);
+      await this.templateRateLimiterService.recordWithinLimits("version", { userId: createdById, organizationId: template.organizationId });
       const base = template.currentVersionId ? await this.#findBaseVersion(id, input.baseVersion) : undefined;
       const current = await this.#findVersionShownToday(base, template);
       const readme = input.readme === undefined ? readmeShownFor(base, template) : input.readme;

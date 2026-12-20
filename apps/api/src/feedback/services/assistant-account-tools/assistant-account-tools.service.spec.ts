@@ -521,7 +521,7 @@ describe(AssistantAccountToolsService.name, () => {
       updatedAt: new Date("2026-11-02T00:00:00.000Z"),
       publisher: { name: "Lambda Garage", handle: "lambda-garage", verified: false },
       resources: { cpu: 1, memoryBytes: 1, storageBytes: 1 },
-      usage: { deploys: 0, stillUpAfter24h: null, forks: 0 },
+      usage: { deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 },
       scores: { popular: null, trending: null, isTrending: false },
       ...overrides
     };

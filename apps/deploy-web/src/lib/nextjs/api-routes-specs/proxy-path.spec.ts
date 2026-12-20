@@ -42,6 +42,19 @@ describe("proxy [...path] handler", () => {
     expect(getForwardedHeaders(proxyRequest)["cf-connecting-ip"]).toBe("127.0.0.1");
   });
 
+  it("forwards the visitor location Cloudflare reported", async () => {
+    const { proxyRequest } = await setup({ session: null, headers: { "cf-ipcountry": "UA", "cf-region-code": "43" } });
+
+    expect(getForwardedHeaders(proxyRequest)).toMatchObject({ "cf-ipcountry": "UA", "cf-region-code": "43" });
+  });
+
+  it("forwards no visitor location when Cloudflare reported none", async () => {
+    const { proxyRequest } = await setup({ session: null, headers: { "cf-ipcountry": "" } });
+
+    expect(getForwardedHeaders(proxyRequest)).not.toHaveProperty("cf-ipcountry");
+    expect(getForwardedHeaders(proxyRequest)).not.toHaveProperty("cf-region-code");
+  });
+
   it("forwards the host-bound organization cookie as x-organization-id", async () => {
     const { proxyRequest } = await setup({ session: null, headers: { cookie: "theme=dark; __Host-console_org=acme-corp" } });
 

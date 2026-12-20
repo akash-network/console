@@ -5,16 +5,16 @@ import { promisify } from "node:util";
 import { container, inject, type InjectionToken, singleton } from "tsyringe";
 
 import type { AppOutput } from "@src/git-deployment/repositories/app/app.repository";
-import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun } from "./app-runtime";
+import type { AppRelease, AppRuntime, AppRuntimeStatus, BuildRun, BuildState } from "./app-runtime";
 
-export type DockerCli = (args: string[]) => Promise<string>;
+export type DockerCli = (args: string[], env?: Record<string, string>) => Promise<string>;
 
-type DockerExec = (file: string, args: string[], options: { maxBuffer: number }) => Promise<{ stdout: string }>;
+type DockerExec = (file: string, args: string[], options: { maxBuffer: number; env: NodeJS.ProcessEnv }) => Promise<{ stdout: string }>;
 
 /** A failed command's own message repeats its arguments, which carry tokens and registry passwords, so only what Docker printed, or how it ended, is passed on. */
 export function dockerCliOver(exec: DockerExec): DockerCli {
-  return async args => {
-    const outcome = await exec("docker", args, { maxBuffer: 1024 * 1024 }).then(
+  return async (args, env = {}) => {
+    const outcome = await exec("docker", args, { maxBuffer: 1024 * 1024, env: { ...process.env, ...env } }).then(
       ({ stdout }) => ({ stdout }),
       (error: unknown) => ({ printed: printedBy(error) })
     );
@@ -48,28 +48,35 @@ export class DockerAppRuntimeService implements AppRuntime {
 
   constructor(@inject(DOCKER_CLI) private readonly docker: DockerCli) {}
 
+  async assertCanStartBuild(): Promise<void> {}
+
+  /** Docker reads each build variable's value from its own environment, so the build's tokens never reach its command line. */
   async startBuild(_app: AppOutput, { buildId, builderImage, script, env }: BuildRun): Promise<string> {
     const name = `console-build-${buildId}`;
+    const buildEnv = reachableFromContainer(env);
 
-    await this.docker([
-      "run",
-      "--detach",
-      "--rm",
-      "--name",
-      name,
-      "--cap-drop",
-      "ALL",
-      "--security-opt",
-      "no-new-privileges",
-      "--add-host",
-      "host.docker.internal:host-gateway",
-      ...envFlagsOf(reachableFromContainer(env)),
-      "--entrypoint",
-      "sh",
-      builderImage,
-      "-c",
-      script
-    ]);
+    await this.docker(
+      [
+        "run",
+        "--detach",
+        "--rm",
+        "--name",
+        name,
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--add-host",
+        "host.docker.internal:host-gateway",
+        ...Object.keys(buildEnv).flatMap(variable => ["--env", variable]),
+        "--entrypoint",
+        "sh",
+        builderImage,
+        "-c",
+        script
+      ],
+      buildEnv
+    );
 
     return name;
   }
@@ -77,6 +84,20 @@ export class DockerAppRuntimeService implements AppRuntime {
   async stopBuild(_app: AppOutput, buildRef: string): Promise<void> {
     await this.#removeContainer(buildRef);
   }
+
+  async getBuildState(_app: AppOutput, buildRef: string): Promise<BuildState> {
+    try {
+      const running = await this.docker(["container", "inspect", "--format", "{{.State.Running}}", buildRef]);
+
+      return running === "true" ? "alive" : "gone";
+    } catch (error) {
+      if (isMissingContainer(error)) return "gone";
+
+      throw error;
+    }
+  }
+
+  async assertCanDeploy(): Promise<void> {}
 
   /** The image is pulled before the running container is removed, so a release that cannot be pulled leaves the App as it was; the replacement keeps the host port. */
   async deploy(app: AppOutput, { image }: AppRelease): Promise<string> {
@@ -97,6 +118,16 @@ export class DockerAppRuntimeService implements AppRuntime {
     ]);
 
     return name;
+  }
+
+  /** A local App pulls from a registry without credentials, so it has none to replace. */
+  async updatePullCredentials(): Promise<boolean> {
+    return false;
+  }
+
+  /** A local container has no chain deployment that could close under it. */
+  async isDeploymentOpen(): Promise<boolean> {
+    return true;
   }
 
   async getStatus(app: AppOutput): Promise<AppRuntimeStatus> {
@@ -134,8 +165,12 @@ export class DockerAppRuntimeService implements AppRuntime {
 }
 
 /** A build runs in a container while the registry, the API and the Git server of a local setup listen on the host, which a container reaches under another name. */
+const VERBATIM_BUILD_VARIABLES = new Set(["CONSOLE_APP_DIR"]);
+
 function reachableFromContainer(env: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).map(([name, value]) => [name, value.replaceAll("localhost:", "host.docker.internal:")]));
+  return Object.fromEntries(
+    Object.entries(env).map(([name, value]) => [name, VERBATIM_BUILD_VARIABLES.has(name) ? value : value.replaceAll("localhost:", "host.docker.internal:")])
+  );
 }
 
 function isMissingContainer(error: unknown): boolean {

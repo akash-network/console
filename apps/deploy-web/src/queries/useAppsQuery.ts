@@ -74,6 +74,18 @@ export function useCreateGithubInstallUrlMutation() {
   return api.v1.createGithubInstallUrl.useMutation();
 }
 
+export function useCreateGithubAuthorizeUrlMutation() {
+  const { api } = useServices();
+
+  return api.v1.createGithubAuthorizeUrl.useMutation();
+}
+
+export function useCreateGithubAuthorizationMutation() {
+  const { api } = useServices();
+
+  return api.v1.createGithubAuthorization.useMutation();
+}
+
 export function useConnectGithubInstallationMutation() {
   const { api } = useServices();
   const queryClient = useQueryClient();

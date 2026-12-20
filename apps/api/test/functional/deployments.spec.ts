@@ -56,6 +56,7 @@ import { createAkashAddress } from "@test/seeders/akash-address.seeder";
 import { createApiKey } from "@test/seeders/api-key.seeder";
 import { createBid } from "@test/seeders/bid.seeder";
 import { createDseq, seedDeploymentSetting } from "@test/seeders/db/deployment-setting.seeder";
+import { seedTemplate, seedTemplateVersion } from "@test/seeders/db/template.seeder";
 import { createDeployment } from "@test/seeders/deployment.seeder";
 import { createDeploymentGroup } from "@test/seeders/deployment-group.seeder";
 import { createDeploymentGroupResource } from "@test/seeders/deployment-group-resource.seeder";
@@ -483,7 +484,7 @@ describe("Deployments API", () => {
 
       expect(response.status).toBe(200);
       const result = (await response.json()) as { data: { consoleSettings: unknown } };
-      expect(result.data.consoleSettings).toEqual({ sdl, definition: yaml.raw(sdl), manifestVersion: "BAUG", templateId: null });
+      expect(result.data.consoleSettings).toEqual({ sdl, definition: yaml.raw(sdl), manifestVersion: "BAUG", templateId: null, templateVersion: null });
     });
 
     it("returns the gallery template the console recorded for the deployment", async () => {
@@ -504,6 +505,53 @@ describe("Deployments API", () => {
       expect(response.status).toBe(200);
       const result = (await response.json()) as { data: { consoleSettings: unknown } };
       expect(result.data.consoleSettings).toMatchObject({ templateId: "akash-network-awesome-akash-sdxl" });
+    });
+
+    it("names the console template version the deployment was created from", async () => {
+      const dseq = faker.string.numeric({ length: 8, allowLeadingZeros: false });
+      const { userApiKeySecret, user, wallets, filing } = await mockPersistedUser();
+      await setupDeploymentInfoMock(wallets, dseq);
+      const template = await seedTemplate({ userId: user.userId, ...filing, title: "Nginx" });
+      const firstVersion = await seedTemplateVersion({ templateId: template.id, version: 1, isCurrent: false });
+      await seedTemplateVersion({ templateId: template.id, version: 2 });
+      await runAsUser(user, () =>
+        container
+          .resolve(DeploymentSettingRepository)
+          .upsertDefinition({ userId: user.id, dseq, sdl: "version: '2.0'", manifestVersion: "BAUG", templateVersionId: firstVersion.id })
+      );
+
+      const response = await app.request(`/v1/deployments/${dseq}`, {
+        method: "GET",
+        headers: new Headers({ "Content-Type": "application/json", "x-api-key": userApiKeySecret })
+      });
+
+      expect(response.status).toBe(200);
+      const result = (await response.json()) as { data: { consoleSettings: unknown } };
+      expect(result.data.consoleSettings).toMatchObject({ templateId: null, templateVersion: { templateId: template.id, title: "Nginx", version: 1 } });
+    });
+
+    it("names no console template the reader cannot read", async () => {
+      const dseq = faker.string.numeric({ length: 8, allowLeadingZeros: false });
+      const { userApiKeySecret, user, wallets } = await mockPersistedUser();
+      await setupDeploymentInfoMock(wallets, dseq);
+      const otherUsersTitle = `Private ${faker.string.uuid()}`;
+      const otherUsersTemplate = await seedTemplate({ userId: faker.string.uuid(), title: otherUsersTitle, visibility: "private" });
+      const otherUsersVersion = await seedTemplateVersion({ templateId: otherUsersTemplate.id });
+      await runAsUser(user, () =>
+        container
+          .resolve(DeploymentSettingRepository)
+          .upsertDefinition({ userId: user.id, dseq, sdl: "version: '2.0'", manifestVersion: "BAUG", templateVersionId: otherUsersVersion.id })
+      );
+
+      const response = await app.request(`/v1/deployments/${dseq}`, {
+        method: "GET",
+        headers: new Headers({ "Content-Type": "application/json", "x-api-key": userApiKeySecret })
+      });
+
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect((body as { data: { consoleSettings: unknown } }).data.consoleSettings).toMatchObject({ templateVersion: null });
+      expect(JSON.stringify(body)).not.toContain(otherUsersTitle);
     });
 
     it("reads a deployment for which the console recorded nothing", async () => {
@@ -584,13 +632,15 @@ describe("Deployments API", () => {
         sdl: firstSdl,
         definition: yaml.raw(firstSdl),
         manifestVersion: "BAUG",
-        templateId: null
+        templateId: null,
+        templateVersion: null
       });
       expect((await readAs(second.userApiKeySecret)).data.consoleSettings).toEqual({
         sdl: secondSdl,
         definition: yaml.raw(secondSdl),
         manifestVersion: "BAUH",
-        templateId: null
+        templateId: null,
+        templateVersion: null
       });
     });
 

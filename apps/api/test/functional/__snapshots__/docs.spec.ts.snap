@@ -11527,12 +11527,40 @@ exports[`API Docs > GET /v1/doc > returns docs with all routes expected 1`] = `
                               "nullable": true,
                               "type": "string",
                             },
+                            "templateVersion": {
+                              "description": "The console template version the deployment was created from, or null when it was not created from one, or from one the caller cannot read or that was since deleted or removed.",
+                              "nullable": true,
+                              "properties": {
+                                "templateId": {
+                                  "description": "ID of the console template, as GET /v1/user-templates/{id} takes it.",
+                                  "format": "uuid",
+                                  "type": "string",
+                                },
+                                "title": {
+                                  "description": "The template's title as it reads now.",
+                                  "type": "string",
+                                },
+                                "version": {
+                                  "description": "Number of the version the deployment was created from, which may be older than the template's current one.",
+                                  "exclusiveMinimum": true,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "required": [
+                                "templateId",
+                                "title",
+                                "version",
+                              ],
+                              "type": "object",
+                            },
                           },
                           "required": [
                             "sdl",
                             "manifestVersion",
                             "definition",
                             "templateId",
+                            "templateVersion",
                           ],
                           "type": "object",
                         },
@@ -33537,6 +33565,7 @@ services:
                     "type": "integer",
                   },
                   "sdl": {
+                    "maxLength": 131072,
                     "type": "string",
                   },
                   "storage": {
@@ -33573,7 +33602,7 @@ services:
             "description": "Unauthorized",
           },
           "403": {
-            "description": "Not allowed to change templates in this project",
+            "description": "Not allowed to change templates in this project, or the organization reached the most templates or saved versions it may keep (\`template_quota_reached\`)",
           },
           "404": {
             "description": "Project not found",
@@ -33582,7 +33611,7 @@ services:
             "description": "With the template marketplace on, a save that would make a template public; publish it from its Share dialog instead (\`template_publish_gate_required\`)",
           },
           "429": {
-            "description": "With the template marketplace on, the caller or the organization reached a limit; \`Retry-After\` tells when to try again (\`template_rate_limited\`)",
+            "description": "The caller or the organization reached a limit; \`Retry-After\` tells when to try again (\`template_rate_limited\`)",
           },
         },
         "security": [
@@ -33615,6 +33644,7 @@ services:
               "schema": {
                 "properties": {
                   "description": {
+                    "maxLength": 50000,
                     "type": "string",
                   },
                   "id": {

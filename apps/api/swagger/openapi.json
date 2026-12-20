@@ -3335,7 +3335,8 @@
                     "format": "uuid"
                   },
                   "sdl": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 131072
                   },
                   "title": {
                     "type": "string",
@@ -3392,7 +3393,7 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Not allowed to change templates in this project"
+            "description": "Not allowed to change templates in this project, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`)"
           },
           "404": {
             "description": "Project not found"
@@ -3401,7 +3402,7 @@
             "description": "With the template marketplace on, a save that would make a template public; publish it from its Share dialog instead (`template_publish_gate_required`)"
           },
           "429": {
-            "description": "With the template marketplace on, the caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`)"
+            "description": "The caller or the organization reached a limit; `Retry-After` tells when to try again (`template_rate_limited`)"
           }
         },
         "parameters": [
@@ -3439,7 +3440,8 @@
                     "format": "uuid"
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50000
                   }
                 },
                 "required": [
@@ -5829,13 +5831,41 @@
                               "type": "string",
                               "nullable": true,
                               "description": "ID of the gallery template the deployment was created from, or null when it was not created from one."
+                            },
+                            "templateVersion": {
+                              "type": "object",
+                              "nullable": true,
+                              "properties": {
+                                "templateId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "description": "ID of the console template, as GET /v1/user-templates/{id} takes it."
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "description": "The template's title as it reads now."
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "exclusiveMinimum": true,
+                                  "description": "Number of the version the deployment was created from, which may be older than the template's current one."
+                                }
+                              },
+                              "required": [
+                                "templateId",
+                                "title",
+                                "version"
+                              ],
+                              "description": "The console template version the deployment was created from, or null when it was not created from one, or from one the caller cannot read or that was since deleted or removed."
                             }
                           },
                           "required": [
                             "sdl",
                             "manifestVersion",
                             "definition",
-                            "templateId"
+                            "templateId",
+                            "templateVersion"
                           ],
                           "description": "What the console recorded for this deployment, or null when it recorded nothing."
                         }
@@ -37254,7 +37284,7 @@
             "description": "The caller is not signed in"
           },
           "403": {
-            "description": "The caller may not create templates"
+            "description": "The caller may not create templates, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`)"
           },
           "404": {
             "description": "The project does not exist, or the template copied from does not exist or the caller may not read it (`template_copy_source_not_found`)"
@@ -38121,7 +38151,7 @@
             "description": "The caller is not signed in"
           },
           "403": {
-            "description": "The caller may read the template but not change it"
+            "description": "The caller may read the template but not change it, or the organization reached the most templates or saved versions it may keep (`template_quota_reached`)"
           },
           "404": {
             "description": "The template does not exist or the caller may not read it"
@@ -44282,6 +44312,12 @@
                         "type": "string",
                         "format": "uuid",
                         "description": "The connected GitHub installation that can read the repository. Leave out for a public repository, which then gets no automatic deploys."
+                      },
+                      "rootDirectory": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "description": "The folder of the repository to build, such as `apps/web` in a monorepo. Leave out, or send an empty string, to build the repository root.",
+                        "example": "apps/web"
                       }
                     },
                     "required": [
@@ -44337,6 +44373,45 @@
                             "label"
                           ]
                         },
+                        "readiness": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "no_buildpack",
+                                  "rust_unsupported",
+                                  "python_no_dependency_file",
+                                  "python_no_procfile",
+                                  "node_no_lockfile",
+                                  "node_no_start",
+                                  "lfs_files",
+                                  "submodules"
+                                ]
+                              },
+                              "severity": {
+                                "type": "string",
+                                "enum": [
+                                  "error",
+                                  "warning",
+                                  "info"
+                                ],
+                                "description": "`error`: the build will fail. `warning`: the build may succeed but the App will likely not start or work as expected. `info`: worth knowing."
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "severity",
+                              "message"
+                            ]
+                          },
+                          "description": "What Console expects to go wrong, read from a few files of the repository without running anything. It never blocks an import."
+                        },
                         "suggestedName": {
                           "type": "string"
                         }
@@ -44347,6 +44422,7 @@
                         "defaultBranch",
                         "branches",
                         "preset",
+                        "readiness",
                         "suggestedName"
                       ]
                     }
@@ -44427,6 +44503,12 @@
                         "maxLength": 255,
                         "description": "The production branch. Defaults to the repository's default branch."
                       },
+                      "rootDirectory": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "description": "The folder of the repository to build, such as `apps/web` in a monorepo. Leave out, or send an empty string, to build the repository root.",
+                        "example": "apps/web"
+                      },
                       "projectId": {
                         "type": "string",
                         "format": "uuid"
@@ -44477,7 +44559,7 @@
         },
         "responses": {
           "201": {
-            "description": "The App, with its first build queued",
+            "description": "The App, with its first build queued and what Console expects to go wrong with it",
             "content": {
               "application/json": {
                 "schema": {
@@ -44512,6 +44594,11 @@
                         },
                         "productionBranch": {
                           "type": "string"
+                        },
+                        "rootDirectory": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The folder of the repository the App is built from. Null for the repository root."
                         },
                         "preset": {
                           "type": "string",
@@ -44628,6 +44715,45 @@
                         },
                         "updatedAt": {
                           "type": "string"
+                        },
+                        "readiness": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "no_buildpack",
+                                  "rust_unsupported",
+                                  "python_no_dependency_file",
+                                  "python_no_procfile",
+                                  "node_no_lockfile",
+                                  "node_no_start",
+                                  "lfs_files",
+                                  "submodules"
+                                ]
+                              },
+                              "severity": {
+                                "type": "string",
+                                "enum": [
+                                  "error",
+                                  "warning",
+                                  "info"
+                                ],
+                                "description": "`error`: the build will fail. `warning`: the build may succeed but the App will likely not start or work as expected. `info`: worth knowing."
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "severity",
+                              "message"
+                            ]
+                          },
+                          "description": "What Console expects to go wrong, read from a few files of the repository without running anything. It never blocks an import."
                         }
                       },
                       "required": [
@@ -44637,6 +44763,7 @@
                         "repository",
                         "repositoryAccess",
                         "productionBranch",
+                        "rootDirectory",
                         "preset",
                         "port",
                         "cpu",
@@ -44647,7 +44774,8 @@
                         "productionDeploymentId",
                         "latestBuild",
                         "createdAt",
-                        "updatedAt"
+                        "updatedAt",
+                        "readiness"
                       ]
                     }
                   },
@@ -44730,6 +44858,11 @@
                           },
                           "productionBranch": {
                             "type": "string"
+                          },
+                          "rootDirectory": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "The folder of the repository the App is built from. Null for the repository root."
                           },
                           "preset": {
                             "type": "string",
@@ -44855,6 +44988,7 @@
                           "repository",
                           "repositoryAccess",
                           "productionBranch",
+                          "rootDirectory",
                           "preset",
                           "port",
                           "cpu",
@@ -44960,6 +45094,11 @@
                         },
                         "productionBranch": {
                           "type": "string"
+                        },
+                        "rootDirectory": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The folder of the repository the App is built from. Null for the repository root."
                         },
                         "preset": {
                           "type": "string",
@@ -45085,6 +45224,7 @@
                         "repository",
                         "repositoryAccess",
                         "productionBranch",
+                        "rootDirectory",
                         "preset",
                         "port",
                         "cpu",
@@ -45825,7 +45965,7 @@
       "post": {
         "operationId": "createGithubInstallation",
         "summary": "Finish connecting a GitHub account",
-        "description": "Takes what GitHub sent the user back with, and connects the installation once GitHub lists it among the installations the user can reach.",
+        "description": "Takes what GitHub sent the user back with, or a choice from the authorizations endpoint, and connects the installation once GitHub lists it among the installations the user can reach.",
         "tags": [
           "GitHub"
         ],
@@ -45842,27 +45982,44 @@
                 "type": "object",
                 "properties": {
                   "data": {
-                    "type": "object",
-                    "properties": {
-                      "installationId": {
-                        "type": "string",
-                        "pattern": "^\\d{1,20}$"
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "installationId": {
+                            "type": "string",
+                            "pattern": "^\\d{1,20}$"
+                          },
+                          "code": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "state": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          }
+                        },
+                        "required": [
+                          "installationId",
+                          "code",
+                          "state"
+                        ]
                       },
-                      "code": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 200
-                      },
-                      "state": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2000
+                      {
+                        "type": "object",
+                        "properties": {
+                          "choice": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          }
+                        },
+                        "required": [
+                          "choice"
+                        ]
                       }
-                    },
-                    "required": [
-                      "installationId",
-                      "code",
-                      "state"
                     ]
                   }
                 },
@@ -45970,6 +46127,186 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "503": {
+            "description": "This Console environment has no GitHub App"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/github/authorize-urls": {
+      "post": {
+        "operationId": "createGithubAuthorizeUrl",
+        "summary": "Start connecting a GitHub account the app may already be installed on",
+        "description": "Answers with the address of GitHub's authorization screen, which sends the user back to Console with the installations they can reach.",
+        "tags": [
+          "GitHub"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Where to send the user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "description": "GitHub's own screen for authorizing the app, which always sends the user back."
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "503": {
+            "description": "This Console environment has no GitHub App"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/github/authorizations": {
+      "post": {
+        "operationId": "createGithubAuthorization",
+        "summary": "List the GitHub installations a user can connect",
+        "description": "Takes what GitHub's authorization screen sent the user back with, and lists the installations of the app the user can reach, each with a choice that connects it.",
+        "tags": [
+          "GitHub"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "state": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "state"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The installations the user can connect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "installations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "accountLogin": {
+                                "type": "string"
+                              },
+                              "accountType": {
+                                "type": "string"
+                              },
+                              "connectedId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid",
+                                "description": "The connected GitHub account, when the organization already has this installation."
+                              },
+                              "choice": {
+                                "type": "string",
+                                "description": "Connects this installation when sent to the installations endpoint, for a few minutes."
+                              }
+                            },
+                            "required": [
+                              "accountLogin",
+                              "accountType",
+                              "connectedId",
+                              "choice"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "installations"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The connection was started elsewhere, has expired, or GitHub refused the authorization"
           },
           "401": {
             "description": "Unauthorized"
@@ -46191,6 +46528,204 @@
             "description": "Invalid signature"
           }
         }
+      }
+    },
+    "/v1/reservations": {
+      "get": {
+        "operationId": "listReservations",
+        "summary": "List the team's reservations",
+        "description": "The GPU reservations of the active team, earliest first: provider, GPUs, term and monthly fee. A personal account has none.",
+        "tags": [
+          "Payment"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The team's reservations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "providerAddress": {
+                            "type": "string"
+                          },
+                          "gpuModel": {
+                            "type": "string"
+                          },
+                          "gpuCount": {
+                            "type": "integer"
+                          },
+                          "startsAt": {
+                            "type": "string",
+                            "description": "First day of the term, YYYY-MM-DD"
+                          },
+                          "endsAt": {
+                            "type": "string",
+                            "description": "Last day of the term, YYYY-MM-DD"
+                          },
+                          "monthlyFeeCents": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "providerAddress",
+                          "gpuModel",
+                          "gpuCount",
+                          "startsAt",
+                          "endsAt",
+                          "monthlyFeeCents"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "The caller cannot read the billing of this organization"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
+      }
+    },
+    "/v1/reservations/invoices": {
+      "get": {
+        "operationId": "listReservationInvoices",
+        "summary": "List the invoices of the team's reservations",
+        "description": "Invoices already sent to the team for its reservations, newest first, with Stripe's page to pay them. Months not yet billed don't show.",
+        "tags": [
+          "Payment"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "reservationId": {
+                            "type": "string"
+                          },
+                          "number": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "open",
+                              "paid",
+                              "uncollectible"
+                            ]
+                          },
+                          "prepaid": {
+                            "type": "boolean",
+                            "description": "A month the prepayment covers: paid from the deposit, nothing to pay"
+                          },
+                          "amountDueCents": {
+                            "type": "integer"
+                          },
+                          "amountRemainingCents": {
+                            "type": "integer"
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "dueDate": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "payUrl": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Stripe's page to pay or download the invoice"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "reservationId",
+                          "number",
+                          "status",
+                          "prepaid",
+                          "amountDueCents",
+                          "amountRemainingCents",
+                          "createdAt",
+                          "dueDate",
+                          "payUrl"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "The caller cannot read the billing of this organization"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdHeader"
+          }
+        ]
       }
     }
   },
@@ -51648,6 +52183,13 @@
                 "maximum": 1,
                 "description": "The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases"
               },
+              "stillUpAfter7d": {
+                "type": "number",
+                "nullable": true,
+                "minimum": 0,
+                "maximum": 1,
+                "description": "The share of mainnet leases older than 7 days, counted since 7-day checks began, whose deployment was still running 7 days later, null below five such leases"
+              },
               "forks": {
                 "type": "integer",
                 "minimum": 0,
@@ -51663,6 +52205,7 @@
               "deploys",
               "lastDeployedAt",
               "stillUpAfter24h",
+              "stillUpAfter7d",
               "forks",
               "favorites"
             ]
@@ -52436,6 +52979,16 @@
             "minimum": 0,
             "description": "Deployments that got a provider at least a day ago, so whether they kept running is known"
           },
+          "weekDecidedLeases": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Deployments that got a provider at least 7 days ago, since 7-day checks began, so whether they ran a week is known"
+          },
+          "stillRunning7d": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Of those deployments, the ones still running 7 days after they got a provider"
+          },
           "forks": {
             "type": "integer",
             "minimum": 0
@@ -52454,6 +53007,13 @@
             "maximum": 1,
             "description": "Share of the decided deployments still running a day later, null while too few are behind it"
           },
+          "stillRunning7dRate": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Share of the deployments decided at a week still running 7 days after they got a provider, null while too few are behind it"
+          },
           "viewToDeployRate": {
             "type": "number",
             "nullable": true,
@@ -52469,9 +53029,12 @@
           "leases",
           "stillRunning",
           "decidedLeases",
+          "weekDecidedLeases",
+          "stillRunning7d",
           "forks",
           "leaseRate",
           "stillRunningRate",
+          "stillRunning7dRate",
           "viewToDeployRate"
         ]
       },
@@ -52581,6 +53144,16 @@
                       "type": "integer",
                       "minimum": 0
                     },
+                    "weekDecidedLeases": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Deployments that got a provider at least 7 days ago, since 7-day checks began, so whether they ran a week is known"
+                    },
+                    "stillRunning7d": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Of those deployments, the ones still running 7 days after they got a provider"
+                    },
                     "leaseRate": {
                       "type": "number",
                       "nullable": true,
@@ -52594,6 +53167,13 @@
                       "minimum": 0,
                       "maximum": 1,
                       "description": "Share of the version's decided deployments still running a day later, null while too few are behind it"
+                    },
+                    "stillRunning7dRate": {
+                      "type": "number",
+                      "nullable": true,
+                      "minimum": 0,
+                      "maximum": 1,
+                      "description": "Share of the version's deployments decided at a week still running 7 days later, null while too few are behind it"
                     }
                   },
                   "required": [
@@ -52602,8 +53182,11 @@
                     "leases",
                     "decidedLeases",
                     "stillRunning",
+                    "weekDecidedLeases",
+                    "stillRunning7d",
                     "leaseRate",
-                    "stillRunningRate"
+                    "stillRunningRate",
+                    "stillRunning7dRate"
                   ]
                 },
                 "description": "Every version ever deployed, over all time"
@@ -52692,6 +53275,13 @@
             "maximum": 1,
             "description": "The share of mainnet leases older than a day whose deployment was still running a day later, null below five such leases"
           },
+          "stillUpAfter7d": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 1,
+            "description": "The share of mainnet leases older than 7 days, counted since 7-day checks began, whose deployment was still running 7 days later, null below five such leases"
+          },
           "forks": {
             "type": "integer",
             "minimum": 0,
@@ -52701,6 +53291,7 @@
         "required": [
           "deploys",
           "stillUpAfter24h",
+          "stillUpAfter7d",
           "forks"
         ]
       },

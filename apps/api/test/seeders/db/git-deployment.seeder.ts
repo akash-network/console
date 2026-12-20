@@ -7,6 +7,7 @@ import { POSTGRES_DB, resolveTable } from "@src/core";
 type GithubInstallationInsert = ApiPgTables["GithubInstallations"]["$inferInsert"];
 type AppInsert = ApiPgTables["Apps"]["$inferInsert"];
 type AppBuildInsert = ApiPgTables["AppBuilds"]["$inferInsert"];
+type RegistryCredentialInsert = ApiPgTables["RegistryCredentials"]["$inferInsert"];
 
 export function createGithubInstallationId() {
   return faker.string.numeric({ length: 9, allowLeadingZeros: false });
@@ -67,4 +68,14 @@ export async function seedAppBuild(overrides: Partial<AppBuildInsert> & Pick<App
     .returning();
 
   return build;
+}
+
+export async function seedRegistryCredential(overrides: Partial<RegistryCredentialInsert> & Pick<RegistryCredentialInsert, "appId">) {
+  const db = container.resolve<ApiPgDatabase>(POSTGRES_DB);
+  const [credential] = await db
+    .insert(resolveTable("RegistryCredentials"))
+    .values({ secretHash: faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" }), ...overrides })
+    .returning();
+
+  return credential;
 }

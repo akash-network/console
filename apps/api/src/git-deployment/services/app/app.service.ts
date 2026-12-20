@@ -6,13 +6,20 @@ import { ExecutionContextService } from "@src/core/services/execution-context/ex
 import { TxService } from "@src/core/services/tx/tx.service";
 import { DeploymentProjectService } from "@src/deployment/services/deployment-project/deployment-project.service";
 import type { CreateAppRequest, InspectAppRepositoryRequest } from "@src/git-deployment/http-schemas/app.schema";
-import { type AppPreset, detectPreset, PRESET_MANIFEST_FILES, PRESET_PROBE_FILES } from "@src/git-deployment/lib/detect-preset/detect-preset";
+import {
+  APP_DIRECTORY_READ_FILES,
+  assessReadiness,
+  type ReadinessFinding,
+  type ReadinessReadFile,
+  REPOSITORY_ROOT_READ_FILES
+} from "@src/git-deployment/lib/assess-readiness/assess-readiness";
+import { type AppPreset, detectPreset, PRESET_PROBE_FILES } from "@src/git-deployment/lib/detect-preset/detect-preset";
 import { parseRepositoryReference, type RepositoryReference } from "@src/git-deployment/lib/repository-reference/repository-reference";
 import { InjectAppRuntime } from "@src/git-deployment/providers/app-runtime.provider";
 import { type AppOutput, AppRepository } from "@src/git-deployment/repositories/app/app.repository";
 import { type AppBuildOutput, AppBuildRepository, type AppBuildSummary } from "@src/git-deployment/repositories/app-build/app-build.repository";
 import { GithubInstallationRepository } from "@src/git-deployment/repositories/github-installation/github-installation.repository";
-import { AppBuildService } from "@src/git-deployment/services/app-build/app-build.service";
+import { AppBuildService, NOT_DEPLOYABLE_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
 import type { AppRuntime } from "@src/git-deployment/services/app-runtime/app-runtime";
 import { type GithubCommit, type GithubRepository, GithubService } from "@src/git-deployment/services/github/github.service";
 import { OrganizationRepository } from "@src/organization/repositories/organization/organization.repository";
@@ -23,16 +30,31 @@ export type RepositoryAccess = "installation" | "public" | "disconnected";
 
 export type AppView = { app: AppOutput; latestBuild: AppBuildSummary | null; repositoryAccess: RepositoryAccess };
 
+/** Readiness never stops an import: the user may know something the probe files don't show. */
+export type CreatedAppView = AppView & { readiness: ReadinessFinding[] };
+
 export type RepositoryInspection = {
   repository: string;
   isPrivate: boolean;
   defaultBranch: string;
   branches: string[];
   preset: AppPreset;
+  readiness: ReadinessFinding[];
   suggestedName: string;
 };
 
+type SourceInspection = { preset: AppPreset; readiness: ReadinessFinding[] };
+
+/** A listed file whose content could not be read maps to undefined. */
+type ReadFiles = Record<string, string | undefined>;
+
+/** Only preset detection's own files may fail an import; a failed read of a file only readiness looks at counts as unknown content. */
+const PRESET_READ_FILES: ReadonlySet<string> = new Set(PRESET_PROBE_FILES);
+
 type RepositorySource = { repository: string; githubInstallationId?: string | null };
+
+/** `ref` is what GitHub reads, a commit once one is pinned; `branch` only names it to the user. */
+type AppSource = { branch: string; ref: string; rootDirectory: string | null };
 
 type ReadableRepository = { reference: RepositoryReference; repository: GithubRepository; token?: string };
 
@@ -54,10 +76,11 @@ export class AppService {
 
   /** Reads only a fixed, short list of small files, and everything it reads is treated as text of unknown origin. */
   async inspectRepository(source: InspectAppRepositoryRequest["data"]): Promise<RepositoryInspection> {
+    await this.deploymentProjectService.assertCanImportApp();
     const { reference, repository, token } = await this.#readable(source);
-    const [branches, preset] = await Promise.all([
+    const [branches, { preset, readiness }] = await Promise.all([
       this.githubService.listBranches(reference, token),
-      this.#detectPreset(reference, repository.defaultBranch, token)
+      this.#inspectSource(reference, { branch: repository.defaultBranch, ref: repository.defaultBranch, rootDirectory: source.rootDirectory ?? null }, token)
     ]);
 
     return {
@@ -66,19 +89,27 @@ export class AppService {
       defaultBranch: repository.defaultBranch,
       branches,
       preset,
+      readiness,
       suggestedName: repositoryNameOf(repository.fullName)
     };
   }
 
-  async create(input: CreateAppRequest["data"]): Promise<AppView> {
+  async create(input: CreateAppRequest["data"]): Promise<CreatedAppView> {
+    const organizationId = this.executionContextService.get("ORGANIZATION_CONTEXT")?.organizationId;
+
+    if (!organizationId) throw createError(404, "Organization not found");
+
+    const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId, "App");
     const { reference, repository, token } = await this.#readable(input);
     const branch = input.branch ?? repository.defaultBranch;
     const commit = await this.#latestCommit(reference, branch, token);
-    const preset = await this.#detectPreset(reference, branch, token);
-    const projectId = await this.deploymentProjectService.resolveFilingProject(input.projectId);
+    const rootDirectory = input.rootDirectory ?? null;
+    const { preset, readiness } = await this.#inspectSource(reference, { branch, ref: commit.sha, rootDirectory }, token);
+
+    await this.runtime.assertCanStartBuild({ userId: this.authService.currentUser.id, organizationId, projectId: projectId ?? null });
 
     return await this.txService.transaction(async () => {
-      await this.#holdOrganization();
+      await this.#holdOrganization(organizationId);
       if (projectId) await this.deploymentProjectService.holdFilingProject(projectId);
 
       const app = await this.appRepository.accessibleBy(this.authService.ability, "create").create({
@@ -88,6 +119,7 @@ export class AppService {
         repository: repository.fullName,
         githubInstallationId: input.githubInstallationId ?? null,
         productionBranch: branch,
+        rootDirectory,
         preset: preset.id,
         port: input.port,
         cpu: input.cpu,
@@ -97,16 +129,13 @@ export class AppService {
       });
       const latestBuild = await this.appBuildService.queue(app, { trigger: "import", branch, commit });
 
-      return { app, latestBuild, repositoryAccess: app.githubInstallationId ? "installation" : "public" };
+      return { app, latestBuild, repositoryAccess: app.githubInstallationId ? "installation" : "public", readiness };
     });
   }
 
   /** Deleting a team counts its Git deployments under this same row lock, so one created at that moment is either counted or refused here. */
-  async #holdOrganization(): Promise<void> {
-    const organizationId = this.executionContextService.get("ORGANIZATION_CONTEXT")?.organizationId;
-    const organization = organizationId
-      ? await this.organizationRepository.findOneByAndLock({ id: organizationId, deletedAt: null }, { strength: "no key update" })
-      : undefined;
+  async #holdOrganization(organizationId: string): Promise<void> {
+    const organization = await this.organizationRepository.findOneByAndLock({ id: organizationId, deletedAt: null }, { strength: "no key update" });
 
     if (!organization) throw createError(404, "Organization not found");
   }
@@ -134,6 +163,7 @@ export class AppService {
       await this.appBuildService.cancelUnfinished(app);
       await this.txService.outsideTransaction(() => this.runtime.remove(app));
       await repository.deleteById(app.id);
+      await this.appBuildService.queueImagePrune(app.id);
     });
   }
 
@@ -154,6 +184,7 @@ export class AppService {
     const app = await this.#find(appId, "update");
     const { reference, token } = await this.#readable(app);
     const commit = await this.#latestCommit(reference, app.productionBranch, token);
+    await this.runtime.assertCanStartBuild(app);
 
     return { app, build: await this.appBuildService.queue(app, { trigger: "manual", branch: app.productionBranch, commit }) };
   }
@@ -163,12 +194,14 @@ export class AppService {
     const target = await this.#findBuild(app, buildId);
 
     if (!target.image || target.status !== "ready") {
-      throw createError(409, "Only a deployment that became ready can be rolled back to", { errorCode: "app_build_not_deployable" });
+      throw createError(409, NOT_DEPLOYABLE_MESSAGE, { errorCode: "app_build_not_deployable" });
     }
 
     if (app.productionBuildId === target.id) {
       throw createError(409, "Production already runs this deployment", { errorCode: "app_build_already_live" });
     }
+
+    await this.runtime.assertCanDeploy(app, { image: target.image });
 
     return { app, build: await this.appBuildService.queueRollback(app, target) };
   }
@@ -199,15 +232,54 @@ export class AppService {
     return new Set((await this.githubInstallationRepository.findConnected()).map(({ id }) => id));
   }
 
-  /** Frameworks are told apart by what a manifest lists, languages by the manifest merely being there, so only the first kind is read. */
-  async #detectPreset(reference: RepositoryReference, branch: string, token: string | undefined): Promise<AppPreset> {
-    const rootFiles = new Set(await this.githubService.listRootFiles(reference, branch, token));
-    const present = PRESET_PROBE_FILES.filter(file => rootFiles.has(file));
+  /** Reads only a short, fixed list of small files, each at most once, and everything read is treated as text of unknown origin. */
+  async #inspectSource(reference: RepositoryReference, { branch, ref, rootDirectory }: AppSource, token: string | undefined): Promise<SourceInspection> {
+    const files = await this.githubService.listFiles(reference, rootDirectory, ref, token);
+
+    if (!files) {
+      throw createError(400, `Directory ${rootDirectory} was not found on branch ${branch}`, { errorCode: "app_root_directory_not_found" });
+    }
+
+    const rootFiles = rootDirectory ? (await this.githubService.listFiles(reference, null, ref, token).catch(() => undefined)) ?? [] : files;
+    const [appDirectoryReads, rootReads] = await Promise.all([
+      this.#readListed(reference, { ref, token, directory: rootDirectory, listed: files, wanted: APP_DIRECTORY_READ_FILES }),
+      this.#readListed(reference, { ref, token, directory: null, listed: rootFiles, wanted: rootDirectory ? REPOSITORY_ROOT_READ_FILES : [".gitmodules"] })
+    ]);
+    const presetFiles = PRESET_PROBE_FILES.filter(file => files.includes(file)).map(file => [file, appDirectoryReads[file] ?? ""]);
+
+    return {
+      preset: detectPreset(Object.fromEntries(presetFiles)),
+      readiness: assessReadiness({
+        files,
+        contents: {
+          ...appDirectoryReads,
+          ".gitattributes": joinedOf(appDirectoryReads[".gitattributes"], rootReads[".gitattributes"]),
+          ".gitmodules": ".gitmodules" in rootReads ? rootReads[".gitmodules"] ?? "" : undefined
+        }
+      })
+    };
+  }
+
+  async #readListed(
+    reference: RepositoryReference,
+    {
+      ref,
+      token,
+      directory,
+      listed,
+      wanted
+    }: { ref: string; token: string | undefined; directory: string | null; listed: string[]; wanted: readonly ReadinessReadFile[] }
+  ): Promise<ReadFiles> {
+    const present = wanted.filter(file => listed.includes(file));
     const contents = await Promise.all(
-      present.map(async file => (PRESET_MANIFEST_FILES.includes(file) ? (await this.githubService.readFile(reference, file, branch, token)) ?? "" : ""))
+      present.map(file => {
+        const read = this.githubService.readFile(reference, pathIn(directory, file), ref, token);
+
+        return PRESET_READ_FILES.has(file) ? read : read.catch(() => undefined);
+      })
     );
 
-    return detectPreset(Object.fromEntries(present.map((file, index) => [file, contents[index]])));
+    return Object.fromEntries(present.map((file, index) => [file, contents[index]]));
   }
 
   async #latestCommit(reference: RepositoryReference, branch: string, token: string | undefined): Promise<GithubCommit> {
@@ -243,6 +315,16 @@ export class AppService {
 
     return await this.githubService.createInstallationToken(installation.installationId, reference);
   }
+}
+
+function joinedOf(...texts: (string | undefined)[]): string | undefined {
+  const read = texts.filter(text => text !== undefined);
+
+  return read.length ? read.join("\n") : undefined;
+}
+
+function pathIn(directory: string | null, file: string): string {
+  return directory ? `${directory}/${file}` : file;
 }
 
 function repositoryNameOf(fullName: string): string {

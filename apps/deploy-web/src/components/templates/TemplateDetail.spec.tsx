@@ -71,6 +71,56 @@ describe(TemplateDetail.name, () => {
     );
   });
 
+  it("forks the template into template mode, starting from its SDL, name and summary", () => {
+    const { saveAsTemplate } = setup({ isMarketplaceEnabled: true });
+
+    fireEvent.click(screen.getByRole("button", { name: "Fork" }));
+
+    expect(saveAsTemplate).toHaveBeenCalledExactlyOnceWith({
+      sdl: "version: '2.0'",
+      suggestedTitle: "ComfyUI",
+      suggestedSummary: "The most powerful and modular stable diffusion GUI."
+    });
+  });
+
+  it("cuts the suggested title and summary of a fork to what a template can keep", () => {
+    const { saveAsTemplate } = setup({ isMarketplaceEnabled: true, template: { name: "n".repeat(81), summary: "s".repeat(201) } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Fork" }));
+
+    expect(saveAsTemplate).toHaveBeenCalledExactlyOnceWith({ sdl: "version: '2.0'", suggestedTitle: "n".repeat(80), suggestedSummary: "s".repeat(200) });
+  });
+
+  it("forks a template that has no name or summary with nothing suggested", () => {
+    const { saveAsTemplate } = setup({ isMarketplaceEnabled: true, template: { name: undefined, summary: undefined } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Fork" }));
+
+    expect(saveAsTemplate).toHaveBeenCalledExactlyOnceWith({ sdl: "version: '2.0'", suggestedTitle: undefined, suggestedSummary: undefined });
+  });
+
+  it("sends a visitor who forks to sign in and back to the template", () => {
+    setup({ isMarketplaceEnabled: true, isSignedIn: false });
+
+    expect(screen.getByRole("link", { name: "Fork" })).toHaveAttribute("href", "/login?tab=login&returnTo=%2Ftemplates%2Fakash-network-awesome-akash-comfyui");
+    expect(screen.queryByRole("button", { name: "Fork" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer a fork while the marketplace is off", () => {
+    setup({ isMarketplaceEnabled: false });
+
+    expect(screen.queryByRole("button", { name: "Fork" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["an SDL", { deploy: undefined }],
+    ["an id", { id: undefined }]
+  ])("does not offer a fork of a template without %s", (_missing, template) => {
+    setup({ isMarketplaceEnabled: true, template });
+
+    expect(screen.queryByRole("button", { name: "Fork" })).not.toBeInTheDocument();
+  });
+
   it("goes back to the previous page when the user arrived from within Console", () => {
     const { router, clickAndReportPrevented } = setup({ hasInAppHistory: true });
 
@@ -187,6 +237,8 @@ describe(TemplateDetail.name, () => {
       (flag: string) => (flag === "template_marketplace" && !!input.isMarketplaceEnabled) || (flag === "trial_gpu_disabled" && !!input.isTrialGpuDisabled)
     );
     const useTrackTemplateEvent = vi.fn<typeof DEPENDENCIES.useTrackTemplateEvent>();
+    const saveAsTemplate = vi.fn();
+    const useSaveAsTemplate: typeof DEPENDENCIES.useSaveAsTemplate = () => saveAsTemplate;
     const useWallet: typeof DEPENDENCIES.useWallet = () => mock<ReturnType<typeof DEPENDENCIES.useWallet>>({ isTrialing: input.isTrialing ?? false });
     const useServices: typeof DEPENDENCIES.useServices = () =>
       mock<ReturnType<typeof DEPENDENCIES.useServices>>({
@@ -201,6 +253,7 @@ describe(TemplateDetail.name, () => {
       useWallet,
       useFlag,
       useServices,
+      useSaveAsTemplate,
       useTrackTemplateEvent,
       TemplateDocuments,
       TemplateDeploysAs,
@@ -221,6 +274,16 @@ describe(TemplateDetail.name, () => {
       return wasPrevented;
     };
 
-    return { container, router, TemplateDocuments, TemplateDeploysAs, BlockedGpuAlternatives, useFlag, useTrackTemplateEvent, clickAndReportPrevented };
+    return {
+      container,
+      router,
+      TemplateDocuments,
+      TemplateDeploysAs,
+      BlockedGpuAlternatives,
+      useFlag,
+      useTrackTemplateEvent,
+      saveAsTemplate,
+      clickAndReportPrevented
+    };
   }
 });
