@@ -66,7 +66,9 @@ export const GetProposalResponseSchema = z.object({
     summary: z.string().nullable(),
     metadata: z.string().nullable(),
     messages: z.unknown().openapi({ description: "The proposal's messages as stored, or a v1beta1 proposal's legacy content" }),
-    finalTally: TallySchema.nullable().openapi({ description: "The chain's power-weighted final tally; null until it is recorded" }),
+    finalTally: TallySchema.nullable().openapi({
+      description: "The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain"
+    }),
     votes: z.object({
       total: z.number(),
       yes: z.number(),
