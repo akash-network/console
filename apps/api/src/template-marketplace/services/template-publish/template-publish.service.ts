@@ -83,7 +83,7 @@ export class TemplatePublishService {
 
     await this.txService.transaction(async () => {
       const template = await this.templateWriteAccessService.lockWritable(id, "update");
-      await this.templateRateLimiterService.assertWithinLimits("publish", { userId, organizationId: template.organizationId });
+      await this.templateRateLimiterService.recordWithinLimits("publish", { userId, organizationId: template.organizationId });
       const requirements = await this.#evaluateRequirements(template);
 
       if (!areRequirementsMet(requirements)) throw createRequirementsUnmetError(requirements);

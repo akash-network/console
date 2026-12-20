@@ -5,6 +5,7 @@ import { activityInitiatorEnum, activityStatusEnum, activityTypeEnum, type NewAc
 import { type ActivityOutput, ActivityRepository, type PendingActivitySummary } from "@src/activity/repositories/activity/activity.repository";
 import { type CreateLogger, LOGGER_FACTORY, MetricsService } from "@src/core";
 import { TxService } from "@src/core/services";
+import { LeaseOutcomeAnalyticsService } from "@src/deployment/services/lease-outcome-analytics/lease-outcome-analytics.service";
 
 const OUTCOME_STATUSES = activityStatusEnum.enumValues.filter(status => status !== "pending");
 
@@ -24,6 +25,7 @@ export class ActivityInstrumentationService implements Disposable {
     metricsService: MetricsService,
     activityRepository: ActivityRepository,
     txService: TxService,
+    private readonly leaseOutcomeAnalytics: LeaseOutcomeAnalyticsService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.#txService = txService;
@@ -57,19 +59,23 @@ export class ActivityInstrumentationService implements Disposable {
     this.#measureOnCommit(() => this.#opened.add(1, { type, initiator }));
   }
 
-  trackRecorded({ type, status, initiator }: TrackedActivity): void {
+  trackRecorded(activity: ActivityOutput): void {
+    const { type, status, initiator } = activity;
     if (status === "pending") return this.trackOpened({ type, initiator });
 
     this.#measureOnCommit(() => this.#recorded.add(1, { type, status, initiator }));
+    this.#measureOnCommit(() => this.leaseOutcomeAnalytics.track(activity));
   }
 
-  trackSettled({ type, status, initiator, createdAt, updatedAt }: ActivityOutput): void {
+  trackSettled(activity: ActivityOutput): void {
+    const { type, status, initiator, createdAt, updatedAt } = activity;
     if (status === "pending") return;
 
     this.#measureOnCommit(() => {
       this.#settled.add(1, { type, status, initiator });
       this.#settleDuration.record(secondsBetween(new Date(createdAt), new Date(updatedAt)), { type, status });
     });
+    this.#measureOnCommit(() => this.leaseOutcomeAnalytics.track(activity));
   }
 
   /** Every label set exists from boot, so the first event after a restart still counts in a Prometheus increase(). */

@@ -8,6 +8,7 @@ import { FeedbackThemeRepository } from "./feedback-theme.repository";
 
 import { seedAssistantConversation, seedAssistantProblemReport, seedFeedbackSubmission, seedFeedbackTheme } from "@test/seeders/db/feedback.seeder";
 import { seedOrganization } from "@test/seeders/db/organization.seeder";
+import { seedReservation } from "@test/seeders/db/reservation.seeder";
 import { seedOrganizationWallet, seedUser, seedUserWithWallet } from "@test/seeders/db/user-with-wallet.seeder";
 import { holdTransaction, waitForLockWait } from "@test/services/lock-wait";
 
@@ -293,6 +294,21 @@ describe(FeedbackThemeRepository.name, () => {
       const [signal] = await repository.findScoreSignals([theme.id]);
 
       expect(signal).toMatchObject({ isPayingUser: true, deploymentFailed: false });
+    });
+
+    it("counts a team's item once and by its on-demand wallet when the team also holds a reservation's wallet", async () => {
+      const { repository } = setup();
+      const user = await seedUser();
+      const organization = await seedOrganization();
+      await seedOrganizationWallet({ organizationId: organization.id, isTrialing: true });
+      const reservation = await seedReservation({ organizationId: organization.id });
+      await seedOrganizationWallet({ organizationId: organization.id, reservationId: reservation.id, isTrialing: false });
+      const theme = await seedFeedbackTheme();
+      await seedFeedbackSubmission({ userId: user.id, organizationId: organization.id, themeId: theme.id, outcome: null });
+
+      const signals = await repository.findScoreSignals([theme.id]);
+
+      expect(signals).toEqual([expect.objectContaining({ isPayingUser: false })]);
     });
 
     it("does not count a user without a wallet as paying", async () => {

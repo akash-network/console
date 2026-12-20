@@ -100,7 +100,7 @@ describe(MarketplaceTemplateService.name, () => {
         currentVersion: version,
         canEdit: false,
         isFavorite: false,
-        usage: { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, forks: 0, favorites: 0 }
+        usage: { deploys: 0, lastDeployedAt: null, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0, favorites: 0 }
       });
     });
 
@@ -219,7 +219,7 @@ describe(MarketplaceTemplateService.name, () => {
 
     it("reports the template's usage", async () => {
       const template = createTemplateRow();
-      const usage: TemplateUsageSummary = { deploys: 12, lastDeployedAt: faker.date.recent(), stillUpAfter24h: 0.75, forks: 4 };
+      const usage: TemplateUsageSummary = { deploys: 12, lastDeployedAt: faker.date.recent(), stillUpAfter24h: 0.75, stillUpAfter7d: null, forks: 4 };
       const { service, templateUsageEventRepository } = setup({ template, usages: new Map([[template.id, usage]]) });
 
       const result = await service.getTemplate(template.id);
@@ -764,6 +764,38 @@ describe(MarketplaceTemplateService.name, () => {
     });
   });
 
+  describe("findSourceOfVersion", () => {
+    it("names the template and number of an earlier version to a reader who may not deploy it", async () => {
+      const current = createVersion({ version: 2 });
+      const template = createTemplateRow({ title: "Nginx", currentVersionId: current.id });
+      const earlier = createVersion({ templateId: template.id, version: 1 });
+      const { service, repository, readableRepository, templateVersionRepository } = setup({ template, rules: [{ action: "read", subject: "Template" }] });
+      templateVersionRepository.findById.mockResolvedValue(earlier);
+
+      const result = await service.findSourceOfVersion(earlier.id);
+
+      expect(result).toEqual({ templateId: template.id, title: "Nginx", version: 1 });
+      expect(templateVersionRepository.findById).toHaveBeenCalledWith(earlier.id);
+      expect(repository.accessibleBy).toHaveBeenCalledWith(expect.anything(), "read");
+      expect(readableRepository.findReadable).toHaveBeenCalledWith(template.id);
+    });
+
+    it("names nothing for a version of a template the caller may not read", async () => {
+      const { service, templateVersionRepository } = setup({ template: undefined, rules: [{ action: "read", subject: "Template" }] });
+      templateVersionRepository.findById.mockResolvedValue(createVersion());
+
+      expect(await service.findSourceOfVersion(faker.string.uuid())).toBeUndefined();
+    });
+
+    it("names nothing for an unknown version, without looking for a template", async () => {
+      const { service, repository, templateVersionRepository } = setup();
+      templateVersionRepository.findById.mockResolvedValue(undefined);
+
+      expect(await service.findSourceOfVersion(faker.string.uuid())).toBeUndefined();
+      expect(repository.findReadable).not.toHaveBeenCalled();
+    });
+  });
+
   describe("listInOrganization", () => {
     it("lists the active organization's templates within the caller's read rules, at most 200", async () => {
       const organizationId = faker.string.uuid();
@@ -830,7 +862,7 @@ describe(MarketplaceTemplateService.name, () => {
       const { service, readableRepository, templateUsageEventRepository } = setup({
         rules: [{ action: "read", subject: "Template" }],
         activeOrganizationId: organizationId,
-        usages: new Map([[deployed.id, { deploys: 3, lastDeployedAt, stillUpAfter24h: 0.5, forks: 0 }]])
+        usages: new Map([[deployed.id, { deploys: 3, lastDeployedAt, stillUpAfter24h: 0.5, stillUpAfter7d: null, forks: 0 }]])
       });
       readableRepository.listInOrganization.mockResolvedValue([deployed, quiet]);
 

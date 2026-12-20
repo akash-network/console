@@ -1,0 +1,1 @@
+ALTER TYPE "public"."template_usage_action" ADD VALUE 'still_running_7d';

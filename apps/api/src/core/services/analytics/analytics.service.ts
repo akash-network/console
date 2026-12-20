@@ -38,7 +38,10 @@ type AnalyticsEvent =
   | "template_deployed"
   | "template_lease_created"
   | "template_still_running_24h"
-  | "template_forked";
+  | "template_still_running_7d"
+  | "template_forked"
+  | "lease_created"
+  | "lease_create_failed";
 
 @singleton()
 export class AnalyticsService {

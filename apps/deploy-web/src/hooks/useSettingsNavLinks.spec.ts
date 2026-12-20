@@ -3,6 +3,7 @@ import { mock } from "vitest-mock-extended";
 
 import type { AffiliateEnrollmentEligibility } from "@src/queries/useAffiliateEligibilityQuery";
 import type { AffiliateProfile } from "@src/queries/useAffiliateProfileQuery";
+import type { TeamReservation } from "@src/queries/useTeamReservationsQuery";
 import type { OrganizationOutput } from "@src/types/organization";
 import type { DEPENDENCIES } from "./useSettingsNavLinks";
 import { useSettingsNavLinks } from "./useSettingsNavLinks";
@@ -14,6 +15,18 @@ describe(useSettingsNavLinks.name, () => {
     const { links } = setup({});
 
     expect(links.map(link => link.title)).toEqual(["Billing", "API Keys", "Usage", "Alerts", "GPU requests"]);
+  });
+
+  it("lists Reservation before Billing for a team with a reservation, active on its route", () => {
+    const { links } = setup({ organization: { type: "team", role: "owner" }, reservationCount: 1, pathname: "/reservation" });
+
+    expect(links.map(link => link.title).slice(0, 4)).toEqual(["General", "Members", "Reservation", "Billing"]);
+    expect(links.find(link => link.title === "Reservation")).toMatchObject({ url: "/reservation", isActive: true });
+  });
+
+  it("leaves Reservation out for a team without one and for a personal account", () => {
+    expect(setup({ organization: { type: "team", role: "owner" }, reservationCount: 0 }).links.map(link => link.title)).not.toContain("Reservation");
+    expect(setup({ organization: { type: "personal", role: "owner" }, reservationCount: 1 }).links.map(link => link.title)).not.toContain("Reservation");
   });
 
   it("lists GPU requests last and marks it active on its route", () => {
@@ -193,6 +206,7 @@ describe(useSettingsNavLinks.name, () => {
     isSignedIn?: boolean;
     isOpenEnrollmentEnabled?: boolean;
     isEligibleToJoin?: boolean;
+    reservationCount?: number;
   }) {
     const enabledFlags = {
       affiliate_open_enrollment: input.isOpenEnrollmentEnabled ?? false
@@ -216,7 +230,11 @@ describe(useSettingsNavLinks.name, () => {
           activeOrganization: input.organization ? mock<OrganizationOutput>({ id: "org-1", ...input.organization }) : undefined
         }),
       useAffiliateProfileQuery,
-      useAffiliateEligibilityQuery
+      useAffiliateEligibilityQuery,
+      useTeamReservationsQuery: () =>
+        Object.assign(mock<ReturnType<typeof DEPENDENCIES.useTeamReservationsQuery>>(), {
+          data: Array.from({ length: input.reservationCount ?? 0 }, (_, index) => mock<TeamReservation>({ id: `reservation-${index}` }))
+        })
     };
 
     const links = renderHook(() => useSettingsNavLinks({ dependencies })).result.current;

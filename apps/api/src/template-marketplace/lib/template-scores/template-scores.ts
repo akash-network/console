@@ -2,6 +2,7 @@ import type { TemplateSource } from "@src/template-marketplace/model-schemas/tem
 
 export type ScoringSettings = {
   trialWeight: number;
+  sevenDayBonusWeight: number;
   popularHalfLifeDays: number;
   popularWindowDays: number;
   trendingWindowDays: number;
@@ -10,12 +11,12 @@ export type ScoringSettings = {
 
 export type ScoredTemplateKey = { source: TemplateSource; templateRef: string };
 
-/** Users counted once a day whose deployment was still running after 24 hours, by how many whole days ago that was. */
-export type StillRunningUserDays = { ageDays: number; paid: number; trial: number };
+/** Users counted once a day whose deployment was still running after 24 hours, by how many whole days ago that was, and of those the ones whose deployment also ran 7 days. */
+export type StillRunningUserDays = { ageDays: number; paid: number; trial: number; paid7d: number; trial7d: number };
 
 export type WeightedUserDays = { paid: number; trial: number; weighted: number };
 
-export const TEMPLATE_SCORE_BREAKDOWN_VERSION = 1;
+export const TEMPLATE_SCORE_BREAKDOWN_VERSION = 2;
 
 export type TemplateScoreBreakdown = {
   version: typeof TEMPLATE_SCORE_BREAKDOWN_VERSION;
@@ -23,10 +24,15 @@ export type TemplateScoreBreakdown = {
     windowDays: number;
     halfLifeDays: number;
     trialWeight: number;
+    sevenDayBonusWeight: number;
     paid: number;
     trial: number;
+    paid7d: number;
+    trial7d: number;
     decayedPaid: number;
     decayedTrial: number;
+    decayedPaid7d: number;
+    decayedTrial7d: number;
   };
   trending: {
     windowDays: number;
@@ -88,21 +94,33 @@ function agedWithin(userDays: StillRunningUserDays[], fromDays: number, toDays: 
   return userDays.filter(({ ageDays }) => ageDays >= fromDays && ageDays < toDays);
 }
 
-function popularOf(userDays: StillRunningUserDays[], { trialWeight, popularHalfLifeDays, popularWindowDays }: ScoringSettings) {
+/** A user whose deployment also ran 7 days adds the bonus weight on top of their own count, and a trial one adds it at the trial weight too. */
+function popularOf(userDays: StillRunningUserDays[], { trialWeight, sevenDayBonusWeight, popularHalfLifeDays, popularWindowDays }: ScoringSettings) {
   const counted = agedWithin(userDays, 0, popularWindowDays);
-  const decayedPaid = sumOf(counted.map(day => day.paid * decayOf(day.ageDays, popularHalfLifeDays)));
-  const decayedTrial = sumOf(counted.map(day => day.trial * decayOf(day.ageDays, popularHalfLifeDays)));
+  const total = (pick: (day: StillRunningUserDays) => number) => sumOf(counted.map(pick));
+  const decayed = (pick: (day: StillRunningUserDays) => number) => total(day => pick(day) * decayOf(day.ageDays, popularHalfLifeDays));
+  const decayedPaid = decayed(day => day.paid);
+  const decayedTrial = decayed(day => day.trial);
+  const decayedPaid7d = decayed(day => day.paid7d);
+  const decayedTrial7d = decayed(day => day.trial7d);
+  const paidScore = decayedPaid + decayedPaid7d * sevenDayBonusWeight;
+  const trialScore = decayedTrial + decayedTrial7d * sevenDayBonusWeight;
 
   return {
-    score: rounded(decayedPaid + decayedTrial * trialWeight),
+    score: rounded(paidScore + trialScore * trialWeight),
     breakdown: {
       windowDays: popularWindowDays,
       halfLifeDays: popularHalfLifeDays,
       trialWeight,
-      paid: sumOf(counted.map(day => day.paid)),
-      trial: sumOf(counted.map(day => day.trial)),
+      sevenDayBonusWeight,
+      paid: total(day => day.paid),
+      trial: total(day => day.trial),
+      paid7d: total(day => day.paid7d),
+      trial7d: total(day => day.trial7d),
       decayedPaid: rounded(decayedPaid),
-      decayedTrial: rounded(decayedTrial)
+      decayedTrial: rounded(decayedTrial),
+      decayedPaid7d: rounded(decayedPaid7d),
+      decayedTrial7d: rounded(decayedTrial7d)
     }
   };
 }
@@ -159,8 +177,8 @@ export function scoreTemplates(
     return template;
   };
 
-  for (const { ageDays, paid, trial, ...key } of userDays) {
-    templateOf(key).userDays.push({ ageDays, paid, trial });
+  for (const { ageDays, paid, trial, paid7d, trial7d, ...key } of userDays) {
+    templateOf(key).userDays.push({ ageDays, paid, trial, paid7d, trial7d });
   }
 
   for (const { weeklyDeployers: deployers, ...key } of weeklyDeployers) {

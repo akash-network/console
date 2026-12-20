@@ -15,7 +15,7 @@ import {
   type TemplateUsageSummary
 } from "@src/template-marketplace/repositories/template-usage-event/template-usage-event.repository";
 
-export type CommunityTemplateUsage = Pick<TemplateUsageSummary, "deploys" | "stillUpAfter24h" | "forks">;
+export type CommunityTemplateUsage = Pick<TemplateUsageSummary, "deploys" | "stillUpAfter24h" | "stillUpAfter7d" | "forks">;
 
 /** A template with no counted usage has no score yet, which sorts like a zero. */
 export type TemplateScores = { popular: number | null; trending: number | null; isTrending: boolean };
@@ -46,8 +46,8 @@ export const GALLERY_CACHE_SECONDS = 60;
 
 const NOT_SCORED: TemplateScores = { popular: null, trending: null, isTrending: false };
 
-function toCardUsage({ deploys, stillUpAfter24h, forks }: TemplateUsageSummary): CommunityTemplateUsage {
-  return { deploys, stillUpAfter24h, forks };
+function toCardUsage({ deploys, stillUpAfter24h, stillUpAfter7d, forks }: TemplateUsageSummary): CommunityTemplateUsage {
+  return { deploys, stillUpAfter24h, stillUpAfter7d, forks };
 }
 
 function toScores(score: ServedTemplateScore | null | undefined): TemplateScores {

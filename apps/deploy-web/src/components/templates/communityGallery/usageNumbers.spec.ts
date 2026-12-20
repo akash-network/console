@@ -19,6 +19,10 @@ describe("usageNumbers", () => {
       expect(formatStillUp(1)).toBe("100% still up after 24 h");
       expect(formatStillUp(0)).toBe("0% still up after 24 h");
     });
+
+    it("words a share still up after 7 days", () => {
+      expect(formatStillUp(0.614, "7 days")).toBe("61% still up after 7 days");
+    });
   });
 
   describe(pluralize.name, () => {

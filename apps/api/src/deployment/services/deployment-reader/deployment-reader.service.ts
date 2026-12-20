@@ -45,6 +45,7 @@ import { LeaseGpuService } from "@src/deployment/services/lease-gpu/lease-gpu.se
 import type { OnChainGroupSpec } from "@src/deployment/utils/changed-group-resources/changed-group-resources";
 import { definitionOf } from "@src/deployment/utils/sdl-definition/sdl-definition";
 import { ProviderService } from "@src/provider/services/provider/provider.service";
+import { MarketplaceTemplateService } from "@src/template-marketplace/services/marketplace-template/marketplace-template.service";
 import type { ProviderList } from "@src/types/provider";
 import type { RestAkashDeploymentInfoResponse } from "@src/types/rest";
 import { averageBlockCountInAMonth } from "@src/utils/constants";
@@ -91,6 +92,7 @@ export class DeploymentReaderService {
     private readonly leaseGpuService: LeaseGpuService,
     private readonly deploymentArchiveReaderService: DeploymentArchiveReaderService,
     private readonly signerService: ManagedSignerService,
+    private readonly marketplaceTemplateService: MarketplaceTemplateService,
     @inject(LOGGER_FACTORY) createLogger: CreateLogger
   ) {
     this.logger = createLogger({ context: DeploymentReaderService.name });
@@ -132,7 +134,13 @@ export class DeploymentReaderService {
 
     return {
       name,
-      consoleSettings: { sdl: setting.sdl, definition: definitionOf(setting.sdl), manifestVersion: setting.manifestVersion, templateId: setting.templateId }
+      consoleSettings: {
+        sdl: setting.sdl,
+        definition: definitionOf(setting.sdl),
+        manifestVersion: setting.manifestVersion,
+        templateId: setting.templateId,
+        templateVersion: setting.templateVersionId ? (await this.marketplaceTemplateService.findSourceOfVersion(setting.templateVersionId)) ?? null : null
+      }
     };
   }
 

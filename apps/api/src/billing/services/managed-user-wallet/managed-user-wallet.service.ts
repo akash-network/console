@@ -127,6 +127,23 @@ export class ManagedUserWalletService {
     );
   }
 
+  /** Sets only the fee allowance and returns its funding tx, so the caller can tell whether the chain accepted it. */
+  @Trace()
+  async authorizeFeeSpendingOnly(
+    signer: ManagedSignerService,
+    { address, derivationIndex, limit }: { address: string; derivationIndex: number; limit: number }
+  ) {
+    const granter = await this.txManagerService.getFundingWalletAddress();
+
+    return await this.authorizeFeeSpending(signer, { granter, grantee: address, limit }, { granteeDerivationIndex: derivationIndex });
+  }
+
+  async hasFeeAllowanceFromFundingWallet(address: string) {
+    const granter = await this.txManagerService.getFundingWalletAddress();
+
+    return await this.authzHttpService.hasFeeAllowance(granter, address);
+  }
+
   /**
    * Refills fee authorization for a wallet that is eligible for trial allowances.
    * Authorizes fees for wallets in the trial window, applying the same logic as RefillService.refillWalletFees.

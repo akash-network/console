@@ -5,7 +5,21 @@ import { Users } from "@src/user/model-schemas/user/user.schema";
 
 export const accountStatusActionEnum = pgEnum("account_status_action", ["suspend", "reinstate", "terminate"]);
 
-export type AccountStatusEventOptions = { closeDeployments?: boolean; forfeitCredits?: boolean; emailVerified?: boolean; matchedUserId?: string };
+export type SanctionedRegionAccess = {
+  ip: string | null;
+  countryCode: string;
+  regionCode: string | null;
+  matchedCode: string;
+  checkpoint: "sign_in" | "checkout";
+};
+
+export type AccountStatusEventOptions = {
+  closeDeployments?: boolean;
+  forfeitCredits?: boolean;
+  emailVerified?: boolean;
+  matchedUserId?: string;
+  sanctionedRegionAccess?: SanctionedRegionAccess;
+};
 
 export const AccountStatusEvents = pgTable(
   "account_status_events",

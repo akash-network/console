@@ -9,6 +9,7 @@ import { GithubInstallations } from "../github-installation/github-installation.
 export const MAX_APP_NAME_LENGTH = 100;
 export const MAX_REPOSITORY_NAME_LENGTH = 200;
 export const MAX_BRANCH_NAME_LENGTH = 255;
+export const MAX_ROOT_DIRECTORY_LENGTH = 256;
 
 export const Apps = pgTable(
   "apps",
@@ -31,6 +32,8 @@ export const Apps = pgTable(
     /** Null for a public repository imported by its URL, which Console reads without an installation and gets no push events for. */
     githubInstallationId: uuid("github_installation_id").references(() => GithubInstallations.id, { onDelete: "set null" }),
     productionBranch: varchar("production_branch", { length: MAX_BRANCH_NAME_LENGTH }).notNull(),
+    /** The folder of the repository the App is built from, relative and without `..`. Null for the repository root. */
+    rootDirectory: varchar("root_directory", { length: MAX_ROOT_DIRECTORY_LENGTH }),
     preset: varchar("preset", { length: 50 }),
     port: integer("port").notNull(),
     cpu: doublePrecision("cpu").notNull(),
@@ -42,6 +45,8 @@ export const Apps = pgTable(
     productionDeploymentRef: varchar("production_deployment_ref", { length: 100 }),
     productionBuildId: uuid("production_build_id"),
     productionUrl: text("production_url"),
+    /** The pull credential Console wrote into the production deployment last; every other credential of the App is revoked. */
+    registryCredentialId: uuid("registry_credential_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
   },

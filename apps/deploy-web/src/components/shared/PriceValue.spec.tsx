@@ -1,10 +1,11 @@
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
 
-import { PriceValue } from "./PriceValue";
+import type { PricingContext } from "@src/hooks/usePricing/usePricing";
+import { DEPENDENCIES, PriceValue } from "./PriceValue";
 
 import { render, screen } from "@testing-library/react";
-import { TestContainerProvider } from "@tests/unit/TestContainerProvider";
 
 describe(PriceValue.name, () => {
   it("shows the digits of a price under a cent instead of rounding it to $0.00", () => {
@@ -25,13 +26,40 @@ describe(PriceValue.name, () => {
     expect(screen.getByText("$0.00")).toBeInTheDocument();
   });
 
-  function setup(input: { value: number }) {
+  it("shows a spinner instead of an AKT price until the market price loads", () => {
+    setup({ value: 2, denom: "uakt", usdPerUnit: 0, isMarketPriceLoaded: false });
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+  });
+
+  it("shows an ACT price without a spinner while the market price is still loading", () => {
+    setup({ value: 1.2441, denom: "uact", usdPerUnit: 1, isMarketPriceLoaded: false });
+
+    expect(screen.getByText("$1.25")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("shows an AKT price in dollars without a spinner once the market price loads", () => {
+    setup({ value: 2, denom: "uakt", usdPerUnit: 0.5, isMarketPriceLoaded: true });
+
+    expect(screen.getByText("$1.00")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  function setup(input: { value: number; denom?: string; usdPerUnit?: number; isMarketPriceLoaded?: boolean }) {
+    const denom = input.denom ?? "uact";
+    const usdPerUnit = input.usdPerUnit ?? 1;
+    const usePricing: typeof DEPENDENCIES.usePricing = () =>
+      mock<PricingContext>({
+        isLoaded: input.isMarketPriceLoaded ?? true,
+        getPriceForDenom: requestedDenom => (requestedDenom === denom ? usdPerUnit : 0)
+      });
+
     render(
-      <TestContainerProvider>
-        <IntlProvider locale="en">
-          <PriceValue value={input.value} denom="uact" />
-        </IntlProvider>
-      </TestContainerProvider>
+      <IntlProvider locale="en">
+        <PriceValue value={input.value} denom={denom} dependencies={{ ...DEPENDENCIES, usePricing }} />
+      </IntlProvider>
     );
   }
 });

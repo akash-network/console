@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { container } from "tsyringe";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -18,6 +18,7 @@ import type { TemplateVisibility } from "@src/user/model-schemas/template/templa
 import type { UserOutput } from "@src/user/repositories";
 
 import { seedOrganizationMember, seedOrganizationWithOwner, seedProjectMember } from "@test/seeders/db/organization.seeder";
+import { seedTemplateRateLimitEvents } from "@test/seeders/db/template.seeder";
 import { seedPersonalOrganizationOf, seedUser } from "@test/seeders/db/user-with-wallet.seeder";
 import { findJobRows } from "@test/services/job-queue-harness";
 
@@ -529,7 +530,7 @@ describe("Marketplace template publishing", () => {
     it("answers 429 with when to try again once the caller published too many templates today", async () => {
       const { owner, team, project, actAs } = await setup();
       const template = await seedTemplate({ author: owner, organizationId: team.id, projectId: project.id });
-      await seedAcceptances({ templateId: template.id, userId: owner.id, organizationId: team.id, count: 10, minutesAgo: 60 });
+      await seedTemplateRateLimitEvents({ action: "publish", userId: owner.id, organizationId: team.id, count: 10, minutesAgo: 60 });
 
       const response = await actAs(owner)(`/v1/user-templates/${template.id}/publish`, { method: "POST", body: ACCEPT_TERMS });
 
@@ -549,7 +550,7 @@ describe("Marketplace template publishing", () => {
         seedTemplate({ author: owner, organizationId: team.id, projectId: project.id }),
         seedTemplate({ author: owner, organizationId: team.id, projectId: project.id })
       ]);
-      await seedAcceptances({ templateId: first.id, userId: owner.id, organizationId: team.id, count: 9, minutesAgo: 60 });
+      await seedTemplateRateLimitEvents({ action: "publish", userId: owner.id, organizationId: team.id, count: 9, minutesAgo: 60 });
       const asOwner = actAs(owner);
 
       const responses = await Promise.all(
@@ -694,7 +695,7 @@ describe("Marketplace template publishing", () => {
     it("answers 429 with when to try again once the caller saved too many versions this hour", async () => {
       const { owner, team, project, actAs } = await setup();
       const template = await seedTemplate({ author: owner, organizationId: team.id, projectId: project.id });
-      await seedVersions({ templateId: template.id, createdById: owner.id, count: 60, minutesAgo: 30 });
+      await seedTemplateRateLimitEvents({ action: "version", userId: owner.id, organizationId: team.id, count: 60, minutesAgo: 30 });
 
       const response = await actAs(owner)(`/v1/user-templates/${template.id}/versions`, {
         method: "POST",
@@ -708,16 +709,14 @@ describe("Marketplace template publishing", () => {
         message: "You reached the limit of 60 saved versions per hour. Try again in 30 minutes.",
         data: { action: "version", scope: "user", limit: 60, windowSeconds: 3600 }
       });
-      expect(await versionsOf(template.id)).toHaveLength(61);
+      expect(await versionsOf(template.id)).toHaveLength(1);
     });
   });
 
   describe("POST /v1/user-templates", () => {
     it("answers 429 with when to try again once the caller created too many templates this hour", async () => {
-      const { owner, team, project, actAs } = await setup();
-      await Promise.all(
-        Array.from({ length: 20 }, () => seedTemplate({ author: owner, organizationId: team.id, projectId: project.id, withoutVersion: true }))
-      );
+      const { owner, team, actAs } = await setup();
+      await seedTemplateRateLimitEvents({ action: "create", userId: owner.id, organizationId: team.id, count: 20, minutesAgo: 0 });
 
       const response = await actAs(owner)("/v1/user-templates", { method: "POST", body: { data: { title: "Web", sdl: buildSdl() } } });
 
@@ -728,17 +727,56 @@ describe("Marketplace template publishing", () => {
         message: "You reached the limit of 20 new templates per hour. Try again in 1 hour.",
         data: { action: "create", scope: "user", limit: 20, windowSeconds: 3600 }
       });
-      expect(await templatesIn(team.id)).toHaveLength(20);
+      expect(await templatesIn(team.id)).toHaveLength(0);
     });
 
     it("counts a template's first version as the template, so a caller at the version limit still creates one", async () => {
-      const { owner, team, project, actAs } = await setup();
-      const template = await seedTemplate({ author: owner, organizationId: team.id, projectId: project.id });
-      await seedVersions({ templateId: template.id, createdById: owner.id, count: 60, minutesAgo: 30 });
+      const { owner, team, actAs } = await setup();
+      await seedTemplateRateLimitEvents({ action: "version", userId: owner.id, organizationId: team.id, count: 60, minutesAgo: 30 });
 
       const response = await actAs(owner)("/v1/user-templates", { method: "POST", body: { data: { title: "Web", sdl: buildSdl() } } });
 
       expect(response.status).toBe(201);
+    });
+
+    it("keeps counting a created template against the limit after it is deleted", async () => {
+      const { owner, team, actAs } = await setup();
+      await seedTemplateRateLimitEvents({ action: "create", userId: owner.id, organizationId: team.id, count: 19, minutesAgo: 1 });
+      const asOwner = actAs(owner);
+      const created = await asOwner("/v1/user-templates", { method: "POST", body: { data: { title: "Web", sdl: buildSdl() } } });
+      const { data } = (await created.json()) as { data: { id: string } };
+
+      const deleted = await asOwner(`/v1/user-templates/${data.id}`, { method: "DELETE" });
+      const recreated = await asOwner("/v1/user-templates", { method: "POST", body: { data: { title: "Web", sdl: buildSdl() } } });
+
+      expect([created.status, deleted.status, recreated.status]).toEqual([201, 204, 429]);
+      expect(await recreated.json()).toMatchObject({ code: "template_rate_limited", data: { action: "create", scope: "user", limit: 20 } });
+      expect(await templatesIn(team.id)).toHaveLength(0);
+    });
+
+    it("answers 403 once an organization that never paid keeps 20 templates, and names the limit adding credits lifts it to", async () => {
+      const { owner, team, project, actAs } = await setup({ hasPaid: false });
+      await Promise.all(Array.from({ length: 20 }, () => seedTemplate({ author: owner, organizationId: team.id, projectId: project.id })));
+
+      const response = await actAs(owner)("/v1/user-templates", { method: "POST", body: { data: { title: "Web", sdl: buildSdl() } } });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({
+        code: "template_quota_reached",
+        message: "Your organization reached its limit of 20 templates. Delete templates you no longer need, or add credits to raise the limit to 500.",
+        data: { counted: "templates", limit: 20, paidLimit: 500 }
+      });
+      expect(await templatesIn(team.id)).toHaveLength(20);
+    });
+
+    it("creates a 21st template in an organization that paid", async () => {
+      const { owner, team, project, actAs } = await setup({ hasPaid: true });
+      await Promise.all(Array.from({ length: 20 }, () => seedTemplate({ author: owner, organizationId: team.id, projectId: project.id })));
+
+      const response = await actAs(owner)("/v1/user-templates", { method: "POST", body: { data: { title: "Web", sdl: buildSdl() } } });
+
+      expect(response.status).toBe(201);
+      expect(await templatesIn(team.id)).toHaveLength(21);
     });
   });
 
@@ -871,7 +909,7 @@ describe("Marketplace template publishing", () => {
     it("answers 429 once the caller saved too many versions this hour, as the versions route does", async () => {
       const { owner, team, project, actAs } = await setup();
       const template = await seedTemplate({ author: owner, organizationId: team.id, projectId: project.id });
-      await seedVersions({ templateId: template.id, createdById: owner.id, count: 60, minutesAgo: 30 });
+      await seedTemplateRateLimitEvents({ action: "version", userId: owner.id, organizationId: team.id, count: 60, minutesAgo: 30 });
 
       const response = await actAs(owner)("/v1/user/saveTemplate", {
         method: "POST",
@@ -881,14 +919,12 @@ describe("Marketplace template publishing", () => {
       expect(response.status).toBe(429);
       expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(29 * 60);
       expect(await response.json()).toMatchObject({ code: "template_rate_limited", data: { action: "version", scope: "user", limit: 60 } });
-      expect(await versionsOf(template.id)).toHaveLength(61);
+      expect(await versionsOf(template.id)).toHaveLength(1);
     });
 
     it("answers 429 once the caller created too many templates this hour, as the create route does", async () => {
-      const { owner, team, project, actAs } = await setup();
-      await Promise.all(
-        Array.from({ length: 20 }, () => seedTemplate({ author: owner, organizationId: team.id, projectId: project.id, withoutVersion: true }))
-      );
+      const { owner, team, actAs } = await setup();
+      await seedTemplateRateLimitEvents({ action: "create", userId: owner.id, organizationId: team.id, count: 20, minutesAgo: 1 });
 
       const response = await actAs(owner)("/v1/user/saveTemplate", {
         method: "POST",
@@ -897,21 +933,47 @@ describe("Marketplace template publishing", () => {
 
       expect(response.status).toBe(429);
       expect(await response.json()).toMatchObject({ code: "template_rate_limited", data: { action: "create", scope: "user", limit: 20 } });
-      expect(await templatesIn(team.id)).toHaveLength(20);
+      expect(await templatesIn(team.id)).toHaveLength(0);
     });
 
-    it("keeps saving past the limits while template_marketplace is off", async () => {
+    it("holds a save to the limits while template_marketplace is off", async () => {
       const { owner, team, project, actAs } = await setup({ isMarketplaceOn: false });
       const template = await seedTemplate({ author: owner, organizationId: team.id, projectId: project.id });
-      await seedVersions({ templateId: template.id, createdById: owner.id, count: 60, minutesAgo: 30 });
+      await seedTemplateRateLimitEvents({ action: "version", userId: owner.id, organizationId: team.id, count: 60, minutesAgo: 30 });
 
       const response = await actAs(owner)("/v1/user/saveTemplate", {
         method: "POST",
         body: { ...legacySaveOf(template, buildSdl({ image: "nginx:1.26" })), isPublic: false }
       });
 
-      expect(response.status).toBe(200);
-      expect(await versionsOf(template.id)).toHaveLength(62);
+      expect(response.status).toBe(429);
+      expect(await versionsOf(template.id)).toHaveLength(1);
+    });
+
+    it("holds a new template to the organization's quota while template_marketplace is off", async () => {
+      const { owner, team, project, actAs } = await setup({ isMarketplaceOn: false, hasPaid: false });
+      await Promise.all(Array.from({ length: 20 }, () => seedTemplate({ author: owner, organizationId: team.id, projectId: project.id })));
+
+      const response = await actAs(owner)("/v1/user/saveTemplate", {
+        method: "POST",
+        body: { sdl: buildSdl(), title: "Web", cpu: 1000, ram: 1024 * MEBIBYTE, storage: 2 * GIBIBYTE, isPublic: false }
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "template_quota_reached", data: { counted: "templates", limit: 20 } });
+      expect(await templatesIn(team.id)).toHaveLength(20);
+    });
+
+    it("refuses an SDL longer than a deployment accepts", async () => {
+      const { owner, actAs } = await setup({ isMarketplaceOn: false });
+      const sdl = `${buildSdl()}\n#${"x".repeat(128 * 1024)}`;
+
+      const response = await actAs(owner)("/v1/user/saveTemplate", {
+        method: "POST",
+        body: { sdl, title: "Web", cpu: 1000, ram: 1024 * MEBIBYTE, storage: 2 * GIBIBYTE, isPublic: false }
+      });
+
+      expect(response.status).toBe(400);
     });
 
     it("saves as it always did while template_marketplace is off", async () => {
@@ -1039,33 +1101,6 @@ describe("Marketplace template publishing", () => {
     await db()
       .insert(resolveTable("TemplatePublishers"))
       .values({ handle: `publisher-${faker.string.alphanumeric(10).toLowerCase()}`, ...input });
-  }
-
-  async function seedAcceptances(input: { templateId: string; userId: string; organizationId: string; count: number; minutesAgo: number }) {
-    const { count, minutesAgo, ...acceptance } = input;
-    await db()
-      .insert(resolveTable("TemplateTermsAcceptances"))
-      .values(
-        Array.from({ length: count }, () => ({
-          ...acceptance,
-          termsVersion: COMMUNITY_TEMPLATE_TERMS_VERSION,
-          acceptedAt: sql`now() - make_interval(mins => ${minutesAgo})`
-        }))
-      );
-  }
-
-  async function seedVersions(input: { templateId: string; createdById: string; count: number; minutesAgo: number }) {
-    const { count, minutesAgo, ...version } = input;
-    await db()
-      .insert(resolveTable("TemplateVersions"))
-      .values(
-        Array.from({ length: count }, (_, index) => ({
-          ...version,
-          version: index + 2,
-          sdl: buildSdl(),
-          createdAt: sql`now() - make_interval(mins => ${minutesAgo})`
-        }))
-      );
   }
 
   async function storedTemplate(id: string) {

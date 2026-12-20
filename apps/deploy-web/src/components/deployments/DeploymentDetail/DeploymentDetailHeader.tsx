@@ -41,6 +41,7 @@ import {
   resolveDeploymentGpus,
   summarizeWorkloadStatusUnlessWithheld
 } from "./DeploymentPlacements/placementModel";
+import { DeploymentTemplateSource } from "./DeploymentTemplateSource/DeploymentTemplateSource";
 import { DeploymentVisitControl } from "./DeploymentVisitControl/DeploymentVisitControl";
 import { DeploymentStatusBadge } from "./DeploymentStatusBadge";
 import { RuntimeLimitMeter } from "./RuntimeLimitMeter";
@@ -66,6 +67,7 @@ export const DEPENDENCIES = {
   TrialDeploymentBadge,
   DeploymentProjectBreadcrumb,
   DeploymentCreatedBy,
+  DeploymentTemplateSource,
   AskAssistantButton
 };
 
@@ -159,6 +161,7 @@ export const DeploymentDetailHeader: FC<DeploymentDetailHeaderProps> = ({
           )}
         </div>
         <d.DeploymentCreatedBy dseq={deployment.dseq} />
+        <d.DeploymentTemplateSource dseq={deployment.dseq} />
         <div className="flex flex-wrap items-center gap-2">
           <d.DeploymentVisitControl leases={leases ?? []} providers={providers} />
           {status.tone === "warning" ? (

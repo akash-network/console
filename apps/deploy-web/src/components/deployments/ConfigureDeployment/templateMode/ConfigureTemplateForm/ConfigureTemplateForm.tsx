@@ -16,6 +16,7 @@ import { describeTemplateRefusal } from "@src/components/templates/describeTempl
 import { FORK_REFUSAL_MESSAGES, readForkRefusal } from "@src/components/templates/fork/readForkRefusal";
 import { publishFixLinksOf } from "@src/components/templates/publishing/publishReadiness";
 import { readTemplateRateLimit } from "@src/components/templates/publishing/readPublishRefusal";
+import { readTemplateQuota } from "@src/components/templates/quota/readTemplateQuota";
 import { zodFormResolver } from "@src/lib/zod/zodFormResolver/zodFormResolver";
 import { useCreateTemplateMutation, useCreateTemplateVersionMutation } from "@src/queries/useUserTemplateQueries";
 import type { SdlBuilderFormValuesType } from "@src/types";
@@ -302,7 +303,7 @@ const TemplateForm: FC<Omit<Props, "askedValues">> = ({
     enqueueSnackbar(
       <d.Snackbar
         title="Couldn't save the template"
-        subTitle={knownReason ?? describeTemplateRefusal(error) ?? readTemplateRateLimit(error) ?? "Try again in a moment."}
+        subTitle={knownReason ?? describeTemplateRefusal(error) ?? readTemplateRateLimit(error) ?? readTemplateQuota(error) ?? "Try again in a moment."}
         iconVariant="error"
       />,
       {

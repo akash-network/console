@@ -182,7 +182,7 @@ describe(TemplatePublishService.name, () => {
         "findWritable",
         "begin",
         "lockWritable",
-        "assertWithinLimits",
+        "recordWithinLimits",
         "findOrCreate",
         "recordAcceptance",
         "recordCheckResults",
@@ -191,7 +191,7 @@ describe(TemplatePublishService.name, () => {
         "getTemplate"
       ]);
       expect(templateWriteAccessService.lockWritable).toHaveBeenCalledWith(template.id, "update");
-      expect(templateRateLimiterService.assertWithinLimits).toHaveBeenCalledWith("publish", { userId: user.id, organizationId: template.organizationId });
+      expect(templateRateLimiterService.recordWithinLimits).toHaveBeenCalledWith("publish", { userId: user.id, organizationId: template.organizationId });
       expect(repositories.acceptances.record).toHaveBeenCalledWith({
         templateId: template.id,
         userId: user.id,
@@ -278,7 +278,7 @@ describe(TemplatePublishService.name, () => {
     it("publishes nothing once a limit is reached, before judging anything else", async () => {
       const rateLimitError = createError(429, "Too many", { errorCode: "template_rate_limited" });
       const { service, template, repositories, templateRateLimiterService, stripeTransactionRepository } = setup({ isEmailVerified: false });
-      templateRateLimiterService.assertWithinLimits.mockRejectedValue(rateLimitError);
+      templateRateLimiterService.recordWithinLimits.mockRejectedValue(rateLimitError);
 
       await expect(service.publish(template.id, COMMUNITY_TEMPLATE_TERMS_VERSION)).rejects.toBe(rateLimitError);
       expect(stripeTransactionRepository.hasSucceededPayment).not.toHaveBeenCalled();
@@ -389,8 +389,8 @@ describe(TemplatePublishService.name, () => {
     const publishChecksService = mock<PublishChecksService>();
     publishChecksService.run.mockResolvedValue(input.checkResults ?? PASSED_CHECKS);
     const templateRateLimiterService = mock<TemplateRateLimiterService>();
-    templateRateLimiterService.assertWithinLimits.mockImplementation(async () => {
-      steps.push("assertWithinLimits");
+    templateRateLimiterService.recordWithinLimits.mockImplementation(async () => {
+      steps.push("recordWithinLimits");
     });
     const txService = mock<TxService>({
       transaction: vi.fn(async callback => {

@@ -243,6 +243,37 @@ describe(TemplateReadmeTab.name, () => {
     expect(screen.getByRole("textbox", { name: "README" })).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      "the organization keeps all the versions it may",
+      new ApiError(
+        403,
+        { code: "template_quota_reached", message: "Your organization reached its limit of 200 saved template versions. Delete templates you no longer need." },
+        "forbidden"
+      ),
+      "Your organization reached its limit of 200 saved template versions. Delete templates you no longer need."
+    ],
+    [
+      "a rate limit is reached",
+      new ApiError(
+        429,
+        { code: "template_rate_limited", message: "You reached the limit of 60 saved versions per hour. Try again in 12 minutes." },
+        "too many"
+      ),
+      "You reached the limit of 60 saved versions per hour. Try again in 12 minutes."
+    ]
+  ])("shows the server's wording when %s", async (_, saveError, message) => {
+    const { enqueueSnackbar } = setup({ canEdit: true, saveError });
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit README" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save README" }));
+
+    expect(enqueueSnackbar).toHaveBeenCalledWith(
+      expect.objectContaining({ props: expect.objectContaining({ title: "Couldn't save the README", subTitle: message }) }),
+      { variant: "error" }
+    );
+  });
+
   function setup(input: { canEdit?: boolean; readme?: string | null; saveError?: unknown }) {
     const createVersion = vi.fn<CreateVersionMutation["mutateAsync"]>(async () => {
       if (input.saveError) throw input.saveError;

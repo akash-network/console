@@ -23,6 +23,7 @@ import type { ImageFieldCue } from "../ImageFieldCueProvider/ImageFieldCueProvid
 import { ImageFieldCueProvider } from "../ImageFieldCueProvider/ImageFieldCueProvider";
 import type { ImportedDeploymentState } from "../importDeploymentState/importDeploymentState";
 import { MarketplacePane } from "../MarketplacePane/MarketplacePane";
+import { SaveAsTemplateButton } from "../SaveAsTemplateButton/SaveAsTemplateButton";
 import { SdlImportExport } from "../SdlImportExport/SdlImportExport";
 import { SdlPreviewPane } from "../SdlPreviewPane/SdlPreviewPane";
 import { useSdlPreviewPanel } from "../SdlPreviewPane/useSdlPreviewPanel";
@@ -60,6 +61,7 @@ export const DEPENDENCIES = {
   BackgroundCloseToast,
   NoBidsNotice,
   SdlImportExport,
+  SaveAsTemplateButton,
   ResetConfigurationButton,
   SdlPreviewPane,
   GpuQuoteRequestFlow,
@@ -327,6 +329,7 @@ export const ConfigureWorkspace: FC<Props> = ({
                       toolbar={
                         <div className="flex items-center gap-1">
                           <d.SdlImportExport variant="toolbar" sdl={sdl} deploymentName={deploymentName} canImport={isEditable} onImport={onImport} />
+                          <d.SaveAsTemplateButton sdl={sdl} deploymentName={deploymentName} disabled={!isEditable} />
                           <d.ResetConfigurationButton disabled={!isEditable} onReset={onReset} />
                         </div>
                       }

@@ -1,3 +1,4 @@
+import { faker } from "@faker-js/faker";
 import { container } from "tsyringe";
 import { describe, expect, it, vi } from "vitest";
 
@@ -30,10 +31,12 @@ describe(RecomputeTemplateScoresHandler.name, () => {
     const rising = await seedTemplate({ visibility: "public" });
     const fading = await seedTemplate({ visibility: "public" });
     const repeatUser = await seedUser();
+    const weekLongDeploymentId = faker.string.uuid();
     await Promise.all([
       stillRunning(rising.id, { userId: repeatUser.id }),
       stillRunning(rising.id, { userId: repeatUser.id }),
-      stillRunning(rising.id),
+      stillRunning(rising.id, { deploymentSettingId: weekLongDeploymentId }),
+      seedTemplateUsageEvent({ templateRef: rising.id, action: "still_running_7d", deploymentSettingId: weekLongDeploymentId, createdAt: daysAgo(0) }),
       stillRunning(rising.id, { isTrial: true }),
       stillRunning(rising.id, { isTrial: true }),
       stillRunning(rising.id, { createdAt: daysAgo(7) }),
@@ -55,13 +58,26 @@ describe(RecomputeTemplateScoresHandler.name, () => {
         {
           source: "console",
           templateRef: rising.id,
-          popularScore: 3.3507,
+          popularScore: 5.3507,
           trendingScore: 0.75,
           weeklyDeployers: 2,
           isTrending: true,
           breakdown: {
-            version: 1,
-            popular: { windowDays: 180, halfLifeDays: 30, trialWeight: 0.25, paid: 3, trial: 2, decayedPaid: 2.8507, decayedTrial: 2 },
+            version: 2,
+            popular: {
+              windowDays: 180,
+              halfLifeDays: 30,
+              trialWeight: 0.25,
+              sevenDayBonusWeight: 2,
+              paid: 3,
+              trial: 2,
+              paid7d: 1,
+              trial7d: 0,
+              decayedPaid: 2.8507,
+              decayedTrial: 2,
+              decayedPaid7d: 1,
+              decayedTrial7d: 0
+            },
             trending: {
               windowDays: 7,
               minVolume: 2,
@@ -161,13 +177,21 @@ describe(RecomputeTemplateScoresHandler.name, () => {
     const config: TemplateMarketplaceConfig = {
       ...container.resolve(TEMPLATE_MARKETPLACE_CONFIG),
       TEMPLATE_SCORE_TRIAL_WEIGHT: 0.1,
+      TEMPLATE_SCORE_SEVEN_DAY_BONUS_WEIGHT: 1.5,
       TEMPLATE_SCORE_POPULAR_HALF_LIFE_DAYS: 2,
       TEMPLATE_SCORE_POPULAR_WINDOW_DAYS: 3,
       TEMPLATE_SCORE_TRENDING_WINDOW_DAYS: 4,
       TEMPLATE_SCORE_TRENDING_MIN_VOLUME: 5
     };
 
-    expect(scoringSettingsOf(config)).toEqual({ trialWeight: 0.1, popularHalfLifeDays: 2, popularWindowDays: 3, trendingWindowDays: 4, trendingMinVolume: 5 });
+    expect(scoringSettingsOf(config)).toEqual({
+      trialWeight: 0.1,
+      sevenDayBonusWeight: 1.5,
+      popularHalfLifeDays: 2,
+      popularWindowDays: 3,
+      trendingWindowDays: 4,
+      trendingMinVolume: 5
+    });
   });
 
   function byTemplateRef(left: { templateRef: string }, right: { templateRef: string }) {

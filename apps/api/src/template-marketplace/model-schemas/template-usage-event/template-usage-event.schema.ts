@@ -8,7 +8,15 @@ export const templateSourceEnum = pgEnum("template_source", ["console", "awesome
 
 export type TemplateSource = (typeof templateSourceEnum.enumValues)[number];
 
-export const templateUsageActionEnum = pgEnum("template_usage_action", ["deploy", "lease_created", "still_running_24h", "fork", "favorite", "unfavorite"]);
+export const templateUsageActionEnum = pgEnum("template_usage_action", [
+  "deploy",
+  "lease_created",
+  "still_running_24h",
+  "fork",
+  "favorite",
+  "unfavorite",
+  "still_running_7d"
+]);
 
 export type TemplateUsageAction = (typeof templateUsageActionEnum.enumValues)[number];
 

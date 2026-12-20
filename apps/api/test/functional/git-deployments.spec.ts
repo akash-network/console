@@ -6,6 +6,8 @@ import { generateKeyPairSync } from "node:crypto";
 import { container } from "tsyringe";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ApiKeyRepository } from "@src/auth/repositories/api-key/api-key.repository";
+import { ApiKeyGeneratorService } from "@src/auth/services/api-key/api-key-generator.service";
 import { UserAuthTokenService } from "@src/auth/services/user-auth-token/user-auth-token.service";
 import type { ApiPgDatabase } from "@src/core";
 import { JOB_NAME, POSTGRES_DB, resolveTable } from "@src/core";
@@ -18,13 +20,25 @@ import type {
   ListAppBuildsResponse,
   ListAppsResponse
 } from "@src/git-deployment/http-schemas/app.schema";
-import type { GithubInstallUrlResponse, ListGithubRepositoriesResponse } from "@src/git-deployment/http-schemas/github.schema";
+import type {
+  GithubAuthorizationResponse,
+  GithubAuthorizeUrlResponse,
+  GithubInstallUrlResponse,
+  ListGithubRepositoriesResponse
+} from "@src/git-deployment/http-schemas/github.schema";
 import { signInstallState } from "@src/git-deployment/lib/install-state/install-state";
 import { mintReportToken } from "@src/git-deployment/lib/report-token/report-token";
 import { APP_RUNTIME } from "@src/git-deployment/providers/app-runtime.provider";
 import { AdvanceAppBuildHandler } from "@src/git-deployment/services/advance-app-build/advance-app-build.handler";
 import { AdvanceAppBuild } from "@src/git-deployment/services/advance-app-build/advance-app-build.job";
-import { BUILD_FAILED_MESSAGE, NO_IMAGE_MESSAGE, SUPERSEDED_MESSAGE } from "@src/git-deployment/services/app-build/app-build.service";
+import {
+  BUILD_FAILED_MESSAGE,
+  IMAGE_SIZE_UNKNOWN_MESSAGE,
+  NO_IMAGE_MESSAGE,
+  SUPERSEDED_MESSAGE,
+  UNBOUND_IMAGE_MESSAGE
+} from "@src/git-deployment/services/app-build/app-build.service";
+import { PruneAppImagesHandler } from "@src/git-deployment/services/prune-app-images/prune-app-images.handler";
 import { QueuePushedAppBuildHandler } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.handler";
 import { QueuePushedAppBuild } from "@src/git-deployment/services/queue-pushed-app-build/queue-pushed-app-build.job";
 import { ProjectRepository } from "@src/organization/repositories/project/project.repository";
@@ -32,9 +46,15 @@ import { app } from "@src/rest-app";
 import type { UserOutput } from "@src/user/repositories";
 
 import { createGithubInstallationId, seedApp, seedAppBuild, seedGithubInstallation } from "@test/seeders/db/git-deployment.seeder";
-import { fileIntoPersonalOrganization } from "@test/seeders/db/organization.seeder";
-import { seedUser } from "@test/seeders/db/user-with-wallet.seeder";
-import { buildRefOf, FakeAppRuntime } from "@test/services/fake-app-runtime";
+import {
+  fileIntoPersonalOrganization,
+  seedOrganizationMember,
+  seedOrganizationWithOwner,
+  seedProject,
+  seedProjectMember
+} from "@test/seeders/db/organization.seeder";
+import { seedOrganizationWallet, seedUser } from "@test/seeders/db/user-with-wallet.seeder";
+import { buildRefOf, FakeAppRuntime, UNFUNDED_MESSAGE } from "@test/services/fake-app-runtime";
 import { FAKE_GITHUB_OAUTH_CODE, FakeGithub } from "@test/services/fake-github";
 import { expectJobCompleted, findJobRows, makeJobDue, useJobWorkers } from "@test/services/job-queue-harness";
 
@@ -44,7 +64,16 @@ const WEB_URL = "http://console.git-deployments.test";
 const GITHUB_APP_SLUG = "akash-console-functional";
 const GITHUB_APP_CLIENT_SECRET = faker.string.alphanumeric(32);
 const WEBHOOK_SECRET = faker.string.alphanumeric(32);
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
+const CONFIG_BYTES = 4_000;
+const PAT_REQUESTS_PER_USER = 20;
 const NEXT_APP = { "package.json": JSON.stringify({ name: "web", dependencies: { next: "15.0.0" } }), "pages/index.js": "export default () => 'hi';\n" };
+const MONOREPO = {
+  "package.json": JSON.stringify({ name: "monorepo", workspaces: ["apps/*"] }),
+  "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { astro: "5.0.0" } }),
+  "apps/web/src/pages/index.astro": "<h1>hi</h1>\n"
+};
 
 const FLAG_GATED_ROUTES = [
   { method: "POST", path: "/v1/app-repositories/preview" },
@@ -58,6 +87,8 @@ const FLAG_GATED_ROUTES = [
   { method: "POST", path: "/v1/apps/{id}/builds/{buildId}/rollback" },
   { method: "GET", path: "/v1/github/installations" },
   { method: "POST", path: "/v1/github/install-urls" },
+  { method: "POST", path: "/v1/github/authorize-urls" },
+  { method: "POST", path: "/v1/github/authorizations" },
   { method: "POST", path: "/v1/github/installations" },
   { method: "GET", path: "/v1/github/installations/{id}/repositories" }
 ];
@@ -65,7 +96,11 @@ const FLAG_GATED_ROUTES = [
 const runtime = new FakeAppRuntime();
 container.register(APP_RUNTIME, { useValue: runtime });
 
-const jobWorkers = useJobWorkers(() => [container.resolve(AdvanceAppBuildHandler), container.resolve(QueuePushedAppBuildHandler)]);
+const jobWorkers = useJobWorkers(() => [
+  container.resolve(AdvanceAppBuildHandler),
+  container.resolve(QueuePushedAppBuildHandler),
+  container.resolve(PruneAppImagesHandler)
+]);
 
 describe("Git deployments", () => {
   let server: ServerType;
@@ -166,7 +201,7 @@ describe("Git deployments", () => {
       expect(await response.json()).toMatchObject({ code: "github_authorization_refused" });
     });
 
-    it("refuses an installation the user cannot manage on GitHub", async () => {
+    it("refuses an installation GitHub does not list for the user", async () => {
       const { owner, request, findInstallations } = await setup();
 
       const response = await request("/v1/github/installations", {
@@ -177,6 +212,106 @@ describe("Git deployments", () => {
 
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: "github_installation_forbidden" });
+      expect(await findInstallations(owner.organization.id)).toEqual([]);
+    });
+
+    it("refuses an installation covering repositories the user cannot read on GitHub", async () => {
+      const { owner, request, findInstallations } = await setup();
+      const readableRepository = createFakeRepository({ isPrivate: true });
+      createFakeRepository({ isPrivate: true });
+
+      const response = await request("/v1/github/installations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { installationId: String(github.installationId), code: github.addCollaborator([readableRepository]), state: installStateFor(owner) } }
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "github_installation_forbidden" });
+      expect(await findInstallations(owner.organization.id)).toEqual([]);
+    });
+
+    it("leaves out an installation covering repositories the user cannot read on GitHub", async () => {
+      const { owner, request } = await setup();
+      const readableRepository = createFakeRepository({ isPrivate: true });
+      createFakeRepository({ isPrivate: true });
+
+      const response = await request("/v1/github/authorizations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { code: github.addCollaborator([readableRepository]), state: installStateFor(owner) } }
+      });
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({ data: { installations: [] } });
+    });
+
+    it("connects an installation whose every repository the user can read, picked after GitHub's authorization screen", async () => {
+      const { owner, request, findInstallations } = await setup();
+      createFakeRepository({ isPrivate: true });
+
+      const authorizeUrlResponse = await request("/v1/github/authorize-urls", { method: "POST", token: owner.token });
+      const { data } = (await authorizeUrlResponse.json()) as GithubAuthorizeUrlResponse;
+      const callback = await followAuthorizeScreen(data.url);
+      const authorizationResponse = await request("/v1/github/authorizations", { method: "POST", token: owner.token, body: { data: callback } });
+      const { data: authorization } = (await authorizationResponse.json()) as GithubAuthorizationResponse;
+      const response = await request("/v1/github/installations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { choice: authorization.installations[0]?.choice } }
+      });
+
+      const authorizeUrl = new URL(data.url);
+      expect(authorizeUrlResponse.status).toBe(201);
+      expect(`${authorizeUrl.origin}${authorizeUrl.pathname}`).toBe(`${github.url}/login/oauth/authorize`);
+      expect(authorizeUrl.searchParams.get("client_id")).toBe("functional-client-id");
+      expect(authorizationResponse.status).toBe(201);
+      expect(authorization.installations).toEqual([
+        { accountLogin: github.accountLogin, accountType: "Organization", connectedId: null, choice: expect.any(String) }
+      ]);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({ data: { id: expect.any(String), accountLogin: github.accountLogin, accountType: "Organization" } });
+      expect(await findInstallations(owner.organization.id)).toEqual([
+        expect.objectContaining({ installationId: String(github.installationId), userId: owner.user.id, removedAt: null })
+      ]);
+    });
+
+    it("marks an installation the organization already connected", async () => {
+      const { owner, request } = await setup();
+      const connected = await seedGithubInstallation({
+        organizationId: owner.organization.id,
+        installationId: String(github.installationId),
+        accountLogin: github.accountLogin
+      });
+
+      const response = await request("/v1/github/authorizations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { code: FAKE_GITHUB_OAUTH_CODE, state: installStateFor(owner) } }
+      });
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({ data: { installations: [expect.objectContaining({ connectedId: connected.id })] } });
+    });
+
+    it("refuses an installation choice made by another user", async () => {
+      const { owner, signUp, request, findInstallations } = await setup();
+      const someoneElse = await signUp();
+      const authorization = await request("/v1/github/authorizations", {
+        method: "POST",
+        token: someoneElse.token,
+        body: { data: { code: FAKE_GITHUB_OAUTH_CODE, state: installStateFor(someoneElse) } }
+      });
+      const { data } = (await authorization.json()) as GithubAuthorizationResponse;
+
+      const response = await request("/v1/github/installations", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { choice: data.installations[0]?.choice } }
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "github_install_state_invalid" });
       expect(await findInstallations(owner.organization.id)).toEqual([]);
     });
 
@@ -245,6 +380,10 @@ describe("Git deployments", () => {
           defaultBranch: "main",
           branches: ["main", "staging"],
           preset: { id: "nextjs", label: "Next.js" },
+          readiness: [
+            { code: "node_no_lockfile", severity: "warning", message: expect.stringContaining("package-lock.json") },
+            { code: "node_no_start", severity: "warning", message: expect.stringContaining("no start script") }
+          ],
           suggestedName: repository.split("/")[1]
         }
       });
@@ -260,6 +399,75 @@ describe("Git deployments", () => {
       expect(await response.json()).toMatchObject({ code: "app_repository_not_found" });
     });
 
+    it.each([
+      {
+        githubStatus: 403,
+        status: 403,
+        code: "github_access_refused",
+        message: "GitHub refused to let Console read this repository. Its owner may limit which apps and tokens can read it."
+      },
+      {
+        githubStatus: 500,
+        status: 503,
+        code: "github_unavailable",
+        message: "GitHub could not be read right now (it answered with status 500). Try again in a few minutes."
+      }
+    ])("tells why GitHub would not serve the repository when it answers $githubStatus", async ({ githubStatus, status, code, message }) => {
+      const { owner, request } = await setup();
+      const repository = createFakeRepository();
+      nock(github.url, { allowUnmocked: true }).get(`/repos/${repository}/contents`).query(true).reply(githubStatus, { message: "Refused" });
+
+      const response = await request("/v1/app-repositories/preview", { method: "POST", token: owner.token, body: { data: { repository } } });
+
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ code, message });
+    });
+
+    it("detects the framework of the root directory of a monorepo", async () => {
+      const { owner, request } = await setup();
+      const repository = createFakeRepository({ files: MONOREPO });
+
+      const response = await request("/v1/app-repositories/preview", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { repository, rootDirectory: "./apps/web/" } }
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ data: { repository, preset: { id: "astro", label: "Astro" } } });
+    });
+
+    it("answers 400 for a root directory the default branch does not have", async () => {
+      const { owner, request } = await setup();
+      const repository = createFakeRepository({ files: MONOREPO });
+
+      const response = await request("/v1/app-repositories/preview", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { repository, rootDirectory: "apps/api" } }
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "app_root_directory_not_found", message: "Directory apps/api was not found on branch main" });
+    });
+
+    it.each(["../secrets", "apps/../..", "/etc", "apps\\web", "apps/web\u0000"])(
+      "answers 400 for the root directory %j, which could leave the repository",
+      async rootDirectory => {
+        const { owner, request } = await setup();
+        const repository = createFakeRepository({ files: MONOREPO });
+
+        const response = await request("/v1/app-repositories/preview", {
+          method: "POST",
+          token: owner.token,
+          body: { data: { repository, rootDirectory } }
+        });
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ code: "validation_error", data: [expect.objectContaining({ path: ["data", "rootDirectory"] })] });
+      }
+    );
+
     it("answers 400 for something that names no GitHub repository", async () => {
       const { owner, request } = await setup();
 
@@ -271,6 +479,27 @@ describe("Git deployments", () => {
 
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ code: "app_repository_invalid" });
+    });
+
+    it("refuses a user who spent their hourly share of Console's GitHub token, still answering repeated previews and other users", async () => {
+      const { owner, signUp, request } = await setup();
+      const preview = (member: Member, repository: string) =>
+        request("/v1/app-repositories/preview", { method: "POST", token: member.token, body: { data: { repository } } });
+      const requestsPerPreview = 4;
+      const spendingRepositories = Array.from({ length: PAT_REQUESTS_PER_USER / requestsPerPreview }, () => createFakeRepository());
+      const statuses: number[] = [];
+      for (const repository of spendingRepositories) statuses.push((await preview(owner, repository)).status);
+
+      const refused = await preview(owner, createFakeRepository());
+      const repeated = await preview(owner, spendingRepositories[0]);
+      const otherUser = await preview(await signUp(), createFakeRepository());
+
+      expect(statuses).toEqual(spendingRepositories.map(() => 200));
+      expect(refused.status).toBe(429);
+      expect(await refused.json()).toMatchObject({ code: "github_budget_exceeded" });
+      expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3500);
+      expect(repeated.status).toBe(200);
+      expect(otherUser.status).toBe(200);
     });
   });
 
@@ -284,16 +513,17 @@ describe("Git deployments", () => {
       const created = await request("/v1/apps", {
         method: "POST",
         token: owner.token,
-        body: { data: { name: "web", repository, githubInstallationId: installation.id } }
+        body: { data: { name: "web", repository, githubInstallationId: installation.id, env: { NEXT_PUBLIC_API_URL: "https://api.example.com" } } }
       });
       const { data: createdApp } = (await created.json()) as AppResponse;
       const buildId = createdApp.latestBuild?.id ?? "";
       runtime.serve(createdApp.id, { state: "ready", url });
       const digest = servePushedImage(createdApp.id, buildId);
       await expectJobCompleted(JOB, { data: { buildId, step: "start" } });
+      const buildEnv = runtime.runOf(buildId)?.env;
       const token = runtime.reportTokenOf(buildId) ?? "";
       const logsResponse = await reportLogs(buildId, { offset: 0, chunk: "Building with Cloud Native Buildpacks\n", token });
-      const resultResponse = await reportResult(buildId, { status: "succeeded", token });
+      const resultResponse = await reportResult(buildId, { status: "succeeded", digest, token });
       await waitForProduction(createdApp.id, buildId, owner.token);
 
       expect(created.status).toBe(201);
@@ -308,6 +538,8 @@ describe("Git deployments", () => {
         latestBuild: { id: buildId, trigger: "import", status: "queued", branch: "main" }
       });
       expect([logsResponse.status, resultResponse.status]).toEqual([204, 204]);
+      expect(buildEnv).toMatchObject({ CONSOLE_APP_ENV: `NEXT_PUBLIC_API_URL:${Buffer.from("https://api.example.com").toString("base64")}` });
+      expect(buildEnv).not.toHaveProperty("NEXT_PUBLIC_API_URL");
       expect(runtime.releasesOf(createdApp.id)).toEqual([{ image: `${REGISTRY_HOST}/apps/${createdApp.id}@${digest}`, credentials: undefined }]);
       expect(await readApp(createdApp.id, owner.token)).toMatchObject({
         productionUrl: url,
@@ -315,6 +547,68 @@ describe("Git deployments", () => {
         latestBuild: { id: buildId, status: "ready", hasImage: true, isProduction: true, error: null }
       });
       expect(await readBuild(createdApp.id, buildId, owner.token)).toMatchObject({ logs: "Building with Cloud Native Buildpacks\n", status: "ready" });
+    });
+
+    it("builds the root directory of a monorepo", async () => {
+      const { owner, request, findApp } = await setup();
+      const repository = createFakeRepository({ files: MONOREPO });
+
+      const created = await request("/v1/apps", {
+        method: "POST",
+        token: owner.token,
+        body: { data: { name: "web", repository, rootDirectory: "apps//web/" } }
+      });
+      const { data: createdApp } = (await created.json()) as AppResponse;
+      const buildId = createdApp.latestBuild?.id ?? "";
+      await expectJobCompleted(JOB, { data: { buildId, step: "start" } });
+
+      expect(created.status).toBe(201);
+      expect(createdApp).toMatchObject({ rootDirectory: "apps/web", preset: "astro" });
+      expect(await findApp(createdApp.id)).toMatchObject({ rootDirectory: "apps/web" });
+      expect(runtime.runOf(buildId)?.env).toMatchObject({ CONSOLE_APP_DIR: "apps/web" });
+    });
+
+    it("files the repository root for an app that names no root directory", async () => {
+      const { owner, request, findApp } = await setup();
+      const repository = createFakeRepository();
+
+      const created = await request("/v1/apps", { method: "POST", token: owner.token, body: { data: { name: "web", repository, rootDirectory: "" } } });
+      const { data: createdApp } = (await created.json()) as AppResponse;
+
+      expect(created.status).toBe(201);
+      expect(createdApp).toMatchObject({
+        rootDirectory: null,
+        preset: "nextjs",
+        readiness: [expect.objectContaining({ code: "node_no_lockfile" }), expect.objectContaining({ code: "node_no_start" })]
+      });
+      expect(await findApp(createdApp.id)).toMatchObject({ rootDirectory: null });
+    });
+
+    it.each([
+      { reason: "the branch does not have", rootDirectory: "apps/api", code: "app_root_directory_not_found" },
+      { reason: "climbs out of the repository", rootDirectory: "apps/web/../../..", code: "validation_error" },
+      { reason: "is over 256 characters long", rootDirectory: "a".repeat(257), code: "validation_error" }
+    ])("answers 400 and files nothing for a root directory that $reason", async ({ rootDirectory, code }) => {
+      const { owner, request, findAppsOf } = await setup();
+      const repository = createFakeRepository({ files: MONOREPO });
+
+      const response = await request("/v1/apps", { method: "POST", token: owner.token, body: { data: { name: "web", repository, rootDirectory } } });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code });
+      expect(await findAppsOf(owner.organization.id)).toEqual([]);
+    });
+
+    it("answers 402 with the deployment refusal and files nothing when the owner cannot fund the first build", async () => {
+      const { owner, request, findAppsOf } = await setup();
+      runtime.makeUnfunded(owner.user.id);
+      const repository = createFakeRepository();
+
+      const response = await request("/v1/apps", { method: "POST", token: owner.token, body: { data: { name: "web", repository } } });
+
+      expect(response.status).toBe(402);
+      expect(await response.json()).toMatchObject({ message: UNFUNDED_MESSAGE, code: "insufficient_balance" });
+      expect(await findAppsOf(owner.organization.id)).toEqual([]);
     });
 
     it("answers a private repository named without an installation like a missing one", async () => {
@@ -371,6 +665,19 @@ describe("Git deployments", () => {
       expect(await findBuild(build.id)).toMatchObject({ logs: "Fetching\nBuilding\n", logsReceivedBytes: 18 });
     });
 
+    it("takes an empty part at the end of the stored log as a sign the build is still working", async () => {
+      const { owner, reportLogs, seedBuildingBuild, findBuild } = await setup();
+      const silentSince = new Date(Date.now() - 120_000);
+      const { build, token } = await seedBuildingBuild(owner, { logs: "Fetching\n", logsReceivedBytes: 9, updatedAt: silentSince });
+
+      const response = await reportLogs(build.id, { offset: 9, chunk: "", token });
+
+      expect(response.status).toBe(204);
+      const heard = await findBuild(build.id);
+      expect(heard).toMatchObject({ logs: "Fetching\n", logsReceivedBytes: 9 });
+      expect(heard.updatedAt.getTime()).toBeGreaterThan(silentSince.getTime());
+    });
+
     it("answers 409 for a part that starts past the end of the stored log", async () => {
       const { owner, reportLogs, seedBuildingBuild, findBuild } = await setup();
       const { build, token } = await seedBuildingBuild(owner);
@@ -397,12 +704,99 @@ describe("Git deployments", () => {
     it("fails a build that reports success without an image in the registry", async () => {
       const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
       const { app: builtApp, build, token } = await seedBuildingBuild(owner);
-      nock(`http://${REGISTRY_HOST}`).head(`/v2/apps/${builtApp.id}/manifests/${build.id}`).reply(404);
+      nock(`http://${REGISTRY_HOST}`).get(`/v2/apps/${builtApp.id}/manifests/${build.id}`).reply(404);
+
+      const response = await reportResult(build.id, { status: "succeeded", digest: createDigest(), token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", error: NO_IMAGE_MESSAGE, image: null });
+    });
+
+    it("fails a free trial's build whose image is over the trial's image limit, without deploying it, and stops its lease", async () => {
+      const { owner, reportResult, seedBuildingBuild, servePushedImage, findBuild } = await setup();
+      await seedOrganizationWallet({ organizationId: owner.organization.id, isTrialing: true });
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
+      const digest = servePushedImage(builtApp.id, build.id, { layerBytes: 2.5 * GB - CONFIG_BYTES });
+
+      const response = await reportResult(build.id, { status: "succeeded", digest, token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({
+        status: "failed",
+        image: null,
+        error:
+          "The image this build pushed is 2.5 GB, over the 2 GB image limit of a free trial. Make the image smaller, or add credits to your account to raise the limit to 10 GB."
+      });
+      expect(runtime.releasesOf(builtApp.id)).toEqual([]);
+      expect(runtime.hasStoppedBuild(buildRefOf(build.id))).toBe(true);
+    });
+
+    it("fails a build whose image the registry cannot account for blob by blob, without deploying it", async () => {
+      const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
+      const [digest, configDigest, layerDigest] = [createDigest(), createDigest(), createDigest()];
+      const registry = nock(`http://${REGISTRY_HOST}`);
+      registry
+        .get(`/v2/apps/${builtApp.id}/manifests/${build.id}`)
+        .reply(
+          200,
+          { config: { digest: configDigest, size: 1 }, layers: [{ digest: layerDigest, size: 1 }] },
+          { "Docker-Content-Digest": digest, "Content-Type": "application/vnd.oci.image.manifest.v1+json" }
+        );
+      registry.head(`/v2/apps/${builtApp.id}/blobs/${configDigest}`).reply(200, undefined, { "Content-Length": "1000" });
+      registry.head(`/v2/apps/${builtApp.id}/blobs/${layerDigest}`).reply(503);
+
+      const response = await reportResult(build.id, { status: "succeeded", digest, token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", image: null, error: IMAGE_SIZE_UNKNOWN_MESSAGE });
+      expect(runtime.releasesOf(builtApp.id)).toEqual([]);
+    });
+
+    it("deploys an image over the trial's image limit for an App whose wallet is not on a trial", async () => {
+      const { owner, reportResult, seedBuildingBuild, servePushedImage, findBuild } = await setup();
+      await seedOrganizationWallet({ organizationId: owner.organization.id, isTrialing: false });
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
+      const digest = servePushedImage(builtApp.id, build.id, { layerBytes: 2.5 * GB });
+
+      const response = await reportResult(build.id, { status: "succeeded", digest, token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({ status: "deploying", image: `${REGISTRY_HOST}/apps/${builtApp.id}@${digest}`, error: null });
+    });
+
+    it("fails a build whose tag resolves to another image than the one it reports pushing, without deploying it, and stops its lease", async () => {
+      const { owner, reportResult, seedBuildingBuild, servePushedImage, findBuild } = await setup();
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
+      servePushedImage(builtApp.id, build.id);
+
+      const response = await reportResult(build.id, { status: "succeeded", digest: createDigest(), token });
+
+      expect(response.status).toBe(204);
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", image: null, error: UNBOUND_IMAGE_MESSAGE });
+      expect(runtime.releasesOf(builtApp.id)).toEqual([]);
+      expect(runtime.hasStoppedBuild(buildRefOf(build.id))).toBe(true);
+    });
+
+    it("fails a build that reports success without the digest it pushed", async () => {
+      const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
+      const { app: builtApp, build, token } = await seedBuildingBuild(owner);
 
       const response = await reportResult(build.id, { status: "succeeded", token });
 
       expect(response.status).toBe(204);
-      expect(await findBuild(build.id)).toMatchObject({ status: "failed", error: NO_IMAGE_MESSAGE, image: null });
+      expect(await findBuild(build.id)).toMatchObject({ status: "failed", image: null, error: UNBOUND_IMAGE_MESSAGE });
+      expect(runtime.releasesOf(builtApp.id)).toEqual([]);
+    });
+
+    it("refuses a result whose digest is not a sha256 digest, leaving the build as it was", async () => {
+      const { owner, reportResult, seedBuildingBuild, findBuild } = await setup();
+      const { build, token } = await seedBuildingBuild(owner);
+
+      const response = await reportResult(build.id, { status: "succeeded", digest: "sha256:not-a-digest", token });
+
+      expect(response.status).toBe(400);
+      expect(await findBuild(build.id)).toEqual(build);
     });
 
     it("ignores the result of a build that already ended", async () => {
@@ -550,6 +944,19 @@ describe("Git deployments", () => {
       expect(await findApp(deployedApp.id)).toMatchObject({ productionBuildId: rollback.id, productionDeploymentRef: deployedApp.productionDeploymentRef });
     });
 
+    it("answers 402 with the deployment refusal and queues no rollback when the owner cannot fund it", async () => {
+      const { owner, request, seedDeployedApp, findBuildsOf, findApp } = await setup();
+      const { deployedApp, earlier, live } = await seedDeployedApp(owner);
+      runtime.makeUnfunded(owner.user.id);
+
+      const response = await request(`/v1/apps/${deployedApp.id}/builds/${earlier.id}/rollback`, { method: "POST", token: owner.token });
+
+      expect(response.status).toBe(402);
+      expect(await response.json()).toMatchObject({ message: UNFUNDED_MESSAGE, code: "insufficient_balance" });
+      expect((await findBuildsOf(deployedApp.id)).map(build => build.id).sort()).toEqual([earlier.id, live.id].sort());
+      expect(await findApp(deployedApp.id)).toMatchObject({ productionBuildId: live.id });
+    });
+
     it("refuses a build that never became ready", async () => {
       const { owner, request, seedDeployedApp } = await setup();
       const { deployedApp } = await seedDeployedApp(owner);
@@ -573,6 +980,19 @@ describe("Git deployments", () => {
   });
 
   describe("POST /v1/apps/{id}/builds", () => {
+    it("answers 402 with the deployment refusal and leaves the unfinished build running when the owner cannot fund a new one", async () => {
+      const { owner, request, seedFollowingApp, findBuildsOf } = await setup();
+      const { followingApp } = await seedFollowingApp(owner);
+      const unfinished = await seedAppBuild({ appId: followingApp.id, status: "building" });
+      runtime.makeUnfunded(owner.user.id);
+
+      const response = await request(`/v1/apps/${followingApp.id}/builds`, { method: "POST", token: owner.token });
+
+      expect(response.status).toBe(402);
+      expect(await response.json()).toMatchObject({ message: UNFUNDED_MESSAGE, code: "insufficient_balance" });
+      expect(await findBuildsOf(followingApp.id)).toEqual([expect.objectContaining({ id: unfinished.id, status: "building" })]);
+    });
+
     it("builds the newest commit of the production branch and replaces the unfinished build", async () => {
       const { owner, request, seedFollowingApp, findBuild } = await setup();
       const { followingApp, repository } = await seedFollowingApp(owner);
@@ -667,6 +1087,49 @@ describe("Git deployments", () => {
     });
   });
 
+  describe("GitHub reads in a team organization", () => {
+    const READS: Array<{ name: string; readOf: (target: { installationId: string; repository: string }) => ReadRequest }> = [
+      { name: "GET /v1/github/installations", readOf: () => ({ path: "/v1/github/installations" }) },
+      {
+        name: "GET /v1/github/installations/{id}/repositories",
+        readOf: ({ installationId }) => ({ path: `/v1/github/installations/${installationId}/repositories` })
+      },
+      {
+        name: "POST /v1/app-repositories/preview",
+        readOf: ({ installationId, repository }) => ({
+          path: "/v1/app-repositories/preview",
+          method: "POST",
+          body: { data: { repository, githubInstallationId: installationId } }
+        })
+      }
+    ];
+    const REFUSED_CALLERS = ["viewer", "memberWithoutGrants", "narrowedProjectKey"] as const;
+    const IMPORTING_CALLERS = ["owner", "memberOfWritableProject"] as const;
+
+    describe.each(READS)("$name", ({ readOf }) => {
+      it.each(REFUSED_CALLERS)("refuses a %s, who cannot import into any project", async caller => {
+        const { request, seedTeamWithPrivateRepository } = await setup();
+        const { credentials, ...target } = await seedTeamWithPrivateRepository();
+        const { path, ...init } = readOf(target);
+
+        const response = await request(path, { ...init, headers: credentials[caller] });
+
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({ code: "app_import_forbidden" });
+      });
+
+      it.each(IMPORTING_CALLERS)("answers a %s, who can import into a project", async caller => {
+        const { request, seedTeamWithPrivateRepository } = await setup();
+        const { credentials, ...target } = await seedTeamWithPrivateRepository();
+        const { path, ...init } = readOf(target);
+
+        const response = await request(path, { ...init, headers: credentials[caller] });
+
+        expect(response.status).toBe(200);
+      });
+    });
+  });
+
   type Setup = Awaited<ReturnType<typeof setup>>;
 
   function configureGitDeployments(githubUrl: string, callbackBaseUrl: string) {
@@ -679,8 +1142,6 @@ describe("Git deployments", () => {
     Object.assign(process.env, {
       GIT_DEPLOYMENTS_REGISTRY_HOST: REGISTRY_HOST,
       GIT_DEPLOYMENTS_REGISTRY_INSECURE: "true",
-      GIT_DEPLOYMENTS_REGISTRY_USERNAME: "",
-      GIT_DEPLOYMENTS_REGISTRY_PASSWORD: "",
       GIT_DEPLOYMENTS_CALLBACK_BASE_URL: callbackBaseUrl,
       GITHUB_API_URL: githubUrl,
       GITHUB_WEB_URL: githubUrl,
@@ -689,7 +1150,9 @@ describe("Git deployments", () => {
       GITHUB_APP_PRIVATE_KEY: privateKey,
       GITHUB_APP_CLIENT_ID: "functional-client-id",
       GITHUB_APP_CLIENT_SECRET: GITHUB_APP_CLIENT_SECRET,
-      GITHUB_APP_WEBHOOK_SECRET: WEBHOOK_SECRET
+      GITHUB_APP_WEBHOOK_SECRET: WEBHOOK_SECRET,
+      GITHUB_PAT: "functional-console-pat",
+      GIT_DEPLOYMENTS_GITHUB_PAT_USER_REQUESTS_PER_HOUR: String(PAT_REQUESTS_PER_USER)
     });
   }
 
@@ -710,13 +1173,24 @@ describe("Git deployments", () => {
     };
   }
 
+  async function followAuthorizeScreen(url: string) {
+    const screen = await (await fetch(url)).text();
+    const callback = new URL(/href="([^"]+)"/.exec(screen)?.[1] ?? WEB_URL);
+
+    return { code: callback.searchParams.get("code"), state: callback.searchParams.get("state") };
+  }
+
   function installStateFor({ user, organization }: { user: { id: string }; organization: { id: string } }) {
     return signInstallState(GITHUB_APP_CLIENT_SECRET, { userId: user.id, organizationId: organization.id, expiresAt: Date.now() + 60_000 });
   }
 
-  function createFakeRepository({ isPrivate = false }: { isPrivate?: boolean } = {}) {
+  function createDigest() {
+    return `sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
+  }
+
+  function createFakeRepository({ isPrivate = false, files = NEXT_APP }: { isPrivate?: boolean; files?: Record<string, string> } = {}) {
     const repository = `${github.accountLogin}/${faker.string.alphanumeric({ length: 12, casing: "lower" })}`;
-    github.createRepository(repository, NEXT_APP, { isPrivate });
+    github.createRepository(repository, files, { isPrivate });
 
     return repository;
   }
@@ -741,6 +1215,25 @@ describe("Git deployments", () => {
     return ((await response.json()) as AppBuildWithLogsResponse).data;
   }
 
+  function createExternalUser() {
+    return { userId: `auth0|${faker.string.alphanumeric(24)}`, username: `user-${faker.string.alphanumeric(12)}`, emailVerified: true };
+  }
+
+  async function seedApiKey(input: { userId: string; organizationId: string; projectId: string }) {
+    const generator = container.resolve(ApiKeyGeneratorService);
+    const secret = generator.generateApiKey();
+    await container.resolve(ApiKeyRepository).create({
+      ...input,
+      name: faker.word.noun(),
+      hashedKey: generator.hashApiKeySha256(secret),
+      keyFormat: generator.obfuscateApiKey(secret)
+    });
+
+    return secret;
+  }
+
+  type ReadRequest = { path: string; method?: string; body?: unknown };
+
   type Member = { user: UserOutput; organization: { id: string }; projectId: string | null; token: string };
 
   async function setup(input: { gitDeploymentsOn?: boolean } = {}) {
@@ -757,7 +1250,7 @@ describe("Git deployments", () => {
     );
 
     async function signUp(): Promise<Member> {
-      const user = await seedUser({ userId: `auth0|${faker.string.alphanumeric(24)}`, username: `user-${faker.string.alphanumeric(12)}`, emailVerified: true });
+      const user = await seedUser(createExternalUser());
       const organization = await fileIntoPersonalOrganization(user);
       const project = await container.resolve(ProjectRepository).findDefaultByOrganizationId(organization.id);
       const token = faker.string.alphanumeric(40);
@@ -766,10 +1259,10 @@ describe("Git deployments", () => {
       return { user, organization, projectId: project?.id ?? null, token };
     }
 
-    async function request(path: string, init: { method?: string; token?: string; body?: unknown } = {}) {
+    async function request(path: string, init: { method?: string; token?: string; body?: unknown; headers?: Record<string, string> } = {}) {
       return await fetch(`${apiUrl}${path}`, {
         method: init.method ?? "GET",
-        headers: { "content-type": "application/json", ...(init.token && { authorization: `Bearer ${init.token}` }) },
+        headers: { "content-type": "application/json", ...(init.token && { authorization: `Bearer ${init.token}` }), ...init.headers },
         body: init.body === undefined ? undefined : JSON.stringify(init.body)
       });
     }
@@ -782,16 +1275,53 @@ describe("Git deployments", () => {
       });
     }
 
-    async function reportResult(buildId: string, { status, token }: { status: "succeeded" | "failed"; token?: string }) {
+    async function reportResult(buildId: string, { status, digest, token }: { status: "succeeded" | "failed"; digest?: string; token?: string }) {
       return await fetch(`${apiUrl}/v1/app-builds/${buildId}/result`, {
         method: "POST",
         headers: { "content-type": "application/json", ...(token && { "x-console-build-token": token }) },
-        body: JSON.stringify({ status })
+        body: JSON.stringify({ status, digest })
       });
     }
 
     async function connectFakeInstallation(member: Member) {
       return await connectFakeInstallationOf(member.organization.id);
+    }
+
+    async function seedTeamWithPrivateRepository() {
+      const { user: teamOwner, organization } = await seedOrganizationWithOwner({ user: createExternalUser() });
+      const [writableProject, viewedProject, unreachableProject] = await Promise.all(
+        Array.from({ length: 3 }, () => seedProject({ organizationId: organization.id, createdByUserId: teamOwner.id }))
+      );
+      const [viewer, memberWithoutGrants, memberOfWritableProject] = await Promise.all(Array.from({ length: 3 }, () => seedUser(createExternalUser())));
+      await Promise.all([
+        seedOrganizationMember({ organizationId: organization.id, userId: viewer.id, role: "viewer" }),
+        seedOrganizationMember({ organizationId: organization.id, userId: memberWithoutGrants.id, role: "member" }),
+        seedOrganizationMember({ organizationId: organization.id, userId: memberOfWritableProject.id, role: "member" })
+      ]);
+      await Promise.all([
+        seedProjectMember({ organizationId: organization.id, projectId: viewedProject.id, userId: viewer.id, role: "viewer" }),
+        seedProjectMember({ organizationId: organization.id, projectId: writableProject.id, userId: memberOfWritableProject.id, role: "member" })
+      ]);
+      const narrowedProjectKey = await seedApiKey({ userId: memberWithoutGrants.id, organizationId: organization.id, projectId: unreachableProject.id });
+      const installation = await connectFakeInstallationOf(organization.id);
+      const sessionOf = (user: UserOutput) => {
+        const token = faker.string.alphanumeric(40);
+        tokens.set(token, user.userId ?? "");
+
+        return { authorization: `Bearer ${token}`, "x-organization-id": organization.id };
+      };
+
+      return {
+        installationId: installation.id,
+        repository: createFakeRepository({ isPrivate: true }),
+        credentials: {
+          owner: sessionOf(teamOwner),
+          viewer: sessionOf(viewer),
+          memberWithoutGrants: sessionOf(memberWithoutGrants),
+          memberOfWritableProject: sessionOf(memberOfWritableProject),
+          narrowedProjectKey: { "x-api-key": narrowedProjectKey }
+        }
+      };
     }
 
     async function seedBuildingBuild(member: Member, overrides: Partial<Parameters<typeof seedAppBuild>[0]> = {}) {
@@ -830,9 +1360,18 @@ describe("Git deployments", () => {
       return { deployedApp: withProduction, earlier, live };
     }
 
-    function servePushedImage(appId: string, buildId: string) {
-      const digest = `sha256:${faker.string.hexadecimal({ length: 64, casing: "lower", prefix: "" })}`;
-      nock(`http://${REGISTRY_HOST}`).head(`/v2/apps/${appId}/manifests/${buildId}`).reply(200, "", { "Docker-Content-Digest": digest });
+    function servePushedImage(appId: string, buildId: string, { layerBytes = 50 * MB }: { layerBytes?: number } = {}) {
+      const [digest, configDigest, layerDigest] = Array.from({ length: 3 }, createDigest);
+      const registry = nock(`http://${REGISTRY_HOST}`);
+      registry
+        .get(`/v2/apps/${appId}/manifests/${buildId}`)
+        .reply(
+          200,
+          { config: { digest: configDigest, size: 1 }, layers: [{ digest: layerDigest, size: 1 }] },
+          { "Docker-Content-Digest": digest, "Content-Type": "application/vnd.oci.image.manifest.v1+json" }
+        );
+      registry.head(`/v2/apps/${appId}/blobs/${configDigest}`).reply(200, undefined, { "Content-Length": String(CONFIG_BYTES) });
+      registry.head(`/v2/apps/${appId}/blobs/${layerDigest}`).reply(200, undefined, { "Content-Length": String(layerBytes) });
 
       return digest;
     }
@@ -879,6 +1418,7 @@ describe("Git deployments", () => {
       reportLogs,
       reportResult,
       connectFakeInstallation,
+      seedTeamWithPrivateRepository,
       seedBuildingBuild,
       seedFollowingApp,
       seedDeployedApp,

@@ -43,7 +43,7 @@ describe("galleryEntries", () => {
         resources: hardware,
         versionCount: null,
         publishedAt: null,
-        usage: { deploys: 0, stillUpAfter24h: null, forks: 0 },
+        usage: { deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 },
         scores: { popular: null, trending: null, isTrending: false },
         curatedRank: 2,
         searchText: "llama 3 chat with a model akash network"
@@ -67,25 +67,27 @@ describe("galleryEntries", () => {
       const [used, unused] = buildGalleryEntries({
         categories: [makeCategory("AI - GPU", [makeTemplate({ id: "llama" }), makeTemplate({ id: "comfy" })])],
         community: makeCommunity({
-          officialUsage: { llama: { deploys: 9, stillUpAfter24h: 0.8, forks: 0, scores: scoresOf({ popular: 4.5, trending: 2, isTrending: true }) } }
+          officialUsage: {
+            llama: { deploys: 9, stillUpAfter24h: 0.8, stillUpAfter7d: null, forks: 0, scores: scoresOf({ popular: 4.5, trending: 2, isTrending: true }) }
+          }
         })
       });
 
-      expect(used.usage).toEqual({ deploys: 9, stillUpAfter24h: 0.8, forks: 0 });
+      expect(used.usage).toEqual({ deploys: 9, stillUpAfter24h: 0.8, stillUpAfter7d: null, forks: 0 });
       expect(used.scores).toEqual({ popular: 4.5, trending: 2, isTrending: true });
-      expect(unused.usage).toEqual({ deploys: 0, stillUpAfter24h: null, forks: 0 });
+      expect(unused.usage).toEqual({ deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 });
     });
 
     it("reads the scores of an awesome-akash template once the API sends them with its usage", () => {
       const scores = { popular: 12.5, trending: 3, isTrending: true };
-      const officialUsage = { llama: { deploys: 9, stillUpAfter24h: null, forks: 0, scores } };
+      const officialUsage = { llama: { deploys: 9, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0, scores } };
       const [entry] = buildGalleryEntries({
         categories: [makeCategory("AI - GPU", [makeTemplate({ id: "llama" })])],
         community: makeCommunity({ officialUsage })
       });
 
       expect(entry.scores).toEqual(scores);
-      expect(entry.usage).toEqual({ deploys: 9, stillUpAfter24h: null, forks: 0 });
+      expect(entry.usage).toEqual({ deploys: 9, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 });
     });
 
     it("does not mistake an object's built-in property for a template's usage", () => {
@@ -94,7 +96,7 @@ describe("galleryEntries", () => {
         community: makeCommunity({})
       });
 
-      expect(entry.usage).toEqual({ deploys: 0, stillUpAfter24h: null, forks: 0 });
+      expect(entry.usage).toEqual({ deploys: 0, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 });
     });
 
     it("keeps the gallery's own promotion order for awesome-akash templates", () => {
@@ -123,7 +125,7 @@ describe("galleryEntries", () => {
         resources: { cpu: 8, memoryBytes: 48 * GiB, storageBytes: 40 * GiB, gpu: { units: 1, models: ["a100"] } },
         versionCount: 4,
         publishedAt: "2026-10-30T12:00:00.000Z",
-        usage: { deploys: 1284, stillUpAfter24h: 0.94, forks: 37 },
+        usage: { deploys: 1284, stillUpAfter24h: 0.94, stillUpAfter7d: null, forks: 37 },
         scores: { popular: 7, trending: 2, isTrending: true }
       });
 
@@ -386,7 +388,7 @@ describe("galleryEntries", () => {
   }
 
   function usageOf(deploys: number) {
-    return { deploys, stillUpAfter24h: null, forks: 0 };
+    return { deploys, stillUpAfter24h: null, stillUpAfter7d: null, forks: 0 };
   }
 
   function scoresOf(scores: { popular?: number; trending?: number; isTrending?: boolean }) {

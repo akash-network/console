@@ -98,6 +98,22 @@ describe(AppBuildRepository.name, () => {
     });
   });
 
+  describe("touch", () => {
+    it("records the build as heard from now and changes nothing else of it or of other builds", async () => {
+      const { repository, app, findBuild } = await setup();
+      const longAgo = subMinutes(new Date(), 10);
+      const build = await seedAppBuild({ appId: app.id, status: "building", logs: "Fetching\n", logsReceivedBytes: 9, updatedAt: longAgo });
+      const sibling = await seedAppBuild({ appId: app.id, status: "building", updatedAt: longAgo });
+
+      await repository.touch(build.id);
+
+      const touched = await findBuild(build.id);
+      expect(touched).toEqual({ ...build, updatedAt: expect.any(Date) });
+      expect(touched.updatedAt.getTime()).toBeGreaterThan(subMinutes(new Date(), 1).getTime());
+      expect(await findBuild(sibling.id)).toEqual(sibling);
+    });
+  });
+
   describe("findUnfinishedByAppId", () => {
     it("returns the queued, building and deploying builds of the app only", async () => {
       const { repository, app, otherApp } = await setup();
@@ -132,14 +148,15 @@ describe(AppBuildRepository.name, () => {
       expect(all.map(({ id }) => id)).toEqual([newest.id, middle.id, oldest.id]);
     });
 
-    it("leaves out the log and the report token hash", async () => {
+    it("leaves out the log, the report token hash and the registry secret hash", async () => {
       const { repository, app } = await setup();
-      await seedAppBuild({ appId: app.id, logs: "Building\n", reportTokenHash: "a".repeat(64) });
+      await seedAppBuild({ appId: app.id, logs: "Building\n", reportTokenHash: "a".repeat(64), registrySecretHash: "b".repeat(64) });
 
       const [build] = await repository.findNewestFirstByAppId(app.id, 1);
 
       expect(Object.keys(build)).not.toContain("logs");
       expect(Object.keys(build)).not.toContain("reportTokenHash");
+      expect(Object.keys(build)).not.toContain("registrySecretHash");
       expect(build).toMatchObject({ appId: app.id, logsReceivedBytes: 0 });
     });
   });

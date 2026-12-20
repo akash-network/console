@@ -10,7 +10,14 @@ export type ClientInfoContextVariables = {
     ip: string;
     userAgent: string | undefined;
     fingerprint: string | undefined;
+    location: ClientLocation;
   };
+};
+
+/** Read from the visitor location headers Cloudflare adds at the edge, `XX` and `T1` included as they come. */
+export type ClientLocation = {
+  countryCode: string | undefined;
+  regionCode: string | undefined;
 };
 
 let logger: LoggerService | undefined;
@@ -35,7 +42,11 @@ export const clientInfoMiddleware = createMiddleware<{
     c.set("clientInfo", {
       ip: ip,
       userAgent: userAgent,
-      fingerprint: fingerprint
+      fingerprint: fingerprint,
+      location: {
+        countryCode: c.req.header("cf-ipcountry")?.trim().toUpperCase() || undefined,
+        regionCode: c.req.header("cf-region-code")?.trim().toUpperCase() || undefined
+      }
     });
   } catch (error) {
     logger ??= createOtelLogger({ context: "clientInfoMiddleware" });

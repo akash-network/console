@@ -288,6 +288,32 @@ describe(ManagedUserWalletService.name, () => {
       expect(result).toBe(tx);
     });
 
+    it("grants only the fee allowance and returns its funding tx when asked for the fee allowance alone", async () => {
+      const { service, signer, rpcMessageService, txManagerService } = setup();
+      const address = createAkashAddress();
+      const derivationIndex = faker.number.int({ min: 1 });
+      const granter = await txManagerService.getFundingWalletAddress();
+      const tx = { code: 0, hash: "FEE_HASH", rawLog: "" };
+      signer.executeFundingTx.mockResolvedValue(tx as never);
+
+      const result = await service.authorizeFeeSpendingOnly(signer, { address, derivationIndex, limit: 5_000 });
+
+      expect(rpcMessageService.getFeesAllowanceGrantMsg).toHaveBeenCalledWith({ granter, grantee: address, limit: 5_000 });
+      expect(rpcMessageService.getDepositDeploymentGrantMsg).not.toHaveBeenCalled();
+      expect(signer.executeFundingTx).toHaveBeenCalledWith([{ typeUrl: "/fee-grant", value: {} }], { granteeDerivationIndex: derivationIndex });
+      expect(result).toBe(tx);
+    });
+
+    it("tells whether the funding wallet already pays a wallet's fees", async () => {
+      const { service, authzHttpService, txManagerService } = setup();
+      const address = createAkashAddress();
+      const granter = await txManagerService.getFundingWalletAddress();
+      authzHttpService.hasFeeAllowance.mockResolvedValue(true);
+
+      await expect(service.hasFeeAllowanceFromFundingWallet(address)).resolves.toBe(true);
+      expect(authzHttpService.hasFeeAllowance).toHaveBeenCalledWith(granter, address);
+    });
+
     it("keeps refilling the fee allowance when the deployment limit drops to zero", async () => {
       const { service, signer, config, rpcMessageService, authzHttpService } = setup();
       authzHttpService.getValidDepositDeploymentGrantsForGranterAndGrantee.mockResolvedValue(mock<ExactDepositDeploymentGrant>());

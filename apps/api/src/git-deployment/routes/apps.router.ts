@@ -12,6 +12,7 @@ import {
   AppIdParamsSchema,
   AppResponseSchema,
   CreateAppRequestSchema,
+  CreateAppResponseSchema,
   InspectAppRepositoryRequestSchema,
   InspectAppRepositoryResponseSchema,
   ListAppBuildsResponseSchema,
@@ -59,7 +60,10 @@ const createAppRoute = createRoute({
   bodyLimit: REQUEST_BODY_LIMIT,
   request: { body: { required: true, content: { "application/json": { schema: CreateAppRequestSchema } } } },
   responses: {
-    201: { description: "The App, with its first build queued", content: { "application/json": { schema: AppResponseSchema } } },
+    201: {
+      description: "The App, with its first build queued and what Console expects to go wrong with it",
+      content: { "application/json": { schema: CreateAppResponseSchema } }
+    },
     400: { description: "Invalid request body, or the branch does not exist" },
     401: { description: "Unauthorized" },
     404: { description: "The repository does not exist or cannot be read" }
