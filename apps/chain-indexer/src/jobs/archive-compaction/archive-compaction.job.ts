@@ -48,37 +48,38 @@ export class ArchiveCompactionJob {
         break;
       }
 
-      await this.#compact(range);
+      await this.#compact(range, signal);
       compactedRanges++;
-      oldestStagedHeight = await this.#deleteStagedBlocksLeftIn(range);
-      if (oldestStagedHeight !== null && oldestStagedHeight <= range.end) {
-        throw new Error(`Staged blocks of ${range.start}-${range.end} are still there after their chunk was written, oldest ${oldestStagedHeight}`);
-      }
+      await this.#deleteStagedBlocksLeftIn(range, signal);
+      oldestStagedHeight = await this.#archive.oldestStagedHeight();
     }
 
     this.#logger.info({ event: "ARCHIVE_COMPACTION_RUN", compactedRanges, oldestStagedHeight, syncedHeight });
   }
 
   /** The chunk is written before the staged blocks are deleted, so a run that stops in between leaves both and the next run only deletes. */
-  async #compact(range: ChunkRange): Promise<void> {
+  async #compact(range: ChunkRange, signal: AbortSignal): Promise<void> {
     const heights = heightsIn(range);
     if (!(await this.#archive.hasChunk(range))) {
       const records = await mapWithConcurrency(heights, BLOCK_READ_CONCURRENCY, height => this.#readBlock(height));
       await this.#archive.putChunkIfAbsent(range, records);
     }
-    await this.#archive.deleteStagedBlocks(heights);
+    await this.#archive.deleteStagedBlocks(heights, signal);
     this.#logger.info({ event: "ARCHIVE_RANGE_COMPACTED", startHeight: range.start, endHeight: range.end });
   }
 
-  /** Storage answers a delete with a passing 503 now and then, so what a range still has staged is deleted once more before the run gives up on it. */
-  async #deleteStagedBlocksLeftIn(range: ChunkRange): Promise<number | null> {
-    const oldestStagedHeight = await this.#archive.oldestStagedHeight();
-    if (oldestStagedHeight === null || oldestStagedHeight > range.end) {
-      return oldestStagedHeight;
+  /** Retries deletes storage refused with a passing 503, inside the range only, since a backfill may meanwhile stage blocks below it that no chunk covers. */
+  async #deleteStagedBlocksLeftIn(range: ChunkRange, signal: AbortSignal): Promise<void> {
+    const leftoverHeight = await this.#archive.oldestStagedHeight(range);
+    if (leftoverHeight === null) {
+      return;
     }
 
-    await this.#archive.deleteStagedBlocks(heightsIn({ start: oldestStagedHeight, end: range.end }));
-    return await this.#archive.oldestStagedHeight();
+    await this.#archive.deleteStagedBlocks(heightsIn({ start: leftoverHeight, end: range.end }), signal);
+    const stillStagedHeight = await this.#archive.oldestStagedHeight(range);
+    if (stillStagedHeight !== null && !signal.aborted) {
+      throw new Error(`Staged blocks of ${range.start}-${range.end} are still there after their chunk was written, oldest ${stillStagedHeight}`);
+    }
   }
 
   async #readBlock(height: number): Promise<RawBlockRecord> {

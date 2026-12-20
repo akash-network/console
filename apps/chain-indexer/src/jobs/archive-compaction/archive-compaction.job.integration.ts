@@ -15,6 +15,7 @@ import type { RpcClientPool } from "@src/rpc/rpc-client-pool.service";
 import { buildRawBlockRecord } from "@test/fakes/build-raw-block-record";
 import { httpError, InMemoryObjectStore } from "@test/fakes/in-memory-object-store";
 
+const FIRST_FULL_CHUNK = "raw-blocks/sandbox-01/chunks/0000001000-0000001999.ndjson.zst";
 const SECOND_CHUNK = "raw-blocks/sandbox-01/chunks/0000002000-0000002999.ndjson.zst";
 
 describe(ArchiveCompactionJob.name, () => {
@@ -101,6 +102,50 @@ describe(ArchiveCompactionJob.name, () => {
 
     expect(stagedHeightsIn(store)).toEqual([]);
     expect(logger.info).toHaveBeenLastCalledWith(expect.objectContaining({ event: "ARCHIVE_COMPACTION_RUN", compactedRanges: 2, oldestStagedHeight: null }));
+  });
+
+  it("keeps a block a backfill stages below the range while the range is compacted, when no chunk can cover it yet", async () => {
+    const { job, store, archive, pool } = await setup({ syncedHeight: 3_000, stagedHeights: heights(2_002, 2_999) });
+    pool.getBlock.mockImplementation(async height => {
+      if (height < 2_000) {
+        throw new Error(`height ${height} is pruned`);
+      }
+      await archive.putStagedBlockIfAbsent(buildRawBlockRecord(1_234));
+      return buildRawBlockRecord(height).block;
+    });
+
+    await expect(job.run(new AbortController().signal)).rejects.toThrow("is pruned");
+
+    expect(store.objects.has(SECOND_CHUNK)).toBe(true);
+    expect(stagedHeightsIn(store)).toEqual([1_234]);
+  });
+
+  it("compacts a block a backfill staged below the range on the next iteration", async () => {
+    const { job, store, archive, pool, logger } = await setup({ syncedHeight: 3_000, stagedHeights: heights(2_002, 2_999) });
+    pool.getBlock.mockImplementation(async height => {
+      await archive.putStagedBlockIfAbsent(buildRawBlockRecord(1_234));
+      return buildRawBlockRecord(height).block;
+    });
+
+    await job.run(new AbortController().signal);
+
+    expect(decodeRecords(store.objects.get(FIRST_FULL_CHUNK)!).map(record => record.height)).toEqual(heights(1_000, 1_999));
+    expect(stagedHeightsIn(store)).toEqual([]);
+    expect(logger.info).toHaveBeenLastCalledWith({ event: "ARCHIVE_COMPACTION_RUN", compactedRanges: 2, oldestStagedHeight: null, syncedHeight: 3_000 });
+  });
+
+  it("stops deleting a range's staged blocks once the run is aborted and leaves them to the next run", async () => {
+    const { job, store, pool } = await setup({ syncedHeight: 3_000, stagedHeights: heights(2_002, 2_999) });
+    const controller = new AbortController();
+    pool.getBlock.mockImplementation(async height => {
+      controller.abort();
+      return buildRawBlockRecord(height).block;
+    });
+
+    await job.run(controller.signal);
+
+    expect(store.objects.has(SECOND_CHUNK)).toBe(true);
+    expect(stagedHeightsIn(store)).toEqual(heights(2_002, 2_999));
   });
 
   it("works a backlog off a bounded number of ranges at a time, oldest first", async () => {
