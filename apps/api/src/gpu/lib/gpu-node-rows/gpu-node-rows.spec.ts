@@ -173,6 +173,12 @@ describe("gpu node rows", () => {
       }
     );
 
+    it("lists the provider of a lone node with free units as available", () => {
+      const [gpu] = groupGpusForPricing([aPricingRow({ owner: "akash1a", hostUri: "https://a", allocatable: 2, allocated: 1 })]);
+
+      expect(gpu.availableProviders).toEqual([{ owner: "akash1a", hostUri: "https://a", allocatable: 2, allocated: 1 }]);
+    });
+
     it("lists a provider as available once a later node frees units", () => {
       const [gpu] = groupGpusForPricing([
         aPricingRow({ hostUri: "https://a", allocatable: 2, allocated: 2 }),
