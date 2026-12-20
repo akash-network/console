@@ -1,6 +1,6 @@
 import type { AkashBlockChanges, AkashChange, DeploymentKey, LeaseSlot, NormalizedGroup, NormalizedResource } from "@src/akash/akash-changes";
 import { isProviderChange } from "@src/akash/akash-changes";
-import { decCeilInt, decFromInt, decFromString, decMulInt, decQuo, decToString, decTruncateInt, minBigInt } from "@src/akash/dec";
+import { DEC_ONE, decCeilInt, decFromInt, decFromString, decMulInt, decQuo, decToString, decTruncateInt, minBigInt } from "@src/akash/dec";
 import { normalizeDenom } from "@src/akash/denom";
 import type { EscrowRules } from "@src/akash/settlement";
 import { settle, settleOnLeaseCreation, sumLeaseRate } from "@src/akash/settlement";
@@ -275,7 +275,7 @@ function applyDeploymentClose(
   if (reason === "close_message" && keeperDiscardsOverdrawingClose(state, block.height, escrowRules)) {
     return;
   }
-  const payoutSkipped = keeperSkipsPayout(state, block.height, escrowRules);
+  const payoutSkipped = keeperSkipsClosePayout(state, block.height, escrowRules);
   settleState(state, block, change, escrowRules);
   if (state.closedHeight !== null) {
     return;
@@ -284,10 +284,21 @@ function applyDeploymentClose(
   addEvent(state, block, change, "closed", { reason });
 }
 
-/** Between akash-node v1.0.0 and v2.2.0 the keeper loaded no open payment once the account had been settled in the same block, so a withdrawal or a deployment close there paid nothing out. */
-function keeperSkipsPayout(state: DeploymentAggState, height: number, escrowRules: EscrowRules): boolean {
+/** Between akash-node v1.0.0 and v2.2.0 a withdrawal in a block that had already settled the account loaded no payment, so it paid nothing out. */
+function keeperSkipsWithdrawal(state: DeploymentAggState, height: number, escrowRules: EscrowRules): boolean {
   const settledInThisBlock = state.lastWithdrawHeight === height;
   return settledInThisBlock && height >= escrowRules.paymentOrderSettlementHeight && height < escrowRules.sameBlockPayoutHeight;
+}
+
+/** Until akash-node v2.2.0 a deployment close in a block that had already settled the account loaded no open payment, so it closed the account without paying its leases. */
+function keeperSkipsClosePayout(state: DeploymentAggState, height: number, escrowRules: EscrowRules): boolean {
+  const settledInThisBlock = state.lastWithdrawHeight === height;
+  return settledInThisBlock && height < escrowRules.sameBlockPayoutHeight && !keeperLeavesClosedAccountUnsaved(state, height, escrowRules);
+}
+
+/** Before akash-node v1.0.0 the keeper saved a closed account only when it refunded at least one whole unit, so the lease payment closes that followed still found it open and paid. */
+function keeperLeavesClosedAccountUnsaved(state: DeploymentAggState, height: number, escrowRules: EscrowRules): boolean {
+  return height < escrowRules.paymentOrderSettlementHeight && state.balance < DEC_ONE;
 }
 
 /** Between akash-node v1.0.0 and v1.1.0 a deployment close or a lease close whose settlement overdrew the account returned before saving it, so the account stayed unsettled and its payments open. */
@@ -520,7 +531,7 @@ function applyLeaseWithdrawn(
     warnings.push({ code: "AKASH_ORPHAN_REFERENCE", kind: change.kind, owner: change.key.owner, dseq: change.key.dseq, height: block.height });
     return;
   }
-  const payoutSkipped = keeperSkipsPayout(state, block.height, escrowRules);
+  const payoutSkipped = keeperSkipsWithdrawal(state, block.height, escrowRules);
   settleState(state, block, change, escrowRules);
   if (!payoutSkipped) {
     withdrawFromLease(state, lease);

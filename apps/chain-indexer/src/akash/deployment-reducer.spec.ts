@@ -405,39 +405,54 @@ describe("applyBlockChanges", () => {
   });
 
   it.each([
-    ["at the first height the keeper skips it", 100, 0, 240],
-    ["at the last height the keeper skips it", 199, 0, 240],
-    ["one block before the keeper starts skipping it", 99, 240, 0],
+    ["before v1.0.0, which saved the closed account and stranded the payment", 99, 0, 240],
+    ["at the first height of v1.0.0", 100, 0, 240],
+    ["at the last height before the keeper pays it again", 199, 0, 240],
     ["at the height the keeper pays it again", 200, 240, 0]
   ])("closes a deployment already settled in the block %s", (_, closeHeight, expectedWithdrawn, expectedLeaseBalance) => {
-    const { states } = setup();
-    const secondLease = { ...LEASE_KEY, gseq: 2 };
-
-    applyBlockChanges(
-      states,
-      block(10, [create({ deposit: "5000", groups: twoGroups() }), bidCreated("8"), { ...bidCreated("8"), key: secondLease }]),
-      NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200
-    );
-    applyBlockChanges(states, block(closeHeight - 30, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]), NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200);
-    applyBlockChanges(
-      states,
-      block(closeHeight, [
-        { kind: "leaseWithdrawn", key: secondLease },
-        { kind: "deploymentClosed", key: KEY }
-      ]),
-      NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200
-    );
+    const { states } = setupCloseInBlockThatSettled({ closeHeight, deposit: "5000", closing: { kind: "deploymentClosed", key: KEY } });
 
     const state = get(states);
     expect(state.closedHeight).toBe(closeHeight);
+    expect(state.closeReason).toBe("close_message");
     expect(state.leases.map(lease => ({ gseq: lease.gseq, closedHeight: lease.closedHeight, withdrawn: lease.withdrawn, balance: lease.balance }))).toEqual([
       { gseq: 1, closedHeight: closeHeight, withdrawn: decFromInt(expectedWithdrawn), balance: decFromInt(expectedLeaseBalance) },
       { gseq: 2, closedHeight: closeHeight, withdrawn: decFromInt(240), balance: 0n }
     ]);
+    expect(state.withdrawn).toBe(decFromInt(240 + expectedWithdrawn));
     expect(state.balance).toBe(decFromInt(5000 - 480));
   });
 
   it.each([
+    ["pays the leases before v1.0.0 when the account keeps under one whole unit", 99, "480", 240, 0],
+    ["strands the leases before v1.0.0 when the account keeps one whole unit", 99, "481", 0, 240],
+    ["strands the leases from v1.0.0 when the account keeps under one whole unit", 100, "480", 0, 240]
+  ])("a deployment close in a block that already settled the deployment %s", (_, closeHeight, deposit, expectedWithdrawn, expectedLeaseBalance) => {
+    const { states } = setupCloseInBlockThatSettled({ closeHeight, deposit, closing: { kind: "deploymentClosed", key: KEY } });
+
+    const state = get(states);
+    expect(state.closeReason).toBe("close_message");
+    expect(state.leases.map(lease => ({ gseq: lease.gseq, withdrawn: lease.withdrawn, balance: lease.balance }))).toEqual([
+      { gseq: 1, withdrawn: decFromInt(expectedWithdrawn), balance: decFromInt(expectedLeaseBalance) },
+      { gseq: 2, withdrawn: decFromInt(240), balance: 0n }
+    ]);
+  });
+
+  it("strands the open leases before v1.0.0 when the chain's close event closes a deployment already settled in the block", () => {
+    const { states } = setupCloseInBlockThatSettled({ closeHeight: 99, deposit: "5000", closing: { kind: "deploymentClosedEvent", key: KEY } });
+
+    const state = get(states);
+    expect(state.closedHeight).toBe(99);
+    expect(state.closeReason).toBe("close_event");
+    expect(state.leases.map(lease => ({ gseq: lease.gseq, closedHeight: lease.closedHeight, withdrawn: lease.withdrawn, balance: lease.balance }))).toEqual([
+      { gseq: 1, closedHeight: 99, withdrawn: 0n, balance: decFromInt(240) },
+      { gseq: 2, closedHeight: 99, withdrawn: decFromInt(240), balance: 0n }
+    ]);
+  });
+
+  it.each([
+    ["pays out before v1.0.0", 99, 240, 0],
+    ["pays nothing from the first height of v1.0.0", 100, 0, 240],
     ["pays nothing while the keeper skips it", 150, 0, 240],
     ["pays out once the keeper pays it again", 200, 240, 0]
   ])("a withdrawal in a block that already settled the deployment %s", (_, withdrawHeight, expectedWithdrawn, expectedLeaseBalance) => {
@@ -472,6 +487,7 @@ describe("applyBlockChanges", () => {
   });
 
   it.each([
+    ["pays it before v1.0.0", 99, false, 240, 0],
     ["pays it one block before the keeper starts leaving payments open", 149, false, 240, 0],
     ["leaves its payment open at the first height the keeper does", 150, true, 0, 240],
     ["leaves its payment open at the last height the keeper does", 199, true, 0, 240],
@@ -1234,6 +1250,25 @@ describe("applyBlockChanges", () => {
 
     applyBlockChanges(states, block(10, [create({ deposit: input.deposit }), bidCreated("8")]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
     applyBlockChanges(states, block(input.height - 80, [leaseCreated()]), OVERDRAWING_CLOSE_DISCARDED_FROM_100_UNTIL_300);
+
+    return { states };
+  }
+
+  function setupCloseInBlockThatSettled(input: { closeHeight: number; deposit: string; closing: AkashChangeBody }) {
+    const states = new Map<string, DeploymentAggState>();
+    const secondLease = { ...LEASE_KEY, gseq: 2 };
+
+    applyBlockChanges(
+      states,
+      block(10, [create({ deposit: input.deposit, groups: twoGroups() }), bidCreated("8"), { ...bidCreated("8"), key: secondLease }]),
+      NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200
+    );
+    applyBlockChanges(
+      states,
+      block(input.closeHeight - 30, [leaseCreated(), { kind: "leaseCreated", key: secondLease }]),
+      NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200
+    );
+    applyBlockChanges(states, block(input.closeHeight, [{ kind: "leaseWithdrawn", key: secondLease }, input.closing]), NO_SAME_BLOCK_PAYOUT_FROM_100_UNTIL_200);
 
     return { states };
   }
