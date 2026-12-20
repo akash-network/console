@@ -412,6 +412,30 @@ export const ProposalDeposits = cosmosSchema.table(
   t => [primaryKey({ columns: [t.proposalId, t.depositorAccountId, t.height] })]
 );
 
+/** Each module's params as the chain renders them to JSON, keyed by module name. */
+export type NetworkParams = Record<string, Record<string, unknown>>;
+
+/** The chain's latest supply, staking pool, inflation, community pool and module params, replaced by each `network-info` job run; no history is kept. */
+export const NetworkInfo = cosmosSchema.table(
+  "network_info",
+  {
+    id: integer("id").primaryKey(),
+    height: bigint("height", { mode: "number" }).notNull(),
+    time: timestamp("time", { withTimezone: true }).notNull(),
+    supply: jsonb("supply").$type<FeeCoin[]>().notNull(),
+    bondDenom: text("bond_denom").notNull(),
+    bondedTokens: numeric("bonded_tokens", { precision: 38, scale: 0 }).notNull(),
+    notBondedTokens: numeric("not_bonded_tokens", { precision: 38, scale: 0 }).notNull(),
+    bondedRatio: numeric("bonded_ratio", { precision: 38, scale: 18 }),
+    inflation: numeric("inflation", { precision: 38, scale: 18 }).notNull(),
+    annualProvisions: numeric("annual_provisions", { precision: 38, scale: 18 }).notNull(),
+    communityPool: jsonb("community_pool").$type<FeeCoin[]>().notNull(),
+    params: jsonb("params").$type<NetworkParams>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  t => [check("network_info_singleton_check", sql`${t.id} = 1`)]
+);
+
 export const akashSchema = pgSchema("akash");
 
 export const deploymentCloseReason = akashSchema.enum("deployment_close_reason", ["close_message", "overdrawn", "close_event"]);

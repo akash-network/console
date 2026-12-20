@@ -142,7 +142,10 @@ describe(ArchiveCompactionJob.name, () => {
     const store = new InMemoryObjectStore();
     const config = envSchema.parse({ POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit", ARCHIVE_BUCKET: "raw-blocks" });
     const pool = mock<RpcClientPool>();
-    pool.getStatus.mockResolvedValue({ node_info: { network: "sandbox-01" }, sync_info: { latest_block_height: "1" } });
+    pool.getStatus.mockResolvedValue({
+      node_info: { network: "sandbox-01" },
+      sync_info: { latest_block_height: "1", latest_block_time: "2026-01-01T00:00:00Z" }
+    });
     pool.getBlock.mockImplementation(async height => buildRawBlockRecord(height).block);
     pool.getBlockResults.mockImplementation(async height => buildRawBlockRecord(height).block_results);
     const archive = new BlockArchiveService(store, config, pool, mock<LoggerService>());

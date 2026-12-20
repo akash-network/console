@@ -317,6 +317,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/network-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the network's supply, staking pool, inflation, community pool and module params */
+        get: operations["getNetworkInfo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1129,6 +1146,106 @@ export interface operations {
                 };
             };
             /** @description No block has been aggregated yet */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getNetworkInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest snapshot the jobs role took of the chain's network-wide figures */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description Height every figure was queried at */
+                            height: number;
+                            /** @description Time of the block at that height */
+                            time: string;
+                            /** @description Total supply of every denom, in its base unit */
+                            supply: {
+                                denom: string;
+                                amount: string;
+                            }[];
+                            bondDenom: string;
+                            /** @description Tokens bonded to validators, in the bond denom */
+                            bonded: string;
+                            /** @description Tokens delegated to unbonded or unbonding validators, in the bond denom */
+                            notBonded: string;
+                            /** @description Bonded tokens over the bond denom's total supply; null while that supply is zero */
+                            bondedRatio: string | null;
+                            /** @description Current annual inflation rate of the mint module */
+                            inflation: string;
+                            /** @description Tokens the mint module expects to mint over a year at the current rate */
+                            annualProvisions: string;
+                            /** @description Community pool balance per denom, with 18 decimal places */
+                            communityPool: {
+                                denom: string;
+                                amount: string;
+                            }[];
+                            /** @description Each module's params in the chain's own JSON form (snake_case fields, durations like `1814400s`) */
+                            params: {
+                                staking?: {
+                                    [key: string]: unknown;
+                                };
+                                slashing?: {
+                                    [key: string]: unknown;
+                                };
+                                distribution?: {
+                                    [key: string]: unknown;
+                                };
+                                mint?: {
+                                    [key: string]: unknown;
+                                };
+                                gov?: {
+                                    [key: string]: unknown;
+                                };
+                                bank?: {
+                                    [key: string]: unknown;
+                                };
+                                consensus?: {
+                                    [key: string]: unknown;
+                                };
+                                deployment?: {
+                                    [key: string]: unknown;
+                                };
+                                market?: {
+                                    [key: string]: unknown;
+                                };
+                                bme?: {
+                                    [key: string]: unknown;
+                                };
+                                oracle?: {
+                                    [key: string]: unknown;
+                                };
+                                hold?: {
+                                    [key: string]: unknown;
+                                };
+                                sink?: {
+                                    [key: string]: unknown;
+                                };
+                                wasm?: {
+                                    [key: string]: unknown;
+                                };
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description The jobs role has not taken a snapshot yet */
             404: {
                 headers: {
                     [name: string]: unknown;

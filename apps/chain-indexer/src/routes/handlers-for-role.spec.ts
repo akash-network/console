@@ -9,6 +9,7 @@ import {
   grantChangesRouter,
   healthzRouter,
   messagesRouter,
+  networkInfoRouter,
   networkStatsRouter,
   providerLeaseRevenuesRouter,
   statusRouter,
@@ -32,7 +33,8 @@ describe(handlersForRole.name, () => {
       grantChangesRouter,
       providerLeaseRevenuesRouter,
       walletFreezesRouter,
-      networkStatsRouter
+      networkStatsRouter,
+      networkInfoRouter
     ]);
   });
 

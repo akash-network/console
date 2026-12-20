@@ -215,7 +215,10 @@ describe(BlockArchiveService.name, () => {
       ARCHIVE_BUCKET: input?.disabled ? "" : "raw-blocks"
     });
     const pool = mock<RpcClientPool>();
-    pool.getStatus.mockResolvedValue({ node_info: { network: "sandbox-01" }, sync_info: { latest_block_height: "1" } });
+    pool.getStatus.mockResolvedValue({
+      node_info: { network: "sandbox-01" },
+      sync_info: { latest_block_height: "1", latest_block_time: "2026-01-01T00:00:00Z" }
+    });
     const logger = mock<LoggerService>();
     const service = new BlockArchiveService(input?.disabled ? null : store, config, pool, logger);
     return { service, store, pool, logger };

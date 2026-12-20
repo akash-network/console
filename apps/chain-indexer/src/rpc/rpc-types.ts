@@ -4,6 +4,7 @@ export interface RpcStatusResult {
   };
   sync_info: {
     latest_block_height: string;
+    latest_block_time: string;
   };
 }
 

@@ -6,6 +6,7 @@ import { gpuDeploymentBidsRouter } from "@src/routes/gpu-deployment-bids/gpu-dep
 import { grantChangesRouter } from "@src/routes/grant-changes/grant-changes.router";
 import { healthzRouter } from "@src/routes/healthz/healthz.router";
 import { messagesRouter } from "@src/routes/messages/messages.router";
+import { networkInfoRouter } from "@src/routes/network-info/network-info.router";
 import { networkStatsRouter } from "@src/routes/network-stats/network-stats.router";
 import { providerLeaseRevenuesRouter } from "@src/routes/provider-lease-revenues/provider-lease-revenues.router";
 import { statusRouter } from "@src/routes/status/status.router";
@@ -21,6 +22,7 @@ export {
   grantChangesRouter,
   healthzRouter,
   messagesRouter,
+  networkInfoRouter,
   networkStatsRouter,
   providerLeaseRevenuesRouter,
   statusRouter,
@@ -42,5 +44,6 @@ export const apiHandlers = [
   grantChangesRouter,
   providerLeaseRevenuesRouter,
   walletFreezesRouter,
-  networkStatsRouter
+  networkStatsRouter,
+  networkInfoRouter
 ];

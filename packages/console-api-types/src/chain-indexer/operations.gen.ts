@@ -19,6 +19,7 @@ export const operations = {
     "listProviderLeaseRevenues": { path: "/v1/provider-lease-revenues", method: "get", operationId: "listProviderLeaseRevenues", pathParams: [], queryParams: ["memo","afterHeight"], hasBody: false },
     "getOwnerWalletFreezeCount": { path: "/v1/wallet-freezes/owner-count", method: "get", operationId: "getOwnerWalletFreezeCount", pathParams: [], queryParams: ["firstHeight","lastHeight"], hasBody: false },
     "getNetworkStats": { path: "/v1/network-stats", method: "get", operationId: "getNetworkStats", pathParams: [], queryParams: ["days"], hasBody: false },
+    "getNetworkInfo": { path: "/v1/network-info", method: "get", operationId: "getNetworkInfo", pathParams: [], queryParams: [], hasBody: false },
   },
 } as const;
 
