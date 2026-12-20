@@ -18,6 +18,13 @@ describe("uptime mapping", () => {
       expect(toValidatorAddressLookup(toBech32("akashvalcons", Buffer.from(HEX_ADDRESS, "hex")))).toEqual({ hexAddress: HEX_ADDRESS });
     });
 
+    it.each([
+      ["an invalid checksum", "akashvalcons1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
+      ["non-zero padding", "akashvalcons1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpwkxp7u"]
+    ])("looks nothing up for a consensus address with %s", (_, address) => {
+      expect(toValidatorAddressLookup(address)).toBeNull();
+    });
+
     it("uppercases a hex consensus address", () => {
       expect(toValidatorAddressLookup(HEX_ADDRESS.toLowerCase())).toEqual({ hexAddress: HEX_ADDRESS });
     });

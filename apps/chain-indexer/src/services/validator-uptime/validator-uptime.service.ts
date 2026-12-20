@@ -79,7 +79,8 @@ export class ValidatorUptimeService {
   }
 
   async get(address: string): Promise<ValidatorUptimeDetail | null> {
-    const identity = await this.#findIdentity(toValidatorAddressLookup(address));
+    const lookup = toValidatorAddressLookup(address);
+    const identity = lookup && (await this.#findIdentity(lookup));
     if (!identity) {
       return null;
     }

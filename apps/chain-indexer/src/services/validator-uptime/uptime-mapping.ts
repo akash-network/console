@@ -24,14 +24,23 @@ export interface RecentBlocksInput {
 const OPERATOR_ADDRESS_PREFIX = "akashvaloper1";
 const CONSENSUS_ADDRESS_PREFIX = "akashvalcons1";
 
-export function toValidatorAddressLookup(address: string): ValidatorAddressLookup {
+/** Null for a consensus address that fails to decode (a bad checksum or padding), which no validator can have. */
+export function toValidatorAddressLookup(address: string): ValidatorAddressLookup | null {
   if (address.startsWith(OPERATOR_ADDRESS_PREFIX)) {
     return { operatorAddress: address };
   }
   if (address.startsWith(CONSENSUS_ADDRESS_PREFIX)) {
-    return { hexAddress: toHex(fromBech32(address).data).toUpperCase() };
+    return decodeConsensusAddress(address);
   }
   return { hexAddress: address.toUpperCase() };
+}
+
+function decodeConsensusAddress(address: string): ValidatorAddressLookup | null {
+  try {
+    return { hexAddress: toHex(fromBech32(address).data).toUpperCase() };
+  } catch {
+    return null;
+  }
 }
 
 export function toUptimeCounts(signed: number, missed: number): UptimeCounts {

@@ -114,7 +114,9 @@ describe(ValidatorUptimeService.name, () => {
     it.each([
       ["an operator address nobody has", "akashvaloper1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"],
       ["a validator without a consensus key", OPERATOR_WITHOUT_KEY],
-      ["a consensus address that never signed and no validator has", "EE".repeat(20)]
+      ["a consensus address that never signed and no validator has", "EE".repeat(20)],
+      ["a consensus address with an invalid checksum", "akashvalcons1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
+      ["a consensus address with non-zero padding", "akashvalcons1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpwkxp7u"]
     ])("finds nothing for %s", async (_, address) => {
       const { service } = await setup({ seeded: true });
 

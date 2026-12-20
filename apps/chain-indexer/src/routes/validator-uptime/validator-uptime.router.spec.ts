@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { createApp } from "@src/app";
+import type { EnvConfig } from "@src/config/env.config";
 import type { ValidatorUptimeDetail, ValidatorUptimeList } from "@src/http-schemas/validator-uptime.schema";
+import type { ChainDatabase } from "@src/providers/db.provider";
 import { ValidatorUptimeService } from "@src/services/validator-uptime/validator-uptime.service";
 
 const OPERATOR_ADDRESS = "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
@@ -58,6 +60,22 @@ describe("validatorUptimeRouter", () => {
     service.get.mockResolvedValue(null);
 
     const response = await app.request(`/v1/validators/${OPERATOR_ADDRESS}/uptime`);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ message: "Validator not found" });
+  });
+
+  it.each([
+    ["an invalid checksum", "akashvalcons1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
+    ["non-zero padding", "akashvalcons1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpwkxp7u"]
+  ])("answers 404 for a consensus address with %s", async (_, address) => {
+    const { app } = setup();
+    container.registerInstance(
+      ValidatorUptimeService,
+      new ValidatorUptimeService(mock<ChainDatabase>(), mock<EnvConfig>({ VALIDATOR_SIGNATURE_WINDOW_BLOCKS: 10_000 }))
+    );
+
+    const response = await app.request(`/v1/validators/${address}/uptime`);
 
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ message: "Validator not found" });
