@@ -42,11 +42,13 @@ describe("Chain indexer delegation", () => {
                 datetime: "2026-09-25T23:38:00.000Z",
                 hash: "AB12",
                 code: 0,
+                error: null,
                 gasUsed: 50,
                 gasWanted: 70,
                 fee: [{ denom: "uakt", amount: "1250" }],
+                memo: "rent",
                 roles: ["signer"],
-                messages: [{ index: 0, type: "/cosmos.bank.v1beta1.MsgSend" }]
+                messages: [{ index: 0, type: "/cosmos.bank.v1beta1.MsgSend", amount: null }]
               }
             ]
           }
@@ -69,7 +71,7 @@ describe("Chain indexer delegation", () => {
             gasUsed: 50,
             gasWanted: 70,
             fee: 1250,
-            memo: null,
+            memo: "rent",
             isSigner: true,
             messages: [{ id: "AB12-0", type: "/cosmos.bank.v1beta1.MsgSend", amount: 0, isReceiver: false }]
           }

@@ -40,7 +40,7 @@ function toLegacyTransaction(tx: ChainIndexerTransaction): GetAddressTransaction
     gasUsed: tx.gasUsed,
     gasWanted: tx.gasWanted,
     fee: sumUaktFee(tx.fee),
-    memo: tx.memo,
+    memo: tx.memo ?? "",
     isSigner: tx.roles.includes("signer"),
     messages: tx.messages.map(message => ({ ...toLegacyMessage(tx.hash, message), isReceiver }))
   };

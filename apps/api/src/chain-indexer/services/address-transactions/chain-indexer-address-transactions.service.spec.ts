@@ -58,7 +58,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
     });
   });
 
-  it("marks a failed transaction and a receiving address the way the legacy indexer did", async () => {
+  it("marks a failed transaction, a receiving address and an empty memo the way the legacy indexer did", async () => {
     const { service } = setup({
       data: {
         hasMore: false,
@@ -82,7 +82,7 @@ describe(ChainIndexerAddressTransactionsService.name, () => {
 
     const result = await service.getTransactionsByAddress("akash1a", 0, 20);
 
-    expect(result.results[0]).toMatchObject({ isSuccess: false, error: "out of gas", memo: null, fee: 0, isSigner: false, messages: [{ isReceiver: true }] });
+    expect(result.results[0]).toMatchObject({ isSuccess: false, error: "out of gas", memo: "", fee: 0, isSigner: false, messages: [{ isReceiver: true }] });
   });
 
   it("sums only the uakt part of a fee, as the legacy column held uakt", async () => {
