@@ -111,6 +111,85 @@ describe("deriveGovChanges", () => {
     expect(changes.proposals[0]).toMatchObject({ id: 4, proposerAddress: "akash1prop" });
     expect(changes.deposits).toEqual([{ proposalId: 4, depositorAddress: "akash1prop", amount: [{ denom: "uakt", amount: "1000000000" }], height: 100 }]);
     expect(changes.statusUpdates).toEqual([{ proposalId: 4, status: "voting_period", onlyFromDepositPeriod: true }]);
+    expect(changes.votingStarts).toEqual([{ proposalId: 4, votingStartTime: SUBMIT_TIME }]);
+  });
+
+  it("stamps the voting start with the block time when a v1 submit meets the min deposit", () => {
+    const changes = deriveGovChanges(
+      block({
+        messages: [{ typeUrl: MSG_SUBMIT_PROPOSAL, body: { proposer: "akash1prop", title: "Upgrade", initialDeposit: [{ denom: "uakt", amount: "1000" }] } }],
+        txEvents: [event("submit_proposal", { proposal_id: "7", proposal_messages: ",/x" }, 0), event("submit_proposal", { voting_period_start: "7" }, 0)]
+      })
+    );
+
+    expect(changes.votingStarts).toEqual([{ proposalId: 7, votingStartTime: SUBMIT_TIME }]);
+    expect(changes.statusUpdates).toEqual([{ proposalId: 7, status: "voting_period", onlyFromDepositPeriod: true }]);
+  });
+
+  it("leaves voting unstarted for a submit below the min deposit", () => {
+    const changes = deriveGovChanges(
+      block({
+        messages: [{ typeUrl: MSG_SUBMIT_PROPOSAL, body: { proposer: "akash1prop", title: "Upgrade" } }],
+        txEvents: [event("submit_proposal", { proposal_id: "7" }, 0)]
+      })
+    );
+
+    expect(changes.votingStarts).toEqual([]);
+    expect(changes.statusUpdates).toEqual([]);
+  });
+
+  it("starts voting when a deposit brings the proposal to its min deposit", () => {
+    const changes = deriveGovChanges(
+      block({
+        messages: [{ typeUrl: MSG_DEPOSIT, body: { proposalId: "7", depositor: "akash1dep", amount: [{ denom: "uakt", amount: "500" }] } }],
+        txEvents: [event("proposal_deposit", { amount: "500uakt", proposal_id: "7" }, 0), event("proposal_deposit", { voting_period_start: "7" }, 0)]
+      })
+    );
+
+    expect(changes.votingStarts).toEqual([{ proposalId: 7, votingStartTime: SUBMIT_TIME }]);
+    expect(changes.statusUpdates).toEqual([{ proposalId: 7, status: "voting_period", onlyFromDepositPeriod: true }]);
+  });
+
+  it("starts voting from the event when the deposit is wrapped in an authz exec", () => {
+    const changes = deriveGovChanges(
+      block({
+        messages: [{ typeUrl: "/cosmos.authz.v1beta1.MsgExec", body: { grantee: "akash1grantee", msgs: [] } }],
+        txEvents: [event("proposal_deposit", { voting_period_start: "12" })]
+      })
+    );
+
+    expect(changes.votingStarts).toEqual([{ proposalId: 12, votingStartTime: SUBMIT_TIME }]);
+  });
+
+  it("leaves voting unstarted for a deposit below the min deposit", () => {
+    const changes = deriveGovChanges(
+      block({
+        messages: [{ typeUrl: MSG_DEPOSIT, body: { proposalId: "7", depositor: "akash1dep", amount: [{ denom: "uakt", amount: "500" }] } }],
+        txEvents: [event("proposal_deposit", { amount: "500uakt", proposal_id: "7" }, 0)]
+      })
+    );
+
+    expect(changes.votingStarts).toEqual([]);
+    expect(changes.statusUpdates).toEqual([]);
+  });
+
+  it("ignores a voting_period_start attribute on an event that is not a gov submit or deposit", () => {
+    const changes = deriveGovChanges(block({ txEvents: [event("message", { voting_period_start: "7" })] }));
+
+    expect(changes.votingStarts).toEqual([]);
+  });
+
+  it("ignores a voting_period_start that is not a proposal id", () => {
+    const changes = deriveGovChanges(block({ txEvents: [event("proposal_deposit", { voting_period_start: "seven" })] }));
+
+    expect(changes.votingStarts).toEqual([]);
+  });
+
+  it("skips the voting start of a failed transaction", () => {
+    const changes = deriveGovChanges(block({ code: 5, txEvents: [event("proposal_deposit", { voting_period_start: "7" })] }));
+
+    expect(changes.votingStarts).toEqual([]);
+    expect(changes.statusUpdates).toEqual([]);
   });
 
   it("records a stub proposal from the submit event when the decoded body is missing", () => {
@@ -241,6 +320,18 @@ describe("deriveGovChanges", () => {
     const changes = deriveGovChanges(block({ blockEvents: [event("active_proposal", { proposal_id: "7", proposal_result: "proposal_passed" })] }));
 
     expect(changes.statusUpdates).toEqual([{ proposalId: 7, status: "passed" }]);
+  });
+
+  it("maps an unknown active_proposal result to failed", () => {
+    const changes = deriveGovChanges(block({ blockEvents: [event("active_proposal", { proposal_id: "7", proposal_result: "proposal_unknown" })] }));
+
+    expect(changes.statusUpdates).toEqual([{ proposalId: 7, status: "failed" }]);
+  });
+
+  it("keeps an expedited proposal the chain rejected in voting, since it continues as a regular proposal", () => {
+    const changes = deriveGovChanges(block({ blockEvents: [event("active_proposal", { proposal_id: "7", proposal_result: "expedited_proposal_rejected" })] }));
+
+    expect(changes.statusUpdates).toEqual([]);
   });
 
   it("maps an inactive_proposal to failed", () => {

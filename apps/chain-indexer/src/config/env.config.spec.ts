@@ -15,6 +15,10 @@ describe("envSchema", () => {
     expect(setup().NETWORK_INFO_INTERVAL_MS).toBe(600_000);
   });
 
+  it("reconciles the gov proposals every ten minutes by default", () => {
+    expect(setup().GOV_PROPOSALS_INTERVAL_MS).toBe(600_000);
+  });
+
   it("treats an empty SYNC_START_HEIGHT as absent", () => {
     const config = setup({ SYNC_START_HEIGHT: "" });
 

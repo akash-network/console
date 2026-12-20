@@ -18,6 +18,12 @@ const VOTE_OPTION_BY_NUMBER: Record<number, VoteOptionValue> = { 1: "yes", 2: "a
 /** cosmos EndBlock `active_proposal` result → terminal status. */
 const STATUS_BY_RESULT: Record<string, ProposalStatus> = { proposal_passed: "passed", proposal_rejected: "rejected", proposal_failed: "failed" };
 
+/** A rejected expedited proposal is converted to a regular one and keeps voting, so this result ends nothing. */
+const EXPEDITED_PROPOSAL_REJECTED = "expedited_proposal_rejected";
+
+/** The tx events that mark the block a proposal's voting started in: a submit or a deposit that brought it to the min deposit. */
+const VOTING_START_EVENTS = new Set(["submit_proposal", "proposal_deposit"]);
+
 export interface DerivedProposal {
   id: number;
   proposerAddress: string | null;
@@ -51,24 +57,32 @@ export interface DerivedStatusUpdate {
   onlyFromDepositPeriod?: boolean;
 }
 
+/** The chain stamps `voting_start_time` with the time of the block that activated voting, so the block time is exact. */
+export interface DerivedVotingStart {
+  proposalId: number;
+  votingStartTime: Date;
+}
+
 export interface GovChanges {
   proposals: DerivedProposal[];
   votes: DerivedVote[];
   deposits: DerivedDeposit[];
   statusUpdates: DerivedStatusUpdate[];
+  votingStarts: DerivedVotingStart[];
 }
 
 /**
  * Extracts governance entities from a block's messages and events. Proposal ids come from the `submit_proposal`
  * event (the message never carries the assigned id); terminal status comes from the EndBlock `active_proposal` /
- * `inactive_proposal` events; a vote promotes its proposal into `voting_period` since votes are only cast then.
+ * `inactive_proposal` events; a vote promotes its proposal into `voting_period` since votes are only cast then, and
+ * so does the `voting_period_start` attribute a submit or deposit emits, which also stamps the voting start time.
  * Messages in a failed transaction (`code !== 0`) are skipped, since cosmos rolls back all of its state changes
  * and the vote/deposit paths read the message body directly rather than correlating against an emitted event.
  * A submit whose decoded body is null (oversized or undecodable) still records a stub row from the event so
  * later votes and deposits are not orphaned.
  */
 export function deriveGovChanges(block: DecodedBlock): GovChanges {
-  const changes: GovChanges = { proposals: [], votes: [], deposits: [], statusUpdates: [] };
+  const changes: GovChanges = { proposals: [], votes: [], deposits: [], statusUpdates: [], votingStarts: [] };
 
   for (const tx of block.transactions) {
     if (tx.code !== 0) {
@@ -78,6 +92,7 @@ export function deriveGovChanges(block: DecodedBlock): GovChanges {
     for (const message of tx.messages) {
       addMessage(changes, message, tx, block, consumedSubmitEvents);
     }
+    addVotingStarts(changes, tx, block);
   }
 
   for (const event of block.blockEvents) {
@@ -161,9 +176,20 @@ function addProposal(
   if (proposer && initialDeposit.length > 0) {
     addDeposit(changes, id, proposer, initialDeposit, block.height);
   }
+}
 
-  if (hasVotingPeriodStart(tx, id)) {
-    changes.statusUpdates.push({ proposalId: id, status: "voting_period", onlyFromDepositPeriod: true });
+/**
+ * Reads the events rather than the messages, so a submit or deposit wrapped in an authz `MsgExec` starts voting too.
+ * Early mainnet emits `voting_period_start` on an event of its own, so every event of the type is scanned.
+ */
+function addVotingStarts(changes: GovChanges, tx: DecodedTransaction, block: DecodedBlock): void {
+  for (const event of tx.events) {
+    const proposalId = VOTING_START_EVENTS.has(event.type) ? asProposalId(event.attributes.voting_period_start) : null;
+    if (proposalId === null) {
+      continue;
+    }
+    changes.votingStarts.push({ proposalId, votingStartTime: block.datetime });
+    changes.statusUpdates.push({ proposalId, status: "voting_period", onlyFromDepositPeriod: true });
   }
 }
 
@@ -192,6 +218,9 @@ function addBlockEvent(changes: GovChanges, event: DecodedEvent): void {
   }
 
   if (event.type === "active_proposal") {
+    if (event.attributes.proposal_result === EXPEDITED_PROPOSAL_REJECTED) {
+      return;
+    }
     changes.statusUpdates.push({ proposalId, status: STATUS_BY_RESULT[event.attributes.proposal_result] ?? "failed" });
   } else if (event.type === "inactive_proposal") {
     changes.statusUpdates.push({ proposalId, status: "failed" });
@@ -222,10 +251,6 @@ function proposalIdFromEvent(tx: DecodedTransaction, messageIndex: number, consu
   }
 
   return null;
-}
-
-function hasVotingPeriodStart(tx: DecodedTransaction, proposalId: number): boolean {
-  return tx.events.some(event => event.type === "submit_proposal" && asProposalId(event.attributes.voting_period_start) === proposalId);
 }
 
 function mapOption(option: number | null): VoteOptionValue | null {

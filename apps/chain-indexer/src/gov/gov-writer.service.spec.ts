@@ -130,6 +130,25 @@ describe(GovWriter.name, () => {
     expect(whereSql(updates[0].where)).not.toContain("status");
   });
 
+  it("stamps the voting start unconditionally when a deposit starts voting", async () => {
+    const { govWriter, tx, updates } = setup();
+
+    await govWriter.writeForBlocks(
+      tx,
+      [
+        block({
+          messages: [{ typeUrl: MSG_DEPOSIT, body: { proposalId: "7", depositor: "akash1dep", amount: [{ denom: "uakt", amount: "500" }] } }],
+          txEvents: [event("proposal_deposit", { voting_period_start: "7" }, 0)]
+        })
+      ],
+      new Map([["akash1dep", 3]])
+    );
+
+    const votingStartUpdate = updates.find(update => "votingStartTime" in update.set);
+    expect(votingStartUpdate?.set).toEqual({ votingStartTime: new Date("2026-08-13T00:00:00Z") });
+    expect(whereSql(votingStartUpdate?.where)).not.toContain("status");
+  });
+
   it("skips a vote whose voter was never interned", async () => {
     const { govWriter, tx, inserts } = setup();
 

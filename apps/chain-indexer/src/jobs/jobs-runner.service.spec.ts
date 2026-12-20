@@ -5,6 +5,7 @@ import type { BlockArchiveService } from "@src/archive/block-archive.service";
 import { envSchema } from "@src/config/env.config";
 import type { ArchiveCompactionJob } from "@src/jobs/archive-compaction/archive-compaction.job";
 import type { EscrowCheckJob } from "@src/jobs/escrow-check/escrow-check.job";
+import type { GovProposalsJob } from "@src/jobs/gov-proposals/gov-proposals.job";
 import type { JobRunRecorder } from "@src/jobs/job-run-recorder.service";
 import { JobsRunnerService } from "@src/jobs/jobs-runner.service";
 import type { KeybaseIdentitiesJob } from "@src/jobs/keybase-identities/keybase-identities.job";
@@ -13,11 +14,11 @@ import type { PriceHistoryJob } from "@src/jobs/price-history/price-history.job"
 import type { LoggerService } from "@src/providers/logging.provider";
 
 describe(JobsRunnerService.name, () => {
-  it("runs the price, keybase, escrow check and network info jobs at start and stops them on dispose", async () => {
-    const { runner, priceHistory, keybase, escrowCheck, networkInfo, recorder } = setup({ coinId: "akash-network" });
+  it("runs the price, keybase, escrow check, network info and gov proposals jobs at start and stops them on dispose", async () => {
+    const { runner, priceHistory, keybase, escrowCheck, networkInfo, govProposals, recorder } = setup({ coinId: "akash-network" });
 
     const started = runner.start();
-    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(4));
+    await vi.waitFor(() => expect(recorder.onSuccess).toHaveBeenCalledTimes(5));
     await runner.dispose();
     await started;
 
@@ -25,10 +26,25 @@ describe(JobsRunnerService.name, () => {
     expect(keybase.run).toHaveBeenCalledTimes(1);
     expect(escrowCheck.run).toHaveBeenCalledTimes(1);
     expect(networkInfo.run).toHaveBeenCalledTimes(1);
+    expect(govProposals.run).toHaveBeenCalledTimes(1);
     expect(recorder.onStart).toHaveBeenCalledWith("price-history");
     expect(recorder.onStart).toHaveBeenCalledWith("keybase-identities");
     expect(recorder.onStart).toHaveBeenCalledWith("escrow-check");
     expect(recorder.onStart).toHaveBeenCalledWith("network-info");
+    expect(recorder.onStart).toHaveBeenCalledWith("gov-proposals");
+  });
+
+  it("reconciles the gov proposals again after their own interval", async () => {
+    vi.useFakeTimers();
+    const { runner, govProposals } = setup({ coinId: "", govProposalsIntervalMs: 1_000 });
+
+    const started = runner.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await runner.dispose();
+    await started;
+    vi.useRealTimers();
+
+    expect(govProposals.run).toHaveBeenCalledTimes(2);
   });
 
   it("snapshots the network info again after its own interval", async () => {
@@ -66,7 +82,9 @@ describe(JobsRunnerService.name, () => {
     await started;
 
     expect(priceHistory.run).not.toHaveBeenCalled();
-    expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ event: "JOBS_STARTED", jobs: ["keybase-identities", "escrow-check", "network-info"] }));
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "JOBS_STARTED", jobs: ["keybase-identities", "escrow-check", "network-info", "gov-proposals"] })
+    );
   });
 
   it("compacts the archive at start and again after its own interval when an archive is configured", async () => {
@@ -81,7 +99,7 @@ describe(JobsRunnerService.name, () => {
 
     expect(archiveCompaction.run).toHaveBeenCalledTimes(2);
     expect(logger.info).toHaveBeenCalledWith(
-      expect.objectContaining({ event: "JOBS_STARTED", jobs: ["keybase-identities", "escrow-check", "network-info", "archive-compaction"] })
+      expect.objectContaining({ event: "JOBS_STARTED", jobs: ["keybase-identities", "escrow-check", "network-info", "gov-proposals", "archive-compaction"] })
     );
   });
 
@@ -102,6 +120,7 @@ describe(JobsRunnerService.name, () => {
     hasArchive?: boolean;
     archiveCompactionIntervalMs?: number;
     networkInfoIntervalMs?: number;
+    govProposalsIntervalMs?: number;
   }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",
@@ -109,7 +128,8 @@ describe(JobsRunnerService.name, () => {
       PRICE_COINGECKO_ID: input.coinId,
       ESCROW_CHECK_INTERVAL_MS: input.escrowCheckIntervalMs,
       ARCHIVE_COMPACTION_INTERVAL_MS: input.archiveCompactionIntervalMs,
-      NETWORK_INFO_INTERVAL_MS: input.networkInfoIntervalMs
+      NETWORK_INFO_INTERVAL_MS: input.networkInfoIntervalMs,
+      GOV_PROPOSALS_INTERVAL_MS: input.govProposalsIntervalMs
     });
     const recorder = mock<JobRunRecorder>();
     recorder.onStart.mockResolvedValue(undefined);
@@ -125,11 +145,13 @@ describe(JobsRunnerService.name, () => {
     archiveCompaction.run.mockResolvedValue(undefined);
     const networkInfo = mock<NetworkInfoJob>();
     networkInfo.run.mockResolvedValue(undefined);
+    const govProposals = mock<GovProposalsJob>();
+    govProposals.run.mockResolvedValue(undefined);
     const archive = mock<BlockArchiveService>();
     archive.isEnabled.mockReturnValue(input.hasArchive ?? false);
     const logger = mock<LoggerService>();
 
-    const runner = new JobsRunnerService(recorder, priceHistory, keybase, escrowCheck, archiveCompaction, networkInfo, archive, config, logger);
-    return { runner, recorder, priceHistory, keybase, escrowCheck, archiveCompaction, networkInfo, logger };
+    const runner = new JobsRunnerService(recorder, priceHistory, keybase, escrowCheck, archiveCompaction, networkInfo, govProposals, archive, config, logger);
+    return { runner, recorder, priceHistory, keybase, escrowCheck, archiveCompaction, networkInfo, govProposals, logger };
   }
 });
