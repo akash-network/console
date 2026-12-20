@@ -8,7 +8,7 @@ import type { FeeCoin } from "@src/db/schema";
 import { ProposalDeposits, Proposals, ProposalVotes } from "@src/db/schema";
 import { sqlExcluded } from "@src/db/sql-excluded";
 import { sumFeeCoins } from "@src/gov/coin-total";
-import type { DerivedDeposit, DerivedProposal, DerivedStatusUpdate, DerivedVote, GovChanges } from "@src/gov/gov-deriver";
+import type { DerivedDeposit, DerivedProposal, DerivedStatusUpdate, DerivedVote, DerivedVotingStart, GovChanges } from "@src/gov/gov-deriver";
 import { deriveGovChanges } from "@src/gov/gov-deriver";
 import type { DecodedBlock } from "@src/pipeline/decoded-block";
 import type { ChainTransaction } from "@src/providers/db.provider";
@@ -32,6 +32,7 @@ export class GovWriter {
     await this.#writeVotes(tx, changes.votes, accountIds);
     await this.#writeDeposits(tx, changes.deposits, accountIds);
     await this.#applyStatusUpdates(tx, changes.statusUpdates);
+    await this.#applyVotingStarts(tx, changes.votingStarts);
   }
 
   async #writeProposals(tx: ChainTransaction, proposals: DerivedProposal[], accountIds: Map<string, number>): Promise<void> {
@@ -127,6 +128,13 @@ export class GovWriter {
       await tx.update(Proposals).set({ status: update.status }).where(filter);
     }
   }
+
+  /** Unconditional, since the time is the activating block's own and a replay over a terminal proposal writes the same value. */
+  async #applyVotingStarts(tx: ChainTransaction, votingStarts: DerivedVotingStart[]): Promise<void> {
+    for (const { proposalId, votingStartTime } of votingStarts) {
+      await tx.update(Proposals).set({ votingStartTime }).where(eq(Proposals.id, proposalId));
+    }
+  }
 }
 
 function merge(perBlock: GovChanges[]): GovChanges {
@@ -134,7 +142,8 @@ function merge(perBlock: GovChanges[]): GovChanges {
     proposals: perBlock.flatMap(changes => changes.proposals),
     votes: perBlock.flatMap(changes => changes.votes),
     deposits: perBlock.flatMap(changes => changes.deposits),
-    statusUpdates: perBlock.flatMap(changes => changes.statusUpdates)
+    statusUpdates: perBlock.flatMap(changes => changes.statusUpdates),
+    votingStarts: perBlock.flatMap(changes => changes.votingStarts)
   };
 }
 

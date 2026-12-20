@@ -253,6 +253,13 @@
       "when": 1797799446471,
       "tag": "0035_network_info",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797800642002,
+      "tag": "0036_blocks_hash_index",
+      "breakpoints": true
     }
   ]
 }

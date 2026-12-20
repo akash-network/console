@@ -37,7 +37,7 @@ export const Blocks = cosmosSchema.table(
     proposerAddress: text("proposer_address").notNull(),
     txCount: integer("tx_count").notNull()
   },
-  t => [index("blocks_datetime_idx").on(t.datetime)]
+  t => [index("blocks_datetime_idx").on(t.datetime), index("blocks_hash_idx").using("hash", t.hash)]
 );
 
 export interface FeeCoin {
@@ -222,10 +222,7 @@ export const BalanceChanges = cosmosSchema.table(
     eventIndex: integer("event_index").notNull(),
     counterpartyAccountId: integer("counterparty_account_id").references(() => Accounts.id)
   },
-  t => [
-    primaryKey({ columns: [t.height, t.eventIndex] }),
-    index("balance_changes_account_denom_height_idx").on(t.accountId, t.denom, t.height)
-  ]
+  t => [primaryKey({ columns: [t.height, t.eventIndex] }), index("balance_changes_account_denom_height_idx").on(t.accountId, t.denom, t.height)]
 );
 
 /** Consensus bond status, mirroring cosmos `BondStatus` minus the never-valid `UNSPECIFIED`. Written by the staking snapshot. */
@@ -362,7 +359,8 @@ export interface WeightedVoteOption {
 /**
  * Governance proposals, keyed by their on-chain id (assigned in the `submit_proposal` event, not the message).
  * `title`/`summary` are populated for gov v1 proposals; a v1beta1 proposal keeps its legacy content under
- * `messages`. Final tally is left null for a later reconcile — the power-weighted result isn't in the events.
+ * `messages`. The blocks give the voting start; the deposit end, voting end and final tally come from the chain's own copy
+ * through the `gov-proposals` job, since neither the gov params nor the power-weighted tally is in the events.
  */
 export const Proposals = cosmosSchema.table("proposals", {
   id: bigint("id", { mode: "number" }).primaryKey(),
