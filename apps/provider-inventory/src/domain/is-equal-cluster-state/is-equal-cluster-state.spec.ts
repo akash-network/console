@@ -207,6 +207,63 @@ describe(isEqualClusterState.name, () => {
       });
       expect(isEqualClusterState(a, b)).toBe(true);
     });
+
+    it("ignores order of storage classes within a node", () => {
+      const a = buildCluster({ nodes: [buildNode({ storageClasses: ["beta2", "beta3"] })] });
+      const b = buildCluster({ nodes: [buildNode({ storageClasses: ["beta3", "beta2"] })] });
+      expect(isEqualClusterState(a, b)).toBe(true);
+    });
+  });
+
+  describe("repeated entries within a node", () => {
+    it("returns false when one of two identical CPUs changes its vcore count", () => {
+      const epyc = { vendor: "amd", model: "epyc", arch: "amd64", vcores: 32 };
+      const a = buildCluster({ nodes: [buildNode({ cpus: [epyc, epyc] })] });
+      const b = buildCluster({ nodes: [buildNode({ cpus: [epyc, { ...epyc, vcores: 64 }] })] });
+      expect(isEqualClusterState(a, b)).toBe(false);
+      expect(isEqualClusterState(b, a)).toBe(false);
+    });
+
+    it("returns false when a node reports an extra CPU", () => {
+      const epyc = { vendor: "amd", model: "epyc", arch: "amd64", vcores: 32 };
+      const xeon = { vendor: "intel", model: "xeon", arch: "amd64", vcores: 16 };
+      const a = buildCluster({ nodes: [buildNode({ cpus: [epyc] })] });
+      const b = buildCluster({ nodes: [buildNode({ cpus: [epyc, xeon] })] });
+      expect(isEqualClusterState(a, b)).toBe(false);
+      expect(isEqualClusterState(b, a)).toBe(false);
+    });
+
+    it("returns false when one of two identical GPUs is replaced", () => {
+      const a = buildCluster({
+        nodes: [buildNode({ gpu: { quantity: { allocatable: 2n, allocated: 0n }, info: [gpu("nvidia", "a100"), gpu("nvidia", "a100")] } })]
+      });
+      const b = buildCluster({
+        nodes: [buildNode({ gpu: { quantity: { allocatable: 2n, allocated: 0n }, info: [gpu("nvidia", "a100"), gpu("amd", "mi300x")] } })]
+      });
+      expect(isEqualClusterState(a, b)).toBe(false);
+    });
+
+    it("returns false when one of two identical storage classes is replaced", () => {
+      const a = buildCluster({ nodes: [buildNode({ storageClasses: ["beta2", "beta2"] })] });
+      const b = buildCluster({ nodes: [buildNode({ storageClasses: ["beta2", "beta3"] })] });
+      expect(isEqualClusterState(a, b)).toBe(false);
+    });
+
+    it("considers nodes reporting the same repeated CPUs equal", () => {
+      const epyc = { vendor: "amd", model: "epyc", arch: "amd64", vcores: 32 };
+      const a = buildCluster({ nodes: [buildNode({ cpus: [epyc, epyc] })] });
+      const b = buildCluster({ nodes: [buildNode({ cpus: [{ ...epyc }, { ...epyc }] })] });
+      expect(isEqualClusterState(a, b)).toBe(true);
+    });
+  });
+
+  describe("gpu identity fields", () => {
+    it.each([["vendor"], ["name"], ["modelId"], ["interface"], ["memorySize"]] as const)("returns false when a node's GPU %s changes", field => {
+      const original = gpu("nvidia", "a100");
+      const a = buildCluster({ nodes: [buildNode({ gpu: { quantity: { allocatable: 1n, allocated: 0n }, info: [original] } })] });
+      const b = buildCluster({ nodes: [buildNode({ gpu: { quantity: { allocatable: 1n, allocated: 0n }, info: [{ ...original, [field]: "changed" }] } })] });
+      expect(isEqualClusterState(a, b)).toBe(false);
+    });
   });
 });
 

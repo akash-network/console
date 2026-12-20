@@ -62,27 +62,15 @@ function reservedResourcesEqual(a: ReservedResources | undefined, b: ReservedRes
 }
 
 function gpuInfoEqual(a: readonly GpuInfo[], b: readonly GpuInfo[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-
-  for (let i = 0; i < a.length; i++) {
-    const match = b.some(
-      g => g.vendor === a[i].vendor && g.name === a[i].name && g.modelId === a[i].modelId && g.interface === a[i].interface && g.memorySize === a[i].memorySize
-    );
-    if (!match) return false;
-  }
-  return true;
+  return isSameMultiset(
+    a,
+    b,
+    (x, y) => x.vendor === y.vendor && x.name === y.name && x.modelId === y.modelId && x.interface === y.interface && x.memorySize === y.memorySize
+  );
 }
 
 function cpuInfoEqual(a: readonly CpuInfo[], b: readonly CpuInfo[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-
-  for (let i = 0; i < a.length; i++) {
-    const match = b.some(c => c.vendor === a[i].vendor && c.model === a[i].model && c.arch === a[i].arch && c.vcores === a[i].vcores);
-    if (!match) return false;
-  }
-  return true;
+  return isSameMultiset(a, b, (x, y) => x.vendor === y.vendor && x.model === y.model && x.arch === y.arch && x.vcores === y.vcores);
 }
 
 function clusterStorageEqual(a: ClusterState["storage"], b: ClusterState["storage"]): boolean {
@@ -103,11 +91,15 @@ function clusterStorageEqual(a: ClusterState["storage"], b: ClusterState["storag
 }
 
 function stringArrayEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
+  return isSameMultiset(a, b, (x, y) => x === y);
+}
 
-  for (let i = 0; i < a.length; i++) {
-    if (!b.includes(a[i])) return false;
+function isSameMultiset<T>(a: readonly T[], b: readonly T[], isSame: (x: T, y: T) => boolean): boolean {
+  const unmatched = [...b];
+  for (const item of a) {
+    const index = unmatched.findIndex(candidate => isSame(item, candidate));
+    if (index === -1) return false;
+    unmatched.splice(index, 1);
   }
-  return true;
+  return unmatched.length === 0;
 }
