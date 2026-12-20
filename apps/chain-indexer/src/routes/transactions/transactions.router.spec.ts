@@ -40,8 +40,10 @@ describe("transactionsRouter", () => {
       ...buildSummary(),
       feePayer: null,
       feeGranter: null,
+      timeoutHeight: "18446744073709551615",
       signers: [{ address: "akash1signer", sequence: "3" }],
-      messages: [{ index: 0, type: "/cosmos.bank.v1beta1.MsgSend", amount: null, data: { from_address: "akash1from" }, relatedDeployment: null }]
+      messages: [{ index: 0, type: "/cosmos.bank.v1beta1.MsgSend", amount: null, data: { from_address: "akash1from" }, relatedDeployment: null }],
+      events: [{ index: 0, type: "message", msgIndex: 0, attributes: [["action", "/cosmos.bank.v1beta1.MsgSend"]] }]
     };
     transactionQuery.getByHash.mockImplementation(async requested => (requested === hash ? transaction : null));
 

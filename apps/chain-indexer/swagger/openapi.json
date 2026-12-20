@@ -812,6 +812,11 @@
                           "type": "string",
                           "nullable": true
                         },
+                        "timeoutHeight": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "The block after which the transaction could no longer be included; null when unset"
+                        },
                         "signers": {
                           "type": "array",
                           "items": {
@@ -849,6 +854,45 @@
                               "sequence"
                             ]
                           }
+                        },
+                        "events": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "index": {
+                                "type": "number",
+                                "description": "The event's position in the transaction's raw event list"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "msgIndex": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "The message the event belongs to, when the node tags it"
+                              },
+                              "attributes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "minItems": 2,
+                                  "maxItems": 2
+                                },
+                                "description": "Key and value pairs in the chain's order, repeated keys kept; an elided IBC client header is an empty value"
+                              }
+                            },
+                            "required": [
+                              "index",
+                              "type",
+                              "msgIndex",
+                              "attributes"
+                            ]
+                          },
+                          "description": "The transaction's ABCI events; empty until the events module has indexed its block"
                         }
                       },
                       "required": [
@@ -866,7 +910,9 @@
                         "codespace",
                         "feePayer",
                         "feeGranter",
-                        "signers"
+                        "timeoutHeight",
+                        "signers",
+                        "events"
                       ]
                     }
                   },
@@ -2455,6 +2501,295 @@
           },
           "404": {
             "description": "The jobs role has not taken a snapshot yet"
+          }
+        }
+      }
+    },
+    "/v1/addresses/{address}/messages": {
+      "get": {
+        "operationId": "listAddressMessages",
+        "summary": "List the messages of the transactions an address signed or moved coins in",
+        "tags": [
+          "Addresses",
+          "Transactions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akash1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Account address",
+              "example": "akash1xvavd9cad6cxk4k3ac8jwsahfwp4xlwe2s08nv"
+            },
+            "required": true,
+            "description": "Account address",
+            "name": "address",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\/[A-Za-z0-9_.]{1,200}$",
+              "description": "Only list messages of this type",
+              "example": "/cosmos.bank.v1beta1.MsgSend"
+            },
+            "required": false,
+            "description": "Only list messages of this type",
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Messages to return",
+              "example": 20
+            },
+            "required": false,
+            "description": "Messages to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,15}-\\d{1,9}-\\d{1,9}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-0-1"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the messages, newest first, and the cursor of the next page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "messages": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "height": {
+                                "type": "number"
+                              },
+                              "datetime": {
+                                "type": "string"
+                              },
+                              "txIndex": {
+                                "type": "number"
+                              },
+                              "index": {
+                                "type": "number"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "data": {
+                                "nullable": true,
+                                "description": "The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold"
+                              },
+                              "txHash": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "number",
+                                "description": "0 when the message's transaction succeeded"
+                              }
+                            },
+                            "required": [
+                              "height",
+                              "datetime",
+                              "txIndex",
+                              "index",
+                              "type",
+                              "txHash",
+                              "code"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `before` to read older messages; null once the address's history is exhausted. A page reads a bounded slice of the history, so it can hold fewer messages than asked for, or none, while a cursor still follows"
+                        }
+                      },
+                      "required": [
+                        "messages",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/search": {
+      "get": {
+        "operationId": "listSearchResults",
+        "summary": "Find the blocks, transactions, accounts, validators and proposals a query names",
+        "tags": [
+          "Search"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "A block height, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id",
+              "example": "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+            },
+            "required": true,
+            "description": "A block height, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id",
+            "name": "q",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entities the query names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "block"
+                                ]
+                              },
+                              "height": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "height"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "transaction"
+                                ]
+                              },
+                              "hash": {
+                                "type": "string"
+                              },
+                              "height": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "hash",
+                              "height"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "account"
+                                ]
+                              },
+                              "address": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "address"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "validator"
+                                ]
+                              },
+                              "operatorAddress": {
+                                "type": "string"
+                              },
+                              "moniker": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "operatorAddress",
+                              "moniker"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "proposal"
+                                ]
+                              },
+                              "id": {
+                                "type": "number"
+                              },
+                              "title": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id",
+                              "title"
+                            ]
+                          }
+                        ]
+                      },
+                      "description": "Everything the query names, at most 10 entries; empty when nothing matches"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
           }
         }
       }

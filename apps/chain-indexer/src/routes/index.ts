@@ -1,3 +1,4 @@
+import { addressMessagesRouter } from "@src/routes/address-messages/address-messages.router";
 import { addressTransactionsRouter } from "@src/routes/address-transactions/address-transactions.router";
 import { blocksRouter } from "@src/routes/blocks/blocks.router";
 import { deploymentDepositsRouter } from "@src/routes/deployment-deposits/deployment-deposits.router";
@@ -9,11 +10,13 @@ import { messagesRouter } from "@src/routes/messages/messages.router";
 import { networkInfoRouter } from "@src/routes/network-info/network-info.router";
 import { networkStatsRouter } from "@src/routes/network-stats/network-stats.router";
 import { providerLeaseRevenuesRouter } from "@src/routes/provider-lease-revenues/provider-lease-revenues.router";
+import { searchRouter } from "@src/routes/search/search.router";
 import { statusRouter } from "@src/routes/status/status.router";
 import { transactionsRouter } from "@src/routes/transactions/transactions.router";
 import { walletFreezesRouter } from "@src/routes/wallet-freezes/wallet-freezes.router";
 
 export {
+  addressMessagesRouter,
   addressTransactionsRouter,
   blocksRouter,
   deploymentDepositsRouter,
@@ -25,6 +28,7 @@ export {
   networkInfoRouter,
   networkStatsRouter,
   providerLeaseRevenuesRouter,
+  searchRouter,
   statusRouter,
   transactionsRouter,
   walletFreezesRouter
@@ -45,5 +49,7 @@ export const apiHandlers = [
   providerLeaseRevenuesRouter,
   walletFreezesRouter,
   networkStatsRouter,
-  networkInfoRouter
+  networkInfoRouter,
+  addressMessagesRouter,
+  searchRouter
 ];

@@ -48,16 +48,19 @@ The sync role exports three OpenTelemetry gauges alongside its logs: `indexer_sy
 
 `INDEXER_ROLE=api` serves a stateless, read-only REST API over the indexed data, documented at `GET /v1/doc` (OpenAPI 3.0). Any number of replicas can run; none of them writes. The query routes are mounted on the api role only; a sync, backfill or jobs process serves just `/healthz` and `/v1/status`, so a heavy query can never land on the writer's connection pool. The first endpoints target the worst offenders of the legacy API:
 
-| Endpoint                                                   | Serves                                                                                               |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `GET /v1/blocks?limit=20`                                  | The most recent blocks with their proposer resolved to a validator                                   |
-| `GET /v1/blocks/{height}`                                  | One block with its transactions and their message types                                              |
-| `GET /v1/addresses/{address}/transactions?skip=0&limit=20` | An address's transactions newest first, with the roles it played in each and whether more follow     |
-| `GET /v1/network-stats?days=30`                            | Active leases, resources and spend as of the last aggregated block, plus the most recent closed days |
-| `GET /v1/network-info`                                     | The latest supply, staking pool, inflation, community pool and module params                         |
-| `GET /v1/status`                                           | Per-stream checkpoints, dead letters and deferred indexes                                            |
+| Endpoint                                                      | Serves                                                                                                                                                                                  |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/blocks?limit=20`                                     | The most recent blocks with their proposer resolved to a validator                                                                                                                      |
+| `GET /v1/blocks/{height}`                                     | One block with its transactions and their message types                                                                                                                                 |
+| `GET /v1/addresses/{address}/transactions?skip=0&limit=20`    | An address's transactions newest first, with the roles it played in each and whether more follow                                                                                        |
+| `GET /v1/network-stats?days=30`                               | Active leases, resources and spend as of the last aggregated block, plus the most recent closed days                                                                                    |
+| `GET /v1/network-info`                                        | The latest supply, staking pool, inflation, community pool and module params                                                                                                            |
+| `GET /v1/status`                                              | Per-stream checkpoints, dead letters and deferred indexes                                                                                                                               |
+| `GET /v1/transactions/{hash}`                                 | One transaction with its memo, error and codespace, fee payer and granter, timeout height, signers with their sequences, decoded messages and events                                    |
+| `GET /v1/addresses/{address}/messages?type=&limit=20&before=` | The messages of an address's transactions newest first, optionally of one type, with a cursor to the next page                                                                          |
+| `GET /v1/search?q=`                                           | The block, transaction, account, validator or proposal a query names: a height or proposal id, a transaction hash, an account, operator or consensus address, or the start of a moniker |
 
-Address history reads the activity log, whose primary key `(account_id, height, tx_index)` lets one backward index scan order a page, with the roles of each transaction already folded into its row, and reads one row past the page to tell whether more follow, so a page never counts the address's whole history. Blocks and transactions are primary-key lookups, and the messages of one type in a height window are one range of `messages_type_id_height_idx`, whatever the window. Hashes are uppercase hex, and exact amounts (spend totals, fees) travel as strings.
+Address history reads the activity log, whose primary key `(account_id, height, tx_index)` lets one backward index scan order a page, with the roles of each transaction already folded into its row, and reads one row past the page to tell whether more follow, so a page never counts the address's whole history. Blocks and transactions are primary-key lookups, and the messages of one type in a height window are one range of `messages_type_id_height_idx`, whatever the window. A transaction's events come from its block's row in `block_events`, read by key and decompressed. An address's messages join a bounded slice of its activity log (5,000 transactions a page) to `messages` by primary key, so a type the address rarely sent can return a short or empty page that still carries a cursor, instead of walking the whole history in one statement. Search resolves each query shape through one primary or unique key (or the few hundred `validators` rows); a block hash is not searchable, since `blocks.hash` has no index. Hashes are uppercase hex, and exact amounts (spend totals, fees) travel as strings.
 
 The api role connects with `default_transaction_read_only` on and a per-statement timeout (`API_STATEMENT_TIMEOUT_MS`, default 30 s), whatever credentials it is given, and it never runs migrations: point `POSTGRES_DB_URI` at a read-only database role and deploy a writer role first. `SERVER_ORIGIN` is advertised as the server in the OpenAPI document.
 
@@ -182,11 +185,11 @@ The reason heuristic is deliberately MVP: coincident mint/burn/slash win first, 
 
 Deployment balances and lease payouts are not read from the chain; they are replayed from the deployment and market messages with a port of the chain's escrow keeper (`src/akash/settlement.ts`, `src/akash/deployment-reducer.ts`). The keeper's behaviour changed with three akash-node upgrades, so the port follows the height of each on every network (`src/akash/escrow-rules.ts`):
 
-| Upgrade | Mainnet | Sandbox |
-| --- | --- | --- |
-| v1.0.0 | 23,939,793 | 202,555 |
-| v1.1.0 | 24,332,547 | 747,200 |
-| v2.2.0 | 29,399,482 | 6,081,150 |
+| Upgrade | Mainnet    | Sandbox   |
+| ------- | ---------- | --------- |
+| v1.0.0  | 23,939,793 | 202,555   |
+| v1.1.0  | 24,332,547 | 747,200   |
+| v2.2.0  | 29,399,482 | 6,081,150 |
 
 - Before v1.0.0, a settlement accrues each lease's exact rate for the blocks elapsed, and a deployment that runs out splits what is left between its leases by rate.
 - From v1.0.0, a deployment that cannot cover what its leases are owed pays them in the order of their escrow payment keys (`gseq/oseq/provider`) until the balance is gone.

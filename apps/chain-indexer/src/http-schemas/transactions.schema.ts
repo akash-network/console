@@ -48,12 +48,23 @@ export const TransactionDetailMessageSchema = MessageWithAmountSchema.extend({
   relatedDeployment: z.object({ owner: z.string(), dseq: z.string() }).nullable().openapi({ description: "The deployment an Akash message is about" })
 });
 
+export const TransactionEventSchema = z.object({
+  index: z.number().openapi({ description: "The event's position in the transaction's raw event list" }),
+  type: z.string(),
+  msgIndex: z.number().nullable().openapi({ description: "The message the event belongs to, when the node tags it" }),
+  attributes: z
+    .array(z.tuple([z.string(), z.string()]))
+    .openapi({ description: "Key and value pairs in the chain's order, repeated keys kept; an elided IBC client header is an empty value" })
+});
+
 export const GetTransactionResponseSchema = z.object({
   data: TransactionSummarySchema.extend({
     feePayer: z.string().nullable(),
     feeGranter: z.string().nullable(),
+    timeoutHeight: z.string().nullable().openapi({ description: "The block after which the transaction could no longer be included; null when unset" }),
     signers: z.array(TransactionSignerSchema),
-    messages: z.array(TransactionDetailMessageSchema)
+    messages: z.array(TransactionDetailMessageSchema),
+    events: z.array(TransactionEventSchema).openapi({ description: "The transaction's ABCI events; empty until the events module has indexed its block" })
   })
 });
 
