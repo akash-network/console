@@ -1,0 +1,73 @@
+import createError from "http-errors";
+import { container } from "tsyringe";
+
+import {
+  GetValidatorParamsSchema,
+  GetValidatorResponseSchema,
+  ListValidatorsQuerySchema,
+  ListValidatorsResponseSchema
+} from "@src/http-schemas/validators.schema";
+import { createRoute } from "@src/lib/create-route/create-route";
+import { OpenApiHonoHandler } from "@src/services/open-api-hono-handler/open-api-hono-handler";
+import { ValidatorQueryService } from "@src/services/validator-query/validator-query.service";
+
+export const validatorsRouter = new OpenApiHonoHandler();
+
+const listValidatorsRoute = createRoute({
+  method: "get",
+  path: "/v1/validators",
+  operationId: "listValidators",
+  summary: "List the validators as of the latest staking snapshot",
+  tags: ["Validators"],
+  request: {
+    query: ListValidatorsQuerySchema
+  },
+  responses: {
+    200: {
+      description: "Every validator, or those with the requested bond status, most tokens first",
+      content: {
+        "application/json": {
+          schema: ListValidatorsResponseSchema
+        }
+      }
+    }
+  }
+});
+
+validatorsRouter.openapi(listValidatorsRoute, async function routeListValidators(c) {
+  const { status } = c.req.valid("query");
+  return c.json({ data: await container.resolve(ValidatorQueryService).list(status) }, 200);
+});
+
+const getValidatorRoute = createRoute({
+  method: "get",
+  path: "/v1/validators/{operatorAddress}",
+  operationId: "getValidator",
+  summary: "Get a validator with its delegator count and recently proposed blocks",
+  tags: ["Validators"],
+  request: {
+    params: GetValidatorParamsSchema
+  },
+  responses: {
+    200: {
+      description: "The validator with that operator address",
+      content: {
+        "application/json": {
+          schema: GetValidatorResponseSchema
+        }
+      }
+    },
+    404: {
+      description: "No indexed validator has that operator address"
+    }
+  }
+});
+
+validatorsRouter.openapi(getValidatorRoute, async function routeGetValidator(c) {
+  const { operatorAddress } = c.req.valid("param");
+  const validator = await container.resolve(ValidatorQueryService).getByOperatorAddress(operatorAddress);
+  if (!validator) {
+    throw createError(404, "Validator not found");
+  }
+  return c.json({ data: validator }, 200);
+});

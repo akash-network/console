@@ -22,6 +22,11 @@ export const operations = {
     "getNetworkInfo": { path: "/v1/network-info", method: "get", operationId: "getNetworkInfo", pathParams: [], queryParams: [], hasBody: false },
     "listAddressMessages": { path: "/v1/addresses/{address}/messages", method: "get", operationId: "listAddressMessages", pathParams: ["address"], queryParams: ["type","limit","before"], hasBody: false },
     "listSearchResults": { path: "/v1/search", method: "get", operationId: "listSearchResults", pathParams: [], queryParams: ["q"], hasBody: false },
+    "listValidators": { path: "/v1/validators", method: "get", operationId: "listValidators", pathParams: [], queryParams: ["status"], hasBody: false },
+    "getValidator": { path: "/v1/validators/{operatorAddress}", method: "get", operationId: "getValidator", pathParams: ["operatorAddress"], queryParams: [], hasBody: false },
+    "listProposals": { path: "/v1/proposals", method: "get", operationId: "listProposals", pathParams: [], queryParams: ["status","limit","before"], hasBody: false },
+    "getProposal": { path: "/v1/proposals/{id}", method: "get", operationId: "getProposal", pathParams: ["id"], queryParams: [], hasBody: false },
+    "listProposalVotes": { path: "/v1/proposals/{id}/votes", method: "get", operationId: "listProposalVotes", pathParams: ["id"], queryParams: ["limit","before"], hasBody: false },
   },
 } as const;
 

@@ -9,10 +9,12 @@ import { healthzRouter } from "@src/routes/healthz/healthz.router";
 import { messagesRouter } from "@src/routes/messages/messages.router";
 import { networkInfoRouter } from "@src/routes/network-info/network-info.router";
 import { networkStatsRouter } from "@src/routes/network-stats/network-stats.router";
+import { proposalsRouter } from "@src/routes/proposals/proposals.router";
 import { providerLeaseRevenuesRouter } from "@src/routes/provider-lease-revenues/provider-lease-revenues.router";
 import { searchRouter } from "@src/routes/search/search.router";
 import { statusRouter } from "@src/routes/status/status.router";
 import { transactionsRouter } from "@src/routes/transactions/transactions.router";
+import { validatorsRouter } from "@src/routes/validators/validators.router";
 import { walletFreezesRouter } from "@src/routes/wallet-freezes/wallet-freezes.router";
 
 export {
@@ -27,10 +29,12 @@ export {
   messagesRouter,
   networkInfoRouter,
   networkStatsRouter,
+  proposalsRouter,
   providerLeaseRevenuesRouter,
   searchRouter,
   statusRouter,
   transactionsRouter,
+  validatorsRouter,
   walletFreezesRouter
 };
 
@@ -51,5 +55,7 @@ export const apiHandlers = [
   networkStatsRouter,
   networkInfoRouter,
   addressMessagesRouter,
-  searchRouter
+  searchRouter,
+  validatorsRouter,
+  proposalsRouter
 ];

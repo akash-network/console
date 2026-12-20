@@ -2794,6 +2794,840 @@
           }
         }
       }
+    },
+    "/v1/validators": {
+      "get": {
+        "operationId": "listValidators",
+        "summary": "List the validators as of the latest staking snapshot",
+        "tags": [
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bonded",
+                "unbonding",
+                "unbonded"
+              ],
+              "description": "Only list validators with this bond status",
+              "example": "bonded"
+            },
+            "required": false,
+            "description": "Only list validators with this bond status",
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every validator, or those with the requested bond status, most tokens first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "operatorAddress": {
+                            "type": "string"
+                          },
+                          "accountAddress": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Account address of the validator's operator"
+                          },
+                          "consensusAddress": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Bech32 consensus address, the form block signatures name the validator by"
+                          },
+                          "hexAddress": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Consensus address in hex, the form a block names its proposer by"
+                          },
+                          "moniker": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "identity": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "website": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "avatarUrl": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Keybase picture of the validator's identity"
+                          },
+                          "status": {
+                            "type": "string",
+                            "nullable": true,
+                            "enum": [
+                              "bonded",
+                              "unbonding",
+                              "unbonded",
+                              null
+                            ],
+                            "description": "Bond status as of the latest staking snapshot; null before the first one"
+                          },
+                          "jailed": {
+                            "type": "boolean"
+                          },
+                          "tokens": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "Bonded uakt, the validator's voting power"
+                          },
+                          "votingPowerShare": {
+                            "type": "number",
+                            "nullable": true,
+                            "description": "Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded"
+                          },
+                          "delegatorShares": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "commission": {
+                            "type": "object",
+                            "properties": {
+                              "rate": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "maxRate": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "maxChangeRate": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "rate",
+                              "maxRate",
+                              "maxChangeRate"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "operatorAddress",
+                          "accountAddress",
+                          "consensusAddress",
+                          "hexAddress",
+                          "moniker",
+                          "identity",
+                          "website",
+                          "avatarUrl",
+                          "status",
+                          "jailed",
+                          "tokens",
+                          "votingPowerShare",
+                          "delegatorShares",
+                          "commission"
+                        ]
+                      },
+                      "description": "Validators, most tokens first"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/validators/{operatorAddress}": {
+      "get": {
+        "operationId": "getValidator",
+        "summary": "Get a validator with its delegator count and recently proposed blocks",
+        "tags": [
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^akashvaloper1[02-9ac-hj-np-z]{38,58}$",
+              "description": "Validator operator address",
+              "example": "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+            },
+            "required": true,
+            "description": "Validator operator address",
+            "name": "operatorAddress",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The validator with that operator address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "operatorAddress": {
+                          "type": "string"
+                        },
+                        "accountAddress": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Account address of the validator's operator"
+                        },
+                        "consensusAddress": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Bech32 consensus address, the form block signatures name the validator by"
+                        },
+                        "hexAddress": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Consensus address in hex, the form a block names its proposer by"
+                        },
+                        "moniker": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "identity": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "website": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "avatarUrl": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Keybase picture of the validator's identity"
+                        },
+                        "status": {
+                          "type": "string",
+                          "nullable": true,
+                          "enum": [
+                            "bonded",
+                            "unbonding",
+                            "unbonded",
+                            null
+                          ],
+                          "description": "Bond status as of the latest staking snapshot; null before the first one"
+                        },
+                        "jailed": {
+                          "type": "boolean"
+                        },
+                        "tokens": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Bonded uakt, the validator's voting power"
+                        },
+                        "votingPowerShare": {
+                          "type": "number",
+                          "nullable": true,
+                          "description": "Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded"
+                        },
+                        "delegatorShares": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "commission": {
+                          "type": "object",
+                          "properties": {
+                            "rate": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "maxRate": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "maxChangeRate": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "rate",
+                            "maxRate",
+                            "maxChangeRate"
+                          ]
+                        },
+                        "details": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "securityContact": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "minSelfDelegation": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "unbondingHeight": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "unbondingTime": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "delegatorCount": {
+                          "type": "number",
+                          "description": "Accounts delegating to the validator as of the latest staking snapshot"
+                        },
+                        "recentBlocks": {
+                          "type": "object",
+                          "properties": {
+                            "window": {
+                              "type": "number",
+                              "description": "How many of the latest indexed blocks were counted"
+                            },
+                            "proposed": {
+                              "type": "number",
+                              "description": "How many of them the validator proposed"
+                            }
+                          },
+                          "required": [
+                            "window",
+                            "proposed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "operatorAddress",
+                        "accountAddress",
+                        "consensusAddress",
+                        "hexAddress",
+                        "moniker",
+                        "identity",
+                        "website",
+                        "avatarUrl",
+                        "status",
+                        "jailed",
+                        "tokens",
+                        "votingPowerShare",
+                        "delegatorShares",
+                        "commission",
+                        "details",
+                        "securityContact",
+                        "minSelfDelegation",
+                        "unbondingHeight",
+                        "unbondingTime",
+                        "delegatorCount",
+                        "recentBlocks"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed validator has that operator address"
+          }
+        }
+      }
+    },
+    "/v1/proposals": {
+      "get": {
+        "operationId": "listProposals",
+        "summary": "List governance proposals",
+        "tags": [
+          "Governance"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "deposit_period",
+                "voting_period",
+                "passed",
+                "rejected",
+                "failed"
+              ],
+              "description": "Only list proposals with this status",
+              "example": "voting_period"
+            },
+            "required": false,
+            "description": "Only list proposals with this status",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Proposals to return",
+              "example": 20
+            },
+            "required": false,
+            "description": "Proposals to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "The `nextCursor` of the previous page",
+              "example": 100
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of proposals, newest first, and the cursor of the next page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "proposals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "title": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "deposit_period",
+                                  "voting_period",
+                                  "passed",
+                                  "rejected",
+                                  "failed"
+                                ]
+                              },
+                              "proposer": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "submitHeight": {
+                                "type": "number"
+                              },
+                              "submitTime": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "depositEndTime": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "votingStartTime": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "votingEndTime": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "totalDeposit": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "denom": {
+                                      "type": "string"
+                                    },
+                                    "amount": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "denom",
+                                    "amount"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "status",
+                              "proposer",
+                              "submitHeight",
+                              "submitTime",
+                              "depositEndTime",
+                              "votingStartTime",
+                              "votingEndTime",
+                              "totalDeposit"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "number",
+                          "nullable": true,
+                          "description": "Pass as `before` to read older proposals; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "proposals",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/proposals/{id}": {
+      "get": {
+        "operationId": "getProposal",
+        "summary": "Get a governance proposal with its tally and vote counts",
+        "tags": [
+          "Governance"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "Proposal id",
+              "example": 1
+            },
+            "required": true,
+            "description": "Proposal id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proposal with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "number"
+                        },
+                        "title": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "deposit_period",
+                            "voting_period",
+                            "passed",
+                            "rejected",
+                            "failed"
+                          ]
+                        },
+                        "proposer": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "submitHeight": {
+                          "type": "number"
+                        },
+                        "submitTime": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "depositEndTime": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "votingStartTime": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "votingEndTime": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "totalDeposit": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "denom": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "denom",
+                              "amount"
+                            ]
+                          }
+                        },
+                        "summary": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "metadata": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "messages": {
+                          "nullable": true,
+                          "description": "The proposal's messages as stored, or a v1beta1 proposal's legacy content"
+                        },
+                        "finalTally": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "yes": {
+                              "type": "string"
+                            },
+                            "abstain": {
+                              "type": "string"
+                            },
+                            "no": {
+                              "type": "string"
+                            },
+                            "noWithVeto": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "yes",
+                            "abstain",
+                            "no",
+                            "noWithVeto"
+                          ],
+                          "description": "The chain's power-weighted final tally; null until it is recorded"
+                        },
+                        "votes": {
+                          "type": "object",
+                          "properties": {
+                            "total": {
+                              "type": "number"
+                            },
+                            "yes": {
+                              "type": "number"
+                            },
+                            "abstain": {
+                              "type": "number"
+                            },
+                            "no": {
+                              "type": "number"
+                            },
+                            "noWithVeto": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "total",
+                            "yes",
+                            "abstain",
+                            "no",
+                            "noWithVeto"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "status",
+                        "proposer",
+                        "submitHeight",
+                        "submitTime",
+                        "depositEndTime",
+                        "votingStartTime",
+                        "votingEndTime",
+                        "totalDeposit",
+                        "summary",
+                        "metadata",
+                        "finalTally",
+                        "votes"
+                      ],
+                      "description": "`votes` counts voters, not voting power: a weighted vote counts once for each option it gives weight to"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed proposal has that id"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{id}/votes": {
+      "get": {
+        "operationId": "listProposalVotes",
+        "summary": "List the votes on a governance proposal",
+        "tags": [
+          "Governance"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "Proposal id",
+              "example": 1
+            },
+            "required": true,
+            "description": "Proposal id",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "description": "Votes to return",
+              "example": 50
+            },
+            "required": false,
+            "description": "Votes to return",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,15}-\\d{1,10}$",
+              "description": "The `nextCursor` of the previous page",
+              "example": "1234567-42"
+            },
+            "required": false,
+            "description": "The `nextCursor` of the previous page",
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of each voter's latest vote, most recent first, and the cursor of the next page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "votes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "voter": {
+                                "type": "string"
+                              },
+                              "options": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "option": {
+                                      "type": "string",
+                                      "enum": [
+                                        "yes",
+                                        "abstain",
+                                        "no",
+                                        "no_with_veto"
+                                      ]
+                                    },
+                                    "weight": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "option",
+                                    "weight"
+                                  ]
+                                }
+                              },
+                              "height": {
+                                "type": "number",
+                                "description": "The block of the voter's latest vote"
+                              }
+                            },
+                            "required": [
+                              "voter",
+                              "options",
+                              "height"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as `before` to read older votes; null on the last page"
+                        }
+                      },
+                      "required": [
+                        "votes",
+                        "nextCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed proposal has that id"
+          }
+        }
+      }
     }
   }
 }
