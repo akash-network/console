@@ -163,7 +163,8 @@ describe(runRangePipeline.name, () => {
         }
       ],
       blockEvents: [],
-      explorerBlockEvents: []
+      explorerBlockEvents: [],
+      lastCommit: null
     };
   }
 });

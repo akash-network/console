@@ -324,7 +324,8 @@ describe("deriveBalanceChanges", () => {
       proposerAddress: "PROPOSER",
       transactions: input.transactions,
       blockEvents: input.blockEvents ?? [],
-      explorerBlockEvents: []
+      explorerBlockEvents: [],
+      lastCommit: null
     };
   }
 

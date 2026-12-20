@@ -2917,6 +2917,47 @@
                               "maxRate",
                               "maxChangeRate"
                             ]
+                          },
+                          "uptime": {
+                            "type": "object",
+                            "properties": {
+                              "window": {
+                                "type": "number",
+                                "description": "How many of the latest committed heights uptime covers"
+                              },
+                              "fromHeight": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Oldest height counted; null until a commit is stored"
+                              },
+                              "toHeight": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Newest height counted, the block before the latest indexed one"
+                              },
+                              "signed": {
+                                "type": "number",
+                                "description": "Heights the validator precommitted, for the block or for nil, as the chain's liveness tracking counts them"
+                              },
+                              "missed": {
+                                "type": "number",
+                                "description": "Heights the validator was in the set and did not precommit"
+                              },
+                              "ratio": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Signed over signed plus missed, from 0 to 1; null when the validator was in none of the counted sets"
+                              }
+                            },
+                            "required": [
+                              "window",
+                              "fromHeight",
+                              "toHeight",
+                              "signed",
+                              "missed",
+                              "ratio"
+                            ],
+                            "description": "Signed and missed heights over the latest committed heights the indexer keeps signatures for"
                           }
                         },
                         "required": [
@@ -2933,7 +2974,8 @@
                           "tokens",
                           "votingPowerShare",
                           "delegatorShares",
-                          "commission"
+                          "commission",
+                          "uptime"
                         ]
                       },
                       "description": "Validators, most tokens first"
@@ -3066,6 +3108,47 @@
                             "maxChangeRate"
                           ]
                         },
+                        "uptime": {
+                          "type": "object",
+                          "properties": {
+                            "window": {
+                              "type": "number",
+                              "description": "How many of the latest committed heights uptime covers"
+                            },
+                            "fromHeight": {
+                              "type": "number",
+                              "nullable": true,
+                              "description": "Oldest height counted; null until a commit is stored"
+                            },
+                            "toHeight": {
+                              "type": "number",
+                              "nullable": true,
+                              "description": "Newest height counted, the block before the latest indexed one"
+                            },
+                            "signed": {
+                              "type": "number",
+                              "description": "Heights the validator precommitted, for the block or for nil, as the chain's liveness tracking counts them"
+                            },
+                            "missed": {
+                              "type": "number",
+                              "description": "Heights the validator was in the set and did not precommit"
+                            },
+                            "ratio": {
+                              "type": "number",
+                              "nullable": true,
+                              "description": "Signed over signed plus missed, from 0 to 1; null when the validator was in none of the counted sets"
+                            }
+                          },
+                          "required": [
+                            "window",
+                            "fromHeight",
+                            "toHeight",
+                            "signed",
+                            "missed",
+                            "ratio"
+                          ],
+                          "description": "Signed and missed heights over the latest committed heights the indexer keeps signatures for"
+                        },
                         "details": {
                           "type": "string",
                           "nullable": true
@@ -3100,11 +3183,43 @@
                             "proposed": {
                               "type": "number",
                               "description": "How many of them the validator proposed"
+                            },
+                            "signatures": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "height": {
+                                    "type": "number"
+                                  },
+                                  "signature": {
+                                    "type": "string",
+                                    "enum": [
+                                      "commit",
+                                      "nil",
+                                      "missed",
+                                      "none"
+                                    ],
+                                    "description": "`commit` and `nil` are precommits for the block and for nil, `missed` an absent one, `none` a height whose set did not include the validator"
+                                  },
+                                  "proposed": {
+                                    "type": "boolean",
+                                    "description": "Whether the validator proposed the block at this height"
+                                  }
+                                },
+                                "required": [
+                                  "height",
+                                  "signature",
+                                  "proposed"
+                                ]
+                              },
+                              "description": "The latest 100 committed heights, newest first, with the validator's precommit and whether it proposed the block"
                             }
                           },
                           "required": [
                             "window",
-                            "proposed"
+                            "proposed",
+                            "signatures"
                           ]
                         }
                       },
@@ -3123,6 +3238,7 @@
                         "votingPowerShare",
                         "delegatorShares",
                         "commission",
+                        "uptime",
                         "details",
                         "securityContact",
                         "minSelfDelegation",
@@ -3625,6 +3741,240 @@
           },
           "404": {
             "description": "No indexed proposal has that id"
+          }
+        }
+      }
+    },
+    "/v1/validator-uptime": {
+      "get": {
+        "operationId": "listValidatorUptime",
+        "summary": "List every validator's signed and missed blocks over the uptime window",
+        "tags": [
+          "Validators"
+        ],
+        "responses": {
+          "200": {
+            "description": "The uptime window and each validator that was in a counted set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "window": {
+                          "type": "number",
+                          "description": "How many of the latest committed heights uptime covers"
+                        },
+                        "fromHeight": {
+                          "type": "number",
+                          "nullable": true,
+                          "description": "Oldest height counted; null until a commit is stored"
+                        },
+                        "toHeight": {
+                          "type": "number",
+                          "nullable": true,
+                          "description": "Newest height counted, the block before the latest indexed one"
+                        },
+                        "validators": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "operatorAddress": {
+                                "type": "string",
+                                "nullable": true,
+                                "description": "Null when no indexed validator has this consensus address"
+                              },
+                              "hexAddress": {
+                                "type": "string",
+                                "description": "Consensus address in hex, the form commit signatures name the validator by"
+                              },
+                              "moniker": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "signed": {
+                                "type": "number",
+                                "description": "Heights the validator precommitted, for the block or for nil, as the chain's liveness tracking counts them"
+                              },
+                              "missed": {
+                                "type": "number",
+                                "description": "Heights the validator was in the set and did not precommit"
+                              },
+                              "ratio": {
+                                "type": "number",
+                                "nullable": true,
+                                "description": "Signed over signed plus missed, from 0 to 1; null when the validator was in none of the counted sets"
+                              }
+                            },
+                            "required": [
+                              "operatorAddress",
+                              "hexAddress",
+                              "moniker",
+                              "signed",
+                              "missed",
+                              "ratio"
+                            ]
+                          },
+                          "description": "Every validator in a counted set, most missed first"
+                        }
+                      },
+                      "required": [
+                        "window",
+                        "fromHeight",
+                        "toHeight",
+                        "validators"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/validators/{address}/uptime": {
+      "get": {
+        "operationId": "getValidatorUptime",
+        "summary": "Get a validator's uptime over the window and its signatures of the latest blocks",
+        "tags": [
+          "Validators"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(akashvaloper1[02-9ac-hj-np-z]{38,58}|akashvalcons1[02-9ac-hj-np-z]{38,58}|[0-9A-Fa-f]{40})$",
+              "description": "The validator's operator address, its bech32 consensus address or its consensus address in hex",
+              "example": "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+            },
+            "required": true,
+            "description": "The validator's operator address, its bech32 consensus address or its consensus address in hex",
+            "name": "address",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The validator's signed and missed blocks over the window, and what it did at each of the latest heights",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "operatorAddress": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Null when no indexed validator has this consensus address"
+                        },
+                        "hexAddress": {
+                          "type": "string",
+                          "description": "Consensus address in hex, the form commit signatures name the validator by"
+                        },
+                        "moniker": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "uptime": {
+                          "type": "object",
+                          "properties": {
+                            "window": {
+                              "type": "number",
+                              "description": "How many of the latest committed heights uptime covers"
+                            },
+                            "fromHeight": {
+                              "type": "number",
+                              "nullable": true,
+                              "description": "Oldest height counted; null until a commit is stored"
+                            },
+                            "toHeight": {
+                              "type": "number",
+                              "nullable": true,
+                              "description": "Newest height counted, the block before the latest indexed one"
+                            },
+                            "signed": {
+                              "type": "number",
+                              "description": "Heights the validator precommitted, for the block or for nil, as the chain's liveness tracking counts them"
+                            },
+                            "missed": {
+                              "type": "number",
+                              "description": "Heights the validator was in the set and did not precommit"
+                            },
+                            "ratio": {
+                              "type": "number",
+                              "nullable": true,
+                              "description": "Signed over signed plus missed, from 0 to 1; null when the validator was in none of the counted sets"
+                            }
+                          },
+                          "required": [
+                            "window",
+                            "fromHeight",
+                            "toHeight",
+                            "signed",
+                            "missed",
+                            "ratio"
+                          ],
+                          "description": "Signed and missed heights over the latest committed heights the indexer keeps signatures for"
+                        },
+                        "recentBlocks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "height": {
+                                "type": "number"
+                              },
+                              "signature": {
+                                "type": "string",
+                                "enum": [
+                                  "commit",
+                                  "nil",
+                                  "missed",
+                                  "none"
+                                ],
+                                "description": "`commit` and `nil` are precommits for the block and for nil, `missed` an absent one, `none` a height whose set did not include the validator"
+                              },
+                              "proposed": {
+                                "type": "boolean",
+                                "description": "Whether the validator proposed the block at this height"
+                              }
+                            },
+                            "required": [
+                              "height",
+                              "signature",
+                              "proposed"
+                            ]
+                          },
+                          "description": "The latest committed heights, newest first"
+                        }
+                      },
+                      "required": [
+                        "operatorAddress",
+                        "hexAddress",
+                        "moniker",
+                        "uptime",
+                        "recentBlocks"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No indexed validator or commit signature has that address"
           }
         }
       }

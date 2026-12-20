@@ -449,7 +449,8 @@ function block(input: { height?: number; code?: number; txEvents?: DecodedEvent[
         ]
       : [],
     blockEvents: input.blockEvents ?? [],
-    explorerBlockEvents: []
+    explorerBlockEvents: [],
+    lastCommit: null
   };
 }
 

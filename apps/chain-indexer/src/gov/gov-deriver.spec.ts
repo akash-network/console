@@ -381,7 +381,8 @@ function block(input: {
           ]
         : [],
     blockEvents: input.blockEvents ?? [],
-    explorerBlockEvents: []
+    explorerBlockEvents: [],
+    lastCommit: null
   };
 }
 

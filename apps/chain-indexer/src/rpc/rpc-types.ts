@@ -24,7 +24,19 @@ export interface RpcBlockResult {
     data: {
       txs: string[];
     };
+    last_commit?: RpcCommit;
   };
+}
+
+/** A precommit of the previous block. An absent validator's entry carries an empty address; the set it indexes is the previous block's. */
+export interface RpcCommitSignature {
+  block_id_flag: number;
+  validator_address: string;
+}
+
+export interface RpcCommit {
+  height: string;
+  signatures: RpcCommitSignature[];
 }
 
 /** An ABCI event. Attribute keys/values may be base64-encoded depending on the CometBFT version, so callers normalize them. */

@@ -289,7 +289,8 @@ describe(deriveBmeSupplyDelta.name, () => {
           ]
         : [],
       blockEvents: input.blockEvents ?? [],
-      explorerBlockEvents: []
+      explorerBlockEvents: [],
+      lastCommit: null
     };
   }
 });

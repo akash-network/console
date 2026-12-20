@@ -242,7 +242,8 @@ describe("deriveAkashChanges", () => {
             ]
           : [],
       blockEvents: input.blockEvents ?? [],
-      explorerBlockEvents: []
+      explorerBlockEvents: [],
+      lastCommit: null
     };
   }
 

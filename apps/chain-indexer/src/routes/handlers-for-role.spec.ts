@@ -18,6 +18,7 @@ import {
   statusRouter,
   transactionsRouter,
   validatorsRouter,
+  validatorUptimeRouter,
   walletFreezesRouter
 } from "@src/routes";
 import { handlersForRole } from "@src/routes/handlers-for-role";
@@ -42,7 +43,8 @@ describe(handlersForRole.name, () => {
       addressMessagesRouter,
       searchRouter,
       validatorsRouter,
-      proposalsRouter
+      proposalsRouter,
+      validatorUptimeRouter
     ]);
   });
 

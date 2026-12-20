@@ -38,6 +38,7 @@ import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
+import { BlockSignaturesWriter } from "@src/signatures/block-signatures-writer.service";
 import type { SinkBlockChanges } from "@src/sink/sink-deriver";
 import { collectSinkAddresses, deriveSinkChanges } from "@src/sink/sink-deriver";
 import { SinkWriter } from "@src/sink/sink-writer.service";
@@ -114,6 +115,7 @@ export class BlockCommitterService {
   readonly #actMigration: ActMigrationService;
   readonly #logger: LoggerService;
   readonly #eventsWriter: EventsWriter;
+  readonly #signaturesWriter: BlockSignaturesWriter;
   readonly #moduleRegistry = buildModuleAddressRegistry();
   readonly #balanceSnapshotHeight: number;
   readonly #messageTypes: TypeInterner;
@@ -131,6 +133,7 @@ export class BlockCommitterService {
     @inject(SinkWriter) sinkWriter: SinkWriter,
     @inject(StakingUnbondingWriter) stakingUnbondingWriter: StakingUnbondingWriter,
     @inject(EventsWriter) eventsWriter: EventsWriter,
+    @inject(BlockSignaturesWriter) signaturesWriter: BlockSignaturesWriter,
     @inject(NetworkStatsWriter) networkStatsWriter: NetworkStatsWriter,
     @inject(ActMigrationService) actMigration: ActMigrationService,
     @inject(APP_CONFIG) config: EnvConfig,
@@ -148,6 +151,7 @@ export class BlockCommitterService {
     this.#sinkWriter = sinkWriter;
     this.#stakingUnbondingWriter = stakingUnbondingWriter;
     this.#eventsWriter = eventsWriter;
+    this.#signaturesWriter = signaturesWriter;
     this.#messageTypes = new TypeInterner(db, MessageTypes);
     this.#networkStatsWriter = networkStatsWriter;
     this.#actMigration = actMigration;
@@ -264,6 +268,7 @@ export class BlockCommitterService {
     const includeCore = replayModules === null;
     const typeIds = includeCore ? await this.#internMessageTypes(blocks) : new Map<string, number>();
     const eventTypeIds = includeCore || replayModules?.has("events") ? await this.#eventsWriter.internTypes(blocks) : new Map<string, number>();
+    const signatureRows = includeCore || replayModules?.has("signatures") ? await this.#signaturesWriter.prepare(blocks) : [];
 
     const blockRows = blocks.map(block => ({
       height: block.height,
@@ -379,6 +384,9 @@ export class BlockCommitterService {
       }
       if (writes("events")) {
         await this.#eventsWriter.write(tx, blocks, eventTypeIds);
+      }
+      if (writes("signatures")) {
+        await this.#signaturesWriter.write(tx, signatureRows);
       }
 
       if (!handoffTail) {

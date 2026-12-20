@@ -434,6 +434,25 @@ export const NetworkInfo = cosmosSchema.table(
   t => [check("network_info_singleton_check", sql`${t.id} = 1`)]
 );
 
+/** Consensus (hex) addresses interned to small ids, so a block's signatures are kept as integer arrays rather than 40-character strings. */
+export const ConsensusAddresses = cosmosSchema.table(
+  "consensus_addresses",
+  {
+    id: serial("id").primaryKey(),
+    hexAddress: text("hex_address").notNull()
+  },
+  t => [uniqueIndex("consensus_addresses_hex_address_idx").on(t.hexAddress)]
+);
+
+/** The precommits of each committed height in the recent window only; the `signature-pruning` job deletes older heights. */
+export const BlockSignatures = cosmosSchema.table("block_signatures", {
+  height: bigint("height", { mode: "number" }).primaryKey(),
+  signedValidatorIds: integer("signed_validator_ids").array().notNull(),
+  nilValidatorIds: integer("nil_validator_ids").array().notNull(),
+  missedValidatorIds: integer("missed_validator_ids").array().notNull(),
+  unidentifiedMissedCount: integer("unidentified_missed_count").notNull()
+});
+
 export const akashSchema = pgSchema("akash");
 
 export const deploymentCloseReason = akashSchema.enum("deployment_close_reason", ["close_message", "overdrawn", "close_event"]);

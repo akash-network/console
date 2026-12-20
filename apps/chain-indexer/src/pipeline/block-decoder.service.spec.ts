@@ -481,6 +481,34 @@ describe(BlockDecoderService.name, () => {
     expect(decoded.blockEvents.map(e => e.type)).toEqual(["coin_received", "coin_spent"]);
   });
 
+  it("names the previous height's precommits, including the absent ones the block's liveness events name", () => {
+    const { decoder } = setup();
+    const block = buildBlock({ txs: [] });
+    block.block.last_commit = {
+      height: "1233",
+      signatures: [
+        { block_id_flag: 2, validator_address: "B1852D17FA66B5382A8F770725CC5B228B357750" },
+        { block_id_flag: 1, validator_address: "" }
+      ]
+    };
+
+    const decoded = decoder.decode(
+      block,
+      buildBlockResults([], {
+        begin_block_events: [event("liveness", { address: "akashvalcons18wxt8n6tvsy3zf3q3yvq6aa98kwpnd8wrlgw6m", missed_blocks: "1" })]
+      })
+    );
+
+    expect(decoded.lastCommit).toEqual({
+      height: 1233,
+      signed: ["B1852D17FA66B5382A8F770725CC5B228B357750"],
+      nil: [],
+      missed: ["3B8CB3CF4B640911262089180D77A53D9C19B4EE"],
+      unidentifiedMissedCount: 0
+    });
+    expect(decoded.blockEvents).toEqual([]);
+  });
+
   function setup(input?: { maxBodyBytes?: number }) {
     const config = envSchema.parse({
       POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit",

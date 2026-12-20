@@ -8,6 +8,8 @@ import {
   BalanceChanges,
   Bids,
   Blocks,
+  BlockSignatures,
+  ConsensusAddresses,
   Delegations,
   DeploymentEvents,
   DeploymentGroupResources,
@@ -300,5 +302,32 @@ describe("akash provider schema", () => {
     }));
 
     expect(indexes).toEqual([{ name: "network_rollups_close_height_idx", columns: ["close_height"], isUnique: true }]);
+  });
+  it("interns consensus addresses under a unique index", () => {
+    const config = getTableConfig(ConsensusAddresses);
+
+    expect(config.schema).toBe("cosmos");
+    expect(config.name).toBe("consensus_addresses");
+    expect(config.columns.map(column => [column.name, column.notNull])).toEqual([
+      ["id", true],
+      ["hex_address", true]
+    ]);
+    expect(config.indexes.map(index => ({ name: index.config.name, unique: index.config.unique }))).toEqual([
+      { name: "consensus_addresses_hex_address_idx", unique: true }
+    ]);
+  });
+
+  it("keys block signatures by height with the signed, nil and missed validators as integer arrays", () => {
+    const config = getTableConfig(BlockSignatures);
+
+    expect(config.schema).toBe("cosmos");
+    expect(config.name).toBe("block_signatures");
+    expect(config.columns.map(column => [column.name, column.getSQLType(), column.notNull, column.primary])).toEqual([
+      ["height", "bigint", true, true],
+      ["signed_validator_ids", "integer[]", true, false],
+      ["nil_validator_ids", "integer[]", true, false],
+      ["missed_validator_ids", "integer[]", true, false],
+      ["unidentified_missed_count", "integer", true, false]
+    ]);
   });
 });

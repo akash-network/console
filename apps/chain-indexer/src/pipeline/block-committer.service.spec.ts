@@ -23,10 +23,12 @@ import type { ReplayableModule } from "@src/pipeline/modules";
 import { REPLAY_HANDOFF_LOCK_KEY } from "@src/pipeline/modules";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
+import type { BlockSignaturesRow, BlockSignaturesWriter } from "@src/signatures/block-signatures-writer.service";
 import type { SinkWriter } from "@src/sink/sink-writer.service";
 import type { StakingUnbondingWriter } from "@src/staking/staking-unbonding-writer.service";
 
 const MSG_SEND = "/cosmos.bank.v1beta1.MsgSend";
+const SIGNATURES_ROW: BlockSignaturesRow = { height: 9, signedValidatorIds: [1], nilValidatorIds: [], missedValidatorIds: [2], unidentifiedMissedCount: 0 };
 const BALANCE_WRITE = Symbol("balance_write");
 const MAINNET_BALANCE_SNAPSHOT_HEIGHT = 5_629_650;
 const ACT_MIGRATION_APPLY = Symbol("act_migration_apply");
@@ -611,6 +613,50 @@ describe(BlockCommitterService.name, () => {
       expect(insertedRows.map(call => call.table)).toEqual([IndexerState]);
     });
 
+    it("prepares the batch's commit signatures before the transaction and writes them inside it", async () => {
+      const { committer, signaturesWriter, operations } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]] });
+      const block = buildBlock([MSG_SEND]);
+      signaturesWriter.prepare.mockImplementation(async () => {
+        operations.push("prepare-signatures");
+        return [SIGNATURES_ROW];
+      });
+
+      await committer.commit(block);
+
+      expect(signaturesWriter.prepare).toHaveBeenCalledWith([block]);
+      expect(signaturesWriter.write).toHaveBeenCalledWith(expect.anything(), [SIGNATURES_ROW]);
+      expect(operations.indexOf("prepare-signatures")).toBeLessThan(operations.indexOf("begin"));
+    });
+
+    it("leaves the commit signatures to the replay while the signatures module is under replay", async () => {
+      const { committer, signaturesWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers: ["signatures"] });
+
+      const result = await committer.commit(buildBlock([MSG_SEND]));
+
+      expect(result.modulesSkipped).toEqual(["signatures"]);
+      expect(signaturesWriter.write).not.toHaveBeenCalled();
+    });
+
+    it("writes only the commit signatures for a signatures replay stream", async () => {
+      const { committer, signaturesWriter, eventsWriter, insertedRows } = setup({ selectResults: [] });
+      signaturesWriter.prepare.mockResolvedValue([SIGNATURES_ROW]);
+
+      await committer.commitBatch([buildBlock([MSG_SEND])], { stream: "replay:signatures", modules: new Set(["signatures"]) });
+
+      expect(signaturesWriter.write).toHaveBeenCalledWith(expect.anything(), [SIGNATURES_ROW]);
+      expect(eventsWriter.write).not.toHaveBeenCalled();
+      expect(insertedRows.map(call => call.table)).toEqual([IndexerState]);
+    });
+
+    it("prepares no commit signatures for a replay of another module", async () => {
+      const { committer, signaturesWriter } = setup({ selectResults: [] });
+
+      await committer.commitBatch([buildBlock([MSG_SEND])], { stream: "replay:gov", modules: new Set(["gov"]) });
+
+      expect(signaturesWriter.prepare).not.toHaveBeenCalled();
+      expect(signaturesWriter.write).not.toHaveBeenCalled();
+    });
+
     it("skips the network aggregates and the act migration together with the akash module", async () => {
       const { committer, actMigration, akashWriter, networkStatsWriter } = setup({ selectResults: [[{ id: 7, type: MSG_SEND }]], replayMarkers: ["akash"] });
 
@@ -701,9 +747,10 @@ describe(BlockCommitterService.name, () => {
     });
 
     it("loads the blocks up to the sync checkpoint under the lock and writes only the replayed module", async () => {
-      const { committer, executed, insertedRows, deletions, operations, govWriter, balanceWriter, akashWriter, providerWriter, bmeWriter, actMigration } = setup({
-        syncCheckpoint: 12
-      });
+      const { committer, executed, insertedRows, deletions, operations, govWriter, balanceWriter, akashWriter, providerWriter, bmeWriter, actMigration } =
+        setup({
+          syncCheckpoint: 12
+        });
       const blocks = [buildBlock([MSG_SEND], 11), buildBlock([MSG_SEND], 12)];
       const loadBlocks = vi.fn(async () => {
         operations.push("load");
@@ -866,9 +913,9 @@ describe(BlockCommitterService.name, () => {
       const { committer, deletions, govWriter } = setup({ syncCheckpoint: 12 });
       const loadBlocks = vi.fn(async () => heights.map(height => buildBlock([MSG_SEND], height)));
 
-      await expect(
-        committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 5, loadBlocks })
-      ).rejects.toThrow("The handoff tail must cover 11-12");
+      await expect(committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 5, loadBlocks })).rejects.toThrow(
+        "The handoff tail must cover 11-12"
+      );
       expect(govWriter.writeForBlocks).not.toHaveBeenCalled();
       expect(deletions).toEqual([]);
     });
@@ -877,9 +924,9 @@ describe(BlockCommitterService.name, () => {
       const { committer, deletions } = setup({ syncCheckpoint: 13 });
       const loadBlocks = vi.fn(async () => [11, 12, 14].map(height => buildBlock([MSG_SEND], height)));
 
-      await expect(
-        committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 5, loadBlocks })
-      ).rejects.toThrow("Non-contiguous batch");
+      await expect(committer.commitHandoffTail({ stream: "replay:gov", modules: new Set(["gov"]), nextHeight: 11, maxBlocks: 5, loadBlocks })).rejects.toThrow(
+        "Non-contiguous batch"
+      );
       expect(deletions).toEqual([]);
     });
   });
@@ -1016,6 +1063,8 @@ describe(BlockCommitterService.name, () => {
     const stakingUnbondingWriter = mock<StakingUnbondingWriter>();
     const eventsWriter = mock<EventsWriter>();
     eventsWriter.internTypes.mockResolvedValue(new Map([["transfer", 3]]));
+    const signaturesWriter = mock<BlockSignaturesWriter>();
+    signaturesWriter.prepare.mockResolvedValue([]);
     const networkStatsWriter = mock<NetworkStatsWriter>();
     const actMigration = mock<ActMigrationService>();
     actMigration.segment.mockImplementation(async blocks => [{ blocks, step: null, observations: { lastAktUsdPrice: null } }]);
@@ -1037,6 +1086,7 @@ describe(BlockCommitterService.name, () => {
       sinkWriter,
       stakingUnbondingWriter,
       eventsWriter,
+      signaturesWriter,
       networkStatsWriter,
       actMigration,
       mock<EnvConfig>({ NETWORK: input?.network ?? "sandbox" }),
@@ -1060,6 +1110,7 @@ describe(BlockCommitterService.name, () => {
       sinkWriter,
       stakingUnbondingWriter,
       eventsWriter,
+      signaturesWriter,
       networkStatsWriter,
       actMigration,
       logger
@@ -1103,7 +1154,8 @@ describe(BlockCommitterService.name, () => {
         }
       ],
       blockEvents: tx?.blockEvents ?? [],
-      explorerBlockEvents: []
+      explorerBlockEvents: [],
+      lastCommit: null
     };
   }
 
