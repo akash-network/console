@@ -22,6 +22,7 @@ import { QueryAnnualProvisionsResponse, QueryInflationResponse } from "cosmjs-ty
 import { QueryParamsResponse as SlashingRawParamsResponse } from "cosmjs-types/cosmos/slashing/v1beta1/query";
 import { QueryPoolResponse } from "cosmjs-types/cosmos/staking/v1beta1/query";
 
+import { decFromString, decToFixedString } from "@src/akash/dec";
 import type { FeeCoin, NetworkParams } from "@src/db/schema";
 import type { Page } from "@src/staking/staking-query";
 import { formatDec } from "@src/staking/staking-query";
@@ -52,10 +53,19 @@ export interface StakingPool {
 
 /** Every module whose params the chain serves on mainnet and sandbox; a path the chain does not register fails the whole run. */
 export const PARAMS_QUERIES: readonly ParamsQuery[] = [
-  paramsQuery("staking", "/cosmos.staking.v1beta1.Query/Params", Staking_QueryParamsResponse),
+  paramsQuery("staking", "/cosmos.staking.v1beta1.Query/Params", Staking_QueryParamsResponse, ["min_commission_rate"]),
   { module: "slashing", path: "/cosmos.slashing.v1beta1.Query/Params", decode: decodeSlashingParams },
-  paramsQuery("distribution", "/cosmos.distribution.v1beta1.Query/Params", Distribution_QueryParamsResponse),
-  paramsQuery("mint", "/cosmos.mint.v1beta1.Query/Params", Mint_QueryParamsResponse),
+  paramsQuery("distribution", "/cosmos.distribution.v1beta1.Query/Params", Distribution_QueryParamsResponse, [
+    "community_tax",
+    "base_proposer_reward",
+    "bonus_proposer_reward"
+  ]),
+  paramsQuery("mint", "/cosmos.mint.v1beta1.Query/Params", Mint_QueryParamsResponse, [
+    "inflation_rate_change",
+    "inflation_max",
+    "inflation_min",
+    "goal_bonded"
+  ]),
   paramsQuery("gov", "/cosmos.gov.v1.Query/Params", Gov_QueryParamsResponse),
   paramsQuery("bank", "/cosmos.bank.v1beta1.Query/Params", Bank_QueryParamsResponse),
   paramsQuery("consensus", "/cosmos.consensus.v1.Query/Params", ConsensusParamsResponse),
@@ -64,7 +74,7 @@ export const PARAMS_QUERIES: readonly ParamsQuery[] = [
   paramsQuery("bme", "/akash.bme.v1.Query/Params", BmeParamsResponse),
   paramsQuery("oracle", "/akash.oracle.v2.Query/Params", OracleParamsResponse),
   paramsQuery("hold", "/akash.hold.v1.Query/Params", Hold_QueryParamsResponse),
-  paramsQuery("sink", "/akash.sink.v1.Query/Params", Sink_QueryParamsResponse),
+  paramsQuery("sink", "/akash.sink.v1.Query/Params", Sink_QueryParamsResponse, ["reporters_threshold"]),
   paramsQuery("wasm", "/akash.wasm.v1.Query/Params", Wasm_QueryParamsResponse)
 ];
 
@@ -120,8 +130,21 @@ export function bondedRatioOf(bondedTokens: string, supply: FeeCoin[], bondDenom
   return formatDec(((BigInt(bondedTokens) * 10n ** 18n) / bondDenomSupply).toString());
 }
 
-function paramsQuery<T>(module: string, path: string, type: JsonMessage<T>): ParamsQuery {
-  return { module, path, decode: value => paramsJsonOf(type, value) };
+/** `legacyDecFields` are the params chain-sdk patches as `LegacyDec`, which it renders in their shortest form. */
+function paramsQuery<T>(module: string, path: string, type: JsonMessage<T>, legacyDecFields: readonly string[] = []): ParamsQuery {
+  return { module, path, decode: value => withFixedDecimals(paramsJsonOf(type, value), legacyDecFields) };
+}
+
+/** The chain's own JSON renders every `LegacyDec` with all 18 decimals, as the slashing params and the top-level figures are. */
+function withFixedDecimals(params: Record<string, unknown>, legacyDecFields: readonly string[]): Record<string, unknown> {
+  const rendered = { ...params };
+  for (const field of legacyDecFields) {
+    const value = params[field];
+    if (typeof value === "string") {
+      rendered[field] = decToFixedString(decFromString(value));
+    }
+  }
+  return rendered;
 }
 
 function paramsJsonOf<T>(type: JsonMessage<T>, value: string | null): Record<string, unknown> {

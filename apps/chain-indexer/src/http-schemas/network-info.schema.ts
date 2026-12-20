@@ -37,7 +37,10 @@ export const GetNetworkInfoResponseSchema = z.object({
         wasm: ModuleParamsSchema
       })
       .partial()
-      .openapi({ description: "Each module's params in the chain's own JSON form (snake_case fields, durations like `1814400s`)" })
+      .openapi({
+        description:
+          "Each module's params in the chain's own JSON form (snake_case fields, durations like `1814400s`, decimals with 18 places); fields at their zero value are left out"
+      })
   })
 });
 

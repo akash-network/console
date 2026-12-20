@@ -1,11 +1,12 @@
+import { Sink_QueryParamsResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1";
 import { QueryParamsResponse as MarketParamsResponse } from "@akashnetwork/chain-sdk/private-types/akash.v1beta5";
 import { Staking_QueryParamsResponse } from "@akashnetwork/chain-sdk/private-types/cosmos.v1beta1";
 import { fromHex, toBase64, toUtf8 } from "@cosmjs/encoding";
 import { QueryTotalSupplyRequest, QueryTotalSupplyResponse } from "cosmjs-types/cosmos/bank/v1beta1/query";
-import { QueryCommunityPoolResponse } from "cosmjs-types/cosmos/distribution/v1beta1/query";
-import { QueryAnnualProvisionsResponse, QueryInflationResponse } from "cosmjs-types/cosmos/mint/v1beta1/query";
+import { QueryCommunityPoolResponse, QueryParamsResponse as DistributionParamsResponse } from "cosmjs-types/cosmos/distribution/v1beta1/query";
+import { QueryAnnualProvisionsResponse, QueryInflationResponse, QueryParamsResponse as MintParamsResponse } from "cosmjs-types/cosmos/mint/v1beta1/query";
 import { QueryParamsResponse as SlashingParamsResponse } from "cosmjs-types/cosmos/slashing/v1beta1/query";
-import { QueryPoolResponse } from "cosmjs-types/cosmos/staking/v1beta1/query";
+import { QueryParamsResponse as StakingParamsResponse, QueryPoolResponse } from "cosmjs-types/cosmos/staking/v1beta1/query";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -154,8 +155,65 @@ describe("network info queries", () => {
       unbonding_time: "1814400s",
       max_validators: 100,
       bond_denom: "uakt",
-      min_commission_rate: "0.05"
+      min_commission_rate: "0.050000000000000000"
     });
+  });
+
+  it("renders the staking params' decimals with all 18 places, as the chain does", () => {
+    const value = toBase64(StakingParamsResponse.encode(StakingParamsResponse.fromPartial({ params: { minCommissionRate: "50000000000000000" } })).finish());
+
+    expect(decodeParams("staking", value)).toMatchObject({ min_commission_rate: "0.050000000000000000" });
+  });
+
+  it("renders the mint params' decimals with all 18 places, as the chain does", () => {
+    const value = toBase64(
+      MintParamsResponse.encode(
+        MintParamsResponse.fromPartial({
+          params: {
+            inflationRateChange: "1000000000000000000",
+            inflationMax: "40000000000000000",
+            inflationMin: "30000000000000000",
+            goalBonded: "670000000000000000"
+          }
+        })
+      ).finish()
+    );
+
+    expect(decodeParams("mint", value)).toMatchObject({
+      inflation_rate_change: "1.000000000000000000",
+      inflation_max: "0.040000000000000000",
+      inflation_min: "0.030000000000000000",
+      goal_bonded: "0.670000000000000000"
+    });
+  });
+
+  it("renders the distribution params' decimals with all 18 places, as the chain does", () => {
+    const value = toBase64(
+      DistributionParamsResponse.encode(
+        DistributionParamsResponse.fromPartial({
+          params: { communityTax: "700000000000000000", baseProposerReward: "0", bonusProposerReward: "10000000000000000", withdrawAddrEnabled: true }
+        })
+      ).finish()
+    );
+
+    expect(decodeParams("distribution", value)).toEqual({
+      community_tax: "0.700000000000000000",
+      base_proposer_reward: "0.000000000000000000",
+      bonus_proposer_reward: "0.010000000000000000",
+      withdraw_addr_enabled: true
+    });
+  });
+
+  it("renders the sink reporters threshold with all 18 places, as the chain does", () => {
+    const value = toBase64(Sink_QueryParamsResponse.encode(Sink_QueryParamsResponse.fromPartial({ params: { reportersThreshold: "0.667" } })).finish());
+
+    expect(decodeParams("sink", value)).toMatchObject({ reporters_threshold: "0.667000000000000000" });
+  });
+
+  it("leaves out a decimal param the chain does not set", () => {
+    const value = toBase64(Staking_QueryParamsResponse.encode(Staking_QueryParamsResponse.fromPartial({ params: { bondDenom: "uakt" } })).finish());
+
+    expect(decodeParams("staking", value)).toEqual({ bond_denom: "uakt" });
   });
 
   it("renders an akash module's params in the chain's own JSON form", () => {

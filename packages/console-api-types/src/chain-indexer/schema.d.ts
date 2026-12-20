@@ -1196,7 +1196,7 @@ export interface operations {
                                 denom: string;
                                 amount: string;
                             }[];
-                            /** @description Each module's params in the chain's own JSON form (snake_case fields, durations like `1814400s`) */
+                            /** @description Each module's params in the chain's own JSON form (snake_case fields, durations like `1814400s`, decimals with 18 places); fields at their zero value are left out */
                             params: {
                                 staking?: {
                                     [key: string]: unknown;
