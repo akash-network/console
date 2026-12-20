@@ -213,6 +213,40 @@ describe(ProviderDailyStatsRepository.name, () => {
       ]);
     });
 
+    it("sums days whose totals exceed the bigint and integer columns they come from", async () => {
+      const { repository, db } = setup();
+      const largest = 9_223_372_036_854_775_807n;
+      const manyNodes = 2_000_000_000;
+      await seedDay(db, {
+        date: "2026-03-01",
+        owner: "akash1a",
+        availableMemory: largest,
+        nodeCount: manyNodes,
+        leaseCount: manyNodes,
+        deploymentCount: manyNodes,
+        gpuNodeCount: manyNodes
+      });
+      await seedDay(db, {
+        date: "2026-03-01",
+        owner: "akash1b",
+        availableMemory: largest,
+        nodeCount: manyNodes,
+        leaseCount: manyNodes,
+        deploymentCount: manyNodes,
+        gpuNodeCount: manyNodes
+      });
+
+      const [day] = await repository.findProviderDailyTotals({ from: "2026-03-01", to: "2026-03-01" });
+
+      expect(day).toMatchObject({
+        nodeCount: 4_000_000_000,
+        gpuNodeCount: 4_000_000_000,
+        leaseCount: 4_000_000_000,
+        deploymentCount: 4_000_000_000,
+        memory: { available: Number(largest * 2n) }
+      });
+    });
+
     it("returns the days in order", async () => {
       const { repository, db } = setup();
       await seedDay(db, { date: "2026-03-02", owner: "akash1a" });
@@ -293,6 +327,17 @@ describe(ProviderDailyStatsRepository.name, () => {
         { date: "2026-03-01", vendor: "nvidia", model: "h100", providerCount: 2, nodeCount: 3, totalGpus: 24, leasedGpus: 8, utilization: 32.29 },
         { date: "2026-03-01", vendor: "nvidia", model: "t4", providerCount: 1, nodeCount: 1, totalGpus: 1, leasedGpus: 1, utilization: 100 }
       ]);
+    });
+
+    it("sums gpus beyond the integer columns they come from", async () => {
+      const { repository, db } = setup();
+      const manyGpus = { vendor: "nvidia", model: "h100", nodeCount: 2_000_000_000, totalGpus: 2_000_000_000, leasedGpus: 2_000_000_000 };
+      await seedDay(db, { date: "2026-03-01", owner: "akash1a" }, [manyGpus]);
+      await seedDay(db, { date: "2026-03-01", owner: "akash1b" }, [manyGpus]);
+
+      const [model] = await repository.findGpuDailyTotals({ from: "2026-03-01", to: "2026-03-01" });
+
+      expect(model).toMatchObject({ nodeCount: 4_000_000_000, totalGpus: 4_000_000_000, leasedGpus: 4_000_000_000, utilization: 100 });
     });
 
     it("caps the leased gpus and the utilization at the model's gpus", async () => {

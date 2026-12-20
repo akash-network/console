@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { MAX_INT64 } from "@src/domain/resource-pair/resource-pair";
 import type { GpuInfo, NodeState, RawPair } from "@src/types/inventory";
-import { summarizeProviderDay } from "./provider-day-summary";
+import type { ProviderDaySummary, ProviderGpuDaySummary } from "./provider-day-summary";
+import { fitsDailyStatsColumns, summarizeProviderDay } from "./provider-day-summary";
+
+const MAX_INT32 = 2 ** 31 - 1;
 
 const ZERO_TOTALS = { cpu: 0n, gpu: 0n, memory: 0n, ephemeralStorage: 0n, persistentStorage: 0n };
 
@@ -126,6 +130,68 @@ describe(summarizeProviderDay.name, () => {
 
     expect(summary.gpus.map(({ vendor, model }) => `${vendor}/${model}`)).toEqual(["amd/mi300x", "nvidia/a100", "nvidia/t4"]);
   });
+});
+
+describe(fitsDailyStatsColumns.name, () => {
+  it("accepts a summary at the edges of its columns", () => {
+    const largest = { cpu: MAX_INT64, gpu: MAX_INT64, memory: MAX_INT64, ephemeralStorage: MAX_INT64, persistentStorage: MAX_INT64 };
+
+    expect(
+      fitsDailyStatsColumns(
+        createSummary({
+          active: largest,
+          pending: largest,
+          available: largest,
+          leaseCount: MAX_INT32,
+          deploymentCount: MAX_INT32,
+          nodeCount: MAX_INT32,
+          gpuNodeCount: MAX_INT32,
+          gpus: [createGpu({ nodeCount: MAX_INT32, totalGpus: MAX_INT32, leasedGpus: Number.MAX_VALUE })]
+        })
+      )
+    ).toBe(true);
+    expect(fitsDailyStatsColumns(createSummary({ gpus: [createGpu({ nodeCount: 0, totalGpus: 0, leasedGpus: 0 })] }))).toBe(true);
+  });
+
+  it.each(["active", "pending", "available"] as const)("rejects %s resources beyond a bigint column", kind => {
+    expect(fitsDailyStatsColumns(createSummary({ [kind]: { ...ZERO_TOTALS, persistentStorage: MAX_INT64 + 1n } }))).toBe(false);
+  });
+
+  it.each(["cpu", "gpu", "memory", "ephemeralStorage", "persistentStorage"] as const)("rejects a negative %s amount", resource => {
+    expect(fitsDailyStatsColumns(createSummary({ pending: { ...ZERO_TOTALS, [resource]: -1n } }))).toBe(false);
+  });
+
+  it.each(["leaseCount", "deploymentCount", "nodeCount", "gpuNodeCount"] as const)("rejects a %s beyond an integer column, negative or fractional", count => {
+    expect(fitsDailyStatsColumns(createSummary({ [count]: MAX_INT32 + 1 }))).toBe(false);
+    expect(fitsDailyStatsColumns(createSummary({ [count]: -1 }))).toBe(false);
+    expect(fitsDailyStatsColumns(createSummary({ [count]: 1.5 }))).toBe(false);
+  });
+
+  it.each(["nodeCount", "totalGpus"] as const)("rejects a gpu model whose %s does not fit an integer column", count => {
+    expect(fitsDailyStatsColumns(createSummary({ gpus: [createGpu(), createGpu({ [count]: MAX_INT32 + 1 })] }))).toBe(false);
+  });
+
+  it.each([Number.POSITIVE_INFINITY, Number.NaN, -0.5])("rejects a gpu model leasing %s gpus", leasedGpus => {
+    expect(fitsDailyStatsColumns(createSummary({ gpus: [createGpu(), createGpu({ leasedGpus })] }))).toBe(false);
+  });
+
+  function createSummary(overrides: Partial<ProviderDaySummary>): ProviderDaySummary {
+    return {
+      active: ZERO_TOTALS,
+      pending: ZERO_TOTALS,
+      available: ZERO_TOTALS,
+      leaseCount: 0,
+      deploymentCount: 0,
+      nodeCount: 0,
+      gpuNodeCount: 0,
+      gpus: [],
+      ...overrides
+    };
+  }
+
+  function createGpu(overrides: Partial<ProviderGpuDaySummary> = {}): ProviderGpuDaySummary {
+    return { vendor: "nvidia", model: "h100", nodeCount: 1, totalGpus: 8, leasedGpus: 2, ...overrides };
+  }
 });
 
 function pair(allocatable: number | bigint, allocated: number | bigint): RawPair {

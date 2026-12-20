@@ -121,10 +121,10 @@ export class ProviderDailyStatsRepository {
       SELECT
         to_char(date, 'YYYY-MM-DD') AS date,
         count(*)::int AS "providerCount",
-        sum(node_count)::int AS "nodeCount",
-        sum(gpu_node_count)::int AS "gpuNodeCount",
-        sum(lease_count)::int AS "leaseCount",
-        sum(deployment_count)::int AS "deploymentCount",
+        sum(node_count)::float8 AS "nodeCount",
+        sum(gpu_node_count)::float8 AS "gpuNodeCount",
+        sum(lease_count)::float8 AS "leaseCount",
+        sum(deployment_count)::float8 AS "deploymentCount",
         sum(active_cpu)::float8 AS "activeCpu",
         sum(pending_cpu)::float8 AS "pendingCpu",
         sum(available_cpu)::float8 AS "availableCpu",
@@ -158,9 +158,9 @@ export class ProviderDailyStatsRepository {
         g.vendor,
         g.model,
         count(*)::int AS "providerCount",
-        sum(g.node_count)::int AS "nodeCount",
-        sum(g.total_gpus)::int AS "totalGpus",
-        LEAST(round(sum(g.leased_gpus))::int, sum(g.total_gpus)::int) AS "leasedGpus",
+        sum(g.node_count)::float8 AS "nodeCount",
+        sum(g.total_gpus)::float8 AS "totalGpus",
+        LEAST(round(sum(g.leased_gpus)), sum(g.total_gpus))::float8 AS "leasedGpus",
         LEAST(round(COALESCE(sum(g.leased_gpus) * 100.0 / NULLIF(sum(g.total_gpus), 0), 0)::numeric, 2), 100)::float8 AS utilization
       FROM provider_gpu_daily_stats g
       INNER JOIN counted c ON c.date = g.date AND c.owner = g.owner

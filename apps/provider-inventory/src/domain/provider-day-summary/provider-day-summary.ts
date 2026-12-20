@@ -1,3 +1,4 @@
+import { MAX_INT64 } from "@src/domain/resource-pair/resource-pair";
 import type { ClusterState, NodeState, RawPair, ReservedResources } from "@src/types/inventory";
 
 export interface ResourceTotals {
@@ -34,6 +35,8 @@ export interface ProviderDaySummary {
 /** The legacy indexer files GPU nodes reporting no GPU details under this vendor and model. */
 export const UNKNOWN_GPU = "Unknown";
 
+const MAX_INT32 = 2 ** 31 - 1;
+
 export function summarizeProviderDay(cluster: ClusterState): ProviderDaySummary {
   const nodes = cluster.nodes ?? [];
   const gpuNodes = nodes.filter(hasGpus);
@@ -48,6 +51,32 @@ export function summarizeProviderDay(cluster: ClusterState): ProviderDaySummary 
     gpuNodeCount: gpuNodes.length,
     gpus: summarizeGpus(gpuNodes)
   };
+}
+
+/** Provider-reported quantities are only bounded at 64 characters and lease counts are uint32, so a summary can exceed the bigint and integer columns it is stored in. */
+export function fitsDailyStatsColumns(summary: ProviderDaySummary): boolean {
+  const amounts = [summary.active, summary.pending, summary.available].flatMap(totals => Object.values(totals));
+  const counts = [
+    summary.leaseCount,
+    summary.deploymentCount,
+    summary.nodeCount,
+    summary.gpuNodeCount,
+    ...summary.gpus.flatMap(gpu => [gpu.nodeCount, gpu.totalGpus])
+  ];
+
+  return amounts.every(fitsBigintColumn) && counts.every(fitsIntegerColumn) && summary.gpus.every(gpu => fitsDoubleColumn(gpu.leasedGpus));
+}
+
+function fitsBigintColumn(amount: bigint): boolean {
+  return amount >= 0n && amount <= MAX_INT64;
+}
+
+function fitsIntegerColumn(count: number): boolean {
+  return Number.isInteger(count) && count >= 0 && count <= MAX_INT32;
+}
+
+function fitsDoubleColumn(value: number): boolean {
+  return Number.isFinite(value) && value >= 0;
 }
 
 function toResourceTotals(reserved: ReservedResources | undefined): ResourceTotals {

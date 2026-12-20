@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { summarizeProviderDay } from "@src/domain/provider-day-summary/provider-day-summary";
+import { providerDailyStatsRecords } from "@src/metrics/metrics";
 import type { EnvConfig } from "@src/providers/app-config.provider";
 import type { LoggerFactory } from "@src/providers/logger-factory.provider";
 import type { ProviderDailyStatsRepository, ProviderToRecord } from "@src/repositories/provider-daily-stats/provider-daily-stats.repository";
@@ -14,6 +15,7 @@ const INTERVAL_MS = 15 * 60 * 1000;
 describe(ProviderDailyStatsRecorderService.name, () => {
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("logs under its own context", () => {
@@ -56,7 +58,43 @@ describe(ProviderDailyStatsRecorderService.name, () => {
 
       await recorder.recordToday();
 
-      expect(logger.info).toHaveBeenCalledWith({ event: "PROVIDER_DAILY_STATS_RECORDED", date: "2026-03-01", providerCount: 2, completedInMs: 0 });
+      expect(logger.info).toHaveBeenCalledWith({
+        event: "PROVIDER_DAILY_STATS_RECORDED",
+        date: "2026-03-01",
+        providerCount: 2,
+        skippedCount: 0,
+        completedInMs: 0
+      });
+    });
+
+    it("counts the providers it recorded", async () => {
+      const { recorder, records } = setup({ providers: [createProvider("akash1a"), createProvider("akash1b")] });
+
+      await recorder.recordToday();
+
+      expect(records).toHaveBeenCalledWith(2, { outcome: "recorded" });
+      expect(records).not.toHaveBeenCalledWith(expect.anything(), { outcome: "out_of_range" });
+    });
+
+    it("skips a provider reporting values its columns cannot hold and records the others", async () => {
+      vi.useFakeTimers({ now: new Date("2026-03-01T10:00:00.000Z") });
+      const oversized: ProviderToRecord = { owner: "akash1huge", hostUri: "https://huge:8443", inventory: { leaseCount: 2 ** 32 - 1 } };
+      const { recorder, repository, logger, records } = setup({ providers: [createProvider("akash1a"), oversized, createProvider("akash1b")] });
+
+      await recorder.recordToday();
+
+      expect(repository.recordDay).toHaveBeenCalledWith(
+        expect.objectContaining({ providers: [expect.objectContaining({ owner: "akash1a" }), expect.objectContaining({ owner: "akash1b" })] })
+      );
+      expect(logger.warn).toHaveBeenCalledWith({
+        event: "PROVIDER_DAILY_STATS_OUT_OF_RANGE",
+        date: "2026-03-01",
+        owner: "akash1huge",
+        hostUri: "https://huge:8443"
+      });
+      expect(records).toHaveBeenCalledWith(1, { outcome: "out_of_range" });
+      expect(records).toHaveBeenCalledWith(2, { outcome: "recorded" });
+      expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ providerCount: 2, skippedCount: 1 }));
     });
 
     it("logs an error instead of throwing when the stats cannot be recorded", async () => {
@@ -215,9 +253,11 @@ describe(ProviderDailyStatsRecorderService.name, () => {
     const logger = mock<ReturnType<LoggerFactory>>();
     const loggerFactory = vi.fn<LoggerFactory>(() => logger);
 
+    const records = vi.spyOn(providerDailyStatsRecords, "add");
+
     const recorder = new ProviderDailyStatsRecorderService(repository, timer, config, loggerFactory);
 
-    return { recorder, repository, timer, config, logger, loggerFactory };
+    return { recorder, repository, timer, config, logger, loggerFactory, records };
   }
 });
 
