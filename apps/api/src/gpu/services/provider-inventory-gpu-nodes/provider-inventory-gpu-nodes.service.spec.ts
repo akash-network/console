@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
+import type { GpuConfig } from "@src/gpu/config/env.config";
 import type { GpuRepository } from "@src/gpu/repositories/gpu.repository";
 import type {
   InventoryGpuNode,
@@ -20,14 +21,15 @@ describe(ProviderInventoryGpuNodesService.name, () => {
       const rows = await service.getGpuList({ signedByAnyOf: ["akash1auditor"], model: "a100" });
 
       expect(rows.map(row => [row.hostUri, row.modelName])).toEqual([[a100.hostUri, "a100"]]);
-      expect(capacityHttpService.findGpuNodes).toHaveBeenCalledExactlyOnceWith({ signedByAnyOf: ["akash1auditor"] });
+      expect(capacityHttpService.findGpuNodes).toHaveBeenCalledExactlyOnceWith({ signedByAnyOf: ["akash1auditor"], graceMinutes: 180 });
     });
   });
 
   describe("getGpusForPricing", () => {
     it("groups the nodes by model under the newest owner the chain lists for each host", async () => {
       const device = createInventoryGpuDevice({ vendor: "nvidia", name: "h100", interface: "sxm5", memorySize: "80Gi" });
-      const { service, gpuRepository } = setup({
+      const { service, gpuRepository, capacityHttpService } = setup({
+        graceMinutes: 90,
         nodes: [
           createInventoryGpuNode({ owner: "akash1older", hostUri: "https://a", gpuAllocatable: 4, gpuAllocated: 1, gpus: [device] }),
           createInventoryGpuNode({ owner: "akash1older", hostUri: "https://a", gpuAllocatable: 4, gpuAllocated: 0, gpus: [device] }),
@@ -54,15 +56,18 @@ describe(ProviderInventoryGpuNodesService.name, () => {
         }
       ]);
       expect(gpuRepository.findNewestOwnerByHostUri).toHaveBeenCalledExactlyOnceWith(["https://a", "https://b"]);
+      expect(capacityHttpService.findGpuNodes).toHaveBeenCalledExactlyOnceWith({ graceMinutes: 90 });
     });
   });
 
-  function setup(input: { nodes: InventoryGpuNode[]; newestOwnerByHostUri?: Map<string, string> }) {
+  function setup(input: { nodes: InventoryGpuNode[]; newestOwnerByHostUri?: Map<string, string>; graceMinutes?: number }) {
     const capacityHttpService = mock<ProviderInventoryCapacityHttpService>();
     capacityHttpService.findGpuNodes.mockResolvedValue(input.nodes);
     const gpuRepository = mock<GpuRepository>();
     gpuRepository.findNewestOwnerByHostUri.mockResolvedValue(input.newestOwnerByHostUri ?? new Map());
 
-    return { service: new ProviderInventoryGpuNodesService(capacityHttpService, gpuRepository), capacityHttpService, gpuRepository };
+    const gpuConfig = mock<GpuConfig>({ PROVIDER_UPTIME_GRACE_PERIOD_MINUTES: input.graceMinutes ?? 180 });
+
+    return { service: new ProviderInventoryGpuNodesService(capacityHttpService, gpuRepository, gpuConfig), capacityHttpService, gpuRepository };
   }
 });

@@ -15,6 +15,7 @@ import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { ListGpuResponse } from "@src/gpu/http-schemas/gpu.schema";
 import type { GpuSupplyResponse } from "@src/gpu/http-schemas/gpu-market.schema";
+import { GPU_CONFIG } from "@src/gpu/providers/config.provider";
 import { app, initDb } from "@src/rest-app";
 
 import {
@@ -534,7 +535,9 @@ describe("GPU API", () => {
           }
         }
       });
-      expect(requests).toEqual([{ path: "/v1/gpu-nodes", query: {} }]);
+      expect(requests).toEqual([
+        { path: "/v1/gpu-nodes", query: { graceMinutes: String(container.resolve(GPU_CONFIG).PROVIDER_UPTIME_GRACE_PERIOD_MINUTES) } }
+      ]);
     });
 
     it("filters provider inventory's gpu nodes by provider and model while the flag is on", async () => {
@@ -568,7 +571,9 @@ describe("GPU API", () => {
 
       expect(response.status).toBe(200);
       expect(((await response.json()) as ListGpuResponse).gpus).toEqual({ total: { allocatable: 30, allocated: 15 }, details: expectedVendors });
-      expect(requests).toEqual([{ path: "/v1/gpu-nodes", query: {} }]);
+      expect(requests).toEqual([
+        { path: "/v1/gpu-nodes", query: { graceMinutes: String(container.resolve(GPU_CONFIG).PROVIDER_UPTIME_GRACE_PERIOD_MINUTES) } }
+      ]);
     });
 
     it("prices provider inventory's gpus with the on-chain bids of the newest owner of each host while the flag is on", async () => {

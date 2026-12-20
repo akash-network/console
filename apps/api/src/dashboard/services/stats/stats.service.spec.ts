@@ -12,6 +12,7 @@ import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { SinkMigrationMilestone } from "@src/dashboard/config/sink-migration-milestones.config";
 import type { LeasesDurationQuery } from "@src/dashboard/http-schemas/leases-duration/leases-duration.schema";
+import type { DashboardConfig } from "@src/dashboard/providers/config.provider";
 import type { DayRepository } from "@src/gpu/repositories/day.repository";
 import type { ProviderInventoryCapacityHttpService } from "@src/provider/services/provider-inventory-capacity-http/provider-inventory-capacity-http.service";
 import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
@@ -366,11 +367,15 @@ describe(StatsService.name, () => {
     });
 
     it("serves provider inventory's network capacity without its node count while the flag is on", async () => {
-      const { service, statsRepository, providerInventoryCapacityHttpService } = setup({ isProviderInventoryNetworkCapacityEnabled: true });
+      const { service, statsRepository, providerInventoryCapacityHttpService } = setup({
+        isProviderInventoryNetworkCapacityEnabled: true,
+        providerUptimeGracePeriodMinutes: 45
+      });
       const capacity = createInventoryNetworkCapacity({ activeProviderCount: 80 });
       providerInventoryCapacityHttpService.findNetworkCapacity.mockResolvedValue(capacity);
 
       expect(await service.getNetworkCapacity()).toEqual({ activeProviderCount: 80, resources: capacity.resources });
+      expect(providerInventoryCapacityHttpService.findNetworkCapacity).toHaveBeenCalledExactlyOnceWith({ graceMinutes: 45 });
       expect(statsRepository.findActiveProvidersWithSnapshots).not.toHaveBeenCalled();
     });
 
@@ -1782,6 +1787,7 @@ describe(StatsService.name, () => {
       network?: "mainnet" | "sandbox" | "testnet";
       isProviderInventoryGraphDataEnabled?: boolean;
       isProviderInventoryNetworkCapacityEnabled?: boolean;
+      providerUptimeGracePeriodMinutes?: number;
     } = {}
   ) {
     cacheEngine.clearAllKeyInCache();
@@ -1818,7 +1824,8 @@ describe(StatsService.name, () => {
       frozenWalletStatsService,
       providerInventoryGraphDataService,
       new ProviderInventoryDelegationService(featureFlagsService, () => logger),
-      providerInventoryCapacityHttpService
+      providerInventoryCapacityHttpService,
+      mock<DashboardConfig>({ PROVIDER_UPTIME_GRACE_PERIOD_MINUTES: input.providerUptimeGracePeriodMinutes ?? 180 })
     );
 
     return {

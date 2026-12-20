@@ -30,6 +30,7 @@ import type {
   SinkUnbondingsResponse
 } from "@src/dashboard/http-schemas/sink-unbondings/sink-unbondings.schema";
 import { fromInventoryNetworkCapacity, type NetworkCapacity } from "@src/dashboard/lib/network-capacity/network-capacity";
+import { DASHBOARD_CONFIG, type DashboardConfig } from "@src/dashboard/providers/config.provider";
 import type { SinkMigrationMilestone } from "@src/dashboard/providers/sink-migration-milestones.provider";
 import { SINK_MIGRATION_MILESTONES } from "@src/dashboard/providers/sink-migration-milestones.provider";
 import { StatsRepository } from "@src/dashboard/repositories/stats";
@@ -219,7 +220,8 @@ export class StatsService {
     private readonly frozenWalletStatsService: FrozenWalletStatsService,
     private readonly providerInventoryGraphDataService: ProviderInventoryGraphDataService,
     private readonly providerInventoryDelegationService: ProviderInventoryDelegationService,
-    private readonly providerInventoryCapacityHttpService: ProviderInventoryCapacityHttpService
+    private readonly providerInventoryCapacityHttpService: ProviderInventoryCapacityHttpService,
+    @inject(DASHBOARD_CONFIG) private readonly dashboardConfig: DashboardConfig
   ) {}
 
   async getDashboardData() {
@@ -716,7 +718,9 @@ export class StatsService {
 
   @Memoize({ ttlInSeconds: 15 })
   private async getNetworkCapacityFromProviderInventory(): Promise<NetworkCapacity> {
-    return fromInventoryNetworkCapacity(await this.providerInventoryCapacityHttpService.findNetworkCapacity());
+    return fromInventoryNetworkCapacity(
+      await this.providerInventoryCapacityHttpService.findNetworkCapacity({ graceMinutes: this.dashboardConfig.PROVIDER_UPTIME_GRACE_PERIOD_MINUTES })
+    );
   }
 
   @Memoize({ ttlInSeconds: 15 })

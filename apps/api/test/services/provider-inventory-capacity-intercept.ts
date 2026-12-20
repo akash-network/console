@@ -17,10 +17,13 @@ export function interceptProviderInventoryCapacity(input: { networkCapacity?: In
   const requests: CapacityRequest[] = [];
   const inventory = nock(providerInventoryUrl()).persist();
 
-  inventory.get("/v1/network-capacity").reply(uri => {
-    recordRequest(requests, uri);
-    return [200, input.networkCapacity];
-  });
+  inventory
+    .get("/v1/network-capacity")
+    .query(true)
+    .reply(uri => {
+      recordRequest(requests, uri);
+      return [200, input.networkCapacity];
+    });
   inventory
     .get("/v1/gpu-nodes")
     .query(true)
@@ -40,7 +43,7 @@ export function interceptProviderInventoryCapacityFailure(status = 500) {
     return [status, { message: "provider inventory is down" }];
   };
 
-  inventory.get("/v1/network-capacity").reply(failure);
+  inventory.get("/v1/network-capacity").query(true).reply(failure);
   inventory.get("/v1/gpu-nodes").query(true).reply(failure);
 
   return { requests };

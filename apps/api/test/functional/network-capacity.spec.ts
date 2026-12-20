@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import { DASHBOARD_CONFIG } from "@src/dashboard/providers/config.provider";
 import { app, initDb } from "@src/rest-app";
 
 import { createAkashBlock, createDay, createProvider, createProviderSnapshot } from "@test/seeders";
@@ -254,7 +255,9 @@ describe("Network Capacity", () => {
 
       expect(response.status).toBe(200);
       expect(await response.text()).toBe(JSON.stringify({ resources: networkCapacity.resources, activeProviderCount: 80 }));
-      expect(requests).toEqual([{ path: "/v1/network-capacity", query: {} }]);
+      expect(requests).toEqual([
+        { path: "/v1/network-capacity", query: { graceMinutes: String(container.resolve(DASHBOARD_CONFIG).PROVIDER_UPTIME_GRACE_PERIOD_MINUTES) } }
+      ]);
     });
 
     it("falls back to the chain database when provider inventory fails while the flag is on", async () => {

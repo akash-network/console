@@ -59,20 +59,20 @@ export class ProviderInventoryCapacityHttpService {
     this.#config = config;
   }
 
-  async findNetworkCapacity(): Promise<InventoryNetworkCapacity> {
-    return NetworkCapacityResponseSchema.parse(await this.#get("/v1/network-capacity", {}));
+  async findNetworkCapacity({ graceMinutes }: { graceMinutes: number }): Promise<InventoryNetworkCapacity> {
+    return NetworkCapacityResponseSchema.parse(await this.#get("/v1/network-capacity", { graceMinutes }));
   }
 
-  async findGpuNodes({ signedByAnyOf }: { signedByAnyOf?: string[] } = {}): Promise<InventoryGpuNode[]> {
+  async findGpuNodes({ signedByAnyOf, graceMinutes }: { signedByAnyOf?: string[]; graceMinutes: number }): Promise<InventoryGpuNode[]> {
     const signedBy = signedByAnyOf?.length ? signedByAnyOf.join(",") : undefined;
 
-    return GpuNodesResponseSchema.parse(await this.#get("/v1/gpu-nodes", { signedBy })).data;
+    return GpuNodesResponseSchema.parse(await this.#get("/v1/gpu-nodes", { signedBy, graceMinutes })).data;
   }
 
-  async #get(path: string, params: Record<string, string | undefined>): Promise<unknown> {
+  async #get(path: string, params: Record<string, string | number | undefined>): Promise<unknown> {
     const url = new URL(path, this.#config.PROVIDER_INVENTORY_API_URL);
     for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined) url.searchParams.set(key, value);
+      if (value !== undefined) url.searchParams.set(key, String(value));
     }
 
     const response = await fetch(url, { signal: AbortSignal.timeout(this.#config.PROVIDER_INVENTORY_REQUEST_TIMEOUT_MS) });

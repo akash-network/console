@@ -8,6 +8,7 @@ import { BillingConfigService } from "@src/billing/services/billing-config/billi
 import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import type { TrialGpuAvailability } from "@src/gpu/http-schemas/gpu.schema";
+import { GPU_CONFIG } from "@src/gpu/providers/config.provider";
 import { app, initDb } from "@src/rest-app";
 
 import {
@@ -88,7 +89,13 @@ describe("Trial GPU availability API", () => {
         ]
       });
       expect(requests).toEqual([
-        { path: "/v1/gpu-nodes", query: { signedBy: container.resolve(BillingConfigService).get("MANAGED_WALLET_LEASE_ALLOWED_AUDITORS").join(",") } }
+        {
+          path: "/v1/gpu-nodes",
+          query: {
+            signedBy: container.resolve(BillingConfigService).get("MANAGED_WALLET_LEASE_ALLOWED_AUDITORS").join(","),
+            graceMinutes: String(container.resolve(GPU_CONFIG).PROVIDER_UPTIME_GRACE_PERIOD_MINUTES)
+          }
+        }
       ]);
     });
 

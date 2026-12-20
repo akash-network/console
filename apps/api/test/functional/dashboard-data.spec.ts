@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-flags/feature-flags";
 import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import { DASHBOARD_CONFIG } from "@src/dashboard/providers/config.provider";
 import { app, initDb } from "@src/rest-app";
 
 import { createAkashBlock, createDay, createProvider, createProviderSnapshot } from "@test/seeders";
@@ -330,7 +331,9 @@ describe("Dashboard Data", () => {
 
       const data = (await response.json()) as any;
       expect(data.networkCapacity).toEqual(chainNetworkCapacity);
-      expect(requests).toEqual([{ path: "/v1/network-capacity", query: {} }]);
+      expect(requests).toEqual([
+        { path: "/v1/network-capacity", query: { graceMinutes: String(container.resolve(DASHBOARD_CONFIG).PROVIDER_UPTIME_GRACE_PERIOD_MINUTES) } }
+      ]);
     });
 
     it("returns data for dashboard", async () => {
