@@ -5,7 +5,15 @@ import { Hono } from "hono";
 import { container } from "tsyringe";
 
 import { APP_CONFIG } from "@src/providers/app-config.provider";
-import { bidScreeningRouter, gpuSupplyRouter, healthzRouter, placementOptionsRouter, providerOutagesRouter, providerRouter } from "@src/routes";
+import {
+  bidScreeningRouter,
+  gpuSupplyRouter,
+  healthzRouter,
+  placementOptionsRouter,
+  providerOutagesRouter,
+  providerRouter,
+  providerUptimeRouter
+} from "@src/routes";
 import { HonoErrorHandlerService } from "@src/services/hono-error-handler/hono-error-handler.service";
 import { startServer } from "@src/services/start-server/start-server";
 import type { AppEnv } from "@src/types/app-context";
@@ -20,6 +28,7 @@ export async function bootstrap(): Promise<void> {
   app.route("/", gpuSupplyRouter);
   app.route("/", placementOptionsRouter);
   app.route("/", providerRouter);
+  app.route("/", providerUptimeRouter);
   app.onError(container.resolve(HonoErrorHandlerService).handle);
 
   await startServer(app, createOtelLogger({ context: "REST" }), process, {

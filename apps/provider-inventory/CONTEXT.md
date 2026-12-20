@@ -50,6 +50,14 @@ _Avoid_: retry interval
 What `GET /v1/provider-outages` reports — an open **incident** older than the age the caller asks for, paired with the provider's address and `host_uri`. Consumers (today: `apps/api`) use it to decide whether a deployment's provider has been dark long enough to act on.
 _Avoid_: incident feed
 
+**uptime**:
+The share of a window a provider was not inside an **incident**, as `uptime1d`, `uptime7d` and `uptime30d` from `GET /v1/provider-uptime` and `GET /v1/providers/{owner}/uptime`. An open incident counts as offline until now. Each window starts at the later of its usual start and the provider's `created_at` in `provider_inventory`, and is `null` while that leaves no time at all. Computed on read from `provider_incidents`, so ended incidents are kept for `INCIDENT_RETENTION_DAYS` (32 by default, never less than 31, whatever is configured) to always cover the 30-day window.
+_Avoid_: availability, uptime snapshot
+
+**uptime timeline**:
+The last 24 hours of one provider as 96 synthesized checks, one per 15 minutes ending now, each `{ checkDate, isOnline }`. A check is offline when an **incident** covers any part of the 15 minutes ending at it; steps that end before the provider's `created_at` are left out. Same shape as the legacy **provider snapshot** checks that deploy-web draws as one bar per check.
+_Avoid_: uptime history, checks
+
 **provider versions**:
 The Akash and Cosmos SDK versions a provider reports at `GET {hostUri}/version`, stored as `akash_version` and `cosmos_sdk_version` after semver normalisation (`v0.6.4` becomes `0.6.4`; a value that is not semver becomes null). A failed check keeps the last values; `versions_checked_at` is the last successful check.
 _Avoid_: provider version (singular — there are two)
@@ -183,4 +191,5 @@ _Avoid_: matcher, scheduler
 - **"attribute"** without qualifier is ambiguous. Always say **self-attribute** or **signed-attribute** — they are independent on-chain facts and the **prefilter** treats them differently.
 - **"architecture"** without qualifier is ambiguous, and the three senses disagree on purpose. **requested** comes from the deployment, **reported** from the node's inventory, **declared** from the provider's own attribute. Precedence is reported, then declared, then `amd64` — and only a **reported** value can take a node out of the running entirely.
 - **"available CPU"** vs **"max node free CPU"** — `total_available_cpu` is the cluster sum, used to filter on the GroupSpec total; `max_node_free_cpu` is the largest single-node free slice, used to filter on the largest replica. The first does not imply the second.
+- **"uptime"** in the legacy indexer divides offline time by the full window and takes it from 15-minute probes: time before a provider's first snapshot counts as online, and each failed probe counts as offline until the next probe. **uptime** here starts the window at `created_at`, so a provider offline since it appeared reads 0 rather than close to 1, and takes offline time from **incident** start and end, which only open after the **3-strike rule** gives up, so blips shorter than the retries are not counted. Provider rows that existed before `created_at` was added carry that migration's time instead of their first sighting.
 - **"storage"** is overloaded. **Ephemeral storage** is per-node and disappears with the workload. **Persistent storage** is cluster-wide and survives. **RAM storage** is allocated against node memory. The three are tracked separately and flow through different rollup columns.

@@ -3,6 +3,7 @@ import { inject, singleton } from "tsyringe";
 
 import type { RedialDelayBounds } from "@src/domain/offline-provider-redial/offline-provider-redial";
 import { isDueForRedial } from "@src/domain/offline-provider-redial/offline-provider-redial";
+import { LONGEST_UPTIME_WINDOW_DAYS } from "@src/domain/provider-uptime/provider-uptime";
 import { chunkify } from "@src/lib/generators/chunkify";
 import { providersGauge } from "@src/metrics/metrics";
 import type { EnvConfig } from "@src/providers/app-config.provider";
@@ -15,6 +16,9 @@ import { ChainProviderPollerService } from "@src/services/chain-provider-poller/
 import { StreamLifecycleManagerService } from "@src/services/stream-lifecycle-manager/stream-lifecycle-manager.service";
 import type { ChainProvider } from "@src/types/chain-provider";
 import { TimerService } from "../timer/timer.service";
+
+/** Ended incidents back to the start of the longest uptime window feed the uptime ratios, so a lower configured retention is raised to this. */
+const MIN_INCIDENT_RETENTION_DAYS = LONGEST_UPTIME_WINDOW_DAYS + 1;
 
 @singleton()
 export class DiscoverySchedulerService {
@@ -224,7 +228,7 @@ export class DiscoverySchedulerService {
       return;
     }
 
-    const retentionDays = this.#config.INCIDENT_RETENTION_DAYS;
+    const retentionDays = Math.max(this.#config.INCIDENT_RETENTION_DAYS, MIN_INCIDENT_RETENTION_DAYS);
     try {
       const deletedCount = await this.#incidentRepository.deleteEndedBefore(retentionDays);
       this.#lastIncidentCleanupAt = now;

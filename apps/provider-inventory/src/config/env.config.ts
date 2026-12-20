@@ -48,7 +48,7 @@ export const envSchema = z.object({
     .int()
     .nonnegative()
     .default(2 * 60 * ONE_MINUTE),
-  INCIDENT_RETENTION_DAYS: z.coerce.number().int().positive().default(31),
+  INCIDENT_RETENTION_DAYS: z.coerce.number().int().positive().default(32),
   INCIDENT_CLEANUP_INTERVAL_MS: z.coerce
     .number()
     .int()

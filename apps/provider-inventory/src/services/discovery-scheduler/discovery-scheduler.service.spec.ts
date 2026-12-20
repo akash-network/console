@@ -387,6 +387,14 @@ describe(DiscoverySchedulerService.name, () => {
     expect(incidentRepository.deleteEndedBefore).toHaveBeenCalledWith(config.INCIDENT_RETENTION_DAYS);
   });
 
+  it("keeps ended incidents for the whole 30-day uptime window even when a shorter retention is configured", async () => {
+    const { incidentRepository } = setup({ incidentRetentionDays: 7 });
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(incidentRepository.deleteEndedBefore).toHaveBeenCalledWith(31);
+  });
+
   it("does not prune again on subsequent ticks within the cleanup interval", async () => {
     const { incidentRepository, config } = setup();
 
@@ -525,6 +533,7 @@ describe(DiscoverySchedulerService.name, () => {
     openIncidents?: Map<string, OpenIncident>;
     knownOwners?: string[];
     changedOwners?: string[];
+    incidentRetentionDays?: number;
   }) {
     const poller = mock<ChainProviderPollerService>();
     const writer = mock<ProviderInventoryRepository>();
@@ -561,7 +570,7 @@ describe(DiscoverySchedulerService.name, () => {
       OFFLINE_PROVIDER_REDIAL_MIN_DELAY_MS,
       OFFLINE_PROVIDER_REDIAL_MAX_DELAY_MS,
       REST_API_NODE_URL: "http://localhost:1317",
-      INCIDENT_RETENTION_DAYS: 31,
+      INCIDENT_RETENTION_DAYS: input?.incidentRetentionDays ?? 45,
       INCIDENT_CLEANUP_INTERVAL_MS: 24 * 60 * 60 * 1000
     } as EnvConfig;
 
