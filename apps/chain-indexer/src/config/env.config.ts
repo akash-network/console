@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { PARITY_CHECK_NAMES } from "@src/parity/check-names";
+import { DEFAULT_PARITY_CHECKS, PARITY_CHECK_NAMES } from "@src/parity/check-names";
 import { REPLAYABLE_MODULES } from "@src/pipeline/modules";
 
 /** Treats an empty string as absent so `VAR=` lines in env files don't fail coerced-number validation. */
@@ -142,7 +142,7 @@ const rawEnvSchema = z.object({
   LEGACY_API_BASE_URL: z.preprocess(emptyStringAsUndefined, z.string().url().optional()),
   /** The api role instance `npm run parity` reads; unset skips the http check. */
   PARITY_V2_API_BASE_URL: z.preprocess(emptyStringAsUndefined, z.string().url().optional()),
-  PARITY_CHECKS: commaSeparatedList.pipe(z.array(z.enum(PARITY_CHECK_NAMES))).transform(names => (names.length === 0 ? [...PARITY_CHECK_NAMES] : names)),
+  PARITY_CHECKS: commaSeparatedList.pipe(z.array(z.enum(PARITY_CHECK_NAMES))).transform(names => (names.length === 0 ? [...DEFAULT_PARITY_CHECKS] : names)),
   /** Fixed heights the active-sets and http checks compare at; a fixed height makes the comparison independent of either tip. */
   PARITY_HEIGHTS: commaSeparatedList.pipe(z.array(z.coerce.number<string>().int().positive())),
   PARITY_ADDRESSES: commaSeparatedList,
@@ -150,6 +150,16 @@ const rawEnvSchema = z.object({
   PARITY_SAMPLE_LIMIT: z.coerce.number().int().min(1).max(100).default(20),
   /** Closed UTC days of dashboard graph data the http check compares; the api role serves at most a year. */
   PARITY_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** provider-inventory's read API that the providers check compares with the legacy Console API's provider data; unset skips the check. */
+  PARITY_PROVIDER_INVENTORY_BASE_URL: z.preprocess(emptyStringAsUndefined, z.string().url().optional()),
+  /** Passed to provider-inventory's network capacity so it counts the providers the legacy API's `PROVIDER_UPTIME_GRACE_PERIOD_MINUTES` does. */
+  PARITY_PROVIDER_GRACE_MINUTES: z.preprocess(emptyStringAsUndefined, z.coerce.number().int().min(0).max(1_440).default(180)),
+  PARITY_PROVIDER_ONLINE_MAX_DIFF: z.preprocess(emptyStringAsUndefined, z.coerce.number().int().min(0).default(3)),
+  PARITY_PROVIDER_ONLINE_MAX_DIFF_RATIO: z.preprocess(emptyStringAsUndefined, z.coerce.number().min(0).max(1).default(0.05)),
+  PARITY_PROVIDER_CAPACITY_TOLERANCE: z.preprocess(emptyStringAsUndefined, z.coerce.number().min(0).max(1).default(0.05)),
+  PARITY_PROVIDER_NETWORK_TOLERANCE: z.preprocess(emptyStringAsUndefined, z.coerce.number().min(0).max(1).default(0.05)),
+  /** Absolute difference allowed between the two sides' uptime ratios; unset skips the uptime comparison. */
+  PARITY_PROVIDER_UPTIME_TOLERANCE: z.preprocess(emptyStringAsUndefined, z.coerce.number().min(0).max(1).optional()),
   /** File the parity report is written to as JSON, in addition to the log. */
   PARITY_OUTPUT: z.preprocess(emptyStringAsUndefined, z.string().optional()),
   DRIZZLE_MIGRATIONS_FOLDER: z.string().default("./drizzle"),

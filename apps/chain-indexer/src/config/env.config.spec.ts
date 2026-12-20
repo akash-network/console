@@ -212,6 +212,93 @@ describe("envSchema", () => {
     expect(() => setup({ RECONCILE_SAMPLE_SIZE: "10.5" })).toThrow();
   });
 
+  describe("parity", () => {
+    it("runs every check but providers when PARITY_CHECKS is empty", () => {
+      expect(setup({ PARITY_CHECKS: "" }).PARITY_CHECKS).toEqual(["daily-counts", "active-sets", "balances", "http"]);
+    });
+
+    it("runs the providers check when PARITY_CHECKS names it", () => {
+      expect(setup({ PARITY_CHECKS: "providers" }).PARITY_CHECKS).toEqual(["providers"]);
+    });
+
+    it("defaults the providers check's grace and tolerances and leaves uptime unset", () => {
+      const config = setup();
+
+      expect(config).toMatchObject({
+        PARITY_PROVIDER_GRACE_MINUTES: 180,
+        PARITY_PROVIDER_ONLINE_MAX_DIFF: 3,
+        PARITY_PROVIDER_ONLINE_MAX_DIFF_RATIO: 0.05,
+        PARITY_PROVIDER_CAPACITY_TOLERANCE: 0.05,
+        PARITY_PROVIDER_NETWORK_TOLERANCE: 0.05
+      });
+      expect(config.PARITY_PROVIDER_INVENTORY_BASE_URL).toBeUndefined();
+      expect(config.PARITY_PROVIDER_UPTIME_TOLERANCE).toBeUndefined();
+    });
+
+    it("treats empty providers check settings as absent", () => {
+      const config = setup({ PARITY_PROVIDER_INVENTORY_BASE_URL: "", PARITY_PROVIDER_GRACE_MINUTES: "", PARITY_PROVIDER_UPTIME_TOLERANCE: "" });
+
+      expect(config.PARITY_PROVIDER_INVENTORY_BASE_URL).toBeUndefined();
+      expect(config.PARITY_PROVIDER_GRACE_MINUTES).toBe(180);
+      expect(config.PARITY_PROVIDER_UPTIME_TOLERANCE).toBeUndefined();
+    });
+
+    it("parses the providers check settings", () => {
+      const config = setup({
+        PARITY_PROVIDER_INVENTORY_BASE_URL: "http://provider-inventory.test:3000",
+        PARITY_PROVIDER_GRACE_MINUTES: "60",
+        PARITY_PROVIDER_ONLINE_MAX_DIFF: "5",
+        PARITY_PROVIDER_ONLINE_MAX_DIFF_RATIO: "0.1",
+        PARITY_PROVIDER_CAPACITY_TOLERANCE: "0.02",
+        PARITY_PROVIDER_NETWORK_TOLERANCE: "0.03",
+        PARITY_PROVIDER_UPTIME_TOLERANCE: "0.15"
+      });
+
+      expect(config).toMatchObject({
+        PARITY_PROVIDER_INVENTORY_BASE_URL: "http://provider-inventory.test:3000",
+        PARITY_PROVIDER_GRACE_MINUTES: 60,
+        PARITY_PROVIDER_ONLINE_MAX_DIFF: 5,
+        PARITY_PROVIDER_ONLINE_MAX_DIFF_RATIO: 0.1,
+        PARITY_PROVIDER_CAPACITY_TOLERANCE: 0.02,
+        PARITY_PROVIDER_NETWORK_TOLERANCE: 0.03,
+        PARITY_PROVIDER_UPTIME_TOLERANCE: 0.15
+      });
+    });
+
+    it.each([
+      ["PARITY_PROVIDER_INVENTORY_BASE_URL", "not a url"],
+      ["PARITY_PROVIDER_GRACE_MINUTES", "-1"],
+      ["PARITY_PROVIDER_GRACE_MINUTES", "1441"],
+      ["PARITY_PROVIDER_GRACE_MINUTES", "1.5"],
+      ["PARITY_PROVIDER_ONLINE_MAX_DIFF", "-1"],
+      ["PARITY_PROVIDER_ONLINE_MAX_DIFF", "0.5"],
+      ["PARITY_PROVIDER_ONLINE_MAX_DIFF_RATIO", "1.1"],
+      ["PARITY_PROVIDER_ONLINE_MAX_DIFF_RATIO", "-0.1"],
+      ["PARITY_PROVIDER_CAPACITY_TOLERANCE", "1.1"],
+      ["PARITY_PROVIDER_CAPACITY_TOLERANCE", "-0.1"],
+      ["PARITY_PROVIDER_NETWORK_TOLERANCE", "1.1"],
+      ["PARITY_PROVIDER_NETWORK_TOLERANCE", "-0.1"],
+      ["PARITY_PROVIDER_UPTIME_TOLERANCE", "1.1"],
+      ["PARITY_PROVIDER_UPTIME_TOLERANCE", "-0.1"]
+    ])("rejects %s=%s", (name, value) => {
+      expect(() => setup({ [name]: value })).toThrow();
+    });
+
+    it("accepts the bounds of the providers check settings", () => {
+      const config = setup({
+        PARITY_PROVIDER_GRACE_MINUTES: "1440",
+        PARITY_PROVIDER_ONLINE_MAX_DIFF: "0",
+        PARITY_PROVIDER_ONLINE_MAX_DIFF_RATIO: "1",
+        PARITY_PROVIDER_CAPACITY_TOLERANCE: "0",
+        PARITY_PROVIDER_NETWORK_TOLERANCE: "1",
+        PARITY_PROVIDER_UPTIME_TOLERANCE: "0"
+      });
+
+      expect(config.PARITY_PROVIDER_GRACE_MINUTES).toBe(1440);
+      expect(config.PARITY_PROVIDER_UPTIME_TOLERANCE).toBe(0);
+    });
+  });
+
   function setup(overrides?: Record<string, string>) {
     return envSchema.parse({ POSTGRES_DB_URI: "postgres://unit:unit@localhost:5432/unit", ...overrides });
   }

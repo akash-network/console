@@ -66,6 +66,7 @@
     "eslint": "^9.39.5",
     "eslint-config-next": "^15.5.20",
     "eslint-plugin-simple-import-sort": "^13.0.0",
+    "nock": "^14.0.4",
     "prettier": "^3.3.0",
     "tsup": "^8.5.1",
     "typescript": "~5.8.2",

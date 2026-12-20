@@ -12,6 +12,7 @@ import { ActiveSetsCheck } from "@src/parity/checks/active-sets.check";
 import { BalancesCheck } from "@src/parity/checks/balances.check";
 import { DailyCountsCheck } from "@src/parity/checks/daily-counts.check";
 import { HttpCheck } from "@src/parity/checks/http.check";
+import { createProvidersCheck } from "@src/parity/checks/providers.check";
 import type { LegacyDatabase } from "@src/parity/legacy-db";
 import { createLegacyDatabase } from "@src/parity/legacy-db";
 import type { ParityCheck } from "@src/parity/report";
@@ -80,6 +81,8 @@ function buildCheck(name: ParityCheckName, config: EnvConfig, legacy: LegacyData
             days: config.PARITY_DAYS
           })
         : skippedCheck(name, "LEGACY_API_BASE_URL and PARITY_V2_API_BASE_URL are not both set");
+    case "providers":
+      return createProvidersCheck(container.resolve(FETCH), config);
   }
 }
 
