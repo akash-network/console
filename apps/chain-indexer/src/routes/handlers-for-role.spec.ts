@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addressMessagesRouter,
   addressTransactionsRouter,
   blocksRouter,
   deploymentDepositsRouter,
@@ -12,6 +13,7 @@ import {
   networkInfoRouter,
   networkStatsRouter,
   providerLeaseRevenuesRouter,
+  searchRouter,
   statusRouter,
   transactionsRouter,
   walletFreezesRouter
@@ -34,7 +36,9 @@ describe(handlersForRole.name, () => {
       providerLeaseRevenuesRouter,
       walletFreezesRouter,
       networkStatsRouter,
-      networkInfoRouter
+      networkInfoRouter,
+      addressMessagesRouter,
+      searchRouter
     ]);
   });
 

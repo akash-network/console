@@ -334,6 +334,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/addresses/{address}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the messages of the transactions an address signed or moved coins in */
+        get: operations["listAddressMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find the blocks, transactions, accounts, validators and proposals a query names */
+        get: operations["listSearchResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -613,6 +647,8 @@ export interface operations {
                             codespace: string | null;
                             feePayer: string | null;
                             feeGranter: string | null;
+                            /** @description The block after which the transaction could no longer be included; null when unset */
+                            timeoutHeight: string | null;
                             signers: {
                                 address: string | null;
                                 sequence: string;
@@ -621,6 +657,16 @@ export interface operations {
                                     threshold: number;
                                     members: string[];
                                 };
+                            }[];
+                            /** @description The transaction's ABCI events; empty until the events module has indexed its block */
+                            events: {
+                                /** @description The event's position in the transaction's raw event list */
+                                index: number;
+                                type: string;
+                                /** @description The message the event belongs to, when the node tags it */
+                                msgIndex: number | null;
+                                /** @description Key and value pairs in the chain's order, repeated keys kept; an elided IBC client header is an empty value */
+                                attributes: string[][];
                             }[];
                         };
                     };
@@ -1251,6 +1297,102 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listAddressMessages: {
+        parameters: {
+            query?: {
+                /** @description Only list messages of this type */
+                type?: string;
+                /** @description Messages to return */
+                limit?: number;
+                /** @description The `nextCursor` of the previous page */
+                before?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Account address */
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the messages, newest first, and the cursor of the next page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            messages: {
+                                height: number;
+                                datetime: string;
+                                txIndex: number;
+                                index: number;
+                                type: string;
+                                /** @description The message in proto JSON form, or as stored (camelCase fields, enums as numbers) when the installed chain types cannot express it; null for a message whose body the indexer does not hold */
+                                data?: unknown;
+                                txHash: string;
+                                /** @description 0 when the message's transaction succeeded */
+                                code: number;
+                            }[];
+                            /** @description Pass as `before` to read older messages; null once the address's history is exhausted. A page reads a bounded slice of the history, so it can hold fewer messages than asked for, or none, while a cursor still follows */
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSearchResults: {
+        parameters: {
+            query: {
+                /** @description A block height, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entities the query names */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Everything the query names, at most 10 entries; empty when nothing matches */
+                        data: ({
+                            /** @enum {string} */
+                            type: "block";
+                            height: number;
+                        } | {
+                            /** @enum {string} */
+                            type: "transaction";
+                            hash: string;
+                            height: number;
+                        } | {
+                            /** @enum {string} */
+                            type: "account";
+                            address: string;
+                        } | {
+                            /** @enum {string} */
+                            type: "validator";
+                            operatorAddress: string;
+                            moniker: string | null;
+                        } | {
+                            /** @enum {string} */
+                            type: "proposal";
+                            id: number;
+                            title: string | null;
+                        })[];
+                    };
+                };
             };
         };
     };

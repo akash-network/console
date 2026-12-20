@@ -1,7 +1,9 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { inject, singleton } from "tsyringe";
 
-import { Blocks, Messages, MessageTypes, Transactions } from "@src/db/schema";
+import { BlockEvents, Blocks, Messages, MessageTypes, Transactions } from "@src/db/schema";
+import { decodeEventLog } from "@src/events/event-log-codec";
+import type { ExplorerEvent } from "@src/events/explorer-events";
 import type { TransactionDetail, TransactionSummary } from "@src/http-schemas/transactions.schema";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
@@ -82,18 +84,22 @@ export class TransactionQueryService {
     }
 
     const { transaction, datetime } = row;
-    const messages = await this.#db
-      .select({ index: Messages.index, type: MessageTypes.type, body: Messages.body })
-      .from(Messages)
-      .innerJoin(MessageTypes, eq(Messages.typeId, MessageTypes.id))
-      .where(and(eq(Messages.height, transaction.height), eq(Messages.txIndex, transaction.index)))
-      .orderBy(asc(Messages.index));
+    const [messages, events] = await Promise.all([
+      this.#db
+        .select({ index: Messages.index, type: MessageTypes.type, body: Messages.body })
+        .from(Messages)
+        .innerJoin(MessageTypes, eq(Messages.typeId, MessageTypes.id))
+        .where(and(eq(Messages.height, transaction.height), eq(Messages.txIndex, transaction.index)))
+        .orderBy(asc(Messages.index)),
+      this.#readEvents(transaction.height, transaction.index)
+    ]);
     const rawMessages = messages.some(message => message.body === null) ? await this.#rawMessages.read(transaction.height, transaction.index) : null;
 
     return {
       ...toSummary(transaction, datetime, []),
       feePayer: transaction.feePayer,
       feeGranter: transaction.feeGranter,
+      timeoutHeight: transaction.timeoutHeight,
       signers: transaction.signers,
       messages: messages.map(message => {
         const data = message.body === null ? this.#decodeUnstoredBody(message, rawMessages) : toProtoJson(this.#registry, message.type, message.body);
@@ -104,8 +110,18 @@ export class TransactionQueryService {
           data,
           relatedDeployment: findRelatedDeployment(message.type, data) ?? findRelatedDeployment(message.type, message.body)
         };
-      })
+      }),
+      events
     };
+  }
+
+  /** The event log is stored per block and compressed, so the block's row is read by its key and only this transaction's events are kept. */
+  async #readEvents(height: number, txIndex: number): Promise<ExplorerEvent[]> {
+    const [row] = await this.#db.select({ events: BlockEvents.events }).from(BlockEvents).where(eq(BlockEvents.height, height));
+    if (!row) {
+      return [];
+    }
+    return decodeEventLog(row.events).transactions.find(transaction => transaction.index === txIndex)?.events ?? [];
   }
 
   #decodeUnstoredBody(message: { index: number; type: string }, rawMessages: RawMessage[] | null): unknown {

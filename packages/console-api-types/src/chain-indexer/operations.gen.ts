@@ -20,6 +20,8 @@ export const operations = {
     "getOwnerWalletFreezeCount": { path: "/v1/wallet-freezes/owner-count", method: "get", operationId: "getOwnerWalletFreezeCount", pathParams: [], queryParams: ["firstHeight","lastHeight"], hasBody: false },
     "getNetworkStats": { path: "/v1/network-stats", method: "get", operationId: "getNetworkStats", pathParams: [], queryParams: ["days"], hasBody: false },
     "getNetworkInfo": { path: "/v1/network-info", method: "get", operationId: "getNetworkInfo", pathParams: [], queryParams: [], hasBody: false },
+    "listAddressMessages": { path: "/v1/addresses/{address}/messages", method: "get", operationId: "listAddressMessages", pathParams: ["address"], queryParams: ["type","limit","before"], hasBody: false },
+    "listSearchResults": { path: "/v1/search", method: "get", operationId: "listSearchResults", pathParams: [], queryParams: ["q"], hasBody: false },
   },
 } as const;
 

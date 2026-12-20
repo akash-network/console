@@ -3,7 +3,8 @@ import { container } from "tsyringe";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
-import { Blocks, Messages, MessageTypes, Transactions } from "@src/db/schema";
+import { BlockEvents, Blocks, Messages, MessageTypes, Transactions } from "@src/db/schema";
+import { encodeEventLog } from "@src/events/event-log-codec";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { TYPE_REGISTRY } from "@src/providers/type-registry.provider";
@@ -12,6 +13,8 @@ import type { RawTransactionMessagesService } from "@src/services/transaction-qu
 import { TransactionQueryService } from "@src/services/transaction-query/transaction-query.service";
 
 const CONTRACT_CALL_TYPE = "/cosmwasm.wasm.v1.MsgExecuteContract";
+const SEND_EVENT = { index: 3, type: "transfer", msgIndex: 0, attributes: [["recipient", "akash1to"], ["amount", "25uakt"]] as [string, string][] };
+const FAILED_EVENT = { index: 0, type: "tx", msgIndex: null, attributes: [["fee", ""]] as [string, string][] };
 
 describe(TransactionQueryService.name, () => {
   it("lists the most recent transactions newest block first and in block order, with each message's amount", async () => {
@@ -98,7 +101,9 @@ describe(TransactionQueryService.name, () => {
       memo: "hello",
       feePayer: "akash1payer",
       feeGranter: "akash1granter",
+      timeoutHeight: "18446744073709551615",
       signers: [{ address: "akash1multisig", sequence: "7", multisig: { threshold: 2, members: ["akash1a", "akash1b", "akash1c"] } }],
+      events: [SEND_EVENT],
       messages: [
         {
           index: 0,
@@ -130,7 +135,8 @@ describe(TransactionQueryService.name, () => {
 
     expect(failed?.messages).toEqual([expect.objectContaining({ amount: null, relatedDeployment: { owner: "akash1owner", dseq: "42" } })]);
     expect(empty?.messages).toEqual([]);
-    expect(failed).toEqual(expect.objectContaining({ code: 5, error: "insufficient funds", signers: [], feePayer: null }));
+    expect(failed).toEqual(expect.objectContaining({ code: 5, error: "insufficient funds", signers: [], feePayer: null, timeoutHeight: null }));
+    expect(failed?.events).toEqual([FAILED_EVENT]);
   });
 
   it("decodes a body the indexer did not store from the chain's own bytes, and leaves stored bodies alone", async () => {
@@ -179,6 +185,13 @@ describe(TransactionQueryService.name, () => {
     expect(rawMessages.read).not.toHaveBeenCalled();
   });
 
+  it("serves no events for a transaction without any, or in a block the events module has not indexed", async () => {
+    const { service } = await setup();
+
+    expect((await service.getByHash("CC".repeat(32)))?.events).toEqual([]);
+    expect((await service.getByHash("EE".repeat(32)))?.events).toEqual([]);
+  });
+
   it("returns null for a hash that is not indexed", async () => {
     const { service } = await setup();
 
@@ -192,6 +205,7 @@ describe(TransactionQueryService.name, () => {
     await db.delete(Messages);
     await db.delete(MessageTypes);
     await db.delete(Transactions);
+    await db.delete(BlockEvents);
     await db.delete(Blocks);
 
     await db.insert(Blocks).values(
@@ -227,10 +241,15 @@ describe(TransactionQueryService.name, () => {
         memo: "hello",
         feePayer: "akash1payer",
         feeGranter: "akash1granter",
+        timeoutHeight: "18446744073709551615",
         signers: [{ address: "akash1multisig", sequence: "7", multisig: { threshold: 2, members: ["akash1a", "akash1b", "akash1c"] } }]
       },
       { height: 3, index: 0, hash: Buffer.from("cc".repeat(32), "hex"), code: 0, gasUsed: 10, gasWanted: 20, fee: [] },
       { height: 1, index: 0, hash: Buffer.from("ee".repeat(32), "hex"), code: 0, gasUsed: 10, gasWanted: 20, fee: [] }
+    ]);
+    await db.insert(BlockEvents).values([
+      { height: 2, typeIds: [], events: encodeEventLog({ block: [], transactions: [{ index: 1, events: [FAILED_EVENT] }, { index: 0, events: [SEND_EVENT] }] }) },
+      { height: 3, typeIds: [], events: encodeEventLog({ block: [{ index: 0, type: "active_validator", msgIndex: null, attributes: [] }], transactions: [] }) }
     ]);
     const [send, deposit, contractCall] = await db
       .insert(MessageTypes)
