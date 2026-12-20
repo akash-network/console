@@ -17,8 +17,8 @@ describe(classifySearchQuery.name, () => {
     expect(classifySearchQuery("1234567890123456")).toEqual({ kind: "monikerPrefix", prefix: "1234567890123456" });
   });
 
-  it("reads 64 hex characters as an uppercase transaction hash", () => {
-    expect(classifySearchQuery("ab".repeat(32))).toEqual({ kind: "transactionHash", hash: "AB".repeat(32) });
+  it("reads 64 hex characters as an uppercase transaction or block hash", () => {
+    expect(classifySearchQuery("ab".repeat(32))).toEqual({ kind: "hash", hash: "AB".repeat(32) });
   });
 
   it("reads 40 hex characters as an uppercase consensus address", () => {

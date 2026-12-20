@@ -15,8 +15,8 @@ export const MAX_SEARCH_RESULTS = 10;
 const VALIDATOR_RESULT_COLUMNS = { operatorAddress: Validators.operatorAddress, moniker: Validators.moniker };
 
 /**
- * Resolves a search box query to the entities it names. Blocks, transactions, accounts and proposals are read through their primary
- * or unique keys; validators are a few hundred rows, so matching their addresses and monikers needs no index.
+ * Resolves a search box query to the entities it names. Blocks, transactions, accounts and proposals are read through their primary,
+ * unique or hash indexes; validators are a few hundred rows, so matching their addresses and monikers needs no index.
  */
 @singleton()
 export class SearchService {
@@ -35,8 +35,8 @@ export class SearchService {
     switch (target.kind) {
       case "height":
         return [...(await this.#findBlock(target.height)), ...(await this.#findProposal(target.height))];
-      case "transactionHash":
-        return await this.#findTransaction(target.hash);
+      case "hash":
+        return [...(await this.#findTransaction(target.hash)), ...(await this.#findBlockByHash(target.hash))];
       case "accountAddress":
         return [...(await this.#findAccount(target.address)), ...(await this.#findValidators(eq(Validators.accountAddress, target.address)))];
       case "operatorAddress":
@@ -50,6 +50,15 @@ export class SearchService {
 
   async #findBlock(height: number): Promise<SearchResult[]> {
     const rows = await this.#db.select({ height: Blocks.height }).from(Blocks).where(eq(Blocks.height, height));
+    return rows.map(row => ({ type: "block", height: row.height }));
+  }
+
+  async #findBlockByHash(hash: string): Promise<SearchResult[]> {
+    const rows = await this.#db
+      .select({ height: Blocks.height })
+      .from(Blocks)
+      .where(eq(Blocks.hash, Buffer.from(hash, "hex")))
+      .limit(MAX_SEARCH_RESULTS);
     return rows.map(row => ({ type: "block", height: row.height }));
   }
 

@@ -2,14 +2,14 @@ import { fromBech32, toHex } from "@cosmjs/encoding";
 
 export type SearchTarget =
   | { kind: "height"; height: number }
-  | { kind: "transactionHash"; hash: string }
+  | { kind: "hash"; hash: string }
   | { kind: "accountAddress"; address: string }
   | { kind: "operatorAddress"; address: string }
   | { kind: "consensusAddress"; hexAddress: string }
   | { kind: "monikerPrefix"; prefix: string };
 
 const HEIGHT_PATTERN = /^\d{1,15}$/;
-const TRANSACTION_HASH_PATTERN = /^[0-9a-fA-F]{64}$/;
+const HASH_PATTERN = /^[0-9a-fA-F]{64}$/;
 const CONSENSUS_HEX_PATTERN = /^[0-9a-fA-F]{40}$/;
 const ACCOUNT_PREFIX = "akash";
 const OPERATOR_PREFIX = "akashvaloper";
@@ -20,8 +20,8 @@ export function classifySearchQuery(query: string): SearchTarget {
   if (HEIGHT_PATTERN.test(query)) {
     return { kind: "height", height: Number(query) };
   }
-  if (TRANSACTION_HASH_PATTERN.test(query)) {
-    return { kind: "transactionHash", hash: query.toUpperCase() };
+  if (HASH_PATTERN.test(query)) {
+    return { kind: "hash", hash: query.toUpperCase() };
   }
   if (CONSENSUS_HEX_PATTERN.test(query)) {
     return { kind: "consensusAddress", hexAddress: query.toUpperCase() };

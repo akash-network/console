@@ -7,7 +7,7 @@ export const MAX_SEARCH_QUERY_LENGTH = 128;
 export const SearchQuerySchema = z.object({
   q: readableLine(z.string().trim().min(1).max(MAX_SEARCH_QUERY_LENGTH)).openapi({
     description:
-      "A block height, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id",
+      "A block height or hash, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id",
     example: "akashvaloper1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
   })
 });

@@ -1,0 +1,111 @@
+import { container } from "tsyringe";
+import { describe, expect, it } from "vitest";
+import { mock } from "vitest-mock-extended";
+
+import { createApp } from "@src/app";
+import type { ProposalDetail, ProposalSummary } from "@src/http-schemas/proposals.schema";
+import { ProposalQueryService } from "@src/services/proposal-query/proposal-query.service";
+
+describe("proposalsRouter", () => {
+  it("lists proposals with the default page size and passes on a status and cursor", async () => {
+    const { app, proposalQuery } = setup();
+    const proposal = buildSummary();
+    proposalQuery.list.mockResolvedValue({ proposals: [proposal], nextCursor: 7 });
+
+    const response = await app.request("/v1/proposals");
+    await app.request("/v1/proposals?status=passed&limit=100&before=8");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { proposals: [proposal], nextCursor: 7 } });
+    expect(proposalQuery.list.mock.calls).toEqual([[{ limit: 20 }], [{ status: "passed", limit: 100, before: 8 }]]);
+  });
+
+  it("rejects an unknown status, page size or cursor", async () => {
+    const { app, proposalQuery } = setup();
+
+    expect((await app.request("/v1/proposals?status=open")).status).toBe(400);
+    expect((await app.request("/v1/proposals?limit=101")).status).toBe(400);
+    expect((await app.request("/v1/proposals?before=0")).status).toBe(400);
+    expect((await app.request("/v1/proposals?before=x")).status).toBe(400);
+    expect((await app.request(`/v1/proposals?before=${Number.MAX_SAFE_INTEGER + 2}`)).status).toBe(400);
+    expect(proposalQuery.list).not.toHaveBeenCalled();
+  });
+
+  it("returns a proposal by id and 404 for one that is not indexed", async () => {
+    const { app, proposalQuery } = setup();
+    const proposal: ProposalDetail = {
+      ...buildSummary(),
+      summary: "Upgrade the chain",
+      metadata: null,
+      messages: [{ typeUrl: "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade" }],
+      finalTally: null,
+      votes: { total: 1, yes: 1, abstain: 0, no: 0, noWithVeto: 0 }
+    };
+    proposalQuery.getById.mockImplementation(async id => (id === 7 ? proposal : null));
+
+    const found = await app.request("/v1/proposals/7");
+    const missing = await app.request("/v1/proposals/8");
+
+    expect(await found.json()).toEqual({ data: proposal });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual(expect.objectContaining({ code: "not_found" }));
+  });
+
+  it("rejects an id that is not a positive integer", async () => {
+    const { app, proposalQuery } = setup();
+
+    expect((await app.request("/v1/proposals/0")).status).toBe(400);
+    expect((await app.request("/v1/proposals/1.5")).status).toBe(400);
+    expect((await app.request("/v1/proposals/abc/votes")).status).toBe(400);
+    expect(proposalQuery.getById).not.toHaveBeenCalled();
+    expect(proposalQuery.listVotes).not.toHaveBeenCalled();
+  });
+
+  it("lists a proposal's votes with the default page size and passes on a cursor", async () => {
+    const { app, proposalQuery } = setup();
+    const votes = [{ voter: "akash1alice", options: [{ option: "yes" as const, weight: "1" }], height: 120 }];
+    proposalQuery.listVotes.mockResolvedValue({ votes, nextCursor: "120-4" });
+
+    const response = await app.request("/v1/proposals/7/votes");
+    await app.request("/v1/proposals/7/votes?limit=5&before=120-4");
+
+    expect(await response.json()).toEqual({ data: { votes, nextCursor: "120-4" } });
+    expect(proposalQuery.listVotes.mock.calls).toEqual([
+      [7, { limit: 50 }],
+      [7, { limit: 5, before: "120-4" }]
+    ]);
+  });
+
+  it("returns 404 for the votes of a proposal that is not indexed and rejects a malformed cursor", async () => {
+    const { app, proposalQuery } = setup();
+    proposalQuery.listVotes.mockResolvedValue(null);
+
+    const missing = await app.request("/v1/proposals/9/votes");
+
+    expect(missing.status).toBe(404);
+    expect((await app.request("/v1/proposals/9/votes?before=120")).status).toBe(400);
+    expect((await app.request("/v1/proposals/9/votes?before=120-2147483648")).status).toBe(400);
+    expect((await app.request("/v1/proposals/9/votes?before=120-2147483647")).status).toBe(404);
+  });
+
+  function setup() {
+    const proposalQuery = mock<ProposalQueryService>();
+    container.registerInstance(ProposalQueryService, proposalQuery);
+    return { app: createApp("api"), proposalQuery };
+  }
+
+  function buildSummary(): ProposalSummary {
+    return {
+      id: 7,
+      title: "Upgrade",
+      status: "passed",
+      proposer: "akash1proposer",
+      submitHeight: 100,
+      submitTime: "2026-11-01T00:00:00.000Z",
+      depositEndTime: null,
+      votingStartTime: null,
+      votingEndTime: null,
+      totalDeposit: [{ denom: "uakt", amount: "5000" }]
+    };
+  }
+});

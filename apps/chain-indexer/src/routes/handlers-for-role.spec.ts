@@ -12,10 +12,12 @@ import {
   messagesRouter,
   networkInfoRouter,
   networkStatsRouter,
+  proposalsRouter,
   providerLeaseRevenuesRouter,
   searchRouter,
   statusRouter,
   transactionsRouter,
+  validatorsRouter,
   walletFreezesRouter
 } from "@src/routes";
 import { handlersForRole } from "@src/routes/handlers-for-role";
@@ -38,7 +40,9 @@ describe(handlersForRole.name, () => {
       networkStatsRouter,
       networkInfoRouter,
       addressMessagesRouter,
-      searchRouter
+      searchRouter,
+      validatorsRouter,
+      proposalsRouter
     ]);
   });
 

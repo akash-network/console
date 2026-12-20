@@ -1,0 +1,108 @@
+import createError from "http-errors";
+import { container } from "tsyringe";
+
+import {
+  GetProposalResponseSchema,
+  ListProposalsQuerySchema,
+  ListProposalsResponseSchema,
+  ListProposalVotesQuerySchema,
+  ListProposalVotesResponseSchema,
+  ProposalParamsSchema
+} from "@src/http-schemas/proposals.schema";
+import { createRoute } from "@src/lib/create-route/create-route";
+import { OpenApiHonoHandler } from "@src/services/open-api-hono-handler/open-api-hono-handler";
+import { ProposalQueryService } from "@src/services/proposal-query/proposal-query.service";
+
+export const proposalsRouter = new OpenApiHonoHandler();
+
+const listProposalsRoute = createRoute({
+  method: "get",
+  path: "/v1/proposals",
+  operationId: "listProposals",
+  summary: "List governance proposals",
+  tags: ["Governance"],
+  request: {
+    query: ListProposalsQuerySchema
+  },
+  responses: {
+    200: {
+      description: "A page of proposals, newest first, and the cursor of the next page",
+      content: {
+        "application/json": {
+          schema: ListProposalsResponseSchema
+        }
+      }
+    }
+  }
+});
+
+proposalsRouter.openapi(listProposalsRoute, async function routeListProposals(c) {
+  return c.json({ data: await container.resolve(ProposalQueryService).list(c.req.valid("query")) }, 200);
+});
+
+const getProposalRoute = createRoute({
+  method: "get",
+  path: "/v1/proposals/{id}",
+  operationId: "getProposal",
+  summary: "Get a governance proposal with its tally and vote counts",
+  tags: ["Governance"],
+  request: {
+    params: ProposalParamsSchema
+  },
+  responses: {
+    200: {
+      description: "The proposal with that id",
+      content: {
+        "application/json": {
+          schema: GetProposalResponseSchema
+        }
+      }
+    },
+    404: {
+      description: "No indexed proposal has that id"
+    }
+  }
+});
+
+proposalsRouter.openapi(getProposalRoute, async function routeGetProposal(c) {
+  const { id } = c.req.valid("param");
+  const proposal = await container.resolve(ProposalQueryService).getById(id);
+  if (!proposal) {
+    throw createError(404, "Proposal not found");
+  }
+  return c.json({ data: proposal }, 200);
+});
+
+const listProposalVotesRoute = createRoute({
+  method: "get",
+  path: "/v1/proposals/{id}/votes",
+  operationId: "listProposalVotes",
+  summary: "List the votes on a governance proposal",
+  tags: ["Governance"],
+  request: {
+    params: ProposalParamsSchema,
+    query: ListProposalVotesQuerySchema
+  },
+  responses: {
+    200: {
+      description: "A page of each voter's latest vote, most recent first, and the cursor of the next page",
+      content: {
+        "application/json": {
+          schema: ListProposalVotesResponseSchema
+        }
+      }
+    },
+    404: {
+      description: "No indexed proposal has that id"
+    }
+  }
+});
+
+proposalsRouter.openapi(listProposalVotesRoute, async function routeListProposalVotes(c) {
+  const { id } = c.req.valid("param");
+  const votes = await container.resolve(ProposalQueryService).listVotes(id, c.req.valid("query"));
+  if (!votes) {
+    throw createError(404, "Proposal not found");
+  }
+  return c.json({ data: votes }, 200);
+});

@@ -368,6 +368,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/validators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the validators as of the latest staking snapshot */
+        get: operations["listValidators"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/validators/{operatorAddress}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a validator with its delegator count and recently proposed blocks */
+        get: operations["getValidator"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List governance proposals */
+        get: operations["listProposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/proposals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a governance proposal with its tally and vote counts */
+        get: operations["getProposal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/proposals/{id}/votes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the votes on a governance proposal */
+        get: operations["listProposalVotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1350,7 +1435,7 @@ export interface operations {
     listSearchResults: {
         parameters: {
             query: {
-                /** @description A block height, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id */
+                /** @description A block height or hash, transaction hash, account address, validator operator or consensus address (bech32 or hex), the start of a validator moniker, or a proposal id */
                 q: string;
             };
             header?: never;
@@ -1393,6 +1478,301 @@ export interface operations {
                         })[];
                     };
                 };
+            };
+        };
+    };
+    listValidators: {
+        parameters: {
+            query?: {
+                /** @description Only list validators with this bond status */
+                status?: "bonded" | "unbonding" | "unbonded";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every validator, or those with the requested bond status, most tokens first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Validators, most tokens first */
+                        data: {
+                            operatorAddress: string;
+                            /** @description Account address of the validator's operator */
+                            accountAddress: string | null;
+                            /** @description Bech32 consensus address, the form block signatures name the validator by */
+                            consensusAddress: string | null;
+                            /** @description Consensus address in hex, the form a block names its proposer by */
+                            hexAddress: string | null;
+                            moniker: string | null;
+                            identity: string | null;
+                            website: string | null;
+                            /** @description Keybase picture of the validator's identity */
+                            avatarUrl: string | null;
+                            /**
+                             * @description Bond status as of the latest staking snapshot; null before the first one
+                             * @enum {string|null}
+                             */
+                            status: "bonded" | "unbonding" | "unbonded" | null;
+                            jailed: boolean;
+                            /** @description Bonded uakt, the validator's voting power */
+                            tokens: string | null;
+                            /** @description Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded */
+                            votingPowerShare: number | null;
+                            delegatorShares: string | null;
+                            commission: {
+                                rate: string | null;
+                                maxRate: string | null;
+                                maxChangeRate: string | null;
+                            };
+                        }[];
+                    };
+                };
+            };
+        };
+    };
+    getValidator: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Validator operator address */
+                operatorAddress: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The validator with that operator address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            operatorAddress: string;
+                            /** @description Account address of the validator's operator */
+                            accountAddress: string | null;
+                            /** @description Bech32 consensus address, the form block signatures name the validator by */
+                            consensusAddress: string | null;
+                            /** @description Consensus address in hex, the form a block names its proposer by */
+                            hexAddress: string | null;
+                            moniker: string | null;
+                            identity: string | null;
+                            website: string | null;
+                            /** @description Keybase picture of the validator's identity */
+                            avatarUrl: string | null;
+                            /**
+                             * @description Bond status as of the latest staking snapshot; null before the first one
+                             * @enum {string|null}
+                             */
+                            status: "bonded" | "unbonding" | "unbonded" | null;
+                            jailed: boolean;
+                            /** @description Bonded uakt, the validator's voting power */
+                            tokens: string | null;
+                            /** @description Share of the bonded validators' tokens, from 0 to 1; null for a validator that is not bonded */
+                            votingPowerShare: number | null;
+                            delegatorShares: string | null;
+                            commission: {
+                                rate: string | null;
+                                maxRate: string | null;
+                                maxChangeRate: string | null;
+                            };
+                            details: string | null;
+                            securityContact: string | null;
+                            minSelfDelegation: string | null;
+                            unbondingHeight: number | null;
+                            unbondingTime: string | null;
+                            /** @description Accounts delegating to the validator as of the latest staking snapshot */
+                            delegatorCount: number;
+                            recentBlocks: {
+                                /** @description How many of the latest indexed blocks were counted */
+                                window: number;
+                                /** @description How many of them the validator proposed */
+                                proposed: number;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description No indexed validator has that operator address */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listProposals: {
+        parameters: {
+            query?: {
+                /** @description Only list proposals with this status */
+                status?: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
+                /** @description Proposals to return */
+                limit?: number;
+                /** @description The `nextCursor` of the previous page */
+                before?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of proposals, newest first, and the cursor of the next page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            proposals: {
+                                id: number;
+                                /** @description Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail */
+                                title: string | null;
+                                /** @enum {string} */
+                                status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
+                                proposer: string | null;
+                                submitHeight: number;
+                                submitTime: string | null;
+                                depositEndTime: string | null;
+                                votingStartTime: string | null;
+                                votingEndTime: string | null;
+                                totalDeposit: {
+                                    denom: string;
+                                    amount: string;
+                                }[];
+                            }[];
+                            /** @description Pass as `before` to read older proposals; null on the last page */
+                            nextCursor: number | null;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Proposal id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The proposal with that id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description `votes` counts voters, not voting power: a weighted vote counts once for each option it gives weight to */
+                        data: {
+                            id: number;
+                            /** @description Set for a gov v1 proposal; a v1beta1 proposal keeps its title in `messages` on the detail */
+                            title: string | null;
+                            /** @enum {string} */
+                            status: "deposit_period" | "voting_period" | "passed" | "rejected" | "failed";
+                            proposer: string | null;
+                            submitHeight: number;
+                            submitTime: string | null;
+                            depositEndTime: string | null;
+                            votingStartTime: string | null;
+                            votingEndTime: string | null;
+                            totalDeposit: {
+                                denom: string;
+                                amount: string;
+                            }[];
+                            summary: string | null;
+                            metadata: string | null;
+                            /** @description The proposal's messages as stored, or a v1beta1 proposal's legacy content */
+                            messages?: unknown;
+                            /** @description The chain's power-weighted final tally; null until the gov-proposals job copies it from the chain */
+                            finalTally: {
+                                yes: string;
+                                abstain: string;
+                                no: string;
+                                noWithVeto: string;
+                            } | null;
+                            votes: {
+                                total: number;
+                                yes: number;
+                                abstain: number;
+                                no: number;
+                                noWithVeto: number;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description No indexed proposal has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listProposalVotes: {
+        parameters: {
+            query?: {
+                /** @description Votes to return */
+                limit?: number;
+                /** @description The `nextCursor` of the previous page */
+                before?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Proposal id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of each voter's latest vote, most recent first, and the cursor of the next page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            votes: {
+                                voter: string;
+                                options: {
+                                    /** @enum {string} */
+                                    option: "yes" | "abstain" | "no" | "no_with_veto";
+                                    weight: string;
+                                }[];
+                                /** @description The block of the voter's latest vote */
+                                height: number;
+                            }[];
+                            /** @description Pass as `before` to read older votes; null on the last page */
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+            };
+            /** @description No indexed proposal has that id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
