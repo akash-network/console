@@ -192,7 +192,7 @@ function isPreferredForHost(candidate: NormalizedProvider, existing: NormalizedP
 }
 
 function toCoordinate(value: string | number | null | undefined): number | null {
-  if (value === null || value === undefined || value === "") return null;
+  if (value === null || value === undefined || (typeof value === "string" && value.trim() === "")) return null;
   const coordinate = Number(value);
   return Number.isFinite(coordinate) ? coordinate : null;
 }

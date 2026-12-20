@@ -3,8 +3,8 @@ import { z } from "zod";
 import { DEFAULT_PARITY_CHECKS, PARITY_CHECK_NAMES } from "@src/parity/check-names";
 import { REPLAYABLE_MODULES } from "@src/pipeline/modules";
 
-/** Treats an empty string as absent so `VAR=` lines in env files don't fail coerced-number validation. */
-const emptyStringAsUndefined = (value: unknown) => (value === "" ? undefined : value);
+/** Treats a blank string as absent so `VAR=` and `VAR=" "` lines fall back to the default instead of coercing to 0. */
+const emptyStringAsUndefined = (value: unknown) => (typeof value === "string" && value.trim() === "" ? undefined : value);
 
 const commaSeparatedList = z.preprocess(emptyStringAsUndefined, z.string().optional()).transform(value =>
   (value ?? "")

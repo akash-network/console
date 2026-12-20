@@ -78,6 +78,18 @@ describe("provider normalizers", () => {
     expect(legacy.capacity).toBeNull();
   });
 
+  it("treats a whitespace-only legacy coordinate as unknown instead of 0", () => {
+    const [legacy] = normalizeLegacyProviders([legacyProvider({ ipLat: " ", ipLon: "\t" })]);
+
+    expect(legacy).toMatchObject({ ipLat: null, ipLon: null });
+  });
+
+  it("keeps a legacy coordinate surrounded by whitespace", () => {
+    const [legacy] = normalizeLegacyProviders([legacyProvider({ ipLat: " 43.65 ", ipLon: 0 })]);
+
+    expect(legacy).toMatchObject({ ipLat: 43.65, ipLon: 0 });
+  });
+
   it("treats a null legacy coordinate as unknown", () => {
     const [legacy] = normalizeLegacyProviders([legacyProvider({ ipLat: null })]);
 

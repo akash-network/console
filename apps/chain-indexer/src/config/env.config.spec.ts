@@ -243,6 +243,32 @@ describe("envSchema", () => {
       expect(config.PARITY_PROVIDER_UPTIME_TOLERANCE).toBeUndefined();
     });
 
+    it("treats whitespace-only providers check settings as absent so every knob keeps its default", () => {
+      const config = setup({
+        PARITY_PROVIDER_INVENTORY_BASE_URL: " ",
+        PARITY_PROVIDER_GRACE_MINUTES: " ",
+        PARITY_PROVIDER_ONLINE_MAX_DIFF: "\t",
+        PARITY_PROVIDER_ONLINE_MAX_DIFF_RATIO: "  ",
+        PARITY_PROVIDER_CAPACITY_TOLERANCE: " ",
+        PARITY_PROVIDER_NETWORK_TOLERANCE: " ",
+        PARITY_PROVIDER_UPTIME_TOLERANCE: " "
+      });
+
+      expect(config).toMatchObject({
+        PARITY_PROVIDER_GRACE_MINUTES: 180,
+        PARITY_PROVIDER_ONLINE_MAX_DIFF: 3,
+        PARITY_PROVIDER_ONLINE_MAX_DIFF_RATIO: 0.05,
+        PARITY_PROVIDER_CAPACITY_TOLERANCE: 0.05,
+        PARITY_PROVIDER_NETWORK_TOLERANCE: 0.05
+      });
+      expect(config.PARITY_PROVIDER_INVENTORY_BASE_URL).toBeUndefined();
+      expect(config.PARITY_PROVIDER_UPTIME_TOLERANCE).toBeUndefined();
+    });
+
+    it("keeps a numeric setting surrounded by whitespace", () => {
+      expect(setup({ PARITY_PROVIDER_GRACE_MINUTES: " 60 " }).PARITY_PROVIDER_GRACE_MINUTES).toBe(60);
+    });
+
     it("parses the providers check settings", () => {
       const config = setup({
         PARITY_PROVIDER_INVENTORY_BASE_URL: "http://provider-inventory.test:3000",
