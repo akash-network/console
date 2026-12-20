@@ -1,10 +1,16 @@
 import type { AkashBlock, Provider, ProviderSnapshot } from "@akashnetwork/database/dbSchemas/akash";
 import { subHours } from "date-fns";
-import { beforeAll, describe, expect, it } from "vitest";
+import nock from "nock";
+import { container } from "tsyringe";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { app, initDb } from "@src/rest-app";
 
 import { createAkashBlock, createDay, createProvider, createProviderSnapshot } from "@test/seeders";
+import { createProviderDailyStats } from "@test/seeders/provider-daily-stats.seeder";
+import { interceptProviderInventoryDailyStats, interceptProviderInventoryFailure } from "@test/services/provider-inventory-daily-stats-intercept";
 import { formatUTCDate } from "@test/utils";
 
 describe("Dashboard Data", () => {
@@ -196,6 +202,63 @@ describe("Dashboard Data", () => {
   });
 
   describe("GET /v1/dashboard-data", () => {
+    beforeEach(() => {
+      enableFlags([]);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      nock.cleanAll();
+    });
+
+    it("counts the providers from the chain database while the provider inventory flag is off", async () => {
+      const { requests } = interceptProviderInventoryDailyStats({ providerDays: [] });
+
+      const response = await app.request("/v1/dashboard-data");
+
+      const data = (await response.json()) as any;
+      expect(data.networkCapacityStats.snapshots.slice(0, 2).map((snapshot: { date: string }) => snapshot.date)).toEqual([
+        formatUTCDate(twoDaysAgo) + "T00:00:00.000Z",
+        formatUTCDate(yesterday) + "T00:00:00.000Z"
+      ]);
+      expect(requests).toEqual([]);
+    });
+
+    it("counts the providers from provider inventory's daily stats while the flag is on", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_GRAPH_DATA]);
+      interceptProviderInventoryDailyStats({
+        providerDays: [
+          createProviderDailyStats({ date: formatUTCDate(twoDaysAgo), providerCount: 80 }),
+          createProviderDailyStats({ date: formatUTCDate(yesterday), providerCount: 83 })
+        ]
+      });
+
+      const response = await app.request("/v1/dashboard-data");
+
+      const data = (await response.json()) as any;
+      expect(data.networkCapacityStats).toMatchObject({
+        currentValue: 83,
+        compareValue: 80,
+        snapshots: [
+          { date: formatUTCDate(twoDaysAgo) + "T00:00:00.000Z", value: 80 },
+          { date: formatUTCDate(yesterday) + "T00:00:00.000Z", value: 83 }
+        ]
+      });
+    });
+
+    it("counts the providers from the chain database when provider inventory fails while the flag is on", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_GRAPH_DATA]);
+      interceptProviderInventoryFailure();
+
+      const response = await app.request("/v1/dashboard-data");
+
+      const data = (await response.json()) as any;
+      expect(data.networkCapacityStats.snapshots.slice(0, 2).map((snapshot: { date: string }) => snapshot.date)).toEqual([
+        formatUTCDate(twoDaysAgo) + "T00:00:00.000Z",
+        formatUTCDate(yesterday) + "T00:00:00.000Z"
+      ]);
+    });
+
     it("returns data for dashboard", async () => {
       const response = await app.request("/v1/dashboard-data");
 
@@ -250,4 +313,8 @@ describe("Dashboard Data", () => {
       );
     });
   });
+
+  function enableFlags(flags: FeatureFlagValue[]) {
+    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flags.includes(flag));
+  }
 });

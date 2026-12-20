@@ -1,9 +1,14 @@
 import type { HttpClient } from "@akashnetwork/http-sdk";
+import type { LoggerService } from "@akashnetwork/logging";
 import type { AxiosResponse } from "axios";
 import { describe, expect, it } from "vitest";
 import { mock } from "vitest-mock-extended";
 
 import { cacheEngine } from "@src/caching/helpers";
+import { FeatureFlags } from "@src/core/services/feature-flags/feature-flags";
+import type { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
+import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
+import type { ProviderInventoryGraphDataService } from "@src/provider/services/provider-inventory-graph-data/provider-inventory-graph-data.service";
 import type { ProviderConfigGpusType } from "@src/types/gpu";
 import type { GpuRepository } from "../repositories/gpu.repository";
 import { GpuFormattingService } from "./gpu-formatting/gpu-formatting.service";
@@ -192,9 +197,50 @@ describe(GpuService.name, () => {
 
       expect(gpuRepository.getGpuBreakdown).toHaveBeenCalledTimes(2);
     });
+
+    it("reads the breakdown from the chain database while the provider inventory flag is off", async () => {
+      const { service, gpuRepository, providerInventoryGraphDataService } = setup();
+      gpuRepository.getGpuBreakdown.mockResolvedValue([aBreakdownRow({ model: "h100" })]);
+
+      expect(await service.getGpuBreakdown(window)).toEqual([aBreakdownRow({ model: "h100" })]);
+      expect(providerInventoryGraphDataService.getGpuBreakdown).not.toHaveBeenCalled();
+    });
+
+    it("reads the breakdown from provider inventory while the flag is on", async () => {
+      const { service, gpuRepository, providerInventoryGraphDataService, featureFlagsService } = setup({ isProviderInventoryBreakdownEnabled: true });
+      providerInventoryGraphDataService.getGpuBreakdown.mockResolvedValue([aBreakdownRow({ model: "a100" })]);
+
+      expect(await service.getGpuBreakdown({ ...window, vendor: "nvidia" })).toEqual([aBreakdownRow({ model: "a100" })]);
+      expect(providerInventoryGraphDataService.getGpuBreakdown).toHaveBeenCalledWith({ ...window, vendor: "nvidia" });
+      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.PROVIDER_INVENTORY_GPU_BREAKDOWN);
+      expect(gpuRepository.getGpuBreakdown).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the chain database and logs the route when provider inventory fails", async () => {
+      const { service, gpuRepository, providerInventoryGraphDataService, logger } = setup({ isProviderInventoryBreakdownEnabled: true });
+      const error = new Error("Provider inventory returned 500");
+      providerInventoryGraphDataService.getGpuBreakdown.mockRejectedValue(error);
+      gpuRepository.getGpuBreakdown.mockResolvedValue([aBreakdownRow({ model: "h100" })]);
+
+      expect(await service.getGpuBreakdown(window)).toEqual([aBreakdownRow({ model: "h100" })]);
+      expect(logger.warn).toHaveBeenCalledWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/gpu-breakdown", error });
+    });
+
+    function aBreakdownRow(overrides: { model: string }) {
+      return {
+        date: new Date("2024-01-01T00:00:00.000Z"),
+        vendor: "nvidia",
+        model: overrides.model,
+        providerCount: 1,
+        nodeCount: 2,
+        totalGpus: 8,
+        leasedGpus: 4,
+        gpuUtilization: 50
+      };
+    }
   });
 
-  function setup(input?: { catalog?: ProviderConfigGpusType }) {
+  function setup(input?: { catalog?: ProviderConfigGpusType; isProviderInventoryBreakdownEnabled?: boolean }) {
     cacheEngine.clearAllKeyInCache();
     const httpClient = mock<HttpClient>();
     const response = mock<AxiosResponse<ProviderConfigGpusType>>();
@@ -202,7 +248,17 @@ describe(GpuService.name, () => {
     httpClient.get.mockResolvedValue(response);
 
     const gpuRepository = mock<GpuRepository>();
-    const service = new GpuService(gpuRepository, new GpuFormattingService(), httpClient);
-    return { service, httpClient, gpuRepository };
+    const providerInventoryGraphDataService = mock<ProviderInventoryGraphDataService>();
+    const featureFlagsService = mock<FeatureFlagsService>();
+    featureFlagsService.isEnabled.mockReturnValue(input?.isProviderInventoryBreakdownEnabled ?? false);
+    const logger = mock<LoggerService>();
+    const service = new GpuService(
+      gpuRepository,
+      new GpuFormattingService(),
+      httpClient,
+      providerInventoryGraphDataService,
+      new ProviderInventoryDelegationService(featureFlagsService, () => logger)
+    );
+    return { service, httpClient, gpuRepository, providerInventoryGraphDataService, featureFlagsService, logger };
   }
 });

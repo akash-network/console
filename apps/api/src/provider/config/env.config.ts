@@ -5,7 +5,8 @@ export const envSchema = z.object({
     .number()
     .optional()
     .default(3 * 60),
-  PROVIDER_INVENTORY_API_URL: z.string().url()
+  PROVIDER_INVENTORY_API_URL: z.string().url(),
+  PROVIDER_INVENTORY_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000)
 });
 
 export type ProviderConfig = z.infer<typeof envSchema>;

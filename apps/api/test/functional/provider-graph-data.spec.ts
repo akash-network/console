@@ -1,11 +1,16 @@
 import type { Provider, ProviderSnapshot } from "@akashnetwork/database/dbSchemas/akash";
 import { subDays } from "date-fns";
+import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { app, initDb } from "@src/rest-app";
 
 import { createAkashBlock, createDay, createProvider, createProviderSnapshot } from "@test/seeders";
+import { createProviderDailyStats } from "@test/seeders/provider-daily-stats.seeder";
+import { interceptProviderInventoryDailyStats, interceptProviderInventoryFailure } from "@test/services/provider-inventory-daily-stats-intercept";
 import { formatUTCDate } from "@test/utils";
 
 describe("Provider Graph Data", () => {
@@ -196,6 +201,15 @@ describe("Provider Graph Data", () => {
     ]);
   });
 
+  beforeEach(() => {
+    enableFlags([]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    nock.cleanAll();
+  });
+
   afterAll(async () => {
     await container.dispose();
   });
@@ -232,6 +246,78 @@ describe("Provider Graph Data", () => {
             storage: 4314
           }
         });
+      });
+    });
+
+    it("keeps reading the chain database while the provider inventory flag is off", async () => {
+      const { requests } = interceptProviderInventoryDailyStats({ providerDays: [] });
+
+      const response = await app.request("/v1/provider-graph-data/count");
+
+      expect(response.status).toBe(200);
+      expect(((await response.json()) as any).now).toEqual({ count: 2, cpu: 2736, gpu: 2742, memory: 2748, storage: 5514 });
+      expect(requests).toEqual([]);
+    });
+
+    it("serves the graph from provider inventory's daily stats in the legacy shape while the flag is on", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_GRAPH_DATA]);
+      const { requests } = interceptProviderInventoryDailyStats({
+        providerDays: [
+          createProviderDailyStats({
+            date: formatUTCDate(twoDaysAgo),
+            providerCount: 80,
+            cpu: { active: 100, pending: 20, available: 380 },
+            gpu: { active: 10, pending: 2, available: 8 },
+            memory: { active: 1000, pending: 0, available: 3000 },
+            ephemeralStorage: { active: 50, pending: 0, available: 150 },
+            persistentStorage: { active: 5, pending: 0, available: 45 }
+          }),
+          createProviderDailyStats({
+            date: formatUTCDate(yesterday),
+            providerCount: 83,
+            cpu: { active: 200, pending: 0, available: 400 },
+            gpu: { active: 12, pending: 0, available: 12 },
+            memory: { active: 2000, pending: 500, available: 2500 },
+            ephemeralStorage: { active: 60, pending: 10, available: 130 },
+            persistentStorage: { active: 10, pending: 0, available: 90 }
+          })
+        ]
+      });
+
+      const response = await app.request("/v1/provider-graph-data/cpu");
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        currentValue: 600,
+        compareValue: 500,
+        snapshots: [
+          { date: formatUTCDate(twoDaysAgo) + "T00:00:00.000Z", value: 500 },
+          { date: formatUTCDate(yesterday) + "T00:00:00.000Z", value: 600 }
+        ],
+        now: { count: 83, cpu: 600, gpu: 24, memory: 5000, storage: 300 },
+        compare: { count: 80, cpu: 500, gpu: 20, memory: 4000, storage: 250 }
+      });
+      expect(requests[0]).toEqual({ path: "/v1/provider-daily-stats", query: expect.objectContaining({ from: "2021-03-08", dayEndGraceMinutes: "180" }) });
+      expect(requests[requests.length - 1].query.to).toBe(formatUTCDate(new Date()));
+    });
+
+    it("falls back to the chain database when provider inventory fails while the flag is on", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_GRAPH_DATA]);
+      interceptProviderInventoryFailure();
+
+      const response = await app.request("/v1/provider-graph-data/count");
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        currentValue: 2,
+        compareValue: 2,
+        snapshots: [
+          { date: formatUTCDate(threeDaysAgo) + "T00:00:00.000Z", value: 2 },
+          { date: formatUTCDate(twoDaysAgo) + "T00:00:00.000Z", value: 2 },
+          { date: formatUTCDate(yesterday) + "T00:00:00.000Z", value: 2 }
+        ],
+        now: { count: 2, cpu: 2736, gpu: 2742, memory: 2748, storage: 5514 },
+        compare: { count: 2, cpu: 2136, gpu: 2142, memory: 2148, storage: 4314 }
       });
     });
 
@@ -297,4 +383,8 @@ describe("Provider Graph Data", () => {
       }
     });
   });
+
+  function enableFlags(flags: FeatureFlagValue[]) {
+    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flags.includes(flag));
+  }
 });
