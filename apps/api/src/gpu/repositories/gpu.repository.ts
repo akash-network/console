@@ -4,7 +4,7 @@ import { inject, injectable } from "tsyringe";
 
 import { CHAIN_DB } from "@src/chain";
 import { GpuBreakdownQuery } from "@src/gpu/http-schemas/gpu.schema";
-import type { GpuType } from "@src/gpu/types/gpu.type";
+import { type GpuNodeRow, type GpuPricingRow, groupGpusForPricing } from "@src/gpu/lib/gpu-node-rows/gpu-node-rows";
 import { toUTC } from "@src/utils";
 import type { GpuConfig } from "../config/env.config";
 import { GPU_CONFIG } from "../providers/config.provider";
@@ -38,17 +38,7 @@ export class GpuRepository {
       ? `AND EXISTS (SELECT 1 FROM "providerAttributeSignature" pas WHERE pas.provider = s."owner" AND pas.auditor IN (:signed_by_any_of))`
       : "";
 
-    return await this.#chainDb.query<{
-      hostUri: string;
-      name: string;
-      allocatable: number;
-      allocated: number;
-      modelId: string;
-      vendor: string;
-      modelName: string;
-      interface: string;
-      memorySize: string;
-    }>(
+    return await this.#chainDb.query<GpuNodeRow>(
       `/* gpu:list */
       WITH snapshots AS (
         SELECT DISTINCT ON("hostUri")
@@ -177,18 +167,7 @@ export class GpuRepository {
   }
 
   async getGpusForPricing() {
-    const gpuNodes = await this.#chainDb.query<{
-      hostUri: string;
-      owner: string;
-      name: string;
-      allocatable: number;
-      allocated: number;
-      modelId: string;
-      vendor: string;
-      modelName: string;
-      interface: string;
-      memorySize: string;
-    }>(
+    const gpuNodes = await this.#chainDb.query<GpuPricingRow>(
       `/* gpu:pricing */
       WITH snapshots AS (
         SELECT DISTINCT ON("hostUri")
@@ -220,42 +199,25 @@ export class GpuRepository {
       }
     );
 
-    const gpus: GpuType[] = [];
+    return groupGpusForPricing(gpuNodes);
+  }
 
-    for (const gpuNode of gpuNodes) {
-      const nodeInfo = { owner: gpuNode.owner, hostUri: gpuNode.hostUri, allocated: gpuNode.allocated, allocatable: gpuNode.allocatable };
+  async findNewestOwnerByHostUri(hostUris: string[]): Promise<Map<string, string>> {
+    if (hostUris.length === 0) return new Map();
 
-      const existingGpu = gpus.find(
-        x => x.vendor === gpuNode.vendor && x.model === gpuNode.modelName && x.interface === gpuNode.interface && x.ram === gpuNode.memorySize
-      );
-
-      if (existingGpu) {
-        existingGpu.allocatable += gpuNode.allocatable;
-        existingGpu.allocated += gpuNode.allocated;
-
-        const existingProvider = existingGpu.providers.find(p => p.hostUri === gpuNode.hostUri);
-        if (!existingProvider) {
-          existingGpu.providers.push(nodeInfo);
-        } else {
-          existingProvider.allocated += gpuNode.allocated;
-          existingProvider.allocatable += gpuNode.allocatable;
-        }
-
-        existingGpu.availableProviders = existingGpu.providers.filter(p => p.allocated < p.allocatable);
-      } else {
-        gpus.push({
-          vendor: gpuNode.vendor,
-          model: gpuNode.modelName,
-          ram: gpuNode.memorySize,
-          interface: gpuNode.interface,
-          allocatable: gpuNode.allocatable,
-          allocated: gpuNode.allocated,
-          providers: [nodeInfo],
-          availableProviders: gpuNode.allocated < gpuNode.allocatable ? [nodeInfo] : []
-        });
+    const providers = await this.#chainDb.query<{ hostUri: string; owner: string }>(
+      `/* gpu:newest-owner-by-host */
+      SELECT DISTINCT ON ("hostUri") "hostUri", "owner"
+      FROM provider
+      WHERE "hostUri" IN (:host_uris)
+      ORDER BY "hostUri", "createdHeight" DESC
+  `,
+      {
+        type: QueryTypes.SELECT,
+        replacements: { host_uris: hostUris }
       }
-    }
+    );
 
-    return gpus;
+    return new Map(providers.map(({ hostUri, owner }) => [hostUri, owner]));
   }
 }

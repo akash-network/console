@@ -1,11 +1,16 @@
 import type { Provider, ProviderSnapshot } from "@akashnetwork/database/dbSchemas/akash";
 import { subHours } from "date-fns";
+import nock from "nock";
 import { container } from "tsyringe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FeatureFlags, type FeatureFlagValue } from "@src/core/services/feature-flags/feature-flags";
+import { FeatureFlagsService } from "@src/core/services/feature-flags/feature-flags.service";
 import { app, initDb } from "@src/rest-app";
 
 import { createAkashBlock, createDay, createProvider, createProviderSnapshot } from "@test/seeders";
+import { createInventoryNetworkCapacity } from "@test/seeders/provider-inventory-capacity.seeder";
+import { interceptProviderInventoryCapacity, interceptProviderInventoryCapacityFailure } from "@test/services/provider-inventory-capacity-intercept";
 import { formatUTCDate } from "@test/utils";
 
 describe("Network Capacity", () => {
@@ -199,25 +204,71 @@ describe("Network Capacity", () => {
   });
 
   describe("GET /v1/network-capacity", () => {
+    const chainCapacity = {
+      activeProviderCount: 2,
+      resources: {
+        cpu: { active: 902, pending: 912, available: 922, total: 2736 },
+        gpu: { active: 904, pending: 914, available: 924, total: 2742 },
+        memory: { active: 906, pending: 916, available: 926, total: 2748 },
+        storage: {
+          ephemeral: { active: 910, pending: 920, available: 930, total: 2760 },
+          persistent: { active: 908, pending: 918, available: 928, total: 2754 },
+          total: { active: 1818, pending: 1838, available: 1858, total: 5514 }
+        }
+      }
+    };
+
+    beforeEach(() => {
+      enableFlags([]);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      nock.cleanAll();
+    });
+
     it("returns network capacity stats", async () => {
       const response = await app.request("/v1/network-capacity");
 
       const data = await response.json();
 
       expect(response.status).toBe(200);
-      expect(data).toEqual({
-        activeProviderCount: 2,
-        resources: {
-          cpu: { active: 902, pending: 912, available: 922, total: 2736 },
-          gpu: { active: 904, pending: 914, available: 924, total: 2742 },
-          memory: { active: 906, pending: 916, available: 926, total: 2748 },
-          storage: {
-            ephemeral: { active: 910, pending: 920, available: 930, total: 2760 },
-            persistent: { active: 908, pending: 918, available: 928, total: 2754 },
-            total: { active: 1818, pending: 1838, available: 1858, total: 5514 }
-          }
-        }
-      });
+      expect(data).toEqual(chainCapacity);
+    });
+
+    it("keeps reading the chain database while the provider inventory flag is off", async () => {
+      const { requests } = interceptProviderInventoryCapacity({ networkCapacity: createInventoryNetworkCapacity() });
+
+      const response = await app.request("/v1/network-capacity");
+
+      expect(await response.json()).toEqual(chainCapacity);
+      expect(requests).toEqual([]);
+    });
+
+    it("serves provider inventory's network capacity in the legacy shape while the flag is on", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_NETWORK_CAPACITY]);
+      const networkCapacity = createInventoryNetworkCapacity({ activeProviderCount: 80, nodeCount: 450 });
+      const { requests } = interceptProviderInventoryCapacity({ networkCapacity });
+
+      const response = await app.request("/v1/network-capacity");
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(JSON.stringify({ resources: networkCapacity.resources, activeProviderCount: 80 }));
+      expect(requests).toEqual([{ path: "/v1/network-capacity", query: {} }]);
+    });
+
+    it("falls back to the chain database when provider inventory fails while the flag is on", async () => {
+      enableFlags([FeatureFlags.PROVIDER_INVENTORY_NETWORK_CAPACITY]);
+      interceptProviderInventoryCapacityFailure();
+
+      const response = await app.request("/v1/network-capacity");
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(chainCapacity);
     });
   });
+
+  function enableFlags(flags: FeatureFlagValue[]) {
+    vi.spyOn(container.resolve(FeatureFlagsService), "isEnabled").mockImplementation(flag => flags.includes(flag));
+  }
 });

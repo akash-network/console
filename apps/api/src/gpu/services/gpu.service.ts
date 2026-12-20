@@ -9,12 +9,19 @@ import { ProviderInventoryDelegationService } from "@src/provider/services/provi
 import { ProviderInventoryGraphDataService } from "@src/provider/services/provider-inventory-graph-data/provider-inventory-graph-data.service";
 import type { ProviderConfigGpusType } from "@src/types/gpu";
 import { type GpuBreakdownQuery } from "../http-schemas/gpu.schema";
+import type { GpuNodeFilter, GpuNodeRow } from "../lib/gpu-node-rows/gpu-node-rows";
 import { GPU_MODELS_HTTP_CLIENT } from "../providers/gpu-models-client.provider";
 import { GpuRepository } from "../repositories/gpu.repository";
 import { GpuFormattingService } from "./gpu-formatting/gpu-formatting.service";
+import { ProviderInventoryGpuNodesService } from "./provider-inventory-gpu-nodes/provider-inventory-gpu-nodes.service";
 
 /** A one-year breakdown of every model takes about 2 MB of heap, and the cache charges each entry a flat 1 KiB, so its entry count is its only real bound. */
 export const GPU_BREAKDOWN_CACHE_ENTRIES = 50;
+
+interface OfferedGpuModel {
+  vendor: string;
+  model: string;
+}
 
 @singleton()
 export class GpuService {
@@ -23,28 +30,17 @@ export class GpuService {
     private readonly gpuFormattingService: GpuFormattingService,
     @inject(GPU_MODELS_HTTP_CLIENT) private readonly httpClient: HttpClient,
     private readonly providerInventoryGraphDataService: ProviderInventoryGraphDataService,
-    private readonly providerInventoryDelegationService: ProviderInventoryDelegationService
+    private readonly providerInventoryDelegationService: ProviderInventoryDelegationService,
+    private readonly providerInventoryGpuNodesService: ProviderInventoryGpuNodesService
   ) {}
 
-  async getGpuList({
-    providerAddress,
-    providerHostUri,
-    vendor,
-    model,
-    memorySize
-  }: {
-    providerAddress?: string;
-    providerHostUri?: string;
-    vendor?: string;
-    model?: string;
-    memorySize?: string;
-  } = {}) {
-    const gpuNodes = await this.gpuRepository.getGpuList({
-      providerAddress,
-      providerHostUri,
-      vendor,
-      model,
-      memorySize
+  async getGpuList({ providerAddress, providerHostUri, vendor, model, memorySize }: GpuNodeFilter = {}) {
+    const filter = { providerAddress, providerHostUri, vendor, model, memorySize };
+    const gpuNodes = await this.providerInventoryDelegationService.read({
+      flag: FeatureFlags.PROVIDER_INVENTORY_GPUS,
+      route: "/v1/gpu",
+      fromProviderInventory: () => this.providerInventoryGpuNodesService.getGpuList(filter),
+      fromLegacy: () => this.gpuRepository.getGpuList(filter)
     });
 
     const response = {
@@ -105,12 +101,23 @@ export class GpuService {
   }
 
   /** Lists a model an online provider has even when every unit is taken, since that tells a model the network lacks from one that is only busy. */
-  @Memoize({ ttlInSeconds: minutesToSeconds(5) })
-  async findOfferedGpuModels(): Promise<Array<{ vendor: string; model: string }>> {
-    const gpuNodes = await this.gpuRepository.getGpuList({});
-    const models = gpuNodes.flatMap(({ vendor, modelName }) => (vendor && modelName ? [{ vendor: vendor.toLowerCase(), model: modelName.toLowerCase() }] : []));
+  async findOfferedGpuModels(): Promise<OfferedGpuModel[]> {
+    return await this.providerInventoryDelegationService.read({
+      flag: FeatureFlags.PROVIDER_INVENTORY_GPUS,
+      route: "record-unmet-gpu-screening",
+      fromProviderInventory: () => this.findOfferedGpuModelsFromProviderInventory(),
+      fromLegacy: () => this.findOfferedGpuModelsFromChain()
+    });
+  }
 
-    return uniqBy(models, ({ vendor, model }) => `${vendor}/${model}`);
+  @Memoize({ ttlInSeconds: minutesToSeconds(5) })
+  private async findOfferedGpuModelsFromProviderInventory(): Promise<OfferedGpuModel[]> {
+    return toOfferedGpuModels(await this.providerInventoryGpuNodesService.getGpuList({}));
+  }
+
+  @Memoize({ ttlInSeconds: minutesToSeconds(5) })
+  private async findOfferedGpuModelsFromChain(): Promise<OfferedGpuModel[]> {
+    return toOfferedGpuModels(await this.gpuRepository.getGpuList({}));
   }
 
   async getGpuBreakdown(query: GpuBreakdownQuery) {
@@ -128,4 +135,10 @@ export class GpuService {
     getCacheKey: query => JSON.stringify([query.vendor, query.model, query.startDate, query.endDate]),
     name: "GpuService#getGpuBreakdown"
   });
+}
+
+function toOfferedGpuModels(gpuNodes: GpuNodeRow[]): OfferedGpuModel[] {
+  const models = gpuNodes.flatMap(({ vendor, modelName }) => (vendor && modelName ? [{ vendor: vendor.toLowerCase(), model: modelName.toLowerCase() }] : []));
+
+  return uniqBy(models, ({ vendor, model }) => `${vendor}/${model}`);
 }

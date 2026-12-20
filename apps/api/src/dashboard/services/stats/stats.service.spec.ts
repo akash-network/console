@@ -13,6 +13,7 @@ import type { FeatureFlagsService } from "@src/core/services/feature-flags/featu
 import type { SinkMigrationMilestone } from "@src/dashboard/config/sink-migration-milestones.config";
 import type { LeasesDurationQuery } from "@src/dashboard/http-schemas/leases-duration/leases-duration.schema";
 import type { DayRepository } from "@src/gpu/repositories/day.repository";
+import type { ProviderInventoryCapacityHttpService } from "@src/provider/services/provider-inventory-capacity-http/provider-inventory-capacity-http.service";
 import { ProviderInventoryDelegationService } from "@src/provider/services/provider-inventory-delegation/provider-inventory-delegation.service";
 import type { ProviderInventoryGraphDataService } from "@src/provider/services/provider-inventory-graph-data/provider-inventory-graph-data.service";
 import type { StatsRepository } from "../../repositories/stats";
@@ -24,6 +25,7 @@ import { StatsService } from "./stats.service";
 import { isValidGraphDataName } from "./stats.types";
 
 import { mockConfigService } from "@test/mocks/config-service.mock";
+import { createInventoryNetworkCapacity } from "@test/seeders/provider-inventory-capacity.seeder";
 
 describe(StatsService.name, () => {
   describe("getNetworkCapacity", () => {
@@ -353,6 +355,60 @@ describe(StatsService.name, () => {
       await service.getNetworkCapacity();
 
       expect(statsRepository.findActiveProvidersWithSnapshots).toHaveBeenCalledOnce();
+    });
+
+    it("reads the chain database without asking provider inventory while the flag is off", async () => {
+      const { service, providerInventoryCapacityHttpService, featureFlagsService } = setup();
+
+      expect((await service.getNetworkCapacity()).activeProviderCount).toBe(0);
+      expect(featureFlagsService.isEnabled).toHaveBeenCalledWith(FeatureFlags.PROVIDER_INVENTORY_NETWORK_CAPACITY);
+      expect(providerInventoryCapacityHttpService.findNetworkCapacity).not.toHaveBeenCalled();
+    });
+
+    it("serves provider inventory's network capacity without its node count while the flag is on", async () => {
+      const { service, statsRepository, providerInventoryCapacityHttpService } = setup({ isProviderInventoryNetworkCapacityEnabled: true });
+      const capacity = createInventoryNetworkCapacity({ activeProviderCount: 80 });
+      providerInventoryCapacityHttpService.findNetworkCapacity.mockResolvedValue(capacity);
+
+      expect(await service.getNetworkCapacity()).toEqual({ activeProviderCount: 80, resources: capacity.resources });
+      expect(statsRepository.findActiveProvidersWithSnapshots).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the chain database without caching its answer as provider inventory's", async () => {
+      const { service, providerInventoryCapacityHttpService, logger } = setup({ isProviderInventoryNetworkCapacityEnabled: true });
+      const error = new Error("Provider inventory returned 500");
+      providerInventoryCapacityHttpService.findNetworkCapacity
+        .mockRejectedValueOnce(error)
+        .mockResolvedValue(createInventoryNetworkCapacity({ activeProviderCount: 80 }));
+
+      expect((await service.getNetworkCapacity()).activeProviderCount).toBe(0);
+      expect((await service.getNetworkCapacity()).activeProviderCount).toBe(80);
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/network-capacity", error });
+    });
+  });
+
+  describe("getLegacyNetworkCapacity", () => {
+    it("flattens provider inventory's network capacity for the dashboard while the flag is on", async () => {
+      const { service, providerInventoryCapacityHttpService } = setup({ isProviderInventoryNetworkCapacityEnabled: true });
+      const capacity = createInventoryNetworkCapacity({ activeProviderCount: 80 });
+      providerInventoryCapacityHttpService.findNetworkCapacity.mockResolvedValue(capacity);
+
+      const result = await service.getLegacyNetworkCapacity();
+
+      expect(result).toMatchObject({
+        activeProviderCount: 80,
+        activeGPU: capacity.resources.gpu.active,
+        totalStorage: capacity.resources.storage.total.total
+      });
+    });
+
+    it("logs the dashboard route when it falls back to the chain database", async () => {
+      const { service, providerInventoryCapacityHttpService, logger } = setup({ isProviderInventoryNetworkCapacityEnabled: true });
+      const error = new Error("Provider inventory timed out");
+      providerInventoryCapacityHttpService.findNetworkCapacity.mockRejectedValue(error);
+
+      expect((await service.getLegacyNetworkCapacity()).activeProviderCount).toBe(0);
+      expect(logger.warn).toHaveBeenCalledWith({ event: "PROVIDER_INVENTORY_DELEGATION_FAILED", route: "/v1/dashboard-data", error });
     });
   });
 
@@ -1725,6 +1781,7 @@ describe(StatsService.name, () => {
       sinkMigrationMilestones?: SinkMigrationMilestone[];
       network?: "mainnet" | "sandbox" | "testnet";
       isProviderInventoryGraphDataEnabled?: boolean;
+      isProviderInventoryNetworkCapacityEnabled?: boolean;
     } = {}
   ) {
     cacheEngine.clearAllKeyInCache();
@@ -1739,7 +1796,12 @@ describe(StatsService.name, () => {
     const frozenWalletStatsService = mock<FrozenWalletStatsService>();
     const providerInventoryGraphDataService = mock<ProviderInventoryGraphDataService>();
     const featureFlagsService = mock<FeatureFlagsService>();
-    featureFlagsService.isEnabled.mockReturnValue(input.isProviderInventoryGraphDataEnabled ?? false);
+    featureFlagsService.isEnabled.mockImplementation(
+      flag =>
+        (flag === FeatureFlags.PROVIDER_INVENTORY_GRAPH_DATA && !!input.isProviderInventoryGraphDataEnabled) ||
+        (flag === FeatureFlags.PROVIDER_INVENTORY_NETWORK_CAPACITY && !!input.isProviderInventoryNetworkCapacityEnabled)
+    );
+    const providerInventoryCapacityHttpService = mock<ProviderInventoryCapacityHttpService>();
     const logger = mock<LoggerService>();
 
     statsRepository.findActiveProvidersWithSnapshots.mockResolvedValue([]);
@@ -1755,7 +1817,8 @@ describe(StatsService.name, () => {
       dayRepository,
       frozenWalletStatsService,
       providerInventoryGraphDataService,
-      new ProviderInventoryDelegationService(featureFlagsService, () => logger)
+      new ProviderInventoryDelegationService(featureFlagsService, () => logger),
+      providerInventoryCapacityHttpService
     );
 
     return {
@@ -1768,6 +1831,7 @@ describe(StatsService.name, () => {
       dayRepository,
       frozenWalletStatsService,
       providerInventoryGraphDataService,
+      providerInventoryCapacityHttpService,
       featureFlagsService,
       logger
     };
