@@ -4,11 +4,23 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { inject, singleton } from "tsyringe";
 
-import { Bids, DailyPrices, DeploymentGroupResources, DeploymentGroups, GpuDailyPrices, GpuPriceFoldedDays, Leases, NetworkRollups } from "@src/db/schema";
+import {
+  Bids,
+  DailyPrices,
+  DeploymentGroupResources,
+  DeploymentGroups,
+  Deployments,
+  GpuDailyPrices,
+  GpuPriceFoldedDays,
+  Leases,
+  NetworkRollups
+} from "@src/db/schema";
 import type { FoldResult, FoldWindow } from "@src/jobs/gpu-prices/gpu-price-fold";
 import { foldGpuPrices } from "@src/jobs/gpu-prices/gpu-price-fold";
 import { MODULE_OWNERSHIP } from "@src/pipeline/module-replay/module-tables";
 import { readModulesUnderReplay } from "@src/pipeline/module-replay/replay-markers";
+import type { EnvConfig } from "@src/providers/app-config.provider";
+import { APP_CONFIG } from "@src/providers/app-config.provider";
 import type { ChainDatabase, ChainTransaction } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import { LoggerService } from "@src/providers/logging.provider";
@@ -17,7 +29,7 @@ import { LoggerService } from "@src/providers/logging.provider";
 export const FOLD_BATCH_DAYS = 30;
 
 const WRITTEN_TABLES = new Set<PgTable>([GpuDailyPrices, GpuPriceFoldedDays]);
-const READ_TABLES = new Set<PgTable>([Leases, Bids, DeploymentGroupResources, DeploymentGroups, NetworkRollups]);
+const READ_TABLES = new Set<PgTable>([Leases, Bids, DeploymentGroupResources, DeploymentGroups, Deployments, NetworkRollups]);
 
 interface WindowRow extends Record<string, unknown> {
   first_date: string | null;
@@ -39,10 +51,12 @@ interface RunProgress {
 @singleton()
 export class GpuPricesJob {
   readonly #db: ChainDatabase;
+  readonly #config: EnvConfig;
   readonly #logger: LoggerService;
 
-  constructor(@inject(CHAIN_DB) db: ChainDatabase, @inject(LoggerService) logger: LoggerService) {
+  constructor(@inject(CHAIN_DB) db: ChainDatabase, @inject(APP_CONFIG) config: EnvConfig, @inject(LoggerService) logger: LoggerService) {
     this.#db = db;
+    this.#config = config;
     this.#logger = logger;
     this.#logger.setContext("GPU_PRICES");
   }
@@ -84,13 +98,15 @@ export class GpuPricesJob {
       await lockInResetOrder(tx);
       if ((await readModulesUnderReplay(tx)).includes("akash")) return null;
       if ((await readLastFoldedDate(tx)) !== expectedLastFoldedDate) return null;
-      return await foldGpuPrices(tx, window);
+      return await foldGpuPrices(tx, window, { pricingBotAddress: this.#config.PRICING_BOT_ADDRESS });
     });
   }
 
   async #nextNewWindow(lastFoldedDate: string | null): Promise<FoldWindow | null> {
     const after = lastFoldedDate === null ? sql`` : sql`WHERE ${NetworkRollups.date} > ${lastFoldedDate}`;
-    return await this.#readWindow(sql`SELECT ${NetworkRollups.date} AS date FROM ${NetworkRollups} ${after} ORDER BY ${NetworkRollups.date} LIMIT ${FOLD_BATCH_DAYS}`);
+    return await this.#readWindow(
+      sql`SELECT ${NetworkRollups.date} AS date FROM ${NetworkRollups} ${after} ORDER BY ${NetworkRollups.date} LIMIT ${FOLD_BATCH_DAYS}`
+    );
   }
 
   /** The batch of folded days from the oldest one past `after` whose AKT close no longer matches the close it was converted at. */

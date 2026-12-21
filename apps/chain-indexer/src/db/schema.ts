@@ -1051,8 +1051,8 @@ export const GpuPriceFoldedDays = akashSchema.table("gpu_price_folded_days", {
 });
 
 /**
- * Per UTC day, the prices of the orders that request a single gpu model, in USD per gpu per hour: the leases created that day (`lease`)
- * and every bid placed that day, losing ones included (`bid`). `gpu` is the requested `vendor/model[/ram/<ram>][/interface/<interface>]`.
+ * Per UTC day, the prices of the orders priced for a single gpu model, in USD per gpu per hour: the leases created that day (`lease`)
+ * and every bid placed that day, losing ones included (`bid`). `gpu` is the `vendor/model[/ram/<ram>][/interface/<interface>]` the bid offered, or the order requested.
  */
 export const GpuDailyPrices = akashSchema.table(
   "gpu_daily_prices",

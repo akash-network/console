@@ -14,28 +14,41 @@ import {
   GpuPriceFoldedDays,
   IndexerState,
   Leases,
+  Messages,
+  MessageTypes,
   NetworkRollups
 } from "@src/db/schema";
 import { FOLD_BATCH_DAYS, GpuPricesJob } from "@src/jobs/gpu-prices/gpu-prices.job";
 import { ModuleResetService } from "@src/pipeline/module-replay/module-reset.service";
 import { replayStream } from "@src/pipeline/modules";
+import type { EnvConfig } from "@src/providers/app-config.provider";
 import type { ChainDatabase } from "@src/providers/db.provider";
 import { CHAIN_DB } from "@src/providers/db.provider";
 import type { LoggerService } from "@src/providers/logging.provider";
 
 const IBC_USDC = "ibc/170C677610AC31DF0904FFE09CD3B5C657492170E7E52372E48756B71E56F2F1";
 const H100_80GI = { vendor: "nvidia", model: "h100/ram/80Gi" };
+const PRICING_BOT = "akash1pricingbot";
 
 interface GpuRequest {
   vendor: string | null;
   model: string | null;
   units?: number;
   count?: number;
+  cpuUnits?: number;
+}
+
+interface BidOffer {
+  attributes: string[];
+  units?: string;
+  version?: "v1beta3" | "v1beta4" | "v1beta5";
+  provider?: string;
 }
 
 interface OrderInput {
+  owner?: string;
   gpus: GpuRequest[];
-  bids?: { height: number; price: string; denom?: string }[];
+  bids?: { height: number; price: string; denom?: string; offer?: BidOffer }[];
   lease?: { height: number; price: string; denom?: string };
 }
 
@@ -49,7 +62,14 @@ describe(GpuPricesJob.name, () => {
       orders: [
         { gpus: [H100_80GI], bids: [{ height: 1, price: "1000" }] },
         { gpus: [{ vendor: "NVIDIA", model: "H100/ram/80Gi" }], bids: [{ height: 50, price: "2000", denom: IBC_USDC }] },
-        { gpus: [{ ...H100_80GI, count: 2 }, { vendor: null, model: null, units: 0 }], bids: [{ height: 60, price: "6000" }], lease: { height: 101, price: "6000" } },
+        {
+          gpus: [
+            { ...H100_80GI, count: 2 },
+            { vendor: null, model: null, units: 0 }
+          ],
+          bids: [{ height: 60, price: "6000" }],
+          lease: { height: 101, price: "6000" }
+        },
         { gpus: [H100_80GI], bids: [{ height: 100, price: "4000", denom: "uakt" }] },
         { gpus: [{ vendor: "nvidia", model: "a100/interface/sxm" }], bids: [{ height: 150, price: "500", denom: "uakt" }] }
       ]
@@ -115,6 +135,106 @@ describe(GpuPricesJob.name, () => {
     expect(await readPrices()).toEqual([]);
   });
 
+  it("keys a bid and the lease that accepted it by the gpu the bid offered, over an order asking for any model or any memory", async () => {
+    const { job, readPrices } = await setup({
+      days: [{ date: "2026-12-01", closeHeight: 100, aktPrice: "1" }],
+      orders: [
+        {
+          gpus: [{ vendor: "nvidia", model: "a100" }],
+          bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/NVIDIA/model/A100/ram/80Gi/interface/SXM"] } }],
+          lease: { height: 20, price: "1000" }
+        },
+        {
+          gpus: [{ vendor: "nvidia", model: null }],
+          bids: [{ height: 10, price: "2000", offer: { attributes: ["vendor/nvidia/model/a100/ram/80Gi/interface/sxm"] } }]
+        },
+        {
+          gpus: [{ vendor: null, model: null }],
+          bids: [{ height: 10, price: "3000", offer: { attributes: ["vendor/nvidia/model/a100/ram/80Gi/interface/sxm"], version: "v1beta4" } }]
+        }
+      ]
+    });
+
+    await job.run(new AbortController().signal);
+
+    expect((await readPrices()).map(row => [row.gpu, row.kind, row.vendor, row.model, row.ram, row.interface, row.count, row.max])).toEqual([
+      ["nvidia/a100/ram/80Gi/interface/sxm", "lease", "nvidia", "a100", "80Gi", "sxm", 1, 0.6],
+      ["nvidia/a100/ram/80Gi/interface/sxm", "bid", "nvidia", "a100", "80Gi", "sxm", 3, 1.8]
+    ]);
+  });
+
+  it("falls back to the requested gpu when the bid's message offers no single parsable gpu or belongs to another bid", async () => {
+    const { job, readPrices } = await setup({
+      days: [{ date: "2026-12-01", closeHeight: 100, aktPrice: "1" }],
+      orders: [
+        { gpus: [H100_80GI], bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/nvidia/model/a100", "vendor/nvidia/model/h200"] } }] },
+        { gpus: [H100_80GI], bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/nvidia/model/a100"], units: "0" } }] },
+        { gpus: [H100_80GI], bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/nvidia/model/a100"], units: "0", version: "v1beta4" } }] },
+        { gpus: [H100_80GI], bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/nvidia/model/a100/extra/1"] } }] },
+        { gpus: [H100_80GI], bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/nvidia/h100/ram/model/a100"] } }] },
+        { gpus: [H100_80GI], bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/nvidia/model/a100"], provider: "akash1elsewhere" } }] },
+        { gpus: [H100_80GI], bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/nvidia/model/a100"], version: "v1beta3" } }] },
+        {
+          gpus: [{ vendor: "nvidia", model: "a100" }],
+          bids: [{ height: 10, price: "1000", offer: { attributes: ["vendor/nvidia/model/a100", "vendor/nvidia/model/h200"] } }]
+        }
+      ]
+    });
+
+    await job.run(new AbortController().signal);
+
+    expect((await readPrices()).map(row => [row.gpu, row.count])).toEqual([
+      ["nvidia/a100", 1],
+      ["nvidia/h100/ram/80Gi", 7]
+    ]);
+  });
+
+  it("keeps the pricing bot's bids only on its tiny pricing order and none of its leases", async () => {
+    const { job, readPrices } = await setup({
+      days: [{ date: "2026-12-01", closeHeight: 100, aktPrice: "1" }],
+      orders: [
+        { owner: PRICING_BOT, gpus: [{ ...H100_80GI, cpuUnits: 100 }], bids: [{ height: 10, price: "1000" }], lease: { height: 20, price: "1000" } },
+        { owner: PRICING_BOT, gpus: [{ ...H100_80GI, cpuUnits: 4000 }], bids: [{ height: 10, price: "5000" }], lease: { height: 20, price: "5000" } },
+        {
+          owner: PRICING_BOT,
+          gpus: [
+            { ...H100_80GI, cpuUnits: 50 },
+            { vendor: null, model: null, units: 0, cpuUnits: 50 }
+          ],
+          bids: [{ height: 10, price: "2000" }]
+        },
+        { gpus: [{ ...H100_80GI, cpuUnits: 4000 }], bids: [{ height: 10, price: "3000" }], lease: { height: 20, price: "3000" } }
+      ]
+    });
+
+    await job.run(new AbortController().signal);
+
+    expect((await readPrices()).map(row => [row.kind, row.count, row.min, row.max])).toEqual([
+      ["lease", 1, 1.8, 1.8],
+      ["bid", 3, 0.6, 1.8]
+    ]);
+  });
+
+  it("leaves out an order whose gpu vendors hide a slash that makes two different models concatenate alike", async () => {
+    const { job, readPrices } = await setup({
+      days: [{ date: "2026-12-01", closeHeight: 100, aktPrice: "1" }],
+      orders: [
+        {
+          gpus: [
+            { vendor: "nvidia/h100/ram", model: "a100" },
+            { vendor: "nvidia", model: "h100/ram/a100" }
+          ],
+          bids: [{ height: 10, price: "1000" }]
+        },
+        { gpus: [{ vendor: "nvidia/h100/ram", model: "a100" }], bids: [{ height: 10, price: "1000" }] }
+      ]
+    });
+
+    await job.run(new AbortController().signal);
+
+    expect(await readPrices()).toEqual([]);
+  });
+
   it("writes the same rows when it runs again over days it already folded", async () => {
     const { job, readPrices, readFoldedDays, logger } = await setup({
       days: [{ date: "2026-12-01", closeHeight: 100, aktPrice: "1" }],
@@ -127,13 +247,28 @@ describe(GpuPricesJob.name, () => {
 
     expect({ prices: await readPrices(), days: await readFoldedDays() }).toEqual(firstRun);
     expect(firstRun.prices).toHaveLength(2);
-    expect(logger.info).toHaveBeenLastCalledWith({ event: "GPU_PRICES_FOLDED", fromDate: "2026-12-01", toDate: "2026-12-01", days: 0, restatedDays: 0, rows: 0 });
+    expect(logger.info).toHaveBeenLastCalledWith({
+      event: "GPU_PRICES_FOLDED",
+      fromDate: "2026-12-01",
+      toDate: "2026-12-01",
+      days: 0,
+      restatedDays: 0,
+      rows: 0
+    });
   });
 
   it("carries on from the last day it folded once more days close", async () => {
     const { job, closeDay, readPrices, logger } = await setup({
       days: [{ date: "2026-12-01", closeHeight: 100, aktPrice: "1" }],
-      orders: [{ gpus: [H100_80GI], bids: [{ height: 10, price: "1000" }, { height: 110, price: "2000" }] }]
+      orders: [
+        {
+          gpus: [H100_80GI],
+          bids: [
+            { height: 10, price: "1000" },
+            { height: 110, price: "2000" }
+          ]
+        }
+      ]
     });
     await job.run(new AbortController().signal);
 
@@ -144,7 +279,14 @@ describe(GpuPricesJob.name, () => {
       ["2026-12-01", 0.6],
       ["2026-12-02", 1.2]
     ]);
-    expect(logger.info).toHaveBeenLastCalledWith({ event: "GPU_PRICES_FOLDED", fromDate: "2026-12-01", toDate: "2026-12-02", days: 1, restatedDays: 0, rows: 1 });
+    expect(logger.info).toHaveBeenLastCalledWith({
+      event: "GPU_PRICES_FOLDED",
+      fromDate: "2026-12-01",
+      toDate: "2026-12-02",
+      days: 1,
+      restatedDays: 0,
+      rows: 1
+    });
   });
 
   it("folds a history longer than one batch in several commits", async () => {
@@ -155,7 +297,15 @@ describe(GpuPricesJob.name, () => {
     }));
     const { job, db, readPrices, readFoldedDays, logger } = await setup({
       days,
-      orders: [{ gpus: [H100_80GI], bids: [{ height: 5, price: "1000" }, { height: days[days.length - 1].closeHeight, price: "1000" }] }]
+      orders: [
+        {
+          gpus: [H100_80GI],
+          bids: [
+            { height: 5, price: "1000" },
+            { height: days[days.length - 1].closeHeight, price: "1000" }
+          ]
+        }
+      ]
     });
     const transaction = vi.spyOn(db, "transaction");
 
@@ -175,7 +325,15 @@ describe(GpuPricesJob.name, () => {
         { date: "2026-12-01", closeHeight: 100, aktPrice: "1" },
         { date: "2026-12-02", closeHeight: 200, aktPrice: null }
       ],
-      orders: [{ gpus: [H100_80GI], bids: [{ height: 10, price: "1000", denom: "uakt" }, { height: 110, price: "1000", denom: "uakt" }] }]
+      orders: [
+        {
+          gpus: [H100_80GI],
+          bids: [
+            { height: 10, price: "1000", denom: "uakt" },
+            { height: 110, price: "1000", denom: "uakt" }
+          ]
+        }
+      ]
     });
     await job.run(new AbortController().signal);
     expect((await readPrices()).map(row => row.date)).toEqual(["2026-12-01"]);
@@ -191,7 +349,14 @@ describe(GpuPricesJob.name, () => {
       { date: "2026-12-01", aktPriceUsed: "1.000000000000000000" },
       { date: "2026-12-02", aktPriceUsed: "3.000000000000000000" }
     ]);
-    expect(logger.info).toHaveBeenLastCalledWith({ event: "GPU_PRICES_FOLDED", fromDate: "2026-12-02", toDate: "2026-12-02", days: 0, restatedDays: 1, rows: 1 });
+    expect(logger.info).toHaveBeenLastCalledWith({
+      event: "GPU_PRICES_FOLDED",
+      fromDate: "2026-12-02",
+      toDate: "2026-12-02",
+      days: 0,
+      restatedDays: 1,
+      rows: 1
+    });
   });
 
   it("restates each stale stretch once, in windows past the previous one", async () => {
@@ -204,7 +369,10 @@ describe(GpuPricesJob.name, () => {
     await job.run(new AbortController().signal);
 
     await db.update(DailyPrices).set({ price: "2" }).where(eq(DailyPrices.date, days[0].date));
-    await db.update(DailyPrices).set({ price: "2" }).where(eq(DailyPrices.date, days[days.length - 1].date));
+    await db
+      .update(DailyPrices)
+      .set({ price: "2" })
+      .where(eq(DailyPrices.date, days[days.length - 1].date));
     await job.run(new AbortController().signal);
 
     expect(logger.info).toHaveBeenLastCalledWith(expect.objectContaining({ event: "GPU_PRICES_FOLDED", days: 0, restatedDays: FOLD_BATCH_DAYS + 1 }));
@@ -307,6 +475,7 @@ describe(GpuPricesJob.name, () => {
     await db.delete(GpuDailyPrices);
     await db.delete(GpuPriceFoldedDays);
     await db.delete(IndexerState);
+    await db.delete(Messages);
     await db.delete(DailyPrices);
     await db.delete(NetworkRollups);
     await db.delete(Leases);
@@ -316,9 +485,14 @@ describe(GpuPricesJob.name, () => {
     await db.delete(Deployments);
     await db.delete(Accounts);
 
-    const [owner, provider] = await db.insert(Accounts).values([{ address: "akash1owner" }, { address: "akash1provider" }]).returning();
+    const accounts = await db
+      .insert(Accounts)
+      .values([{ address: "akash1owner" }, { address: "akash1provider" }, { address: PRICING_BOT }])
+      .returning();
+    const accountIds = new Map(accounts.map(account => [account.address, account.id]));
+    const bidMessageTypeIds = await seedBidMessageTypes(db);
     for (const [index, order] of input.orders.entries()) {
-      await seedOrder(db, { ownerId: owner.id, providerId: provider.id, dseq: String(index + 1), order });
+      await seedOrder(db, { accountIds, bidMessageTypeIds, messageTxIndex: index, dseq: String(index + 1), order });
     }
 
     const closeDay = async (day: { date: string; closeHeight: number; aktPrice: string | null }) => {
@@ -330,7 +504,7 @@ describe(GpuPricesJob.name, () => {
     const logger = mock<LoggerService>();
 
     return {
-      job: new GpuPricesJob(db, logger),
+      job: new GpuPricesJob(db, mock<EnvConfig>({ PRICING_BOT_ADDRESS: PRICING_BOT }), logger),
       db,
       logger,
       closeDay,
@@ -339,15 +513,44 @@ describe(GpuPricesJob.name, () => {
     };
   }
 
-  async function seedOrder(db: ChainDatabase, { ownerId, providerId, dseq, order }: { ownerId: number; providerId: number; dseq: string; order: OrderInput }) {
-    const [deployment] = await db.insert(Deployments).values(buildDeployment(ownerId, dseq)).returning();
+  async function seedBidMessageTypes(db: ChainDatabase) {
+    await db.delete(MessageTypes);
+    const types = await db
+      .insert(MessageTypes)
+      .values([{ type: "/akash.market.v1beta4.MsgCreateBid" }, { type: "/akash.market.v1beta5.MsgCreateBid" }, { type: "/akash.market.v1beta3.MsgCreateBid" }])
+      .returning();
+    return { v1beta4: types[0].id, v1beta5: types[1].id, v1beta3: types[2].id };
+  }
+
+  async function seedOrder(
+    db: ChainDatabase,
+    {
+      accountIds,
+      bidMessageTypeIds,
+      messageTxIndex,
+      dseq,
+      order
+    }: {
+      accountIds: Map<string, number>;
+      bidMessageTypeIds: Record<"v1beta3" | "v1beta4" | "v1beta5", number>;
+      messageTxIndex: number;
+      dseq: string;
+      order: OrderInput;
+    }
+  ) {
+    const owner = order.owner ?? "akash1owner";
+    const providerId = accountIds.get("akash1provider") as number;
+    const [deployment] = await db
+      .insert(Deployments)
+      .values(buildDeployment(accountIds.get(owner) as number, dseq))
+      .returning();
     const [group] = await db.insert(DeploymentGroups).values({ deploymentId: deployment.id, gseq: 1 }).returning();
     await db.insert(DeploymentGroupResources).values(
       order.gpus.map((gpu, idx) => ({
         deploymentGroupId: group.id,
         idx,
         count: gpu.count ?? 1,
-        cpuUnits: 1000,
+        cpuUnits: gpu.cpuUnits ?? 1000,
         gpuUnits: gpu.units ?? 1,
         gpuVendor: gpu.vendor,
         gpuModel: gpu.model,
@@ -369,6 +572,16 @@ describe(GpuPricesJob.name, () => {
         denom: bid.denom ?? "uact",
         createdHeight: bid.height
       });
+      if (bid.offer) {
+        const version = bid.offer.version ?? "v1beta5";
+        await db.insert(Messages).values({
+          height: bid.height,
+          txIndex: messageTxIndex,
+          index: bseq,
+          typeId: bidMessageTypeIds[version],
+          body: buildBidBody({ owner, provider: bid.offer.provider ?? "akash1provider", dseq, bseq, offer: bid.offer, version })
+        });
+      }
     }
     if (order.lease) {
       await db.insert(Leases).values({
@@ -389,6 +602,40 @@ describe(GpuPricesJob.name, () => {
         persistentStorageBytes: 0
       });
     }
+  }
+
+  function buildBidBody({
+    owner,
+    provider,
+    dseq,
+    bseq,
+    offer,
+    version
+  }: {
+    owner: string;
+    provider: string;
+    dseq: string;
+    bseq: number;
+    offer: BidOffer;
+    version: "v1beta3" | "v1beta4" | "v1beta5";
+  }) {
+    const units = offer.units ?? "1";
+    const resourcesOffer = [
+      {
+        count: 1,
+        resources: {
+          id: 1,
+          cpu: { units: { val: version === "v1beta5" ? "1000" : Buffer.from("1000").toString("base64") }, attributes: [] },
+          gpu: {
+            units: { val: version === "v1beta5" ? units : Buffer.from(units).toString("base64") },
+            attributes: offer.attributes.map(key => ({ key, value: "true" }))
+          }
+        }
+      }
+    ];
+    return version === "v1beta5"
+      ? { id: { owner, dseq, gseq: 1, oseq: 1, provider, bseq }, price: { denom: "uact", amount: "0" }, resourcesOffer }
+      : { order: { owner, dseq, gseq: 1, oseq: 1 }, provider, price: { denom: "uact", amount: "0" }, resourcesOffer };
   }
 
   function buildDeployment(ownerAccountId: number, dseq: string) {
