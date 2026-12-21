@@ -46,7 +46,9 @@ describe("addressBalanceLedgerRouter", () => {
     ["a malformed cursor", "before=1234567"],
     ["a limit above 200", "limit=201"],
     ["a malformed denom", "denom=u%20akt"],
-    ["a window bound that is not a time", "from=yesterday"]
+    ["a window bound that is not a time", "from=yesterday"],
+    ["a window start in year zero", "from=0000-01-01T00:00:00Z"],
+    ["a window end before 1970", "to=1969-12-31T23:59:59Z"]
   ])("rejects %s", async (_case, query) => {
     const { app, ledger } = setup();
 
@@ -113,6 +115,17 @@ describe("addressBalanceLedgerRouter", () => {
       expect(longest.status).toBe(200);
       expect(tooLong.status).toBe(400);
       expect(await tooLong.json()).toEqual(expect.objectContaining({ message: "The window spans at most 366 days" }));
+      expect(ledger.summarize).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects a window bound before 1970 and accepts one at its first instant", async () => {
+      const { app, ledger } = setup();
+
+      const yearZero = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=0000-01-01T00:00:00Z&to=0000-01-02T00:00:00Z`);
+      const firstInstant = await app.request(`/v1/addresses/${ADDRESS}/balance-summary?from=1970-01-01T00:00:00Z&to=1970-01-02T00:00:00Z`);
+
+      expect(yearZero.status).toBe(400);
+      expect(firstInstant.status).toBe(200);
       expect(ledger.summarize).toHaveBeenCalledTimes(1);
     });
 
